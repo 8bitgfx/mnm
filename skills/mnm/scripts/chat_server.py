@@ -554,8 +554,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
     background: rgba(48, 209, 88, 0.16); color: #30d158;
   }
   .status-pill.idle { background: var(--code-bg); color: var(--muted); }
-  .tok-bar-bg { height: 7px; border-radius: 99px; background: var(--card-inner); overflow: hidden; margin-top: 8px; }
-  .tok-bar-fill { height: 100%; border-radius: 99px; background: var(--link); transition: width 0.35s var(--spring); }
 
   .btn-row { display: flex; gap: 8px; margin-top: 12px; }
   .ios-btn {
@@ -1150,12 +1148,12 @@ window.openAgentInspector = (id) => {
       <div class="kv-grid">
         <div class="kv"><div class="kv-k">Model</div><div class="kv-v">${esc(info.model)}</div></div>
         <div class="kv"><div class="kv-k">Provider</div><div class="kv-v">${esc(info.provider)}</div></div>
-        <div class="kv"><div class="kv-k">Tokens Used</div><div class="kv-v">${fmtTokens(info.tokens)} (${share}%)</div></div>
+        <div class="kv"><div class="kv-k">Tokens used so far</div><div class="kv-v">${fmtTokens(info.tokens)}${info.tokens_in || info.tokens_out ? ` <span style="color:var(--muted);font-weight:500">(${fmtTokens(info.tokens_in)} in / ${fmtTokens(info.tokens_out)} out)</span>` : ""}</div></div>
+        <div class="kv"><div class="kv-k">Share of team tokens</div><div class="kv-v">${share}%</div></div>
         <div class="kv"><div class="kv-k">Messages</div><div class="kv-v">${msgCount}</div></div>
       </div>
-      <div class="tok-bar-bg"><div class="tok-bar-fill" style="width:${Math.max(4, share)}%"></div></div>
       <div class="kv" style="margin-top:10px;">
-        <div class="kv-k">Current Task</div>
+        <div class="kv-k">Current task</div>
         <div class="kv-v" style="font-family:inherit;font-weight:500;font-size:13.5px;margin-top:4px;">${esc(info.task)}</div>
       </div>
       <div class="btn-row">
