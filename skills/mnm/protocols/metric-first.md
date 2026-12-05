@@ -12,10 +12,11 @@ Use this when output quality is judged rather than computed: generated code, tex
    python "<skill_dir>/scripts/audit.py" judge-agreement --judge judge.txt --human human.txt [--human2 human_b.txt] --audit-log .mnm/audits.jsonl
    ```
    Change the rubric until it reaches `PASS`. Calibrate on items you will never use for evaluation. A `KILL` blocks champions in the ledger.
+   If a judge filters training data, score the eval with a different judge or with human picks. Otherwise the model learns the judge's blind spots, and the eval rewards them.
 3. **Prefer comparisons.** For taste-based outputs, a pairwise win rate against a fixed baseline is more reliable than absolute scores.
 4. **Freeze the ruler.** Commit the judge model id, prompt, rubric, render or run settings and seeds to git, and record it with `memory.py add --kind discovery` along with the receipt id. Changing any of it creates a new metric: start a new ledger file, because older runs are no longer comparable.
 5. **One headline number.** Log one number to the ledger (for example pass rate × mean judged score, or win rate) and the rest as secondary metrics. Save per-item scores so `audit.py significance` can pair them.
-6. **Check for leaks in any modality.** Run `audit.py near-dup` between training and eval prompts and between training and eval outputs, and also against any few-shot examples in the prompt. To check images or 3D models, export a text form first (captions, perceptual hashes, source code). A base model's pretraining data can't be audited, so prefer eval items made after its cutoff.
+6. **Check for leaks in any modality.** Run `audit.py near-dup` between training and eval prompts and between training and eval outputs, and also against any few-shot examples in the prompt. Character overlap misses paraphrases ("red fire truck" vs "toy fire engine"), so also hold out whole categories and check them with `audit.py groups`. To check images or 3D models, export a text form first (captions, perceptual hashes, source code). A base model's pretraining data can't be audited, so prefer eval items made after its cutoff.
 7. **Re-check the judge as the model improves.** A model trained against a judge learns to fool it. Re-run `judge-agreement` on fresh outputs from the current champion before pre-ship, and whenever gains look too easy.
 
 Then run the Experiment startup in SKILL.md with the step 5 metric.
