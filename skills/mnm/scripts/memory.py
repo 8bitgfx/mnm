@@ -399,6 +399,8 @@ def cmd_packet(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252 and mangle "±"
     p = argparse.ArgumentParser(description="MnM Collective Research Memory & Role Context Packet Builder")
     sub = p.add_subparsers(dest="cmd", required=True)
 

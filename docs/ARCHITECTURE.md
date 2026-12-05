@@ -48,5 +48,5 @@ Each fact lives in one file; the rest link to it.
 
 1. **Scripts enforce what prose cannot.** `audit.py` writes JSONL receipts. `ledger.py` checks them, keeps `tiny` / `mid` / `full` champions apart, refuses to crown `BLOCKED` or `PROVISIONAL` runs, and posts alarms as the Watchdog.
 2. **Reviewers don't inherit the Builder's story.** `memory.py packet` splits verified facts from `[UNVERIFIED ASSUMPTIONS]` and stamps `exp_id` and `git_sha`.
-3. **Knowledge accumulates.** `.mnm/memory.jsonl` keeps discoveries, falsified ideas, open disagreements and checked sources across runs.
+3. **Knowledge accumulates.** `.mnm/memory.jsonl` keeps what each claim rests on (measured, derived, or untested), where a method helps and fails, falsified ideas, open disagreements and checked sources across runs. Settled items appear in every packet so nobody investigates them twice.
 4. **Plain output.** Reviewers write technical prose; the panel shows who said it, on which model, about which run.
