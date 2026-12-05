@@ -224,7 +224,27 @@ class TestChatServer(unittest.TestCase):
                 info = json.loads(sfile.read_text(encoding="utf-8"))
                 url = info["url"]
 
-                # Multi-bubble post + react
+                # Agent telemetry update
+                run_py(
+                    CHAT,
+                    "agent",
+                    "--dir",
+                    str(state_dir),
+                    "--who",
+                    "socrates",
+                    "--model",
+                    "Frontier Reasoning",
+                    "--provider",
+                    "Council",
+                    "--status",
+                    "auditing",
+                    "--task",
+                    "Auditing ROC vs Platt calibration",
+                    "--tokens",
+                    "18420",
+                )
+
+                # Multi-bubble post with evidence metadata + react
                 msg_id = run_py(
                     CHAT,
                     "post",
@@ -232,15 +252,24 @@ class TestChatServer(unittest.TestCase):
                     str(state_dir),
                     "--who",
                     "socrates",
+                    "--exp",
+                    "exp01",
+                    "--evidence",
+                    "Calibration Brier dropped 0.041 -> 0.036 while ROC stayed flat",
+                    "--artifact",
+                    "reports/exp01_cal.json",
                     "--text",
                     "Did ROC improve? || Or just calibration?",
                 ).stdout.strip()
                 run_py(CHAT, "react", "--dir", str(state_dir), "--id", msg_id, "--who", "gordon-ramsay", "--emoji", "💀")
 
-                # User replies via HTTP
+                # User replies via HTTP with reply_to and @mention
                 req = urllib.request.Request(
                     url + "/api/user-message",
-                    data=json.dumps({"text": "Run chronological split"}).encode("utf-8"),
+                    data=json.dumps({
+                        "text": "@gordon-ramsay Run chronological split",
+                        "reply_to": msg_id,
+                    }).encode("utf-8"),
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
@@ -252,20 +281,25 @@ class TestChatServer(unittest.TestCase):
                 self.assertEqual(data["title"], "MnM Test")
                 self.assertEqual(len(data["messages"]), 3)
                 self.assertEqual(data["messages"][1]["reactions"][0]["emoji"], "💀")
+                self.assertEqual(data["messages"][1]["exp_id"], "exp01")
+                self.assertEqual(data["messages"][1]["artifact"], "reports/exp01_cal.json")
+                self.assertEqual(data["messages"][2]["reply_to"], msg_id)
+                self.assertIn("gordon-ramsay", data["messages"][2]["mentions"])
+                self.assertEqual(data["agents"]["socrates"]["tokens"], 18420)
+                self.assertEqual(data["agents"]["socrates"]["status"], "auditing")
 
                 inbox = run_py(CHAT, "inbox", "--dir", str(state_dir)).stdout
                 self.assertIn("Run chronological split", inbox)
 
-                # HTML page & avatar route serve 200
+                # HTML page & all 5 PNG avatar routes serve 200
                 with urllib.request.urlopen(url + "/", timeout=3.0) as resp:
                     html = resp.read().decode("utf-8")
                     self.assertIn("MnM — Make No Mistake", html)
-                with urllib.request.urlopen(url + "/avatars/socrates.jpg", timeout=3.0) as resp:
-                    self.assertEqual(resp.status, 200)
-                    self.assertGreater(len(resp.read()), 1000)
-                with urllib.request.urlopen(url + "/assets/grokbot.js", timeout=3.0) as resp:
-                    self.assertEqual(resp.status, 200)
-                    self.assertIn("GrokBot", resp.read().decode("utf-8"))
+                for member in ("zuck", "einstein", "gordon-ramsay", "socrates", "karen"):
+                    with urllib.request.urlopen(f"{url}/avatars/{member}.png", timeout=3.0) as resp:
+                        self.assertEqual(resp.status, 200)
+                        self.assertEqual(resp.headers.get("Content-Type"), "image/png")
+                        self.assertGreater(len(resp.read()), 1000)
 
                 run_py(CHAT, "stop", "--dir", str(state_dir))
             finally:
