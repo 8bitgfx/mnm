@@ -160,8 +160,8 @@ def verify_audit_log(audit_log_path: Optional[str], audit_id: Optional[str] = No
     """Verify actual audit.py JSONL receipts.
 
     Returns (status_code, detail_id):
-      ("VERIFIED", "aud_...") if at least one PASS leakage/duplicate check exists and no latest check is KILL
-      ("KILL", "check_name")  if the latest receipt for any leakage/duplicate/group check is KILL
+      ("VERIFIED", "aud_...") if at least one gate check (leak, equivalence, lean_check, custom_*) passed and none is KILL
+      ("KILL", "check_name")  if the latest receipt for any gate check or judge_agreement is KILL
       ("MISSING", None)       if no audit log or no relevant PASS receipt exists
     """
     if not audit_log_path:
@@ -201,16 +201,19 @@ def verify_audit_log(audit_log_path: Optional[str], audit_id: Optional[str] = No
         if chk:
             latest_by_check[chk] = rec
 
-    leak_checks = ("duplicates", "group_overlap", "leak_scan", "near_dup")
+    # Gate checks: a PASS lets a run be crowned, a KILL blocks it. ML leak checks, output
+    # equivalence (software), kernel-checked proofs (math) and validated agent-made tools.
+    gate_checks = ["duplicates", "group_overlap", "leak_scan", "near_dup", "equivalence", "lean_check"]
+    gate_checks += sorted(c for c in latest_by_check if c.startswith("custom_"))
     # A KILL on the judge means the metric itself can't be trusted.
-    for chk in leak_checks + ("judge_agreement",):
+    for chk in gate_checks + ["judge_agreement"]:
         rec = latest_by_check.get(chk)
         if rec and rec.get("verdict") == "KILL":
             return "KILL", chk
 
     passed = [
         latest_by_check[chk]
-        for chk in leak_checks
+        for chk in gate_checks
         if chk in latest_by_check and latest_by_check[chk].get("verdict") == "PASS"
     ]
     if passed:

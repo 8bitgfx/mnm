@@ -9,8 +9,10 @@ coordinator bias.
 Zero external dependencies (Python 3.9+ stdlib only).
 
 Commands:
-  memory.py add     --dir .mnm --kind discovery|error_slice|regime|proof|hypothesis|assumption|disagreement|falsified|source --who questioner --text "..." [--exp-id exp04] [--url ...]
+  memory.py add     --dir .mnm --kind discovery|error_slice|regime|proof|hypothesis|assumption|disagreement|question|falsified|source --who questioner --text "..." [--exp-id exp04] [--url ...] [--parent mem_...] [--contradicts mem_...] [--reopen-if "..."]
   memory.py resolve --dir .mnm --id mem_... --by-exp exp06 --outcome "..."
+  memory.py check   --dir .mnm --id mem_... --by reviewer|<tool> --evidence "audit_id or argument"
+  memory.py reopen  --dir .mnm --id mem_... --evidence "what contradicts it"
   memory.py list    --dir .mnm [--kind ...] [--status open|resolved|all]
   memory.py search  --dir .mnm --query "kernel residual"
   memory.py packet  --dir .mnm --role scout|reviewer|questioner [--ledger experiments.tsv] [--audit-log .mnm/audits.jsonl] [--since-exp exp02] [--files a.py,b.py]
@@ -33,12 +35,14 @@ if str(SCRIPTS_DIR) not in sys.path:
 from ledger import detect_git_sha, load_meta_and_rows, select_champions
 
 # What an entry rests on. Measured: discovery, error_slice, regime. Derived: proof.
-# Not yet established (open until an experiment resolves it): hypothesis, assumption, disagreement.
+# Not yet established (open until resolved): hypothesis, assumption, disagreement, question.
+# A proof starts "claimed" and only counts as settled once checked (by the Reviewer or a checker
+# receipt such as lean-check). Anything settled can be reopened by new evidence.
 MEMORY_KINDS = (
     "discovery", "error_slice", "regime", "proof",
-    "hypothesis", "assumption", "disagreement", "falsified", "source",
+    "hypothesis", "assumption", "disagreement", "question", "falsified", "source",
 )
-OPEN_KINDS = ("hypothesis", "assumption", "disagreement")
+OPEN_KINDS = ("hypothesis", "assumption", "disagreement", "question")
 VALID_ROLES = ("scout", "reviewer", "questioner")
 
 
@@ -72,6 +76,14 @@ def load_entries(state_dir: Path) -> List[dict]:
             items[rid]["resolved_by_exp"] = rec.get("by_exp", "")
             items[rid]["resolution"] = rec.get("outcome", "")
             items[rid]["resolved_at"] = rec.get("timestamp_utc", "")
+        elif op == "check" and rid in items:
+            items[rid]["status"] = "checked"
+            items[rid]["checked_by"] = rec.get("by", "")
+            items[rid]["check_evidence"] = rec.get("evidence", "")
+        elif op == "reopen" and rid in items:
+            items[rid]["status"] = "reopened"
+            items[rid]["reopen_evidence"] = rec.get("evidence", "")
+            items[rid]["reopened_by"] = rec.get("by_id", "")
     return [items[rid] for rid in order if rid in items]
 
 
@@ -90,16 +102,53 @@ def cmd_add(args: argparse.Namespace) -> None:
         "who": args.who,
         "exp_id": args.exp_id or "",
         "git_sha": git_sha,
-        "status": "open" if args.kind in OPEN_KINDS else "active",
+        "status": "open" if args.kind in OPEN_KINDS else ("claimed" if args.kind == "proof" else "active"),
         "text": args.text.strip(),
     }
+    if args.parent:
+        rec["parent"] = args.parent.strip()
+    if args.reopen_if:
+        rec["reopen_if"] = args.reopen_if.strip()
+    if args.contradicts:
+        rec["contradicts"] = args.contradicts.strip()
     if args.url:
         rec["url"] = args.url.strip()
     if args.tags:
         rec["tags"] = [t.strip() for t in args.tags.split(",") if t.strip()]
+    lines = [json.dumps(rec)]
+    if args.contradicts:
+        if not any(e["id"] == args.contradicts for e in load_entries(state_dir)):
+            print(f"ERROR: --contradicts target '{args.contradicts}' not found", file=sys.stderr)
+            sys.exit(1)
+        lines.append(json.dumps({
+            "op": "reopen", "id": args.contradicts, "timestamp_utc": ts,
+            "evidence": f"contradicted by {rid}: {rec['text']}", "by_id": rid,
+        }))
+    with open(memory_file(state_dir), "a", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    out = {"id": rid, "kind": args.kind, "status": rec["status"]}
+    if args.contradicts:
+        out["reopened"] = args.contradicts
+    print(json.dumps(out))
+
+
+def _append_op(state_dir: Path, rec: dict) -> None:
+    if not any(e["id"] == rec["id"] for e in load_entries(state_dir)):
+        print(f"ERROR: Memory entry '{rec['id']}' not found in {memory_file(state_dir)}", file=sys.stderr)
+        sys.exit(1)
+    rec["timestamp_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     with open(memory_file(state_dir), "a", encoding="utf-8") as f:
         f.write(json.dumps(rec) + "\n")
-    print(json.dumps({"id": rid, "kind": args.kind, "status": rec["status"]}))
+
+
+def cmd_check(args: argparse.Namespace) -> None:
+    _append_op(Path(args.dir).resolve(), {"op": "check", "id": args.id, "by": args.by, "evidence": args.evidence.strip()})
+    print(json.dumps({"id": args.id, "status": "checked", "by": args.by}))
+
+
+def cmd_reopen(args: argparse.Namespace) -> None:
+    _append_op(Path(args.dir).resolve(), {"op": "reopen", "id": args.id, "evidence": args.evidence.strip()})
+    print(json.dumps({"id": args.id, "status": "reopened"}))
 
 
 def cmd_resolve(args: argparse.Namespace) -> None:
@@ -222,10 +271,20 @@ def _format_entry(e: dict) -> str:
 
 
 def _format_settled(e: dict) -> str:
+    reopen = f" [reopen if: {e['reopen_if']}]" if e.get("reopen_if") else ""
     if e.get("kind") == "proof":
-        return f"- [{e['id']}] proof: {e['text']}"
+        return f"- [{e['id']}] proof (checked by {e.get('checked_by', '?')}): {e['text']}{reopen}"
     by = f" ({e['resolved_by_exp']})" if e.get("resolved_by_exp") else ""
-    return f"- [{e['id']}] {e['kind']}: {e['text']} -> {e.get('resolution', '')}{by}"
+    return f"- [{e['id']}] {e['kind']}: {e['text']} -> {e.get('resolution', '')}{by}{reopen}"
+
+
+def _format_reopened(e: dict) -> str:
+    return f"- [{e['id']}] {e['kind']}: {e['text']} | REOPENED: {e.get('reopen_evidence', '')}"
+
+
+def _format_question(e: dict) -> str:
+    parent = f" (follows {e['parent']})" if e.get("parent") else ""
+    return f"- [{e['id']}]{parent} {e['text']}"
 
 
 def cmd_packet(args: argparse.Namespace) -> None:
@@ -294,10 +353,16 @@ def cmd_packet(args: argparse.Namespace) -> None:
     falsified = [e for e in entries if e.get("kind") == "falsified"]
     sources = [e for e in entries if e.get("kind") == "source"]
     proofs = [e for e in entries if e.get("kind") == "proof"]
+    unchecked_proofs = [e for e in proofs if e.get("status") == "claimed"]
     regimes = [e for e in entries if e.get("kind") == "regime"]
     hypotheses = [e for e in entries if e.get("kind") == "hypothesis" and e.get("status") == "open"]
-    # Settled answers: derivations plus anything an experiment resolved. Shown so nobody re-asks them.
-    settled = proofs + [e for e in entries if e.get("kind") in OPEN_KINDS and e.get("status") == "resolved"]
+    questions = [e for e in entries if e.get("kind") == "question" and e.get("status") == "open"]
+    reopened = [e for e in entries if e.get("status") == "reopened"]
+    # Settled answers: checked proofs plus anything resolved. Shown so nobody re-asks them,
+    # each with the evidence that would reopen it. Reopened items drop out of this list.
+    settled = [e for e in proofs if e.get("status") == "checked"] + [
+        e for e in entries if e.get("kind") in OPEN_KINDS and e.get("status") == "resolved"
+    ]
 
     if role == "reviewer":
         lines.append("\n## AUDIT RECEIPTS (DETERMINISTIC)")
@@ -305,19 +370,23 @@ def cmd_packet(args: argparse.Namespace) -> None:
             for chk, rec in sorted(latest_audits.items()):
                 lines.append(f"- {chk}: verdict={rec.get('verdict')} (id={rec.get('audit_id')}, ts={rec.get('timestamp_utc')})")
         else:
-            lines.append("- NONE (Phase-0 audit.py receipts missing)")
+            lines.append("- NONE (no audit.py / checks.py receipts yet)")
 
         lines.append("\n## CODE REVISION & DIFF STAT")
         lines.append(_git_diff_stat())
         if args.files:
             lines.append(f"Files to inspect: {args.files}")
 
-        if proofs:
-            lines.append("\n## DERIVATIONS (CHECK THE MATH)")
-            for pr in proofs[-5:]:
+        if unchecked_proofs:
+            lines.append("\n## CLAIMED DERIVATIONS (UNCHECKED: CHECK THE MATH, THEN memory.py check)")
+            for pr in unchecked_proofs[-5:]:
                 lines.append(_format_entry(pr))
+        if reopened:
+            lines.append("\n## REOPENED BY NEW EVIDENCE")
+            for ro in reopened[-5:]:
+                lines.append(_format_reopened(ro))
         if assumptions:
-            lines.append("\n## COORDINATOR ASSUMPTIONS (UNVERIFIED — AUDIT THESE)")
+            lines.append("\n## COORDINATOR ASSUMPTIONS (UNVERIFIED: AUDIT THESE)")
             for a in assumptions[-6:]:
                 lines.append(_format_entry(a))
         if disagreements:
@@ -350,6 +419,18 @@ def cmd_packet(args: argparse.Namespace) -> None:
             lines.append("\n## OPEN HYPOTHESES (NOT YET TESTED)")
             for h in hypotheses[-6:]:
                 lines.append(_format_entry(h))
+        if questions:
+            lines.append("\n## OPEN QUESTION CHAINS (CONTINUE THE DEEPEST ONE)")
+            for q in questions[-8:]:
+                lines.append(_format_question(q))
+        if unchecked_proofs:
+            lines.append("\n## CLAIMED, NOT YET CHECKED")
+            for pr in unchecked_proofs[-5:]:
+                lines.append(_format_entry(pr))
+        if reopened:
+            lines.append("\n## REOPENED BY NEW EVIDENCE (ASK AGAIN)")
+            for ro in reopened[-5:]:
+                lines.append(_format_reopened(ro))
         if falsified:
             lines.append("\n## FALSIFIED HYPOTHESES (ALREADY ELIMINATED)")
             for f_item in falsified[-6:]:
@@ -376,6 +457,14 @@ def cmd_packet(args: argparse.Namespace) -> None:
             lines.append("\n## OPEN HYPOTHESES (FIND PRIOR EVIDENCE)")
             for h in hypotheses[-5:]:
                 lines.append(_format_entry(h))
+        if questions:
+            lines.append("\n## OPEN QUESTIONS (FIND WHO ALREADY ANSWERED THEM)")
+            for q in questions[-5:]:
+                lines.append(_format_question(q))
+        if reopened:
+            lines.append("\n## REOPENED FINDINGS (LOOK FOR EVIDENCE EITHER WAY)")
+            for ro in reopened[-4:]:
+                lines.append(_format_reopened(ro))
         if disagreements:
             lines.append("\n## OPEN TECHNICAL QUESTIONS / DISAGREEMENTS")
             for d in disagreements[-5:]:
@@ -413,9 +502,25 @@ def main() -> None:
     pa.add_argument("--git-sha", default=None)
     pa.add_argument("--url", default="")
     pa.add_argument("--tags", default="")
+    pa.add_argument("--parent", default="", help="Entry this one follows from (question chains)")
+    pa.add_argument("--contradicts", default="", help="Entry this evidence contradicts; reopens it")
+    pa.add_argument("--reopen-if", default="", help="Evidence that would reopen this finding")
     pa.set_defaults(func=cmd_add)
 
-    pr = sub.add_parser("resolve", help="Mark an open hypothesis, assumption or disagreement resolved by an experiment")
+    pc = sub.add_parser("check", help="Mark a claimed proof (or any entry) checked by the Reviewer or a checker receipt")
+    pc.add_argument("--dir", default=".mnm")
+    pc.add_argument("--id", required=True)
+    pc.add_argument("--by", required=True)
+    pc.add_argument("--evidence", required=True)
+    pc.set_defaults(func=cmd_check)
+
+    po = sub.add_parser("reopen", help="Reopen a settled, checked or resolved entry because of new evidence")
+    po.add_argument("--dir", default=".mnm")
+    po.add_argument("--id", required=True)
+    po.add_argument("--evidence", required=True)
+    po.set_defaults(func=cmd_reopen)
+
+    pr = sub.add_parser("resolve", help="Mark an open hypothesis, assumption, question or disagreement resolved (by an experiment, derivation or source)")
     pr.add_argument("--dir", default=".mnm")
     pr.add_argument("--id", required=True)
     pr.add_argument("--by-exp", default="")
@@ -425,7 +530,7 @@ def main() -> None:
     pl = sub.add_parser("list", help="List memory entries")
     pl.add_argument("--dir", default=".mnm")
     pl.add_argument("--kind", choices=MEMORY_KINDS, default=None)
-    pl.add_argument("--status", choices=["open", "active", "resolved", "all"], default="all")
+    pl.add_argument("--status", choices=["open", "active", "claimed", "checked", "resolved", "reopened", "all"], default="all")
     pl.add_argument("--limit", type=int, default=30)
     pl.add_argument("--json", action="store_true")
     pl.set_defaults(func=cmd_list)

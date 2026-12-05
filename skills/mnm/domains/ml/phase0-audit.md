@@ -1,4 +1,4 @@
-# Phase 0: data, leakage and baseline gate
+# ML data gate: leakage, splits and baselines
 
 Complete every check **before** tuning any model. Always pass `--audit-log .mnm/audits.jsonl` so `ledger.py` verifies real audit receipts instead of honor-system flags.
 
@@ -18,7 +18,7 @@ Run all applicable checks with `--audit-log .mnm/audits.jsonl`:
   `python "<skill_dir>/scripts/audit.py" leak-scan --csv data.csv --target <y> --strict --audit-log .mnm/audits.jsonl`
 - **Temporal / order scan** (lag-1 numeric/categorical stickiness + date/monotonic column detection):
   `python "<skill_dir>/scripts/audit.py" temporal --csv data.csv --target <y> --audit-log .mnm/audits.jsonl`
-  - If `WARN_SEQUENTIAL` or `WARN_TIME_COLUMN`: random K-fold is **forbidden** — use chronological forward-chaining with an embargo gap or strict `GroupKFold`.
+  - If `WARN_SEQUENTIAL` or `WARN_TIME_COLUMN`: random K-fold is **forbidden**: use chronological forward-chaining with an embargo gap or strict `GroupKFold`.
 - **Text, code, images, audio or any non-tabular data:** check train against val/test with `near-dup`. JSONL takes a `--field`, a `.txt` file holds one item per line, and a directory holds one item per file. Export images, audio or 3D as text first (captions, perceptual hashes, source code). Run `groups` on source IDs such as author, repo or asset pack.
   `python "<skill_dir>/scripts/audit.py" near-dup --train train.jsonl --val val.jsonl --field prompt --strict --audit-log .mnm/audits.jsonl`
 - **Model-judged metric:** run `judge-agreement` first, following [metric-first.md](./metric-first.md).
@@ -34,9 +34,9 @@ Run all applicable checks with `--audit-log .mnm/audits.jsonl`:
    - Bound the Bayes / human / irreducible ceiling and log it via `memory.py add --kind assumption`.
    - Log `exp00_dummy` and matched `exp01_baseline` with cumulative end-to-end `--wall-s`, `--audit-log .mnm/audits.jsonl`, and `--chat-dir .mnm`.
 
-## 4. Phase-0 Parallel Council Gate
+## 4. Team review
 
 Generate tailored packets (`memory.py packet --role scout|reviewer|questioner`) and wake the **Scout**, **Reviewer**, and **Questioner** in parallel.
 - Log the Scout's verified sources via `memory.py add --kind source`.
 - Log any open disagreements via `memory.py add --kind disagreement`.
-- **Resolve every Reviewer `KILL` / `FIX_FIRST` finding before starting Phase N.**
+- **Resolve every Reviewer `KILL` / `FIX_FIRST` finding before tuning.**

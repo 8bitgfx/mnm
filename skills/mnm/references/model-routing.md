@@ -18,7 +18,7 @@ MnM always runs on state-of-the-art models. A wrong review costs far more than t
 | `questioner` | Frontier, cross-family | High |
 | `reviewer` | Frontier, cross-family | High |
 | `scout` | Frontier for synthesis and math; a cheap model only for raw searching, if allowed | High for synthesis |
-| `watchdog` | None. `ledger.py` alarms, never a model | — |
+| `watchdog` | None. `ledger.py` alarms, never a model | none |
 
 ## Forking context
 
