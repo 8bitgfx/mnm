@@ -1,143 +1,102 @@
 ---
 name: mnm
 description: >-
-  Run MnM (Make No Mistake), an adversarial ML research council skill with an automatic
-  localhost iOS Messages viewer and custom council avatars (Zuck as coordinator, Albert
-  Einstein, Gordon Ramsay, Socrates, and Karen). Combines deterministic leakage/significance
-  audits (audit.py, ledger.py), Pure-Questions Socrates in a continuous Eudaimonia loop,
-  cross-family model tiering, error-slice diagnostics, a 3-rung compute-scaling ladder, and
-  an honest regime-boundary gate. Use when the user asks for MnM, Make No Mistake, an ML
-  research council/swarm, or rigorous baseline-to-frontier ML research.
+  Run MnM (Make No Mistake), an ML research council that keeps experiments honest. Zero-dependency
+  checks (audit.py for leakage, splits, calibration and significance; ledger.py for an experiment
+  log with automatic alarms), a small set of reviewer agents with one job each — Zuck (Builder),
+  Euler (Prior-Art Scout), Gordon Ramsay (Code & Math Falsifier), Socrates (Questions Only) — and
+  Karen (Watchdog), which is ledger.py's deterministic alerts, not an LLM. A localhost chat viewer
+  shows the council, the evidence and the ledger. Use when the user asks for MnM, Make No Mistake,
+  an ML research council, or rigorous baseline-to-frontier ML work.
 ---
 
 # MnM — Make No Mistake
 
-An adversarial, intelligence-first **ML research council** paired with an **automatic localhost iOS Messages viewer** where **Zuck**, **Albert Einstein**, **Gordon Ramsay**, **Socrates**, and **Karen** live-debate your experiments with profile pictures, typing indicators, Tapback reactions, KaTeX equations, and a live ML experiment ledger — while you chime in anytime as **The Manager**.
+Do ML work without fooling yourself. Scripts catch the mechanical mistakes for free; a few reviewer agents catch the rest, each only when its job applies. The user watches and replies in a local chat window.
 
-**Core Principle:** Right-sized intelligence per role, enforced by deterministic tools (`audit.py` + `ledger.py`) and relentless Socratic questioning (*elenchus*) until no flaw, unfair comparison, or unexamined claim survives. Never burn flagship high-thinking tokens on every agent, and never under-power deep reasoning where it actually moves the needle.
+**Rule of thumb:** deterministic checks first, agents second. Never spend tokens on what `audit.py` or `ledger.py` can decide.
 
-## The Council
+## The council
 
-| Role | Handle | Persona | When Active | Serious ML Mandate |
-| :--- | :--- | :--- | :--- | :--- |
-| **Main Agent** (Coder, PM, Decider) | `coordinator` (`zuck`) | **Zuck** (Blue bubbles) | Always (you) | Owns code, runs `audit.py` & error-slice diagnostics, executes experiments, maintains `experiments.tsv` + Git snapshots, streams updates to localhost MnM chat, makes final calls. |
-| **Researcher & Systems Scout** | `einstein` | **Albert Einstein** (Green) | **Phase 0 + Paradigm Shifts + Plateaus** | Scouts real papers **and** insanely fast community repos / Rust crates / C++/CUDA/Triton/MLX frameworks (`candle`, `burn`, `polars`, `forust`, `faiss`, `lightgbm`, `catboost`, `duckdb`, `numba`) matched to *this* hardware. Never reinvents solved math. |
-| **Murphy's Law / Falsifier** | `gordon-ramsay` | **Gordon Ramsay** (Red) | **Phase 0 + Eval/Arch Changes + `OVERFIT_GAP` + Pre-Ship** | Cruel, zero-mercy auditor across 6 axes: leakage/OOF/temporal traps, metric/tie/calibration lies, math/grad/precision bugs, val-overfit/test-burn, timing cheats, and handicapped baselines. Calls `KILL / FIX_FIRST / PASS` naturally with `file:line` proofs. |
-| **Pure Socratic Gadfly** | `socrates` | **Socrates** (Purple) | **Every Major Iteration (Loops)** | **QUESTIONS ONLY — never proposes hypotheses, architectures, or fixes.** Runs a continuous *Eudaimonia* loop attacking unfair baselines, subtle leakage, calibration-vs-ranking illusions, synthetic bias, and OOD boundaries to provoke Einstein & Zuck into genuine 2x–10x breakthroughs. |
-| **ROI Cop & Speed Watchdog** | **Auto-Karen** (`ledger.py`) + `karen` | **Karen** (Orange) | **Auto: Every Run (0ms)** / **Agent: Stalls, Cheats & Ship Gates** | Calls out slowness, sunk-cost micro-tweaks, proxy blindness, and fake wins (*"Are we there yet? I'm calling the manager!"*). Forces `PIVOT_NOW / SCALE_UP_VERIFY / SHIP_BEST / CALL_THE_MANAGER`. |
+| Handle | Name (Role) | Job | Runs |
+| :--- | :--- | :--- | :--- |
+| `zuck` | **Zuck** (Builder) | You, the parent agent. Writes code, runs experiments, logs every run, makes the call. | Always |
+| `euler` | **Euler** (Prior-Art Scout) | Finds existing papers, repos, theorems, crates and fast libraries that already solve the sub-problem, matched to this hardware. Never invents. | Phase 0, before building anything non-trivial, on plateaus |
+| `gordon-ramsay` | **Gordon Ramsay** (Code & Math Falsifier) | Reads the actual code and math. Finds leakage, fold/OOF mistakes, train/test mismatches, wrong signs, weak baselines. Every finding has `file:line` or a proof and one falsification test. Verdict: `KILL`, `FIX_FIRST` or `PASS`. | Gates only: Phase 0, eval/data/architecture changes, `OVERFIT_GAP`, before shipping |
+| `socrates` | **Socrates** (Questions Only) | Asks the questions that expose unfair comparisons, missing ablations, untested claims and unstated failure regimes. Never proposes fixes. | After a major result or any claim of improvement |
+| `karen` | **Karen** (Watchdog, 0 tokens) | Not an agent. `ledger.py log --chat-dir .mnm` posts tripped alarms to the chat with a next step. | Every logged run, automatically |
 
----
+Personas are names only. All council output is plain, technical and short: findings, numbers, evidence, next step. No role-play, insults or catchphrases.
 
-## Mandatory Startup Sequence (Automatic Localhost iOS Viewer)
+## Startup
 
-**Every time `MnM` starts, IMMEDIATELY initialize the ledger and launch the live iOS Messages viewer:**
-
-1. **Initialize the experiment ledger** ([ledger.py](./scripts/ledger.py)):
+1. **Ledger:**
    ```bash
    python "<skill_dir>/scripts/ledger.py" init --file experiments.tsv \
-     --metric <primary_metric> --goal <min|max> --budget-s <sec> \
+     --metric <metric> --goal <min|max> --budget-s <sec> \
      --min-delta <delta> --dummy-val <dummy_val> --max-gap <overfit_gap>
    ```
-2. **Start & auto-open the iOS MnM localhost viewer** ([chat.py](./scripts/chat.py) / [chat_server.py](./scripts/chat_server.py)):
-   - Standard terminal:
-     ```bash
-     python "<skill_dir>/scripts/chat.py" start --dir .mnm \
-       --title "MnM: <short ML goal>" --ledger experiments.tsv
-     ```
-   - Sandboxed / job-object shells (e.g. Windows agent runners that reap child processes): launch `chat_server.py --dir .mnm --ledger experiments.tsv` as a daemon (`IsDaemon: true`) after writing `.mnm/meta.json`.
-   - Remote / mobile users (e.g. T3 Phone Connect): pass `--bind 0.0.0.0` only when LAN access is explicitly wanted, or capture a crisp screenshot of the live phone UI when the user asks to see the chat from their phone.
-   - Always share the clickable `http://127.0.0.1:<port>` link with the user.
-3. **Stream the council debate & live telemetry to the iOS PM viewer (zero robotic AI templates):**
-   - Update an agent's live model, token usage, status, and task (shown when the user taps their avatar):
-     ```bash
-     python "<skill_dir>/scripts/chat.py" agent --dir .mnm --who <handle> --model "<model>" --provider "<provider>" --status working --task "<current task>" --tokens <n>
-     ```
-   - Before waking a member: `python "<skill_dir>/scripts/chat.py" typing --dir .mnm --who <handle>`
-   - Post short, punchy, real-person multi-bubble bursts separated by `||` (link experiments & evidence with `--exp` / `--evidence` / `--artifact` so the user can tap any technical claim to inspect proof!):
-     ```bash
-     python "<skill_dir>/scripts/chat.py" post --dir .mnm --who <handle> --text "bubble 1 || bubble 2" [--reply-to <id>] [--exp exp03] [--evidence "..."]
-     ```
-   - Drop Tapbacks on sharp catches or wins: `python "<skill_dir>/scripts/chat.py" react --dir .mnm --id <msg_id> --who <handle> --emoji "💀"`
-   - Check for human `@mentions`, replies, or PM directives sent from the phone UI between iterations: `python "<skill_dir>/scripts/chat.py" inbox --dir .mnm`
+2. **Chat viewer** (opens `http://127.0.0.1:8765`; share the link):
+   ```bash
+   python "<skill_dir>/scripts/chat.py" start --dir .mnm --title "MnM: <goal>" --ledger experiments.tsv
+   ```
+   In shells that kill child processes, run `chat_server.py --dir .mnm --ledger experiments.tsv` as a daemon instead. Use `--bind 0.0.0.0` only when the user wants LAN/phone access.
+3. **Posting to the chat:**
+   - Agent status (shown when the user taps an avatar):
+     `chat.py agent --dir .mnm --who <handle> --model "<model>" --provider "<provider>" --status working --task "<task>" --tokens <n>`
+   - Typing indicator before waking a member: `chat.py typing --dir .mnm --who <handle>`
+   - Message (`||` splits into separate bubbles; link evidence so claims are inspectable):
+     `chat.py post --dir .mnm --who <handle> --text "finding || next step" [--reply-to <id>] [--exp exp03] [--evidence "..."] [--artifact path]`
+   - Read the user's replies and @mentions between iterations: `chat.py inbox --dir .mnm`
 
----
+## Model routing
 
-## Smart Per-Role Model Routing
+Strongest reasoning on Zuck, Socrates and Gordon; Gordon and Socrates from a **different model family** than Zuck when the host allows it (shared blind spots are the main failure). A fast model for Euler. Zero tokens for Karen. Call `orchestrator_capabilities` once before the first `delegate_task`. Presets: [references/model-routing.md](./references/model-routing.md). Briefs: [references/council-briefs.md](./references/council-briefs.md).
 
-Put your strongest reasoning on **Zuck**, **Socrates**, and **Gordon Ramsay**; fast synthesis on **Einstein**; and near-zero tokens on **Karen**. Call `orchestrator_capabilities` once before `delegate_task` (or `swarm(action="models")` in native swarm mode) to pick from your available providers. See [references/model-routing.md](./references/model-routing.md) for host presets.
+**Context:** fork members from the coordinator when the host supports it; re-fork every ~5–6 iterations or after a pivot. Otherwise pass the Context Card from the briefs.
 
-| Handle | Tier | Recommended Class | Single-Provider Fallback |
-| :--- | :--- | :--- | :--- |
-| `coordinator` (**Zuck**) | Flagship Coder + Reasoner | Parent session (strongest coding/reasoning model) | Parent session |
-| `socrates` (**Socrates**) | Flagship Epistemology (Cross-Family) | Strongest reasoning model from a *different* model family than Zuck | `inherit` / flagship |
-| `gordon-ramsay` (**Gordon**) | High-Precision Falsifier (Cross-Family) | High-precision reasoning model (never under-power Gordon) | `inherit` / flagship |
-| `einstein` (**Einstein**) | Fast Literature & Systems Scout | Fast mid-tier model with strong web/code synthesis | Mid-tier / fast |
-| `karen` (**Karen**) | 0-Token Script + Lightweight Escalation | **0 tokens** (`ledger.py` Auto-Karen) + smallest fast model on escalations | Lightweight / mini |
+**Debate:** members answer independently and in parallel. If two disagree on a costly bet, one cross-examination round, then Zuck decides and runs the experiment. Never more than two rounds before running something.
 
-## Council Architecture (High Signal, Zero Fluff)
+**Block or not:** wait for the council at Phase 0, before runs over ~5 minutes, at pivots/plateaus and before shipping. Otherwise keep iterating and fold their input into the next run.
 
-1. **Forked Context (`fork: "coordinator"`):**
-   - In native swarm mode, fork council members from `"coordinator"` to share the prefix cache and full experiment context. Kill and re-fork stale members every ~5–6 iterations or after major pivots to prevent context rot.
-   - In cross-provider `delegate_task` or standalone subagents, attach the compact **Fallback Context Card** from [references/council-briefs.md](./references/council-briefs.md).
-2. **2-Round Deep Debate Protocol:**
-   - **Round 1 (Independent Parallel Fire):** Active council members fire in parallel without anchoring on each other.
-   - **Round 2 (Cross-Examination on Conflict / High-Stakes Bet):** When members disagree or before an expensive run / paradigm jump, run **1 direct cross-exam round** attacking each other's weakest assumption in the GroupChat, then **Zuck** calls the play and executes code. Never exceed 2 chat rounds before running an experiment.
-3. **Blocking Gate vs. Async Execution:**
-   - **WAIT for Council** at Phase 0, before expensive runs (`>5 min`), at paradigm pivots/plateaus, and Pre-Ship.
-   - **RUN ASYNC** during fast local iterations when the next clean hypothesis is already obvious, folding the council's roast into the next run.
+## Phase 0 — audit before tuning (blocking)
 
----
+1. **Hardware and throughput:** GPU/VRAM, CPU/RAM, installed libs, whether data loading or compute is the bottleneck.
+2. **`audit.py`:**
+   - `duplicates` — exact overlap across train/val/test.
+   - `temporal` — lag-1 autocorrelation. If the data is sequential or grouped, random K-fold is not allowed: use forward-chaining with an embargo gap or `GroupKFold`.
+   - `leak-scan` — any single feature that predicts the target suspiciously well.
+   - Label-permutation check: training on shuffled labels must fall to dummy performance.
+3. **Splits:** train / early-stop / val plus a quarantined test set evaluated once, in a separate script. Fit scalers, encoders and feature selection inside each fold.
+4. **Baselines and metrics:** proper scoring rules; track both a calibration metric and a ranking metric. Log `exp00_dummy` and a matched `exp01_baseline` (same folds, bagging, native categoricals, wall-clock accounting). Estimate the ceiling if possible.
+5. **Stacked / multi-stage models:** no fold-k labels reaching fold-k meta-features through OOF predictions; test-time inference matches what was validated.
+6. **Council:** wake `euler`, `gordon-ramsay` and `socrates` in parallel. Resolve every `KILL` / `FIX_FIRST` before tuning.
 
-## Serious ML Research Protocol (Make No Mistake)
+## Iteration loop
 
-### Phase 0: Deterministic Data, Leakage & Honest Ruler Audit (Blocking Gate)
+Scale ladder (`--scale` in `ledger.py`): `tiny` (5–15% data, kill weak ideas cheaply) → `mid` (2–3 seeds/folds, gain must clear `max(min_delta, 1.5·std)`) → `full` (confirm it transfers).
 
-Before tuning *any* model, run [audit.py](./scripts/audit.py) and log all 6 checks:
+Each iteration:
+1. **Look at the errors before changing the model.** Residuals over time, calibration and tail ECE (`audit.py calibration`), worst-loss clusters, subgroup slices. Share the snapshot with Euler and Socrates on plateaus.
+2. **One hypothesis per run.** Log it:
+   ```bash
+   python "<skill_dir>/scripts/ledger.py" log --file experiments.tsv --exp exp05 --metric-val <v> \
+     --wall-s <cumulative seconds> --scale mid --std <s> --n-seeds 3 --train-val <v> \
+     --secondary "roc=<v>" --p-value <p> --leak-checked --hypothesis "<one line>" --chat-dir .mnm
+   ```
+   Commit on `KEEP`; revert on `REVERT` / `NOISE_REVERT`.
+3. **Route by result:**
+   - Clean `KEEP` → `socrates`.
+   - Eval/data/architecture change or `OVERFIT_GAP` → `gordon-ramsay` + `socrates`.
+   - `STALL` or plateau → `euler` for prior art; Zuck decides pivot vs ship.
+   - Any other alarm → follow Karen's next step before the next run.
 
-1. **Hardware & Throughput Profile:** Inspect GPU/VRAM (`nvidia-smi`), CPU/RAM, installed ML/Rust/C++ libs, and data-loading vs compute bottleneck (`samples/sec` or `tokens/sec`).
-2. **Automated Leakage & Split Sanity Suite (`audit.py`):**
-   - **Duplicate scan:** Flag exact/near duplicates across train/val/test splits.
-   - **Temporal / group autocorrelation scan:** Check lag-1 autocorrelation on targets & top features. **If sequential/grouped, random K-fold is FORBIDDEN** — use chronological forward-chaining with an embargo gap or strict `GroupKFold`!
-   - **Single-feature leakage scan:** Flag any single feature whose standalone univariate AUC/R² screams ID, future aggregate, or target proxy.
-   - **Label-permutation sanity check:** Training on shuffled `y_tr` MUST collapse to dummy performance; if not, stop and find the bug or leak.
-3. **3-Way Split & Quarantined Test:** Chronological or group-aware `train_fit / train_es / val` + **quarantined untouched final test set** in a separate one-shot script (NEVER print test metrics inside the dev iteration loop). Fit all scalers, encoders, quantiles, and feature selectors strictly inside each training fold.
-4. **Apples-to-Apples Baselines & Proper Metrics:**
-   - Use task-aligned proper scoring rules (LogLoss, Brier, PR-AUC, ROC-AUC, RMSE, perplexity, exact match) and track **both calibration AND ranking** so pure shrinkage never masquerades as representation learning.
-   - Estimate or bound the **Bayes / human / theoretical ceiling**.
-   - Log `exp00_dummy` + matched `exp01_baseline` (same K-fold bagging, native categorical handling, cumulative wall-clock *excluding* one-time disk load).
-5. **Nested-OOF & Stage-2 Parity Check (for stacked / residual / multi-stage models):**
-   - Never let fold `k`'s labels leak indirectly into fold `k`'s meta-features through out-of-fold base predictions (`oof_base[tr_idx]`).
-   - Verify test-time inference uses the exact same tree count, scaler, and shrinkage validated on OOF.
-6. **Parallel Phase-0 Council:** Wake `einstein`, `gordon-ramsay`, and `socrates` in parallel (post all replies to localhost MnM chat). Resolve every `gordon-ramsay` `KILL`/`FIX_FIRST` item before optimizing models.
+Comparisons Socrates should keep pressing until they hold: identical folds and preprocessing across models; strongest simple comparators (dummy, base + Platt/temperature scaling, unconstrained OOF linear stack); leave-one-out ablations showing which component causes the gain.
 
-### Phase N: Deep Iteration Loop + 3-Rung Compute Ladder
+## Before claiming a result
 
-Follow the **3-Rung Scaling Ladder** (`--scale tiny|mid|full` in `ledger.py`):
-- **`tiny` (Fast Proxy):** 5–15% data or short horizon to falsify weak ideas cheaply.
-- **`mid` (Multi-Seed / Multi-Fold):** 2–3 seeds or folds to verify survivors clear `max(min_delta, 1.5 * std)`.
-- **`full` (Scale Transfer):** Confirm gains transfer at full data/compute (catches proxy-to-scale divergence).
-
-On every iteration:
-1. **Blind Residual Probe & Error-Slice Autopsy (Required before every paradigm jump or plateau):** Never guess architectures blind and never peek at synthetic generators. Probe the champion's residuals `r = y - ŷ` directly (rolling-time drift / CUSUM, reliability & extreme-tail ECE via `audit.py calibration`, top worst-loss clusters, subgroup/feature error slices, and higher-order residual screens) and feed this empirical snapshot to `socrates` and `einstein`.
-2. **Socrates Eudaimonia Loop (Questions Only — Never Settle Early):** Wake `socrates` after every major benchmark. Keep looping until true scientific excellence (*eudaimonia*) holds:
-   - Strictly apples-to-apples matched baselines: `Dummy`, strong SOTA baselines (matched K-fold bagging + native categoricals), `Base + Platt/TempCal`, unconstrained OOF logistic/ridge stack (`α·m1 + β·m2 + b`, never handicapped 1-weight blends!), and **leave-one-out component ablations** proving *which exact mechanism* caused the gain.
-   - Leak-free chronological/grouped splits on sequential data, zero nested-OOF leakage, and no unexplained slice with `>2×` body error.
-3. **Execute & Reproducibly Log:** Run one crisp hypothesis (or parallel paradigm shootout in isolated workspaces when compute allows) and log with `--train-val`, `--std`, `--n-seeds`, `--scale`, `--secondary`, `--p-value`, `--leak-checked`, `--artifact`, and **cumulative end-to-end `--wall-s`** (never log `0.00s` for blends!). Commit/snapshot on `KEEP`; revert cleanly on `REVERT` / `NOISE_REVERT`.
-4. **Route to Council + Stream to Localhost MnM Chat:**
-   - Healthy `KEEP`: wake `socrates` for the next blind discovery & 2x–10x interrogation.
-   - Eval/data/architecture change or `OVERFIT_GAP`: wake `gordon-ramsay` + `socrates` in parallel.
-   - `STALL`, `SLOW`, `ZERO_WALL_CHEAT`, `LOSES_TO_DUMMY`, `CALIBRATION_ONLY`, or suspected yak-shaving: wake `karen` (and `einstein` if Karen orders `PIVOT_NOW`).
-
-### Pre-Ship Verification & Honest Regime-Boundary Gate
-
-Before claiming *any* breakthrough, publishable result, or shipping a model/library, pass all 5 gates:
-1. **Leave-One-Out Component Ablation:** Prove which exact component beats the strongest matched SOTA baseline and simple unconstrained stack; drop every part that doesn't earn its keep.
-2. **External Validity Gate (Unseen Real-World Datasets):** Freeze all design choices *before* evaluating on unseen public datasets (e.g. OpenML / TabArena / domain benchmarks) plus null/noise stress tests. Never claim a general method from synthetic benchmarks alone.
-3. **Statistical Significance & Outlier-Dominance Audit (`audit.py significance`):** Run paired Diebold-Mariano (with block HAC lag on sequential data) / Wilcoxon across multi-seed (`>=3`) `full`-scale runs. Flag if a single dataset carries `>50%` of the headline average or if p-values fail multiple-testing correction.
-4. **Honest Claim & Regime-Boundary Statement (Written Verdict):** Explicitly state:
-   - Exact baselines beaten (and exact baselines NOT beaten),
-   - Whether **ranking** improved or only **calibration**,
-   - Exact activation / win rate across unseen datasets (including nulls and losses),
-   - **Mathematical failure & OOD boundary** (e.g., interpolation vs OOD extrapolation, regime limits),
-   - Untouched one-shot test evaluation + final `gordon-ramsay` `PASS` audit + `ledger.py report`.
-5. **Clean Shutdown (Optional):** Leave the localhost MnM viewer running while the user reads the debate, or stop it with `python "<skill_dir>/scripts/chat.py" stop --dir .mnm`.
+1. **Ablation:** each component earns its place against the strongest matched baseline.
+2. **External validity:** freeze all choices, then test on unseen real datasets plus null/noise checks. Synthetic-only wins are not general claims.
+3. **Significance:** `audit.py significance` (paired Diebold-Mariano, HAC lag for sequential data) across ≥3 seeds at `full` scale; `audit.py suite-check` to catch one dataset carrying the average.
+4. **Written claim:** baselines beaten and not beaten; ranking vs calibration-only; win rate on unseen data including losses; where it is expected to fail (OOD, regime limits); one-shot test result; Gordon's `PASS`; `ledger.py report`.
+5. Leave the viewer running for the user, or `chat.py stop --dir .mnm`.

@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""CLI helper for the MnM (Make No Mistake) live iOS Messages localhost viewer.
+"""CLI helper for the MnM (Make No Mistake) localhost chat viewer.
 
 Commands:
   python chat.py start  [--dir .mnm] [--title "MnM: Fraud ML"] [--ledger experiments.tsv] [--bind 127.0.0.1] [--no-open]
-  python chat.py post   [--dir .mnm] --who einstein --text "bubble 1 || bubble 2" [--reply-to msg_id] [--exp exp03] [--evidence "..."] [--artifact path]
+  python chat.py post   [--dir .mnm] --who euler --text "bubble 1 || bubble 2" [--reply-to msg_id] [--exp exp03] [--evidence "..."] [--artifact path]
   python chat.py agent  [--dir .mnm] --who socrates --model "Opus" --status working --task "Auditing split" --tokens 14200 [--tokens-in 9800] [--tokens-out 4400]
   python chat.py typing [--dir .mnm] --who gordon-ramsay [--off]
-  python chat.py react  [--dir .mnm] --id msg_id --who karen --emoji "💀"
   python chat.py inbox  [--dir .mnm]
   python chat.py stop   [--dir .mnm]
 """
@@ -201,14 +200,6 @@ def cmd_typing(args):
     tfile.write_text(json.dumps(tdata), encoding="utf-8")
 
 
-def cmd_react(args):
-    state_dir = Path(args.dir).resolve()
-    state_dir.mkdir(parents=True, exist_ok=True)
-    rec = {"id": args.id, "who": args.who, "emoji": args.emoji}
-    with open(state_dir / "reactions.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(rec) + "\n")
-
-
 def cmd_inbox(args):
     inbox_file = Path(args.dir).resolve() / "user_inbox.jsonl"
     if not inbox_file.exists():
@@ -241,7 +232,7 @@ def main():
     ps.add_argument("--port", type=int, default=8765)
     ps.add_argument("--bind", default="127.0.0.1", help="Host interface to bind (use 0.0.0.0 for LAN/mobile)")
     ps.add_argument("--title", default="MnM")
-    ps.add_argument("--subtitle", default="5 People · Make No Mistake")
+    ps.add_argument("--subtitle", default="Make No Mistake")
     ps.add_argument("--ledger", default=None)
     ps.add_argument("--no-open", action="store_true")
     ps.set_defaults(func=cmd_start)
@@ -251,7 +242,7 @@ def main():
     pp.add_argument(
         "--who",
         required=True,
-        choices=["zuck", "einstein", "gordon-ramsay", "socrates", "karen", "user", "system"],
+        choices=["zuck", "euler", "gordon-ramsay", "socrates", "karen", "user", "system"],
     )
     pp.add_argument("--text", default="")
     pp.add_argument("--text-file", default=None)
@@ -264,7 +255,7 @@ def main():
 
     pa = sub.add_parser("agent", help="Update an agent's live model, token usage, status, and task")
     pa.add_argument("--dir", default=".mnm")
-    pa.add_argument("--who", required=True, choices=["zuck", "einstein", "gordon-ramsay", "socrates", "karen"])
+    pa.add_argument("--who", required=True, choices=["zuck", "euler", "gordon-ramsay", "socrates"])
     pa.add_argument("--model", default=None)
     pa.add_argument("--provider", default=None)
     pa.add_argument("--status", default=None, choices=["idle", "working", "auditing", "waiting", "done"])
@@ -279,13 +270,6 @@ def main():
     pt.add_argument("--who", required=True)
     pt.add_argument("--off", action="store_true")
     pt.set_defaults(func=cmd_typing)
-
-    pr = sub.add_parser("react")
-    pr.add_argument("--dir", default=".mnm")
-    pr.add_argument("--id", required=True)
-    pr.add_argument("--who", required=True)
-    pr.add_argument("--emoji", required=True)
-    pr.set_defaults(func=cmd_react)
 
     pi = sub.add_parser("inbox")
     pi.add_argument("--dir", default=".mnm")

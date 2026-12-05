@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""MnM (Make No Mistake) localhost native iOS 18 Messages PM & Research Console.
+"""MnM (Make No Mistake) localhost research console in an iOS Messages layout.
 
 Zero external dependencies. Features:
-- Transparent spring-animated 3D plush Dot avatars (zero box/circle background)
-- Tap any avatar to inspect live model, provider, token usage, and current task
-- Tap any technical claim / experiment pill to inspect supporting metrics & evidence
-- Interactive @mention autocomplete in composer + threaded replies + quick PM directives
-- Frosted-glass iOS 18 Tapback overlay, zero-flicker incremental DOM, and live Ledger sheet
+- Static council avatars; tap one to inspect its live model, provider, tokens and task
+- Tap any experiment / evidence chip to inspect the supporting metrics
+- @mention autocomplete, threaded replies and quick manager directives
+- Live experiment ledger sheet; Karen alerts are posted by ledger.py (0 tokens)
 """
 
 import argparse
@@ -31,67 +30,67 @@ MEMBERS = {
     "zuck": {
         "id": "zuck",
         "name": "Zuck",
-        "role": "Coordinator · Coder & PM",
+        "role": "Builder",
         "side": "right",
         "accent": "#0A84FF",
         "initials": "MZ",
         "avatar": "/avatars/zuck.png",
         "default_model": "Primary Flagship",
         "default_provider": "Parent session",
-        "default_task": "Coordinating experiments & logging ledger",
+        "default_task": "Writing code, running experiments, logging the ledger",
     },
-    "einstein": {
-        "id": "einstein",
-        "name": "Albert Einstein",
-        "role": "Researcher · Papers & Fast Libs",
+    "euler": {
+        "id": "euler",
+        "name": "Euler",
+        "role": "Prior-Art Scout",
         "side": "left",
         "accent": "#30D158",
-        "initials": "AE",
-        "avatar": "/avatars/einstein.png",
+        "initials": "LE",
+        "avatar": "/avatars/euler.png",
         "default_model": "Fast Mid-Tier",
         "default_provider": "Scout tier",
-        "default_task": "Scouting papers, Rust/C++ crates & math",
+        "default_task": "Finding existing papers, repos, theorems and fast libraries",
     },
     "gordon-ramsay": {
         "id": "gordon-ramsay",
         "name": "Gordon Ramsay",
-        "role": "Murphy's Law · Falsifier",
+        "role": "Code & Math Falsifier",
         "side": "left",
         "accent": "#FF453A",
         "initials": "GR",
         "avatar": "/avatars/gordon-ramsay.png",
         "default_model": "Cross-Family Verifier",
         "default_provider": "High-precision tier",
-        "default_task": "Auditing splits, leakage, math & baselines",
+        "default_task": "Checking code, splits, leakage, math and baselines",
     },
     "socrates": {
         "id": "socrates",
         "name": "Socrates",
-        "role": "Pure Socratic Gadfly",
+        "role": "Questions Only",
         "side": "left",
         "accent": "#BF5AF2",
         "initials": "SO",
         "avatar": "/avatars/socrates.png",
         "default_model": "Cross-Family Flagship",
         "default_provider": "Deep reasoning tier",
-        "default_task": "Questioning assumptions & fairness",
+        "default_task": "Questioning assumptions and fairness",
     },
     "karen": {
         "id": "karen",
         "name": "Karen",
-        "role": "ROI Cop · 0ms Watchdog",
+        "role": "Watchdog, 0 tokens",
         "side": "left",
         "accent": "#FF9F0A",
         "initials": "KR",
         "avatar": "/avatars/karen.png",
-        "default_model": "0-Token Script + Mini",
-        "default_provider": "ledger.py + fast triage",
-        "default_task": "Guarding budget, stalls & overfit gaps",
+        "default_model": "None (deterministic)",
+        "default_provider": "ledger.py alerts",
+        "default_task": "Flags stalls, slow runs, overfit gaps and fake wins",
     },
     "user": {
         "id": "user",
         "name": "You",
-        "role": "The Manager",
+        "role": "Manager",
         "side": "right",
         "accent": "#34C759",
         "initials": "YOU",
@@ -131,8 +130,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
     --input-border: rgba(255, 255, 255, 0.18);
     --input-bg: rgba(28, 28, 30, 0.78);
     --code-bg: rgba(255, 255, 255, 0.12);
-    --tapback-bg: #323236;
-    --tapback-me: #0a84ff;
     --glass-bg: rgba(30, 30, 35, 0.94);
     --glass-border: rgba(255, 255, 255, 0.16);
     --phone-ring: rgba(255, 255, 255, 0.13);
@@ -160,8 +157,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
     --input-border: rgba(0, 0, 0, 0.15);
     --input-bg: rgba(255, 255, 255, 0.94);
     --code-bg: rgba(0, 0, 0, 0.07);
-    --tapback-bg: #e5e5ea;
-    --tapback-me: #007aff;
     --glass-bg: rgba(255, 255, 255, 0.94);
     --glass-border: rgba(0, 0, 0, 0.09);
     --phone-ring: rgba(0, 0, 0, 0.09);
@@ -233,7 +228,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .dot-btn.dim { opacity: 0.28; }
   .dot-btn img {
     width: 40px; height: 40px; object-fit: contain; background: transparent;
-    filter: var(--dot-shadow); will-change: transform; pointer-events: none;
+    filter: var(--dot-shadow); pointer-events: none;
   }
   .dot-status-pip {
     position: absolute; right: 2px; bottom: 1px;
@@ -287,14 +282,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
     display: flex; align-items: flex-end; gap: 8px;
     transition: opacity 0.22s ease, transform 0.28s var(--spring);
   }
-  .row.enter { animation: msg-in 0.34s var(--spring) both; }
-  @keyframes msg-in {
-    from { opacity: 0; transform: translateY(10px) scale(0.96); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-  }
+  .row.enter { animation: msg-in 0.15s ease-out both; }
+  @keyframes msg-in { from { opacity: 0; } to { opacity: 1; } }
   .row.cluster-start { margin-top: 12px; }
   .row.right { justify-content: flex-end; }
-  .row.has-tapbacks { margin-top: 16px; }
 
   /* Floating transparent 3D plush Dot pfp — tap to inspect agent! */
   .av-slot {
@@ -304,7 +295,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   }
   .msg-dot {
     width: 34px; height: 34px; object-fit: contain; background: transparent;
-    cursor: pointer; filter: var(--dot-shadow); will-change: transform; user-select: none;
+    cursor: pointer; filter: var(--dot-shadow); user-select: none;
   }
 
   .col { display: flex; flex-direction: column; max-width: 76%; position: relative; }
@@ -314,6 +305,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
     margin: 0 0 3px 13px; cursor: pointer; width: fit-content;
   }
   .sender-name:hover { color: var(--text); }
+  .sender-role { opacity: 0.75; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 
   .reply-quote {
     font-size: 12px; color: var(--muted);
@@ -415,28 +410,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .claim-dot.warn { background: #ff9f0a; }
   .claim-dot.kill { background: #ff453a; }
 
-  /* Authentic iOS Tapback Badges */
-  .tapbacks {
-    display: flex; gap: 3px; position: absolute; top: -14px; right: -8px;
-    z-index: 4; pointer-events: none;
-  }
-  .row.right .tapbacks { right: auto; left: -8px; }
-  .tapback {
-    background: var(--tapback-bg); border: 2px solid var(--phone-bg);
-    border-radius: 14px; min-width: 27px; height: 25px; padding: 0 6px;
-    display: inline-flex; align-items: center; justify-content: center;
-    font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,0.28);
-    animation: tap-pop 0.34s var(--spring) both;
-  }
-  .tapback.mine { background: var(--tapback-me); }
-  @keyframes tap-pop {
-    0% { opacity: 0; transform: scale(0.35) translateY(6px); }
-    65% { opacity: 1; transform: scale(1.14) translateY(-1px); }
-    100% { opacity: 1; transform: scale(1) translateY(0); }
-  }
   .receipt { font-size: 11px; font-weight: 500; color: var(--muted); margin: 4px 6px 0; }
 
-  /* Floating iOS 18 Tapback + Action Overlay (React, Reply, Inspect, Copy) */
+  /* Message action overlay (Reply, Ask Socrates, Copy) */
   .tap-overlay {
     position: absolute; inset: 0; z-index: 25;
     background: rgba(0, 0, 0, 0.36);
@@ -450,18 +426,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
     transition: transform 0.28s var(--spring), opacity 0.18s ease;
   }
   .tap-overlay.open .tap-stack { transform: scale(1) translateY(0); opacity: 1; }
-  .tap-picker {
-    display: flex; align-items: center; gap: 3px; padding: 5px 9px; border-radius: 999px;
-    background: var(--glass-bg); backdrop-filter: blur(28px) saturate(180%);
-    -webkit-backdrop-filter: blur(28px) saturate(180%);
-    border: 0.5px solid var(--glass-border); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
-  }
-  .tap-opt {
-    width: 37px; height: 37px; border-radius: 50%; border: none; background: transparent;
-    font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center;
-    transition: transform 0.18s var(--spring), background 0.15s ease;
-  }
-  .tap-opt:hover { transform: scale(1.26) translateY(-3px); background: var(--code-bg); }
   .tap-actions {
     display: flex; gap: 6px; justify-content: center;
   }
@@ -476,7 +440,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   }
   .tap-act-btn:active { transform: scale(0.94); }
   .row.spotlight { position: relative; z-index: 26; }
-  .row.spotlight .bubble { transform: scale(1.02); box-shadow: 0 14px 36px rgba(0,0,0,0.42); }
+  .row.spotlight .bubble { box-shadow: 0 0 0 2px var(--link); }
 
   /* Authentic iOS 3-dot Typing Bubble */
   .typing-bubble {
@@ -490,8 +454,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .typing-dot:nth-child(2) { animation-delay: 0.18s; }
   .typing-dot:nth-child(3) { animation-delay: 0.36s; }
   @keyframes bounce {
-    0%, 60%, 100% { transform: translateY(0); opacity: 0.42; }
-    30% { transform: translateY(-4px); opacity: 1; }
+    0%, 60%, 100% { opacity: 0.35; }
+    30% { opacity: 1; }
   }
 
   /* Floating Composer + Reply Banner + @mention Autocomplete */
@@ -721,17 +685,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <div class="home-indicator"><div class="home-bar"></div></div>
     </div>
 
-    <!-- Floating iOS 18 Tapback + Action Overlay -->
+    <!-- Message actions -->
     <div class="tap-overlay" id="tapOverlay">
       <div class="tap-stack" id="tapStack" onclick="event.stopPropagation()">
-        <div class="tap-picker" id="tapPicker">
-          <button type="button" class="tap-opt" data-emoji="❤️" aria-label="Love">❤️</button>
-          <button type="button" class="tap-opt" data-emoji="👍" aria-label="Like">👍</button>
-          <button type="button" class="tap-opt" data-emoji="👎" aria-label="Dislike">👎</button>
-          <button type="button" class="tap-opt" data-emoji="😂" aria-label="Haha">😂</button>
-          <button type="button" class="tap-opt" data-emoji="‼️" aria-label="Emphasize">‼️</button>
-          <button type="button" class="tap-opt" data-emoji="💀" aria-label="Skull">💀</button>
-        </div>
         <div class="tap-actions">
           <button type="button" class="tap-act-btn" id="actReply">↩ Reply</button>
           <button type="button" class="tap-act-btn" id="actAudit">Ask @socrates</button>
@@ -771,10 +727,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <div class="card">
             <div class="kv-k" style="margin-bottom:8px;">Quick Manager Directives</div>
             <div class="pm-grid">
-              <button type="button" class="ios-btn" data-directive="@gordon-ramsay run a full leakage & split audit on our latest run">Leakage Audit</button>
+              <button type="button" class="ios-btn" data-directive="@gordon-ramsay audit the latest run for leakage, split and math bugs">Leakage Audit</button>
               <button type="button" class="ios-btn" data-directive="@socrates challenge our strongest claim with pure questions">Socratic Check</button>
-              <button type="button" class="ios-btn" data-directive="@einstein find a faster Rust/C++ repo or stronger baseline">Scout SOTA</button>
-              <button type="button" class="ios-btn primary" data-directive="@karen @zuck summarize ROI, best verified metric, and whether we should ship or pivot">Ship / Pivot</button>
+              <button type="button" class="ios-btn" data-directive="@euler find existing papers, repos or a stronger baseline for this">Find Prior Art</button>
+              <button type="button" class="ios-btn primary" data-directive="@zuck summarize the best verified metric, open alerts, and whether we should ship or pivot">Ship / Pivot</button>
             </div>
           </div>
         </div>
@@ -808,7 +764,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 </div>
 
 <script>
-const ORDER = ["einstein", "gordon-ramsay", "socrates", "karen", "zuck"];
+const ORDER = ["euler", "gordon-ramsay", "socrates", "karen", "zuck"];
 const state = {
   data: null,
   filter: null,
@@ -818,54 +774,7 @@ const state = {
   headerBuilt: false,
   mentionIdx: 0,
   mentionMatches: [],
-  pointer: { x: window.innerWidth / 2, y: window.innerHeight / 2 },
-  springs: new WeakMap(),
 };
-
-/* ---------- 60fps Damped Spring Physics for Floating Transparent 3D Dots ---------- */
-function getSpring(el) {
-  let s = state.springs.get(el);
-  if (!s) {
-    s = { sx: 1, vx: 0, sy: 1, vy: 0, rot: 0, vrot: 0, phase: Math.random() * Math.PI * 2, speed: 1.5 + Math.random() * 0.55 };
-    state.springs.set(el, s);
-  }
-  return s;
-}
-function boopDot(el, intensity = 1) {
-  const s = getSpring(el);
-  s.vx += 4.2 * intensity;
-  s.vy -= 4.6 * intensity;
-  s.vrot += (Math.random() > 0.5 ? 1 : -1) * 140 * intensity;
-}
-window.addEventListener("pointermove", (e) => { state.pointer.x = e.clientX; state.pointer.y = e.clientY; }, { passive: true });
-
-let lastFrame = performance.now();
-function tickSprings(now) {
-  const dt = Math.min(0.032, (now - lastFrame) / 1000);
-  lastFrame = now;
-  const t = now / 1000;
-  for (const el of document.querySelectorAll(".live-dot")) {
-    const s = getSpring(el);
-    const isTyping = el.dataset.typing === "1";
-    const k = 220, d = 14;
-    s.vx += (-k * (s.sx - 1) - d * s.vx) * dt; s.sx += s.vx * dt;
-    s.vy += (-k * (s.sy - 1) - d * s.vy) * dt; s.sy += s.vy * dt;
-    s.vrot += (-160 * s.rot - 12 * s.vrot) * dt; s.rot += s.vrot * dt;
-
-    const rect = el.getBoundingClientRect();
-    let gx = 0, gy = 0;
-    if (rect.width > 0) {
-      gx = Math.max(-1, Math.min(1, (state.pointer.x - (rect.left + rect.width / 2)) / 260));
-      gy = Math.max(-1, Math.min(1, (state.pointer.y - (rect.top + rect.height / 2)) / 260));
-    }
-    const breatheY = isTyping ? Math.sin(t * 7.5 + s.phase) * -2.6 : Math.sin(t * s.speed + s.phase) * -1.4;
-    const breatheScale = isTyping ? 1 + Math.sin(t * 7.5 + s.phase) * 0.05 : 1 + Math.sin(t * s.speed + s.phase) * 0.022;
-    const tilt = (isTyping ? Math.sin(t * 6 + s.phase) * 7 : gx * 6.5) + s.rot;
-    el.style.transform = `translate3d(${(gx * 2.2).toFixed(2)}px, ${(gy * 1.4 + breatheY).toFixed(2)}px, 0) rotate(${tilt.toFixed(2)}deg) scale(${(s.sx * breatheScale).toFixed(3)}, ${(s.sy * breatheScale).toFixed(3)})`;
-  }
-  requestAnimationFrame(tickSprings);
-}
-requestAnimationFrame(tickSprings);
 
 /* ---------- Helpers ---------- */
 function updateClock() {
@@ -933,7 +842,7 @@ function renderInline(line) {
   s = esc(s);
   s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   s = s.replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
-  s = s.replace(/(^|\s)(@(?:zuck|einstein|gordon-ramsay|socrates|karen))\b/gi, (_, pre, tag) => {
+  s = s.replace(/(^|\s)(@(?:zuck|euler|gordon-ramsay|socrates))\b/gi, (_, pre, tag) => {
     const id = tag.slice(1).toLowerCase();
     return `${pre}<span class="mention-tag" data-inspect-agent="${id}">${tag}</span>`;
   });
@@ -1021,7 +930,7 @@ function renderHeader(data) {
       btn.dataset.who = id;
       btn.title = `${m.name} — tap to inspect model, tokens & task`;
       const img = document.createElement("img");
-      img.className = "live-dot";
+      img.className = "hdr-dot";
       img.src = m.avatar;
       img.alt = m.name;
       const pip = document.createElement("span");
@@ -1030,7 +939,6 @@ function renderHeader(data) {
       btn.appendChild(pip);
       btn.onclick = (e) => {
         e.stopPropagation();
-        boopDot(img, 1.15);
         openAgentInspector(id);
       };
       stack.appendChild(btn);
@@ -1141,12 +1049,6 @@ function renderLedger(ledger) {
 }
 
 /* ---------- Zero-Flicker Incremental Feed Rendering ---------- */
-function renderTapbacksHtml(reacts) {
-  if (!reacts || !reacts.length) return "";
-  return `<div class="tapbacks">${reacts.map(r =>
-    `<span class="tapback${r.who === "user" ? " mine" : ""}" title="${esc(r.who)}">${esc(r.emoji)}</span>`
-  ).join("")}</div>`;
-}
 
 function renderClaimsHtml(msg) {
   const expIds = detectLinkedExps(msg);
@@ -1192,21 +1094,10 @@ function renderFeed(data, forceScroll, fullRebuild = false) {
     const clusterEnd = !next || next.who !== m.who;
     const member = data.members[m.who] || { name: m.who, side: "left", avatar: "/avatars/zuck.png" };
     const isRight = member.side === "right";
-    const reacts = m.reactions || [];
 
     const existing = feed.querySelector(`[data-rowid="${CSS.escape(m.id)}"]`);
     if (existing) {
       existing.classList.toggle("tail", clusterEnd);
-      existing.classList.toggle("has-tapbacks", reacts.length > 0);
-      const wrap = existing.querySelector(".bubble-wrap");
-      if (wrap) {
-        const nextSig = JSON.stringify(reacts);
-        if (wrap.dataset.tapSig !== nextSig) {
-          wrap.dataset.tapSig = nextSig;
-          wrap.querySelector(".tapbacks")?.remove();
-          if (reacts.length) wrap.insertAdjacentHTML("afterbegin", renderTapbacksHtml(reacts));
-        }
-      }
       const oldRec = existing.querySelector(".receipt");
       const wantRec = isRight && i === msgs.length - 1;
       if (wantRec && !oldRec) existing.querySelector(".col")?.insertAdjacentHTML("beforeend", `<div class="receipt">Delivered</div>`);
@@ -1226,14 +1117,14 @@ function renderFeed(data, forceScroll, fullRebuild = false) {
     row.className = [
       "row", isRight ? "right" : "left", m.who === "user" ? "user-msg" : "",
       clusterStart ? "cluster-start" : "", clusterEnd ? "tail" : "",
-      reacts.length ? "has-tapbacks" : "", !fullRebuild ? "enter" : "",
+      !fullRebuild ? "enter" : "",
     ].filter(Boolean).join(" ");
 
     const replyObj = m.reply_to ? msgById[m.reply_to] : null;
     const replyHtml = replyObj ? `<div class="reply-quote">${esc(cleanQuote(replyObj.text).slice(0, 56))}</div>` : "";
-    const nameHtml = (!isRight && clusterStart) ? `<div class="sender-name" onclick="openAgentInspector('${esc(m.who)}')">${esc(member.name)}</div>` : "";
+    const nameHtml = (!isRight && clusterStart) ? `<div class="sender-name" onclick="openAgentInspector('${esc(m.who)}')">${esc(member.name)} <span class="sender-role">(${esc(member.role)})</span></div>` : "";
     const avHtml = !isRight
-      ? `<div class="av-slot">${clusterEnd ? `<img class="msg-dot live-dot" src="${member.avatar}" alt="${esc(member.name)}" title="Tap to inspect ${esc(member.name)}" onclick="boopDot(this, 1.2); openAgentInspector('${esc(m.who)}')" />` : ""}</div>`
+      ? `<div class="av-slot">${clusterEnd ? `<img class="msg-dot" src="${member.avatar}" alt="${esc(member.name)}" title="Tap to inspect ${esc(member.name)}" onclick="openAgentInspector('${esc(m.who)}')" />` : ""}</div>`
       : "";
     const receiptHtml = (isRight && i === msgs.length - 1) ? `<div class="receipt">Delivered</div>` : "";
 
@@ -1242,8 +1133,7 @@ function renderFeed(data, forceScroll, fullRebuild = false) {
       <div class="col" data-msgid="${esc(m.id)}">
         ${nameHtml}
         ${replyHtml}
-        <div class="bubble-wrap" data-tap-sig='${esc(JSON.stringify(reacts))}'>
-          ${renderTapbacksHtml(reacts)}
+        <div class="bubble-wrap">
           <div class="bubble">${renderText(m.text)}${renderClaimsHtml(m)}</div>
         </div>
         ${receiptHtml}
@@ -1264,7 +1154,7 @@ function renderFeed(data, forceScroll, fullRebuild = false) {
     bub.onclick = (e) => {
       if (window.getSelection()?.toString()) return;
       e.stopPropagation();
-      openTapback(m.id, row, bub);
+      openActions(m.id, row, bub);
     };
 
     feed.appendChild(row);
@@ -1276,7 +1166,7 @@ function renderFeed(data, forceScroll, fullRebuild = false) {
     const row = document.createElement("div");
     row.className = "row left cluster-start tail typing-row enter";
     row.innerHTML = `
-      <div class="av-slot"><img class="msg-dot live-dot" data-typing="1" src="${member.avatar}" alt="${esc(member.name)}" onclick="boopDot(this, 1.2); openAgentInspector('${esc(who)}')" /></div>
+      <div class="av-slot"><img class="msg-dot" data-typing="1" src="${member.avatar}" alt="${esc(member.name)}" onclick="openAgentInspector('${esc(who)}')" /></div>
       <div class="col">
         <div class="sender-name" onclick="openAgentInspector('${esc(who)}')">${esc(member.name)}</div>
         <div class="typing-bubble"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></div>
@@ -1310,7 +1200,7 @@ window.openAgentInspector = (id) => {
   document.getElementById("agentBody").innerHTML = `
     <div class="card">
       <div class="agent-hero">
-        <img class="live-dot" data-typing="${isBusy ? "1" : "0"}" src="${info.avatar}" alt="${esc(info.name)}" onclick="boopDot(this, 1.35)" />
+        <img data-typing="${isBusy ? "1" : "0"}" src="${info.avatar}" alt="${esc(info.name)}" />
         <div>
           <div class="agent-name">${esc(info.name)}</div>
           <div class="agent-role">${esc(info.role)}</div>
@@ -1410,13 +1300,13 @@ function openEvidenceDrawer(msgId, expId) {
 document.getElementById("evClose").onclick = () => evidenceBackdrop.classList.remove("open");
 evidenceBackdrop.onclick = () => evidenceBackdrop.classList.remove("open");
 
-/* ---------- Floating iOS 18 Tapback & Message Actions ---------- */
+/* ---------- Message Actions ---------- */
 const tapOverlay = document.getElementById("tapOverlay");
 const tapStack = document.getElementById("tapStack");
 let spotlightRow = null;
 
-function openTapback(msgId, rowEl, bubbleEl) {
-  closeTapback();
+function openActions(msgId, rowEl, bubbleEl) {
+  closeActions();
   state.activeMsgId = msgId;
   spotlightRow = rowEl;
   rowEl.classList.add("spotlight");
@@ -1426,42 +1316,24 @@ function openTapback(msgId, rowEl, bubbleEl) {
   const stackW = 266;
   let left = (bRect.left - phoneRect.left) + (bRect.width / 2) - (stackW / 2);
   left = Math.max(12, Math.min(phoneRect.width - stackW - 12, left));
-  let top = (bRect.top - phoneRect.top) - 98;
+  let top = (bRect.top - phoneRect.top) - 48;
   if (top < 118) top = (bRect.bottom - phoneRect.top) + 10;
 
   tapStack.style.left = `${left}px`;
   tapStack.style.top = `${top}px`;
   tapOverlay.classList.add("open");
 }
-function closeTapback() {
+function closeActions() {
   tapOverlay.classList.remove("open");
   if (spotlightRow) { spotlightRow.classList.remove("spotlight"); spotlightRow = null; }
   state.activeMsgId = null;
 }
-tapOverlay.onclick = closeTapback;
+tapOverlay.onclick = closeActions;
 
-tapStack.querySelectorAll(".tap-opt").forEach((btn) => {
-  btn.onclick = async () => {
-    const id = state.activeMsgId;
-    const emoji = btn.dataset.emoji;
-    closeTapback();
-    if (!id) return;
-    const msg = (state.data?.messages || []).find(m => m.id === id);
-    if (msg) {
-      msg.reactions = [...(msg.reactions || []), { who: "user", emoji }];
-      renderFeed(state.data, false, false);
-    }
-    await fetch("/api/react", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, who: "user", emoji }),
-    });
-    poll(true);
-  };
-});
 
 document.getElementById("actReply").onclick = () => {
   const msg = (state.data?.messages || []).find(m => m.id === state.activeMsgId);
-  closeTapback();
+  closeActions();
   if (!msg) return;
   state.replyToId = msg.id;
   const whoName = state.data?.members?.[msg.who]?.name || msg.who;
@@ -1471,13 +1343,13 @@ document.getElementById("actReply").onclick = () => {
 };
 document.getElementById("actAudit").onclick = () => {
   const msg = (state.data?.messages || []).find(m => m.id === state.activeMsgId);
-  closeTapback();
+  closeActions();
   if (!msg) return;
   prefillComposer(`@socrates challenge this: "${cleanQuote(msg.text).slice(0, 64)}" `);
 };
 document.getElementById("actCopy").onclick = () => {
   const msg = (state.data?.messages || []).find(m => m.id === state.activeMsgId);
-  closeTapback();
+  closeActions();
   if (msg && navigator.clipboard) navigator.clipboard.writeText(msg.text).catch(() => {});
 };
 document.getElementById("replyCancel").onclick = () => {
@@ -1546,7 +1418,7 @@ document.getElementById("atBtn").onclick = () => {
 };
 
 async function sendUserMessage(text, replyTo = null) {
-  const mentions = [...text.matchAll(/@(zuck|einstein|gordon-ramsay|socrates|karen)\b/gi)].map(m => m[1].toLowerCase());
+  const mentions = [...text.matchAll(/@(zuck|euler|gordon-ramsay|socrates)\b/gi)].map(m => m[1].toLowerCase());
   if (state.data) {
     const optMsg = { id: "opt_" + Date.now(), who: "user", text, time: document.getElementById("clock").textContent };
     if (replyTo) optMsg.reply_to = replyTo;
@@ -1596,6 +1468,8 @@ function setTheme(theme) {
 }
 document.getElementById("segDark").onclick = () => setTheme("dark");
 document.getElementById("segLight").onclick = () => setTheme("light");
+setTheme(new URLSearchParams(location.search).get("theme")
+  || (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
 
 document.querySelectorAll("[data-directive]").forEach((btn) => {
   btn.onclick = async () => {
@@ -1606,7 +1480,7 @@ document.querySelectorAll("[data-directive]").forEach((btn) => {
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    closeTapback();
+    closeActions();
     mentionMenu.classList.remove("open");
     sheetBackdrop.classList.remove("open");
     agentBackdrop.classList.remove("open");
@@ -1665,23 +1539,6 @@ def read_state(state_dir: Path, ledger_path: Optional[Path]):
                 continue
             try:
                 msgs.append(json.loads(line))
-            except Exception:
-                pass
-
-    react_file = state_dir / "reactions.jsonl"
-    if react_file.exists():
-        by_id = {m.get("id"): m for m in msgs}
-        for line in react_file.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                r = json.loads(line)
-                target = by_id.get(r.get("id"))
-                if target is not None:
-                    target.setdefault("reactions", []).append(
-                        {"who": r.get("who", ""), "emoji": r.get("emoji", "")}
-                    )
             except Exception:
                 pass
 
@@ -1798,7 +1655,7 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list)
                 text = str(data.get("text", "")).strip()
                 if text:
                     mentions = data.get("mentions") or [
-                        m.lower() for m in re.findall(r"@(zuck|einstein|gordon-ramsay|socrates|karen)\b", text, flags=re.I)
+                        m.lower() for m in re.findall(r"@(zuck|euler|gordon-ramsay|socrates)\b", text, flags=re.I)
                     ]
                     msg = {
                         "id": f"u_{int(time.time()*1000)}",
@@ -1814,18 +1671,6 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list)
                         f.write(json.dumps(msg) + "\n")
                     with open(state_dir / "user_inbox.jsonl", "a", encoding="utf-8") as f:
                         f.write(json.dumps(msg) + "\n")
-                self._send(200, b'{"ok":true}', "application/json")
-                return
-
-            if parsed.path == "/api/react":
-                rec = {
-                    "id": str(data.get("id", "")),
-                    "who": str(data.get("who", "user")),
-                    "emoji": str(data.get("emoji", "🔥")),
-                }
-                if rec["id"]:
-                    with open(state_dir / "reactions.jsonl", "a", encoding="utf-8") as f:
-                        f.write(json.dumps(rec) + "\n")
                 self._send(200, b'{"ok":true}', "application/json")
                 return
 
