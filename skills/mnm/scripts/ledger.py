@@ -201,8 +201,9 @@ def verify_audit_log(audit_log_path: Optional[str], audit_id: Optional[str] = No
         if chk:
             latest_by_check[chk] = rec
 
-    leak_checks = ("duplicates", "group_overlap", "leak_scan")
-    for chk in leak_checks:
+    leak_checks = ("duplicates", "group_overlap", "leak_scan", "near_dup")
+    # A KILL on the judge means the metric itself can't be trusted.
+    for chk in leak_checks + ("judge_agreement",):
         rec = latest_by_check.get(chk)
         if rec and rec.get("verdict") == "KILL":
             return "KILL", chk

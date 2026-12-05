@@ -1,17 +1,24 @@
 ---
 name: mnm
 description: >-
-  MnM (Make No Mistake): rigorous ML research with a small review team. Deterministic
-  scripts check data leakage, splits, baselines and significance at 0 tokens (audit.py),
-  log every run with automatic alarms (ledger.py), and keep bias-separated memory for
-  reviewers (memory.py). A Scout, Reviewer and Questioner check the work at set points,
-  and a local chat panel shows it all. Use for any ML experiment where a wrong number
-  would be expensive: leakage, unfair baselines, one-seed wins, calibration-only gains.
+  MnM (Make No Mistake): rigorous ML research with a small review team, for any ML work:
+  planning how to build or fine-tune a model, experiments on tables, text, code or images,
+  and LLM fine-tuning scored by a model judge. Scripts check leakage, near-duplicates,
+  judge-vs-human agreement and significance at 0 tokens, log runs with alarms, and keep
+  bias-separated memory; a Scout, Reviewer and Questioner review at set points.
 ---
 
 # MnM — Make No Mistake
 
-Scripts catch the mistakes that can be measured, for free. Reviewers read only their own role file plus a bias-separated packet, and write plain technical prose.
+Scripts catch measurable mistakes for free; reviewers check the rest.
+
+## Pick a mode
+
+| The user has | Mode | Load |
+| :--- | :--- | :--- |
+| A question or plan, no runs yet | Consult: Scout + Questioner only | [protocols/consult.md](./protocols/consult.md) |
+| Data and a trusted metric | Experiment: startup below | [protocols/phase0-audit.md](./protocols/phase0-audit.md) |
+| Outputs judged by a model or people (generation, LLM fine-tuning) | Build the ruler, then Experiment | [protocols/metric-first.md](./protocols/metric-first.md) |
 
 ## Team
 
@@ -23,7 +30,7 @@ Scripts catch the mistakes that can be measured, for free. Reviewers read only t
 | Questioner | `questioner` | [agents/questioner.md](./agents/questioner.md) | After benchmarks or claimed wins; questions only |
 | Watchdog | `watchdog` | None. `ledger.py --chat-dir` posts alarms | Every logged run, 0 tokens |
 
-Which model runs each role: [references/model-routing.md](./references/model-routing.md).
+Models per role: [model-routing.md](./references/model-routing.md).
 
 ## Startup
 
@@ -39,7 +46,7 @@ Which model runs each role: [references/model-routing.md](./references/model-rou
    ```bash
    python "<skill_dir>/scripts/chat.py" start --dir .mnm --title "<goal>" --ledger experiments.tsv
    ```
-   In sandboxes that kill child processes, run `chat_server.py --dir .mnm --ledger experiments.tsv` as a daemon after writing `.mnm/meta.json`.
+   If the sandbox kills child processes, run `chat_server.py` the same way as a daemon.
 3. **Every run and message.** Log runs with `--chat-dir .mnm` so the Watchdog posts alarms. Report each reviewer's model and post its summary with evidence:
    ```bash
    python "<skill_dir>/scripts/chat.py" agent --dir .mnm --who <handle> --model "<model id>" --provider "<provider>" --status working --task "<task>"
@@ -68,13 +75,9 @@ Apply where they change a decision (a claimed win, plateau, pivot, pre-ship), no
 1. **Understand before tuning.** Before optimising a component, state its mechanism: what it computes, why that should help here, and which property of the data it relies on. A run that executes is not an explanation.
 2. **Label what each claim rests on.** Record it with the matching `memory.py add --kind`: measured (`discovery`, `error_slice`), derived (`proof`), untested (`hypothesis`, `assumption`). Resolve hypotheses by experiment with `memory.py resolve`.
 3. **A limit is a lead.** When a method helps in some slices and fails in others, record both with `--kind regime` and ask what the boundary says about the mechanism before dropping it.
-4. **Don't re-investigate settled findings.** Search memory first (`memory.py search`); packets already show settled items to every reviewer.
+4. **Don't re-investigate settled findings.** Search memory first (`memory.py search`); packets show settled items.
 5. **Ask why it matters.** For a result that survives review, write what it reveals beyond this task and who would adopt it over what they use now. Pre-ship requires it.
 
 ## Phases
 
-Load each file when you enter the phase.
-
-- [protocols/phase0-audit.md](./protocols/phase0-audit.md): hardware, leakage and split audits, honest baselines.
-- [protocols/iteration-loop.md](./protocols/iteration-loop.md): scale ladder, error slices, `INFO_GAIN`, when to wake whom.
-- [protocols/pre-ship.md](./protocols/pre-ship.md): ablations, external validity, significance, written claim.
+Load each when you enter it: [phase0-audit.md](./protocols/phase0-audit.md) (leakage, splits, baselines), [iteration-loop.md](./protocols/iteration-loop.md) (scale ladder, error slices, who to wake), [pre-ship.md](./protocols/pre-ship.md) (ablations, significance, written claim).

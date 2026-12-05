@@ -19,6 +19,9 @@ Run all applicable checks with `--audit-log .mnm/audits.jsonl`:
 - **Temporal / order scan** (lag-1 numeric/categorical stickiness + date/monotonic column detection):
   `python "<skill_dir>/scripts/audit.py" temporal --csv data.csv --target <y> --audit-log .mnm/audits.jsonl`
   - If `WARN_SEQUENTIAL` or `WARN_TIME_COLUMN`: random K-fold is **forbidden** — use chronological forward-chaining with an embargo gap or strict `GroupKFold`.
+- **Text, code, images, audio or any non-tabular data:** check train against val/test with `near-dup`. JSONL takes a `--field`, a `.txt` file holds one item per line, and a directory holds one item per file. Export images, audio or 3D as text first (captions, perceptual hashes, source code). Run `groups` on source IDs such as author, repo or asset pack.
+  `python "<skill_dir>/scripts/audit.py" near-dup --train train.jsonl --val val.jsonl --field prompt --strict --audit-log .mnm/audits.jsonl`
+- **Model-judged metric:** run `judge-agreement` first, following [metric-first.md](./metric-first.md).
 - **Label-permutation sanity check:** Train on shuffled `y_train`; performance must collapse to dummy level. If not, stop and find the leak.
 
 ## 3. Split Discipline & Honest Baselines

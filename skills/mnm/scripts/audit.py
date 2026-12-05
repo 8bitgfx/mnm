@@ -11,6 +11,8 @@ Subcommands:
   audit.py calibration  --y-true y.txt --y-prob p.txt [--bins 10] [--audit-log .mnm/audits.jsonl]
   audit.py significance --base loss_a.txt --cand loss_b.txt [--hac-lag 0] [--audit-log .mnm/audits.jsonl]
   audit.py suite-check  --deltas 0.015,0.016,0.000,... [--eps 1e-6] [--audit-log .mnm/audits.jsonl]
+  audit.py near-dup     --train a.jsonl|a.txt|dir/ --val b.jsonl|b.txt|dir/ [--field prompt] [--threshold 0.8] [--strict] [--audit-log ...]
+  audit.py judge-agreement --judge judge.txt --human human.txt [--human2 human_b.txt] [--audit-log ...]
 """
 
 import argparse
@@ -20,6 +22,7 @@ import json
 import math
 import re
 import sys
+import zlib
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -842,6 +845,204 @@ def cmd_suite_check(args: argparse.Namespace) -> None:
     print(json.dumps(out, indent=2))
 
 
+# ---------------------------------------------------------------------------
+# Any-modality checks: near-duplicate items and model-judge agreement
+# ---------------------------------------------------------------------------
+
+def load_items(path: str, field: Optional[str] = None) -> List[Tuple[str, str]]:
+    """Return (item_id, text) pairs from a .jsonl file, a text file (one item per line) or a directory (one item per file).
+
+    Any modality works if it is exported as text first: prompts, code, captions, perceptual hashes, SMILES, token ids.
+    """
+    pth = Path(path)
+    if pth.is_dir():
+        files = sorted(f for f in pth.rglob("*") if f.is_file())
+        return [(str(f.relative_to(pth)), f.read_text(encoding="utf-8", errors="replace")) for f in files]
+    items: List[Tuple[str, str]] = []
+    if pth.suffix.lower() == ".jsonl":
+        for i, line in enumerate(pth.read_text(encoding="utf-8").splitlines()):
+            if not line.strip():
+                continue
+            rec = json.loads(line)
+            if field:
+                val = rec.get(field, "")
+            else:
+                val = rec if isinstance(rec, str) else json.dumps(rec, sort_keys=True)
+            items.append((str(rec.get("id", i)) if isinstance(rec, dict) else str(i), val if isinstance(val, str) else json.dumps(val, sort_keys=True)))
+        return items
+    for i, line in enumerate(pth.read_text(encoding="utf-8").splitlines()):
+        if line.strip():
+            items.append((str(i), line))
+    return items
+
+
+def _normalize(text: str) -> str:
+    return re.sub(r"\s+", " ", text.lower()).strip()
+
+
+def _shingles(text: str, n: int) -> set:
+    if len(text) <= n:
+        return {zlib.crc32(text.encode("utf-8"))}
+    return {zlib.crc32(text[i:i + n].encode("utf-8")) for i in range(len(text) - n + 1)}
+
+
+def cmd_near_dup(args: argparse.Namespace) -> None:
+    tr = load_items(args.train, args.field)
+    va = load_items(args.val, args.field)
+    files = {"train": args.train, "val": args.val}
+    if not tr or not va:
+        out = {"check": "near_dup", "train_items": len(tr), "val_items": len(va), "verdict": "INCONCLUSIVE", "reason": "Empty split or missing --field"}
+        write_receipt(args.audit_log, out, files if all(Path(f).is_file() for f in files.values()) else None)
+        print(json.dumps(out, indent=2))
+        if args.strict:
+            sys.exit(2)
+        return
+
+    tr_norm = [_normalize(t) for _, t in tr]
+    va_norm = [_normalize(t) for _, t in va]
+    tr_exact = {hashlib.blake2b(t.encode("utf-8"), digest_size=12).hexdigest() for t in tr_norm}
+
+    # Bottom-k sketches find candidates; exact Jaccard on full shingle sets confirms them.
+    k = 32
+    tr_sh = [_shingles(t, args.ngram) for t in tr_norm]
+    postings: Dict[int, List[int]] = defaultdict(list)
+    for idx, sh in enumerate(tr_sh):
+        for h in sorted(sh)[:k]:
+            postings[h].append(idx)
+    cap = max(50, len(tr) // 100)  # skip boilerplate sketch values shared by many items
+
+    exact_hits, near_hits, examples = 0, 0, []
+    for (vid, _), vt in zip(va, va_norm):
+        if hashlib.blake2b(vt.encode("utf-8"), digest_size=12).hexdigest() in tr_exact:
+            exact_hits += 1
+            if len(examples) < 5:
+                examples.append({"val": vid, "similarity": 1.0})
+            continue
+        vs = _shingles(vt, args.ngram)
+        counts: Counter = Counter()
+        for h in sorted(vs)[:k]:
+            plist = postings.get(h)
+            if plist and len(plist) <= cap:
+                counts.update(plist)
+        best, best_idx = 0.0, None
+        for idx, _ in counts.most_common(20):
+            ts = tr_sh[idx]
+            j = len(vs & ts) / len(vs | ts)
+            if j > best:
+                best, best_idx = j, idx
+        if best >= args.threshold:
+            near_hits += 1
+            if len(examples) < 5:
+                examples.append({"val": vid, "train": tr[best_idx][0], "similarity": round(best, 3)})
+
+    affected = exact_hits + near_hits
+    pct = 100.0 * affected / len(va)
+    verdict = "PASS" if affected == 0 else ("WARN" if pct < 0.5 else "KILL")
+    out = {
+        "check": "near_dup",
+        "train_items": len(tr),
+        "val_items": len(va),
+        "exact_overlap": exact_hits,
+        "near_overlap": near_hits,
+        "val_overlap_pct": round(pct, 4),
+        "threshold_jaccard": args.threshold,
+        "char_ngram": args.ngram,
+        "examples": examples,
+        "verdict": verdict,
+    }
+    write_receipt(args.audit_log, out, files if all(Path(f).is_file() for f in files.values()) else None)
+    print(json.dumps(out, indent=2))
+    if verdict == "KILL" and args.strict:
+        sys.exit(2)
+
+
+def _ranks(xs: Sequence[float]) -> List[float]:
+    order = sorted(range(len(xs)), key=lambda i: xs[i])
+    ranks = [0.0] * len(xs)
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and xs[order[j + 1]] == xs[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            ranks[order[k]] = (i + j) / 2.0 + 1.0
+        i = j + 1
+    return ranks
+
+
+def spearman(xs: Sequence[float], ys: Sequence[float]) -> float:
+    return pearson(_ranks(xs), _ranks(ys))
+
+
+def cohen_kappa(a: Sequence[str], b: Sequence[str]) -> float:
+    n = len(a)
+    po = sum(1 for x, y in zip(a, b) if x == y) / n
+    ca, cb = Counter(a), Counter(b)
+    pe = sum(ca[c] * cb.get(c, 0) for c in ca) / (n * n)
+    return 1.0 if pe >= 1.0 else (po - pe) / (1.0 - pe)
+
+
+def _agreement(a: List[str], b: List[str], numeric: bool) -> float:
+    if numeric:
+        return spearman([float(x) for x in a], [float(x) for x in b])
+    return cohen_kappa(a, b)
+
+
+def cmd_judge_agreement(args: argparse.Namespace) -> None:
+    def lines(path: str) -> List[str]:
+        return [ln.strip() for ln in Path(path).read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+    judge, human = lines(args.judge), lines(args.human)
+    human2 = lines(args.human2) if args.human2 else None
+    files = {"judge": args.judge, "human": args.human}
+    if args.human2:
+        files["human2"] = args.human2
+    n = len(judge)
+    if n != len(human) or (human2 is not None and len(human2) != n):
+        print("ERROR: judge and human files must have the same number of non-empty lines, in the same item order.", file=sys.stderr)
+        sys.exit(1)
+
+    numeric = all(parse_float(x) is not None for x in judge + human + (human2 or []))
+    stat = "spearman" if numeric else "cohen_kappa"
+    judge_h = _agreement(judge, human, numeric)
+    out = {"check": "judge_agreement", "items": n, "statistic": stat, "judge_vs_human": round(judge_h, 4)}
+
+    if numeric and n > 3:
+        z = math.atanh(max(-0.999999, min(0.999999, judge_h)))
+        se = 1.0 / math.sqrt(n - 3)
+        out["judge_vs_human_95ci"] = [round(math.tanh(z - 1.96 * se), 4), round(math.tanh(z + 1.96 * se), 4)]
+
+    if human2 is not None:
+        ceiling = _agreement(human, human2, numeric)
+        judge_h2 = _agreement(judge, human2, numeric)
+        out["human_vs_human"] = round(ceiling, 4)
+        out["judge_vs_human2"] = round(judge_h2, 4)
+        mean_judge = (judge_h + judge_h2) / 2.0
+        out["judge_share_of_human_ceiling"] = round(mean_judge / ceiling, 4) if ceiling > 0 else None
+        if ceiling < 0.4:
+            verdict, reason = "WARN", "Humans disagree with each other; the target itself is ill-defined"
+        elif mean_judge >= 0.8 * ceiling:
+            verdict, reason = "PASS", "Judge agrees with humans nearly as well as humans agree with each other"
+        elif mean_judge >= 0.6 * ceiling:
+            verdict, reason = "WARN", "Judge tracks humans loosely; trust large gains only"
+        else:
+            verdict, reason = "KILL", "Judge disagrees with humans; optimising it optimises the wrong thing"
+    else:
+        lo = out.get("judge_vs_human_95ci", [judge_h])[0]
+        if judge_h >= 0.6 and lo >= 0.4:
+            verdict, reason = "PASS", "Strong agreement with human labels"
+        elif judge_h >= 0.4:
+            verdict, reason = "WARN", "Moderate agreement; add a second human rater to measure the ceiling"
+        else:
+            verdict, reason = "KILL", "Judge disagrees with humans; optimising it optimises the wrong thing"
+    if n < 30:
+        verdict, reason = "INCONCLUSIVE", f"Only {n} items; label at least 30 (50-100 recommended)"
+    out["verdict"] = verdict
+    out["reason"] = reason
+    write_receipt(args.audit_log, out, files)
+    print(json.dumps(out, indent=2))
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="MnM Deterministic ML Auditor (Make No Mistake)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -897,6 +1098,23 @@ def main() -> None:
     psu.add_argument("--eps", type=float, default=1e-6)
     psu.add_argument("--audit-log", default=None)
     psu.set_defaults(func=cmd_suite_check)
+
+    pn = sub.add_parser("near-dup", help="Exact + near-duplicate train/val overlap for text, code or any items exported as text")
+    pn.add_argument("--train", required=True, help=".jsonl, .txt (one item per line) or a directory (one item per file)")
+    pn.add_argument("--val", required=True)
+    pn.add_argument("--field", default=None, help="JSONL field to compare, e.g. prompt or code")
+    pn.add_argument("--threshold", type=float, default=0.8, help="Character n-gram Jaccard at or above which items count as near-duplicates")
+    pn.add_argument("--ngram", type=int, default=5)
+    pn.add_argument("--strict", action="store_true")
+    pn.add_argument("--audit-log", default=None)
+    pn.set_defaults(func=cmd_near_dup)
+
+    pj = sub.add_parser("judge-agreement", help="Does a model judge (LLM, VLM, classifier) agree with human labels or scores?")
+    pj.add_argument("--judge", required=True, help="One score or label per line, same item order as --human")
+    pj.add_argument("--human", required=True)
+    pj.add_argument("--human2", default=None, help="Second human rater: measures the agreement ceiling")
+    pj.add_argument("--audit-log", default=None)
+    pj.set_defaults(func=cmd_judge_agreement)
 
     args = p.parse_args()
     args.func(args)
