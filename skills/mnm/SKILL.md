@@ -1,68 +1,70 @@
 ---
 name: mnm
 description: >-
-  Run MnM (Make No Mistake), a utility-first ML research council with a localhost chat
-  console (Zuck, Euler, Gordon Ramsay, Socrates, and 0-token Karen watchdog). Enforces
-  deterministic data/leakage/group/significance audits (audit.py), scale-scoped verified
-  ledgers with auto-posted alarms (ledger.py), bias-separated collective memory and role
-  packets (memory.py), Pure-Questions Socrates, and prior-art discovery (Euler). Use for
-  rigorous ML research without leakage, bad baselines, or wasted runs.
+  MnM (Make No Mistake): rigorous ML research with a small review team. Deterministic
+  scripts check data leakage, splits, baselines and significance at 0 tokens (audit.py),
+  log every run with automatic alarms (ledger.py), and keep bias-separated memory for
+  reviewers (memory.py). A Scout, Reviewer and Questioner check the work at set points,
+  and a local chat panel shows it all. Use for any ML experiment where a wrong number
+  would be expensive: leakage, unfair baselines, one-seed wins, calibration-only gains.
 ---
 
 # MnM — Make No Mistake
 
-A utility-first, domain-general **ML research council** paired with a local research console (`http://127.0.0.1:8765`).
+Scripts catch the mistakes that can be measured, for free. Reviewers read only their own role file plus a bias-separated packet, and write plain technical prose.
 
-**Core Principle:** Maximize intelligence per token. Deterministic Python scripts ([audit.py](./scripts/audit.py), [ledger.py](./scripts/ledger.py), [memory.py](./scripts/memory.py)) catch measurable mistakes at 0 tokens; reviewer agents read only their own role file and a bias-separated evidence packet, writing in plain, direct technical prose (no comedy gimmicks).
+## Team
 
-## The Council (Progressive Disclosure)
-
-| Name (Role) | Handle | Role File | Active When |
+| Role | Handle | Prompt | When |
 | :--- | :--- | :--- | :--- |
-| **Zuck** (Builder) | `zuck` | Parent session (you) | Always — runs scripts, codes, logs ledger/memory, decides |
-| **Euler** (Prior-Art Scout) | `euler` | [agents/euler.md](./agents/euler.md) | Phase 0, pivots, plateaus, mathematical bottlenecks |
-| **Gordon Ramsay** (Code & Math Falsifier) | `gordon-ramsay` | [agents/gordon-ramsay.md](./agents/gordon-ramsay.md) | Gates only: Phase 0, eval/data/arch changes, `OVERFIT_GAP`/`BLOCKED`/`PROVISIONAL`, Pre-Ship |
-| **Socrates** (Questions Only) | `socrates` | [agents/socrates.md](./agents/socrates.md) | After major benchmarks or claims (*elenchus* loop — **questions only**) |
-| **Karen** (Watchdog, 0 tokens) | `karen` | *No LLM agent* (`ledger.py --chat-dir`) | Every logged run automatically at 0 tokens |
+| Builder | `builder` | You (the parent session) | Always: code, runs, ledger, decisions |
+| Scout | `scout` | [agents/scout.md](./agents/scout.md) | Phase 0, pivots, plateaus, math bottlenecks |
+| Reviewer | `reviewer` | [agents/reviewer.md](./agents/reviewer.md) | Gates: Phase 0, eval/data/arch changes, `OVERFIT_GAP` / `BLOCKED` / `PROVISIONAL`, pre-ship |
+| Questioner | `questioner` | [agents/questioner.md](./agents/questioner.md) | After benchmarks or claimed wins; questions only |
+| Watchdog | `watchdog` | None. `ledger.py --chat-dir` posts alarms | Every logged run, 0 tokens |
 
-Model tiering & dynamic Euler escalation: [references/model-routing.md](./references/model-routing.md).
+Which model runs each role: [references/model-routing.md](./references/model-routing.md).
 
-## Mandatory Startup
+## Startup
 
-1. **Initialize or resume the ledger** (never overwrites existing runs without `--force`):
+0. **Config.** Read `~/.mnm/config.json`. If it is missing, follow [references/setup.md](./references/setup.md) first.
+1. **Ledger.** Create or resume it (never overwrites runs without `--force`):
    ```bash
    python "<skill_dir>/scripts/ledger.py" init --file experiments.tsv \
      --metric <metric> --goal <min|max> --budget-s <sec> --min-delta <delta> \
      --dummy-val <val> --max-gap <gap> --split-type <split> \
      --secondary-metric <sec> --audit-log .mnm/audits.jsonl --resume
    ```
-2. **Start the local console** and share the clickable `http://127.0.0.1:<port>` link:
+2. **Chat panel.** Unless `viewer` is `off`, start it and open the printed URL as [setup.md](./references/setup.md#viewer) says:
    ```bash
-   python "<skill_dir>/scripts/chat.py" start --dir .mnm --title "MnM: <goal>" --ledger experiments.tsv
+   python "<skill_dir>/scripts/chat.py" start --dir .mnm --title "<goal>" --ledger experiments.tsv
    ```
-   *(In sandboxed runners that reap child processes, launch `chat_server.py --dir .mnm --ledger experiments.tsv` as a daemon after writing `.mnm/meta.json`.)*
-3. **Log runs with `--chat-dir .mnm`** so Karen auto-posts tripped alarms at 0 tokens, and post reviewer updates with provenance & evidence:
+   In sandboxes that kill child processes, run `chat_server.py --dir .mnm --ledger experiments.tsv` as a daemon after writing `.mnm/meta.json`.
+3. **Every run and message.** Log runs with `--chat-dir .mnm` so the Watchdog posts alarms. Report each reviewer's model and post its summary with evidence:
    ```bash
-   python "<skill_dir>/scripts/chat.py" agent --dir .mnm --who <handle> --model "<model>" --status working --task "<task>"
+   python "<skill_dir>/scripts/chat.py" agent --dir .mnm --who <handle> --model "<model id>" --provider "<provider>" --status working --task "<task>"
    python "<skill_dir>/scripts/chat.py" post --dir .mnm --who <handle> \
-     --exp <exp> --git-sha <sha> --source-model "<model>" --session-id <id> \
+     --exp <exp> --git-sha <sha> --source-model "<model id>" --session-id <id> \
      --evidence "<proof>" --text "message 1 || message 2"
    ```
-   Check unread user replies between runs: `python "<skill_dir>/scripts/chat.py" inbox --dir .mnm --unread --ack`
+   Between runs, read user replies: `python "<skill_dir>/scripts/chat.py" inbox --dir .mnm --unread --ack`
 
-## Context & Debate Rules
+## Reviewer rules
 
-1. **Bias-Separated Role Packets (Default):** Build each reviewer's input deterministically via:
+1. **Packets, not your context.** Give each reviewer its role file plus:
    ```bash
-   python "<skill_dir>/scripts/memory.py" packet --dir .mnm --role euler|gordon|socrates \
+   python "<skill_dir>/scripts/memory.py" packet --dir .mnm --role scout|reviewer|questioner \
      --ledger experiments.tsv --audit-log .mnm/audits.jsonl [--since-exp <exp>] [--files a.py]
    ```
-   Separates **Verified Facts** from **`[UNVERIFIED ASSUMPTIONS]`**, preserves verbatim agent insights in `.mnm/memory.jsonl`, and stamps every critique with `exp_id` + `git_sha`.
-2. **Dual Output (Technical + Chat):** Reviewers return complete technical reasoning (logged verbatim via `memory.py`) plus a concise `CHAT:` summary (1–3 plain-prose bubbles separated by `||`) for `chat.py post`.
-3. **2-Round Cap + Preserved Dissent:** Fire Round 1 in parallel; at most 1 cross-exam round on conflict, then **run code**. Record unresolved disagreements via `memory.py add --kind disagreement` so experiments settle them.
+   The packet separates verified facts from `[UNVERIFIED ASSUMPTIONS]` and stamps `exp_id` + `git_sha`.
+2. **Two outputs.** Each reviewer returns full reasoning (store it with `memory.py add`) and a `CHAT:` summary of 1–3 messages split by `||` for `chat.py post`.
+3. **Two rounds, then code.** Run round 1 in parallel, allow at most one cross-examination round, then run an experiment. Record open disagreements with `memory.py add --kind disagreement`.
+4. **Refresh packets** on pivots, `STALL` / `DIAGNOSTIC_DRIFT`, repeated arguments, or a full context.
 
-## Phase Protocols (Load On Demand)
+## Phases
 
-- **Phase 0 (Audits, Groups, Leakage & Baselines):** [protocols/phase0-audit.md](./protocols/phase0-audit.md)
-- **Phase N (3-Rung Ladder, `INFO_GAIN`, Memory & Refresh):** [protocols/iteration-loop.md](./protocols/iteration-loop.md)
-- **Pre-Ship (Ablations, External Validity, HLN Significance & Boundaries):** [protocols/pre-ship.md](./protocols/pre-ship.md)
+Load each file when you enter the phase.
+
+- [protocols/phase0-audit.md](./protocols/phase0-audit.md): hardware, leakage and split audits, honest baselines.
+- [protocols/iteration-loop.md](./protocols/iteration-loop.md): scale ladder, error slices, `INFO_GAIN`, when to wake whom.
+- [protocols/pre-ship.md](./protocols/pre-ship.md): ablations, external validity, significance, written claim.

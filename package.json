@@ -1,8 +1,15 @@
 {
   "name": "mnm-ml",
-  "version": "2.1.0",
-  "description": "MnM (Make No Mistake): an adversarial ML research council skill with a live iOS group chat, leakage audits, and auto-watchdog.",
+  "version": "2.2.0",
+  "description": "MnM (Make No Mistake): an agent skill for rigorous ML research. Leakage audits, a run ledger with alarms, a small review team and a local chat panel.",
   "license": "MIT",
+  "contributors": [
+    {
+      "name": "aviadr1",
+      "email": "aviadr1@gmail.com",
+      "url": "https://github.com/aviadr1"
+    }
+  ],
   "type": "module",
   "bin": {
     "mnm": "bin/mnm.mjs"

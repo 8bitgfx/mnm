@@ -1,6 +1,6 @@
 # Hosts and Install
 
-MnM is a `SKILL.md` bundle. It needs Python 3.9+ and Node 18+, nothing else.
+MnM is a `SKILL.md` bundle. Requires Python 3.9+ and Node 18+. No other dependencies.
 
 ## Install
 
@@ -8,7 +8,7 @@ MnM is a `SKILL.md` bundle. It needs Python 3.9+ and Node 18+, nothing else.
 npx -y github:8bitgfx/mnm install
 ```
 
-Auto-detects your agents. Use `--agent <name>` for one host, or `--agent all`:
+Installs for every detected host. Use `--agent <name>` for one host or `--agent all`.
 
 | `--agent` | Destination |
 | :--- | :--- |
@@ -19,14 +19,43 @@ Auto-detects your agents. Use `--agent <name>` for one host, or `--agent all`:
 | `cursor` | `~/.cursor/skills/mnm` |
 | `opencode` | `~/.config/opencode/skills/mnm` |
 
-## Check your setup
+Add `--dry-run` to preview. Install prints the next steps when it finishes.
+
+## Setup
+
+Writes `~/.mnm/config.json`: hosts, chat viewer, model routing, scout tier.
+
+Interactive (asks four questions, Enter accepts the default):
+
+```bash
+npx -y github:8bitgfx/mnm setup
+```
+
+Non-interactive, for agents and scripts:
+
+```bash
+npx -y github:8bitgfx/mnm setup --yes
+npx -y github:8bitgfx/mnm setup --yes --hosts claude-code,codex --viewer browser --routing cross-family --scout strong
+```
+
+Keys, values and defaults: [skills/mnm/references/setup.md](../skills/mnm/references/setup.md).
+
+## Doctor
 
 ```bash
 npx -y github:8bitgfx/mnm doctor
 ```
 
-Checks Python, Node and each detected agent path.
+Checks Python, Node, the skill scripts, the config and each host path.
 
-## Viewing from a phone
+## Uninstall
 
-`chat.py start` binds to `127.0.0.1` only. To open it from a phone on the same trusted network, add `--bind 0.0.0.0`.
+```bash
+npx -y github:8bitgfx/mnm uninstall --agent all
+```
+
+Removes the installed skill folders. `~/.mnm/config.json` is kept.
+
+## Viewing from a phone or LAN
+
+The chat panel binds to `127.0.0.1` only. To open it from another device on a trusted network, add `--bind 0.0.0.0`.

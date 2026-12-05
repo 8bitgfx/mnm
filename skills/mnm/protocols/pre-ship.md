@@ -1,4 +1,4 @@
-# Pre-Ship Verification & Regime-Boundary Gate
+# Pre-ship gate
 
 Before claiming a result or shipping a model/library, pass all 5 gates:
 
@@ -37,6 +37,6 @@ State explicitly in writing:
 ## 5. Final One-Shot Test & Sign-Off
 
 1. Execute the quarantined one-shot test evaluation script **once**.
-2. Wake **Gordon Ramsay** with a final `memory.py packet --role gordon` for an explicit `PASS` sign-off.
+2. Wake the **Reviewer** with a final `memory.py packet --role reviewer` for an explicit `PASS` sign-off.
 3. Print `ledger.py report --file experiments.tsv`.
 4. Leave the localhost viewer running while the user reads the summary, or stop it with `python "<skill_dir>/scripts/chat.py" stop --dir .mnm`.

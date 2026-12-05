@@ -3,10 +3,10 @@
 
 Commands:
   python chat.py start  [--dir .mnm] [--title "MnM: Fraud ML"] [--ledger experiments.tsv] [--bind 127.0.0.1] [--no-open]
-  python chat.py post   [--dir .mnm] --who euler --text "bubble 1 || bubble 2" [--bubble "..."] [--reply-to msg_id] \
+  python chat.py post   [--dir .mnm] --who scout --text "bubble 1 || bubble 2" [--bubble "..."] [--reply-to msg_id] \
       [--exp exp03] [--git-sha abc123] [--source-model opus] [--session-id sub_1] [--evidence "..."] [--artifact path]
-  python chat.py agent  [--dir .mnm] --who socrates --model "Opus" --status working --task "Auditing split" --tokens 14200
-  python chat.py typing [--dir .mnm] --who gordon-ramsay [--off]
+  python chat.py agent  [--dir .mnm] --who questioner --model "Opus" --status working --task "Auditing split" --tokens 14200
+  python chat.py typing [--dir .mnm] --who reviewer [--off]
   python chat.py inbox  [--dir .mnm] [--unread] [--ack]
   python chat.py stop   [--dir .mnm]
 """
@@ -174,9 +174,9 @@ def cmd_post(args):
     exp_id = args.exp or args.exp_id
     provenance = args.provenance
     if not provenance:
-        if args.who in ("zuck", "user", "system"):
+        if args.who in ("builder", "user", "system"):
             provenance = "direct"
-        elif args.who == "karen":
+        elif args.who == "watchdog":
             provenance = "deterministic_watchdog"
         elif args.session_id or args.source_model:
             provenance = "subagent"
@@ -347,7 +347,7 @@ def main():
     pp.add_argument(
         "--who",
         required=True,
-        choices=["zuck", "euler", "gordon-ramsay", "socrates", "karen", "user", "system"],
+        choices=["builder", "scout", "reviewer", "questioner", "watchdog", "user", "system"],
     )
     pp.add_argument("--text", default="")
     pp.add_argument("--text-file", default=None)
@@ -371,7 +371,7 @@ def main():
 
     pa = sub.add_parser("agent", help="Update an agent's live model, token usage, status, and task")
     pa.add_argument("--dir", default=".mnm")
-    pa.add_argument("--who", required=True, choices=["zuck", "euler", "gordon-ramsay", "socrates"])
+    pa.add_argument("--who", required=True, choices=["builder", "scout", "reviewer", "questioner"])
     pa.add_argument("--model", default=None)
     pa.add_argument("--provider", default=None)
     pa.add_argument("--status", default=None, choices=["idle", "working", "auditing", "waiting", "done"])
