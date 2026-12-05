@@ -61,6 +61,16 @@ Which model runs each role: [references/model-routing.md](./references/model-rou
 3. **Two rounds, then code.** Run round 1 in parallel, allow at most one cross-examination round, then run an experiment. Record open disagreements with `memory.py add --kind disagreement`.
 4. **Refresh packets** on pivots, `STALL` / `DIAGNOSTIC_DRIFT`, repeated arguments, or a full context.
 
+## Research habits (Builder)
+
+Apply where they change a decision (a claimed win, plateau, pivot, pre-ship), not after every run.
+
+1. **Understand before tuning.** Before optimising a component, state its mechanism: what it computes, why that should help here, and which property of the data it relies on. A run that executes is not an explanation.
+2. **Label what each claim rests on.** Record it with the matching `memory.py add --kind`: measured (`discovery`, `error_slice`), derived (`proof`), untested (`hypothesis`, `assumption`). Resolve hypotheses by experiment with `memory.py resolve`.
+3. **A limit is a lead.** When a method helps in some slices and fails in others, record both with `--kind regime` and ask what the boundary says about the mechanism before dropping it.
+4. **Don't re-investigate settled findings.** Search memory first (`memory.py search`); packets already show settled items to every reviewer.
+5. **Ask why it matters.** For a result that survives review, write what it reveals beyond this task and who would adopt it over what they use now. Pre-ship requires it.
+
 ## Phases
 
 Load each file when you enter the phase.

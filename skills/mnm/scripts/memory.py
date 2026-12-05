@@ -9,7 +9,7 @@ coordinator bias.
 Zero external dependencies (Python 3.9+ stdlib only).
 
 Commands:
-  memory.py add     --dir .mnm --kind discovery|assumption|disagreement|falsified|source|error_slice --who questioner --text "..." [--exp-id exp04] [--url ...]
+  memory.py add     --dir .mnm --kind discovery|error_slice|regime|proof|hypothesis|assumption|disagreement|falsified|source --who questioner --text "..." [--exp-id exp04] [--url ...]
   memory.py resolve --dir .mnm --id mem_... --by-exp exp06 --outcome "..."
   memory.py list    --dir .mnm [--kind ...] [--status open|resolved|all]
   memory.py search  --dir .mnm --query "kernel residual"
@@ -32,7 +32,13 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from ledger import detect_git_sha, load_meta_and_rows, select_champions
 
-MEMORY_KINDS = ("discovery", "assumption", "disagreement", "falsified", "source", "error_slice")
+# What an entry rests on. Measured: discovery, error_slice, regime. Derived: proof.
+# Not yet established (open until an experiment resolves it): hypothesis, assumption, disagreement.
+MEMORY_KINDS = (
+    "discovery", "error_slice", "regime", "proof",
+    "hypothesis", "assumption", "disagreement", "falsified", "source",
+)
+OPEN_KINDS = ("hypothesis", "assumption", "disagreement")
 VALID_ROLES = ("scout", "reviewer", "questioner")
 
 
@@ -84,7 +90,7 @@ def cmd_add(args: argparse.Namespace) -> None:
         "who": args.who,
         "exp_id": args.exp_id or "",
         "git_sha": git_sha,
-        "status": "open" if args.kind in ("disagreement", "assumption") else "active",
+        "status": "open" if args.kind in OPEN_KINDS else "active",
         "text": args.text.strip(),
     }
     if args.url:
@@ -215,6 +221,13 @@ def _format_entry(e: dict) -> str:
     return f"- [{e['id']}] ({e['who']}{exp}{sha}): {e['text']}{url}"
 
 
+def _format_settled(e: dict) -> str:
+    if e.get("kind") == "proof":
+        return f"- [{e['id']}] proof: {e['text']}"
+    by = f" ({e['resolved_by_exp']})" if e.get("resolved_by_exp") else ""
+    return f"- [{e['id']}] {e['kind']}: {e['text']} -> {e.get('resolution', '')}{by}"
+
+
 def cmd_packet(args: argparse.Namespace) -> None:
     role = args.role
     state_dir = Path(args.dir).resolve()
@@ -280,6 +293,11 @@ def cmd_packet(args: argparse.Namespace) -> None:
     disagreements = [e for e in entries if e.get("kind") == "disagreement" and e.get("status") == "open"]
     falsified = [e for e in entries if e.get("kind") == "falsified"]
     sources = [e for e in entries if e.get("kind") == "source"]
+    proofs = [e for e in entries if e.get("kind") == "proof"]
+    regimes = [e for e in entries if e.get("kind") == "regime"]
+    hypotheses = [e for e in entries if e.get("kind") == "hypothesis" and e.get("status") == "open"]
+    # Settled answers: derivations plus anything an experiment resolved. Shown so nobody re-asks them.
+    settled = proofs + [e for e in entries if e.get("kind") in OPEN_KINDS and e.get("status") == "resolved"]
 
     if role == "reviewer":
         lines.append("\n## AUDIT RECEIPTS (DETERMINISTIC)")
@@ -294,6 +312,10 @@ def cmd_packet(args: argparse.Namespace) -> None:
         if args.files:
             lines.append(f"Files to inspect: {args.files}")
 
+        if proofs:
+            lines.append("\n## DERIVATIONS (CHECK THE MATH)")
+            for pr in proofs[-5:]:
+                lines.append(_format_entry(pr))
         if assumptions:
             lines.append("\n## COORDINATOR ASSUMPTIONS (UNVERIFIED — AUDIT THESE)")
             for a in assumptions[-6:]:
@@ -320,10 +342,22 @@ def cmd_packet(args: argparse.Namespace) -> None:
             lines.append("\n## OPEN UNRESOLVED DISAGREEMENTS")
             for d in disagreements[-6:]:
                 lines.append(_format_entry(d))
+        if regimes:
+            lines.append("\n## WHERE IT HELPS / WHERE IT FAILS (MEASURED)")
+            for rg in regimes[-6:]:
+                lines.append(_format_entry(rg))
+        if hypotheses:
+            lines.append("\n## OPEN HYPOTHESES (NOT YET TESTED)")
+            for h in hypotheses[-6:]:
+                lines.append(_format_entry(h))
         if falsified:
             lines.append("\n## FALSIFIED HYPOTHESES (ALREADY ELIMINATED)")
             for f_item in falsified[-6:]:
                 lines.append(_format_entry(f_item))
+        if settled:
+            lines.append("\n## SETTLED (DO NOT RE-ASK; ASK WHAT THEY IMPLY)")
+            for st in settled[-8:]:
+                lines.append(_format_settled(st))
 
     elif role == "scout":
         if error_slices:
@@ -334,6 +368,14 @@ def cmd_packet(args: argparse.Namespace) -> None:
             lines.append("\n## VERIFIED DISCOVERIES")
             for d in discoveries[-6:]:
                 lines.append(_format_entry(d))
+        if regimes:
+            lines.append("\n## WHERE IT HELPS / FAILS (FIND WHO STUDIED THESE CONDITIONS)")
+            for rg in regimes[-5:]:
+                lines.append(_format_entry(rg))
+        if hypotheses:
+            lines.append("\n## OPEN HYPOTHESES (FIND PRIOR EVIDENCE)")
+            for h in hypotheses[-5:]:
+                lines.append(_format_entry(h))
         if disagreements:
             lines.append("\n## OPEN TECHNICAL QUESTIONS / DISAGREEMENTS")
             for d in disagreements[-5:]:
@@ -357,10 +399,12 @@ def cmd_packet(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252 and mangle "±"
     p = argparse.ArgumentParser(description="MnM Collective Research Memory & Role Context Packet Builder")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    pa = sub.add_parser("add", help="Record a verbatim discovery, assumption, disagreement, falsified hypothesis, error slice, or source")
+    pa = sub.add_parser("add", help="Record a measured fact, derivation, regime, hypothesis, assumption, disagreement, falsified idea, or source")
     pa.add_argument("--dir", default=".mnm")
     pa.add_argument("--kind", choices=MEMORY_KINDS, required=True)
     pa.add_argument("--who", required=True)
@@ -371,7 +415,7 @@ def main() -> None:
     pa.add_argument("--tags", default="")
     pa.set_defaults(func=cmd_add)
 
-    pr = sub.add_parser("resolve", help="Mark an open disagreement or assumption resolved by an experiment")
+    pr = sub.add_parser("resolve", help="Mark an open hypothesis, assumption or disagreement resolved by an experiment")
     pr.add_argument("--dir", default=".mnm")
     pr.add_argument("--id", required=True)
     pr.add_argument("--by-exp", default="")

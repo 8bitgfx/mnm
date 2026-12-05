@@ -13,7 +13,9 @@ Never guess architectures blindly. Probe residuals / errors directly (time/regim
 ```bash
 python "<skill_dir>/scripts/memory.py" add --dir .mnm --kind error_slice --who builder --exp-id <exp> --text "..."
 ```
-Record interpretations separately with `--kind assumption` so reviewers never inherit your assumptions as settled facts.
+Record interpretations separately with `--kind assumption` so reviewers never inherit your assumptions as settled facts. Record a testable explanation as `--kind hypothesis` and resolve it with the run that tests it.
+
+When a change wins on some slices and loses on others, record both sides with `--kind regime` ("helps when …, fails when …"). Treat the boundary as evidence about the mechanism: before dropping or keeping the change, ask what property separates the two sides and whether a formulation could keep the win without the loss.
 
 ## 3. Information Gain vs. Metric Gain
 

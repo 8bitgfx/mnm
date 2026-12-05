@@ -438,6 +438,35 @@ class TestMemoryAndPackets(unittest.TestCase):
             open_list = run_py(MEMORY, "list", "--dir", sdir, "--kind", "disagreement", "--status", "open").stdout
             self.assertIn("(no memory entries)", open_list)
 
+    def test_evidence_kinds_regimes_and_settled_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sdir = str(Path(tmp) / ".mnm")
+
+            def add(kind, who, text):
+                return json.loads(run_py(MEMORY, "add", "--dir", sdir, "--kind", kind, "--who", who, "--text", text).stdout)
+
+            hyp = add("hypothesis", "builder", "Gain comes from periodic embeddings, not depth")
+            self.assertEqual(hyp["status"], "open")
+            self.assertEqual(add("proof", "builder", "Ridge closed form equals GD fixpoint")["status"], "active")
+            add("regime", "builder", "Helps on seasonal series, hurts on trending ones")
+
+            q = run_py(MEMORY, "packet", "--dir", sdir, "--role", "questioner").stdout
+            self.assertIn("OPEN HYPOTHESES", q)
+            self.assertIn("WHERE IT HELPS / WHERE IT FAILS", q)
+            self.assertIn("SETTLED", q)
+            self.assertIn("Ridge closed form", q)
+            self.assertNotIn("periodic embeddings", q.split("SETTLED")[1])
+
+            run_py(MEMORY, "resolve", "--dir", sdir, "--id", hyp["id"], "--by-exp", "exp07", "--outcome", "Depth ablation: no change")
+            q2 = run_py(MEMORY, "packet", "--dir", sdir, "--role", "questioner").stdout
+            self.assertNotIn("OPEN HYPOTHESES", q2)
+            self.assertIn("Depth ablation: no change (exp07)", q2.split("SETTLED")[1])
+
+            s = run_py(MEMORY, "packet", "--dir", sdir, "--role", "scout").stdout
+            self.assertIn("seasonal series", s)
+            r = run_py(MEMORY, "packet", "--dir", sdir, "--role", "reviewer").stdout
+            self.assertIn("DERIVATIONS (CHECK THE MATH)", r)
+
 
 class TestChatServer(unittest.TestCase):
     def test_live_server_calm_ui_code_safe_split_telemetry_provenance_and_token(self):

@@ -31,7 +31,9 @@ State explicitly in writing:
 - Exact matched baselines beaten and exact baselines **not** beaten,
 - Whether ranking/representation improved or only calibration (`CALIBRATION_ONLY`),
 - Exact activation / win / tie / loss rate across unseen tasks (including nulls and worst loss),
-- **Mathematical failure & OOD boundary** (e.g., interpolation vs OOD extrapolation, distribution shift, scale limits),
+- **Mathematical failure & OOD boundary** (e.g., interpolation vs OOD extrapolation, distribution shift, scale limits), from the `regime` entries in memory,
+- **Mechanism:** why it works, and whether that rests on a measurement, a derivation, or an untested hypothesis,
+- **Significance:** what the result reveals beyond this task, and who would adopt it over which existing alternative, under what conditions,
 - Any remaining open disagreements from `memory.py list --status open`.
 
 ## 5. Final One-Shot Test & Sign-Off
