@@ -1,0 +1,28 @@
+{
+  "name": "mnm-ml",
+  "version": "1.0.0",
+  "description": "MnM (Make No Mistake): an adversarial ML research council skill with a live iOS group chat, leakage audits, and auto-watchdog.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "mnm": "bin/mnm.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin",
+    "skills",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/8bitgfx/mnm.git"
+  },
+  "scripts": {
+    "test": "python -m unittest discover -s tests -v",
+    "doctor": "node bin/mnm.mjs doctor"
+  }
+}

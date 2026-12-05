@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <style>
+    @keyframes ponder { 0%,40%,56%,100%{transform:translateX(0)} 46%,52%{transform:translateX(3px)} }
+    @keyframes tilt { 0%,100%{transform:rotate(0deg)} 50%{transform:rotate(3deg)} }
+    .bot { transform-origin: 64px 66px; animation: tilt 5.2s ease-in-out infinite; }
+    .eyes { animation: ponder 5.2s ease-in-out infinite; }
+  </style>
+  <rect width="128" height="128" rx="64" fill="#F1EBFF"/>
+  <g class="bot">
+    <!-- Socrates: iris rounded Grok-bot + Greek laurel leaves + round glasses + sculpted white beard -->
+    <rect x="26" y="28" width="76" height="72" rx="34" fill="#8B5CF6"/>
+    <!-- Subtle Greek olive laurel sprig on bald dome -->
+    <path d="M46 31 C52 20 62 21 63 30 C57 32 51 33 46 31 Z" fill="#34D399"/>
+    <path d="M82 31 C76 20 66 21 65 30 C71 32 77 33 82 31 Z" fill="#34D399"/>
+    <!-- Crisp sculpted white Greek philosopher beard -->
+    <path d="M32 76 C32 104 50 112 64 112 C78 112 96 104 96 76 C84 86 74 88 64 88 C54 88 44 86 32 76 Z" fill="#DCE2EA"/>
+    <!-- Calm vertical white pill eyes -->
+    <g class="eyes">
+      <rect x="45" y="51" width="9" height="19" rx="4.5" fill="#FFFFFF"/>
+      <rect x="74" y="51" width="9" height="19" rx="4.5" fill="#FFFFFF"/>
+    </g>
+    <!-- Iconic ChatGPT-Dots style round black spectacles -->
+    <circle cx="49.5" cy="60.5" r="13.5" fill="none" stroke="#111216" stroke-width="3.6"/>
+    <circle cx="78.5" cy="60.5" r="13.5" fill="none" stroke="#111216" stroke-width="3.6"/>
+    <path d="M63 60.5 H65" stroke="#111216" stroke-width="3.6" stroke-linecap="round"/>
+  </g>
+</svg>

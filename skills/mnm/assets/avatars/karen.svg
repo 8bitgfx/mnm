@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <style>
+    @keyframes sideeye { 0%,52%,76%,100%{transform:translateX(0)} 60%,70%{transform:translateX(3px)} }
+    @keyframes tilt { 0%,60%,76%,100%{transform:rotate(0deg)} 66%,72%{transform:rotate(-4deg)} }
+    .bot { transform-origin: 64px 68px; animation: tilt 4.6s ease-in-out infinite; }
+    .shades { animation: sideeye 4.6s ease-in-out infinite; }
+  </style>
+  <rect width="128" height="128" rx="64" fill="#FFF2E0"/>
+  <g class="bot">
+    <!-- Karen: warm amber Grok-bot + sharp asymmetrical blonde Karen bob + oversized dark shades -->
+    <rect x="26" y="34" width="76" height="72" rx="34" fill="#FF8A00"/>
+    <!-- Iconic asymmetrical blonde bob haircut (longer angled sweep on the right side) -->
+    <path d="M22 64 C22 30 46 20 72 22 C96 24 108 42 108 70 C108 82 104 92 98 96 C96 76 94 56 80 46 C62 36 40 46 26 68 Z" fill="#F6C84C"/>
+    <!-- Bold oversized dark sunglasses (like Image 2's pink Dot!) -->
+    <g class="shades">
+      <rect x="33" y="56" width="28" height="19" rx="9" fill="#111216"/>
+      <rect x="67" y="56" width="28" height="19" rx="9" fill="#111216"/>
+      <path d="M61 63 H67" stroke="#111216" stroke-width="4"/>
+      <!-- Crisp minimal white reflection glint on shades -->
+      <rect x="40" y="61" width="9" height="3.5" rx="1.75" fill="#FFFFFF" opacity="0.85"/>
+      <rect x="74" y="61" width="9" height="3.5" rx="1.75" fill="#FFFFFF" opacity="0.85"/>
+    </g>
+  </g>
+</svg>
