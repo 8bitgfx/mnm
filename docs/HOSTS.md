@@ -23,9 +23,9 @@ Add `--dry-run` to preview. Install prints the next steps when it finishes.
 
 ## Setup
 
-Writes `~/.mnm/config.json`: hosts, chat viewer, model routing, scout tier.
+Writes `~/.mnm/config.json`: hosts, chat panel, your frontier and cheaper models, routing.
 
-Interactive (asks four questions, Enter accepts the default):
+Interactive (asks five questions, Enter accepts the default):
 
 ```bash
 npx -y github:8bitgfx/mnm setup
@@ -35,7 +35,7 @@ Non-interactive, for agents and scripts:
 
 ```bash
 npx -y github:8bitgfx/mnm setup --yes
-npx -y github:8bitgfx/mnm setup --yes --hosts claude-code,codex --viewer browser --routing cross-family --scout strong
+npx -y github:8bitgfx/mnm setup --yes --hosts claude-code,codex --viewer browser --frontier "claude-opus-5-5" --cheap none
 ```
 
 Keys, values and defaults: [skills/mnm/references/setup.md](../skills/mnm/references/setup.md).

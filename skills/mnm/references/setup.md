@@ -10,21 +10,22 @@ Read once per project, before startup step 1 in [SKILL.md](../SKILL.md#startup).
 | :--- | :--- | :--- | :--- |
 | `hosts` | host ids | detected hosts | Agent hosts MnM is installed for. Informational. |
 | `viewer` | `side`, `browser`, `off` | `side` | Where to show the chat panel. See [Viewer](#viewer). |
-| `routing` | `cross-family`, `same` | `cross-family` | Reviewer and Questioner model family. See [model-routing.md](./model-routing.md). |
-| `scout` | `fast`, `strong` | `fast` | Scout model tier. See [model-routing.md](./model-routing.md). |
+| `models.frontier` | model names, best first | `[]` | The user's strongest models. See [model-routing.md](./model-routing.md). |
+| `models.cheap` | model names, or `[]` | `[]` | Cheaper models the user allows for bulk, low-risk work. Empty means frontier everywhere. |
+| `routing` | `cross-family`, `same` | `cross-family` | Reviewer and Questioner model family relative to the Builder. |
 
-## If the config is missing
+## If the config is missing, or `models.frontier` is empty
 
 Do not continue silently. Either:
 
-1. Ask the user four questions, with the default marked and "default" accepted as an answer:
-   - Hosts: which agents to install for (default: the detected ones).
-   - Viewer: `side` (recommended), `browser`, `off`.
-   - Routing: `cross-family` (recommended), `same`.
-   - Scout: `fast` (recommended), `strong`.
+1. Ask the user, in one message, with these options:
+   - **Frontier models**: "Which are the strongest models you want MnM to use, best first? For example Opus 5.5 from the Claude CLI, Neon 4." Offer the newest models your host lists as suggestions.
+   - **Cheaper models**: "Any cheaper models I may use for searches and summaries? Say none to always use frontier models."
+   - **Chat panel**: `side` (recommended), `browser`, `off`.
+   - **Routing**: `cross-family` (recommended), `same`.
 
-   Then save the answers: `npx -y github:8bitgfx/mnm setup --yes --hosts a,b --viewer side --routing cross-family --scout fast`
-2. Or, if the user wants no questions or you run unattended: `npx -y github:8bitgfx/mnm setup --yes`
+   Save the answers: `npx -y github:8bitgfx/mnm setup --yes --frontier "a, b" --cheap "c" --viewer side --routing cross-family` (`--cheap none` for none).
+2. Or, if the user wants no questions or you run unattended: `npx -y github:8bitgfx/mnm setup --yes`, then use the newest frontier model your host offers for every role.
 
 Re-read the config before continuing.
 
