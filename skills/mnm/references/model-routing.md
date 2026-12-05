@@ -1,34 +1,39 @@
-# MnM Model Routing & Dynamic Escalation
+# Model routing
 
-MnM allocates compute by reasoning difficulty instead of putting flagship tokens everywhere or under-powering critics.
+Pick a model for each role by how hard its reasoning is. Read `routing` and `scout` from `~/.mnm/config.json` (see [setup.md](./setup.md)).
 
-## Why Cross-Family Routing Matters
+## Why cross-family
 
-When the coder and the falsifier run on the same model family, they share blind spots. Routing **Socrates** and **Gordon Ramsay** (and deep-math **Euler** calls) onto a different model family than **Zuck** raises catch rates on subtle leakage, math bugs, and hidden assumptions.
+A coder and a checker from the same model family share blind spots. Running the Reviewer and Questioner on a different family than the Builder catches more leaks, math bugs and hidden assumptions.
 
-## Multi-Provider Setup (e.g. T3 Code / Multi-CLI)
+- `routing: cross-family` (default): Reviewer and Questioner use a different family than the Builder. If the host offers only one family, use `same` and tell the user once.
+- `routing: same`: they use the Builder's model.
 
-Call `orchestrator_capabilities` once per thread before the first `delegate_task` (or `swarm(action="models")` in native swarm mode), then map roles by tier:
+## Tiers
 
-| Role | Tier | Effort | Rationale |
+| Role | Tier | Effort | Why |
 | :--- | :--- | :--- | :--- |
-| `zuck` (**Builder**) | Flagship coder + reasoner | Medium / High | Owns code, experiments, ledger, and execution. |
-| `socrates` (**Questions Only**) | Cross-family flagship reasoner | High | Highest ROI for first-principles questioning and 2×–10× reframing. |
-| `gordon-ramsay` (**Code & Math Falsifier**) | Cross-family high-precision reasoner | Medium / High | Runs only at gates; leakage and math bugs hide in details. |
-| `euler` (**Prior-Art Scout**) | **Dynamic:** Mid-tier (fast repo/API scouting) → **Flagship** (deep math / cross-field paper synthesis) | Medium → High | Searching is cheap; spotting that a theorem from another field solves an ML bottleneck needs strong reasoning. |
-| `karen` (**Watchdog**) | **0 tokens** (`ledger.py --chat-dir`) | None | Pure Python alarms auto-posted to chat. Never spawn an LLM for Karen. |
+| `builder` | Flagship coder | Medium–high | Owns code, runs and the ledger. |
+| `questioner` | Flagship reasoner, cross-family | High | Most value per token: finds the reframing. |
+| `reviewer` | High-precision reasoner, cross-family | Medium–high | Runs only at gates; leaks hide in details. |
+| `scout` | `fast`: mid-tier, escalate for deep math or cross-field synthesis. `strong`: flagship always. | Medium → high | Searching is cheap; spotting that another field solved it is not. |
+| `watchdog` | None | None | `ledger.py` alarms. Never spawn a model for it. |
 
-## Single-Provider Hosts
+On hosts with several providers, list the available models first (for example `orchestrator_capabilities` in T3 Code), then map roles to them.
 
-| Host | Zuck | Socrates | Gordon Ramsay | Euler (Scout / Deep Math) | Karen |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Claude Code** | Parent (`opus` / `sonnet`) | `opus` | `opus` / `sonnet` | `sonnet` → `opus` | 0 tokens (`ledger.py`) |
-| **Gemini CLI / Antigravity** | Parent (`pro`) | `inherit` (`pro`) | `inherit` (`pro`) | `flash` → `pro` | 0 tokens (`ledger.py`) |
-| **Codex** | Parent | Flagship reasoning | Flagship reasoning | Mid-tier → Flagship | 0 tokens (`ledger.py`) |
-| **Cursor / OpenCode** | Primary | Strongest reasoning | Strongest reasoning | Fast → Flagship | 0 tokens (`ledger.py`) |
+## Single-provider hosts
 
-## Context Delivery & Signal-Driven Refresh
+| Host | Builder | Questioner | Reviewer | Scout (fast → deep) |
+| :--- | :--- | :--- | :--- | :--- |
+| Claude Code | parent (`opus` / `sonnet`) | `opus` | `opus` / `sonnet` | `sonnet` → `opus` |
+| Gemini CLI / Antigravity | parent (`pro`) | `pro` | `pro` | `flash` → `pro` |
+| Codex | parent | flagship reasoning | flagship reasoning | mid-tier → flagship |
+| Cursor / OpenCode | primary | strongest reasoning | strongest reasoning | fast → flagship |
 
-- **Default:** Send each reviewer **only** its own `agents/<role>.md` file plus the bias-separated packet from `memory.py packet --role <role> [--since-exp <last_exp>]`.
-- **Selective Forking:** Only fork coordinator context for deep raw-log debugging where prefix caching helps, and still label Zuck's narrative as `[UNVERIFIED INTERPRETATION]`.
-- **Refresh Triggers:** Re-brief with a fresh packet on paradigm pivots, `STALL` / `DIAGNOSTIC_DRIFT`, repeated critic arguments, or context saturation.
+## Forking context
+
+Reviewers get their packet, not your context ([SKILL.md](../SKILL.md#reviewer-rules)). Fork the full context only for deep raw-log debugging where prompt caching pays off, and label your narrative there as `[UNVERIFIED INTERPRETATION]`.
+
+## Reporting models in the chat
+
+Pass the exact model id with `chat.py agent --model <id> --provider <provider>` and `chat.py post --source-model <id>`. The chat panel shows the provider's logo from these (Anthropic, OpenAI, Google, Mistral, Meta, xAI), and a letter badge otherwise.

@@ -1,4 +1,4 @@
-# Phase 0 — Deterministic Data, Leakage & Baseline Gate (Blocking)
+# Phase 0: data, leakage and baseline gate
 
 Complete every check **before** tuning any model. Always pass `--audit-log .mnm/audits.jsonl` so `ledger.py` verifies real audit receipts instead of honor-system flags.
 
@@ -33,7 +33,7 @@ Run all applicable checks with `--audit-log .mnm/audits.jsonl`:
 
 ## 4. Phase-0 Parallel Council Gate
 
-Generate tailored packets (`memory.py packet --role euler|gordon|socrates`) and wake **Euler**, **Gordon Ramsay**, and **Socrates** in parallel.
-- Log Euler's verified sources via `memory.py add --kind source`.
+Generate tailored packets (`memory.py packet --role scout|reviewer|questioner`) and wake the **Scout**, **Reviewer**, and **Questioner** in parallel.
+- Log the Scout's verified sources via `memory.py add --kind source`.
 - Log any open disagreements via `memory.py add --kind disagreement`.
-- **Resolve every Gordon `KILL` / `FIX_FIRST` finding before starting Phase N.**
+- **Resolve every Reviewer `KILL` / `FIX_FIRST` finding before starting Phase N.**

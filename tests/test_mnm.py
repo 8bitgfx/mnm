@@ -1,6 +1,7 @@
 import csv
 import json
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -97,7 +98,7 @@ class TestLedger(unittest.TestCase):
                 "4-fold LGBM baseline",
             )
             self.assertIn("[BASELINE]", r1.stdout)
-            self.assertIn("KAREN: OK", r1.stdout)
+            self.assertIn("WATCHDOG: OK", r1.stdout)
 
             # Invalid run with zero-wall + overfit + single-seed + non-sig MUST be BLOCKED, never KEEP
             r2 = run_py(
@@ -245,7 +246,7 @@ class TestLedger(unittest.TestCase):
             self.assertIn("UNVERIFIED_LEAK_FLAG", r.stdout)
 
 
-class TestKarenAutoPost(unittest.TestCase):
+class TestWatchdogAutoPost(unittest.TestCase):
     def test_alarms_post_to_chat_with_next_step(self):
         with tempfile.TemporaryDirectory() as tmp:
             tsv = str(Path(tmp) / "e.tsv")
@@ -258,10 +259,27 @@ class TestKarenAutoPost(unittest.TestCase):
             self.assertIn("CALIBRATION_ONLY", r.stdout)
             msgs = [json.loads(l) for l in (Path(chat_dir) / "messages.jsonl").read_text(encoding="utf-8").splitlines()]
             self.assertEqual(len(msgs), 1)
-            self.assertEqual(msgs[0]["who"], "karen")
+            self.assertEqual(msgs[0]["who"], "watchdog")
             self.assertEqual(msgs[0]["exp_id"], "e1")
             self.assertEqual(msgs[0]["provenance"], "deterministic_watchdog")
             self.assertIn("Platt", msgs[0]["text"])
+
+    def test_legacy_karen_alarm_column_still_reads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tsv = Path(tmp) / "e.tsv"
+            run_py(LEDGER, "init", "--file", str(tsv), "--metric", "ll", "--goal", "min")
+            tsv.write_text(tsv.read_text(encoding="utf-8").replace("\talarms", "\tkaren_alarm"), encoding="utf-8")
+            base = ["log", "--file", str(tsv), "--wall-s", "1", "--scale", "mid"]
+            run_py(LEDGER, *base, "--exp", "e0", "--metric-val", "0.5", "--secondary", "roc=0.90", "--hypothesis", "base")
+            run_py(LEDGER, *base, "--exp", "e1", "--metric-val", "0.45", "--secondary", "roc=0.89", "--hypothesis", "shrink")
+            sys.path.insert(0, str(SCRIPTS_DIR))
+            try:
+                from ledger import read_rows
+            finally:
+                sys.path.pop(0)
+            rows = read_rows(str(tsv))
+            self.assertNotIn("karen_alarm", rows[1])
+            self.assertIn("CALIBRATION_ONLY", rows[1]["alarms"])
 
 
 class TestAudit(unittest.TestCase):
@@ -397,22 +415,22 @@ class TestMemoryAndPackets(unittest.TestCase):
                     "--kind",
                     "disagreement",
                     "--who",
-                    "socrates",
+                    "questioner",
                     "--exp-id",
                     "exp01",
                     "--text",
                     "Is residual slope linear or periodic?",
                 ).stdout
             )
-            run_py(MEMORY, "add", "--dir", sdir, "--kind", "assumption", "--who", "zuck", "--exp-id", "exp01", "--text", "Assuming noise is homoscedastic")
-            run_py(MEMORY, "add", "--dir", sdir, "--kind", "source", "--who", "euler", "--url", "https://arxiv.org/abs/2203.05556", "--text", "Periodic embeddings (Gorishniy et al.)")
+            run_py(MEMORY, "add", "--dir", sdir, "--kind", "assumption", "--who", "builder", "--exp-id", "exp01", "--text", "Assuming noise is homoscedastic")
+            run_py(MEMORY, "add", "--dir", sdir, "--kind", "source", "--who", "scout", "--url", "https://arxiv.org/abs/2203.05556", "--text", "Periodic embeddings (Gorishniy et al.)")
 
-            soc_pkt = run_py(MEMORY, "packet", "--dir", sdir, "--role", "socrates", "--ledger", tsv).stdout
+            soc_pkt = run_py(MEMORY, "packet", "--dir", sdir, "--role", "questioner", "--ledger", tsv).stdout
             self.assertIn("UNVERIFIED ASSUMPTIONS", soc_pkt)
             self.assertIn("OPEN UNRESOLVED DISAGREEMENTS", soc_pkt)
             self.assertIn("homoscedastic", soc_pkt)
 
-            eul_pkt = run_py(MEMORY, "packet", "--dir", sdir, "--role", "euler", "--ledger", tsv).stdout
+            eul_pkt = run_py(MEMORY, "packet", "--dir", sdir, "--role", "scout", "--ledger", tsv).stdout
             self.assertIn("PREVIOUSLY CHECKED PRIOR ART", eul_pkt)
             self.assertIn("2203.05556", eul_pkt)
 
@@ -450,7 +468,7 @@ class TestChatServer(unittest.TestCase):
                     "--dir",
                     str(state_dir),
                     "--who",
-                    "socrates",
+                    "questioner",
                     "--model",
                     "Frontier Reasoning",
                     "--provider",
@@ -470,7 +488,7 @@ class TestChatServer(unittest.TestCase):
                     "--dir",
                     str(state_dir),
                     "--who",
-                    "socrates",
+                    "questioner",
                     "--exp",
                     "exp01",
                     "--source-model",
@@ -489,7 +507,7 @@ class TestChatServer(unittest.TestCase):
                 req = urllib.request.Request(
                     url + "/api/user-message",
                     data=json.dumps({
-                        "text": "@gordon-ramsay Run chronological split",
+                        "text": "@reviewer Run chronological split",
                         "reply_to": msg_id,
                     }).encode("utf-8"),
                     headers={"Content-Type": "application/json", "X-MnM-Token": info["token"]},
@@ -508,9 +526,9 @@ class TestChatServer(unittest.TestCase):
                 self.assertEqual(data["messages"][1]["exp_id"], "exp01")
                 self.assertEqual(data["messages"][1]["artifact"], "reports/exp01_cal.json")
                 self.assertEqual(data["messages"][2]["reply_to"], msg_id)
-                self.assertIn("gordon-ramsay", data["messages"][2]["mentions"])
-                self.assertEqual(data["agents"]["socrates"]["tokens"], 18420)
-                self.assertEqual(data["agents"]["socrates"]["status"], "auditing")
+                self.assertIn("reviewer", data["messages"][2]["mentions"])
+                self.assertEqual(data["agents"]["questioner"]["tokens"], 18420)
+                self.assertEqual(data["agents"]["questioner"]["status"], "auditing")
 
                 # Unread inbox cursor
                 inbox1 = run_py(CHAT, "inbox", "--dir", str(state_dir), "--unread", "--ack").stdout
@@ -524,15 +542,16 @@ class TestChatServer(unittest.TestCase):
                     urllib.request.urlopen(bad_req, timeout=2.0)
                 self.assertEqual(ctx.exception.code, 403)
 
-                # HTML page & all 5 PNG avatar routes serve 200 (Euler replaces Einstein)
+                # HTML page serves; state exposes exactly the six council members
                 with urllib.request.urlopen(url + "/", timeout=3.0) as resp:
                     html = resp.read().decode("utf-8")
                     self.assertIn("MnM — Make No Mistake", html)
-                for member in ("zuck", "euler", "gordon-ramsay", "socrates", "karen"):
-                    with urllib.request.urlopen(f"{url}/avatars/{member}.png", timeout=3.0) as resp:
-                        self.assertEqual(resp.status, 200)
-                        self.assertEqual(resp.headers.get("Content-Type"), "image/png")
-                        self.assertGreater(len(resp.read()), 1000)
+                with urllib.request.urlopen(url + "/api/state", timeout=3.0) as resp:
+                    state = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(
+                    set(state["members"]),
+                    {"builder", "scout", "reviewer", "questioner", "watchdog", "user"},
+                )
 
                 stop_out = run_py(CHAT, "stop", "--dir", str(state_dir)).stdout
                 self.assertIn("Stopped MnM server", stop_out)
@@ -549,17 +568,25 @@ class TestChatServer(unittest.TestCase):
 
 
 class TestSkillHygiene(unittest.TestCase):
-    def test_progressive_disclosure_euler_and_budgets(self):
+    def test_progressive_disclosure_and_budgets(self):
         skill_md = SKILL_DIR / "SKILL.md"
         self.assertTrue(skill_md.exists())
         self.assertLess(skill_md.stat().st_size, 5500, "SKILL.md should remain a lean router (<5.5 KB)")
-        self.assertNotIn("einstein", skill_md.read_text(encoding="utf-8").lower())
 
-        for role in ("euler.md", "gordon-ramsay.md", "socrates.md"):
+        for role in ("scout.md", "reviewer.md", "questioner.md"):
             p = SKILL_DIR / "agents" / role
             self.assertTrue(p.exists(), f"Missing agent role file {p}")
             self.assertLess(p.stat().st_size, 3600, f"Agent prompt {role} exceeded lean budget")
-        self.assertFalse((SKILL_DIR / "agents" / "karen.md").exists(), "Karen must remain 0-token watchdog only")
+        self.assertFalse((SKILL_DIR / "agents" / "watchdog.md").exists(), "Watchdog must remain 0-token only")
+
+        # No leftover persona names
+        pat = re.compile(r"zuck|euler|einstein|gordon|ramsay|socrates|karen", re.I)
+        for p in SKILL_DIR.rglob("*"):
+            if not p.is_file() or p.suffix in (".pyc", ".png") or "__pycache__" in p.parts:
+                continue
+            # ledger.read_rows still accepts the pre-2.2 column name `karen_alarm`
+            text = p.read_text(encoding="utf-8").replace("karen_alarm", "")
+            self.assertIsNone(pat.search(text), f"Leftover persona name in {p}")
 
         for proto in ("phase0-audit.md", "iteration-loop.md", "pre-ship.md"):
             p = SKILL_DIR / "protocols" / proto

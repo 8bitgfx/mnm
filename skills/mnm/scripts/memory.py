@@ -9,11 +9,11 @@ coordinator bias.
 Zero external dependencies (Python 3.9+ stdlib only).
 
 Commands:
-  memory.py add     --dir .mnm --kind discovery|assumption|disagreement|falsified|source|error_slice --who socrates --text "..." [--exp-id exp04] [--url ...]
+  memory.py add     --dir .mnm --kind discovery|assumption|disagreement|falsified|source|error_slice --who questioner --text "..." [--exp-id exp04] [--url ...]
   memory.py resolve --dir .mnm --id mem_... --by-exp exp06 --outcome "..."
   memory.py list    --dir .mnm [--kind ...] [--status open|resolved|all]
   memory.py search  --dir .mnm --query "kernel residual"
-  memory.py packet  --dir .mnm --role socrates|gordon|euler [--ledger experiments.tsv] [--audit-log .mnm/audits.jsonl] [--since-exp exp02] [--files a.py,b.py]
+  memory.py packet  --dir .mnm --role scout|reviewer|questioner [--ledger experiments.tsv] [--audit-log .mnm/audits.jsonl] [--since-exp exp02] [--files a.py,b.py]
 """
 
 import argparse
@@ -33,7 +33,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 from ledger import detect_git_sha, load_meta_and_rows, select_champions
 
 MEMORY_KINDS = ("discovery", "assumption", "disagreement", "falsified", "source", "error_slice")
-VALID_ROLES = ("socrates", "gordon", "gordon-ramsay", "euler")
+VALID_ROLES = ("scout", "reviewer", "questioner")
 
 
 def memory_file(state_dir: Path) -> Path:
@@ -216,7 +216,7 @@ def _format_entry(e: dict) -> str:
 
 
 def cmd_packet(args: argparse.Namespace) -> None:
-    role = "gordon" if args.role == "gordon-ramsay" else args.role
+    role = args.role
     state_dir = Path(args.dir).resolve()
     entries = load_entries(state_dir)
     git_sha = detect_git_sha()
@@ -271,7 +271,7 @@ def cmd_packet(args: argparse.Namespace) -> None:
                 lines.append(
                     f"  - {r['exp_id']} ({r.get('scale','full')}/{r.get('kind','optimize')}, {r.get('n_seeds','1')}s, git:{r.get('git_sha','?')}): "
                     f"{float(r['metric_val']):.4f}{std}{tr}{sec}{pv} gain={float(r['delta_vs_best']):+.4f} "
-                    f"wall={float(r['wall_s']):.2f}s [{r['decision']}] alarm={r.get('karen_alarm','OK')} | {r['hypothesis']}"
+                    f"wall={float(r['wall_s']):.2f}s [{r['decision']}] alarm={r.get('alarms','OK')} | {r['hypothesis']}"
                 )
 
     discoveries = [e for e in entries if e.get("kind") == "discovery"]
@@ -281,7 +281,7 @@ def cmd_packet(args: argparse.Namespace) -> None:
     falsified = [e for e in entries if e.get("kind") == "falsified"]
     sources = [e for e in entries if e.get("kind") == "source"]
 
-    if role == "gordon":
+    if role == "reviewer":
         lines.append("\n## AUDIT RECEIPTS (DETERMINISTIC)")
         if latest_audits:
             for chk, rec in sorted(latest_audits.items()):
@@ -303,7 +303,7 @@ def cmd_packet(args: argparse.Namespace) -> None:
             for d in disagreements[-5:]:
                 lines.append(_format_entry(d))
 
-    elif role == "socrates":
+    elif role == "questioner":
         if error_slices:
             lines.append("\n## EMPIRICAL ERROR SLICES (RAW FACTS)")
             for s in error_slices[-5:]:
@@ -325,7 +325,7 @@ def cmd_packet(args: argparse.Namespace) -> None:
             for f_item in falsified[-6:]:
                 lines.append(_format_entry(f_item))
 
-    elif role == "euler":
+    elif role == "scout":
         if error_slices:
             lines.append("\n## EMPIRICAL PROBLEM GEOMETRY & ERROR SLICES")
             for s in error_slices[-5:]:

@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 /**
- * MnM (Make No Mistake) — zero-dependency cross-agent skill installer & doctor.
+ * MnM (Make No Mistake) - zero-dependency skill installer, setup and doctor.
  *
  * Usage:
- *   npx -y github:8bitgfx/mnm install [--agent claude-code|codex|antigravity|gemini|cursor|opencode|all] [--dry-run]
- *   npx -y github:8bitgfx/mnm uninstall [--agent <name|all>]
+ *   npx -y github:8bitgfx/mnm install   [--agent <name|all>] [--dry-run]
+ *   npx -y github:8bitgfx/mnm setup     [--yes] [--hosts a,b] [--viewer side|browser|off]
+ *                                       [--routing cross-family|same] [--scout fast|strong]
  *   npx -y github:8bitgfx/mnm doctor
+ *   npx -y github:8bitgfx/mnm uninstall [--agent <name|all>] [--dry-run]
+ *
+ * Hosts: claude-code, codex, antigravity, gemini, cursor, opencode
+ * Config: ~/.mnm/config.json (written by setup)
  */
 
 import fs from "node:fs";
@@ -18,6 +23,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const SKILL_SRC = path.join(REPO_ROOT, "skills", "mnm");
 const HOME = os.homedir();
+const CONFIG_DIR = path.join(HOME, ".mnm");
+const CONFIG_PATH = path.join(CONFIG_DIR, "config.json");
+const CLI = "npx -y github:8bitgfx/mnm";
+const TTY = Boolean(process.stdout.isTTY);
+const b = (t) => (TTY ? `\x1b[1m${t}\x1b[0m` : t);
+const dim = (t) => (TTY ? `\x1b[2m${t}\x1b[0m` : t);
+const DEFAULTS = { hosts: null, viewer: "side", routing: "cross-family", scout: "fast" };
+const CHOICES = {
+  viewer: ["side", "browser", "off"],
+  routing: ["cross-family", "same"],
+  scout: ["fast", "strong"],
+};
 
 function findAntigravityT3Dirs() {
   const base = path.join(HOME, ".t3", "userdata", "providers", "antigravity");
@@ -89,18 +106,17 @@ function copyDir(src, dst) {
 function parseArgs(argv) {
   const args = argv.slice(2);
   const cmd = args[0] && !args[0].startsWith("-") ? args[0] : "help";
-  let agent = null;
-  let dryRun = false;
+  const o = { cmd, agent: null, dryRun: false, yes: false, hosts: null, viewer: null, routing: null, scout: null };
+  const valued = { "--agent": "agent", "--hosts": "hosts", "--viewer": "viewer", "--routing": "routing", "--scout": "scout" };
   for (let i = 1; i < args.length; i++) {
-    if (args[i] === "--agent" && args[i + 1]) {
-      agent = args[++i];
-    } else if (args[i].startsWith("--agent=")) {
-      agent = args[i].slice("--agent=".length);
-    } else if (args[i] === "--dry-run") {
-      dryRun = true;
-    }
+    const a = args[i];
+    const eq = a.indexOf("=");
+    const flag = eq > 0 ? a.slice(0, eq) : a;
+    if (valued[flag]) o[valued[flag]] = eq > 0 ? a.slice(eq + 1) : args[++i];
+    else if (a === "--dry-run") o.dryRun = true;
+    else if (a === "--yes" || a === "-y") o.yes = true;
   }
-  return { cmd, agent, dryRun };
+  return o;
 }
 
 function detectAgents() {
@@ -172,9 +188,28 @@ function cmdInstall(agentFlag, dryRun) {
   }
   const py = checkPython();
   if (!py) {
-    console.warn("[warn] Python 3.9+ not found on PATH (needed for ledger.py, audit.py, and iOS viewer).");
+    console.warn("[warn] Python 3.9+ not found on PATH (needed for ledger.py, audit.py and the chat panel).");
   }
   console.log(`MNM INSTALLED for ${installed.join(", ")}${dryRun ? " (dry-run)" : ""}`);
+  printNextSteps();
+}
+
+function printNextSteps() {
+  const py = checkPythonBin();
+  const pyName = py ? py.bin : "python";
+  console.log(`
+${b("Next steps")}
+  1. Verify the install
+       ${b(`${CLI} doctor`)}
+  2. Configure (viewer, model routing, scout tier)
+       ${b(`${CLI} setup`)}        ${dim("interactive")}
+       ${b(`${CLI} setup --yes`)}  ${dim("defaults, no prompts (for agents)")}
+  3. Start the chat viewer in your project folder (http://127.0.0.1:8765)
+       ${b(`${pyName} <skill_dir>/scripts/chat.py start --dir .mnm --ledger experiments.tsv`)}
+       ${dim("<skill_dir> is the mnm folder under your agent's skills directory.")}
+  4. First prompt to give your agent
+       ${b('"Use the mnm skill. Read references/setup.md, then audit my data and plan the first experiment."')}
+`);
 }
 
 function cmdUninstall(agentFlag, dryRun) {
@@ -207,6 +242,13 @@ function cmdDoctor() {
       `[${failed.length ? "warn" : "ok  "}] Scripts: ${checks.map((c) => `${c.name}=${c.detail}`).join(", ")}`
     );
   }
+  const cfg = readConfig();
+  if (cfg) {
+    console.log(`[ok  ] Config: ${CONFIG_PATH}`);
+    for (const [k, v] of Object.entries(cfg)) console.log(`         ${k}: ${Array.isArray(v) ? v.join(",") : v}`);
+  } else {
+    console.log(`[info] Config: not configured, run: ${CLI} setup`);
+  }
   for (const [id, host] of Object.entries(HOSTS)) {
     const targets = host.targets();
     const present = targets.filter((t) => fs.existsSync(path.join(t, "SKILL.md")));
@@ -219,21 +261,137 @@ function cmdDoctor() {
   }
 }
 
-function cmdHelp() {
-  console.log(`MnM — Make No Mistake (ML research council skill)
-
-Commands:
-  mnm install [--agent <name|all>] [--dry-run]   Install the MnM skill into your coding agent(s)
-  mnm uninstall [--agent <name|all>] [--dry-run] Remove installed MnM skill folders
-  mnm doctor                                     Check Python, Node, and installed agent hosts
-
-Supported --agent values:
-  claude-code, codex, antigravity, gemini, cursor, opencode, all
-`);
+function readConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
+  } catch {
+    return null;
+  }
 }
 
-const { cmd, agent, dryRun } = parseArgs(process.argv);
-if (cmd === "install") cmdInstall(agent, dryRun);
-else if (cmd === "uninstall") cmdUninstall(agent, dryRun);
-else if (cmd === "doctor") cmdDoctor();
-else cmdHelp();
+function pick(name, value, fallback) {
+  if (value == null) return fallback;
+  if (!CHOICES[name].includes(value)) {
+    console.error(`Invalid --${name} "${value}". Options: ${CHOICES[name].join(", ")}`);
+    process.exit(2);
+  }
+  return value;
+}
+
+function parseHosts(value) {
+  if (value == null) return null;
+  const ids = value === "all" ? Object.keys(HOSTS) : value.split(",").map((x) => x.trim()).filter(Boolean);
+  const bad = ids.filter((x) => !HOSTS[x]);
+  if (bad.length) {
+    console.error(`Unknown host(s): ${bad.join(", ")}. Supported: ${Object.keys(HOSTS).join(", ")}, all`);
+    process.exit(2);
+  }
+  return ids;
+}
+
+async function ask(rl, title, options, defIdx) {
+  console.log(`\n${b(title)}`);
+  options.forEach((o, i) => console.log(`  ${i + 1}. ${o.label}${i === defIdx ? dim("  (default)") : ""}`));
+  for (;;) {
+    const a = (await rl.question(`Choose [${defIdx + 1}]: `)).trim();
+    if (!a) return defIdx;
+    const n = Number(a);
+    if (Number.isInteger(n) && n >= 1 && n <= options.length) return n - 1;
+    const byName = options.findIndex((o) => o.value === a);
+    if (byName >= 0) return byName;
+    console.log("  Enter a number from the list.");
+  }
+}
+
+async function askHosts(rl, detected) {
+  const ids = Object.keys(HOSTS);
+  console.log(`\n${b("1/4  Which hosts should MnM be installed for?")}`);
+  ids.forEach((id, i) => console.log(`  ${i + 1}. ${HOSTS[id].label}${detected.includes(id) ? dim("  (detected)") : ""}`));
+  const defStr = detected.map((id) => ids.indexOf(id) + 1).join(",");
+  for (;;) {
+    const a = (await rl.question(`Numbers, comma-separated, or "all" [${defStr}]: `)).trim();
+    if (!a) return detected;
+    if (a === "all") return ids;
+    const picks = a.split(",").map((x) => ids[Number(x.trim()) - 1]);
+    if (picks.length && picks.every(Boolean)) return [...new Set(picks)];
+    console.log("  Enter numbers from the list.");
+  }
+}
+
+async function cmdSetup(o) {
+  const prev = readConfig() || {};
+  const detected = detectAgents();
+  let cfg = {
+    hosts: parseHosts(o.hosts) || prev.hosts || detected,
+    viewer: pick("viewer", o.viewer, prev.viewer || DEFAULTS.viewer),
+    routing: pick("routing", o.routing, prev.routing || DEFAULTS.routing),
+    scout: pick("scout", o.scout, prev.scout || DEFAULTS.scout),
+  };
+  const interactive = !o.yes && process.stdin.isTTY && process.stdout.isTTY;
+  if (interactive) {
+    const { createInterface } = await import("node:readline/promises");
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    console.log(`${b("MnM setup")}  ${dim("Enter accepts the default.")}`);
+    cfg.hosts = o.hosts ? cfg.hosts : await askHosts(rl, prev.hosts || detected);
+    const q = async (key, title, opts) => {
+      if (o[key]) return;
+      const defIdx = Math.max(0, opts.findIndex((x) => x.value === cfg[key]));
+      cfg[key] = opts[await ask(rl, title, opts, defIdx)].value;
+    };
+    await q("viewer", "2/4  Chat viewer (http://127.0.0.1:8765)", [
+      { value: "side", label: "side     open in the agent's built-in browser/preview pane when available" },
+      { value: "browser", label: "browser  open in the system browser" },
+      { value: "off", label: "off      do not start the viewer" },
+    ]);
+    await q("routing", "3/4  Model routing for reviewer and questioner", [
+      { value: "cross-family", label: "cross-family  different model family than the builder (recommended)" },
+      { value: "same", label: "same          same model as the builder" },
+    ]);
+    await q("scout", "4/4  Scout model tier", [
+      { value: "fast", label: "fast    cheap model for repo and API scouting" },
+      { value: "strong", label: "strong  flagship model for deep paper and math synthesis" },
+    ]);
+    rl.close();
+  }
+  fs.mkdirSync(CONFIG_DIR, { recursive: true });
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + "\n");
+  if (interactive) {
+    console.log(`\n${b("Saved")} ${CONFIG_PATH}`);
+    for (const [k, v] of Object.entries(cfg)) console.log(`  ${k.padEnd(8)} ${Array.isArray(v) ? v.join(", ") : v}`);
+    console.log(`
+${b("Next")}`);
+    for (const h of cfg.hosts) console.log(`  ${b(`${CLI} install --agent ${h}`)}`);
+  } else {
+    console.log(JSON.stringify(cfg, null, 2));
+    console.log(`MNM SETUP OK (${CONFIG_PATH})`);
+  }
+}
+
+const HELP = `MnM - Make No Mistake (ML research skill)
+
+Commands:
+  install   [--agent <name|all>] [--dry-run]   Copy the skill into your agent(s), print next steps
+  setup     [--yes] [--hosts a,b] [--viewer side|browser|off]
+            [--routing cross-family|same] [--scout fast|strong]
+                                               Write ~/.mnm/config.json (interactive on a TTY;
+                                               --yes uses defaults, never prompts)
+  doctor                                       Check Python, Node, config, installed hosts
+  uninstall [--agent <name|all>] [--dry-run]   Remove installed skill folders
+
+Hosts: ${Object.keys(HOSTS).join(", ")}, all
+Run via: ${CLI} <command>
+`;
+
+function cmdHelp(unknown) {
+  if (unknown) console.error(`Unknown command "${unknown}".\n`);
+  console.log(HELP);
+  if (unknown) process.exitCode = 2;
+}
+
+const o = parseArgs(process.argv);
+const known = process.argv[2];
+if (o.cmd === "install") cmdInstall(o.agent, o.dryRun);
+else if (o.cmd === "uninstall") cmdUninstall(o.agent, o.dryRun);
+else if (o.cmd === "doctor") cmdDoctor();
+else if (o.cmd === "setup") await cmdSetup(o);
+else cmdHelp(known && !known.startsWith("-") && known !== "help" ? known : null);

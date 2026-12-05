@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""MnM (Make No Mistake) ML experiment ledger + Karen, the 0-token watchdog.
+"""MnM (Make No Mistake) ML experiment ledger + the 0-token Watchdog.
 
 Tracks git SHA, compute scale (tiny/mid/full), experiment kind (optimize/ablation/
 falsification/diagnostic), multi-seed uncertainty, train-vs-val overfit gap,
 secondary ranking/calibration metric (with deterministic CALIBRATION_ONLY alarm),
 p-value, verifiable audit.py receipts, role attribution, cumulative wall-clock time,
-and optional 0-token Karen alert posting to the local chat UI (--chat-dir).
+and optional 0-token Watchdog alert posting to the local chat UI (--chat-dir).
 
 Usage:
   python ledger.py init   --file experiments.tsv --metric val_logloss --goal min --budget-s 60 --min-delta 0.002 --dummy-val 0.50 --max-gap 0.05 --split-type chronological --secondary-metric roc_auc --secondary-goal max
@@ -42,7 +42,7 @@ HEADER = [
     "delta_vs_best",
     "wall_s",
     "decision",
-    "karen_alarm",
+    "alarms",
     "secondary",
     "secondary_val",
     "p_value",
@@ -66,12 +66,12 @@ PROVISIONAL_ALARMS = (
 RANKING_KEYS = {"roc", "auc", "roc_auc", "pr", "pr_auc", "ap", "f1", "acc", "accuracy"}
 
 ALARM_ACTIONS = {
-    "STALL": "@euler check prior art and pivot, or ship current champion",
+    "STALL": "@scout check prior art and pivot, or ship current champion",
     "DIAGNOSTIC_DRIFT": "too many non-optimizing runs; turn findings into a concrete experiment or pivot",
     "SLOW": "profile the bottleneck or drop back to tiny/mid scale before more runs",
     "ZERO_WALL_CHEAT": "re-log with cumulative train+eval time (run blocked from champion)",
     "LOSES_TO_DUMMY": "find the bug before tuning anything (run blocked from champion)",
-    "OVERFIT_GAP": "@gordon-ramsay check for leakage or overfitting before trusting this score",
+    "OVERFIT_GAP": "@reviewer check for leakage or overfitting before trusting this score",
     "SINGLE_SEED_FULL": "rerun with >=3 seeds before crowning full champion",
     "UNAUDITED_FULL": "run audit.py --audit-log .mnm/audits.jsonl and pass --audit-log",
     "UNVERIFIED_LEAK_FLAG": "pass --audit-log from audit.py instead of bare --leak-checked",
@@ -135,18 +135,19 @@ def parse_secondary_val(explicit: Optional[float], secondary_str: str) -> Option
         return None
 
 
-def post_karen(chat_dir: str, exp_id: str, decision: str, alarms: List[str]) -> None:
-    """Post tripped ledger alarms directly to chat as Karen (0 LLM tokens)."""
+def post_watchdog(chat_dir: str, exp_id: str, decision: str, alarms: List[str]) -> None:
+    """Post tripped ledger alarms directly to chat as the Watchdog (0 LLM tokens)."""
     os.makedirs(chat_dir, exist_ok=True)
     lines = []
     for a in alarms:
         key = a.split("(", 1)[0]
         hint = ALARM_ACTIONS.get(key)
-        lines.append(f"`{a}`" + (f" -> {hint}" if hint else ""))
+        lines.append(f"- `{a}`" + (f": {hint}" if hint else ""))
+    n = len(alarms)
     msg = {
         "id": f"k_{int(time.time() * 1000)}_{os.getpid()}",
-        "who": "karen",
-        "text": f"{exp_id} [{decision}]:\n" + "\n".join(lines),
+        "who": "watchdog",
+        "text": f"{exp_id} logged as {decision.lower().replace('_', ' ')}, {n} alarm{'s' if n != 1 else ''}:\n" + "\n".join(lines),
         "time": time.strftime("%H:%M", time.localtime()),
         "exp_id": exp_id,
         "provenance": "deterministic_watchdog",
@@ -301,11 +302,19 @@ def load_meta_and_rows(tsv_path: str) -> Tuple[dict, List[dict]]:
         sys.exit(1)
     with open(meta_path(tsv_path), "r", encoding="utf-8") as f:
         meta = json.load(f)
-    rows = []
-    if os.path.exists(tsv_path):
-        with open(tsv_path, "r", encoding="utf-8", newline="") as f:
-            rows = list(csv.DictReader(f, delimiter="\t"))
-    return meta, rows
+    return meta, read_rows(tsv_path)
+
+
+def read_rows(tsv_path: str) -> List[dict]:
+    """Read ledger rows. Ledgers from v2.1 and earlier name the alarm column `karen_alarm`."""
+    if not os.path.exists(tsv_path):
+        return []
+    with open(tsv_path, "r", encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f, delimiter="\t"))
+    for r in rows:
+        if "alarms" not in r and "karen_alarm" in r:
+            r["alarms"] = r.pop("karen_alarm")
+    return rows
 
 
 def cmd_log(args: argparse.Namespace) -> None:
@@ -491,10 +500,10 @@ def cmd_log(args: argparse.Namespace) -> None:
     print(
         f"[{decision}] {args.exp} ({args.scale}/{args.kind}, {args.n_seeds}s, {git_sha}) | "
         f"{meta['metric']}={args.metric_val:.4f}{std_disp}{tr_disp}{sec_disp}{p_disp} "
-        f"(gain={delta:+.4f}) | wall={args.wall_s:.3f}s | KAREN: {alarm_str}"
+        f"(gain={delta:+.4f}) | wall={args.wall_s:.3f}s | WATCHDOG: {alarm_str}"
     )
     if args.chat_dir and alarms:
-        post_karen(args.chat_dir, args.exp, decision, alarms)
+        post_watchdog(args.chat_dir, args.exp, decision, alarms)
 
 
 def cmd_status(args: argparse.Namespace) -> None:
@@ -521,7 +530,7 @@ def cmd_status(args: argparse.Namespace) -> None:
     for r in rows[-args.tail:]:
         tr = f" tr={float(r['train_val']):.4f}" if r.get("train_val") else ""
         std = f"±{float(r['metric_std']):.4f}" if r.get("metric_std") else ""
-        alarm = r.get("karen_alarm", "OK")
+        alarm = r.get("alarms", "OK")
         print(
             f"  {r['exp_id']:12s} | {r.get('scale','full'):4s}/{r.get('kind','opt')[:4]:4s} | "
             f"{float(r['metric_val']):.4f}{std}{tr} ({float(r['delta_vs_best']):+.4f}) | "
@@ -553,7 +562,7 @@ def cmd_report(args: argparse.Namespace) -> None:
         std = f" ±{float(r['metric_std']):.4f}" if r.get("metric_std") else ""
         sec = r.get("secondary") or "-"
         pv = f"{float(r['p_value']):.4f}" if r.get("p_value") else "-"
-        alarm = r.get("karen_alarm", "OK")
+        alarm = r.get("alarms", "OK")
         print(
             f"| `{r['exp_id']}` | {r.get('scale','full')} | {r.get('kind','optimize')} | {r.get('n_seeds','1')} | "
             f"{float(r['metric_val']):.4f}{std} | {tr} | {sec} | {pv} | {float(r['delta_vs_best']):+.4f} "
@@ -562,7 +571,7 @@ def cmd_report(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="MnM experiment ledger + Karen, the 0-token watchdog")
+    p = argparse.ArgumentParser(description="MnM experiment ledger + the 0-token Watchdog")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pi = sub.add_parser("init")
@@ -599,11 +608,11 @@ def main() -> None:
     pl.add_argument("--audit-log", default=None, help="Path to audit.py JSONL receipts for verified leak-check")
     pl.add_argument("--audit-id", default=None, help="Specific audit_id receipt to verify")
     pl.add_argument("--leak-checked", action="store_true", help="Legacy flag (triggers UNVERIFIED_LEAK_FLAG unless --audit-log verifies)")
-    pl.add_argument("--credited-to", default="", help="Council role credited for the idea/catch (zuck/euler/socrates/gordon-ramsay)")
+    pl.add_argument("--credited-to", default="", help="Council role credited for the idea/catch (builder/scout/questioner/reviewer)")
     pl.add_argument("--artifact", default="")
     pl.add_argument("--hypothesis", required=True)
     pl.add_argument("--extra", default="")
-    pl.add_argument("--chat-dir", default=None, help="MnM chat state dir (e.g. .mnm): post tripped alarms as Karen (0 tokens)")
+    pl.add_argument("--chat-dir", default=None, help="MnM chat state dir (e.g. .mnm): post tripped alarms as the Watchdog (0 tokens)")
     pl.add_argument(
         "--force-decision",
         choices=["BASELINE", "KEEP", "PROVISIONAL", "BLOCKED", "INFO_GAIN", "REVERT", "NOISE_REVERT", "CRASH"],
