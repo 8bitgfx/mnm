@@ -183,6 +183,12 @@ def verify_audit_log(audit_log_path: Optional[str], audit_id: Optional[str] = No
     if not records:
         return "MISSING", None
 
+    import chain  # receipts edited outside audit.py / checks.py break the hash chain
+
+    intact, broken_at = chain.verify(p)
+    if not intact:
+        return "KILL", f"tampered_audit_log(line {broken_at})"
+
     if audit_id:
         matching = [r for r in records if r.get("audit_id") == audit_id]
         if not matching:
@@ -206,7 +212,7 @@ def verify_audit_log(audit_log_path: Optional[str], audit_id: Optional[str] = No
     gate_checks = ["duplicates", "group_overlap", "leak_scan", "near_dup", "equivalence", "lean_check"]
     gate_checks += sorted(c for c in latest_by_check if c.startswith("custom_"))
     # A KILL on the judge means the metric itself can't be trusted.
-    for chk in gate_checks + ["judge_agreement"]:
+    for chk in gate_checks + ["judge_agreement", "council"]:
         rec = latest_by_check.get(chk)
         if rec and rec.get("verdict") == "KILL":
             return "KILL", chk

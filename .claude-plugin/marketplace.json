@@ -1,0 +1,16 @@
+{
+  "name": "mnm",
+  "owner": {
+    "name": "8bitgfx"
+  },
+  "metadata": {
+    "description": "MnM: Make No Mistake. Rigorous research: math, ML, software performance, science."
+  },
+  "plugins": [
+    {
+      "name": "mnm",
+      "source": "./",
+      "description": "MnM: Make No Mistake. Rigorous research: math, ML, software performance, science."
+    }
+  ]
+}

@@ -23,12 +23,10 @@ Record interpretations separately as `assumption`, testable explanations as `hyp
 - **Ablations, falsifications and diagnostics** (`--kind ablation|falsification|diagnostic`) are logged as `INFO_GAIN` and don't trip `STALL` (capped by `DIAGNOSTIC_DRIFT` after 4 in a row).
 - Record eliminated ideas with `--kind falsified`. Close open items with `memory.py resolve --id <id> --by-exp <exp> --outcome "..."`. If later evidence contradicts a settled item, add it with `--contradicts <id>`.
 
-## 4. Who to wake
+## 4. Who reviews, and when
 
-- Give reviewers fresh packets ([SKILL.md reviewer rules](../SKILL.md#reviewer-rules)), with `--since-exp <prev_exp>` after the first round.
-- **Wait for reviewers** at the start, before expensive work (over 5 minutes), on `BLOCKED` / `PROVISIONAL` / `OVERFIT_GAP`, at pivots, on a claimed proof, and before any claim.
-- **Run async** during fast iterations when the next clean step is obvious, folding critiques tagged with their `exp_id` / `git_sha` into the next run.
-- Routing:
-  - Healthy `KEEP` or `INFO_GAIN`: the **Questioner** continues its open chains.
-  - Ruler, data, method or proof change, or `OVERFIT_GAP` / `PROVISIONAL` / `BLOCKED`: **Reviewer** and **Questioner** in parallel.
-  - `STALL`, `DIAGNOSTIC_DRIFT`, `SLOW` or `CALIBRATION_ONLY` (posted by the Watchdog): the **Scout**, and reframe (SKILL.md, step 2).
+`mnm_council` runs the team for a stage; it builds each role's packet itself, on the user's models.
+- **`gate`:** at the start, before expensive work (over 5 minutes), after changing data, method, ruler or proof, and on `BLOCKED` / `PROVISIONAL` / `OVERFIT_GAP`.
+- **`claim`:** before telling the user anything is better, faster, proved or significant.
+- **`stall`:** on `STALL`, `DIAGNOSTIC_DRIFT`, `SLOW` or `CALIBRATION_ONLY` (posted by the Watchdog). Reframe as well (SKILL.md, step 2).
+- During fast iterations you may keep working while a council runs, but fold its findings in before the next decision; the Stop hook won't let the turn end while it runs.

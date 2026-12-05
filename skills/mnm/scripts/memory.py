@@ -32,6 +32,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import chain
 from ledger import detect_git_sha, load_meta_and_rows, select_champions
 
 # What an entry rests on. Measured: discovery, error_slice, regime. Derived: proof.
@@ -115,17 +116,16 @@ def cmd_add(args: argparse.Namespace) -> None:
         rec["url"] = args.url.strip()
     if args.tags:
         rec["tags"] = [t.strip() for t in args.tags.split(",") if t.strip()]
-    lines = [json.dumps(rec)]
+    recs = [rec]
     if args.contradicts:
         if not any(e["id"] == args.contradicts for e in load_entries(state_dir)):
             print(f"ERROR: --contradicts target '{args.contradicts}' not found", file=sys.stderr)
             sys.exit(1)
-        lines.append(json.dumps({
+        recs.append({
             "op": "reopen", "id": args.contradicts, "timestamp_utc": ts,
             "evidence": f"contradicted by {rid}: {rec['text']}", "by_id": rid,
-        }))
-    with open(memory_file(state_dir), "a", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
+        })
+    chain.append(memory_file(state_dir), recs)
     out = {"id": rid, "kind": args.kind, "status": rec["status"]}
     if args.contradicts:
         out["reopened"] = args.contradicts
@@ -137,8 +137,7 @@ def _append_op(state_dir: Path, rec: dict) -> None:
         print(f"ERROR: Memory entry '{rec['id']}' not found in {memory_file(state_dir)}", file=sys.stderr)
         sys.exit(1)
     rec["timestamp_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    with open(memory_file(state_dir), "a", encoding="utf-8") as f:
-        f.write(json.dumps(rec) + "\n")
+    chain.append(memory_file(state_dir), [rec])
 
 
 def cmd_check(args: argparse.Namespace) -> None:
@@ -165,8 +164,7 @@ def cmd_resolve(args: argparse.Namespace) -> None:
         "by_exp": args.by_exp or "",
         "outcome": args.outcome.strip(),
     }
-    with open(memory_file(state_dir), "a", encoding="utf-8") as f:
-        f.write(json.dumps(rec) + "\n")
+    chain.append(memory_file(state_dir), [rec])
     print(json.dumps({"id": args.id, "status": "resolved", "by_exp": rec["by_exp"]}))
 
 

@@ -9,23 +9,23 @@ Read once per project, before startup step 1 in [SKILL.md](../SKILL.md#startup).
 | Key | Values | Default | Meaning |
 | :--- | :--- | :--- | :--- |
 | `hosts` | host ids | detected hosts | Agent hosts MnM is installed for. Informational. |
-| `viewer` | `side`, `browser`, `off` | `side` | Where to show the chat panel. See [Viewer](#viewer). |
+| `viewer` | `browser`, `side`, `off` | `browser` | Where to show the chat panel. See [Viewer](#viewer). |
 | `models.frontier` | model names, best first | `[]` | The user's strongest models. See [model-routing.md](./model-routing.md). |
 | `models.cheap` | model names, or `[]` | `[]` | Cheaper models the user allows for bulk, low-risk work. Empty means frontier everywhere. |
 | `routing` | `cross-family`, `same` | `cross-family` | Reviewer and Questioner model family relative to the Builder. |
 
 ## If the config is missing, or `models.frontier` is empty
 
-Do not continue silently. Either:
+Stop and ask the user. Never choose models for them, and never save an empty list: MnM's scripts and the MCP server refuse to run reviews until the user has named models.
 
-1. Ask the user, in one message, with these options:
-   - **Frontier models**: "Which are the strongest models you want MnM to use, best first? For example Opus 5.5 from the Claude CLI, Neon 4." Offer the newest models your host lists as suggestions.
-   - **Cheaper models**: "Any cheaper models I may use for searches and summaries? Say none to always use frontier models."
-   - **Chat panel**: `side` (recommended), `browser`, `off`.
-   - **Routing**: `cross-family` (recommended), `same`.
+- With the MCP server, `mnm_start` asks the user itself through the host's form. If the host can't show forms, it returns `MNM_NEEDS_USER`: ask the user, then call `mnm_setup` with their exact words.
+- Without it, ask in one message:
+  - **Models**: "Which models should MnM's reviewers use, best first? Installed CLIs: claude, codex, gemini." Write `cli:model` when the name is ambiguous, e.g. `codex:gpt-6-luna, claude:claude-opus-5-5`.
+  - **Cheaper models**: "Any cheaper models for searches and summaries? Say none to always use the models above."
+  - **Chat panel**: `browser` (recommended) or `off`.
+  - **Routing**: `cross-family` (recommended) or `same`.
 
-   Save the answers: `npx -y github:8bitgfx/mnm setup --yes --frontier "a, b" --cheap "c" --viewer side --routing cross-family` (`--cheap none` for none).
-2. Or, if the user wants no questions or you run unattended: `npx -y github:8bitgfx/mnm setup --yes`, then use the newest frontier model your host offers for every role.
+  Save the answers: `npx -y github:8bitgfx/mnm setup --yes --frontier "a, b" --cheap none --viewer browser --routing cross-family`.
 
 Re-read the config before continuing.
 

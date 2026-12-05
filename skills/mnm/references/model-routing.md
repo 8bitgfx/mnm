@@ -22,7 +22,7 @@ MnM always runs on state-of-the-art models. A wrong review costs far more than t
 
 ## Forking context
 
-Reviewers get their packet, not your context ([SKILL.md](../SKILL.md#reviewer-rules)). Fork the full context only for deep raw-log debugging where prompt caching pays off, and label your narrative there as `[UNVERIFIED INTERPRETATION]`.
+Reviewers get their packet, not your context: `mnm_council` builds it. Fork the full context only for deep raw-log debugging where prompt caching pays off, and label your narrative there as `[UNVERIFIED INTERPRETATION]`.
 
 ## Reporting models in the chat
 

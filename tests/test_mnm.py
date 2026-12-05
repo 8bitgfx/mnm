@@ -1,5 +1,6 @@
 import csv
 import json
+import os
 import random
 import re
 import subprocess
@@ -18,6 +19,10 @@ LEDGER = SCRIPTS_DIR / "ledger.py"
 AUDIT = SCRIPTS_DIR / "audit.py"
 MEMORY = SCRIPTS_DIR / "memory.py"
 CHECKS = SCRIPTS_DIR / "checks.py"
+COUNCIL = SCRIPTS_DIR / "council.py"
+GUARD = SCRIPTS_DIR / "guard.py"
+MCP = SCRIPTS_DIR / "mcp_server.py"
+FAKE_MODEL = Path(__file__).resolve().parent / "fake_model.py"
 CHAT = SCRIPTS_DIR / "chat.py"
 SERVER = SCRIPTS_DIR / "chat_server.py"
 
@@ -688,6 +693,218 @@ class TestResearchChecks(unittest.TestCase):
             run_py(CHECKS, "custom", "--name", "units", "--cmd", cmd("good.txt"), "--audit-log", log)
             r2 = run_py(LEDGER, "log", "--file", tsv, "--exp", "s2", "--metric-val", "0.1", "--scale", "full", "--n-seeds", "3", "--wall-s", "1", "--hypothesis", "model v2", "--audit-log", log)
             self.assertNotIn("AUDIT_KILL_PRESENT", r2.stdout)
+
+
+class TestEnforcement(unittest.TestCase):
+    """The parts that make MnM enforced: models from the user, the whole council, the guard, tamper evidence."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # detached council workers may still be exiting
+        self.root = Path(self.tmp.name)
+        self.cfg = self.root / "config.json"
+        self.env = dict(os.environ, MNM_CONFIG=str(self.cfg), MNM_COUNCIL_FAKE=str(FAKE_MODEL))
+        self.env.pop("MNM_REVIEWER", None)
+        self.proj = self.root / "proj"
+        (self.proj / ".mnm").mkdir(parents=True)
+        (self.proj / "bench.py").write_text("import time\nt = time.time()\n", encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def py(self, script, *args, stdin=None, env=None, check=True):
+        r = subprocess.run([sys.executable, str(script), *args], input=stdin, capture_output=True, text=True,
+                           cwd=str(self.proj), env=env or self.env, timeout=120)
+        if check and r.returncode not in (0,):
+            raise AssertionError(f"{script.name} {args} failed: {r.stdout}\n{r.stderr}")
+        return r
+
+    def set_models(self, models):
+        self.cfg.write_text(json.dumps({"models": {"frontier": models}, "routing": "cross-family", "viewer": "off"}), encoding="utf-8")
+
+    def test_council_refuses_without_user_models(self):
+        r = self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "x", "--wait", check=False)
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("MNM_NEEDS_USER", r.stderr)
+
+    def test_stage_runs_every_role_and_records_results(self):
+        self.set_models(["codex:gpt-test", "claude:claude-test"])
+        env = dict(self.env, MNM_FAKE_MODE="bad_first")
+        r = self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "claim", "--subject", "new loop is 2x faster",
+                    "--builder", "anthropic", "--wait", env=env)
+        res = json.loads(r.stdout)
+        self.assertEqual(set(res["roles"]), {"scout", "reviewer", "questioner"})
+        for role, info in res["roles"].items():
+            self.assertEqual(info["status"], "OK", role)
+            self.assertEqual(info["model"], "codex:gpt-test")  # cross-family from an Anthropic builder
+        self.assertEqual(res["verdict"], "FIX_FIRST")
+        job = json.loads((self.proj / ".mnm" / "council" / f"{res['job']}.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(job["roles"]["reviewer"]["attempts"]), 2, "first reply broke the contract and was retried")
+        mem = (self.proj / ".mnm" / "memory.jsonl").read_text(encoding="utf-8")
+        self.assertIn("Does the gain survive at 10x", mem)
+        self.assertIn("hyperfine", mem)
+        audits = (self.proj / ".mnm" / "audits.jsonl").read_text(encoding="utf-8")
+        self.assertIn('"check": "council"', audits)
+
+        consult = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "consult", "--subject", "plan",
+                                     "--wait").stdout)
+        self.assertEqual(set(consult["roles"]), {"scout", "questioner"})
+
+    def test_detached_council_survives_concurrent_polling(self):
+        self.set_models(["codex:gpt-test"])
+        env = dict(self.env, MNM_FAKE_SLEEP="1.5", MNM_FAKE_MODE="bad_first")
+        for _ in range(2):
+            start = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "x", env=env).stdout)
+            path = self.proj / ".mnm" / "council" / f"{start['job']}.json"
+            deadline = time.time() + 60
+            while time.time() < deadline:  # hammer the file like mnm_wait does
+                try:
+                    if json.loads(path.read_text(encoding="utf-8")).get("status") == "done":
+                        break
+                except (OSError, ValueError):
+                    pass
+            final = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(final["status"], "done")
+            self.assertEqual({r["status"] for r in final["roles"].values()}, {"OK"}, final["roles"].keys())
+
+    def test_replies_that_never_comply_are_rejected_not_recorded(self):
+        self.set_models(["codex:gpt-test"])
+        env = dict(self.env, MNM_FAKE_MODE="always_bad")
+        res = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "x", "--wait", env=env).stdout)
+        self.assertEqual({i["status"] for i in res["roles"].values()}, {"REJECTED"})
+        self.assertEqual(res["verdict"], "INCOMPLETE")
+        mem = self.proj / ".mnm" / "memory.jsonl"
+        self.assertFalse(mem.exists() and "Try a bigger cache" in mem.read_text(encoding="utf-8"))
+
+    def test_guard_blocks_record_edits_and_unreviewed_stops(self):
+        self.set_models(["codex:gpt-test"])
+        st = self.proj / ".mnm"
+
+        def hook(event, payload):
+            r = self.py(GUARD, event, stdin=json.dumps(dict(payload, cwd=str(self.proj), session_id="s1")))
+            return json.loads(r.stdout) if r.stdout.strip() else {}
+
+        # Prompt hook registers the session and injects the rules.
+        ctx = hook("prompt", {"prompt": "use mnm to speed this up"})
+        self.assertIn("mnm_council", ctx["hookSpecificOutput"]["additionalContext"])
+
+        deny = hook("pretool", {"tool_name": "Write", "tool_input": {"file_path": str(st / "audits.jsonl")}})
+        self.assertEqual(deny["hookSpecificOutput"]["permissionDecision"], "deny")
+        deny = hook("pretool", {"tool_name": "Bash", "tool_input": {"command": "echo '{}' >> .mnm/memory.jsonl"}})
+        self.assertEqual(deny["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(hook("pretool", {"tool_name": "Bash", "tool_input": {"command": "cat .mnm/memory.jsonl"}}), {})
+        ok = hook("pretool", {"tool_name": "Bash", "tool_input": {"command": f'python "{MEMORY}" add --dir .mnm --kind discovery --who builder --text x'}})
+        self.assertEqual(ok, {})
+        self.assertEqual(hook("pretool", {"tool_name": "Write", "tool_input": {"file_path": str(self.proj / "bench.py")}}), {})
+
+        # Clean session: can stop.
+        self.assertEqual(hook("stop", {"stop_hook_active": False}), {})
+        # Work recorded, no council: blocked.
+        self.py(MEMORY, "add", "--dir", ".mnm", "--kind", "discovery", "--who", "builder", "--text", "loop is 40% of time")
+        blocked = hook("stop", {"stop_hook_active": False})
+        self.assertEqual(blocked["decision"], "block")
+        self.assertIn("mnm_council", blocked["reason"])
+        # Council runs (FIX_FIRST): stopping while hiding the verdict is blocked, reporting it is allowed.
+        self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "profile", "--builder", "anthropic", "--wait")
+        hidden = hook("stop", {"stop_hook_active": True, "last_assistant_message": "All good, done."})
+        self.assertIn("FIX_FIRST", hidden["reason"])
+        self.assertEqual(hook("stop", {"stop_hook_active": True, "last_assistant_message": "The council said FIX_FIRST: timing excludes warmup."}), {})
+        # A claim needs a claim-stage council.
+        claim = hook("stop", {"stop_hook_active": False, "last_assistant_message": "FIX_FIRST noted. It is now 2x faster."})
+        self.assertIn("claim", claim["reason"])
+        # After 3 identical blocks the guard lets go and tells the user in the panel.
+        for _ in range(2):
+            hook("stop", {"stop_hook_active": True, "last_assistant_message": "FIX_FIRST noted. It is now 2x faster."})
+        self.assertEqual(hook("stop", {"stop_hook_active": True, "last_assistant_message": "FIX_FIRST noted. It is now 2x faster."}), {})
+
+        # Reviewer sessions are never guarded.
+        quiet = dict(self.env, MNM_REVIEWER="1")
+        r = self.py(GUARD, "pretool", stdin=json.dumps({"cwd": str(self.proj), "tool_name": "Write", "tool_input": {"file_path": str(st / "audits.jsonl")}}), env=quiet)
+        self.assertEqual(r.stdout.strip(), "")
+
+    def test_hash_chain_detects_edited_receipts(self):
+        log = self.proj / ".mnm" / "audits.jsonl"
+        (self.proj / "tr.txt").write_text("alpha beta\n", encoding="utf-8")
+        (self.proj / "va.txt").write_text("gamma delta\n", encoding="utf-8")
+        self.py(AUDIT, "near-dup", "--train", "tr.txt", "--val", "va.txt", "--audit-log", str(log))
+        self.py(AUDIT, "near-dup", "--train", "tr.txt", "--val", "va.txt", "--audit-log", str(log))
+        tsv = str(self.proj / "e.tsv")
+        self.py(LEDGER, "init", "--file", tsv, "--metric", "m", "--goal", "max")
+        r = self.py(LEDGER, "log", "--file", tsv, "--exp", "e1", "--metric-val", "0.5", "--scale", "full", "--n-seeds", "3",
+                    "--wall-s", "1", "--hypothesis", "h", "--audit-log", str(log))
+        self.assertNotIn("AUDIT_KILL_PRESENT", r.stdout)
+        lines = log.read_text(encoding="utf-8").splitlines()
+        lines[0] = lines[0].replace('"PASS"', '"PASS" ')
+        log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        r2 = self.py(LEDGER, "log", "--file", tsv, "--exp", "e2", "--metric-val", "0.6", "--scale", "full", "--n-seeds", "3",
+                     "--wall-s", "1", "--hypothesis", "h", "--audit-log", str(log))
+        self.assertIn("AUDIT_KILL_PRESENT", r2.stdout)
+
+    def test_installer_adds_and_removes_guard_hooks_without_touching_user_hooks(self):
+        home = self.root / "home"
+        (home / ".claude").mkdir(parents=True)
+        user_hook = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}
+        (home / ".claude" / "settings.json").write_text(json.dumps({"theme": "dark", "hooks": {"PreToolUse": [user_hook]}}), encoding="utf-8")
+        env = dict(self.env, HOME=str(home), USERPROFILE=str(home), MNM_SKIP_MCP_REGISTER="1")
+        node = ["node", str(REPO_ROOT / "bin" / "mnm.mjs")]
+        for _ in range(2):  # idempotent
+            r = subprocess.run(node + ["install", "--agent", "claude-code"], capture_output=True, text=True, env=env, timeout=120)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        cfg = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["theme"], "dark")
+        cmds = [h["command"] for ev in cfg["hooks"].values() for g in ev for h in g["hooks"]]
+        self.assertIn("echo mine", cmds)
+        self.assertEqual(sum("guard.py" in c for c in cmds), 3)
+        self.assertEqual({ev for ev in cfg["hooks"]}, {"PreToolUse", "UserPromptSubmit", "Stop"})
+        doc = subprocess.run(node + ["doctor"], capture_output=True, text=True, env=env, timeout=120).stdout
+        self.assertIn("Claude Code enforcement: guard hooks on", doc)
+        subprocess.run(node + ["uninstall", "--agent", "claude-code"], capture_output=True, text=True, env=env, timeout=120)
+        cfg = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        cmds = [h["command"] for ev in cfg["hooks"].values() for g in ev for h in g["hooks"]]
+        self.assertEqual(cmds, ["echo mine"])
+
+    def test_mcp_server_protocol_models_and_council(self):
+        env = dict(self.env, MNM_PROJECT_DIR=str(self.proj))
+        proc = subprocess.Popen([sys.executable, str(MCP)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, cwd=str(self.proj), env=env)
+        try:
+            def send(msg):
+                proc.stdin.write(json.dumps(msg) + "\n")
+                proc.stdin.flush()
+
+            def recv():
+                return json.loads(proc.stdout.readline())
+
+            send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "clientInfo": {"name": "claude-code"},
+                "capabilities": {"elicitation": {}}}})
+            init = recv()
+            self.assertEqual(init["result"]["serverInfo"]["name"], "mnm")
+            send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+            names = {t["name"] for t in recv()["result"]["tools"]}
+            self.assertTrue({"mnm_start", "mnm_council", "mnm_wait", "mnm_check"} <= names)
+
+            # No models: the server asks the USER through the host's form.
+            send({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "mnm_start", "arguments": {"goal": "speed up parser", "mode": "investigate", "domains": ["perf"]}}})
+            ask = recv()
+            self.assertEqual(ask["method"], "elicitation/create")
+            send({"jsonrpc": "2.0", "id": ask["id"], "result": {"action": "accept", "content": {"frontier": "codex:gpt-test", "viewer": "off"}}})
+            started = recv()
+            self.assertFalse(started["result"]["isError"], started)
+            self.assertIn("codex:gpt-test", started["result"]["content"][0]["text"])
+            self.assertTrue(json.loads(self.cfg.read_text(encoding="utf-8"))["models_confirmed_by_user"])
+
+            send({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "mnm_council", "arguments": {"stage": "gate", "subject": "profile says loop is 40%"}}})
+            text = recv()["result"]["content"][0]["text"]
+            job = re.search(r"Council (c_\w+)", text).group(1)
+            send({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "mnm_wait", "arguments": {"job": job, "timeout_s": 90}}})
+            res = json.loads(recv()["result"]["content"][0]["text"])
+            self.assertEqual(res["status"], "done")
+            self.assertEqual(set(res["roles"]), {"scout", "reviewer", "questioner"})
+        finally:
+            proc.kill()
+            for s in (proc.stdin, proc.stdout, proc.stderr):
+                s.close()
 
 
 class TestChatServer(unittest.TestCase):

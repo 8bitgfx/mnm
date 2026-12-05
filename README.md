@@ -2,7 +2,7 @@
 
 **MnM: Make No Mistake.** Rigorous research: math, ML, software performance, science.
 
-[![CI](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg)](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml) ![v3.0.0](https://img.shields.io/badge/version-3.0.0-111216) [![MIT](https://img.shields.io/badge/licence-MIT-1f6fe5)](LICENSE)
+[![CI](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg)](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml) ![v3.1.0](https://img.shields.io/badge/version-3.1.0-111216) [![MIT](https://img.shields.io/badge/licence-MIT-1f6fe5)](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/panel-dark.png">
@@ -20,6 +20,8 @@ MnM is a skill you install into your agent. It doesn't tell the agent how to thi
   - **Performance:** rejects a speed-up whose outputs changed, and a "win" inside the noise.
   - **ML:** catches data leaks, near-duplicates across splits and model judges that disagree with people.
   - **Science:** catches underpowered studies and uncorrected multiple tests.
+- **Enforced, not suggested.** `install` adds an MnM tool server and guard hooks to Claude Code, Codex and Gemini CLI. Reviews run the whole team, in parallel, on the models you chose. The agent can't pick one reviewer, write a verdict itself, edit the records, or end its turn with unreviewed work or a hidden `KILL`. On first use, MnM asks you which models to use, and opens the chat panel in your browser.
+- **Reviews that have to show their work.** A finding without a real `file:line`, receipt or derivation, a Scout source without a URL, or a Questioner "question" that is really a suggestion is sent back. If it still fails, it is marked rejected instead of recorded.
 - **Memory that can change its mind.** Every claim is labelled measured, proved or untested. A proof counts only once it is checked. New contradicting evidence reopens a settled finding.
 - **A small team.** A Scout finds what is already known. A Reviewer checks the proofs, code and numbers. A Questioner keeps asking what the result actually shows, as long as the questions keep changing decisions. Reviews can come from another model family, so they don't share your agent's blind spots.
 - **Room to grow.** Agents can write their own checks for the problem at hand. A new check is trusted only after it catches a planted error and passes a clean case.
@@ -32,6 +34,12 @@ Works with Claude Code, Codex, Gemini CLI, Cursor, Antigravity and OpenCode. Nee
 ```bash
 npx -y github:8bitgfx/mnm install
 npx -y github:8bitgfx/mnm setup
+```
+
+In Claude Code you can install it as a plugin instead (use one or the other, not both):
+
+```text
+/plugin install mnm --marketplace 8bitgfx/mnm
 ```
 
 `setup` asks five things:
@@ -84,6 +92,8 @@ Anything else uses the core alone: questioning, prior-art search, memory and rev
 
 **Is it expensive?** The checks, the ledger and memory are plain Python and cost nothing. Reviews do use model calls, but only at checkpoints, and you pick the models.
 
+**Can the agent skip it?** Not quietly. The hooks block the common shortcuts, and receipts and memory are hash-chained, so hand edits show up. An agent that deliberately deletes the hooks could still get around it; `doctor` reports missing hooks. Hosts without hooks (Cursor, OpenCode, Antigravity) get the skill only.
+
 **Do I need Lean?** Only to formally prove things. Without it, `lean-check` says `INCONCLUSIVE` and the Reviewer checks derivations by hand.
 
 **Does my data go anywhere?** MnM sends nothing anywhere. The chat panel is served from your own machine; it only fetches fonts and the math renderer from a CDN.
@@ -101,14 +111,15 @@ Each one has `--help`.
 
 ## For AI agents installing MnM
 
-Run exactly these two commands. Put in the user's models if they named any; otherwise leave out `--frontier` and `--cheap`.
+1. Ask the user which models MnM's reviewers should use, best first (for example `codex:gpt-6-luna, claude:claude-opus-5-5`). Never pick for them.
+2. Run exactly:
 
 ```bash
 npx -y github:8bitgfx/mnm install
-npx -y github:8bitgfx/mnm setup --yes --frontier "<models, best first>" --cheap none
+npx -y github:8bitgfx/mnm setup --yes --frontier "<the user's answer>"
 ```
 
-Then quote the `MNM INSTALLED` and `MNM SETUP OK` lines back to the user.
+3. Quote the `MNM INSTALLED` and `MNM SETUP OK` lines back to the user. If setup prints `MNM_NEEDS_USER`, you skipped step 1.
 
 ## More
 

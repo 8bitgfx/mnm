@@ -1,6 +1,6 @@
 {
   "name": "mnm-ml",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "MnM: Make No Mistake. Rigorous research: math, ML, software performance, science. Proof, benchmark, leakage and statistics checks, a run ledger, reopenable memory, a small review team and a local chat panel.",
   "license": "MIT",
   "contributors": [
@@ -20,6 +20,9 @@
   "files": [
     "bin",
     "skills",
+    "hooks",
+    ".claude-plugin",
+    ".mcp.json",
     "docs",
     "README.md",
     "LICENSE"
