@@ -218,7 +218,7 @@ ${b("Next steps")}
        ${b(`${pyName} <skill_dir>/scripts/chat.py start --dir .mnm --ledger experiments.tsv`)}
        ${dim("<skill_dir> is the mnm folder under your agent's skills directory.")}
   4. First prompt to give your agent
-       ${b('"Use the mnm skill. Audit my data and plan the first experiment."')}
+       ${b('"Use mnm. Help me prove, measure or test <your question>."')}
 `);
 }
 
