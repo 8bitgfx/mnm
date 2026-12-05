@@ -263,6 +263,9 @@ class TestChatServer(unittest.TestCase):
                 with urllib.request.urlopen(url + "/avatars/socrates.jpg", timeout=3.0) as resp:
                     self.assertEqual(resp.status, 200)
                     self.assertGreater(len(resp.read()), 1000)
+                with urllib.request.urlopen(url + "/assets/grokbot.js", timeout=3.0) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertIn("GrokBot", resp.read().decode("utf-8"))
 
                 run_py(CHAT, "stop", "--dir", str(state_dir))
             finally:
