@@ -130,7 +130,7 @@ ALARM_ACTIONS = {
     "SLOW": "cut data/rung or speed up the loop before more runs",
     "ZERO_WALL_CHEAT": "re-log with cumulative train+eval time",
     "LOSES_TO_DUMMY": "find the bug before tuning anything",
-    "OVERFIT_GAP": "@gordon-ramsay check for leakage / overfit",
+    "OVERFIT_GAP": "ask @gordon-ramsay to check for leakage",
     "SINGLE_SEED_FULL": "rerun with >=3 seeds",
     "UNAUDITED_FULL": "run audit.py and pass --leak-checked",
     "NOT_SIGNIFICANT": "treat as noise until a paired test passes",
@@ -145,7 +145,7 @@ def post_karen(chat_dir: str, exp_id: str, alarms: list) -> None:
     for a in alarms:
         key = a.split("(", 1)[0]
         hint = ALARM_ACTIONS.get(key)
-        lines.append(f"`{a}`" + (f" → {hint}" if hint else ""))
+        lines.append(f"`{a}`" + (f": {hint}" if hint else ""))
     msg = {
         "id": f"k_{int(time.time() * 1000)}_{os.getpid()}",
         "who": "karen",
