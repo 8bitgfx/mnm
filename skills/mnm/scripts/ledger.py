@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """MnM (Make No Mistake) ML experiment ledger + Karen, the 0-token watchdog.
 
-Tracks git SHA, compute scale (tiny/mid/full), multi-seed uncertainty,
-train-vs-val overfit gap, secondary ranking/calibration metric, p-value,
-Phase-0 leak-check status, and cumulative end-to-end wall-clock time.
+Tracks git SHA, compute scale (tiny/mid/full), experiment kind (optimize/ablation/
+falsification/diagnostic), multi-seed uncertainty, train-vs-val overfit gap,
+secondary ranking/calibration metric (with deterministic CALIBRATION_ONLY alarm),
+p-value, verifiable audit.py receipts, role attribution, cumulative wall-clock time,
+and optional 0-token Karen alert posting to the local chat UI (--chat-dir).
 
 Usage:
-  python ledger.py init   --file experiments.tsv --metric val_logloss --goal min --budget-s 60 --min-delta 0.002 --dummy-val 0.50 --max-gap 0.05 --split-type chronological
+  python ledger.py init   --file experiments.tsv --metric val_logloss --goal min --budget-s 60 --min-delta 0.002 --dummy-val 0.50 --max-gap 0.05 --split-type chronological --secondary-metric roc_auc --secondary-goal max
   python ledger.py log    --file experiments.tsv --exp exp01 --metric-val 0.2458 --train-val 0.2310 --std 0.0018 --n-seeds 3 --scale full --wall-s 2.15 \
-      --secondary "roc=0.9547" --p-value 0.008 --leak-checked --hypothesis "4-fold LGBM + TreeKernelNewton"
-      [--chat-dir .mnm]   # post tripped alarms to the MnM chat as Karen (no LLM, 0 tokens)
+      --secondary "roc=0.9547" --p-value 0.008 --audit-log .mnm/audits.jsonl --chat-dir .mnm --hypothesis "4-fold LGBM + LocalLinearKernel"
   python ledger.py status --file experiments.tsv
   python ledger.py report --file experiments.tsv
 """
@@ -18,16 +19,21 @@ import argparse
 import csv
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
 HEADER = [
     "exp_id",
     "timestamp_utc",
     "git_sha",
     "scale",
+    "kind",
     "n_seeds",
     "hypothesis",
     "metric_val",
@@ -38,11 +44,42 @@ HEADER = [
     "decision",
     "karen_alarm",
     "secondary",
+    "secondary_val",
     "p_value",
     "leak_checked",
+    "credited_to",
     "artifact",
     "extra",
 ]
+
+VALID_CHAMPION_DECISIONS = ("KEEP", "BASELINE")
+HARD_BLOCK_ALARMS = ("ZERO_WALL_CHEAT", "LOSES_TO_DUMMY")
+PROVISIONAL_ALARMS = (
+    "OVERFIT_GAP",
+    "SINGLE_SEED_FULL",
+    "UNAUDITED_FULL",
+    "UNVERIFIED_LEAK_FLAG",
+    "AUDIT_KILL_PRESENT",
+    "NOT_SIGNIFICANT",
+)
+
+RANKING_KEYS = {"roc", "auc", "roc_auc", "pr", "pr_auc", "ap", "f1", "acc", "accuracy"}
+
+ALARM_ACTIONS = {
+    "STALL": "@euler check prior art and pivot, or ship current champion",
+    "DIAGNOSTIC_DRIFT": "too many non-optimizing runs; turn findings into a concrete experiment or pivot",
+    "SLOW": "profile the bottleneck or drop back to tiny/mid scale before more runs",
+    "ZERO_WALL_CHEAT": "re-log with cumulative train+eval time (run blocked from champion)",
+    "LOSES_TO_DUMMY": "find the bug before tuning anything (run blocked from champion)",
+    "OVERFIT_GAP": "@gordon-ramsay check for leakage or overfitting before trusting this score",
+    "SINGLE_SEED_FULL": "rerun with >=3 seeds before crowning full champion",
+    "UNAUDITED_FULL": "run audit.py --audit-log .mnm/audits.jsonl and pass --audit-log",
+    "UNVERIFIED_LEAK_FLAG": "pass --audit-log from audit.py instead of bare --leak-checked",
+    "AUDIT_KILL_PRESENT": "fix the failing audit.py KILL check before trusting results",
+    "NOT_SIGNIFICANT": "treat as noise until a paired significance test passes (p < 0.05)",
+    "UNDER_NOISE_FLOOR": "treat as noise; do not stack on it",
+    "CALIBRATION_ONLY": "ranking did not improve; compare against base + Platt/temperature scaling",
+}
 
 
 def meta_path(tsv_path: str) -> str:
@@ -74,8 +111,168 @@ def signed_gain(new_val: float, ref_val: float, goal: str) -> float:
     return (ref_val - new_val) if goal == "min" else (new_val - ref_val)
 
 
+def parse_secondary_map(secondary_str: str) -> Dict[str, float]:
+    out: Dict[str, float] = {}
+    for k, v in re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)", secondary_str or ""):
+        try:
+            out[k.lower()] = float(v)
+        except ValueError:
+            pass
+    return out
+
+
+def parse_secondary_val(explicit: Optional[float], secondary_str: str) -> Optional[float]:
+    if explicit is not None:
+        return explicit
+    if not secondary_str:
+        return None
+    m = re.search(r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?", secondary_str)
+    if not m:
+        return None
+    try:
+        return float(m.group(0))
+    except ValueError:
+        return None
+
+
+def post_karen(chat_dir: str, exp_id: str, decision: str, alarms: List[str]) -> None:
+    """Post tripped ledger alarms directly to chat as Karen (0 LLM tokens)."""
+    os.makedirs(chat_dir, exist_ok=True)
+    lines = []
+    for a in alarms:
+        key = a.split("(", 1)[0]
+        hint = ALARM_ACTIONS.get(key)
+        lines.append(f"`{a}`" + (f" -> {hint}" if hint else ""))
+    msg = {
+        "id": f"k_{int(time.time() * 1000)}_{os.getpid()}",
+        "who": "karen",
+        "text": f"{exp_id} [{decision}]:\n" + "\n".join(lines),
+        "time": time.strftime("%H:%M", time.localtime()),
+        "exp_id": exp_id,
+        "provenance": "deterministic_watchdog",
+    }
+    with open(os.path.join(chat_dir, "messages.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps(msg) + "\n")
+
+
+def verify_audit_log(audit_log_path: Optional[str], audit_id: Optional[str] = None) -> Tuple[str, Optional[str]]:
+    """Verify actual audit.py JSONL receipts.
+
+    Returns (status_code, detail_id):
+      ("VERIFIED", "aud_...") if at least one PASS leakage/duplicate check exists and no latest check is KILL
+      ("KILL", "check_name")  if the latest receipt for any leakage/duplicate/group check is KILL
+      ("MISSING", None)       if no audit log or no relevant PASS receipt exists
+    """
+    if not audit_log_path:
+        return "MISSING", None
+    p = Path(audit_log_path)
+    if not p.exists():
+        return "MISSING", None
+
+    records = []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            records.append(json.loads(line))
+        except Exception:
+            continue
+
+    if not records:
+        return "MISSING", None
+
+    if audit_id:
+        matching = [r for r in records if r.get("audit_id") == audit_id]
+        if not matching:
+            return "MISSING", None
+        rec = matching[-1]
+        v = rec.get("verdict", "")
+        if v == "KILL":
+            return "KILL", str(rec.get("check", "unknown"))
+        if v in ("PASS", "OK", "NO_LAG1_AUTOCORR_DETECTED"):
+            return "VERIFIED", audit_id
+        return "MISSING", None
+
+    latest_by_check: Dict[str, dict] = {}
+    for rec in records:
+        chk = rec.get("check")
+        if chk:
+            latest_by_check[chk] = rec
+
+    leak_checks = ("duplicates", "group_overlap", "leak_scan")
+    for chk in leak_checks:
+        rec = latest_by_check.get(chk)
+        if rec and rec.get("verdict") == "KILL":
+            return "KILL", chk
+
+    passed = [
+        latest_by_check[chk]
+        for chk in leak_checks
+        if chk in latest_by_check and latest_by_check[chk].get("verdict") == "PASS"
+    ]
+    if passed:
+        ids = ",".join(str(r.get("audit_id", "ok")) for r in passed[-2:])
+        return "VERIFIED", ids
+    return "MISSING", None
+
+
+def select_champions(rows: List[dict], goal: str) -> Tuple[Dict[str, dict], Optional[dict]]:
+    """Return (best_by_scale, headline_champion) strictly from valid KEEP/BASELINE rows.
+
+    Never lets a `tiny` or `mid` proxy steal the headline crown from a verified `full` run,
+    and never crowns BLOCKED / PROVISIONAL / INFO_GAIN / REVERT rows.
+    """
+    by_scale: Dict[str, dict] = {}
+    for scale in ("tiny", "mid", "full"):
+        valid = [
+            r
+            for r in rows
+            if r.get("decision") in VALID_CHAMPION_DECISIONS and (r.get("scale") or "full") == scale
+        ]
+        if valid:
+            by_scale[scale] = (
+                min(valid, key=lambda r: float(r["metric_val"]))
+                if goal == "min"
+                else max(valid, key=lambda r: float(r["metric_val"]))
+            )
+    headline = by_scale.get("full") or by_scale.get("mid") or by_scale.get("tiny")
+    return by_scale, headline
+
+
 def cmd_init(args: argparse.Namespace) -> None:
-    os.makedirs(os.path.dirname(os.path.abspath(args.file)), exist_ok=True)
+    tsv = Path(args.file)
+    mp = Path(meta_path(args.file))
+    tsv.parent.mkdir(parents=True, exist_ok=True)
+
+    has_existing_rows = False
+    if tsv.exists():
+        lines = [ln for ln in tsv.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        has_existing_rows = len(lines) > 1
+
+    if has_existing_rows and not args.force:
+        if args.resume:
+            meta, rows = load_meta_and_rows(args.file)
+            print(
+                f"Resuming existing MnM ledger: {args.file} "
+                f"(metric={meta['metric']}, goal={meta['goal']}, existing_runs={len(rows)})"
+            )
+            return
+        print(
+            f"ERROR: Ledger {args.file} already contains experiment rows. "
+            "Pass --resume to continue the session or --force to archive and start fresh.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
+    if has_existing_rows and args.force:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        bak = tsv.with_name(f"{tsv.stem}.{stamp}.bak{tsv.suffix}")
+        shutil.copy2(tsv, bak)
+        if mp.exists():
+            shutil.copy2(mp, Path(str(bak) + ".meta.json"))
+        print(f"Archived previous ledger to {bak}")
+
     meta = {
         "metric": args.metric,
         "goal": args.goal,
@@ -86,10 +283,11 @@ def cmd_init(args: argparse.Namespace) -> None:
         "max_gap": args.max_gap,
         "split_type": args.split_type,
         "secondary_metric": args.secondary_metric,
+        "secondary_goal": args.secondary_goal,
+        "audit_log": args.audit_log,
     }
-    with open(meta_path(args.file), "w", encoding="utf-8") as f:
-        json.dump(meta, f, indent=2)
-    with open(args.file, "w", encoding="utf-8", newline="") as f:
+    mp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    with open(tsv, "w", encoding="utf-8", newline="") as f:
         csv.writer(f, delimiter="\t").writerow(HEADER)
     print(
         f"Initialized MnM ledger: {args.file} "
@@ -97,7 +295,7 @@ def cmd_init(args: argparse.Namespace) -> None:
     )
 
 
-def load_meta_and_rows(tsv_path: str):
+def load_meta_and_rows(tsv_path: str) -> Tuple[dict, List[dict]]:
     if not os.path.exists(meta_path(tsv_path)):
         print(f"ERROR: Missing metadata file {meta_path(tsv_path)}. Run `init` first.", file=sys.stderr)
         sys.exit(1)
@@ -110,53 +308,6 @@ def load_meta_and_rows(tsv_path: str):
     return meta, rows
 
 
-RANKING_KEYS = {"roc", "roc_auc", "auc", "pr", "pr_auc", "ap", "ndcg", "map"}
-
-
-def parse_secondary(s: str) -> dict:
-    out = {}
-    for part in (s or "").replace(",", ";").split(";"):
-        if "=" in part:
-            k, v = part.split("=", 1)
-            try:
-                out[k.strip().lower()] = float(v)
-            except ValueError:
-                pass
-    return out
-
-
-ALARM_ACTIONS = {
-    "STALL": "pivot to a different idea or ship the current best",
-    "SLOW": "cut data/rung or speed up the loop before more runs",
-    "ZERO_WALL_CHEAT": "re-log with cumulative train+eval time",
-    "LOSES_TO_DUMMY": "find the bug before tuning anything",
-    "OVERFIT_GAP": "@gordon-ramsay check for leakage / overfit",
-    "SINGLE_SEED_FULL": "rerun with >=3 seeds",
-    "UNAUDITED_FULL": "run audit.py and pass --leak-checked",
-    "NOT_SIGNIFICANT": "treat as noise until a paired test passes",
-    "UNDER_NOISE_FLOOR": "treat as noise; don't stack on it",
-    "CALIBRATION_ONLY": "ranking didn't improve; compare against base + Platt/temperature scaling",
-}
-
-
-def post_karen(chat_dir: str, exp_id: str, alarms: list) -> None:
-    os.makedirs(chat_dir, exist_ok=True)
-    lines = []
-    for a in alarms:
-        key = a.split("(", 1)[0]
-        hint = ALARM_ACTIONS.get(key)
-        lines.append(f"`{a}`" + (f" → {hint}" if hint else ""))
-    msg = {
-        "id": f"k_{int(time.time() * 1000)}_{os.getpid()}",
-        "who": "karen",
-        "text": f"{exp_id}: " + "\n".join(lines),
-        "time": time.strftime("%H:%M", time.localtime()),
-        "exp_id": exp_id,
-    }
-    with open(os.path.join(chat_dir, "messages.jsonl"), "a", encoding="utf-8") as f:
-        f.write(json.dumps(msg) + "\n")
-
-
 def cmd_log(args: argparse.Namespace) -> None:
     meta, rows = load_meta_and_rows(args.file)
     goal = meta["goal"]
@@ -165,76 +316,146 @@ def cmd_log(args: argparse.Namespace) -> None:
     stall_limit = int(meta["stall_limit"])
     dummy_val = meta.get("dummy_val")
     max_gap = meta.get("max_gap")
+    sec_goal = meta.get("secondary_goal") or "max"
+    sec_metric_name = meta.get("secondary_metric") or "secondary"
 
-    same_scale_kept = [
-        float(r["metric_val"])
+    # Scale-scoped valid baselines/champions ONLY (never compare tiny vs full)
+    same_scale_valid = [
+        r
         for r in rows
-        if r.get("decision") in ("KEEP", "BASELINE") and (r.get("scale") or "full") == args.scale
+        if r.get("decision") in VALID_CHAMPION_DECISIONS and (r.get("scale") or "full") == args.scale
     ]
-    all_kept = [float(r["metric_val"]) for r in rows if r.get("decision") in ("KEEP", "BASELINE")]
-    ref_vals = same_scale_kept if same_scale_kept else all_kept
-
     eff_threshold = max(min_delta, 1.5 * args.std) if args.std is not None else min_delta
 
-    if not ref_vals:
+    best_row_before = None
+    if same_scale_valid:
+        best_row_before = (
+            min(same_scale_valid, key=lambda r: float(r["metric_val"]))
+            if goal == "min"
+            else max(same_scale_valid, key=lambda r: float(r["metric_val"]))
+        )
+
+    is_info_kind = args.kind in ("ablation", "falsification", "diagnostic")
+    if best_row_before is None:
         delta = 0.0
-        decision = "BASELINE"
+        raw_decision = "INFO_GAIN" if is_info_kind else "BASELINE"
     else:
-        best_before = min(ref_vals) if goal == "min" else max(ref_vals)
+        best_before = float(best_row_before["metric_val"])
         delta = signed_gain(args.metric_val, best_before, goal)
-        if is_better(args.metric_val, best_before, goal, min_delta=eff_threshold):
-            decision = "KEEP"
+        if is_info_kind:
+            raw_decision = "INFO_GAIN"
+        elif is_better(args.metric_val, best_before, goal, min_delta=eff_threshold):
+            raw_decision = "KEEP"
         elif is_better(args.metric_val, best_before, goal, min_delta=0.0):
-            decision = "NOISE_REVERT"
+            raw_decision = "NOISE_REVERT"
         else:
-            decision = "REVERT"
+            raw_decision = "REVERT"
 
-    if args.force_decision:
-        decision = args.force_decision
+    audit_log_path = args.audit_log or meta.get("audit_log")
+    audit_status, audit_detail = verify_audit_log(audit_log_path, args.audit_id)
+    if audit_status == "VERIFIED":
+        leak_field = f"verified:{audit_detail}"
+    elif audit_status == "KILL":
+        leak_field = f"kill:{audit_detail}"
+    elif args.leak_checked:
+        leak_field = "unverified_flag"
+    else:
+        leak_field = "no"
 
-    streak = 0
-    if decision not in ("KEEP", "BASELINE"):
-        streak = 1
-        for r in reversed(rows):
-            if r.get("decision") in ("KEEP", "BASELINE"):
-                break
-            streak += 1
+    sec_val = parse_secondary_val(args.secondary_val, args.secondary or "")
 
     alarms = []
     if args.wall_s > budget_s:
         alarms.append(f"SLOW({args.wall_s:.2f}s>{budget_s:.1f}s)")
-    if decision == "KEEP" and args.wall_s < 0.001:
+    if raw_decision in ("KEEP", "BASELINE") and args.wall_s < 0.001 and not is_info_kind:
         alarms.append("ZERO_WALL_CHEAT")
-    if decision != "BASELINE" and dummy_val is not None and not is_better(args.metric_val, float(dummy_val), goal, 0.0):
+    if (
+        raw_decision not in ("BASELINE", "INFO_GAIN")
+        and dummy_val is not None
+        and not is_better(args.metric_val, float(dummy_val), goal, 0.0)
+    ):
         alarms.append(f"LOSES_TO_DUMMY({args.metric_val:.4f} vs {float(dummy_val):.4f})")
     if args.train_val is not None and max_gap is not None:
         overfit_gap = signed_gain(args.train_val, args.metric_val, goal)
         if overfit_gap > float(max_gap):
             alarms.append(f"OVERFIT_GAP({overfit_gap:.4f}>{float(max_gap):.4f})")
-    if decision == "KEEP" and args.scale == "full" and args.n_seeds < 2:
+    if audit_status == "KILL":
+        alarms.append(f"AUDIT_KILL_PRESENT({audit_detail})")
+    if raw_decision == "KEEP" and args.scale == "full" and args.n_seeds < 2:
         alarms.append(f"SINGLE_SEED_FULL(n_seeds={args.n_seeds})")
-    if decision == "KEEP" and args.scale == "full" and not args.leak_checked:
-        alarms.append("UNAUDITED_FULL")
-    if decision == "KEEP" and args.p_value is not None and args.p_value >= 0.05:
+    if raw_decision == "KEEP" and args.scale == "full":
+        if audit_status == "MISSING" and args.leak_checked:
+            alarms.append("UNVERIFIED_LEAK_FLAG")
+        elif audit_status == "MISSING":
+            alarms.append("UNAUDITED_FULL")
+    if raw_decision == "KEEP" and args.p_value is not None and args.p_value >= 0.05:
         alarms.append(f"NOT_SIGNIFICANT(p={args.p_value:.4f}>=0.05)")
-    if decision == "NOISE_REVERT":
-        alarms.append(f"UNDER_NOISE_FLOOR(+{delta:.4f}<{eff_threshold:.4f})")
-    if decision == "KEEP" and args.secondary:
-        new_sec = parse_secondary(args.secondary)
-        prev_kept = [r for r in rows if r.get("decision") in ("KEEP", "BASELINE")]
-        prev_sec = parse_secondary(prev_kept[-1].get("secondary", "")) if prev_kept else {}
-        for k in RANKING_KEYS & new_sec.keys() & prev_sec.keys():
-            if new_sec[k] <= prev_sec[k]:
-                alarms.append(f"CALIBRATION_ONLY({k} {new_sec[k]:.4f}<={prev_sec[k]:.4f})")
+
+    # Deterministic CALIBRATION_ONLY check (supports named ranking keys OR explicit --secondary-val)
+    if raw_decision == "KEEP" and best_row_before is not None:
+        cal_flagged = False
+        new_map = parse_secondary_map(args.secondary or "")
+        prev_map = parse_secondary_map(best_row_before.get("secondary") or "")
+        for k in sorted(RANKING_KEYS & new_map.keys() & prev_map.keys()):
+            if new_map[k] <= prev_map[k] + 1e-9:
+                alarms.append(f"CALIBRATION_ONLY({k} {new_map[k]:.4f}<={prev_map[k]:.4f})")
+                cal_flagged = True
                 break
-    if streak >= stall_limit:
-        alarms.append(f"STALL({streak}_NON_KEEP_RUNS)")
+        if not cal_flagged and sec_val is not None:
+            prev_sec = parse_secondary_val(
+                float(best_row_before["secondary_val"]) if best_row_before.get("secondary_val") else None,
+                best_row_before.get("secondary") or "",
+            )
+            if prev_sec is not None:
+                sec_gain = signed_gain(sec_val, prev_sec, sec_goal)
+                if sec_gain <= 1e-6:
+                    alarms.append(f"CALIBRATION_ONLY({sec_metric_name} {sec_gain:+.4f})")
+
+    if raw_decision == "NOISE_REVERT":
+        alarms.append(f"UNDER_NOISE_FLOOR(+{delta:.4f}<{eff_threshold:.4f})")
+
+    # Enforce integrity gates on final decision (invalid runs NEVER become KEEP champion)
+    decision = raw_decision
+    if decision in ("KEEP", "BASELINE") and not args.force_decision:
+        if any(a.startswith(HARD_BLOCK_ALARMS) for a in alarms):
+            decision = "BLOCKED"
+        elif decision == "KEEP" and any(a.startswith(PROVISIONAL_ALARMS) for a in alarms):
+            decision = "PROVISIONAL"
+
+    if args.force_decision:
+        decision = args.force_decision
+
+    # Compute STALL streak ONLY over optimizing runs (INFO_GAIN doesn't penalize STALL)
+    opt_stall_streak = 0
+    if decision not in ("KEEP", "BASELINE", "INFO_GAIN"):
+        opt_stall_streak = 1
+        for r in reversed(rows):
+            d = r.get("decision")
+            if d in ("KEEP", "BASELINE"):
+                break
+            if d == "INFO_GAIN":
+                continue
+            opt_stall_streak += 1
+    if opt_stall_streak >= stall_limit:
+        alarms.append(f"STALL({opt_stall_streak}_NON_KEEP_RUNS)")
+
+    diag_streak = 0
+    if decision == "INFO_GAIN":
+        diag_streak = 1
+        for r in reversed(rows):
+            if r.get("decision") == "INFO_GAIN":
+                diag_streak += 1
+            else:
+                break
+        if diag_streak >= 4:
+            alarms.append(f"DIAGNOSTIC_DRIFT({diag_streak}_INFO_RUNS)")
 
     alarm_str = "; ".join(alarms) if alarms else "OK"
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     git_sha = args.git_sha or detect_git_sha()
     std_str = f"{args.std:.6f}" if args.std is not None else ""
     tr_str = f"{args.train_val:.6f}" if args.train_val is not None else ""
+    sec_val_str = f"{sec_val:.6f}" if sec_val is not None else ""
     pval_str = f"{args.p_value:.6f}" if args.p_value is not None else ""
 
     row = [
@@ -242,6 +463,7 @@ def cmd_log(args: argparse.Namespace) -> None:
         ts,
         git_sha,
         args.scale,
+        args.kind,
         str(args.n_seeds),
         args.hypothesis.replace("\t", " ").replace("\n", " "),
         f"{args.metric_val:.6f}",
@@ -252,8 +474,10 @@ def cmd_log(args: argparse.Namespace) -> None:
         decision,
         alarm_str,
         (args.secondary or "").replace("\t", " "),
+        sec_val_str,
         pval_str,
-        "yes" if args.leak_checked else "no",
+        leak_field,
+        (args.credited_to or "").replace("\t", " "),
         (args.artifact or "").replace("\t", " "),
         (args.extra or "").replace("\t", " "),
     ]
@@ -265,63 +489,65 @@ def cmd_log(args: argparse.Namespace) -> None:
     sec_disp = f" [{args.secondary}]" if args.secondary else ""
     p_disp = f" p={args.p_value:.4f}" if args.p_value is not None else ""
     print(
-        f"[{decision}] {args.exp} ({args.scale}, {args.n_seeds}s, {git_sha}) | "
+        f"[{decision}] {args.exp} ({args.scale}/{args.kind}, {args.n_seeds}s, {git_sha}) | "
         f"{meta['metric']}={args.metric_val:.4f}{std_disp}{tr_disp}{sec_disp}{p_disp} "
         f"(gain={delta:+.4f}) | wall={args.wall_s:.3f}s | KAREN: {alarm_str}"
     )
     if args.chat_dir and alarms:
-        post_karen(args.chat_dir, args.exp, alarms)
-
-
-def get_best(rows, goal: str):
-    kept = [r for r in rows if r.get("decision") in ("KEEP", "BASELINE")]
-    if not kept:
-        return None
-    return (
-        min(kept, key=lambda r: float(r["metric_val"]))
-        if goal == "min"
-        else max(kept, key=lambda r: float(r["metric_val"]))
-    )
+        post_karen(args.chat_dir, args.exp, decision, alarms)
 
 
 def cmd_status(args: argparse.Namespace) -> None:
     meta, rows = load_meta_and_rows(args.file)
     goal = meta["goal"]
-    best = get_best(rows, goal)
+    by_scale, headline = select_champions(rows, goal)
     total_wall = sum(float(r.get("wall_s") or 0.0) for r in rows)
     print(
         f"Metric: {meta['metric']} ({goal}, split={meta.get('split_type', 'unspecified')}) | "
         f"Runs: {len(rows)} | Total compute: {total_wall:.2f}s | Budget/run: {meta['budget_s']}s"
     )
-    if best:
-        sec = f" [{best['secondary']}]" if best.get("secondary") else ""
-        print(f"Best:   {best['exp_id']} = {float(best['metric_val']):.4f}{sec} ({best['hypothesis']})")
+    if headline:
+        sec = f" [{headline['secondary']}]" if headline.get("secondary") else ""
+        print(
+            f"Champion ({headline.get('scale', 'full')}): "
+            f"{headline['exp_id']} = {float(headline['metric_val']):.4f}{sec} ({headline['hypothesis']})"
+        )
+    for sc in ("full", "mid", "tiny"):
+        if sc in by_scale and by_scale[sc] is not headline:
+            b = by_scale[sc]
+            print(f"Best ({sc}): {b['exp_id']} = {float(b['metric_val']):.4f} ({b['hypothesis']})")
+
     print("\nRecent runs:")
     for r in rows[-args.tail:]:
         tr = f" tr={float(r['train_val']):.4f}" if r.get("train_val") else ""
         std = f"±{float(r['metric_std']):.4f}" if r.get("metric_std") else ""
         alarm = r.get("karen_alarm", "OK")
         print(
-            f"  {r['exp_id']:12s} | {r.get('scale','full'):4s} | {float(r['metric_val']):.4f}{std}{tr} "
-            f"({float(r['delta_vs_best']):+.4f}) | {float(r['wall_s']):6.2f}s | {r['decision']:12s} | {alarm} | {r['hypothesis']}"
+            f"  {r['exp_id']:12s} | {r.get('scale','full'):4s}/{r.get('kind','opt')[:4]:4s} | "
+            f"{float(r['metric_val']):.4f}{std}{tr} ({float(r['delta_vs_best']):+.4f}) | "
+            f"{float(r['wall_s']):6.2f}s | {r['decision']:12s} | {alarm} | {r['hypothesis']}"
         )
 
 
 def cmd_report(args: argparse.Namespace) -> None:
     meta, rows = load_meta_and_rows(args.file)
     goal = meta["goal"]
-    best = get_best(rows, goal)
+    by_scale, headline = select_champions(rows, goal)
     total_wall = sum(float(r.get("wall_s") or 0.0) for r in rows)
     print(f"### MnM ML Ledger (`{meta['metric']}`, `{goal}`, split `{meta.get('split_type', 'unspecified')}`)")
-    if best:
-        sec = f", {best['secondary']}" if best.get("secondary") else ""
+    if headline:
+        sec = f", {headline['secondary']}" if headline.get("secondary") else ""
         print(
-            f"- **Champion:** `{best['exp_id']}` = `{float(best['metric_val']):.4f}`{sec} "
-            f"({best['hypothesis']}, git `{best.get('git_sha', '?')}`)"
+            f"- **Verified Champion (`{headline.get('scale', 'full')}`):** `{headline['exp_id']}` = "
+            f"`{float(headline['metric_val']):.4f}`{sec} ({headline['hypothesis']}, git `{headline.get('git_sha', '?')}`)"
         )
+    for sc in ("full", "mid", "tiny"):
+        if sc in by_scale and by_scale[sc] is not headline:
+            b = by_scale[sc]
+            print(f"- **Best (`{sc}`):** `{b['exp_id']}` = `{float(b['metric_val']):.4f}` ({b['hypothesis']})")
     print(f"- **Runs:** {len(rows)} | **Total compute:** {total_wall:.2f}s | **Budget/run:** {meta['budget_s']}s\n")
-    print("| Exp | Scale | Seeds | Val (±std) | Train | Secondary | p-val | Gain | Wall(s) | Decision | Alarm | Hypothesis |")
-    print("| :--- | :--- | ---: | ---: | ---: | :--- | ---: | ---: | ---: | :--- | :--- | :--- |")
+    print("| Exp | Scale | Kind | Seeds | Val (±std) | Train | Secondary | p-val | Gain | Wall(s) | Decision | Alarm | Hypothesis |")
+    print("| :--- | :--- | :--- | ---: | ---: | ---: | :--- | ---: | ---: | ---: | :--- | :--- | :--- |")
     for r in rows[-args.tail:]:
         tr = f"{float(r['train_val']):.4f}" if r.get("train_val") else "-"
         std = f" ±{float(r['metric_std']):.4f}" if r.get("metric_std") else ""
@@ -329,7 +555,7 @@ def cmd_report(args: argparse.Namespace) -> None:
         pv = f"{float(r['p_value']):.4f}" if r.get("p_value") else "-"
         alarm = r.get("karen_alarm", "OK")
         print(
-            f"| `{r['exp_id']}` | {r.get('scale','full')} | {r.get('n_seeds','1')} | "
+            f"| `{r['exp_id']}` | {r.get('scale','full')} | {r.get('kind','optimize')} | {r.get('n_seeds','1')} | "
             f"{float(r['metric_val']):.4f}{std} | {tr} | {sec} | {pv} | {float(r['delta_vs_best']):+.4f} "
             f"| {float(r['wall_s']):.2f} | `{r['decision']}` | {alarm} | {r['hypothesis']} |"
         )
@@ -350,6 +576,10 @@ def main() -> None:
     pi.add_argument("--max-gap", type=float, default=None)
     pi.add_argument("--split-type", default="unspecified", help="e.g. chronological, grouped, stratified")
     pi.add_argument("--secondary-metric", default=None, help="e.g. roc_auc, pr_auc, ece")
+    pi.add_argument("--secondary-goal", choices=["min", "max"], default="max")
+    pi.add_argument("--audit-log", default=None, help="Default path to audit.py JSONL receipt log")
+    pi.add_argument("--resume", action="store_true", help="Resume an existing ledger without overwriting")
+    pi.add_argument("--force", action="store_true", help="Archive existing ledger and reinitialize")
     pi.set_defaults(func=cmd_init)
 
     pl = sub.add_parser("log")
@@ -359,19 +589,24 @@ def main() -> None:
     pl.add_argument("--std", type=float, default=None, help="Multi-seed or multi-fold standard deviation")
     pl.add_argument("--n-seeds", type=int, default=1)
     pl.add_argument("--scale", choices=["tiny", "mid", "full"], default="full")
+    pl.add_argument("--kind", choices=["optimize", "ablation", "falsification", "diagnostic"], default="optimize")
     pl.add_argument("--train-val", type=float, default=None)
     pl.add_argument("--wall-s", type=float, required=True)
     pl.add_argument("--git-sha", default=None)
     pl.add_argument("--secondary", default="", help="Secondary ranking/calibration metric, e.g. roc=0.954")
+    pl.add_argument("--secondary-val", type=float, default=None, help="Numeric secondary metric value for CALIBRATION_ONLY checks")
     pl.add_argument("--p-value", type=float, default=None, help="Paired significance test p-value vs baseline")
-    pl.add_argument("--leak-checked", action="store_true", help="Mark that Phase-0/OOF leakage audit passed")
+    pl.add_argument("--audit-log", default=None, help="Path to audit.py JSONL receipts for verified leak-check")
+    pl.add_argument("--audit-id", default=None, help="Specific audit_id receipt to verify")
+    pl.add_argument("--leak-checked", action="store_true", help="Legacy flag (triggers UNVERIFIED_LEAK_FLAG unless --audit-log verifies)")
+    pl.add_argument("--credited-to", default="", help="Council role credited for the idea/catch (zuck/euler/socrates/gordon-ramsay)")
     pl.add_argument("--artifact", default="")
     pl.add_argument("--hypothesis", required=True)
     pl.add_argument("--extra", default="")
-    pl.add_argument("--chat-dir", default=None, help="MnM chat state dir (e.g. .mnm): post tripped alarms as Karen")
+    pl.add_argument("--chat-dir", default=None, help="MnM chat state dir (e.g. .mnm): post tripped alarms as Karen (0 tokens)")
     pl.add_argument(
         "--force-decision",
-        choices=["BASELINE", "KEEP", "REVERT", "NOISE_REVERT", "CRASH"],
+        choices=["BASELINE", "KEEP", "PROVISIONAL", "BLOCKED", "INFO_GAIN", "REVERT", "NOISE_REVERT", "CRASH"],
         default=None,
     )
     pl.set_defaults(func=cmd_log)

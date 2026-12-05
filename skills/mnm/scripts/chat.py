@@ -3,10 +3,11 @@
 
 Commands:
   python chat.py start  [--dir .mnm] [--title "MnM: Fraud ML"] [--ledger experiments.tsv] [--bind 127.0.0.1] [--no-open]
-  python chat.py post   [--dir .mnm] --who euler --text "bubble 1 || bubble 2" [--reply-to msg_id] [--exp exp03] [--evidence "..."] [--artifact path]
-  python chat.py agent  [--dir .mnm] --who socrates --model "Opus" --status working --task "Auditing split" --tokens 14200 [--tokens-in 9800] [--tokens-out 4400]
+  python chat.py post   [--dir .mnm] --who euler --text "bubble 1 || bubble 2" [--bubble "..."] [--reply-to msg_id] \
+      [--exp exp03] [--git-sha abc123] [--source-model opus] [--session-id sub_1] [--evidence "..."] [--artifact path]
+  python chat.py agent  [--dir .mnm] --who socrates --model "Opus" --status working --task "Auditing split" --tokens 14200
   python chat.py typing [--dir .mnm] --who gordon-ramsay [--off]
-  python chat.py inbox  [--dir .mnm]
+  python chat.py inbox  [--dir .mnm] [--unread] [--ack]
   python chat.py stop   [--dir .mnm]
 """
 
@@ -19,9 +20,52 @@ import time
 import urllib.request
 import webbrowser
 from pathlib import Path
+from typing import List
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 SERVER_SCRIPT = SCRIPTS_DIR / "chat_server.py"
+
+
+def atomic_write_json(path: Path, data: dict) -> None:
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def split_bubbles_safe(text: str) -> List[str]:
+    """Split text on `||` ONLY outside fenced (```...```) and inline (`...`) code."""
+    parts: List[str] = []
+    buf: List[str] = []
+    i = 0
+    n = len(text)
+    in_fence = False
+    in_inline = False
+
+    while i < n:
+        if not in_inline and text.startswith("```", i):
+            in_fence = not in_fence
+            buf.append("```")
+            i += 3
+            continue
+        if not in_fence and text[i] == "`":
+            in_inline = not in_inline
+            buf.append("`")
+            i += 1
+            continue
+        if not in_fence and not in_inline and text.startswith("||", i):
+            chunk = "".join(buf).strip()
+            if chunk:
+                parts.append(chunk)
+            buf = []
+            i += 2
+            continue
+        buf.append(text[i])
+        i += 1
+
+    tail = "".join(buf).strip()
+    if tail:
+        parts.append(tail)
+    return parts if parts else ([text.strip()] if text.strip() else [])
 
 
 def server_alive(url: str) -> bool:
@@ -41,7 +85,7 @@ def cmd_start(args):
     }
     if args.ledger:
         meta["ledger_file"] = str(Path(args.ledger).resolve())
-    (state_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    atomic_write_json(state_dir / "meta.json", meta)
 
     sfile = state_dir / "server.json"
     if sfile.exists():
@@ -110,14 +154,34 @@ def cmd_start(args):
 def cmd_post(args):
     state_dir = Path(args.dir).resolve()
     state_dir.mkdir(parents=True, exist_ok=True)
-    text = args.text
-    if args.text_file:
-        text = Path(args.text_file).read_text(encoding="utf-8").strip()
 
-    parts = [p.strip() for p in text.split("||") if p.strip()] if "||" in text else [text]
+    if args.bubble:
+        parts = [b.strip() for b in args.bubble if b and b.strip()]
+    else:
+        text = args.text
+        if args.text_file:
+            text = Path(args.text_file).read_text(encoding="utf-8").strip()
+        parts = split_bubbles_safe(text)
+
+    if not parts:
+        print("ERROR: empty message text.", file=sys.stderr)
+        sys.exit(1)
+
     last_id = ""
     base_ts = int(time.time() * 1000)
     tstr = time.strftime("%H:%M", time.localtime())
+
+    exp_id = args.exp or args.exp_id
+    provenance = args.provenance
+    if not provenance:
+        if args.who in ("zuck", "user", "system"):
+            provenance = "direct"
+        elif args.who == "karen":
+            provenance = "deterministic_watchdog"
+        elif args.session_id or args.source_model:
+            provenance = "subagent"
+        else:
+            provenance = "relayed_unverified"
 
     with open(state_dir / "messages.jsonl", "a", encoding="utf-8") as f:
         for idx, part in enumerate(parts):
@@ -127,16 +191,25 @@ def cmd_post(args):
                 "who": args.who,
                 "text": part,
                 "time": tstr,
+                "provenance": provenance,
             }
             if args.reply_to and idx == 0:
                 msg["reply_to"] = args.reply_to
+            if args.git_sha:
+                msg["git_sha"] = args.git_sha
+            if args.source_model:
+                msg["source_model"] = args.source_model
+            if args.session_id:
+                msg["session_id"] = args.session_id
             if idx == len(parts) - 1:
-                if args.exp:
-                    msg["exp_id"] = args.exp
+                if exp_id:
+                    msg["exp_id"] = exp_id
                 if args.evidence:
                     msg["evidence"] = args.evidence
                 if args.artifact:
                     msg["artifact"] = args.artifact
+            elif exp_id:
+                msg["exp_id"] = exp_id
             f.write(json.dumps(msg) + "\n")
             last_id = msg_id
 
@@ -146,7 +219,7 @@ def cmd_post(args):
             tdata = json.loads(tfile.read_text(encoding="utf-8"))
             if args.who in tdata:
                 del tdata[args.who]
-                tfile.write_text(json.dumps(tdata), encoding="utf-8")
+                atomic_write_json(tfile, tdata)
         except Exception:
             pass
     print(last_id)
@@ -179,7 +252,7 @@ def cmd_agent(args):
         rec["tokens_out"] = args.tokens_out
     rec["updated_at"] = time.strftime("%H:%M", time.localtime())
     data[args.who] = rec
-    afile.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    atomic_write_json(afile, data)
     print(f"Updated agent telemetry: {args.who}")
 
 
@@ -197,15 +270,44 @@ def cmd_typing(args):
         tdata.pop(args.who, None)
     else:
         tdata[args.who] = time.time()
-    tfile.write_text(json.dumps(tdata), encoding="utf-8")
+    atomic_write_json(tfile, tdata)
 
 
 def cmd_inbox(args):
-    inbox_file = Path(args.dir).resolve() / "user_inbox.jsonl"
+    state_dir = Path(args.dir).resolve()
+    inbox_file = state_dir / "user_inbox.jsonl"
+    cursor_file = state_dir / "inbox_cursor.txt"
     if not inbox_file.exists():
         print("(no user messages)")
         return
-    print(inbox_file.read_text(encoding="utf-8").strip())
+
+    lines = [ln.strip() for ln in inbox_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    msgs = []
+    for ln in lines:
+        try:
+            msgs.append(json.loads(ln))
+        except Exception:
+            continue
+
+    if args.unread and cursor_file.exists():
+        last_seen = cursor_file.read_text(encoding="utf-8").strip()
+        if last_seen:
+            idx = -1
+            for i, m in enumerate(msgs):
+                if m.get("id") == last_seen:
+                    idx = i
+            if idx >= 0:
+                msgs = msgs[idx + 1 :]
+
+    if not msgs:
+        print("(no unread user messages)" if args.unread else "(no user messages)")
+        return
+
+    for m in msgs:
+        print(json.dumps(m))
+
+    if args.ack:
+        cursor_file.write_text(str(msgs[-1].get("id", "")), encoding="utf-8")
 
 
 def cmd_stop(args):
@@ -214,8 +316,11 @@ def cmd_stop(args):
         print("No MnM server running.")
         return
     info = json.loads(sfile.read_text(encoding="utf-8"))
+    headers = {"Content-Type": "application/json"}
+    if info.get("token"):
+        headers["X-MnM-Token"] = info["token"]
     try:
-        req = urllib.request.Request(info["url"] + "/api/shutdown", data=b"{}", method="POST")
+        req = urllib.request.Request(info["url"] + "/api/shutdown", data=b"{}", headers=headers, method="POST")
         urllib.request.urlopen(req, timeout=2.0).read()
         print(f"Stopped MnM server at {info['url']}")
     except Exception:
@@ -246,8 +351,19 @@ def main():
     )
     pp.add_argument("--text", default="")
     pp.add_argument("--text-file", default=None)
+    pp.add_argument("--bubble", action="append", default=None, help="Repeatable explicit bubble text (avoids delimiter collisions)")
     pp.add_argument("--reply-to", default=None)
     pp.add_argument("--exp", default=None, help="Linked experiment ID in experiments.tsv, e.g. exp03")
+    pp.add_argument("--exp-id", default=None, help="Alias for --exp")
+    pp.add_argument("--git-sha", default=None, help="Git revision this message refers to")
+    pp.add_argument("--source-model", default=None, help="Model that produced this council message")
+    pp.add_argument("--session-id", default=None, help="Subagent/delegate conversation or task ID")
+    pp.add_argument(
+        "--provenance",
+        choices=["direct", "subagent", "relayed", "relayed_unverified", "deterministic_watchdog", "simulated"],
+        default=None,
+        help="Attribution verifying whether a real subagent produced this message",
+    )
     pp.add_argument("--evidence", default=None, help="Supporting proof, audit JSON summary, or citation")
     pp.add_argument("--artifact", default=None, help="File path or commit reference supporting this claim")
     pp.add_argument("--id", default=None)
@@ -273,6 +389,8 @@ def main():
 
     pi = sub.add_parser("inbox")
     pi.add_argument("--dir", default=".mnm")
+    pi.add_argument("--unread", action="store_true", help="Only return user messages newer than the last --ack cursor")
+    pi.add_argument("--ack", action="store_true", help="Advance unread cursor to the latest user message")
     pi.set_defaults(func=cmd_inbox)
 
     pk = sub.add_parser("stop")

@@ -1,34 +1,34 @@
-# MnM — Model Routing
+# MnM Model Routing & Dynamic Escalation
 
-Spend reasoning where mistakes are expensive. Strong models for **Zuck**, **Socrates** and **Gordon Ramsay**; a fast model for **Euler**; no model for **Karen** (`ledger.py` alerts).
+MnM allocates compute by reasoning difficulty instead of putting flagship tokens everywhere or under-powering critics.
 
-## Use a different model family for the reviewers
+## Why Cross-Family Routing Matters
 
-If the builder and the reviewers run on the same model family, they share blind spots. When the host supports cross-provider delegation, put Socrates and Gordon on a different family than Zuck. This catches more leakage, evaluation and math bugs.
+When the coder and the falsifier run on the same model family, they share blind spots. Routing **Socrates** and **Gordon Ramsay** (and deep-math **Euler** calls) onto a different model family than **Zuck** raises catch rates on subtle leakage, math bugs, and hidden assumptions.
 
-## Multi-provider hosts (e.g. T3 Code)
+## Multi-Provider Setup (e.g. T3 Code / Multi-CLI)
 
-Call `orchestrator_capabilities` once before the first `delegate_task` (or `swarm(action="models")` in native swarm mode), then map:
+Call `orchestrator_capabilities` once per thread before the first `delegate_task` (or `swarm(action="models")` in native swarm mode), then map roles by tier:
 
-| Handle | Model | Effort | Why |
+| Role | Tier | Effort | Rationale |
 | :--- | :--- | :--- | :--- |
-| `zuck` (Builder) | Parent session, strongest coder | Medium–High | Owns code, experiments and decisions. |
-| `socrates` (Questions Only) | Strong reasoner, other family | Medium–High | Finding the flaw in a claim is the hardest reasoning job. |
-| `gordon-ramsay` (Code & Math Falsifier) | Precise reasoner, other family | Medium | Leakage and math checks need precision; only runs at gates. |
-| `euler` (Prior-Art Scout) | Fast mid-tier with web/code search | Low–Medium | Search and synthesis, not deep reasoning. |
-| `karen` (Watchdog) | None | — | Deterministic `ledger.py` alerts. |
+| `zuck` (**Builder**) | Flagship coder + reasoner | Medium / High | Owns code, experiments, ledger, and execution. |
+| `socrates` (**Questions Only**) | Cross-family flagship reasoner | High | Highest ROI for first-principles questioning and 2×–10× reframing. |
+| `gordon-ramsay` (**Code & Math Falsifier**) | Cross-family high-precision reasoner | Medium / High | Runs only at gates; leakage and math bugs hide in details. |
+| `euler` (**Prior-Art Scout**) | **Dynamic:** Mid-tier (fast repo/API scouting) → **Flagship** (deep math / cross-field paper synthesis) | Medium → High | Searching is cheap; spotting that a theorem from another field solves an ML bottleneck needs strong reasoning. |
+| `karen` (**Watchdog**) | **0 tokens** (`ledger.py --chat-dir`) | None | Pure Python alarms auto-posted to chat. Never spawn an LLM for Karen. |
 
-## Single-provider hosts
+## Single-Provider Hosts
 
-| Host | Zuck | Socrates | Gordon Ramsay | Euler |
-| :--- | :--- | :--- | :--- | :--- |
-| **Claude Code** | Parent (Opus / Sonnet) | Opus | Opus or Sonnet | Sonnet or Haiku |
-| **Gemini CLI / Antigravity** | Parent (Pro) | Pro | Pro | Flash |
-| **Codex** | Parent | Flagship reasoning | Flagship reasoning | Mid-tier |
-| **Cursor / OpenCode** | Primary | Strongest reasoning | Strongest reasoning | Fast search model |
+| Host | Zuck | Socrates | Gordon Ramsay | Euler (Scout / Deep Math) | Karen |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Claude Code** | Parent (`opus` / `sonnet`) | `opus` | `opus` / `sonnet` | `sonnet` → `opus` | 0 tokens (`ledger.py`) |
+| **Gemini CLI / Antigravity** | Parent (`pro`) | `inherit` (`pro`) | `inherit` (`pro`) | `flash` → `pro` | 0 tokens (`ledger.py`) |
+| **Codex** | Parent | Flagship reasoning | Flagship reasoning | Mid-tier → Flagship | 0 tokens (`ledger.py`) |
+| **Cursor / OpenCode** | Primary | Strongest reasoning | Strongest reasoning | Fast → Flagship | 0 tokens (`ledger.py`) |
 
-## Forking and context rot
+## Context Delivery & Signal-Driven Refresh
 
-- Fork members from the coordinator when the host supports it, so they share the prompt cache and full context.
-- Re-fork every ~5–6 iterations or after a pivot so dead-end hypotheses don't bias fresh review.
-- Across providers without shared history, pass the Context Card from [council-briefs.md](./council-briefs.md).
+- **Default:** Send each reviewer **only** its own `agents/<role>.md` file plus the bias-separated packet from `memory.py packet --role <role> [--since-exp <last_exp>]`.
+- **Selective Forking:** Only fork coordinator context for deep raw-log debugging where prefix caching helps, and still label Zuck's narrative as `[UNVERIFIED INTERPRETATION]`.
+- **Refresh Triggers:** Re-brief with a fresh packet on paradigm pivots, `STALL` / `DIAGNOSTIC_DRIFT`, repeated critic arguments, or context saturation.

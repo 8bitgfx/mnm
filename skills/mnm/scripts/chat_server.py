@@ -14,6 +14,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import sys
 import threading
 import time
@@ -22,7 +23,13 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
 
-SKILL_DIR = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from ledger import select_champions
+
+SKILL_DIR = SCRIPTS_DIR.parent
 ASSETS_DIR = SKILL_DIR / "assets"
 AVATARS_DIR = ASSETS_DIR / "avatars"
 
@@ -625,7 +632,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .ledger-hyp { color: var(--muted); font-size: 12.5px; margin-top: 3px; line-height: 1.35; }
   .dec-KEEP { color: #30d158; font-weight: 700; }
   .dec-BASELINE { color: #64d2ff; font-weight: 700; }
-  .dec-REVERT, .dec-NOISE_REVERT, .dec-CRASH { color: #ff453a; font-weight: 700; }
+  .dec-INFO_GAIN { color: #bf5af2; font-weight: 700; }
+  .dec-PROVISIONAL { color: #ff9f0a; font-weight: 700; }
+  .dec-BLOCKED, .dec-REVERT, .dec-NOISE_REVERT, .dec-CRASH { color: #ff453a; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -1426,7 +1435,7 @@ async function sendUserMessage(text, replyTo = null) {
     renderFeed(state.data, true, false);
   }
   await fetch("/api/user-message", {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST", headers: { "Content-Type": "application/json", "X-MnM-Token": window.__MNM_TOKEN__ || "" },
     body: JSON.stringify({ text, reply_to: replyTo, mentions }),
   });
   state.lastSig = "";
@@ -1576,20 +1585,14 @@ def read_state(state_dir: Path, ledger_path: Optional[Path]):
                 rows = list(csv.DictReader(f, delimiter="\t"))
         except Exception:
             pass
-        kept = [r for r in rows if r.get("decision") in ("KEEP", "BASELINE")]
-        best = None
-        if kept:
-            goal = lmeta.get("goal", "min")
-            best = (
-                min(kept, key=lambda r: float(r["metric_val"]))
-                if goal == "min"
-                else max(kept, key=lambda r: float(r["metric_val"]))
-            )
+        goal = lmeta.get("goal", "min")
+        by_scale, best = select_champions(rows, goal)
         ledger = {
             "metric": lmeta.get("metric", "metric"),
-            "goal": lmeta.get("goal", "min"),
+            "goal": goal,
             "rows": rows,
             "best": best,
+            "best_by_scale": by_scale,
         }
 
     return {
@@ -1602,7 +1605,13 @@ def read_state(state_dir: Path, ledger_path: Optional[Path]):
     }
 
 
-def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list):
+def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list, token: str, require_token_all: bool):
+    rendered_html = HTML_PAGE.replace(
+        "<script>",
+        f"<script>window.__MNM_TOKEN__ = {json.dumps(token)};\n",
+        1,
+    ).encode("utf-8")
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             pass
@@ -1615,10 +1624,16 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list)
             self.end_headers()
             self.wfile.write(body)
 
+        def _authorized(self, strict: bool) -> bool:
+            if not strict:
+                return True
+            hdr = self.headers.get("X-MnM-Token", "")
+            return bool(hdr) and secrets.compare_digest(hdr, token)
+
         def do_GET(self):
             parsed = urlparse(self.path)
             if parsed.path in ("/", "/index.html"):
-                self._send(200, HTML_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+                self._send(200, rendered_html, "text/html; charset=utf-8")
                 return
             if parsed.path == "/api/state":
                 payload = json.dumps(read_state(state_dir, ledger_path)).encode("utf-8")
@@ -1652,6 +1667,9 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list)
                 data = {}
 
             if parsed.path == "/api/user-message":
+                if not self._authorized(require_token_all):
+                    self._send(403, b'{"error":"forbidden"}', "application/json")
+                    return
                 text = str(data.get("text", "")).strip()
                 if text:
                     mentions = data.get("mentions") or [
@@ -1662,6 +1680,7 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list)
                         "who": "user",
                         "text": text,
                         "time": time.strftime("%H:%M", time.localtime()),
+                        "provenance": "direct",
                     }
                     if data.get("reply_to"):
                         msg["reply_to"] = str(data["reply_to"])
@@ -1675,6 +1694,9 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list)
                 return
 
             if parsed.path == "/api/shutdown":
+                if not self._authorized(True):
+                    self._send(403, b'{"error":"forbidden"}', "application/json")
+                    return
                 self._send(200, b'{"ok":true}', "application/json")
                 threading.Thread(target=server_ref[0].shutdown, daemon=True).start()
                 return
@@ -1697,11 +1719,16 @@ def main():
     ledger_path = Path(args.ledger).resolve() if args.ledger else None
 
     server_ref = []
+    token = secrets.token_urlsafe(18)
+    require_token_all = args.bind not in ("127.0.0.1", "localhost", "::1")
     port = args.port
     httpd = None
     for candidate in range(port, port + 40):
         try:
-            httpd = ThreadingHTTPServer((args.bind, candidate), make_handler(state_dir, ledger_path, server_ref))
+            httpd = ThreadingHTTPServer(
+                (args.bind, candidate),
+                make_handler(state_dir, ledger_path, server_ref, token, require_token_all),
+            )
             port = candidate
             break
         except OSError:
@@ -1718,6 +1745,7 @@ def main():
         "port": port,
         "pid": os.getpid(),
         "state_dir": str(state_dir),
+        "token": token,
     }
     (state_dir / "server.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     print(f"MnM live at {info['url']} (pid={info['pid']})", flush=True)
