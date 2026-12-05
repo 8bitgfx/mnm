@@ -1,0 +1,11 @@
+.drip/
+.mnm/
+.groupchat/
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+Thumbs.db
+experiments.tsv
+experiments.tsv.meta.json
+node_modules/

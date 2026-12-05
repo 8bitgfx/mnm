@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <style>
+    @keyframes blink { 0%,46%,50%,100%{transform:scaleY(1)} 48%{transform:scaleY(0.12)} }
+    @keyframes sway { 0%,100%{transform:rotate(-2deg) translateY(0)} 50%{transform:rotate(2deg) translateY(-2px)} }
+    .bot { transform-origin: 64px 66px; animation: sway 4.2s ease-in-out infinite; }
+    .eyes { transform-box: fill-box; transform-origin: center; animation: blink 5s infinite; }
+  </style>
+  <rect width="128" height="128" rx="64" fill="#E6FAF4"/>
+  <g class="bot">
+    <!-- Iconic wild fluffy white Einstein hair exploding on both sides -->
+    <circle cx="26" cy="56" r="16" fill="#DCE2EA"/>
+    <circle cx="102" cy="56" r="16" fill="#DCE2EA"/>
+    <circle cx="34" cy="36" r="17" fill="#DCE2EA"/>
+    <circle cx="94" cy="36" r="17" fill="#DCE2EA"/>
+    <circle cx="64" cy="27" r="18" fill="#DCE2EA"/>
+    <!-- Emerald rounded Grok-bot body -->
+    <rect x="30" y="38" width="68" height="68" rx="30" fill="#00B88A"/>
+    <!-- Vertical white pill eyes -->
+    <g class="eyes">
+      <rect x="47" y="56" width="10" height="20" rx="5" fill="#FFFFFF"/>
+      <rect x="71" y="56" width="10" height="20" rx="5" fill="#FFFFFF"/>
+    </g>
+    <!-- Big iconic white Einstein mustache right under the eyes -->
+    <path d="M40 90 C46 78 58 79 64 85 C70 79 82 78 88 90 C80 97 70 96 64 91 C58 96 48 97 40 90 Z" fill="#FFFFFF"/>
+  </g>
+</svg>
