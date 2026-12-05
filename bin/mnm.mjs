@@ -5,7 +5,7 @@
  * Usage:
  *   npx -y github:8bitgfx/mnm install   [--agent <name|all>] [--dry-run]
  *   npx -y github:8bitgfx/mnm setup     [--yes] [--hosts a,b] [--viewer side|browser|off]
- *                                       [--routing cross-family|same] [--scout fast|strong]
+ *                                       [--frontier "a,b"] [--cheap "a,b"|none] [--routing cross-family|same]
  *   npx -y github:8bitgfx/mnm doctor
  *   npx -y github:8bitgfx/mnm uninstall [--agent <name|all>] [--dry-run]
  *
@@ -29,12 +29,19 @@ const CLI = "npx -y github:8bitgfx/mnm";
 const TTY = Boolean(process.stdout.isTTY);
 const b = (t) => (TTY ? `\x1b[1m${t}\x1b[0m` : t);
 const dim = (t) => (TTY ? `\x1b[2m${t}\x1b[0m` : t);
-const DEFAULTS = { hosts: null, viewer: "side", routing: "cross-family", scout: "fast" };
+const DEFAULTS = { hosts: null, viewer: "side", routing: "cross-family" };
 const CHOICES = {
   viewer: ["side", "browser", "off"],
   routing: ["cross-family", "same"],
-  scout: ["fast", "strong"],
 };
+
+// Model lists are free text: ids or names as the user's hosts know them, best first.
+function parseModels(value) {
+  if (value == null) return null;
+  const v = String(value).trim();
+  if (!v || v.toLowerCase() === "none") return [];
+  return [...new Set(v.split(",").map((x) => x.trim()).filter(Boolean))];
+}
 
 function findAntigravityT3Dirs() {
   const base = path.join(HOME, ".t3", "userdata", "providers", "antigravity");
@@ -106,8 +113,11 @@ function copyDir(src, dst) {
 function parseArgs(argv) {
   const args = argv.slice(2);
   const cmd = args[0] && !args[0].startsWith("-") ? args[0] : "help";
-  const o = { cmd, agent: null, dryRun: false, yes: false, hosts: null, viewer: null, routing: null, scout: null };
-  const valued = { "--agent": "agent", "--hosts": "hosts", "--viewer": "viewer", "--routing": "routing", "--scout": "scout" };
+  const o = { cmd, agent: null, dryRun: false, yes: false, hosts: null, viewer: null, routing: null, frontier: null, cheap: null };
+  const valued = {
+    "--agent": "agent", "--hosts": "hosts", "--viewer": "viewer", "--routing": "routing",
+    "--frontier": "frontier", "--cheap": "cheap",
+  };
   for (let i = 1; i < args.length; i++) {
     const a = args[i];
     const eq = a.indexOf("=");
@@ -201,14 +211,14 @@ function printNextSteps() {
 ${b("Next steps")}
   1. Verify the install
        ${b(`${CLI} doctor`)}
-  2. Configure (viewer, model routing, scout tier)
+  2. Configure (your models, chat viewer, routing)
        ${b(`${CLI} setup`)}        ${dim("interactive")}
        ${b(`${CLI} setup --yes`)}  ${dim("defaults, no prompts (for agents)")}
   3. Start the chat viewer in your project folder (http://127.0.0.1:8765)
        ${b(`${pyName} <skill_dir>/scripts/chat.py start --dir .mnm --ledger experiments.tsv`)}
        ${dim("<skill_dir> is the mnm folder under your agent's skills directory.")}
   4. First prompt to give your agent
-       ${b('"Use the mnm skill. Read references/setup.md, then audit my data and plan the first experiment."')}
+       ${b('"Use the mnm skill. Audit my data and plan the first experiment."')}
 `);
 }
 
@@ -245,7 +255,14 @@ function cmdDoctor() {
   const cfg = readConfig();
   if (cfg) {
     console.log(`[ok  ] Config: ${CONFIG_PATH}`);
-    for (const [k, v] of Object.entries(cfg)) console.log(`         ${k}: ${Array.isArray(v) ? v.join(",") : v}`);
+    for (const [k, v] of Object.entries(cfg)) {
+      const shown = Array.isArray(v) ? v.join(", ") : v && typeof v === "object"
+        ? Object.entries(v).map(([kk, vv]) => `${kk}=${(vv || []).join(", ") || "-"}`).join("  ") : v;
+      console.log(`         ${k}: ${shown}`);
+    }
+    if (!cfg.models || !(cfg.models.frontier || []).length) {
+      console.log(`[info] No frontier models set; agents pick the newest their host offers. Set them: ${CLI} setup`);
+    }
   } else {
     console.log(`[info] Config: not configured, run: ${CLI} setup`);
   }
@@ -305,7 +322,7 @@ async function ask(rl, title, options, defIdx) {
 
 async function askHosts(rl, detected) {
   const ids = Object.keys(HOSTS);
-  console.log(`\n${b("1/4  Which hosts should MnM be installed for?")}`);
+  console.log(`\n${b("1/5  Which hosts should MnM be installed for?")}`);
   ids.forEach((id, i) => console.log(`  ${i + 1}. ${HOSTS[id].label}${detected.includes(id) ? dim("  (detected)") : ""}`));
   const defStr = detected.map((id) => ids.indexOf(id) + 1).join(",");
   for (;;) {
@@ -321,35 +338,54 @@ async function askHosts(rl, detected) {
 async function cmdSetup(o) {
   const prev = readConfig() || {};
   const detected = detectAgents();
+  const prevModels = prev.models || {};
   let cfg = {
     hosts: parseHosts(o.hosts) || prev.hosts || detected,
     viewer: pick("viewer", o.viewer, prev.viewer || DEFAULTS.viewer),
+    models: {
+      frontier: parseModels(o.frontier) ?? prevModels.frontier ?? [],
+      cheap: parseModels(o.cheap) ?? prevModels.cheap ?? [],
+    },
     routing: pick("routing", o.routing, prev.routing || DEFAULTS.routing),
-    scout: pick("scout", o.scout, prev.scout || DEFAULTS.scout),
   };
   const interactive = !o.yes && process.stdin.isTTY && process.stdout.isTTY;
   if (interactive) {
     const { createInterface } = await import("node:readline/promises");
     const rl = createInterface({ input: process.stdin, output: process.stdout });
-    console.log(`${b("MnM setup")}  ${dim("Enter accepts the default.")}`);
+    console.log(`${b("MnM setup")}  ${dim("5 questions. Enter keeps the value in brackets.")}`);
     cfg.hosts = o.hosts ? cfg.hosts : await askHosts(rl, prev.hosts || detected);
     const q = async (key, title, opts) => {
       if (o[key]) return;
       const defIdx = Math.max(0, opts.findIndex((x) => x.value === cfg[key]));
       cfg[key] = opts[await ask(rl, title, opts, defIdx)].value;
     };
-    await q("viewer", "2/4  Chat viewer (http://127.0.0.1:8765)", [
+    await q("viewer", "2/5  Where should the chat panel open? (http://127.0.0.1:8765)", [
       { value: "side", label: "side     open in the agent's built-in browser/preview pane when available" },
       { value: "browser", label: "browser  open in the system browser" },
       { value: "off", label: "off      do not start the viewer" },
     ]);
-    await q("routing", "3/4  Model routing for reviewer and questioner", [
-      { value: "cross-family", label: "cross-family  different model family than the builder (recommended)" },
-      { value: "same", label: "same          same model as the builder" },
-    ]);
-    await q("scout", "4/4  Scout model tier", [
-      { value: "fast", label: "fast    cheap model for repo and API scouting" },
-      { value: "strong", label: "strong  flagship model for deep paper and math synthesis" },
+    const list = async (key, title, help, example) => {
+      if (o[key] != null) return;
+      console.log(`\n${b(title)}`);
+      for (const line of help) console.log(`  ${dim(line)}`);
+      const cur = cfg.models[key];
+      const a = (await rl.question(`Models, comma-separated, best first [${cur.length ? cur.join(", ") : example}]: `)).trim();
+      if (a) cfg.models[key] = parseModels(a);
+    };
+    await list("frontier", "3/5  Your frontier models",
+      [
+        "The strongest models you can run, best first. They do the Builder, Reviewer and Questioner",
+        "work and any hard Scout reasoning. Use the names your agent CLIs know them by.",
+        "Example: Opus 5.5 (Claude CLI), Neon 4. Leave empty to let the agent pick its host's newest.",
+      ], "empty: newest available");
+    await list("cheap", "4/5  Cheaper models, if any",
+      [
+        "Used only for bulk, low-risk work: Scout searches, summaries, formatting.",
+        "Type none to always use frontier models.",
+      ], "none");
+    await q("routing", "5/5  Reviewer and Questioner model family", [
+      { value: "cross-family", label: "cross-family  a different family than the Builder when your list allows (recommended)" },
+      { value: "same", label: "same          the Builder's model" },
     ]);
     rl.close();
   }
@@ -357,7 +393,11 @@ async function cmdSetup(o) {
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + "\n");
   if (interactive) {
     console.log(`\n${b("Saved")} ${CONFIG_PATH}`);
-    for (const [k, v] of Object.entries(cfg)) console.log(`  ${k.padEnd(8)} ${Array.isArray(v) ? v.join(", ") : v}`);
+    console.log(`  hosts     ${cfg.hosts.join(", ")}`);
+    console.log(`  viewer    ${cfg.viewer}`);
+    console.log(`  frontier  ${cfg.models.frontier.join(", ") || "newest available on each host"}`);
+    console.log(`  cheap     ${cfg.models.cheap.join(", ") || "none (frontier everywhere)"}`);
+    console.log(`  routing   ${cfg.routing}`);
     console.log(`
 ${b("Next")}`);
     for (const h of cfg.hosts) console.log(`  ${b(`${CLI} install --agent ${h}`)}`);
@@ -372,7 +412,7 @@ const HELP = `MnM - Make No Mistake (ML research skill)
 Commands:
   install   [--agent <name|all>] [--dry-run]   Copy the skill into your agent(s), print next steps
   setup     [--yes] [--hosts a,b] [--viewer side|browser|off]
-            [--routing cross-family|same] [--scout fast|strong]
+            [--frontier "a,b"] [--cheap "a,b"|none] [--routing cross-family|same]
                                                Write ~/.mnm/config.json (interactive on a TTY;
                                                --yes uses defaults, never prompts)
   doctor                                       Check Python, Node, config, installed hosts

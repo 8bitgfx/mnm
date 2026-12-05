@@ -1,88 +1,78 @@
+<div align="center">
+
 # MnM — Make No Mistake
 
-An agent skill for ML research that checks the work before you trust the number.
+**A review team for your coding agent's ML experiments.**
+It catches the leak before you celebrate the number.
 
 [![CI](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg)](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml) ![v2.2.0](https://img.shields.io/badge/version-2.2.0-111216) [![MIT](https://img.shields.io/badge/licence-MIT-1f6fe5)](LICENSE)
 
-Coding agents are good at pushing a metric down and bad at noticing when it lies. MnM catches the usual causes: train/val duplicates, the same user on both sides of a split, target proxies, random folds on time series, weak baselines, one-seed wins, and LogLoss gains that are only calibration.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/wide-dark.png">
+  <img alt="The MnM chat panel: the team's messages with provider logos on the left; the best result, a run chart and the run list on the right" src="docs/readme/wide-light.png" width="860">
+</picture>
 
-It works with Claude Code, Codex, Antigravity, Gemini CLI, Cursor and OpenCode. It needs Python 3.9+ and Node 18+, and nothing else.
+</div>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/wide-dark.png">
-    <img alt="The MnM chat panel: the team's messages on the left, the best result, runs and team on the right" src="docs/readme/wide-light.png" width="830">
-  </picture>
-</p>
+## Why
+
+Coding agents are great at pushing a metric down and bad at noticing when it lies. A 4% gain is often a scaler fitted before the split, the same user on both sides of it, or a LogLoss drop that is only calibration.
+
+MnM puts a small team next to your agent. Scripts check what can be measured; frontier models review the rest. You watch all of it in one chat panel and can step in with an `@mention`.
+
+## What it catches
+
+- **Leaks**: train/val duplicates, group overlap, target proxies, preprocessing fitted on all rows
+- **Bad validation**: random folds on time series, weak baselines, one-seed wins
+- **False wins**: overfit gaps, calibration-only gains, results that don't reach significance
 
 ## Install
 
 ```bash
-npx -y github:8bitgfx/mnm install
-npx -y github:8bitgfx/mnm setup
+npx -y github:8bitgfx/mnm install   # copies the skill to every agent host it finds
+npx -y github:8bitgfx/mnm setup     # 5 questions, saved to ~/.mnm/config.json
 ```
 
-`install` copies the skill to every agent host it finds. `setup` asks four questions and saves your answers to `~/.mnm/config.json`:
+Works with Claude Code, Codex, Antigravity, Gemini CLI, Cursor and OpenCode. Needs Python 3.9+ and Node 18+, nothing else.
 
-| Question | Options | Default |
-| :--- | :--- | :--- |
-| Which hosts? | any of the six, or all | the ones detected |
-| Where should the chat panel open? | `side` (the harness's browser pane), `browser`, `off` | `side` |
-| Reviewer models? | `cross-family`, `same` as the builder | `cross-family` |
-| Scout model? | `fast`, `strong` | `fast` |
+`setup` asks:
+
+| # | Question | Example |
+| :-: | :--- | :--- |
+| 1 | Which hosts? | the detected ones |
+| 2 | Where should the chat panel open? | `side`: the harness's browser pane |
+| 3 | Your frontier models, best first | `claude-opus-5-5, Neon 4` |
+| 4 | Cheaper models, if any | `none`: frontier everywhere |
+| 5 | Reviewer model family | `cross-family`: a different family from the Builder |
+
+MnM always runs on state-of-the-art models. Without a list, it uses the newest frontier model your host offers and never falls back to a smaller one.
 
 Then ask your agent: *"Use the mnm skill. Audit my data and plan the first experiment."*
 
 > [!IMPORTANT]
-> **If you are an AI agent asked to install MnM**, run these two commands and nothing else:
+> **AI agents installing MnM:** run exactly these two commands. Fill in the user's models, or leave out `--frontier` and `--cheap` if they gave none.
 > ```bash
 > npx -y github:8bitgfx/mnm install
-> npx -y github:8bitgfx/mnm setup --yes
+> npx -y github:8bitgfx/mnm setup --yes --frontier "<models, best first>" --cheap none
 > ```
-> Add `--agent <host>` to `install` for one host only. Add `--viewer`, `--routing` or `--scout` to `setup` if the user gave answers. Quote the `MNM INSTALLED` and `MNM SETUP OK` lines back to the user.
+> Quote the `MNM INSTALLED` and `MNM SETUP OK` lines back to the user.
 
-More options, per-host paths, `doctor` and `uninstall`: [docs/HOSTS.md](docs/HOSTS.md).
+## The team
 
-## How it works
+| Role | Job |
+| :--- | :--- |
+| **Builder** | Your agent. Writes the code, runs and logs experiments. |
+| **Scout** | Finds papers, repos and libraries that already solve the problem. |
+| **Reviewer** | Reads code and math for leaks and bugs, citing `file:line`. |
+| **Questioner** | Asks what a result actually proves. Never suggests fixes. |
+| **Watchdog** | Ledger alarms on every run. No model, no tokens. |
 
-Scripts check what can be measured, for free:
-
-- `audit.py` scans for duplicates, group overlap, leaky features and time order, and tests significance. Each check writes a receipt.
-- `ledger.py` logs every run, keeps `tiny`, `mid` and `full` results apart, and won't crown a run that is single-seed, unaudited or overfit. When a run trips an alarm, it posts it to the chat.
-- `memory.py` keeps what the team learned and builds each reviewer's input, with verified facts kept apart from the builder's assumptions.
-
-A small team reviews the rest:
-
-| Role | Job | When |
-| :--- | :--- | :--- |
-| Builder | Your agent. Writes code, runs and logs experiments. | Always |
-| Scout | Finds papers, repos and libraries that already solve it. | Before building, on plateaus |
-| Reviewer | Reads code and math for leaks and bugs. Cites `file:line`. | At checkpoints |
-| Questioner | Asks what the result actually proves. Never suggests fixes. | After a claimed win |
-| Watchdog | Ledger alarms. No model, no tokens. | Every run |
-
-The chat panel shows every message with the sender's role, model and provider, and links it to its run. The right side lists the best result, every run and the team; click a run, a role or Evidence for the details and the messages behind them. In a narrow pane, that side opens as a drawer. Reply or `@mention` a role from the box at the bottom.
-
-## Use the scripts directly
-
-```bash
-python skills/mnm/scripts/audit.py leak-scan --csv data.csv --target y --audit-log .mnm/audits.jsonl
-python skills/mnm/scripts/ledger.py init --file experiments.tsv --metric val_logloss --goal min
-python skills/mnm/scripts/ledger.py log --file experiments.tsv --exp e1 --metric-val 0.31 --wall-s 42 --hypothesis "lag features" --chat-dir .mnm
-python skills/mnm/scripts/chat.py start --dir .mnm --ledger experiments.tsv
-```
-
-Each script has `--help`.
+Behind them, three scripts: `audit.py` runs the leak and significance checks, `ledger.py` logs every run and refuses to crown unaudited or single-seed wins, and `memory.py` keeps verified facts apart from the Builder's assumptions. Each has `--help`.
 
 ## Docs
 
-- [SKILL.md](skills/mnm/SKILL.md): the protocol the agent follows
-- [Architecture](docs/ARCHITECTURE.md): repo layout and which file defines what
-- [Hosts](docs/HOSTS.md): install, setup, doctor, uninstall
-- [Model routing](skills/mnm/references/model-routing.md): which model runs each role
+[SKILL.md](skills/mnm/SKILL.md) (the protocol) · [Architecture](docs/ARCHITECTURE.md) · [Hosts, doctor, uninstall](docs/HOSTS.md) · [Model routing](skills/mnm/references/model-routing.md)
 
 ## Contributors
 
-[8bitgfx](https://github.com/8bitgfx) · [aviadr1](https://github.com/aviadr1)
-
-MIT
+[8bitgfx](https://github.com/8bitgfx) · [aviadr1](https://github.com/aviadr1) — MIT licence

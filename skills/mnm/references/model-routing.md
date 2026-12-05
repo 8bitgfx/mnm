@@ -1,34 +1,24 @@
 # Model routing
 
-Pick a model for each role by how hard its reasoning is. Read `routing` and `scout` from `~/.mnm/config.json` (see [setup.md](./setup.md)).
+MnM always runs on state-of-the-art models. A wrong review costs far more than the tokens it saves.
 
-## Why cross-family
+## Rules
 
-A coder and a checker from the same model family share blind spots. Running the Reviewer and Questioner on a different family than the Builder catches more leaks, math bugs and hidden assumptions.
+1. **Use the user's frontier list.** `models.frontier` in `~/.mnm/config.json` (see [setup.md](./setup.md)) lists the user's strongest models, best first. Use the first one your host can run, unless a rule below says otherwise.
+2. **No list? Use the newest frontier model the host offers.** List the available models first (for example `orchestrator_capabilities` in T3 Code, or the host's model picker). Never fall back to an older generation or a smaller tier on your own.
+3. **Cheap models only where the user allowed them**, and only for bulk, low-risk work: Scout searches, collecting sources, summaries, formatting. Never for reviewing code or math, asking the Questioner's questions, or deciding.
+4. **Cross-family review.** With `routing: cross-family`, give the Reviewer and Questioner a frontier model from a different family than the Builder's, if the frontier list or host has one. A coder and a checker from the same family share blind spots. If no other family is available, use the Builder's model and tell the user once.
+5. **Unavailable model?** Say so and use the next model in the list. Don't switch silently.
 
-- `routing: cross-family` (default): Reviewer and Questioner use a different family than the Builder. If the host offers only one family, use `same` and tell the user once.
-- `routing: same`: they use the Builder's model.
+## Roles
 
-## Tiers
-
-| Role | Tier | Effort | Why |
-| :--- | :--- | :--- | :--- |
-| `builder` | Flagship coder | Medium–high | Owns code, runs and the ledger. |
-| `questioner` | Flagship reasoner, cross-family | High | Most value per token: finds the reframing. |
-| `reviewer` | High-precision reasoner, cross-family | Medium–high | Runs only at gates; leaks hide in details. |
-| `scout` | `fast`: mid-tier, escalate for deep math or cross-field synthesis. `strong`: flagship always. | Medium → high | Searching is cheap; spotting that another field solved it is not. |
-| `watchdog` | None | None | `ledger.py` alarms. Never spawn a model for it. |
-
-On hosts with several providers, list the available models first (for example `orchestrator_capabilities` in T3 Code), then map roles to them.
-
-## Single-provider hosts
-
-| Host | Builder | Questioner | Reviewer | Scout (fast → deep) |
-| :--- | :--- | :--- | :--- | :--- |
-| Claude Code | parent (`opus` / `sonnet`) | `opus` | `opus` / `sonnet` | `sonnet` → `opus` |
-| Gemini CLI / Antigravity | parent (`pro`) | `pro` | `pro` | `flash` → `pro` |
-| Codex | parent | flagship reasoning | flagship reasoning | mid-tier → flagship |
-| Cursor / OpenCode | primary | strongest reasoning | strongest reasoning | fast → flagship |
+| Role | Model | Effort |
+| :--- | :--- | :--- |
+| `builder` | The parent session (the user's frontier model) | High |
+| `questioner` | Frontier, cross-family | High |
+| `reviewer` | Frontier, cross-family | High |
+| `scout` | Frontier for synthesis and math; a cheap model only for raw searching, if allowed | High for synthesis |
+| `watchdog` | None. `ledger.py` alarms, never a model | — |
 
 ## Forking context
 
@@ -36,4 +26,4 @@ Reviewers get their packet, not your context ([SKILL.md](../SKILL.md#reviewer-ru
 
 ## Reporting models in the chat
 
-Pass the exact model id with `chat.py agent --model <id> --provider <provider>` and `chat.py post --source-model <id>`. The chat panel shows the provider's logo from these (Anthropic, OpenAI, Google, Mistral, Meta, xAI), and a letter badge otherwise.
+Pass the exact model id with `chat.py agent --model <id> --provider <provider>` and `chat.py post --source-model <id>`. The panel shows the provider's logo from these (Anthropic, OpenAI, Google, Mistral, Meta, xAI), and a letter badge otherwise.
