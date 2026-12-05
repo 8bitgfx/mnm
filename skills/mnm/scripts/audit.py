@@ -5,7 +5,7 @@ Zero required external packages (pure Python 3.9+ stdlib).
 
 Subcommands:
   audit.py duplicates   --train train.csv --val val.csv [--drop-cols id,target] [--strict] [--audit-log .mnm/audits.jsonl]
-  audit.py groups       --train train.csv --val val.csv --group-col user_id [--strict] [--audit-log .mnm/audits.jsonl]
+  audit.py groups       --train train.csv|.jsonl --val val.csv|.jsonl --group-col user_id [--strict] [--audit-log .mnm/audits.jsonl]
   audit.py leak-scan    --csv data.csv --target y [--threshold 0.92] [--mi-threshold 0.85] [--strict] [--audit-log .mnm/audits.jsonl]
   audit.py temporal     --csv data.csv --target y [--threshold 0.35] [--audit-log .mnm/audits.jsonl]
   audit.py calibration  --y-true y.txt --y-prob p.txt [--bins 10] [--audit-log .mnm/audits.jsonl]
@@ -336,6 +336,12 @@ def cmd_groups(args: argparse.Namespace) -> None:
     col = args.group_col
 
     def load_groups(path: str) -> List[str]:
+        if path.lower().endswith(".jsonl"):
+            rows = [json.loads(ln) for ln in Path(path).read_text(encoding="utf-8").splitlines() if ln.strip()]
+            if rows and not any(isinstance(r, dict) and col in r for r in rows):
+                print(f"ERROR: group field '{col}' not found in {path}", file=sys.stderr)
+                sys.exit(1)
+            return [str(r.get(col, "")).strip() if isinstance(r, dict) else "" for r in rows]
         with open(path, "r", encoding="utf-8", newline="") as f:
             reader = csv.DictReader(f)
             if not reader.fieldnames or col not in reader.fieldnames:
@@ -1055,7 +1061,7 @@ def main() -> None:
     pd.add_argument("--audit-log", default=None, help="Optional JSONL path to append verifiable audit receipt")
     pd.set_defaults(func=cmd_duplicates)
 
-    pg = sub.add_parser("groups", help="Entity/group ID overlap check between train and val CSVs")
+    pg = sub.add_parser("groups", help="Entity/group ID overlap between train and val (CSV column or JSONL field)")
     pg.add_argument("--train", required=True)
     pg.add_argument("--val", required=True)
     pg.add_argument("--group-col", required=True)

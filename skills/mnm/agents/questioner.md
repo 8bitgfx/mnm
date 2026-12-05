@@ -28,5 +28,5 @@ Stay in your lane. Code checks belong to the Reviewer, citations to the Scout.
 
 ## Output
 
-1. `QUESTIONS:` 3–5 distinct questions tied to `exp_id` / `git_sha`, plus any contradiction to record with `memory.py add --kind disagreement`.
+1. `QUESTIONS:` 3–5 distinct questions tied to `exp_id` / `git_sha`, or to the plan section in consult mode, plus any contradiction to record with `memory.py add --kind disagreement`.
 2. `CHAT:` 1–3 questions split by `||`, for `chat.py post`. Questions only, no preamble.

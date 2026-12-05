@@ -431,6 +431,13 @@ class TestAnyModalityAudits(unittest.TestCase):
             d = json.loads(run_py(AUDIT, "near-dup", "--train", str(p / "dtr"), "--val", str(p / "dva")).stdout)
             self.assertEqual(d["exact_overlap"], 1)
 
+            # Paraphrases slip past near-dup, so whole categories are held out and checked with groups on JSONL.
+            jsonl = lambda cats: "\n".join(json.dumps({"prompt": f"p{i}", "category": c}) for i, c in enumerate(cats))
+            (p / "cat_tr.jsonl").write_text(jsonl(["truck", "tree", "house"]), encoding="utf-8")
+            (p / "cat_va.jsonl").write_text(jsonl(["boat", "truck"]), encoding="utf-8")
+            g = json.loads(run_py(AUDIT, "groups", "--train", str(p / "cat_tr.jsonl"), "--val", str(p / "cat_va.jsonl"), "--group-col", "category").stdout)
+            self.assertEqual((g["overlap_groups"], g["verdict"]), (1, "KILL"))
+
     def test_judge_agreement_scores_labels_ceiling_and_ledger_block(self):
         rng = random.Random(7)
         with tempfile.TemporaryDirectory() as tmp:
