@@ -120,8 +120,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
   :root {
     --page-bg: #050507;
     --phone-bg: #000000;
-    --header-bg: rgba(18, 18, 21, 0.74);
-    --composer-bg: rgba(0, 0, 0, 0.80);
+    --header-bg: #0d0d0f;
+    --composer-bg: #0d0d0f;
     --sheet-bg: #1c1c1e;
     --card-bg: #2c2c2e;
     --card-inner: #141416;
@@ -131,13 +131,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
     --bubble-right-text: #ffffff;
     --bubble-user: #30d158;
     --text: #ffffff;
-    --muted: #8e8e93;
+    --muted: #98989f;
     --link: #0a84ff;
     --border: rgba(255, 255, 255, 0.10);
     --input-border: rgba(255, 255, 255, 0.18);
     --input-bg: rgba(28, 28, 30, 0.78);
     --code-bg: rgba(255, 255, 255, 0.12);
-    --glass-bg: rgba(30, 30, 35, 0.94);
+    --glass-bg: #1f1f23;
     --glass-border: rgba(255, 255, 255, 0.16);
     --phone-ring: rgba(255, 255, 255, 0.13);
     --dot-shadow: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
@@ -145,10 +145,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
     --ios-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   }
   [data-theme="light"] {
-    --page-bg: #e8eaef;
+    --page-bg: #e9eaee;
     --phone-bg: #ffffff;
-    --header-bg: rgba(247, 247, 249, 0.78);
-    --composer-bg: rgba(255, 255, 255, 0.84);
+    --header-bg: #f7f7f8;
+    --composer-bg: #f7f7f8;
     --sheet-bg: #f2f2f7;
     --card-bg: #ffffff;
     --card-inner: #e9e9ee;
@@ -158,13 +158,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
     --bubble-right-text: #ffffff;
     --bubble-user: #34c759;
     --text: #000000;
-    --muted: #8e8e93;
+    --muted: #6c6c72;
     --link: #007aff;
     --border: rgba(0, 0, 0, 0.08);
     --input-border: rgba(0, 0, 0, 0.15);
     --input-bg: rgba(255, 255, 255, 0.94);
     --code-bg: rgba(0, 0, 0, 0.07);
-    --glass-bg: rgba(255, 255, 255, 0.94);
+    --glass-bg: #ffffff;
     --glass-border: rgba(0, 0, 0, 0.09);
     --phone-ring: rgba(0, 0, 0, 0.09);
     --dot-shadow: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.18));
@@ -178,8 +178,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
     color: var(--text);
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
-    transition: background 0.3s ease, color 0.3s ease;
   }
+  ::selection { background: rgba(10, 132, 255, 0.35); }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  button { font: inherit; }
 
   .stage { height: 100vh; display: flex; align-items: center; justify-content: center; }
   .phone {
@@ -189,34 +191,20 @@ HTML_PAGE = r"""<!DOCTYPE html>
     transition: background 0.3s ease;
   }
   @media (min-width: 480px) {
-    .stage { padding: 14px; }
+    .stage { padding: 24px; }
     .phone {
-      height: calc(100vh - 28px);
-      border-radius: 50px;
-      box-shadow: 0 36px 100px rgba(0,0,0,0.62), 0 0 0 1px var(--phone-ring);
+      height: calc(100vh - 48px);
+      border-radius: 28px;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.28), 0 0 0 1px var(--phone-ring);
     }
   }
 
-  /* Translucent Floating iOS Header */
   .top-chrome {
-    position: absolute; top: 0; left: 0; right: 0; z-index: 12;
+    position: relative; z-index: 12; flex-shrink: 0;
     background: var(--header-bg);
-    backdrop-filter: blur(32px) saturate(190%);
-    -webkit-backdrop-filter: blur(32px) saturate(190%);
-    border-bottom: 0.5px solid var(--border);
-    transition: background 0.3s ease;
+    border-bottom: 1px solid var(--border);
   }
-  .status-bar {
-    height: 44px; padding: 12px 28px 0;
-    display: flex; align-items: center; justify-content: space-between;
-    font-size: 15px; font-weight: 600; letter-spacing: -0.02em; position: relative;
-  }
-  .island {
-    position: absolute; left: 50%; top: 10px; transform: translateX(-50%);
-    width: 108px; height: 28px; background: #000; border-radius: 20px;
-  }
-  .status-icons { display: flex; align-items: center; gap: 6px; color: var(--text); }
-  .header { padding: 2px 14px 9px; display: flex; flex-direction: column; align-items: center; }
+  .header { padding: 14px 14px 10px; display: flex; flex-direction: column; align-items: center; }
   .hdr-center {
     display: flex; flex-direction: column; align-items: center;
     cursor: pointer; user-select: none; min-width: 0;
@@ -242,29 +230,28 @@ HTML_PAGE = r"""<!DOCTYPE html>
     width: 9px; height: 9px; border-radius: 50%;
     border: 2px solid var(--phone-bg);
     background: #30d158;
-    opacity: 0; transform: scale(0.5);
-    transition: opacity 0.2s ease, transform 0.25s var(--spring);
+    opacity: 0; transition: opacity 0.2s ease;
   }
-  .dot-btn.busy .dot-status-pip { opacity: 1; transform: scale(1); }
+  .dot-btn.busy .dot-status-pip { opacity: 1; }
 
   .group-title-row {
     display: flex; align-items: center; gap: 3px;
-    font-size: 12.5px; font-weight: 600; color: var(--text);
+    font-size: 14px; font-weight: 600; color: var(--text); margin-top: 4px;
   }
-  .group-chev { color: var(--muted); font-size: 13px; }
+  .group-chev { color: var(--muted); display: inline-flex; }
   .live-pill {
-    margin-top: 2px;
-    font-size: 11px; color: var(--muted);
+    margin-top: 3px;
+    font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     display: flex; align-items: center; gap: 6px;
   }
   .live-pill .best-tag { color: #30d158; font-weight: 600; }
+  [data-theme="light"] .live-pill .best-tag { color: #1a7f37; }
 
   .filter-bar {
     display: flex; align-items: center; justify-content: center; gap: 8px;
     font-size: 11.5px; color: var(--muted);
     max-height: 0; opacity: 0; overflow: hidden;
-    transition: max-height 0.26s var(--spring), opacity 0.2s ease, padding 0.26s var(--spring);
   }
   .filter-bar.active { max-height: 32px; opacity: 1; padding: 0 0 8px; }
   .filter-clear {
@@ -272,15 +259,14 @@ HTML_PAGE = r"""<!DOCTYPE html>
     font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 99px; cursor: pointer;
   }
 
-  /* Smooth Native-Feel iOS Feed */
   .feed {
-    flex: 1; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
-    padding: 134px 14px 96px;
-    display: flex; flex-direction: column; gap: 2px; scroll-behavior: smooth;
+    flex: 1; overflow-y: auto; overscroll-behavior: contain;
+    padding: 16px 14px 18px;
+    display: flex; flex-direction: column; gap: 2px;
+    scrollbar-width: thin; scrollbar-color: var(--border) transparent;
   }
-  .feed::-webkit-scrollbar { width: 0; }
 
-  .time-block { text-align: center; margin: 4px 0 12px; line-height: 1.35; }
+  .time-block { text-align: center; margin: 0 0 10px; }
   .time-kind { font-size: 11px; color: var(--muted); font-weight: 500; }
   .time-stamp { font-size: 11px; color: var(--muted); font-weight: 600; }
   .sys-note { text-align: center; font-size: 11.5px; color: var(--muted); margin: 10px 24px; }
@@ -330,10 +316,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
     font-size: 15.5px; line-height: 1.35; letter-spacing: -0.012em;
     word-wrap: break-word; background: var(--bubble-left); color: var(--bubble-left-text);
     position: relative; cursor: pointer; z-index: 1;
-    transition: transform 0.18s var(--spring), background 0.25s ease;
     user-select: text;
   }
-  .bubble:active { transform: scale(0.98); }
   .row.right .bubble { background: var(--bubble-right); color: var(--bubble-right-text); }
   .row.right.user-msg .bubble { background: var(--bubble-user); color: #fff; }
 
@@ -412,81 +396,69 @@ HTML_PAGE = r"""<!DOCTYPE html>
   }
   [data-theme="light"] .claim-chip { background: rgba(0, 0, 0, 0.05); }
   .row.right .claim-chip { background: rgba(0, 0, 0, 0.22); border-color: rgba(255, 255, 255, 0.22); }
-  .claim-chip:hover { transform: translateY(-1px); background: rgba(10, 132, 255, 0.24); }
+  .claim-chip:hover { background: rgba(10, 132, 255, 0.24); }
   .claim-dot { width: 6.5px; height: 6.5px; border-radius: 50%; background: #30d158; flex-shrink: 0; }
   .claim-dot.warn { background: #ff9f0a; }
   .claim-dot.kill { background: #ff453a; }
+  .claim-dot.pending { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; opacity: 0.6; }
 
-  .receipt { font-size: 11px; font-weight: 500; color: var(--muted); margin: 4px 6px 0; }
 
   /* Message action overlay (Reply, Ask Socrates, Copy) */
   .tap-overlay {
     position: absolute; inset: 0; z-index: 25;
-    background: rgba(0, 0, 0, 0.36);
-    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    background: rgba(0, 0, 0, 0.28);
     opacity: 0; pointer-events: none; transition: opacity 0.22s ease;
   }
   .tap-overlay.open { opacity: 1; pointer-events: auto; }
   .tap-stack {
     position: absolute; display: flex; flex-direction: column; gap: 8px;
-    transform: scale(0.84) translateY(8px); opacity: 0;
-    transition: transform 0.28s var(--spring), opacity 0.18s ease;
+    opacity: 0; transition: opacity 0.15s ease;
   }
-  .tap-overlay.open .tap-stack { transform: scale(1) translateY(0); opacity: 1; }
+  .tap-overlay.open .tap-stack { opacity: 1; }
   .tap-actions {
     display: flex; gap: 6px; justify-content: center;
   }
   .tap-act-btn {
     border: 0.5px solid var(--glass-border);
     background: var(--glass-bg);
-    backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
-    color: var(--text); font-size: 12.5px; font-weight: 600;
-    padding: 6px 12px; border-radius: 999px; cursor: pointer;
-    box-shadow: 0 8px 24px rgba(0,0,0,0.3);
-    transition: transform 0.16s var(--spring);
+    color: var(--text); font-size: 13px; font-weight: 600;
+    padding: 7px 13px; border-radius: 999px; cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.22);
   }
-  .tap-act-btn:active { transform: scale(0.94); }
+  .tap-act-btn:hover { border-color: var(--link); }
   .row.spotlight { position: relative; z-index: 26; }
   .row.spotlight .bubble { box-shadow: 0 0 0 2px var(--link); }
 
-  /* Authentic iOS 3-dot Typing Bubble */
   .typing-bubble {
     display: inline-flex; align-items: center; gap: 4.5px;
     padding: 12px 15px; background: var(--bubble-left); border-radius: 19px;
   }
   .typing-dot {
     width: 7.5px; height: 7.5px; border-radius: 50%; background: var(--muted);
-    animation: bounce 1.25s infinite ease-in-out;
+    animation: typing-pulse 1.25s infinite ease-in-out;
   }
   .typing-dot:nth-child(2) { animation-delay: 0.18s; }
   .typing-dot:nth-child(3) { animation-delay: 0.36s; }
-  @keyframes bounce {
+  @keyframes typing-pulse {
     0%, 60%, 100% { opacity: 0.35; }
     30% { opacity: 1; }
   }
 
-  /* Floating Composer + Reply Banner + @mention Autocomplete */
   .bottom-chrome {
-    position: absolute; bottom: 0; left: 0; right: 0; z-index: 15;
+    position: relative; z-index: 15; flex-shrink: 0;
     background: var(--composer-bg);
-    backdrop-filter: blur(28px) saturate(180%); -webkit-backdrop-filter: blur(28px) saturate(180%);
-    padding-top: 6px;
+    border-top: 1px solid var(--border);
+    padding: 10px 0 12px;
   }
   .mention-menu {
     position: absolute; left: 14px; right: 14px; bottom: 100%; margin-bottom: 6px;
     background: var(--glass-bg);
-    backdrop-filter: blur(28px) saturate(190%); -webkit-backdrop-filter: blur(28px) saturate(190%);
-    border: 0.5px solid var(--glass-border);
-    border-radius: 18px; padding: 6px;
-    box-shadow: 0 14px 40px rgba(0,0,0,0.45);
+    border: 1px solid var(--glass-border);
+    border-radius: 14px; padding: 6px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.25);
     display: none; flex-direction: column; gap: 2px;
-    animation: menu-up 0.22s var(--spring) both;
   }
   .mention-menu.open { display: flex; }
-  @keyframes menu-up {
-    from { opacity: 0; transform: translateY(8px) scale(0.97); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-  }
   .mention-item {
     display: flex; align-items: center; gap: 10px;
     border: none; background: transparent; color: var(--text);
@@ -501,53 +473,48 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .reply-banner {
     display: none; align-items: center; justify-content: space-between; gap: 8px;
     margin: 0 16px 6px; padding: 6px 11px;
-    background: var(--card-bg); border-left: 3px solid var(--link);
+    background: var(--card-inner);
     border-radius: 10px; font-size: 12px; color: var(--muted);
   }
   .reply-banner.open { display: flex; }
   .reply-banner strong { color: var(--text); }
   .reply-x {
-    border: none; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer;
-    padding: 0 4px;
+    border: none; background: transparent; color: var(--muted); cursor: pointer;
+    padding: 4px; display: inline-flex;
   }
 
-  .composer { padding: 0 14px 4px; display: flex; align-items: center; gap: 8px; }
+  .composer { padding: 0 14px; display: flex; align-items: center; gap: 8px; }
   .at-btn {
     width: 32px; height: 32px; border-radius: 50%; border: none;
     background: var(--code-bg); color: var(--muted);
     font-size: 15px; font-weight: 700; cursor: pointer; flex-shrink: 0;
     display: flex; align-items: center; justify-content: center;
-    transition: transform 0.16s var(--spring), color 0.15s ease;
   }
-  .at-btn:hover { color: var(--text); transform: scale(1.06); }
+  .at-btn:hover { color: var(--text); }
   .input-pill {
     flex: 1; display: flex; align-items: center;
     border: 1px solid var(--input-border); border-radius: 22px;
     padding: 4px 5px 4px 14px; background: var(--input-bg);
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
   }
-  .input-pill:focus-within { border-color: var(--link); box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.18); }
+  .input-pill:focus-within { border-color: var(--link); }
   .input-pill input {
     flex: 1; border: none; background: transparent; color: var(--text);
-    font-size: 15.5px; outline: none; padding: 4px 8px 4px 0;
+    font-size: 15px; outline: none; padding: 4px 8px 4px 0;
   }
   .input-pill input::placeholder { color: var(--muted); }
   .send-btn {
     width: 30px; height: 30px; border-radius: 50%; border: none;
     background: var(--link); color: #fff; font-size: 16px; font-weight: 700;
     cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-    transition: transform 0.18s var(--spring), opacity 0.18s ease;
+    transition: opacity 0.15s ease;
   }
-  .send-btn:active { transform: scale(0.88); }
   .send-btn.empty { opacity: 0.35; }
-  .home-indicator { height: 22px; display: flex; align-items: center; justify-content: center; }
-  .home-bar { width: 134px; height: 5px; border-radius: 99px; background: var(--text); opacity: 0.85; }
 
-  /* Spring-Animated Native iOS Sheets (Control Center / Agent Inspector / Evidence Drawer) */
+  /* Sheets: ledger, agent, evidence */
   .sheet-backdrop {
     position: absolute; inset: 0;
-    background: rgba(0, 0, 0, 0.48);
-    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    background: rgba(0, 0, 0, 0.4);
     display: flex; align-items: flex-end; z-index: 30;
     opacity: 0; pointer-events: none; transition: opacity 0.26s ease;
   }
@@ -555,13 +522,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .sheet {
     width: 100%; max-height: 84%;
     background: var(--sheet-bg);
-    border-top-left-radius: 26px; border-top-right-radius: 26px;
-    padding: 10px 18px 28px; overflow-y: auto; scrollbar-width: none;
-    transform: translateY(100%); transition: transform 0.40s var(--ios-sheet);
-    box-shadow: 0 -12px 48px rgba(0,0,0,0.45);
+    border-top-left-radius: 20px; border-top-right-radius: 20px;
+    padding: 10px 18px 28px; overflow-y: auto; scrollbar-width: thin;
+    transform: translateY(100%); transition: transform 0.28s var(--ios-sheet);
+    box-shadow: 0 -8px 30px rgba(0,0,0,0.3);
   }
   .sheet-backdrop.open .sheet { transform: translateY(0); }
-  .sheet::-webkit-scrollbar { display: none; }
   .sheet-grab { width: 38px; height: 5px; border-radius: 99px; background: var(--muted); opacity: 0.42; margin: 0 auto 14px; }
   .sheet-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
   .sheet-title { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
@@ -581,7 +547,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .card { background: var(--card-bg); border-radius: 16px; padding: 12px 14px; margin-bottom: 12px; }
   .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
   .kv { background: var(--card-inner); border-radius: 12px; padding: 9px 11px; }
-  .kv-k { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .kv-k { font-size: 12px; color: var(--muted); }
   .kv-v { font-size: 13.5px; font-weight: 700; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
   .agent-hero { display: flex; align-items: center; gap: 14px; }
@@ -595,8 +561,6 @@ HTML_PAGE = r"""<!DOCTYPE html>
     background: rgba(48, 209, 88, 0.16); color: #30d158;
   }
   .status-pill.idle { background: var(--code-bg); color: var(--muted); }
-  .tok-bar-bg { height: 7px; border-radius: 99px; background: var(--card-inner); overflow: hidden; margin-top: 8px; }
-  .tok-bar-fill { height: 100%; border-radius: 99px; background: var(--link); transition: width 0.35s var(--spring); }
 
   .btn-row { display: flex; gap: 8px; margin-top: 12px; }
   .ios-btn {
@@ -641,33 +605,14 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <div class="stage">
   <div class="phone" id="phone">
     <div class="top-chrome">
-      <div class="status-bar">
-        <span id="clock">9:41</span>
-        <div class="island"></div>
-        <div class="status-icons" aria-hidden="true">
-          <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor">
-            <rect x="0" y="7" width="3" height="4" rx="0.8"/><rect x="4.5" y="5" width="3" height="6" rx="0.8"/>
-            <rect x="9" y="2.5" width="3" height="8.5" rx="0.8"/><rect x="13.5" y="0" width="3" height="11" rx="0.8"/>
-          </svg>
-          <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-            <path d="M1.5 4.2C5.2 0.9 10.8 0.9 14.5 4.2"/><path d="M4.1 7C6.3 5 9.7 5 11.9 7"/><circle cx="8" cy="10" r="1.2" fill="currentColor" stroke="none"/>
-          </svg>
-          <svg width="25" height="12" viewBox="0 0 25 12" fill="none">
-            <rect x="0.7" y="1" width="21" height="10" rx="2.6" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.1"/>
-            <rect x="2.2" y="2.5" width="18" height="7" rx="1.4" fill="currentColor"/>
-            <path d="M23 4.2V7.8C23.9 7.5 24.3 6.8 24.3 6C24.3 5.2 23.9 4.5 23 4.2Z" fill="currentColor" fill-opacity="0.45"/>
-          </svg>
-        </div>
-      </div>
-
       <div class="header">
-        <div class="hdr-center" id="hdrCenter" title="Tap for Ledger, Team & PM Controls">
+        <div class="hdr-center" id="hdrCenter" title="Open ledger and settings">
           <div class="avatar-stack" id="avatarStack"></div>
           <div class="group-title-row">
             <span class="group-title" id="groupTitle">MnM</span>
-            <span class="group-chev">›</span>
+            <span class="group-chev"><svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l4 4-4 4"/></svg></span>
           </div>
-          <div class="live-pill" id="livePill">5 Agents · Ready</div>
+          <div class="live-pill" id="livePill">No runs yet</div>
         </div>
       </div>
       <div class="filter-bar" id="filterBar">
@@ -682,41 +627,40 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <div class="mention-menu" id="mentionMenu"></div>
       <div class="reply-banner" id="replyBanner">
         <span id="replyText">Replying...</span>
-        <button type="button" class="reply-x" id="replyCancel" aria-label="Cancel reply">×</button>
+        <button type="button" class="reply-x" id="replyCancel" aria-label="Cancel reply"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
       </div>
       <form class="composer" id="composer">
-        <button type="button" class="at-btn" id="atBtn" title="Mention an agent (@)">@</button>
+        <button type="button" class="at-btn" id="atBtn" title="Mention someone" aria-label="Mention someone">@</button>
         <div class="input-pill">
-          <input id="msgInput" type="text" placeholder="iMessage · type @ to ping an agent" autocomplete="off" />
-          <button class="send-btn empty" id="sendBtn" type="submit" aria-label="Send">↑</button>
+          <input id="msgInput" type="text" placeholder="Message (@ to mention)" autocomplete="off" />
+          <button class="send-btn empty" id="sendBtn" type="submit" aria-label="Send"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
         </div>
       </form>
-      <div class="home-indicator"><div class="home-bar"></div></div>
     </div>
 
     <!-- Message actions -->
     <div class="tap-overlay" id="tapOverlay">
       <div class="tap-stack" id="tapStack" onclick="event.stopPropagation()">
         <div class="tap-actions">
-          <button type="button" class="tap-act-btn" id="actReply">↩ Reply</button>
-          <button type="button" class="tap-act-btn" id="actAudit">Ask @socrates</button>
+          <button type="button" class="tap-act-btn" id="actReply">Reply</button>
+          <button type="button" class="tap-act-btn" id="actAudit">Ask Socrates</button>
           <button type="button" class="tap-act-btn" id="actCopy">Copy</button>
         </div>
       </div>
     </div>
 
-    <!-- Control Center Sheet (Ledger / Team / PM) -->
+    <!-- Ledger / team / settings sheet -->
     <div class="sheet-backdrop" id="sheetBackdrop">
       <div class="sheet" onclick="event.stopPropagation()">
         <div class="sheet-grab"></div>
         <div class="sheet-hdr">
-          <span class="sheet-title" id="sheetTitle">MnM Research Console</span>
+          <span class="sheet-title" id="sheetTitle">Research</span>
           <button class="sheet-done" id="sheetClose" type="button">Done</button>
         </div>
         <div class="seg-ctrl" role="tablist">
           <button type="button" class="seg-btn active" data-tab="ledger">Ledger</button>
           <button type="button" class="seg-btn" data-tab="team">Team</button>
-          <button type="button" class="seg-btn" data-tab="pm">PM &amp; UI</button>
+          <button type="button" class="seg-btn" data-tab="pm">Settings</button>
         </div>
         <div class="tab-pane active" id="pane-ledger">
           <div id="sparkSlot"></div>
@@ -734,36 +678,36 @@ HTML_PAGE = r"""<!DOCTYPE html>
             </div>
           </div>
           <div class="card">
-            <div class="kv-k" style="margin-bottom:8px;">Quick Manager Directives</div>
+            <div class="kv-k" style="margin-bottom:8px;">Quick asks</div>
             <div class="pm-grid">
-              <button type="button" class="ios-btn" data-directive="@gordon-ramsay audit the latest run for leakage, split and math bugs">Leakage Audit</button>
-              <button type="button" class="ios-btn" data-directive="@socrates challenge our strongest claim with pure questions">Socratic Check</button>
-              <button type="button" class="ios-btn" data-directive="@euler find existing papers, repos or a stronger baseline for this">Find Prior Art</button>
-              <button type="button" class="ios-btn primary" data-directive="@zuck summarize the best verified metric, open alerts, and whether we should ship or pivot">Ship / Pivot</button>
+              <button type="button" class="ios-btn" data-directive="@gordon-ramsay audit the latest run for leakage, split and math bugs">Check for leakage</button>
+              <button type="button" class="ios-btn" data-directive="@socrates challenge our strongest claim with pure questions">Question the claim</button>
+              <button type="button" class="ios-btn" data-directive="@euler find existing papers, repos or a stronger baseline for this">Find prior art</button>
+              <button type="button" class="ios-btn primary" data-directive="@zuck summarize the best verified metric, open alerts, and whether we should ship or pivot">Ship or pivot?</button>
             </div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Agent Inspector Sheet (Tap any avatar!) -->
+    <!-- Agent sheet -->
     <div class="sheet-backdrop" id="agentBackdrop">
       <div class="sheet" onclick="event.stopPropagation()">
         <div class="sheet-grab"></div>
         <div class="sheet-hdr">
-          <span class="sheet-title">Agent Inspector</span>
+          <span class="sheet-title">Agent</span>
           <button class="sheet-done" id="agentClose" type="button">Done</button>
         </div>
         <div id="agentBody"></div>
       </div>
     </div>
 
-    <!-- Evidence / Experiment Inspector Sheet (Tap any technical claim!) -->
+    <!-- Evidence sheet -->
     <div class="sheet-backdrop" id="evidenceBackdrop">
       <div class="sheet" onclick="event.stopPropagation()">
         <div class="sheet-grab"></div>
         <div class="sheet-hdr">
-          <span class="sheet-title" id="evTitle">Supporting Evidence</span>
+          <span class="sheet-title" id="evTitle">Evidence</span>
           <button class="sheet-done" id="evClose" type="button">Done</button>
         </div>
         <div id="evBody"></div>
@@ -786,11 +730,10 @@ const state = {
 };
 
 /* ---------- Helpers ---------- */
-function updateClock() {
+function nowHHMM() {
   const d = new Date();
-  document.getElementById("clock").textContent = d.getHours().toString().padStart(2, "0") + ":" + d.getMinutes().toString().padStart(2, "0");
+  return d.getHours().toString().padStart(2, "0") + ":" + d.getMinutes().toString().padStart(2, "0");
 }
-updateClock(); setInterval(updateClock, 15000);
 
 function esc(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -972,15 +915,16 @@ function renderHeader(data) {
   const ledger = data.ledger;
   const parts = [];
   if (ledger?.best) {
-    parts.push(`<span class="best-tag">${esc(ledger.metric)} ${Number(ledger.best.metric_val).toFixed(4)}</span>`);
+    parts.push(`best ${esc(ledger.metric)} <span class="best-tag">${Number(ledger.best.metric_val).toFixed(4)}</span>`);
     parts.push(`${ledger.rows.length} runs`);
   }
-  parts.push(busyCount ? `${busyCount} active` : "5 agents");
+  if (busyCount) parts.push(`${busyCount} working`);
+  if (!parts.length) parts.push("No runs yet");
   pill.innerHTML = parts.join(" · ");
 
   const fbar = document.getElementById("filterBar");
   if (state.filter && data.members[state.filter]) {
-    document.getElementById("filterLabel").textContent = `Filtering: ${data.members[state.filter].name}`;
+    document.getElementById("filterLabel").textContent = `Only ${data.members[state.filter].name}`;
     fbar.classList.add("active");
   } else {
     fbar.classList.remove("active");
@@ -1066,12 +1010,12 @@ function renderClaimsHtml(msg) {
   for (const eid of expIds) {
     const r = rows.find(x => x.exp_id === eid);
     const dec = r ? r.decision : "EVIDENCE";
-    const dotCls = dec === "KEEP" || dec === "BASELINE" ? "" : (dec === "NOISE_REVERT" ? " warn" : " kill");
-    const label = r ? `${eid} · ${Number(r.metric_val).toFixed(4)} ${dec}` : eid;
-    chips.push(`<button type="button" class="claim-chip" data-ev-exp="${esc(eid)}" data-ev-msg="${esc(msg.id)}"><span class="claim-dot${dotCls}"></span>${esc(label)} ›</button>`);
+    const dotCls = !r ? " pending" : dec === "KEEP" || dec === "BASELINE" ? "" : (dec === "NOISE_REVERT" ? " warn" : " kill");
+    const label = r ? `${eid} · ${Number(r.metric_val).toFixed(4)} ${dec}` : `${eid} · not logged yet`;
+    chips.push(`<button type="button" class="claim-chip" data-ev-exp="${esc(eid)}" data-ev-msg="${esc(msg.id)}"><span class="claim-dot${dotCls}"></span>${esc(label)}</button>`);
   }
   if (!expIds.length && (msg.evidence || msg.artifact)) {
-    chips.push(`<button type="button" class="claim-chip" data-ev-msg="${esc(msg.id)}"><span class="claim-dot"></span>Inspect evidence ›</button>`);
+    chips.push(`<button type="button" class="claim-chip" data-ev-msg="${esc(msg.id)}"><span class="claim-dot"></span>Evidence</button>`);
   }
   return chips.length ? `<div class="claim-bar">${chips.join("")}</div>` : "";
 }
@@ -1090,7 +1034,7 @@ function renderFeed(data, forceScroll, fullRebuild = false) {
       const t0 = msgs.find(m => m.time)?.time || "";
       const tb = document.createElement("div");
       tb.className = "time-block";
-      tb.innerHTML = `<div class="time-kind">iMessage</div><div class="time-stamp">Today ${esc(t0)}</div>`;
+      tb.innerHTML = `<div class="time-stamp">Today ${esc(t0)}</div>`;
       feed.appendChild(tb);
     }
   }
@@ -1107,10 +1051,6 @@ function renderFeed(data, forceScroll, fullRebuild = false) {
     const existing = feed.querySelector(`[data-rowid="${CSS.escape(m.id)}"]`);
     if (existing) {
       existing.classList.toggle("tail", clusterEnd);
-      const oldRec = existing.querySelector(".receipt");
-      const wantRec = isRight && i === msgs.length - 1;
-      if (wantRec && !oldRec) existing.querySelector(".col")?.insertAdjacentHTML("beforeend", `<div class="receipt">Delivered</div>`);
-      else if (!wantRec && oldRec) oldRec.remove();
       continue;
     }
 
@@ -1135,7 +1075,6 @@ function renderFeed(data, forceScroll, fullRebuild = false) {
     const avHtml = !isRight
       ? `<div class="av-slot">${clusterEnd ? `<img class="msg-dot" src="${member.avatar}" alt="${esc(member.name)}" title="Tap to inspect ${esc(member.name)}" onclick="openAgentInspector('${esc(m.who)}')" />` : ""}</div>`
       : "";
-    const receiptHtml = (isRight && i === msgs.length - 1) ? `<div class="receipt">Delivered</div>` : "";
 
     row.innerHTML = `
       ${avHtml}
@@ -1145,7 +1084,6 @@ function renderFeed(data, forceScroll, fullRebuild = false) {
         <div class="bubble-wrap">
           <div class="bubble">${renderText(m.text)}${renderClaimsHtml(m)}</div>
         </div>
-        ${receiptHtml}
       </div>`;
 
     // Wire clickable @mentions and evidence chips inside the bubble
@@ -1219,12 +1157,12 @@ window.openAgentInspector = (id) => {
       <div class="kv-grid">
         <div class="kv"><div class="kv-k">Model</div><div class="kv-v">${esc(info.model)}</div></div>
         <div class="kv"><div class="kv-k">Provider</div><div class="kv-v">${esc(info.provider)}</div></div>
-        <div class="kv"><div class="kv-k">Tokens Used</div><div class="kv-v">${fmtTokens(info.tokens)} (${share}%)</div></div>
+        <div class="kv"><div class="kv-k">Tokens used so far</div><div class="kv-v">${fmtTokens(info.tokens)}${info.tokens_in || info.tokens_out ? ` <span style="color:var(--muted);font-weight:500">(${fmtTokens(info.tokens_in)} in / ${fmtTokens(info.tokens_out)} out)</span>` : ""}</div></div>
+        <div class="kv"><div class="kv-k">Share of team tokens</div><div class="kv-v">${share}%</div></div>
         <div class="kv"><div class="kv-k">Messages</div><div class="kv-v">${msgCount}</div></div>
       </div>
-      <div class="tok-bar-bg"><div class="tok-bar-fill" style="width:${Math.max(4, share)}%"></div></div>
       <div class="kv" style="margin-top:10px;">
-        <div class="kv-k">Current Task</div>
+        <div class="kv-k">Current task</div>
         <div class="kv-v" style="font-family:inherit;font-weight:500;font-size:13.5px;margin-top:4px;">${esc(info.task)}</div>
       </div>
       <div class="btn-row">
@@ -1429,7 +1367,7 @@ document.getElementById("atBtn").onclick = () => {
 async function sendUserMessage(text, replyTo = null) {
   const mentions = [...text.matchAll(/@(zuck|euler|gordon-ramsay|socrates)\b/gi)].map(m => m[1].toLowerCase());
   if (state.data) {
-    const optMsg = { id: "opt_" + Date.now(), who: "user", text, time: document.getElementById("clock").textContent };
+    const optMsg = { id: "opt_" + Date.now(), who: "user", text, time: nowHHMM() };
     if (replyTo) optMsg.reply_to = replyTo;
     state.data.messages = [...(state.data.messages || []), optMsg];
     renderFeed(state.data, true, false);
