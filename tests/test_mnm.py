@@ -397,6 +397,79 @@ class TestAudit(unittest.TestCase):
             self.assertTrue(any("CATASTROPHIC_LOSS" in fl for fl in bad_suite["flags"]))
 
 
+class TestAnyModalityAudits(unittest.TestCase):
+    def test_near_dup_finds_exact_and_near_copies_in_jsonl_and_dirs(self):
+        rng = random.Random(3)
+        words = ["cube", "red", "bevel", "wheel", "roof", "door", "metal", "glow", "scale", "rotate"]
+
+        def item():
+            return " ".join(f"{rng.choice(words)}{rng.randint(0, 40)}" for _ in range(60))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            tr = [{"id": f"t{i}", "code": item()} for i in range(300)]
+            va = [{"id": f"v{i}", "code": item()} for i in range(100)]
+            (p / "clean_val.jsonl").write_text("\n".join(json.dumps(r) for r in va), encoding="utf-8")
+            (p / "train.jsonl").write_text("\n".join(json.dumps(r) for r in tr), encoding="utf-8")
+            clean = json.loads(run_py(AUDIT, "near-dup", "--train", str(p / "train.jsonl"), "--val", str(p / "clean_val.jsonl"), "--field", "code").stdout)
+            self.assertEqual(clean["verdict"], "PASS")
+
+            va[0]["code"] = "  " + tr[5]["code"].upper()  # same after normalisation
+            va[1]["code"] = tr[8]["code"][:-12] + " renamed"  # near copy
+            (p / "val.jsonl").write_text("\n".join(json.dumps(r) for r in va), encoding="utf-8")
+            log = str(p / "audits.jsonl")
+            r = run_py(AUDIT, "near-dup", "--train", str(p / "train.jsonl"), "--val", str(p / "val.jsonl"), "--field", "code", "--strict", "--audit-log", log, check=False)
+            out = json.loads(r.stdout)
+            self.assertEqual((out["exact_overlap"], out["near_overlap"], out["verdict"]), (1, 1, "KILL"))
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("audit_id", out)
+
+            for split, rows in (("dtr", tr[:20]), ("dva", [tr[3]])):
+                (p / split).mkdir()
+                for r_ in rows:
+                    (p / split / f"{r_['id']}.txt").write_text(r_["code"], encoding="utf-8")
+            d = json.loads(run_py(AUDIT, "near-dup", "--train", str(p / "dtr"), "--val", str(p / "dva")).stdout)
+            self.assertEqual(d["exact_overlap"], 1)
+
+    def test_judge_agreement_scores_labels_ceiling_and_ledger_block(self):
+        rng = random.Random(7)
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            human = [rng.randint(1, 5) for _ in range(60)]
+            write = lambda name, xs: (p / name).write_text("\n".join(map(str, xs)), encoding="utf-8")
+            write("human.txt", human)
+            write("human2.txt", [min(5, max(1, h + rng.choice([-1, 0, 0, 1]))) for h in human])
+            write("good.txt", [h + rng.gauss(0, 0.6) for h in human])
+            write("bad.txt", [rng.random() * 5 for _ in human])
+            write("labels_h.txt", ["A" if h > 2 else "B" for h in human])
+            write("labels_j.txt", ["A" if h > 2 else "B" for h in human])
+            write("few.txt", human[:10])
+            write("few_h.txt", human[:10])
+
+            run = lambda j, h, *x: json.loads(run_py(AUDIT, "judge-agreement", "--judge", str(p / j), "--human", str(p / h), *x).stdout)
+            good = run("good.txt", "human.txt", "--human2", str(p / "human2.txt"))
+            self.assertEqual((good["statistic"], good["verdict"]), ("spearman", "PASS"))
+            self.assertIn("human_vs_human", good)
+            self.assertEqual(run("bad.txt", "human.txt")["verdict"], "KILL")
+            labels = run("labels_j.txt", "labels_h.txt")
+            self.assertEqual((labels["statistic"], labels["judge_vs_human"], labels["verdict"]), ("cohen_kappa", 1.0, "PASS"))
+            self.assertEqual(run("few.txt", "few_h.txt")["verdict"], "INCONCLUSIVE")
+
+            # A failing judge blocks a champion even after a clean leak check.
+            log = str(p / "audits.jsonl")
+            (p / "tr.txt").write_text("alpha beta\ngamma delta\n", encoding="utf-8")
+            (p / "va.txt").write_text("epsilon zeta\n", encoding="utf-8")
+            run_py(AUDIT, "near-dup", "--train", str(p / "tr.txt"), "--val", str(p / "va.txt"), "--audit-log", log)
+            run_py(AUDIT, "judge-agreement", "--judge", str(p / "bad.txt"), "--human", str(p / "human.txt"), "--audit-log", log)
+            tsv = str(p / "e.tsv")
+            run_py(LEDGER, "init", "--file", tsv, "--metric", "win_rate", "--goal", "max")
+            r = run_py(LEDGER, "log", "--file", tsv, "--exp", "e1", "--metric-val", "0.6", "--scale", "full", "--n-seeds", "3", "--wall-s", "1", "--hypothesis", "lora r16", "--audit-log", log)
+            self.assertIn("AUDIT_KILL_PRESENT", r.stdout)
+            run_py(AUDIT, "judge-agreement", "--judge", str(p / "good.txt"), "--human", str(p / "human.txt"), "--audit-log", log)
+            r2 = run_py(LEDGER, "log", "--file", tsv, "--exp", "e2", "--metric-val", "0.6", "--scale", "full", "--n-seeds", "3", "--wall-s", "1", "--hypothesis", "lora r16", "--audit-log", log)
+            self.assertNotIn("AUDIT_KILL_PRESENT", r2.stdout)
+
+
 class TestMemoryAndPackets(unittest.TestCase):
     def test_collective_memory_and_role_packets(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -600,12 +673,14 @@ class TestSkillHygiene(unittest.TestCase):
     def test_progressive_disclosure_and_budgets(self):
         skill_md = SKILL_DIR / "SKILL.md"
         self.assertTrue(skill_md.exists())
-        self.assertLess(skill_md.stat().st_size, 5500, "SKILL.md should remain a lean router (<5.5 KB)")
+        # Count content, not line endings: autocrlf checkouts add a byte per line.
+        size = lambda f: len(f.read_bytes().replace(b"\r\n", b"\n"))
+        self.assertLess(size(skill_md), 5500, "SKILL.md should remain a lean router (<5.5 KB)")
 
         for role in ("scout.md", "reviewer.md", "questioner.md"):
             p = SKILL_DIR / "agents" / role
             self.assertTrue(p.exists(), f"Missing agent role file {p}")
-            self.assertLess(p.stat().st_size, 3600, f"Agent prompt {role} exceeded lean budget")
+            self.assertLess(size(p), 3600, f"Agent prompt {role} exceeded lean budget")
         self.assertFalse((SKILL_DIR / "agents" / "watchdog.md").exists(), "Watchdog must remain 0-token only")
 
         # No leftover persona names
