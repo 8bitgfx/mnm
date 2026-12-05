@@ -95,34 +95,37 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <style>
   :root {
     --bg: #0d0e10;
-    --raised: #15161a;
-    --sheet: #18191d;
+    --side-bg: #111215;
+    --raised: #17181c;
+    --hover: #1c1d22;
     --text: #e4e6ea;
     --muted: #8b9098;
     --faint: #5f646c;
     --line: #24262b;
     --line-strong: #33363c;
-    --code: #1d1f24;
     --link: #5b9dff;
     --good: #4cb782;
     --warn: #d9a54a;
     --bad: #e5675c;
+    --flash: rgba(91, 157, 255, 0.10);
     --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    --side-w: 380px;
   }
   [data-theme="light"] {
     --bg: #ffffff;
-    --raised: #f6f7f8;
-    --sheet: #ffffff;
+    --side-bg: #f8f9fa;
+    --raised: #f1f2f4;
+    --hover: #eceef1;
     --text: #1b1d21;
-    --muted: #616670;
+    --muted: #5f646e;
     --faint: #8a8f98;
     --line: #e7e8eb;
     --line-strong: #d5d7dc;
-    --code: #f1f2f4;
     --link: #1f6fe5;
     --good: #23854f;
     --warn: #9a6a12;
     --bad: #c23b30;
+    --flash: rgba(31, 111, 229, 0.08);
   }
 
   * { box-sizing: border-box; }
@@ -132,200 +135,223 @@ HTML_PAGE = r"""<!DOCTYPE html>
     background: var(--bg); color: var(--text);
     -webkit-font-smoothing: antialiased;
   }
+  @media (min-width: 1400px) { html, body { font-size: 15px; } }
   ::selection { background: color-mix(in srgb, var(--link) 30%, transparent); }
   :focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
   button { font: inherit; color: inherit; }
-  .mono { font-family: var(--mono); font-size: 12px; }
+  .mono { font-family: var(--mono); font-size: 0.86em; }
 
-  .app { position: relative; height: 100vh; display: flex; flex-direction: column; }
-  .feed > *, .compose form, .compose .hint { max-width: 760px; margin-inline: auto; }
+  /* Layout: chat column + side panel. The side panel is a fixed column when wide, a drawer when narrow. */
+  .app { height: 100vh; display: flex; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .col { width: 100%; max-width: 720px; margin: 0 auto; padding: 0 20px; }
 
-  /* Header */
-  .bar { flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .bar { flex-shrink: 0; border-bottom: 1px solid var(--line); }
+  .bar .col { display: flex; align-items: center; gap: 12px; height: 60px; }
   .title { flex: 1; min-width: 0; }
-  .title h1 { margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title h1 { margin: 0; font-size: 1.07rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .title p { margin: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .best { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
-  .best span { color: var(--muted); }
-  .best b { font-size: 16px; font-weight: 600; color: var(--good); }
   .btn {
     flex-shrink: 0; height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 6px;
-    background: var(--raised); cursor: pointer; font-size: 14px;
+    background: var(--raised); cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
   }
-  .btn:hover { border-color: var(--faint); }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--link); border-color: var(--link); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn .mono { color: var(--good); font-weight: 600; }
 
   /* Feed */
-  .feed { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 4px 0 12px; }
-  .feed::-webkit-scrollbar { width: 8px; }
-  .feed::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 4px; border: 2px solid var(--bg); }
-  .feed::-webkit-scrollbar-button { display: none; }
-  .divider { margin: 12px 16px 4px; color: var(--faint); font-size: 12px; }
+  .feed { flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  .feed::-webkit-scrollbar, .side-body::-webkit-scrollbar { width: 10px; }
+  .feed::-webkit-scrollbar-thumb, .side-body::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 5px; border: 3px solid transparent; background-clip: content-box; }
+  .feed .col { padding-top: 8px; padding-bottom: 8px; }
+  .divider { margin: 16px 0 4px; color: var(--faint); font-size: 12px; }
 
-  .msg { padding: 12px 16px; border-top: 1px solid var(--line); }
+  .msg { padding: 16px 0; border-top: 1px solid var(--line); transition: background-color 0.6s ease; }
   .msg:first-child { border-top: 0; }
-  .msg.me { background: var(--raised); }
-  .sig { display: flex; align-items: center; gap: 8px; min-width: 0; height: 18px; }
-  .sig .logo { width: 16px; height: 16px; flex-shrink: 0; display: grid; place-items: center; color: var(--text); }
-  .sig .logo svg { width: 16px; height: 16px; display: block; }
-  .sig .logo.watch { color: var(--warn); }
-  .sig .logo.badge { border-radius: 4px; background: var(--line-strong); font: 600 10px/1 var(--mono); }
-  .sig .role { font-weight: 600; font-size: 14px; border: 0; background: none; padding: 0; cursor: pointer; }
-  .sig .role:hover { text-decoration: underline; text-underline-offset: 2px; }
-  .sig .model { color: var(--muted); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msg.flash { background: var(--flash); }
+  .msg.me .body { color: var(--text); }
+  .sig { display: flex; align-items: center; gap: 8px; min-width: 0; height: 20px; }
+  .logo { width: 16px; height: 16px; flex-shrink: 0; display: grid; place-items: center; color: var(--text); }
+  .logo svg { width: 16px; height: 16px; display: block; }
+  .logo.watch { color: var(--warn); }
+  .logo.badge { border-radius: 4px; background: var(--line-strong); font: 600 10px/1 var(--mono); }
+  .sig .role { font-weight: 600; border: 0; background: none; padding: 0; cursor: pointer; }
+  .sig .role:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .sig .model { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sig time { margin-left: auto; color: var(--faint); flex-shrink: 0; }
 
-  .body { margin-top: 4px; overflow-wrap: anywhere; }
+  .body { margin-top: 8px; overflow-wrap: anywhere; }
   .body p { margin: 0; }
-  .body p + p, .body p + ul, .body ul + p, .body pre + p { margin-top: 4px; }
-  .body ul { margin: 4px 0 0; padding-left: 18px; }
+  .body p + p, .body p + ul, .body ul + p, .body pre + p, .body p + pre { margin-top: 8px; }
+  .body ul { margin: 4px 0 0; padding-left: 20px; }
   .body li + li { margin-top: 2px; }
-  .body code { font: 12.5px var(--mono); color: var(--text); }
+  .body code { font-family: var(--mono); font-size: 0.9em; }
   .msg.watch .body code { color: var(--warn); }
-  .body pre { margin: 6px 0 0; padding: 8px 10px; background: var(--code); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
-  .body pre code { background: none; padding: 0; font-size: 12px; white-space: pre; }
+  .body pre { margin: 8px 0 0; padding: 8px 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
+  .body pre code { font-size: 12px; white-space: pre; }
   .math-block { margin: 6px 0 0; overflow-x: auto; }
   .mention { color: var(--link); cursor: pointer; }
-  .quote { margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--line-strong); color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .quote { margin-top: 6px; padding-left: 8px; border-left: 2px solid var(--line-strong); color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  .refs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
+  .refs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
   .chip {
-    display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px;
-    border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); cursor: pointer; color: var(--text);
+    display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px;
+    border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); cursor: pointer;
   }
-  .chip:hover { border-color: var(--link); }
+  .chip:hover, .chip.on { border-color: var(--link); }
   .chip .v { color: var(--muted); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex-shrink: 0; }
   .dot.keep { background: var(--good); }
   .dot.revert { background: var(--bad); }
   .dot.open { background: var(--warn); }
-  .ref { height: 28px; border: 0; background: none; padding: 0; cursor: pointer; color: var(--muted); font-size: 12px; }
-  .ref:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
-  .typing { display: inline-flex; gap: 4px; margin-top: 8px; }
+  .link-btn { height: 28px; padding: 0 4px; border: 0; background: none; cursor: pointer; color: var(--muted); }
+  .link-btn:hover, .link-btn.on { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+
+  .typing { display: inline-flex; gap: 4px; margin-top: 10px; }
   .typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); animation: typing-pulse 1.2s infinite ease-in-out; }
   .typing i:nth-child(2) { animation-delay: 0.15s; }
   .typing i:nth-child(3) { animation-delay: 0.3s; }
   @keyframes typing-pulse { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
-  .empty { padding: 40px 24px; text-align: center; color: var(--muted); }
-  .empty p { margin: 0 auto; max-width: 280px; }
+  .empty { padding: 64px 0; text-align: center; color: var(--muted); }
 
   /* Composer */
-  .compose { flex-shrink: 0; position: relative; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .compose { flex-shrink: 0; border-top: 1px solid var(--line); }
+  .compose .col { position: relative; padding-top: 12px; padding-bottom: 16px; }
   .compose form { display: flex; align-items: flex-end; gap: 8px; }
   .compose textarea {
-    flex: 1; min-width: 0; min-height: 36px; max-height: 140px; resize: none; padding: 8px 10px;
+    flex: 1; min-width: 0; height: 40px; max-height: 160px; resize: none; padding: 9px 12px;
     border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); color: var(--text);
     font: inherit; line-height: 1.4; outline: none;
   }
   .compose textarea:focus { border-color: var(--link); }
   .compose textarea::placeholder { color: var(--faint); }
-  .send {
-    width: 36px; height: 36px; flex-shrink: 0; border: 0; border-radius: 8px; cursor: pointer;
-    background: var(--link); color: #fff; display: grid; place-items: center;
-  }
-  .send:disabled { background: var(--line-strong); color: var(--faint); cursor: default; }
+  .send { width: 40px; height: 40px; flex-shrink: 0; border: 0; border-radius: 8px; cursor: pointer; background: var(--link); color: #fff; display: grid; place-items: center; }
+  .send:disabled { background: var(--raised); color: var(--faint); cursor: default; border: 1px solid var(--line-strong); }
   .hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
   .menu {
-    position: absolute; left: 16px; right: 16px; bottom: calc(100% - 4px); display: none;
-    background: var(--sheet); border: 1px solid var(--line-strong); border-radius: 8px; padding: 4px;
-    box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+    position: absolute; left: 20px; right: 68px; bottom: calc(100% - 4px); display: none;
+    background: var(--side-bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 4px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.25);
   }
   .menu.open { display: block; }
-  .menu button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 5px; background: none; cursor: pointer; text-align: left; }
-  .menu button.sel, .menu button:hover { background: var(--code); }
-  .menu .logo { width: 16px; height: 16px; display: grid; place-items: center; }
-  .menu .logo svg { width: 16px; height: 16px; }
-  .menu .logo.badge { border-radius: 4px; background: var(--line-strong); font: 600 10px/1 var(--mono); }
-  .menu b { font-weight: 600; font-size: 13px; }
+  .menu button { width: 100%; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px; border: 0; border-radius: 5px; background: none; cursor: pointer; text-align: left; }
+  .menu button.sel, .menu button:hover { background: var(--hover); }
+  .menu b { font-weight: 600; }
   .menu span { margin-left: auto; color: var(--muted); }
 
-  /* Sheet */
-  .scrim { position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,0.4); opacity: 0; pointer-events: none; transition: opacity 0.18s ease; }
-  .scrim.open { opacity: 1; pointer-events: auto; }
-  .sheet {
-    position: absolute; left: 0; right: 0; bottom: 0; z-index: 21; max-height: 85%;
-    display: flex; flex-direction: column; background: var(--sheet); border-top: 1px solid var(--line-strong);
-    border-radius: 12px 12px 0 0; transform: translateY(100%); visibility: hidden;
-    transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.22s;
-    box-shadow: 0 -8px 28px rgba(0,0,0,0.25);
+  /* Side panel */
+  .side { width: var(--side-w); flex-shrink: 0; display: flex; flex-direction: column; background: var(--side-bg); border-left: 1px solid var(--line); }
+  .side-head { flex-shrink: 0; display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--line); }
+  .side-head h2 { flex: 1; margin: 0; font-size: 1rem; font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .icon-btn { width: 32px; height: 32px; flex-shrink: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; color: var(--muted); display: grid; place-items: center; }
+  .icon-btn:hover { background: var(--hover); color: var(--text); }
+  .icon-btn[hidden] { display: none; }
+  .side-body { flex: 1; overflow-y: auto; padding: 4px 0 24px; }
+  .sect { padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  .sect:last-child { border-bottom: 0; }
+  .sect h3 { margin: 0 0 12px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .big { font: 600 28px/1.1 var(--mono); color: var(--good); }
+  .sub { margin-top: 4px; color: var(--muted); }
+  .lead { margin: 0; }
+
+  .rows { list-style: none; margin: 0 -12px; padding: 0; }
+  .rows li > button {
+    width: 100%; display: grid; gap: 2px; padding: 8px 12px; border: 0; border-radius: 6px; background: none;
+    cursor: pointer; text-align: left;
   }
-  .sheet.open { transform: none; visibility: visible; transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1); }
-  .sheet-head { flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-  .sheet-head h2 { flex: 1; margin: 0; font-size: 14px; font-weight: 600; min-width: 0; }
-  .icon-btn { width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; cursor: pointer; color: var(--muted); display: grid; place-items: center; }
-  .icon-btn:hover { background: var(--code); color: var(--text); }
-  .sheet-body { overflow-y: auto; padding: 16px 16px 24px; }
-
-  .facts { margin: 0; display: grid; grid-template-columns: 96px 1fr; gap: 8px 12px; }
-  .facts dt { color: var(--muted); }
-  .facts dd { margin: 0; overflow-wrap: anywhere; }
-  .facts dd.num { font-family: var(--mono); font-size: 12.5px; }
-  .facts dd.bad { color: var(--bad); }
-  .lead { margin: 0 0 14px; }
-  .label { margin: 16px 0 4px; color: var(--muted); font-size: 12px; }
-  .actions { display: flex; gap: 8px; margin-top: 18px; }
-  .actions .btn { height: 32px; }
-  .actions .btn.primary { background: var(--link); border-color: var(--link); color: #fff; }
-
-  .runs { list-style: none; margin: -16px -16px 0; padding: 0; }
-  .runs li { padding: 12px 16px; border-top: 1px solid var(--line); cursor: pointer; }
-  .runs li:first-child { border-top: 0; }
-  .runs li:hover { background: var(--raised); }
-  .run-top { display: flex; align-items: baseline; gap: 8px; }
-  .run-top .id { font-weight: 600; }
-  .run-top .val { margin-left: auto; }
-  .run-hyp { color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .run-alarm { color: var(--bad); margin-top: 2px; font-size: 12px; }
+  .rows li > button:hover { background: var(--hover); }
+  .row-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .row-top .id { font-weight: 600; }
+  .row-top .right { margin-left: auto; flex-shrink: 0; }
+  .row-sub { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 16px; }
+  .rows.team .row-sub { padding-left: 24px; }
   .tag { font-size: 12px; color: var(--muted); }
-  .tag.keep { color: var(--good); }
-  .tag.revert { color: var(--bad); }
   .tag.best { color: var(--good); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; line-height: 16px; }
 
-  .prefs { display: flex; align-items: center; gap: 6px; margin: 16px -16px -24px; padding: 12px 16px; border-top: 1px solid var(--line); color: var(--muted); }
-  .prefs span { margin-right: auto; }
-  .prefs button { height: 26px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: none; cursor: pointer; font-size: 12px; }
-  .prefs button.on { border-color: var(--link); color: var(--link); }
+  .facts { margin: 0; display: grid; grid-template-columns: 104px 1fr; gap: 8px 12px; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; overflow-wrap: anywhere; }
+  .facts dd.num { font-family: var(--mono); font-size: 0.93em; }
+  .alarms { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .alarms li { font: 0.9em/1.4 var(--mono); color: var(--warn); }
+  .quiet { color: var(--muted); }
+  .thread { display: grid; gap: 4px; margin: 0 -12px; }
+  .thread button { display: grid; gap: 4px; padding: 8px 12px; border: 0; border-radius: 6px; background: none; cursor: pointer; text-align: left; }
+  .thread button:hover { background: var(--hover); }
+  .thread .excerpt { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .actions { display: flex; gap: 8px; margin-top: 16px; }
+  .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
+  .seg button { height: 28px; padding: 0 12px; border: 0; background: none; cursor: pointer; color: var(--muted); }
+  .seg button.on { background: var(--line-strong); color: var(--text); }
+  .prefs { display: flex; align-items: center; justify-content: space-between; color: var(--muted); }
 
+  .scrim { display: none; }
+  .only-narrow { display: none; }
+
+  @media (max-width: 959px) {
+    .only-narrow { display: inline-flex; }
+    .col { padding: 0 16px; }
+    .menu { left: 16px; right: 64px; }
+    .side {
+      position: fixed; top: 0; right: 0; bottom: 0; z-index: 21; width: min(420px, 100%);
+      transform: translateX(100%); visibility: hidden;
+      transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 0.2s;
+      box-shadow: -12px 0 32px rgba(0,0,0,0.25);
+    }
+    .side.open { transform: none; visibility: visible; transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1); }
+    .scrim { display: block; position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,0.35); opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
+    .scrim.open { opacity: 1; pointer-events: auto; }
+    .side-head { padding-left: 16px; }
+    .sect { padding: 16px; }
+  }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
 <div class="app">
-  <header class="bar">
-    <div class="title"><h1 id="title">MnM</h1><p id="status">No runs yet</p></div>
-    <div class="best" id="best" hidden><span class="mono" id="bestLabel"></span><b class="mono" id="bestVal"></b></div>
-    <button class="btn" id="runsBtn" type="button">Runs</button>
-  </header>
+  <div class="main">
+    <header class="bar"><div class="col">
+      <div class="title"><h1 id="title">MnM</h1><p id="status">No runs yet</p></div>
+      <button class="btn only-narrow" id="panelBtn" type="button" aria-controls="side">Runs</button>
+    </div></header>
 
-  <main class="feed" id="feed" aria-live="polite"></main>
+    <main class="feed" id="feed" aria-live="polite"><div class="col" id="feedCol"></div></main>
 
-  <div class="compose">
-    <div class="menu" id="menu" role="listbox"></div>
-    <form id="form">
-      <textarea id="input" rows="1" placeholder="Message the team" autocomplete="off" aria-label="Message"></textarea>
-      <button class="send" id="send" type="submit" aria-label="Send" disabled>
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m5 12l7-7l7 7m-7 7V5"/></svg>
-      </button>
-    </form>
-    <p class="hint">Enter to send · @ to mention</p>
+    <div class="compose"><div class="col">
+      <div class="menu" id="menu" role="listbox"></div>
+      <form id="form">
+        <textarea id="input" rows="1" placeholder="Message the team" autocomplete="off" aria-label="Message"></textarea>
+        <button class="send" id="send" type="submit" aria-label="Send" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m5 12l7-7l7 7m-7 7V5"/></svg>
+        </button>
+      </form>
+      <p class="hint">Enter to send · Shift+Enter for a new line · @ to mention a role</p>
+    </div></div>
   </div>
 
   <div class="scrim" id="scrim"></div>
-  <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
-    <div class="sheet-head">
-      <h2 id="sheetTitle"></h2>
-      <button class="icon-btn" id="sheetClose" type="button" aria-label="Close">
+  <aside class="side" id="side" aria-label="Runs and team">
+    <div class="side-head">
+      <button class="icon-btn" id="backBtn" type="button" aria-label="Back to overview" hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m12 19l-7-7l7-7m7 7H5"/></svg>
+      </button>
+      <h2 id="sideTitle">Overview</h2>
+      <button class="icon-btn only-narrow" id="closeBtn" type="button" aria-label="Close">
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
     </div>
-    <div class="sheet-body" id="sheetBody"></div>
-  </section>
+    <div class="side-body" id="sideBody"></div>
+  </aside>
 </div>
 
 <script>
 const PEOPLE = ["builder", "scout", "reviewer", "questioner"];
+const TEAM = ["builder", "scout", "reviewer", "questioner", "watchdog"];
 const ROLE_RE = /(^|\s)@(builder|scout|reviewer|questioner)\b/gi;
-const state = { data: null, sig: "", menuIdx: 0, menuItems: [] };
+const state = { data: null, sig: "", menuIdx: 0, menuItems: [], view: { kind: "overview" } };
 const $ = (id) => document.getElementById(id);
+const narrow = () => matchMedia("(max-width: 959px)").matches;
 
 const P = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`;
 const LOGOS = {
@@ -350,6 +376,16 @@ function providerKey(s) {
   return "";
 }
 
+function providerKey(s) {
+  s = String(s || "").toLowerCase();
+  if (/anthropic|claude|opus|sonnet|haiku|fable/.test(s)) return "anthropic";
+  if (/openai|gpt|codex|\bo[1-9]\b|chatgpt/.test(s)) return "openai";
+  if (/google|gemini|gemma|antigravity/.test(s)) return "google";
+  if (/mistral|codestral|magistral/.test(s)) return "mistral";
+  if (/meta|llama/.test(s)) return "meta";
+  if (/xai|grok/.test(s)) return "xai";
+  return "";
+}
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -358,8 +394,9 @@ function fmtTokens(n) {
   return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
 }
 function fmtNum(v) { const n = Number(v); return v !== "" && v != null && Number.isFinite(n) ? n.toFixed(4) : "—"; }
+function words(s) { return String(s || "").toLowerCase().replace(/_/g, " "); }
 
-/* Who said it: role, model and provider logo. */
+/* ---------- People ---------- */
 function member(id, msg) {
   const d = state.data || {};
   const m = d.members?.[id] || { name: id, role: "" };
@@ -368,9 +405,8 @@ function member(id, msg) {
   const provider = live.provider || m.default_provider || "";
   const key = providerKey(model) || providerKey(provider);
   return {
-    id, name: m.name || id, role: m.role || "", model, provider,
+    id, name: m.name || id, role: m.role || "", model, provider, key,
     providerName: key ? LOGOS[key].name : provider,
-    key,
     task: live.task || m.default_task || "",
     status: (d.typing || []).includes(id) ? "working" : (live.status || "idle"),
     tokens: Number(live.tokens || (Number(live.tokens_in || 0) + Number(live.tokens_out || 0)) || 0),
@@ -382,10 +418,12 @@ function logo(p) {
   if (p.key) return `<span class="logo" title="${esc(LOGOS[p.key].name)}">${LOGOS[p.key].svg}</span>`;
   return `<span class="logo badge" aria-hidden="true">${esc((p.provider || p.name || "?").trim().charAt(0).toUpperCase())}</span>`;
 }
-/* The signature line: logo · Role · model. Used on messages, the agent sheet and the @ menu. */
-function sigLine(p, time) {
-  const model = p.id === "watchdog" ? "ledger.py" : p.id === "user" ? "" : p.model;
-  return `<div class="sig">${logo(p)}<button class="role" data-agent="${esc(p.id)}" type="button">${esc(p.name)}</button>${model ? `<span class="model mono">${esc(model)}</span>` : ""}${time ? `<time class="mono">${esc(time)}</time>` : ""}</div>`;
+function modelLabel(p) { return p.id === "watchdog" ? "ledger.py" : p.id === "user" ? "" : p.model; }
+/* The signature line: logo · Role · model · time. Used in the feed, the side panel and the @ menu. */
+function sigLine(p, time, asButton = true) {
+  const model = modelLabel(p);
+  const name = asButton && p.id !== "user" ? `<button class="role" data-agent="${esc(p.id)}" type="button">${esc(p.name)}</button>` : `<span class="role">${esc(p.name)}</span>`;
+  return `<div class="sig">${logo(p)}${name}${model ? `<span class="model mono">${esc(model)}</span>` : ""}${time ? `<time class="mono">${esc(time)}</time>` : ""}</div>`;
 }
 
 /* ---------- Text ---------- */
@@ -430,170 +468,226 @@ function render(text) {
   }
   return out.join("");
 }
+function plain(text, n) { return String(text || "").replace(/```[\s\S]*?```/g, "[code]").replace(/^\s*[-•]\s+/gm, "").replace(/[`*$]/g, "").replace(/\s+/g, " ").trim().slice(0, n); }
+
+/* ---------- Ledger helpers ---------- */
+function rows() { return state.data?.ledger?.rows || []; }
+function runRow(id) { return rows().find(r => r.exp_id === id); }
+function decisionClass(d) {
+  d = String(d || "");
+  return d === "KEEP" || d === "BASELINE" ? "keep" : /REVERT|CRASH|BLOCKED/.test(d) ? "revert" : "open";
+}
+function alarmsOf(r) { return r && r.alarms && r.alarms !== "OK" ? r.alarms.split(/;\s*/).filter(Boolean) : []; }
 
 /* ---------- Header ---------- */
 function renderHeader(d) {
   $("title").textContent = d.title || "MnM";
   document.title = (d.title ? d.title + " · " : "") + "MnM — Make No Mistake";
-  const L = d.ledger;
-  const n = L ? L.rows.length : 0;
-  $("status").textContent = n ? `${n} run${n === 1 ? "" : "s"} · ${L.goal === "min" ? "lower" : "higher"} is better` : "No runs yet";
-  $("best").hidden = !(L && L.best);
-  if (L && L.best) {
-    $("bestLabel").textContent = `best ${L.metric}`;
-    $("bestVal").textContent = fmtNum(L.best.metric_val);
-  }
+  const L = d.ledger, n = L ? L.rows.length : 0;
+  const best = L && L.best ? `best ${L.metric} ${fmtNum(L.best.metric_val)} · ` : "";
+  $("status").textContent = n ? `${best}${n} run${n === 1 ? "" : "s"}` : "No runs yet";
 }
 
 /* ---------- Feed ---------- */
-function runRow(id) { return (state.data?.ledger?.rows || []).find(r => r.exp_id === id); }
-function decisionClass(d) {
-  d = String(d || "");
-  return d === "KEEP" || d === "BASELINE" ? "keep" : /REVERT|CRASH|BLOCKED/.test(d) ? "revert" : "open";
-}
-function runChip(id, msgId) {
-  const r = runRow(id);
-  return `<button class="chip mono" data-exp="${esc(id)}" data-msg="${esc(msgId || "")}" type="button" title="${r ? esc((r.decision || "").toLowerCase()) : "not logged yet"}"><i class="dot ${r ? decisionClass(r.decision) : ""}"></i>${esc(id)}${r ? `<span class="v">${fmtNum(r.metric_val)}</span>` : ""}</button>`;
-}
-function renderFeed(d, stick) {
-  const feed = $("feed");
-  const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
-  const msgs = (d.messages || []).filter(m => m.text);
-  if (!msgs.length && !(d.typing || []).length) {
-    feed.innerHTML = `<div class="empty"><p>No messages yet. The team posts here as it works, and you can write to them below.</p></div>`;
-    return;
-  }
-  const byId = Object.fromEntries(msgs.map(m => [m.id, m]));
-  // Consecutive messages from one sender form one entry: one signature line, one set of run links.
+function groupsOf(msgs) {
   const groups = [];
   for (const m of msgs) {
     const last = groups[groups.length - 1];
     if (last && last.who === m.who && m.who !== "system" && !m.reply_to) last.items.push(m);
     else groups.push({ who: m.who, items: [m] });
   }
+  return groups;
+}
+function runChip(id) {
+  const r = runRow(id);
+  const on = state.view.kind === "run" && state.view.id === id ? " on" : "";
+  return `<button class="chip mono${on}" data-exp="${esc(id)}" type="button" title="${r ? esc(words(r.decision)) : "not logged yet"}"><i class="dot ${r ? decisionClass(r.decision) : ""}"></i>${esc(id)}${r ? `<span class="v">${fmtNum(r.metric_val)}</span>` : ""}</button>`;
+}
+function renderFeed(d, stick) {
+  const feed = $("feed"), col = $("feedCol");
+  const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+  const msgs = (d.messages || []).filter(m => m.text);
+  if (!msgs.length && !(d.typing || []).length) {
+    col.innerHTML = `<div class="empty">No messages yet. The team posts here as it works, and you can write to them below.</div>`;
+    return;
+  }
+  const byId = Object.fromEntries(msgs.map(m => [m.id, m]));
   const html = [];
-  for (const g of groups) {
+  for (const g of groupsOf(msgs)) {
     if (g.who === "system") { g.items.forEach(m => html.push(`<div class="divider">${esc(m.text)}</div>`)); continue; }
     const head = g.items[0];
     const p = member(g.who, head);
-    const q = head.reply_to && byId[head.reply_to]
-      ? `<div class="quote">${esc(member(byId[head.reply_to].who).name)}: ${esc(String(byId[head.reply_to].text).replace(/[`*_$]/g, "").slice(0, 90))}</div>` : "";
+    const q = head.reply_to && byId[head.reply_to] ? `<div class="quote">${esc(member(byId[head.reply_to].who).name)}: ${esc(plain(byId[head.reply_to].text, 100))}</div>` : "";
     const exps = [...new Set(g.items.map(m => m.exp_id).filter(Boolean))];
     const ev = [...g.items].reverse().find(m => m.evidence || m.artifact);
-    const refs = exps.map(id => runChip(id, (g.items.find(m => m.exp_id === id) || {}).id));
-    if (ev) refs.push(`<button class="ref" data-msg="${esc(ev.id)}"${ev.exp_id ? ` data-exp="${esc(ev.exp_id)}"` : ""} type="button">Evidence</button>`);
+    const refs = exps.map(runChip);
+    if (ev) {
+      const on = state.view.kind === "evidence" && state.view.msg === ev.id ? " on" : "";
+      refs.push(`<button class="link-btn${on}" data-msg="${esc(ev.id)}" type="button">Evidence</button>`);
+    }
     const cls = g.who === "user" ? " me" : g.who === "watchdog" ? " watch" : "";
-    html.push(`<article class="msg${cls}">${sigLine(p, head.time)}${q}<div class="body">${g.items.map(m => render(m.text)).join("")}</div>${refs.length ? `<div class="refs">${refs.join("")}</div>` : ""}</article>`);
+    const ids = g.items.map(m => m.id).join(" ");
+    html.push(`<article class="msg${cls}" data-ids="${esc(ids)}">${sigLine(p, head.time)}${q}<div class="body">${g.items.map(m => render(m.text)).join("")}</div>${refs.length ? `<div class="refs">${refs.join("")}</div>` : ""}</article>`);
   }
   for (const who of d.typing || []) {
     const p = member(who);
     html.push(`<article class="msg">${sigLine(p, "")}<div class="typing" aria-label="${esc(p.name)} is working"><i></i><i></i><i></i></div></article>`);
   }
-  feed.innerHTML = html.join("");
-  if (stick || nearBottom) feed.scrollTop = feed.scrollHeight;
+  const top = feed.scrollTop;
+  col.innerHTML = html.join("");
+  feed.scrollTop = stick || nearBottom ? feed.scrollHeight : top;
+}
+function markSelected() {
+  const v = state.view;
+  document.querySelectorAll("#feedCol .chip").forEach(c => c.classList.toggle("on", v.kind === "run" && c.dataset.exp === v.id));
+  document.querySelectorAll("#feedCol .link-btn[data-msg]").forEach(b => b.classList.toggle("on", v.kind === "evidence" && b.dataset.msg === v.msg));
+}
+function jumpTo(msgId) {
+  const el = [...document.querySelectorAll("#feedCol .msg[data-ids]")].find(a => a.dataset.ids.split(" ").includes(msgId));
+  if (!el) return;
+  if (narrow()) closePanel();
+  el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 1400);
 }
 
-$("feed").addEventListener("click", (e) => {
-  const a = e.target.closest("[data-agent]");
-  if (a) return openAgent(a.dataset.agent);
-  const r = e.target.closest(".ref");
-  if (r) return openEvidence(r.dataset.msg, r.dataset.exp);
-  const c = e.target.closest(".chip");
-  if (c) return openEvidence(c.dataset.msg, c.dataset.exp);
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-agent],[data-exp],[data-msg],[data-jump]");
+  if (!t || t.closest(".menu")) return;
+  if (t.dataset.jump) return jumpTo(t.dataset.jump);
+  if (t.dataset.agent) return show({ kind: "agent", id: t.dataset.agent });
+  if (t.dataset.exp && !t.dataset.msg) return show({ kind: "run", id: t.dataset.exp });
+  if (t.dataset.msg) return show({ kind: "evidence", msg: t.dataset.msg });
 });
 
-/* ---------- Sheet ---------- */
+/* ---------- Side panel ---------- */
+function show(view) {
+  state.view = view;
+  renderSide();
+  markSelected();
+  if (narrow()) openPanel();
+  $("sideBody").scrollTop = 0;
+}
 let lastFocus = null;
-function openSheet(title, body) {
+function openPanel() {
+  if ($("side").classList.contains("open")) return;
   lastFocus = document.activeElement;
-  $("sheetTitle").innerHTML = title;
-  $("sheetBody").innerHTML = body;
+  $("side").classList.add("open");
   $("scrim").classList.add("open");
-  $("sheet").classList.add("open");
-  $("sheetClose").focus();
+  $("closeBtn").focus();
 }
-function closeSheet() {
-  if (!$("sheet").classList.contains("open")) return;
+function closePanel() {
+  if (!$("side").classList.contains("open")) return;
+  $("side").classList.remove("open");
   $("scrim").classList.remove("open");
-  $("sheet").classList.remove("open");
-  if (lastFocus) lastFocus.focus();
+  if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
 }
-$("scrim").onclick = closeSheet;
-$("sheetClose").onclick = closeSheet;
+$("panelBtn").onclick = () => { state.view = { kind: "overview" }; renderSide(); openPanel(); };
+$("closeBtn").onclick = closePanel;
+$("scrim").onclick = closePanel;
+$("backBtn").onclick = () => show({ kind: "overview" });
 
-function openAgent(id) {
-  const p = member(id);
-  if (id === "user") return;
-  const watch = id === "watchdog";
-  openSheet(sigLine(p, ""), `
-    <p class="lead">${esc(p.role)}</p>
-    <dl class="facts">
-      ${watch ? `<dt>Source</dt><dd>Alarms from <code>ledger.py</code></dd><dt>Cost</dt><dd>No model, 0 tokens</dd>` : `
-      <dt>Provider</dt><dd>${esc(p.providerName || "—")}</dd>
-      <dt>Model</dt><dd class="num">${esc(p.model || "—")}</dd>
-      <dt>Tokens</dt><dd class="num">${fmtTokens(p.tokens)}</dd>
-      <dt>Status</dt><dd>${esc(p.status)}</dd>
-      <dt>Doing</dt><dd>${esc(p.task || "—")}</dd>`}
-    </dl>
-    ${watch ? "" : `<div class="actions"><button class="btn primary" id="mentionBtn" type="button">Message ${esc(p.name)}</button></div>`}`);
-  const b = $("mentionBtn");
-  if (b) b.onclick = () => { closeSheet(); setInput(`@${id} `); };
+function renderSide() {
+  const v = state.view;
+  const out = v.kind === "run" ? runView(v.id) : v.kind === "agent" ? agentView(v.id) : v.kind === "evidence" ? evidenceView(v.msg) : overview();
+  $("sideTitle").innerHTML = out.title;
+  $("sideBody").innerHTML = out.body;
+  $("backBtn").hidden = v.kind === "overview";
 }
 
-function runFacts(row) {
-  const L = state.data?.ledger || {};
-  const gap = row.train_val ? Math.abs(Number(row.metric_val) - Number(row.train_val)).toFixed(4) : null;
-  const alarm = row.alarms && row.alarms !== "OK" ? row.alarms.replace(/_/g, " ").toLowerCase() : "";
-  return `<dl class="facts">
-    <dt>${esc(L.metric || "metric")}</dt><dd class="num">${fmtNum(row.metric_val)}${row.metric_std ? " ± " + fmtNum(row.metric_std) : ""}</dd>
-    <dt>Decision</dt><dd>${esc((row.decision || "—").toLowerCase().replace(/_/g, " "))}</dd>
-    ${row.train_val ? `<dt>Train</dt><dd class="num">${fmtNum(row.train_val)} (gap ${gap})</dd>` : ""}
-    ${row.secondary ? `<dt>Also</dt><dd class="num">${esc(row.secondary)}</dd>` : ""}
-    ${row.p_value ? `<dt>p-value</dt><dd class="num">${fmtNum(row.p_value)}</dd>` : ""}
-    <dt>Scale</dt><dd>${esc(row.scale || "full")}, ${esc(row.n_seeds || 1)} seed${row.n_seeds == 1 || !row.n_seeds ? "" : "s"}</dd>
-    <dt>Time</dt><dd class="num">${Number(row.wall_s || 0).toFixed(1)} s</dd>
-    <dt>Leak audit</dt><dd>${row.leak_checked === "yes" ? "passed" : "not run"}</dd>
-    ${row.git_sha ? `<dt>Commit</dt><dd class="num">${esc(row.git_sha)}</dd>` : ""}
-    ${alarm ? `<dt>Alarms</dt><dd class="bad">${esc(alarm)}</dd>` : ""}
-  </dl>`;
-}
-
-function openEvidence(msgId, expId) {
-  const msg = (state.data?.messages || []).find(m => m.id === msgId);
-  const row = expId ? runRow(expId) : null;
-  let body = "";
-  if (msg && msg.who !== "user") body += `<div style="margin-bottom:12px">${sigLine(member(msg.who, msg), msg.time)}</div>`;
-  if (row) body += `<p class="lead">${esc(row.hypothesis)}</p>${runFacts(row)}`;
-  else if (expId) body += `<p class="lead"><span class="mono">${esc(expId)}</span> isn't in the ledger yet.</p>`;
-  if (msg?.evidence) body += `<div class="label">Evidence</div><p style="margin:0">${esc(msg.evidence)}</p>`;
-  if (msg?.artifact) body += `<div class="label">File</div><p style="margin:0"><code class="mono">${esc(msg.artifact)}</code></p>`;
-  openSheet(expId ? `<span class="mono">${esc(expId)}</span>` : "Evidence", body);
-}
-
-function openRuns() {
+function overview() {
   const L = state.data?.ledger;
-  let body = "";
-  if (!L || !L.rows.length) {
-    body = `<p class="lead" style="color:var(--muted)">No runs logged. Runs appear here after <code>ledger.py log</code>.</p>`;
-  } else {
-    const bestId = L.best?.exp_id;
-    body = `<ul class="runs">${[...L.rows].reverse().map(r => {
-      const d = r.decision || "";
-      const cls = d === "KEEP" || d === "BASELINE" ? "keep" : d.includes("REVERT") || d === "CRASH" ? "revert" : "";
-      const alarm = r.alarms && r.alarms !== "OK" ? `<div class="run-alarm mono">${esc(r.alarms.replace(/_/g, " ").toLowerCase())}</div>` : "";
-      return `<li data-exp="${esc(r.exp_id)}">
-        <div class="run-top"><span class="id mono">${esc(r.exp_id)}</span>${r.exp_id === bestId ? `<span class="tag best">best</span>` : ""}<span class="tag ${cls}">${esc(d.toLowerCase().replace(/_/g, " "))}</span><span class="val mono">${fmtNum(r.metric_val)}</span></div>
-        <div class="run-hyp">${esc(r.hypothesis)}</div>${alarm}
-      </li>`;
-    }).join("")}</ul>`;
+  const parts = [];
+  if (L && L.best) {
+    parts.push(`<section class="sect"><h3>Best ${esc(L.metric)}</h3><div class="big">${fmtNum(L.best.metric_val)}</div><div class="sub"><button class="link-btn mono" data-exp="${esc(L.best.exp_id)}" type="button" style="padding:0;height:auto">${esc(L.best.exp_id)}</button> · ${L.goal === "min" ? "lower" : "higher"} is better · ${esc(L.best.hypothesis || "")}</div></section>`);
   }
+  const all = [...rows()].reverse();
+  parts.push(`<section class="sect"><h3>Runs${all.length ? ` · ${all.length}` : ""}</h3>${all.length ? `<ul class="rows">${all.map(r => `<li><button type="button" data-exp="${esc(r.exp_id)}">
+      <span class="row-top"><i class="dot ${decisionClass(r.decision)}"></i><span class="id mono">${esc(r.exp_id)}</span>${L?.best?.exp_id === r.exp_id ? `<span class="tag best">best</span>` : `<span class="tag">${esc(words(r.decision))}</span>`}${alarmsOf(r).length ? `<span class="tag" style="color:var(--warn)">${alarmsOf(r).length} alarm${alarmsOf(r).length > 1 ? "s" : ""}</span>` : ""}<span class="right mono">${fmtNum(r.metric_val)}</span></span>
+      <span class="row-sub">${esc(r.hypothesis || "")}</span></button></li>`).join("")}</ul>` : `<p class="lead quiet">No runs yet. They appear here when the Builder logs them with <code class="mono">ledger.py log</code>.</p>`}</section>`);
+  parts.push(`<section class="sect"><h3>Team</h3><ul class="rows team">${TEAM.map(id => {
+    const p = member(id);
+    const sub = id === "watchdog" ? "Alarms on every run · 0 tokens" : `${p.status}${p.tokens ? ` · ${fmtTokens(p.tokens)} tokens` : ""}${p.task && p.status !== "idle" ? ` · ${p.task}` : ""}`;
+    return `<li><button type="button" data-agent="${id}"><span class="row-top">${logo(p)}<span class="id">${esc(p.name)}</span><span class="right mono quiet">${esc(modelLabel(p) || "—")}</span></span><span class="row-sub">${esc(sub)}</span></button></li>`;
+  }).join("")}</ul></section>`);
   const t = document.documentElement.dataset.theme;
-  body += `<div class="prefs"><span>Theme</span><button type="button" data-theme-set="light" class="${t === "light" ? "on" : ""}">Light</button><button type="button" data-theme-set="dark" class="${t === "dark" ? "on" : ""}">Dark</button></div>`;
-  openSheet(L ? `Runs <span class="mono" style="color:var(--muted);font-weight:400">${esc(L.metric)}, ${L.goal === "min" ? "lower" : "higher"} is better</span>` : "Runs", body);
-  $("sheetBody").querySelectorAll("li[data-exp]").forEach(li => li.onclick = () => openEvidence(null, li.dataset.exp));
-  $("sheetBody").querySelectorAll("[data-theme-set]").forEach(b => b.onclick = () => { setTheme(b.dataset.themeSet, true); openRuns(); });
+  parts.push(`<section class="sect prefs"><span>Theme</span><span class="seg"><button type="button" data-theme-set="light" class="${t === "light" ? "on" : ""}">Light</button><button type="button" data-theme-set="dark" class="${t === "dark" ? "on" : ""}">Dark</button></span></section>`);
+  return { title: "Overview", body: parts.join("") };
 }
-$("runsBtn").onclick = openRuns;
+
+function threadFor(list) {
+  if (!list.length) return `<p class="lead quiet">No messages yet.</p>`;
+  return `<div class="thread">${list.map(m => `<button type="button" data-jump="${esc(m.id)}">${sigLine(member(m.who, m), m.time, false)}<span class="excerpt">${esc(plain(m.text, 220))}</span></button>`).join("")}</div>`;
+}
+
+function runView(id) {
+  const r = runRow(id);
+  const L = state.data?.ledger || {};
+  const msgs = (state.data?.messages || []).filter(m => m.exp_id === id && m.text);
+  const parts = [];
+  if (!r) {
+    parts.push(`<section class="sect"><p class="lead"><span class="mono">${esc(id)}</span> isn't in the ledger yet. It appears once the run is logged.</p></section>`);
+  } else {
+    const gap = r.train_val ? Math.abs(Number(r.metric_val) - Number(r.train_val)).toFixed(4) : null;
+    parts.push(`<section class="sect"><p class="lead">${esc(r.hypothesis || "No hypothesis recorded.")}</p></section>`);
+    parts.push(`<section class="sect"><h3>Result</h3><dl class="facts">
+      <dt>${esc(L.metric || "metric")}</dt><dd class="num">${fmtNum(r.metric_val)}${r.metric_std ? " ± " + fmtNum(r.metric_std) : ""}</dd>
+      <dt>Decision</dt><dd><span class="dot ${decisionClass(r.decision)}" style="display:inline-block;margin-right:8px"></span>${esc(words(r.decision) || "—")}</dd>
+      ${r.delta_vs_best ? `<dt>vs best</dt><dd class="num">${Number(r.delta_vs_best) >= 0 ? "+" : ""}${fmtNum(r.delta_vs_best)}</dd>` : ""}
+      ${r.train_val ? `<dt>Train</dt><dd class="num">${fmtNum(r.train_val)} (gap ${gap})</dd>` : ""}
+      ${r.secondary ? `<dt>Also</dt><dd class="num">${esc(r.secondary)}</dd>` : ""}
+      ${r.p_value ? `<dt>p-value</dt><dd class="num">${fmtNum(r.p_value)}</dd>` : ""}
+      <dt>Scale</dt><dd>${esc(r.scale || "full")}, ${esc(r.n_seeds || 1)} seed${r.n_seeds == 1 || !r.n_seeds ? "" : "s"}${r.kind && r.kind !== "optimize" ? `, ${esc(r.kind)}` : ""}</dd>
+      <dt>Wall time</dt><dd class="num">${Number(r.wall_s || 0).toFixed(1)} s</dd>
+      <dt>Leak audit</dt><dd>${r.leak_checked === "yes" ? "passed" : "not run"}</dd>
+      ${r.git_sha ? `<dt>Commit</dt><dd class="num">${esc(r.git_sha)}</dd>` : ""}
+    </dl></section>`);
+    const al = alarmsOf(r);
+    if (al.length) parts.push(`<section class="sect"><h3>Alarms</h3><ul class="alarms">${al.map(a => `<li>${esc(a)}</li>`).join("")}</ul></section>`);
+  }
+  parts.push(`<section class="sect"><h3>Discussion</h3>${threadFor(msgs)}</section>`);
+  return { title: `<span class="mono">${esc(id)}</span>`, body: parts.join("") };
+}
+
+function agentView(id) {
+  const p = member(id);
+  const msgs = (state.data?.messages || []).filter(m => m.who === id && m.text).slice(-4).reverse();
+  const watch = id === "watchdog";
+  const parts = [`<section class="sect">${sigLine(p, "", false)}<p class="lead" style="margin-top:8px">${esc(p.role)}</p>
+    ${watch ? "" : `<div class="actions"><button class="btn primary" id="mentionBtn" type="button">Message ${esc(p.name)}</button></div>`}</section>`];
+  parts.push(`<section class="sect"><h3>Details</h3><dl class="facts">${watch
+    ? `<dt>Source</dt><dd>Alarms from <code class="mono">ledger.py</code></dd><dt>Cost</dt><dd>No model, 0 tokens</dd>`
+    : `<dt>Provider</dt><dd>${esc(p.providerName || "—")}</dd>
+       <dt>Model</dt><dd class="num">${esc(p.model || "—")}</dd>
+       <dt>Status</dt><dd>${esc(p.status)}</dd>
+       <dt>Tokens</dt><dd class="num">${fmtTokens(p.tokens)}</dd>
+       <dt>Working on</dt><dd>${esc(p.task || "—")}</dd>`}</dl></section>`);
+  parts.push(`<section class="sect"><h3>Recent messages</h3>${threadFor(msgs)}</section>`);
+  setTimeout(() => { const b = $("mentionBtn"); if (b) b.onclick = () => { if (narrow()) closePanel(); setInput(`@${id} `); }; });
+  return { title: esc(p.name), body: parts.join("") };
+}
+
+function evidenceView(msgId) {
+  const msgs = state.data?.messages || [];
+  const m = msgs.find(x => x.id === msgId);
+  if (!m) return { title: "Evidence", body: `<section class="sect"><p class="lead quiet">This message is no longer in the log.</p></section>` };
+  const parts = [`<section class="sect">${sigLine(member(m.who, m), m.time, false)}<div class="body">${render(m.text)}</div>
+    <div class="actions"><button class="btn" type="button" data-jump="${esc(m.id)}">Show in chat</button></div></section>`];
+  if (m.evidence) parts.push(`<section class="sect"><h3>Evidence</h3><p class="lead">${esc(m.evidence)}</p></section>`);
+  if (m.artifact) parts.push(`<section class="sect"><h3>File</h3><p class="lead mono">${esc(m.artifact)}</p></section>`);
+  const meta = [m.git_sha && `<dt>Commit</dt><dd class="num">${esc(m.git_sha)}</dd>`, m.session_id && `<dt>Session</dt><dd class="num">${esc(m.session_id)}</dd>`, m.provenance && `<dt>Source</dt><dd>${esc(words(m.provenance))}</dd>`].filter(Boolean);
+  if (meta.length) parts.push(`<section class="sect"><h3>Provenance</h3><dl class="facts">${meta.join("")}</dl></section>`);
+  if (m.exp_id) {
+    const r = runRow(m.exp_id);
+    parts.push(`<section class="sect"><h3>Run</h3><ul class="rows"><li><button type="button" data-exp="${esc(m.exp_id)}"><span class="row-top"><i class="dot ${r ? decisionClass(r.decision) : ""}"></i><span class="id mono">${esc(m.exp_id)}</span><span class="tag">${r ? esc(words(r.decision)) : "not logged yet"}</span><span class="right mono">${r ? fmtNum(r.metric_val) : ""}</span></span>${r ? `<span class="row-sub">${esc(r.hypothesis || "")}</span>` : ""}</button></li></ul></section>`);
+  }
+  return { title: "Evidence", body: parts.join("") };
+}
+
+$("sideBody").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-theme-set]");
+  if (b) { setTheme(b.dataset.themeSet, true); renderSide(); }
+});
 
 function setTheme(t, save) {
   document.documentElement.dataset.theme = t;
@@ -607,8 +701,8 @@ function setTheme(t, save) {
 
 /* ---------- Composer ---------- */
 const input = $("input"), menu = $("menu"), send = $("send");
-function fit() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight + 2, 140) + "px"; }
-function setInput(v) { input.value = v; fit(); send.disabled = !v.trim(); input.focus(); }
+function fit() { input.style.height = "40px"; input.style.height = Math.min(Math.max(input.scrollHeight + 2, 40), 160) + "px"; }
+function setInput(v) { input.value = v; fit(); send.disabled = !v.trim(); input.focus(); input.setSelectionRange(v.length, v.length); }
 function updateMenu() {
   const m = /(?:^|\s)@([a-z-]*)$/i.exec(input.value.slice(0, input.selectionStart));
   const q = m ? m[1].toLowerCase() : null;
@@ -663,7 +757,12 @@ $("form").onsubmit = async (e) => {
   poll(true);
 };
 
-window.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeSheet(); menu.classList.remove("open"); } });
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  menu.classList.remove("open");
+  if (narrow() && $("side").classList.contains("open")) return closePanel();
+  if (state.view.kind !== "overview") show({ kind: "overview" });
+});
 
 /* ---------- Polling ---------- */
 async function poll(force) {
@@ -678,10 +777,13 @@ async function poll(force) {
     state.data = d;
     renderHeader(d);
     renderFeed(d, first);
+    const keep = $("sideBody").scrollTop;
+    renderSide();
+    $("sideBody").scrollTop = keep;
   } catch (e) {}
 }
 poll(true);
-setInterval(() => poll(false), 800);
+setInterval(() => poll(false), 1000);
 </script>
 </body>
 </html>
