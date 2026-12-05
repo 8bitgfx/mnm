@@ -329,7 +329,7 @@ def cmd_stop(args):
 
 
 def main():
-    p = argparse.ArgumentParser(description="MnM iOS GroupChat localhost CLI")
+    p = argparse.ArgumentParser(description="MnM chat panel CLI: start the panel, post messages, read the user's replies")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     ps = sub.add_parser("start")

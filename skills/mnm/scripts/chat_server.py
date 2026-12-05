@@ -91,7 +91,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>MnM — Make No Mistake</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer id="katexJs" src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" />
 <style>
@@ -117,6 +117,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     --mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
     --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
     --side-w: 360px;
+    --c-key: #6aa5ff; --c-str: #7ccf9c; --c-num: #e8b05c; --c-fn: #e8e9ec;
   }
   [data-theme="light"] {
     --bg: #ffffff;
@@ -130,12 +131,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
     --faint: #9a9da4;
     --line: rgba(0, 0, 0, 0.075);
     --line-strong: rgba(0, 0, 0, 0.13);
-    --accent: #1f6fe5;
-    --accent-soft: rgba(31, 111, 229, 0.10);
+    --accent: #1a5fc7;
+    --accent-soft: rgba(26, 95, 199, 0.10);
     --good: #1d8a52;
     --warn: #a0680b;
     --bad: #c93a30;
     --shadow: 0 10px 30px rgba(15, 20, 30, 0.12), 0 1px 2px rgba(15, 20, 30, 0.08);
+    --c-key: #1f5fc4; --c-str: #1f7a4a; --c-num: #9a5b00; --c-fn: #17181b;
   }
 
   * { box-sizing: border-box; }
@@ -225,8 +227,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .body h4.h1 { font-size: 16px; }
   .body a { color: var(--accent); text-underline-offset: 3px; }
   .body code { font-family: var(--mono); font-size: 0.84em; color: var(--text); background: var(--active); border-radius: 4px; padding: 1px 4px; }
-  .body pre { margin: 8px 0 0; padding: 10px 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
-  .body pre code { font-size: 12.5px; white-space: pre; background: none; padding: 0; }
+  .codeblock { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); overflow: hidden; }
+  .code-h { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--line); font: 12px var(--mono); color: var(--muted); }
+  .copy { height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; font: 12px var(--sans); }
+  .copy:hover { background: var(--active); color: var(--text); }
+  .body pre { margin: 0; padding: 12px; overflow-x: auto; }
+  .hk { color: var(--c-key); } .hs { color: var(--c-str); } .hn { color: var(--c-num); } .hc { color: var(--faint); font-style: italic; } .hf { color: var(--c-fn); }
+  .body pre code { font-size: 13px; white-space: pre; background: none; padding: 0; }
   .body blockquote { margin: 8px 0 0; padding-left: 12px; border-left: 2px solid var(--line-strong); color: var(--muted); }
   .body hr { margin: 12px 0; border: 0; border-top: 1px solid var(--line); }
   .body .table { margin-top: 8px; overflow-x: auto; }
@@ -234,7 +241,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .body th { text-align: left; font-weight: 500; color: var(--muted); }
   .body th, .body td { padding: 6px 16px 6px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
   .body tr:last-child td { border-bottom: 0; }
-  .math-block { margin-top: 6px; overflow-x: auto; }
+  .math-block { margin-top: 8px; overflow-x: auto; overflow-y: hidden; }
+  .katex { font-size: 1.05em; }
   .mention { color: var(--accent); font-weight: 500; cursor: pointer; }
   .quote { margin: 2px 0 4px; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -299,9 +307,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
     background: var(--raised); transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }
   .box:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .preview { max-height: 220px; overflow-y: auto; padding: 0 0 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); animation: rise 0.18s var(--ease); }
+  .preview[hidden] { display: none; }
+  .pv-h { margin-bottom: 4px; font-size: 12px; color: var(--faint); }
   .box textarea { width: 100%; height: 23px; max-height: 200px; resize: none; overflow-y: hidden; padding: 0; border: 0; outline: none; background: none; color: var(--text); font: 14.5px/1.6 var(--sans); }
   .box textarea::placeholder { color: var(--faint); }
-  .box-row { display: flex; align-items: center; gap: 4px; margin-left: -6px; }
+  .box-row { display: flex; align-items: center; gap: 4px; }
   .box-row .icon { width: 30px; height: 30px; }
   .box-row .icon svg { width: 16px; height: 16px; }
   .hint { margin-left: auto; margin-right: 8px; font-size: 12px; color: var(--faint); }
@@ -468,11 +479,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <div class="main">
     <header class="top">
       <div class="ttl"><h1 id="title">MnM</h1><span class="sub" id="sub"></span></div>
-      <button class="hbtn best" id="bestBtn" type="button" title="Runs and results"></button>
+      <button class="hbtn best" id="bestBtn" type="button" aria-controls="side" aria-expanded="true" title="Show or hide runs"></button>
       <button class="hbtn stack" id="teamBtn" type="button" aria-haspopup="dialog" aria-expanded="false" title="Team"></button>
-      <button class="icon only-wide" id="panelBtn" type="button" aria-label="Toggle the runs panel" title="Runs panel">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><rect width="18" height="18" x="3" y="3" rx="2.5"/><path d="M15 3v18"/></g></svg>
-      </button>
       <button class="icon" id="moreBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Settings" title="Settings">
         <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></g></svg>
       </button>
@@ -485,11 +493,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <div class="typing" id="typing" aria-live="polite"></div>
       <form class="box" id="form">
         <div class="menu" id="menu" role="listbox" aria-label="Mention a role"></div>
-        <textarea id="input" rows="1" placeholder="Message the team" autocomplete="off" aria-label="Message"></textarea>
+        <div class="preview" id="preview" hidden><div class="pv-h">Preview</div><div class="body" id="previewBody"></div></div>
+        <textarea id="input" rows="1" placeholder="Message the team · @ to mention a role" autocomplete="off" aria-label="Message"></textarea>
         <div class="box-row">
-          <button class="icon" id="atBtn" type="button" aria-label="Mention a role" title="Mention a role">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></g></svg>
-          </button>
           <span class="hint">Enter to send · Shift+Enter for a new line</span>
           <button class="send" id="send" type="submit" aria-label="Send" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="m5 12l7-7l7 7m-7 7V5"/></svg>
@@ -506,7 +512,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m15 18l-6-6l6-6"/></svg>
       </button>
       <h2 id="sideTitle">Runs</h2>
-      <button class="icon" id="closeBtn" type="button" aria-label="Close panel" title="Close panel">
+      <button class="icon only-narrow" id="closeBtn" type="button" aria-label="Close panel" title="Close panel">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
     </div>
@@ -605,12 +611,29 @@ function inline(line) {
   s = s.replace(ROLE_RE, (_, pre, id) => `${pre}<span class="mention" data-agent="${id.toLowerCase()}">@${id}</span>`);
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => slots[+i]);
 }
+const KW = new Set("and as assert async await break case catch class const continue def del elif else except export extends false False finally for from function if import in is lambda let new None not null or pass raise return self static super switch this throw true True try typeof var while with yield".split(" "));
+function highlight(code) {
+  const re = /(#[^\n]*|\/\/[^\n]*)|("{3}[\s\S]*?"{3}|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\b(\d+(?:\.\d+)?(?:e-?\d+)?)\b|([A-Za-z_]\w*)(?=\s*\()|([A-Za-z_]\w*)/g;
+  let out = "", last = 0, m;
+  while ((m = re.exec(code))) {
+    out += esc(code.slice(last, m.index));
+    const t = esc(m[0]);
+    out += m[1] ? `<span class="hc">${t}</span>` : m[2] ? `<span class="hs">${t}</span>` : m[3] ? `<span class="hn">${t}</span>`
+      : m[4] ? (KW.has(m[4]) ? `<span class="hk">${t}</span>` : `<span class="hf">${t}</span>`) : KW.has(m[5]) ? `<span class="hk">${t}</span>` : t;
+    last = re.lastIndex;
+  }
+  return out + esc(code.slice(last));
+}
+function codeBlock(code, lang) {
+  return `<div class="codeblock"><div class="code-h"><span>${esc(lang || "code")}</span><button class="copy" type="button" data-copy>Copy</button></div><pre><code>${highlight(code)}</code></pre></div>`;
+}
 function render(text) {
   const out = [];
   for (const part of String(text || "").split(/(```[\w-]*\n[\s\S]*?```|\$\$[\s\S]*?\$\$)/g)) {
     if (!part) continue;
     if (part.startsWith("```")) {
-      out.push(`<pre><code>${esc(part.replace(/^```[\w-]*\n?/, "").replace(/\n?```$/, ""))}</code></pre>`);
+      const lang = (/^```([\w-]*)/.exec(part) || [])[1] || "";
+      out.push(codeBlock(part.replace(/^```[\w-]*\n?/, "").replace(/\n?```$/, ""), lang));
       continue;
     }
     if (part.startsWith("$$")) { out.push(`<div class="math-block">${math(part.slice(2, -2), true)}</div>`); continue; }
@@ -740,7 +763,6 @@ function renderFeed(d, stick) {
     const model = modelLabel(p);
     const tools = [
       `<button class="tb" type="button" data-reply="${esc(p.id)}" title="Reply to ${esc(p.name)}" aria-label="Reply to ${esc(p.name)}">${ICON.reply}</button>`,
-      exp ? `<button class="tb" type="button" data-exp="${esc(exp)}" title="Open ${esc(exp)}" aria-label="Open ${esc(exp)}">${ICON.run}</button>` : "",
       ev ? `<button class="tb" type="button" data-msg="${esc(ev.id)}" title="Evidence" aria-label="Evidence">${ICON.doc}</button>` : "",
     ].join("");
     html.push(`<article class="msg ${ruleOf(exp)}${fresh ? " new" : ""}" data-ids="${esc(ids)}">${tile(p)}<div class="mc">
@@ -801,7 +823,7 @@ function closeSide() {
 }
 function setSideWide(on) {
   $("app").classList.toggle("side-off", !on);
-  $("panelBtn").setAttribute("aria-expanded", String(on));
+  $("bestBtn").setAttribute("aria-expanded", String(on));
   store.set("mnm-side", on ? "on" : "off");
 }
 function show(view, dir = "fwd") {
@@ -948,22 +970,23 @@ function roleCard(id) {
 function morePop() {
   const t = store.get("mnm-theme") || "system";
   const row = (k, l) => `<button class="pop-row" type="button" data-theme-set="${k}" role="menuitemradio" aria-checked="${t === k}">${l}${t === k ? `<span class="check">${ICON.check}</span>` : ""}</button>`;
-  const side = !$("app").classList.contains("side-off");
   return `<div class="pop-h">Theme</div>${row("system", "Match system")}${row("light", "Light")}${row("dark", "Dark")}
-    ${narrow() ? "" : `<div class="pop-sep"></div><button class="pop-row" type="button" data-side-toggle role="menuitemcheckbox" aria-checked="${side}">Show runs panel${side ? `<span class="check">${ICON.check}</span>` : ""}</button>`}
     <div class="pop-sep"></div><div class="pop-h" style="padding-bottom:8px">Press <span class="mono">/</span> to type · <span class="mono">Esc</span> to close</div>`;
 }
 $("teamBtn").onclick = (e) => { e.stopPropagation(); openPop($("teamBtn"), teamPop()); };
 $("moreBtn").onclick = (e) => { e.stopPropagation(); openPop($("moreBtn"), morePop()); };
-$("bestBtn").onclick = () => show({ kind: "runs" }, state.view.kind === "runs" ? null : "back");
-$("panelBtn").onclick = () => setSideWide($("app").classList.contains("side-off"));
+$("bestBtn").onclick = () => {
+  const shown = narrow() ? $("side").classList.contains("open") : !$("app").classList.contains("side-off");
+  if (shown && state.view.kind === "runs") return closeSide();
+  show({ kind: "runs" }, state.view.kind === "runs" ? null : "back");
+};
 $("closeBtn").onclick = closeSide;
 $("scrim").onclick = closeSide;
 $("backBtn").onclick = () => show({ kind: "runs" }, "back");
 
 /* ---------- One click handler for everything with a data-action ---------- */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-toggle],[data-reply],[data-who],[data-agent],[data-exp],[data-msg],[data-jump],[data-suggest],[data-theme-set],[data-side-toggle]");
+  const t = e.target.closest("[data-toggle],[data-reply],[data-who],[data-agent],[data-exp],[data-msg],[data-jump],[data-suggest],[data-theme-set],[data-copy]");
   const inPop = e.target.closest("#pop");
   if (!t) {
     if (!inPop) closePop();
@@ -981,8 +1004,12 @@ document.addEventListener("click", (e) => {
     t.setAttribute("aria-expanded", String(open));
     return;
   }
+  if (t.hasAttribute("data-copy")) {
+    const code = t.closest(".codeblock")?.querySelector("code")?.innerText || "";
+    navigator.clipboard?.writeText(code).then(() => { t.textContent = "Copied"; setTimeout(() => { t.textContent = "Copy"; }, 1200); }).catch(() => {});
+    return;
+  }
   if (d.themeSet) { setTheme(d.themeSet, true); $("pop").innerHTML = morePop(); return; }
-  if (t.hasAttribute("data-side-toggle")) { setSideWide($("app").classList.contains("side-off")); $("pop").innerHTML = morePop(); return; }
   if (d.who) { e.stopPropagation(); return openPop(t, roleCard(d.who), "left"); }
   closePop();
   if (d.reply) { if (narrow()) closeSide(); return setInput(`@${d.reply} `); }
@@ -1001,7 +1028,7 @@ function setTheme(mode, save) {
 }
 setTheme(new URLSearchParams(location.search).get("theme") || store.get("mnm-theme") || "system");
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => { if ((store.get("mnm-theme") || "system") === "system") setTheme("system"); });
-if (store.get("mnm-side") === "off") setSideWide(false); else $("panelBtn").setAttribute("aria-expanded", "true");
+if (store.get("mnm-side") === "off") setSideWide(false);
 
 /* ---------- Composer ---------- */
 const input = $("input"), menu = $("menu"), send = $("send");
@@ -1011,7 +1038,7 @@ function fit() {
   input.style.height = Math.min(h, 200) + "px";
   input.style.overflowY = h > 200 ? "auto" : "hidden";
 }
-function setInput(v) { input.value = v; fit(); send.disabled = !v.trim(); input.focus(); input.setSelectionRange(v.length, v.length); updateMenu(); }
+function setInput(v) { input.value = v; fit(); send.disabled = !v.trim(); input.focus(); input.setSelectionRange(v.length, v.length); updateMenu(); renderPreview(); }
 function updateMenu() {
   const m = /(?:^|\s)@([a-z-]*)$/i.exec(input.value.slice(0, input.selectionStart));
   const q = m ? m[1].toLowerCase() : null;
@@ -1038,17 +1065,14 @@ function pick(id) {
   send.disabled = false;
   input.focus();
 }
-$("atBtn").onclick = () => {
-  const v = input.value, pos = input.selectionStart ?? v.length;
-  const pre = v.slice(0, pos), lead = pre && !/\s$/.test(pre) ? " " : "";
-  input.value = pre + lead + "@" + v.slice(pos);
-  const c = pos + lead.length + 1;
-  input.focus();
-  input.setSelectionRange(c, c);
-  fit();
-  updateMenu();
-};
-input.addEventListener("input", () => { fit(); send.disabled = !input.value.trim(); updateMenu(); });
+let pvFrame = 0;
+function renderPreview() {
+  const v = input.value;
+  const rich = /[`$*#|>]|\[.+\]\(|^\s*(?:[-•]|\d+[.)])\s/m.test(v) && v.trim();
+  $("preview").hidden = !rich;
+  if (rich) $("previewBody").innerHTML = render(v);
+}
+input.addEventListener("input", () => { fit(); send.disabled = !input.value.trim(); updateMenu(); cancelAnimationFrame(pvFrame); pvFrame = requestAnimationFrame(renderPreview); });
 input.addEventListener("blur", () => setTimeout(() => menu.classList.remove("open"), 120));
 input.addEventListener("keydown", (e) => {
   if (menu.classList.contains("open")) {
@@ -1119,6 +1143,7 @@ async function poll(force) {
     if (!$("pop").hidden && popAnchor === $("teamBtn")) $("pop").innerHTML = teamPop();
   } catch (e) {}
 }
+$("katexJs")?.addEventListener("load", () => { poll(true); renderPreview(); });
 poll(true);
 setInterval(() => poll(false), 1000);
 </script>
