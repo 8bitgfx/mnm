@@ -162,7 +162,7 @@ function checkPython() {
 }
 
 function smokeCheckScripts(pyBin) {
-  const scripts = ["audit.py", "ledger.py", "memory.py", "chat.py"];
+  const scripts = ["audit.py", "checks.py", "ledger.py", "memory.py", "chat.py"];
   const results = [];
   for (const name of scripts) {
     const full = path.join(SKILL_SRC, "scripts", name);
@@ -407,7 +407,7 @@ ${b("Next")}`);
   }
 }
 
-const HELP = `MnM - Make No Mistake (ML research skill)
+const HELP = `MnM: Make No Mistake. Rigorous research: math, ML, software performance, science.
 
 Commands:
   install   [--agent <name|all>] [--dry-run]   Copy the skill into your agent(s), print next steps

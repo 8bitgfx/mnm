@@ -1,24 +1,29 @@
 # MnM
 
-**Make No Mistake.** A second opinion for your coding agent's ML experiments.
+**MnM: Make No Mistake.** Rigorous research: math, ML, software performance, science.
 
-[![CI](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg)](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml) ![v2.2.0](https://img.shields.io/badge/version-2.2.0-111216) [![MIT](https://img.shields.io/badge/licence-MIT-1f6fe5)](LICENSE)
+[![CI](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg)](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml) ![v3.0.0](https://img.shields.io/badge/version-3.0.0-111216) [![MIT](https://img.shields.io/badge/licence-MIT-1f6fe5)](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/panel-dark.png">
   <img alt="The MnM chat panel. The team's messages on the left, the best result and every run on the right." src="docs/readme/panel-light.png" width="860">
 </picture>
 
-You ask your agent to improve the model. An hour later it tells you validation loss dropped 9%. Great, except the scaler was fitted before the split, so the validation rows leaked into training, and most of that 9% isn't real. You find out a week later.
+Your agent tells you the new version is 30% faster. It is, because it skips half the work and the outputs changed. It proves a lemma, but the proof has a `sorry` in it, or proves a weaker statement than the one you asked for. It finds a significant effect, after twenty tests and no correction. The validation loss drops 9% because the scaler saw the validation rows.
 
-MnM is a skill you install into your agent. It doesn't make the agent better at ML. It makes it much harder for the agent to fool you, or itself.
+MnM is a skill you install into your agent. It doesn't tell the agent how to think. It makes it much harder for the agent to fool you, or itself, about what it found.
 
 ## What it adds
 
-- **Checks that don't need a model.** `audit.py` looks for rows duplicated across splits, users on both sides of a split, features that are really the target, and random folds on time-ordered data. Every check leaves a receipt.
-- **A ledger that won't take a result on trust.** Every run gets logged. A run with one seed, no audit, or a big train/val gap can't become "best".
-- **Reviewers from another model family.** If your agent runs on Claude, the code review comes from GPT or Gemini, as long as you have one of them. Two models from different families are less likely to share the same blind spot.
-- **A chat panel** where you can watch all of it and step in: `@reviewer is that fold logic right?`
+- **Checks that don't need a model.** Each one leaves a receipt, and a `KILL` blocks the result.
+  - **Math:** kernel-checks Lean 4 proofs and rejects `sorry`, new axioms and disabled kernel checks.
+  - **Performance:** rejects a speed-up whose outputs changed, and a "win" inside the noise.
+  - **ML:** catches data leaks, near-duplicates across splits and model judges that disagree with people.
+  - **Science:** catches underpowered studies and uncorrected multiple tests.
+- **Memory that can change its mind.** Every claim is labelled measured, proved or untested. A proof counts only once it is checked. New contradicting evidence reopens a settled finding.
+- **A small team.** A Scout finds what is already known. A Reviewer checks the proofs, code and numbers. A Questioner keeps asking what the result actually shows, as long as the questions keep changing decisions. Reviews can come from another model family, so they don't share your agent's blind spots.
+- **Room to grow.** Agents can write their own checks for the problem at hand. A new check is trusted only after it catches a planted error and passes a clean case.
+- **A chat panel** where you can watch all of it and step in: `@reviewer does that lemma need n > 0?`
 
 Works with Claude Code, Codex, Gemini CLI, Cursor, Antigravity and OpenCode. Needs Python 3.9+ and Node 18+.
 
@@ -39,34 +44,57 @@ npx -y github:8bitgfx/mnm setup
 
 The answers are saved in `~/.mnm/config.json`. Run `setup` again any time to change them.
 
-Then open your project and tell your agent:
+Then open your project and tell your agent one of these:
 
-> Use the mnm skill. Audit my data and plan the first experiment.
+> Use mnm. Is this inequality true, and can we prove it in Lean?
+>
+> Use mnm. Make this parser faster without changing its output.
+>
+> Use mnm. Audit my data and plan the first experiment.
+>
+> Use mnm. Explain what this repo does, how it was measured and who should care.
 
-## What a session looks like
+## Modes and domains
 
-1. **Audit first.** Before anything trains, the data gets checked. If `user_id` shows up in both train and val, you hear about it now, not after ten runs.
-2. **Look around.** The Scout checks whether a paper, a library or a known baseline already solves your problem.
-3. **Build.** Your agent (the Builder) runs experiments and logs every one.
-4. **Push back.** When a run looks like a win, the Reviewer reads the code and the math and cites `file:line`. The Questioner asks what the number actually proves, and never suggests fixes.
-5. **Watch every run.** The Watchdog flags overfitting, calibration-only gains and missing audits. It's plain `ledger.py`: no model, no tokens.
+| Mode | For |
+| :--- | :--- |
+| **Consult** | A question or plan, nothing run yet |
+| **Investigate** | Proving, measuring or testing something |
+| **Appraise** | Explaining someone else's paper, repo or result: what it does, what it proves, the state of the art and who should care |
 
-A run only gets marked best if it gets through all five.
+Each domain pack brings its own checks, the mistakes that field commonly makes, and the community tools it already trusts:
+
+| Pack | Tools it uses |
+| :--- | :--- |
+| **Math** | Lean 4 + Mathlib, [lean-lsp-mcp](https://pypi.org/project/lean-lsp-mcp/), [lean4-skills](https://github.com/cameronfreer/lean4-skills), Kimina Lean Server, lean4checker and [nanoda](https://github.com/ammkrn/nanoda_lib) for independent rechecks, SymPy, Z3 |
+| **Performance** | hyperfine, pyperf, criterion, samply, py-spy |
+| **ML** | MnM's own leakage, near-duplicate and judge-agreement audits |
+| **Science** | statsmodels, pingouin, PyMC, DoWhy, pint |
+
+Anything else uses the core alone: questioning, prior-art search, memory and review.
+
+## How it works
+
+1. **Understand first.** The agent states the problem, what "right" means and what would prove it wrong.
+2. **Frame it more than one way.** For hard problems, 2 or 3 drafts are written without seeing each other. The Questioner asks where they disagree before the agent picks one.
+3. **Pick the cheapest decisive method.** Derive it, look it up, simulate it or run it, whichever settles the question for the least cost.
+4. **Check claims, not thinking.** Gates apply to what gets claimed. A result is only marked best once its receipts pass. The Watchdog (`ledger.py`, no model, no tokens) flags noise, overfitting and missing checks on every run.
 
 ## Questions
 
-**Is it expensive?** The checks and the ledger are plain Python and cost nothing. Reviews do use model calls, but only at checkpoints, not on every step, and you pick the models.
+**Is it expensive?** The checks, the ledger and memory are plain Python and cost nothing. Reviews do use model calls, but only at checkpoints, and you pick the models.
 
-**Which models does it use?** The ones you listed in setup, best first. With no list, it uses the newest frontier model your agent has. It never quietly falls back to a smaller one. More in [model routing](skills/mnm/references/model-routing.md).
+**Do I need Lean?** Only to formally prove things. Without it, `lean-check` says `INCONCLUSIVE` and the Reviewer checks derivations by hand.
 
-**Does my data go anywhere?** MnM sends nothing anywhere. The chat panel is a page served from your own machine; it only fetches fonts and the math renderer from a CDN. Your agent's model calls are the same as they would be without MnM.
+**Does my data go anywhere?** MnM sends nothing anywhere. The chat panel is served from your own machine; it only fetches fonts and the math renderer from a CDN.
 
 **Can I use the scripts on their own?** Yes:
 
 ```bash
+python skills/mnm/scripts/checks.py lean-check --project . --file Main.lean --theorems main_thm
+python skills/mnm/scripts/checks.py bench-compare --base old.json --cand new.json
 python skills/mnm/scripts/audit.py leak-scan --csv data.csv --target y
-python skills/mnm/scripts/ledger.py init --file experiments.tsv --metric val_logloss --goal min
-python skills/mnm/scripts/chat.py start --dir .mnm --ledger experiments.tsv
+python skills/mnm/scripts/memory.py list --dir .mnm --status open
 ```
 
 Each one has `--help`.

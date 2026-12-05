@@ -17,6 +17,7 @@ SCRIPTS_DIR = SKILL_DIR / "scripts"
 LEDGER = SCRIPTS_DIR / "ledger.py"
 AUDIT = SCRIPTS_DIR / "audit.py"
 MEMORY = SCRIPTS_DIR / "memory.py"
+CHECKS = SCRIPTS_DIR / "checks.py"
 CHAT = SCRIPTS_DIR / "chat.py"
 SERVER = SCRIPTS_DIR / "chat_server.py"
 
@@ -522,30 +523,171 @@ class TestMemoryAndPackets(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             sdir = str(Path(tmp) / ".mnm")
 
-            def add(kind, who, text):
-                return json.loads(run_py(MEMORY, "add", "--dir", sdir, "--kind", kind, "--who", who, "--text", text).stdout)
+            def add(kind, who, text, *extra):
+                return json.loads(run_py(MEMORY, "add", "--dir", sdir, "--kind", kind, "--who", who, "--text", text, *extra).stdout)
 
             hyp = add("hypothesis", "builder", "Gain comes from periodic embeddings, not depth")
             self.assertEqual(hyp["status"], "open")
-            self.assertEqual(add("proof", "builder", "Ridge closed form equals GD fixpoint")["status"], "active")
+            proof = add("proof", "builder", "Ridge closed form equals GD fixpoint", "--reopen-if", "GD diverges at this step size")
+            self.assertEqual(proof["status"], "claimed")
             add("regime", "builder", "Helps on seasonal series, hurts on trending ones")
 
+            # A claimed proof is not settled: the Reviewer sees it to check, the Questioner sees it as unchecked.
+            r = run_py(MEMORY, "packet", "--dir", sdir, "--role", "reviewer").stdout
+            self.assertIn("CLAIMED DERIVATIONS", r)
             q = run_py(MEMORY, "packet", "--dir", sdir, "--role", "questioner").stdout
             self.assertIn("OPEN HYPOTHESES", q)
             self.assertIn("WHERE IT HELPS / WHERE IT FAILS", q)
-            self.assertIn("SETTLED", q)
-            self.assertIn("Ridge closed form", q)
-            self.assertNotIn("periodic embeddings", q.split("SETTLED")[1])
+            self.assertIn("CLAIMED, NOT YET CHECKED", q)
+            self.assertNotIn("SETTLED", q)
 
+            run_py(MEMORY, "check", "--dir", sdir, "--id", proof["id"], "--by", "lean-check", "--evidence", "audit_abc")
             run_py(MEMORY, "resolve", "--dir", sdir, "--id", hyp["id"], "--by-exp", "exp07", "--outcome", "Depth ablation: no change")
             q2 = run_py(MEMORY, "packet", "--dir", sdir, "--role", "questioner").stdout
             self.assertNotIn("OPEN HYPOTHESES", q2)
-            self.assertIn("Depth ablation: no change (exp07)", q2.split("SETTLED")[1])
+            settled = q2.split("SETTLED")[1]
+            self.assertIn("Depth ablation: no change (exp07)", settled)
+            self.assertIn("checked by lean-check", settled)
+            self.assertIn("reopen if: GD diverges", settled)
+
+            # New contradicting evidence reopens the settled proof automatically.
+            out = add("discovery", "builder", "GD diverged at lr=0.5", "--contradicts", proof["id"])
+            self.assertEqual(out["reopened"], proof["id"])
+            q3 = run_py(MEMORY, "packet", "--dir", sdir, "--role", "questioner").stdout
+            self.assertIn("REOPENED BY NEW EVIDENCE", q3)
+            self.assertNotIn("Ridge closed form", q3.split("SETTLED")[1])
+
+            # Question chains carry over between sessions.
+            q_root = add("question", "questioner", "Why does the gain vanish on trending series?")
+            add("question", "questioner", "Does detrending first restore it?", "--parent", q_root["id"])
+            q4 = run_py(MEMORY, "packet", "--dir", sdir, "--role", "questioner").stdout
+            self.assertIn("OPEN QUESTION CHAINS", q4)
+            self.assertIn(f"(follows {q_root['id']}) Does detrending", q4)
 
             s = run_py(MEMORY, "packet", "--dir", sdir, "--role", "scout").stdout
             self.assertIn("seasonal series", s)
-            r = run_py(MEMORY, "packet", "--dir", sdir, "--role", "reviewer").stdout
-            self.assertIn("DERIVATIONS (CHECK THE MATH)", r)
+            self.assertIn("OPEN QUESTIONS", s)
+
+
+class TestResearchChecks(unittest.TestCase):
+    """checks.py: math (Lean), software performance, science and agent-made tools."""
+
+    def _fake_lean(self, tmp: Path, output: str) -> str:
+        script = tmp / "fake_lean.py"
+        script.write_text("import sys\nprint(" + repr(output) + ")\n", encoding="utf-8")
+        return f'"{sys.executable}" "{script}"'
+
+    def test_lean_check_passes_clean_proofs_and_kills_sorry_and_axioms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            (p / "P.lean").write_text("theorem add_comm' (a b : Nat) : a + b = b + a := by\n  omega\n", encoding="utf-8")
+
+            def run(output, *extra):
+                r = run_py(CHECKS, "lean-check", "--project", tmp, "--file", "P.lean", "--theorems", "add_comm'",
+                           "--lean-cmd", self._fake_lean(p, output), *extra)
+                return json.loads(r.stdout)
+
+            ok = run("'add_comm'' depends on axioms: [propext, Quot.sound]")
+            self.assertEqual(ok["verdict"], "PASS")
+            self.assertIn("a + b = b + a", ok["statements"]["add_comm'"])
+            self.assertEqual(run("'add_comm'' depends on axioms: [propext, sorryAx]")["verdict"], "KILL")
+            self.assertEqual(run("'add_comm'' depends on axioms: [propext, Lean.ofReduceBool]")["verdict"], "WARN")
+            self.assertEqual(run("'add_comm'' depends on axioms: [Lean.ofReduceBool]", "--allow-axioms", "Lean.ofReduceBool")["verdict"], "PASS")
+            self.assertEqual(run("P.lean:2:2: error: unsolved goals")["verdict"], "KILL")
+
+            (p / "P.lean").write_text("theorem add_comm' (a b : Nat) : a + b = b + a := by\n  sorry\n", encoding="utf-8")
+            bad = run("'add_comm'' does not depend on any axioms")
+            self.assertEqual(bad["verdict"], "KILL")
+            self.assertIn("sorry", bad["loopholes"])
+            self.assertEqual(list(p.glob("_mnm_check_*")), [], "probe file must be removed")
+
+    def test_bench_compare_reads_hyperfine_and_separates_noise_from_wins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            rng = random.Random(1)
+            hf = {"results": [
+                {"command": "old", "times": [1.0 + rng.gauss(0, 0.01) for _ in range(20)]},
+                {"command": "new", "times": [0.8 + rng.gauss(0, 0.01) for _ in range(20)]},
+                {"command": "same", "times": [1.0 + rng.gauss(0, 0.01) for _ in range(20)]},
+            ]}
+            (p / "hf.json").write_text(json.dumps(hf), encoding="utf-8")
+
+            def cmp(cand):
+                r = run_py(CHECKS, "bench-compare", "--base", str(p / "hf.json"), "--base-name", "old",
+                           "--cand", str(p / "hf.json"), "--cand-name", cand)
+                return json.loads(r.stdout)
+
+            win = cmp("new")
+            self.assertEqual(win["verdict"], "SIGNIFICANT_WIN")
+            self.assertAlmostEqual(win["improvement_ratio"], 1.25, delta=0.03)
+            self.assertEqual(cmp("same")["verdict"], "NOT_SIGNIFICANT")
+            (p / "few.txt").write_text("1\n1.1\n0.9\n", encoding="utf-8")
+            r = run_py(CHECKS, "bench-compare", "--base", str(p / "few.txt"), "--cand", str(p / "few.txt"))
+            self.assertEqual(json.loads(r.stdout)["verdict"], "INCONCLUSIVE")
+
+    def test_equivalence_blocks_a_faster_but_different_program(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            (p / "a.txt").write_text("sum=10.000000001\nmax 7\n", encoding="utf-8")
+            (p / "b.txt").write_text("sum=10.0\nmax 7\n", encoding="utf-8")
+            (p / "c.txt").write_text("sum=10.0\nmax 8\n", encoding="utf-8")
+            log = str(p / "audits.jsonl")
+            eq = json.loads(run_py(CHECKS, "equivalence", "--base", str(p / "a.txt"), "--cand", str(p / "b.txt"), "--rtol", "1e-6").stdout)
+            self.assertEqual(eq["verdict"], "PASS")
+            ne = json.loads(run_py(CHECKS, "equivalence", "--base", str(p / "a.txt"), "--cand", str(p / "c.txt"), "--rtol", "1e-6", "--audit-log", log).stdout)
+            self.assertEqual((ne["verdict"], ne["n_mismatch"]), ("KILL", 1))
+
+            tsv = str(p / "perf.tsv")
+            run_py(LEDGER, "init", "--file", tsv, "--metric", "ms_per_op", "--goal", "min")
+            r = run_py(LEDGER, "log", "--file", tsv, "--exp", "p1", "--metric-val", "3.1", "--scale", "full", "--n-seeds", "3", "--wall-s", "1", "--hypothesis", "simd loop", "--audit-log", log)
+            self.assertIn("AUDIT_KILL_PRESENT", r.stdout)
+
+    def test_power_and_multitest(self):
+        pw = json.loads(run_py(CHECKS, "power", "--effect", "0.5").stdout)
+        self.assertEqual(pw["n_required_per_group"], 63)  # textbook: d=0.5, alpha=.05, power=.8 -> 63-64
+        under = json.loads(run_py(CHECKS, "power", "--effect", "0.5", "--n", "20").stdout)
+        self.assertEqual(under["verdict"], "UNDERPOWERED")
+        with tempfile.TemporaryDirectory() as tmp:
+            pf = Path(tmp) / "p.txt"
+            pf.write_text("0.01\n0.04\n0.03\n0.20\n", encoding="utf-8")
+            holm = json.loads(run_py(CHECKS, "multitest", "--pvals", str(pf)).stdout)
+            self.assertEqual(holm["adjusted"], [0.04, 0.09, 0.09, 0.2])
+            self.assertEqual(holm["verdict"], "QUALIFY_CLAIM")
+            bh = json.loads(run_py(CHECKS, "multitest", "--pvals", str(pf), "--method", "bh").stdout)
+            self.assertEqual(bh["adjusted"], [0.04, 0.053333, 0.053333, 0.2])
+
+    def test_agent_made_tool_must_be_validated_before_it_gates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            tool = p / "units_check.py"
+            tool.write_text(
+                "import json, sys\n"
+                "txt = open(sys.argv[1]).read()\n"
+                "ok = 'm/s' in txt\n"
+                "print(json.dumps({'verdict': 'PASS' if ok else 'KILL', 'evidence': txt.strip()}))\n",
+                encoding="utf-8")
+            (p / "good.txt").write_text("v = 3 m/s\n", encoding="utf-8")
+            (p / "bad.txt").write_text("v = 3 m\n", encoding="utf-8")
+            log = str(p / "audits.jsonl")
+            cmd = lambda f: f'"{sys.executable}" "{tool}" "{p / f}"'
+
+            pre = json.loads(run_py(CHECKS, "custom", "--name", "units", "--cmd", cmd("bad.txt"), "--audit-log", log).stdout)
+            self.assertEqual((pre["check"], pre["trusted"]), ("unvalidated_units", False))
+            # A tool that passes everything fails validation.
+            lazy = json.loads(run_py(CHECKS, "custom", "--name", "units", "--validate", "--bad", cmd("good.txt"), "--good", cmd("good.txt"), "--audit-log", log).stdout)
+            self.assertEqual(lazy["verdict"], "KILL")
+            val = json.loads(run_py(CHECKS, "custom", "--name", "units", "--validate", "--bad", cmd("bad.txt"), "--good", cmd("good.txt"), "--audit-log", log).stdout)
+            self.assertEqual(val["verdict"], "PASS")
+            post = json.loads(run_py(CHECKS, "custom", "--name", "units", "--cmd", cmd("bad.txt"), "--audit-log", log).stdout)
+            self.assertEqual((post["check"], post["verdict"]), ("custom_units", "KILL"))
+
+            tsv = str(p / "s.tsv")
+            run_py(LEDGER, "init", "--file", tsv, "--metric", "err", "--goal", "min")
+            r = run_py(LEDGER, "log", "--file", tsv, "--exp", "s1", "--metric-val", "0.1", "--scale", "full", "--n-seeds", "3", "--wall-s", "1", "--hypothesis", "model v2", "--audit-log", log)
+            self.assertIn("AUDIT_KILL_PRESENT", r.stdout)
+            run_py(CHECKS, "custom", "--name", "units", "--cmd", cmd("good.txt"), "--audit-log", log)
+            r2 = run_py(LEDGER, "log", "--file", tsv, "--exp", "s2", "--metric-val", "0.1", "--scale", "full", "--n-seeds", "3", "--wall-s", "1", "--hypothesis", "model v2", "--audit-log", log)
+            self.assertNotIn("AUDIT_KILL_PRESENT", r2.stdout)
 
 
 class TestChatServer(unittest.TestCase):
@@ -654,7 +796,7 @@ class TestChatServer(unittest.TestCase):
                 # HTML page serves; state exposes exactly the six council members
                 with urllib.request.urlopen(url + "/", timeout=3.0) as resp:
                     html = resp.read().decode("utf-8")
-                    self.assertIn("MnM — Make No Mistake", html)
+                    self.assertIn("MnM: Make No Mistake", html)
                 with urllib.request.urlopen(url + "/api/state", timeout=3.0) as resp:
                     state = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(
@@ -699,9 +841,18 @@ class TestSkillHygiene(unittest.TestCase):
             text = p.read_text(encoding="utf-8").replace("karen_alarm", "")
             self.assertIsNone(pat.search(text), f"Leftover persona name in {p}")
 
-        for proto in ("phase0-audit.md", "iteration-loop.md", "pre-ship.md"):
+        for proto in ("consult.md", "appraise.md", "iteration-loop.md", "pre-ship.md"):
             p = SKILL_DIR / "protocols" / proto
             self.assertTrue(p.exists(), f"Missing protocol file {p}")
+        for domain in ("ml", "math", "perf", "science"):
+            p = SKILL_DIR / "domains" / domain / "DOMAIN.md"
+            self.assertTrue(p.exists(), f"Missing domain pack {p}")
+
+        # Every relative link in the skill resolves (files moved into domains/ must not break links).
+        link = re.compile(r"\]\((\.{1,2}/[^)#\s]+)")
+        for md in SKILL_DIR.rglob("*.md"):
+            for target in link.findall(md.read_text(encoding="utf-8")):
+                self.assertTrue((md.parent / target).exists(), f"Broken link {target} in {md}")
 
 
 if __name__ == "__main__":

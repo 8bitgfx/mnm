@@ -1,35 +1,34 @@
-# Phase N: iteration loop
+# Investigate: the loop
 
-## 1. 3-Rung Scaling Ladder (Scale-Scoped Champions)
+## 1. Scale ladder
 
-`ledger.py` strictly isolates comparisons by `--scale` so a `tiny` proxy never beats or blocks a `full` model:
-- **`tiny`:** Fast 5–15% slice or short horizon to falsify weak ideas cheaply.
-- **`mid`:** Multi-seed / multi-fold (2–3 seeds) to verify survivors clear `max(min_delta, 1.5 * std)`.
-- **`full`:** Full data/compute with `>=2–3` seeds and verified `--audit-log` receipts (single-seed, unaudited, overfit, or non-significant `full` runs are logged as `PROVISIONAL`, never crowned verified Champion).
+`ledger.py` keeps comparisons within a `--scale`, so a cheap proxy never beats or blocks the real thing:
+- **`tiny`:** a fast slice, small case or microbenchmark to kill weak ideas cheaply.
+- **`mid`:** repeated runs (2 or 3 seeds, folds or machines) to check survivors clear `max(min_delta, 1.5 * std)`.
+- **`full`:** the real workload with repeats and passing gate receipts. Single-run, unaudited or non-significant `full` runs are logged as `PROVISIONAL`, never crowned.
 
-## 2. Blind Error-Slice Autopsy (Before Pivots or Plateaus)
+Proofs follow the same idea: small cases, then an informal proof, then a kernel check.
 
-Never guess architectures blindly. Probe residuals / errors directly (time/regime drift, worst-loss clusters, subgroup slices, extreme-tail bias via `audit.py calibration`, feature-error interactions) and record raw facts:
+## 2. Look at the failures before changing course
+
+Before a pivot or after a plateau, look at where it fails (worst cases, slices, inputs, conditions) and record raw facts:
 ```bash
 python "<skill_dir>/scripts/memory.py" add --dir .mnm --kind error_slice --who builder --exp-id <exp> --text "..."
 ```
-Record interpretations separately with `--kind assumption` so reviewers never inherit your assumptions as settled facts. Record a testable explanation as `--kind hypothesis` and resolve it with the run that tests it.
+Record interpretations separately as `assumption`, testable explanations as `hypothesis`. When a change wins on some cases and loses on others, record both as `regime` and ask what separates them before dropping or keeping it.
 
-When a change wins on some slices and loses on others, record both sides with `--kind regime` ("helps when …, fails when …"). Treat the boundary as evidence about the mechanism: before dropping or keeping the change, ask what property separates the two sides and whether a formulation could keep the win without the loss.
+## 3. Information is progress
 
-## 3. Information Gain vs. Metric Gain
+- **Optimisation runs** (`--kind optimize`, default) try to beat the same-scale champion.
+- **Ablations, falsifications and diagnostics** (`--kind ablation|falsification|diagnostic`) are logged as `INFO_GAIN` and don't trip `STALL` (capped by `DIAGNOSTIC_DRIFT` after 4 in a row).
+- Record eliminated ideas with `--kind falsified`. Close open items with `memory.py resolve --id <id> --by-exp <exp> --outcome "..."`. If later evidence contradicts a settled item, add it with `--contradicts <id>`.
 
-Not every valuable run improves the headline metric.
-- **Optimization runs (`--kind optimize`, default):** Aim to beat the current same-scale Champion (`KEEP / NOISE_REVERT / REVERT / PROVISIONAL / BLOCKED`).
-- **Ablations, falsifications & diagnostics (`--kind ablation|falsification|diagnostic`):** Logged as `INFO_GAIN` — records scientific progress without tripping `STALL` (capped at `<4` consecutive diagnostic runs by `DIAGNOSTIC_DRIFT`).
-- Whenever a hypothesis is eliminated, record why via `memory.py add --kind falsified --exp-id <exp>`. Whenever an open disagreement is settled experimentally, close it via `memory.py resolve --id <mem_id> --by-exp <exp> --outcome "..."`.
-
-## 4. Council Routing & Asynchronous Revision Safety
+## 4. Who to wake
 
 - Give reviewers fresh packets ([SKILL.md reviewer rules](../SKILL.md#reviewer-rules)), with `--since-exp <prev_exp>` after the first round.
-- **WAIT for reviewers** at Phase 0, before expensive runs (`>5 min`), on `BLOCKED`/`PROVISIONAL`/`OVERFIT_GAP`, at paradigm pivots/plateaus, and Pre-Ship.
-- **RUN ASYNC** during fast local iterations when the next clean test is obvious, folding critiques tagged with their exact `exp_id`/`git_sha` into the next run.
-- **Routing:**
-  - Healthy `KEEP` or `INFO_GAIN`: wake the **Questioner** for the next question pass.
-  - Eval/data/architecture change or `OVERFIT_GAP` / `PROVISIONAL` / `BLOCKED`: wake the **Reviewer** + **Questioner** in parallel.
-  - `STALL`, `DIAGNOSTIC_DRIFT`, `SLOW`, or `CALIBRATION_ONLY` (posted automatically by the Watchdog at 0 tokens): wake the **Scout** to pivot or verify scaling/shipping.
+- **Wait for reviewers** at the start, before expensive work (over 5 minutes), on `BLOCKED` / `PROVISIONAL` / `OVERFIT_GAP`, at pivots, on a claimed proof, and before any claim.
+- **Run async** during fast iterations when the next clean step is obvious, folding critiques tagged with their `exp_id` / `git_sha` into the next run.
+- Routing:
+  - Healthy `KEEP` or `INFO_GAIN`: the **Questioner** continues its open chains.
+  - Ruler, data, method or proof change, or `OVERFIT_GAP` / `PROVISIONAL` / `BLOCKED`: **Reviewer** and **Questioner** in parallel.
+  - `STALL`, `DIAGNOSTIC_DRIFT`, `SLOW` or `CALIBRATION_ONLY` (posted by the Watchdog): the **Scout**, and reframe (SKILL.md, step 2).

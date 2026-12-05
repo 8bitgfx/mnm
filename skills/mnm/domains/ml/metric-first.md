@@ -7,7 +7,7 @@ Use this when output quality is judged rather than computed: generated code, tex
    - Automatic measures: similarity to a reference, structural statistics, cost or size.
    - Judged quality: a model judge with a fixed rubric, scoring each item.
    - Human picks: pairwise choices on a small set, which ground everything else.
-2. **Calibrate the judge.** Have the user label 50–100 items that span good to bad. Two raters are better, because they measure the ceiling. Then run:
+2. **Calibrate the judge.** Have the user label 50 to 100 items that span good to bad. Two raters are better, because they measure the ceiling. Then run:
    ```bash
    python "<skill_dir>/scripts/audit.py" judge-agreement --judge judge.txt --human human.txt [--human2 human_b.txt] --audit-log .mnm/audits.jsonl
    ```

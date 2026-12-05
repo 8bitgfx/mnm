@@ -89,7 +89,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>MnM — Make No Mistake</title>
+<title>MnM: Make No Mistake</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
 <script defer id="katexJs" src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -693,7 +693,7 @@ function ledgerStrip(L) {
 /* ---------- Header ---------- */
 function renderHeader(d) {
   $("title").textContent = d.title || "MnM";
-  document.title = (d.title ? d.title + " · " : "") + "MnM — Make No Mistake";
+  document.title = (d.title ? d.title + " · " : "") + "MnM: Make No Mistake";
   const L = d.ledger, n = L ? L.rows.length : 0;
   $("sub").textContent = n ? `${n} run${n === 1 ? "" : "s"}` : "No runs yet";
   $("bestBtn").innerHTML = L && L.best
@@ -734,7 +734,7 @@ function renderFeed(d, stick) {
   const msgs = (d.messages || []).filter(m => m.text);
   if (!msgs.length) {
     col.innerHTML = `<div class="empty"><h2>The team posts here as it works</h2><p>Ask something to get started.</p><div class="suggest">${[
-      ["builder", "@builder audit the data and plan the first experiment"],
+      ["builder", "@builder check the setup and plan the first step"],
       ["scout", "@scout find prior work that already solves this"],
       ["questioner", "@questioner what would prove the best result is real?"],
     ].map(([id, t]) => `<button type="button" data-suggest="${esc(t)}">${tile(member(id))}<span>${esc(t)}</span></button>`).join("")}</div></div>`;
@@ -887,7 +887,7 @@ function runView(id) {
       ${r.secondary ? `<dt>Also</dt><dd class="num">${esc(r.secondary)}</dd>` : ""}
       ${r.p_value ? `<dt>p-value</dt><dd class="num">${fmtNum(r.p_value)}</dd>` : ""}
       <dt>Scale</dt><dd>${esc(r.scale || "full")}, ${esc(r.n_seeds || 1)} seed${r.n_seeds == 1 || !r.n_seeds ? "" : "s"}${r.kind && r.kind !== "optimize" ? `, ${esc(r.kind)}` : ""}</dd>
-      <dt>Leak audit</dt><dd>${r.leak_checked === "yes" ? "Passed" : "Not run"}</dd>
+      <dt>Gate checks</dt><dd>${r.leak_checked === "yes" ? "Passed" : "Not run"}</dd>
       <dt>Wall time</dt><dd class="num">${Number(r.wall_s || 0).toFixed(1)} s</dd>
       ${r.git_sha ? `<dt>Commit</dt><dd class="num">${esc(r.git_sha)}</dd>` : ""}
     </dl></section>`);

@@ -828,7 +828,7 @@ def cmd_suite_check(args: argparse.Namespace) -> None:
     if max_share > 0.50 and wins > 1:
         flags.append(f"OUTLIER_DOMINATED(1 task carries {max_share*100:.1f}% of total gain)")
     if wins / n < 0.5:
-        flags.append(f"LOW_ACTIVATION_RATE({wins}/{n} tasks — claim regime-specific, NOT universal)")
+        flags.append(f"LOW_ACTIVATION_RATE({wins}/{n} tasks: claim regime-specific, NOT universal)")
     if sign_p >= 0.05:
         flags.append(f"SIGN_TEST_NS(p={sign_p:.4f}>=0.05 across {n} tasks)")
 
