@@ -20,48 +20,54 @@ from typing import Optional
 from urllib.parse import urlparse
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
-AVATARS_DIR = SKILL_DIR / "assets" / "avatars"
+ASSETS_DIR = SKILL_DIR / "assets"
+AVATARS_DIR = ASSETS_DIR / "avatars"
 
 MEMBERS = {
     "zuck": {
         "id": "zuck",
         "name": "Zuck",
         "side": "right",
-        "accent": "#0A84FF",
+        "accent": "#1084FE",
         "initials": "MZ",
         "avatar": "/avatars/zuck.jpg",
+        "bot": {"shape": "pebble", "color": "#1084FE", "expression": "round"},
     },
     "einstein": {
         "id": "einstein",
         "name": "Albert Einstein",
         "side": "left",
-        "accent": "#30D158",
+        "accent": "#00C972",
         "initials": "AE",
         "avatar": "/avatars/einstein.jpg",
+        "bot": {"shape": "cloud", "color": "#00C972", "expression": "normal"},
     },
     "gordon-ramsay": {
         "id": "gordon-ramsay",
         "name": "Gordon Ramsay",
         "side": "left",
-        "accent": "#FF453A",
+        "accent": "#FF263C",
         "initials": "GR",
         "avatar": "/avatars/gordon-ramsay.jpg",
+        "bot": {"shape": "triangle", "color": "#FF263C", "expression": "focused"},
     },
     "socrates": {
         "id": "socrates",
         "name": "Socrates",
         "side": "left",
-        "accent": "#BF5AF2",
+        "accent": "#9159FE",
         "initials": "SO",
         "avatar": "/avatars/socrates.jpg",
+        "bot": {"shape": "diamond", "color": "#9159FE", "expression": "normal"},
     },
     "karen": {
         "id": "karen",
         "name": "Karen",
         "side": "left",
-        "accent": "#FF9F0A",
+        "accent": "#FF9800",
         "initials": "KR",
         "avatar": "/avatars/karen.jpg",
+        "bot": {"shape": "drop", "color": "#FF9800", "expression": "squint"},
     },
     "user": {
         "id": "user",
@@ -70,6 +76,7 @@ MEMBERS = {
         "accent": "#34C759",
         "initials": "YOU",
         "avatar": "",
+        "bot": {"shape": "circle", "color": "#34C759", "expression": "happy"},
     },
 }
 
@@ -81,6 +88,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <title>MnM — Make No Mistake</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script src="/assets/grokbot.js"></script>
 <style>
   :root {
     --page-bg: #08080a;
@@ -210,15 +218,25 @@ HTML_PAGE = r"""<!DOCTYPE html>
   }
   .avatar-stack {
     display: flex; align-items: center; justify-content: center;
+    gap: 2px;
     margin-bottom: 4px;
   }
+  .stack-bot {
+    width: 38px; height: 38px;
+    display: flex; align-items: center; justify-content: center;
+    background: transparent;
+    cursor: pointer;
+    transition: transform 0.14s ease, opacity 0.14s ease;
+  }
+  .stack-bot:hover { transform: scale(1.12); z-index: 3; }
+  .stack-bot.dim { opacity: 0.28; }
   .stack-av {
     width: 36px; height: 36px;
     border-radius: 50%;
     object-fit: cover;
     border: 2px solid var(--phone-bg);
-    margin-left: -11px;
-    background: var(--surface-2);
+    margin-left: -10px;
+    background: transparent;
     transition: transform 0.14s ease, opacity 0.14s ease;
   }
   .stack-av:first-child { margin-left: 0; }
@@ -269,10 +287,16 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .row.cluster-start { margin-top: 11px; }
   .row.right { justify-content: flex-end; }
 
-  .av-slot { width: 28px; flex-shrink: 0; display: flex; justify-content: center; margin-bottom: 1px; }
+  .av-slot { width: 34px; flex-shrink: 0; display: flex; justify-content: center; align-items: flex-end; margin-bottom: 1px; background: transparent; }
+  .bot-host {
+    width: 34px; height: 34px;
+    display: flex; align-items: center; justify-content: center;
+    background: transparent;
+    cursor: pointer;
+  }
   .msg-av {
-    width: 28px; height: 28px; border-radius: 50%;
-    object-fit: cover; background: var(--surface-2);
+    width: 30px; height: 30px; border-radius: 50%;
+    object-fit: cover; background: transparent;
     animation: dot-bob 4.2s ease-in-out infinite;
     transition: transform 0.16s ease;
   }
@@ -650,6 +674,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         <div class="sheet-hdr">
           <span class="sheet-title" id="sheetTitle">Experiments Ledger</span>
           <div style="display:flex;gap:14px;align-items:center;">
+            <button class="sheet-done" id="avatarModeBtn" type="button" style="font-weight:500;">3D Dots</button>
             <button class="sheet-done" id="themeBtn" type="button" style="font-weight:500;">Light Mode</button>
             <button class="sheet-done" id="sheetClose" type="button">Done</button>
           </div>
@@ -662,7 +687,37 @@ HTML_PAGE = r"""<!DOCTYPE html>
 </div>
 
 <script>
-const state = { data: null, filter: null, lastSig: "", activeReactId: null };
+const state = { data: null, filter: null, lastSig: "", activeReactId: null, avatarMode: "grokbot", headerBots: [], feedBots: [] };
+
+function destroyBots(list) {
+  while (list.length) {
+    try { list.pop().destroy(); } catch (e) {}
+  }
+}
+
+function mountBot(el, member, size, botState = "idle") {
+  if (!window.GrokBot || !el) return null;
+  const cfg = (member && member.bot) || { shape: "circle", color: "#1084FE", expression: "normal" };
+  const bot = new window.GrokBot(el, {
+    shape: cfg.shape,
+    color: cfg.color,
+    size,
+    state: botState,
+    followPointer: true,
+    autonomous: true,
+    extent: 1.15,
+  });
+  if (cfg.expression && botState === "idle") {
+    bot.setExpression(cfg.expression, true);
+  }
+  el.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (member && member.id === "gordon-ramsay") bot.shake();
+    else bot.bounce(1.2);
+    bot.blink(true);
+  });
+  return bot;
+}
 
 function updateClock() {
   const d = new Date();
@@ -785,21 +840,38 @@ function renderHeader(data) {
   document.getElementById("groupTitle").textContent = data.title || "MnM";
   const order = ["einstein", "gordon-ramsay", "socrates", "karen", "zuck"];
   const stack = document.getElementById("avatarStack");
+  destroyBots(state.headerBots);
   stack.innerHTML = "";
   for (const id of order) {
     const m = data.members[id];
     if (!m) continue;
-    const img = document.createElement("img");
-    img.className = "stack-av" + (state.filter && state.filter !== id ? " dim" : "");
-    img.src = m.avatar;
-    img.alt = m.name;
-    img.title = `${m.name} — tap to filter`;
-    img.onclick = (e) => {
-      e.stopPropagation();
-      state.filter = (state.filter === id) ? null : id;
-      renderAll(state.data, true);
-    };
-    stack.appendChild(img);
+    if (state.avatarMode === "grokbot" && window.GrokBot) {
+      const slot = document.createElement("div");
+      slot.className = "stack-bot" + (state.filter && state.filter !== id ? " dim" : "");
+      slot.title = `${m.name} — tap to filter`;
+      const isTyping = (data.typing || []).includes(id);
+      const bot = mountBot(slot, m, 36, isTyping ? "working" : "idle");
+      if (bot) state.headerBots.push(bot);
+      slot.onclick = (e) => {
+        e.stopPropagation();
+        if (bot) bot.bounce(1.2);
+        state.filter = (state.filter === id) ? null : id;
+        renderAll(state.data, true);
+      };
+      stack.appendChild(slot);
+    } else {
+      const img = document.createElement("img");
+      img.className = "stack-av" + (state.filter && state.filter !== id ? " dim" : "");
+      img.src = m.avatar;
+      img.alt = m.name;
+      img.title = `${m.name} — tap to filter`;
+      img.onclick = (e) => {
+        e.stopPropagation();
+        state.filter = (state.filter === id) ? null : id;
+        renderAll(state.data, true);
+      };
+      stack.appendChild(img);
+    }
   }
 }
 
@@ -906,7 +978,13 @@ function renderFeed(data, forceScroll) {
       : "";
 
     const avHtml = !isRight
-      ? `<div class="av-slot">${clusterEnd ? `<img class="msg-av" src="${member.avatar}" alt="${esc(member.name)}" />` : ""}</div>`
+      ? `<div class="av-slot">${
+          clusterEnd
+            ? (state.avatarMode === "grokbot" && window.GrokBot
+                ? `<div class="bot-host" data-bot-who="${esc(m.who)}" data-bot-state="idle"></div>`
+                : `<img class="msg-av" src="${member.avatar}" alt="${esc(member.name)}" />`)
+            : ""
+        }</div>`
       : "";
 
     const showReactCls = state.activeReactId === m.id ? " show-react" : "";
@@ -934,8 +1012,11 @@ function renderFeed(data, forceScroll) {
   for (const who of (data.typing || [])) {
     const member = data.members[who];
     if (!member) continue;
+    const typAv = (state.avatarMode === "grokbot" && window.GrokBot)
+      ? `<div class="bot-host" data-bot-who="${esc(who)}" data-bot-state="working"></div>`
+      : `<img class="msg-av" src="${member.avatar}" alt="${esc(member.name)}" />`;
     html += `<div class="row left cluster-start tail typing-row">
-      <div class="av-slot"><img class="msg-av" src="${member.avatar}" alt="${esc(member.name)}" /></div>
+      <div class="av-slot">${typAv}</div>
       <div class="col">
         <div class="sender-name">${esc(member.name)}</div>
         <div class="typing-bubble"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></div>
@@ -943,7 +1024,17 @@ function renderFeed(data, forceScroll) {
     </div>`;
   }
 
+  destroyBots(state.feedBots);
   feed.innerHTML = html;
+  if (state.avatarMode === "grokbot" && window.GrokBot) {
+    feed.querySelectorAll(".bot-host").forEach((el) => {
+      const who = el.getAttribute("data-bot-who");
+      const bState = el.getAttribute("data-bot-state") || "idle";
+      const member = data.members[who];
+      const bot = mountBot(el, member, 34, bState);
+      if (bot) state.feedBots.push(bot);
+    });
+  }
   if (nearBottom || forceScroll) feed.scrollTop = feed.scrollHeight;
 }
 
@@ -994,6 +1085,12 @@ document.getElementById("themeBtn").onclick = () => {
   const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
   root.setAttribute("data-theme", next);
   document.getElementById("themeBtn").textContent = next === "dark" ? "Light Mode" : "Dark Mode";
+};
+
+document.getElementById("avatarModeBtn").onclick = () => {
+  state.avatarMode = state.avatarMode === "grokbot" ? "dots" : "grokbot";
+  document.getElementById("avatarModeBtn").textContent = state.avatarMode === "grokbot" ? "3D Dots" : "Grok Bots";
+  renderAll(state.data, false);
 };
 
 document.getElementById("composer").onsubmit = async (e) => {
@@ -1138,6 +1235,13 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list)
             if parsed.path == "/api/state":
                 payload = json.dumps(read_state(state_dir, ledger_path)).encode("utf-8")
                 self._send(200, payload, "application/json; charset=utf-8")
+                return
+            if parsed.path == "/assets/grokbot.js":
+                js_path = ASSETS_DIR / "grokbot.js"
+                if js_path.exists():
+                    self._send(200, js_path.read_bytes(), "application/javascript; charset=utf-8")
+                else:
+                    self._send(404, b"Not found", "text/plain")
                 return
             if parsed.path.startswith("/avatars/"):
                 fname = os.path.basename(parsed.path)

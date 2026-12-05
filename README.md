@@ -39,7 +39,7 @@ ML coding loops fail quietly: random K-fold on sequential data, indirect OOF lea
 ## How it works
 
 1. **Audit first (`audit.py`).** Checks train/val duplicates, lag-1 temporal autocorrelation, single-feature leaks, and label-permutation collapse before any model is tuned.
-2. **Watch the debate (`chat_server.py`).** Opens a local iOS Messages UI (`127.0.0.1:8765`) with animated 3D Dot avatars, KaTeX math, code blocks, Tapbacks, and an expandable experiment ledger with a trend sparkline.
+2. **Watch the debate (`chat_server.py`).** Opens a local iOS Messages UI (`127.0.0.1:8765`) with transparent spring-physics animated Grok-bot avatars (plus a 3D Dots toggle), KaTeX math, code blocks, Tapbacks, and an expandable experiment ledger with a trend sparkline.
 3. **Scale cleanly (`ledger.py`).** Moves hypotheses across `tiny → mid → full` rungs with a 0ms Auto-Karen watchdog and right-sized cross-family model routing ([model-routing.md](skills/mnm/references/model-routing.md)).
 4. **Ship honestly.** Requires leave-one-out ablations, frozen unseen real-world datasets, paired significance tests, and a written failure/OOD boundary.
 
@@ -85,4 +85,4 @@ python skills/mnm/scripts/chat.py start --dir .mnm --title "MnM" --ledger experi
 
 [Architecture](docs/ARCHITECTURE.md) · [Hosts](docs/HOSTS.md) · [Skill Protocol](skills/mnm/SKILL.md) · [Council Briefs](skills/mnm/references/council-briefs.md) · [Model Routing](skills/mnm/references/model-routing.md)
 
-MIT License — see [LICENSE](LICENSE).
+MIT License — see [LICENSE](LICENSE). Animated bot engine adapted from [grok-bot-characters](https://github.com/ThePeeps191/grok-bot-characters) (MIT).
