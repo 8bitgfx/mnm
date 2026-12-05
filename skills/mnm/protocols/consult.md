@@ -14,4 +14,4 @@ For questions such as "how should I fine-tune X?" or "how would I build a model 
    - **Cheapest baseline:** prompting, retrieval or few-shot with a strong model before any fine-tune. Fine-tune only to fix errors the baseline measurably makes.
    - **First experiment:** the cheapest run that could prove the plan wrong, with its budget.
    - **Stop rule:** the result that would end or redirect the project.
-6. **Hand off.** If the user goes ahead, start Experiment mode. Seed memory with the plan's assumptions (`--kind assumption`), hypotheses (`--kind hypothesis`) and the Scout's sources (`--kind source`), so nothing gets researched twice.
+6. **Hand off.** If the user goes ahead, start Experiment mode. Seed memory with the plan's assumptions (`--kind assumption`), hypotheses (`--kind hypothesis`), the Questioner's unresolved contradictions (`--kind disagreement`) and the Scout's sources (`--kind source`), so nothing gets researched twice.
