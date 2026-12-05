@@ -10,8 +10,8 @@ It works with Claude Code, Codex, Antigravity, Gemini CLI, Cursor and OpenCode. 
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.png">
-    <img alt="The MnM chat panel: the Reviewer flags a leak, the Watchdog posts two ledger alarms, the Questioner asks about calibration" src="docs/readme/hero-light.png" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/wide-dark.png">
+    <img alt="The MnM chat panel: the team's messages on the left, the best result, runs and team on the right" src="docs/readme/wide-light.png" width="830">
   </picture>
 </p>
 
@@ -61,7 +61,7 @@ A small team reviews the rest:
 | Questioner | Asks what the result actually proves. Never suggests fixes. | After a claimed win |
 | Watchdog | Ledger alarms. No model, no tokens. | Every run |
 
-The chat panel shows every message with the sender's role, model and provider, links each message to its run, and lets you reply or `@mention` a role.
+The chat panel shows every message with the sender's role, model and provider, and links it to its run. The right side lists the best result, every run and the team; click a run, a role or Evidence for the details and the messages behind them. In a narrow pane, that side opens as a drawer. Reply or `@mention` a role from the box at the bottom.
 
 ## Use the scripts directly
 
