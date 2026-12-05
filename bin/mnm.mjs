@@ -29,9 +29,9 @@ const CLI = "npx -y github:8bitgfx/mnm";
 const TTY = Boolean(process.stdout.isTTY);
 const b = (t) => (TTY ? `\x1b[1m${t}\x1b[0m` : t);
 const dim = (t) => (TTY ? `\x1b[2m${t}\x1b[0m` : t);
-const DEFAULTS = { hosts: null, viewer: "side", routing: "cross-family" };
+const DEFAULTS = { hosts: null, viewer: "browser", routing: "cross-family" };
 const CHOICES = {
-  viewer: ["side", "browser", "off"],
+  viewer: ["browser", "side", "off"],
   routing: ["cross-family", "same"],
 };
 
@@ -96,6 +96,108 @@ const HOSTS = {
   },
 };
 
+// Enforcement per host: the MnM MCP server plus guard hooks (UserPromptSubmit, PreToolUse, Stop).
+// Hooks point at the installed copy of the skill. Entries are recognised by "mnm" + "guard.py".
+const ENFORCE = {
+  "claude-code": {
+    settings: () => path.join(HOME, ".claude", "settings.json"),
+    events: { UserPromptSubmit: ["prompt", null], PreToolUse: ["pretool", "Write|Edit|MultiEdit|NotebookEdit|Bash"], Stop: ["stop", null] },
+    host: "claude",
+    mcpAdd: (py, server) => ["claude", ["mcp", "add", "--scope", "user", "mnm", "--", py, server]],
+    mcpRemove: () => ["claude", ["mcp", "remove", "--scope", "user", "mnm"]],
+  },
+  codex: {
+    settings: () => path.join(HOME, ".codex", "hooks.json"),
+    events: { UserPromptSubmit: ["prompt", null], PreToolUse: ["pretool", "Bash|apply_patch"], Stop: ["stop", null] },
+    host: "codex",
+    mcpAdd: (py, server) => ["codex", ["mcp", "add", "mnm", "--", py, server]],
+    mcpRemove: () => ["codex", ["mcp", "remove", "mnm"]],
+    note: "Codex asks you to trust new hooks once: open codex and run /hooks.",
+  },
+  gemini: {
+    settings: () => path.join(HOME, ".gemini", "settings.json"),
+    events: { BeforeAgent: ["prompt", null], BeforeTool: ["pretool", "write_file|replace|run_shell_command"], AfterAgent: ["stop", null] },
+    host: "gemini",
+    mcpJson: true,
+  },
+};
+
+const isMnmHook = (h) => typeof h?.command === "string" && h.command.includes("guard.py") && /mnm/i.test(h.command);
+
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+function writeJson(file, obj) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (fs.existsSync(file)) fs.copyFileSync(file, file + ".mnm-backup");
+  fs.writeFileSync(file, JSON.stringify(obj, null, 2) + "\n");
+}
+
+function stripMnmHooks(obj) {
+  for (const ev of Object.keys(obj.hooks || {})) {
+    obj.hooks[ev] = (obj.hooks[ev] || [])
+      .map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !isMnmHook(h)) }))
+      .filter((g) => g.hooks.length);
+    if (!obj.hooks[ev].length) delete obj.hooks[ev];
+  }
+}
+
+function runQuiet(bin, args) {
+  return spawnSync(bin, args, { encoding: "utf8", shell: process.platform === "win32" });
+}
+
+function installEnforcement(id, skillDir, py, dryRun) {
+  const e = ENFORCE[id];
+  if (!e) return `${HOSTS[id].label}: skill only (this host has no hook support MnM can use; nothing is enforced)`;
+  const guard = path.join(skillDir, "scripts", "guard.py");
+  const server = path.join(skillDir, "scripts", "mcp_server.py");
+  const file = e.settings();
+  if (dryRun) return `[dry-run] Would add MnM hooks to ${file} and register the mnm MCP server`;
+  const obj = readJson(file);
+  obj.hooks = obj.hooks || {};
+  stripMnmHooks(obj);
+  for (const [ev, [kind, matcher]] of Object.entries(e.events)) {
+    const group = { hooks: [{ type: "command", command: `"${py}" "${guard}" ${kind} --host ${e.host}`, timeout: 60 }] };
+    if (matcher) group.matcher = matcher;
+    obj.hooks[ev] = [...(obj.hooks[ev] || []), group];
+  }
+  if (e.mcpJson) {
+    obj.mcpServers = obj.mcpServers || {};
+    obj.mcpServers.mnm = { command: py, args: [server] };
+  }
+  writeJson(file, obj);
+  let mcp = e.mcpJson ? "MCP server in settings.json" : "";
+  if (e.mcpAdd && !process.env.MNM_SKIP_MCP_REGISTER) {
+    const [rb, ra] = e.mcpRemove();
+    runQuiet(rb, ra);
+    const [bin, args] = e.mcpAdd(py, server);
+    const r = runQuiet(bin, args);
+    mcp = r.status === 0 ? "MCP server registered" : `MCP server NOT registered (${bin} missing?): run ${bin} ${args.join(" ")}`;
+  }
+  return `${HOSTS[id].label}: hooks in ${file}; ${mcp}${e.note ? ". " + e.note : ""}`;
+}
+
+function removeEnforcement(id, dryRun) {
+  const e = ENFORCE[id];
+  if (!e || dryRun) return;
+  const file = e.settings();
+  if (fs.existsSync(file)) {
+    const obj = readJson(file);
+    stripMnmHooks(obj);
+    if (obj.mcpServers) delete obj.mcpServers.mnm;
+    writeJson(file, obj);
+  }
+  if (e.mcpRemove && !process.env.MNM_SKIP_MCP_REGISTER) {
+    const [rb, ra] = e.mcpRemove();
+    runQuiet(rb, ra);
+  }
+}
+
 function copyDir(src, dst) {
   fs.mkdirSync(dst, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
@@ -113,7 +215,7 @@ function copyDir(src, dst) {
 function parseArgs(argv) {
   const args = argv.slice(2);
   const cmd = args[0] && !args[0].startsWith("-") ? args[0] : "help";
-  const o = { cmd, agent: null, dryRun: false, yes: false, hosts: null, viewer: null, routing: null, frontier: null, cheap: null };
+  const o = { cmd, agent: null, dryRun: false, yes: false, noHooks: false, hosts: null, viewer: null, routing: null, frontier: null, cheap: null };
   const valued = {
     "--agent": "agent", "--hosts": "hosts", "--viewer": "viewer", "--routing": "routing",
     "--frontier": "frontier", "--cheap": "cheap",
@@ -125,6 +227,7 @@ function parseArgs(argv) {
     if (valued[flag]) o[valued[flag]] = eq > 0 ? a.slice(eq + 1) : args[++i];
     else if (a === "--dry-run") o.dryRun = true;
     else if (a === "--yes" || a === "-y") o.yes = true;
+    else if (a === "--no-hooks") o.noHooks = true;
   }
   return o;
 }
@@ -162,7 +265,7 @@ function checkPython() {
 }
 
 function smokeCheckScripts(pyBin) {
-  const scripts = ["audit.py", "checks.py", "ledger.py", "memory.py", "chat.py"];
+  const scripts = ["audit.py", "checks.py", "ledger.py", "memory.py", "chat.py", "council.py"];
   const results = [];
   for (const name of scripts) {
     const full = path.join(SKILL_SRC, "scripts", name);
@@ -176,7 +279,7 @@ function smokeCheckScripts(pyBin) {
   return results;
 }
 
-function cmdInstall(agentFlag, dryRun) {
+function cmdInstall(agentFlag, dryRun, noHooks) {
   if (!fs.existsSync(SKILL_SRC)) {
     console.error(`ERROR: Skill source not found at ${SKILL_SRC}`);
     process.exit(1);
@@ -196,9 +299,17 @@ function cmdInstall(agentFlag, dryRun) {
     }
     installed.push(id);
   }
-  const py = checkPython();
-  if (!py) {
+  const pyInfo = checkPythonBin();
+  if (!pyInfo) {
     console.warn("[warn] Python 3.9+ not found on PATH (needed for ledger.py, audit.py and the chat panel).");
+  }
+  if (!noHooks && pyInfo) {
+    const pyPath = (spawnSync(pyInfo.bin, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout || pyInfo.bin).trim();
+    for (const id of installed) {
+      console.log(`[ok] ${installEnforcement(id, HOSTS[id].targets()[0], pyPath, dryRun)}`);
+    }
+  } else if (noHooks) {
+    console.log("[info] --no-hooks: MnM is installed as a skill only; nothing is enforced.");
   }
   console.log(`MNM INSTALLED for ${installed.join(", ")}${dryRun ? " (dry-run)" : ""}`);
   printNextSteps();
@@ -226,6 +337,7 @@ function cmdUninstall(agentFlag, dryRun) {
   const agents = resolveAgents(agentFlag || "all");
   for (const id of agents) {
     const host = HOSTS[id];
+    removeEnforcement(id, dryRun);
     for (const target of host.targets()) {
       if (fs.existsSync(target)) {
         if (dryRun) {
@@ -265,6 +377,13 @@ function cmdDoctor() {
     }
   } else {
     console.log(`[info] Config: not configured, run: ${CLI} setup`);
+  }
+  for (const [id, e] of Object.entries(ENFORCE)) {
+    if (!HOSTS[id].detect()) continue;
+    const obj = readJson(e.settings());
+    const evs = Object.keys(e.events).filter((ev) => (obj.hooks?.[ev] || []).some((g) => (g.hooks || []).some(isMnmHook)));
+    const full = evs.length === Object.keys(e.events).length;
+    console.log(`[${full ? "ok  " : "warn"}] ${HOSTS[id].label} enforcement: ${full ? "guard hooks on" : `hooks missing (${Object.keys(e.events).filter((x) => !evs.includes(x)).join(", ")}); run ${CLI} install`}`);
   }
   for (const [id, host] of Object.entries(HOSTS)) {
     const targets = host.targets();
@@ -403,6 +522,12 @@ ${b("Next")}`);
     for (const h of cfg.hosts) console.log(`  ${b(`${CLI} install --agent ${h}`)}`);
   } else {
     console.log(JSON.stringify(cfg, null, 2));
+    if (!cfg.models.frontier.length) {
+      console.log("MNM_NEEDS_USER: no models saved. Ask the user which models MnM's reviewers should use, best first, " +
+        `then run: ${CLI} setup --yes --frontier "<their answer>". Do not choose for them.`);
+      process.exitCode = 3;
+      return;
+    }
     console.log(`MNM SETUP OK (${CONFIG_PATH})`);
   }
 }
@@ -410,13 +535,15 @@ ${b("Next")}`);
 const HELP = `MnM: Make No Mistake. Rigorous research: math, ML, software performance, science.
 
 Commands:
-  install   [--agent <name|all>] [--dry-run]   Copy the skill into your agent(s), print next steps
+  install   [--agent <name|all>] [--dry-run] [--no-hooks]
+                                               Copy the skill, register the mnm MCP server and the
+                                               guard hooks that enforce it (--no-hooks: skill only)
   setup     [--yes] [--hosts a,b] [--viewer side|browser|off]
             [--frontier "a,b"] [--cheap "a,b"|none] [--routing cross-family|same]
                                                Write ~/.mnm/config.json (interactive on a TTY;
                                                --yes uses defaults, never prompts)
   doctor                                       Check Python, Node, config, installed hosts
-  uninstall [--agent <name|all>] [--dry-run]   Remove installed skill folders
+  uninstall [--agent <name|all>] [--dry-run]   Remove the skill, its hooks and its MCP server
 
 Hosts: ${Object.keys(HOSTS).join(", ")}, all
 Run via: ${CLI} <command>
@@ -430,7 +557,21 @@ function cmdHelp(unknown) {
 
 const o = parseArgs(process.argv);
 const known = process.argv[2];
-if (o.cmd === "install") cmdInstall(o.agent, o.dryRun);
+// `mnm guard <event>` and `mnm mcp` let plugin manifests start the Python parts through Node,
+// which is installed everywhere MnM runs, whatever the Python command is called.
+function runPython(script, args) {
+  const py = checkPythonBin();
+  if (!py) {
+    console.error("MnM needs Python 3.9+ on PATH.");
+    process.exit(0); // never brick the host over a missing interpreter
+  }
+  const r = spawnSync(py.bin, [path.join(SKILL_SRC, "scripts", script), ...args], { stdio: "inherit" });
+  process.exit(r.status ?? 0);
+}
+
+if (o.cmd === "guard") runPython("guard.py", process.argv.slice(3));
+else if (o.cmd === "mcp") runPython("mcp_server.py", []);
+else if (o.cmd === "install") cmdInstall(o.agent, o.dryRun, o.noHooks);
 else if (o.cmd === "uninstall") cmdUninstall(o.agent, o.dryRun);
 else if (o.cmd === "doctor") cmdDoctor();
 else if (o.cmd === "setup") await cmdSetup(o);

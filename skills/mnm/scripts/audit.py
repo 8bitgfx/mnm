@@ -28,6 +28,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 DATE_RE = re.compile(
     r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T\s]\d{1,2}:\d{2}(?::\d{2})?)?"
 )
@@ -80,8 +83,9 @@ def write_receipt(audit_log: Optional[str], out: dict, input_files: Optional[Dic
         "input_hashes": hashes,
         "result": out,
     }
-    with open(p, "a", encoding="utf-8") as f:
-        f.write(json.dumps(rec) + "\n")
+    import chain  # sibling module: keeps receipts tamper-evident
+
+    chain.append(p, [rec])
     out["audit_id"] = aid
 
 

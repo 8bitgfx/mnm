@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""MnM MCP server (stdio). The one door into MnM for any agent host.
+
+Tools: mnm_start, mnm_setup, mnm_council, mnm_wait, mnm_check, mnm_ledger, mnm_memory, mnm_status.
+- mnm_start asks the user for models through the host's own form (MCP elicitation) when none are set,
+  creates .mnm/, and opens the chat panel in the user's browser.
+- mnm_council runs the whole team for a stage on the user's models (council.py); the agent can't
+  pick one reviewer or write a verdict itself.
+- The rest wrap the existing scripts so every record is written the same way.
+Python 3.9+ stdlib only. Newline-delimited JSON-RPC 2.0 on stdin/stdout.
+"""
+
+import json
+import os
+import queue
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+SKILL_DIR = SCRIPTS_DIR.parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import council  # noqa: E402
+import guard  # noqa: E402
+import mnmconfig  # noqa: E402
+
+PROTOCOL = "2025-06-18"
+VERSION = "3.1.0"
+INSTRUCTIONS = """MnM: Make No Mistake. Rigorous research: math, ML, software performance, science.
+Call mnm_start before anything else in a research task. Get reviews only from mnm_council (the stage decides
+who reviews) and wait with mnm_wait. Run checks with mnm_check, log runs with mnm_ledger, record findings with
+mnm_memory. Before reporting any result as better, faster, proved or significant, run mnm_council stage=claim
+and report its verdict. Read the skill's SKILL.md and the domain packs mnm_start lists for how to think."""
+
+
+def _arr(desc: str) -> dict:
+    return {"type": "array", "items": {"type": "string"}, "description": desc}
+
+
+TOOLS = [
+    {"name": "mnm_start", "description": "Start or resume MnM in this project. Asks the user for models if none are set, creates .mnm/, opens the chat panel in the user's browser, and returns the rules and the domain packs to read.",
+     "inputSchema": {"type": "object", "properties": {
+         "goal": {"type": "string", "description": "The question or task, in one sentence"},
+         "mode": {"type": "string", "enum": ["consult", "investigate", "appraise"]},
+         "domains": {"type": "array", "items": {"type": "string", "enum": ["ml", "math", "perf", "science"]}},
+         "ledger": {"type": "string", "description": "Ledger file for measured runs, e.g. experiments.tsv"}},
+         "required": ["goal", "mode"]}},
+    {"name": "mnm_setup", "description": "Save the models the USER named for MnM's reviewers (best first, e.g. 'codex:gpt-6-luna, claude:claude-opus-5-5'). Only call with the user's own answer, never your choice.",
+     "inputSchema": {"type": "object", "properties": {
+         "frontier": {"type": "string"}, "cheap": {"type": "string"},
+         "routing": {"type": "string", "enum": ["cross-family", "same"]},
+         "user_said": {"type": "string", "description": "The user's words, quoted"}},
+         "required": ["frontier", "user_said"]}},
+    {"name": "mnm_council", "description": "Run the review team for a stage, in parallel, on the user's models. consult/framing/stall: Scout + Questioner. gate/claim/appraise: Scout + Reviewer + Questioner. Returns a job id; then call mnm_wait.",
+     "inputSchema": {"type": "object", "properties": {
+         "stage": {"type": "string", "enum": list(council.STAGES)},
+         "subject": {"type": "string", "description": "What to review: the claim, plan, result or diff, with exact numbers, exp ids and receipt ids"},
+         "files": _arr("Project-relative files the reviewers should read")},
+         "required": ["stage", "subject"]}},
+    {"name": "mnm_wait", "description": "Wait for a council job (default: the latest running) and return every role's findings, questions, sources and verdict.",
+     "inputSchema": {"type": "object", "properties": {
+         "job": {"type": "string"}, "timeout_s": {"type": "integer", "minimum": 5, "maximum": 600}}}},
+    {"name": "mnm_check", "description": "Run a deterministic check and record its receipt. tool=audit (ML data: duplicates, groups, leak-scan, temporal, near-dup, judge-agreement, calibration, significance, suite-check) or checks (lean-check, bench-compare, equivalence, power, multitest, custom). args = the subcommand and its flags.",
+     "inputSchema": {"type": "object", "properties": {
+         "tool": {"type": "string", "enum": ["audit", "checks"]}, "args": _arr("e.g. ['bench-compare','--base','a.json','--cand','b.json']")},
+         "required": ["tool", "args"]}},
+    {"name": "mnm_ledger", "description": "Run ledger.py (init, log, report, ...). The audit log and chat dir are added for you.",
+     "inputSchema": {"type": "object", "properties": {"args": _arr("e.g. ['log','--exp','e3','--metric-val','0.41',...]")}, "required": ["args"]}},
+    {"name": "mnm_memory", "description": "Run memory.py (add, resolve, check, reopen, list, search, packet). --dir .mnm is added for you.",
+     "inputSchema": {"type": "object", "properties": {"args": _arr("e.g. ['add','--kind','proof','--who','builder','--text','...']")}, "required": ["args"]}},
+    {"name": "mnm_status", "description": "What MnM still requires before you can finish: models, running councils, unreviewed work, the latest verdict.",
+     "inputSchema": {"type": "object", "properties": {}}},
+]
+
+
+class Server:
+    def __init__(self) -> None:
+        self.out_lock = threading.Lock()
+        self.pending: Dict[int, "queue.Queue[dict]"] = {}
+        self.next_id = 1_000_000
+        self.client: dict = {}
+        self.client_caps: dict = {}
+
+    # ---------------------------------------------------------- transport
+    def send(self, msg: dict) -> None:
+        with self.out_lock:
+            sys.stdout.write(json.dumps(msg) + "\n")
+            sys.stdout.flush()
+
+    def request_client(self, method: str, params: dict, timeout: float = 900) -> dict:
+        rid = self.next_id
+        self.next_id += 1
+        q: "queue.Queue[dict]" = queue.Queue()
+        self.pending[rid] = q
+        self.send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        try:
+            return q.get(timeout=timeout)
+        finally:
+            self.pending.pop(rid, None)
+
+    # ---------------------------------------------------------- context
+    def project(self) -> Path:
+        return Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.environ.get("MNM_PROJECT_DIR") or os.getcwd()).resolve()
+
+    def state(self) -> Path:
+        return self.project() / ".mnm"
+
+    def builder_family(self) -> Optional[str]:
+        name = str(self.client.get("name", "")).lower()
+        for key, fam in (("claude", "anthropic"), ("codex", "openai"), ("openai", "openai"), ("gemini", "google")):
+            if key in name:
+                return fam
+        return None
+
+    def run_script(self, script: str, args: list, timeout: int = 1800) -> str:
+        proc = subprocess.run([sys.executable, str(SCRIPTS_DIR / script)] + [str(a) for a in args],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                              cwd=str(self.project()), timeout=timeout)
+        out = (proc.stdout or "").strip()
+        if proc.returncode != 0:
+            out += f"\n[exit {proc.returncode}] {(proc.stderr or '').strip()[-1500:]}"
+        return out or "(no output)"
+
+    # ---------------------------------------------------------- models
+    def ensure_models(self) -> Optional[str]:
+        """None if models are set (asking the user through the host if it can); else the message to relay."""
+        if mnmconfig.models_chosen():
+            return None
+        if "elicitation" in self.client_caps:
+            clis = ", ".join(mnmconfig.installed_clis()) or "none found"
+            res = self.request_client("elicitation/create", {
+                "message": f"MnM needs to know which models review the work (installed CLIs: {clis}). "
+                           "List them best first. Write cli:model if the name is ambiguous, e.g. codex:gpt-6-luna, claude:claude-opus-5-5.",
+                "requestedSchema": {"type": "object", "properties": {
+                    "frontier": {"type": "string", "title": "Reviewer models, best first"},
+                    "routing": {"type": "string", "title": "Reviewer family", "enum": ["cross-family", "same"],
+                                "enumNames": ["Different family from the agent (recommended)", "Same family is fine"]},
+                    "viewer": {"type": "string", "title": "Chat panel", "enum": ["browser", "off"],
+                               "enumNames": ["Open in my browser", "Don't open"]}},
+                    "required": ["frontier"]}})
+            result = res.get("result") or {}
+            if result.get("action") == "accept" and (result.get("content") or {}).get("frontier"):
+                c = result["content"]
+                self.save_models(c["frontier"], c.get("routing"), c.get("viewer"))
+                return None
+            return "The user declined to choose models. MnM can't run reviews without them; ask the user how to proceed."
+        return mnmconfig.needs_user_message()
+
+    def save_models(self, frontier: str, routing: Optional[str] = None, viewer: Optional[str] = None, cheap: Optional[str] = None) -> dict:
+        models = [m.strip() for m in frontier.split(",") if m.strip()]
+        for m in models:
+            mnmconfig.parse_model(m)  # raises with a clear message if the CLI can't be told
+        cfg = mnmconfig.load()
+        cfg.setdefault("models", {})["frontier"] = models
+        if cheap is not None:
+            cfg["models"]["cheap"] = [m.strip() for m in cheap.split(",") if m.strip() and m.strip() != "none"]
+        if routing:
+            cfg["routing"] = routing
+        if viewer:
+            cfg["viewer"] = viewer
+        cfg["models_confirmed_by_user"] = True
+        mnmconfig.save(cfg)
+        return cfg
+
+    # ---------------------------------------------------------- tools
+    def t_start(self, a: dict) -> str:
+        msg = self.ensure_models()
+        if msg:
+            raise RuntimeError(msg)
+        st = self.state()
+        st.mkdir(parents=True, exist_ok=True)
+        meta = guard._load(st / "project.json", {})
+        meta.update({"title": a.get("goal", "MnM")[:120], "mode": a.get("mode"), "domains": a.get("domains") or []})
+        if a.get("ledger"):
+            meta["ledger"] = a["ledger"]
+        (st / "project.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        cfg = mnmconfig.load()
+        panel = "off (viewer=off)"
+        if cfg.get("viewer", "browser") != "off":
+            args = ["start", "--dir", str(st), "--title", meta["title"]]
+            if meta.get("ledger"):
+                args += ["--ledger", meta["ledger"]]
+            panel = self.run_script("chat.py", args, timeout=30)
+        pick = mnmconfig.pick_reviewer(self.builder_family(), cfg)
+        packs = [str(SKILL_DIR / "domains" / d / "DOMAIN.md") for d in (a.get("domains") or [])]
+        mode_file = {"consult": "protocols/consult.md", "appraise": "protocols/appraise.md",
+                     "investigate": "protocols/iteration-loop.md"}.get(a.get("mode", ""), "SKILL.md")
+        return "\n".join([
+            f"MnM started in {self.project()}",
+            f"Chat panel: {panel}",
+            f"Reviewers run on {pick['cli']}:{pick['model']} (cross-family: {pick['cross_family']}).",
+            f"Read now: {SKILL_DIR / 'SKILL.md'}, {SKILL_DIR / mode_file}" + (", " + ", ".join(packs) if packs else ""),
+            "", guard.RULES])
+
+    def t_setup(self, a: dict) -> str:
+        cfg = self.save_models(a["frontier"], a.get("routing"), None, a.get("cheap"))
+        cfg["models_user_said"] = a.get("user_said", "")
+        mnmconfig.save(cfg)
+        return f"Saved. Reviewer models: {', '.join(cfg['models']['frontier'])} (routing {cfg.get('routing', 'cross-family')})."
+
+    def t_council(self, a: dict) -> str:
+        msg = self.ensure_models()
+        if msg:
+            raise RuntimeError(msg)
+        meta = guard._load(self.state() / "project.json", {})
+        rec = council.start_job(self.state(), a["stage"], a["subject"], a.get("files") or [], meta.get("domains") or [],
+                                self.builder_family(), meta.get("ledger"))
+        roles = ", ".join(f"{r} ({s['cli']}:{s['model']})" for r, s in rec["roles"].items())
+        return f"Council {rec['job']} started for stage {a['stage']}: {roles}. Call mnm_wait with job {rec['job']}."
+
+    def t_wait(self, a: dict) -> str:
+        st = self.state()
+        job = a.get("job")
+        if not job:
+            running = council.pending_jobs(st)
+            if not running:
+                return "No council is running."
+            job = running[-1]["job"]
+        deadline = time.time() + int(a.get("timeout_s") or 300)
+        while True:
+            rec = council.read_job(st, job)
+            if rec.get("status") == "done" or time.time() > deadline:
+                break
+            time.sleep(3)
+        s = council.summary(rec)
+        if rec.get("status") != "done":
+            return json.dumps(s, indent=2) + "\nStill running; call mnm_wait again."
+        return json.dumps(s, indent=2)
+
+    def t_check(self, a: dict) -> str:
+        args = list(a["args"])
+        if "--audit-log" not in args:
+            args += ["--audit-log", str(self.state() / "audits.jsonl")]
+        return self.run_script("audit.py" if a["tool"] == "audit" else "checks.py", args)
+
+    def t_ledger(self, a: dict) -> str:
+        args = list(a["args"])
+        if args and args[0] in ("init", "log"):
+            if "--audit-log" not in args:
+                args += ["--audit-log", str(self.state() / "audits.jsonl")]
+            if args[0] == "log" and "--chat-dir" not in args:
+                args += ["--chat-dir", str(self.state())]
+        if args and args[0] == "init" and "--file" in args:
+            meta = guard._load(self.state() / "project.json", {})
+            meta["ledger"] = args[args.index("--file") + 1]
+            self.state().mkdir(parents=True, exist_ok=True)
+            (self.state() / "project.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        return self.run_script("ledger.py", args)
+
+    def t_memory(self, a: dict) -> str:
+        args = list(a["args"])
+        if "--dir" not in args and args:
+            args[1:1] = ["--dir", str(self.state())]
+        return self.run_script("memory.py", args)
+
+    def t_status(self, a: dict) -> str:
+        st = self.state()
+        if not st.exists():
+            return "MnM has not started in this project. Call mnm_start."
+        gs = guard.gate_state(st)
+        lines = [f"Models: {', '.join((mnmconfig.load().get('models') or {}).get('frontier') or []) or 'NOT SET'}"]
+        if gs["latest_council"]:
+            lc = gs["latest_council"]
+            lines.append(f"Latest council: {lc['job']} stage={lc['stage']} verdict={lc.get('verdict')}")
+        lines += [f"BLOCKING: {m}" for _, m in gs["problems"]] or ["Nothing blocking."]
+        return "\n".join(lines)
+
+    # ---------------------------------------------------------- dispatch
+    def handle(self, msg: dict) -> None:
+        method, mid = msg.get("method"), msg.get("id")
+        if method is None and mid in self.pending:  # a response to our own request
+            self.pending[mid].put(msg)
+            return
+        if method == "initialize":
+            p = msg.get("params") or {}
+            self.client = p.get("clientInfo") or {}
+            self.client_caps = p.get("capabilities") or {}
+            self.send({"jsonrpc": "2.0", "id": mid, "result": {
+                "protocolVersion": p.get("protocolVersion") or PROTOCOL,
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": "mnm", "version": VERSION}, "instructions": INSTRUCTIONS}})
+            return
+        if method == "tools/list":
+            self.send({"jsonrpc": "2.0", "id": mid, "result": {"tools": TOOLS}})
+            return
+        if method == "tools/call":
+            threading.Thread(target=self.call_tool, args=(msg,), daemon=True).start()
+            return
+        if method == "ping":
+            self.send({"jsonrpc": "2.0", "id": mid, "result": {}})
+            return
+        if mid is not None and method:
+            self.send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Unknown method {method}"}})
+
+    def call_tool(self, msg: dict) -> None:
+        p = msg.get("params") or {}
+        name, args = p.get("name"), p.get("arguments") or {}
+        fn = getattr(self, "t_" + str(name).replace("mnm_", ""), None)
+        try:
+            if not fn:
+                raise RuntimeError(f"Unknown tool {name}")
+            text, err = fn(args), False
+        except Exception as e:
+            text, err = str(e), True
+        self.send({"jsonrpc": "2.0", "id": msg.get("id"), "result": {"content": [{"type": "text", "text": text}], "isError": err}})
+
+    def serve(self) -> None:
+        for line in sys.stdin:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except Exception:
+                continue
+            try:
+                self.handle(msg)
+            except Exception as e:
+                if msg.get("id") is not None:
+                    self.send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32603, "message": str(e)}})
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    Server().serve()
