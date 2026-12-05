@@ -47,14 +47,18 @@ An adversarial, intelligence-first **ML research council** paired with an **auto
    - Sandboxed / job-object shells (e.g. Windows agent runners that reap child processes): launch `chat_server.py --dir .mnm --ledger experiments.tsv` as a daemon (`IsDaemon: true`) after writing `.mnm/meta.json`.
    - Remote / mobile users (e.g. T3 Phone Connect): pass `--bind 0.0.0.0` only when LAN access is explicitly wanted, or capture a crisp screenshot of the live phone UI when the user asks to see the chat from their phone.
    - Always share the clickable `http://127.0.0.1:<port>` link with the user.
-3. **Stream the council debate in authentic texting style (zero robotic AI templates):**
-   - Before waking a member: `python "<skill_dir>/scripts/chat.py" typing --dir .mnm --who <handle>`
-   - Post short, punchy, real-person multi-bubble bursts separated by `||` (keeping 100% of exact numbers, `file:line`, papers, equations, and falsification tests — zero `VERDICT:` / `STATUS:` / `1. CLARIFICATION:` form walls!). Use `` `inline code` ``, fenced ```` ```python ... ``` ```` blocks, and `$math$` / `$$math$$`:
+3. **Stream the council debate & live telemetry to the iOS PM viewer (zero robotic AI templates):**
+   - Update an agent's live model, token usage, status, and task (shown when the user taps their avatar):
      ```bash
-     python "<skill_dir>/scripts/chat.py" post --dir .mnm --who <handle> --text "bubble 1 || bubble 2" [--reply-to <id>]
+     python "<skill_dir>/scripts/chat.py" agent --dir .mnm --who <handle> --model "<model>" --provider "<provider>" --status working --task "<current task>" --tokens <n>
+     ```
+   - Before waking a member: `python "<skill_dir>/scripts/chat.py" typing --dir .mnm --who <handle>`
+   - Post short, punchy, real-person multi-bubble bursts separated by `||` (link experiments & evidence with `--exp` / `--evidence` / `--artifact` so the user can tap any technical claim to inspect proof!):
+     ```bash
+     python "<skill_dir>/scripts/chat.py" post --dir .mnm --who <handle> --text "bubble 1 || bubble 2" [--reply-to <id>] [--exp exp03] [--evidence "..."]
      ```
    - Drop Tapbacks on sharp catches or wins: `python "<skill_dir>/scripts/chat.py" react --dir .mnm --id <msg_id> --who <handle> --emoji "💀"`
-   - Check for human messages sent from the phone UI between iterations: `python "<skill_dir>/scripts/chat.py" inbox --dir .mnm`
+   - Check for human `@mentions`, replies, or PM directives sent from the phone UI between iterations: `python "<skill_dir>/scripts/chat.py" inbox --dir .mnm`
 
 ---
 

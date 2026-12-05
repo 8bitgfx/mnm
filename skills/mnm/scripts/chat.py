@@ -3,7 +3,8 @@
 
 Commands:
   python chat.py start  [--dir .mnm] [--title "MnM: Fraud ML"] [--ledger experiments.tsv] [--bind 127.0.0.1] [--no-open]
-  python chat.py post   [--dir .mnm] --who einstein --text "bubble 1 || bubble 2" [--reply-to msg_id]
+  python chat.py post   [--dir .mnm] --who einstein --text "bubble 1 || bubble 2" [--reply-to msg_id] [--exp exp03] [--evidence "..."] [--artifact path]
+  python chat.py agent  [--dir .mnm] --who socrates --model "Opus" --status working --task "Auditing split" --tokens 14200 [--tokens-in 9800] [--tokens-out 4400]
   python chat.py typing [--dir .mnm] --who gordon-ramsay [--off]
   python chat.py react  [--dir .mnm] --id msg_id --who karen --emoji "💀"
   python chat.py inbox  [--dir .mnm]
@@ -130,6 +131,13 @@ def cmd_post(args):
             }
             if args.reply_to and idx == 0:
                 msg["reply_to"] = args.reply_to
+            if idx == len(parts) - 1:
+                if args.exp:
+                    msg["exp_id"] = args.exp
+                if args.evidence:
+                    msg["evidence"] = args.evidence
+                if args.artifact:
+                    msg["artifact"] = args.artifact
             f.write(json.dumps(msg) + "\n")
             last_id = msg_id
 
@@ -143,6 +151,37 @@ def cmd_post(args):
         except Exception:
             pass
     print(last_id)
+
+
+def cmd_agent(args):
+    state_dir = Path(args.dir).resolve()
+    state_dir.mkdir(parents=True, exist_ok=True)
+    afile = state_dir / "agents.json"
+    data = {}
+    if afile.exists():
+        try:
+            data = json.loads(afile.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    rec = data.get(args.who, {})
+    if args.model is not None:
+        rec["model"] = args.model
+    if args.provider is not None:
+        rec["provider"] = args.provider
+    if args.status is not None:
+        rec["status"] = args.status
+    if args.task is not None:
+        rec["task"] = args.task
+    if args.tokens is not None:
+        rec["tokens"] = args.tokens
+    if args.tokens_in is not None:
+        rec["tokens_in"] = args.tokens_in
+    if args.tokens_out is not None:
+        rec["tokens_out"] = args.tokens_out
+    rec["updated_at"] = time.strftime("%H:%M", time.localtime())
+    data[args.who] = rec
+    afile.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    print(f"Updated agent telemetry: {args.who}")
 
 
 def cmd_typing(args):
@@ -217,8 +256,23 @@ def main():
     pp.add_argument("--text", default="")
     pp.add_argument("--text-file", default=None)
     pp.add_argument("--reply-to", default=None)
+    pp.add_argument("--exp", default=None, help="Linked experiment ID in experiments.tsv, e.g. exp03")
+    pp.add_argument("--evidence", default=None, help="Supporting proof, audit JSON summary, or citation")
+    pp.add_argument("--artifact", default=None, help="File path or commit reference supporting this claim")
     pp.add_argument("--id", default=None)
     pp.set_defaults(func=cmd_post)
+
+    pa = sub.add_parser("agent", help="Update an agent's live model, token usage, status, and task")
+    pa.add_argument("--dir", default=".mnm")
+    pa.add_argument("--who", required=True, choices=["zuck", "einstein", "gordon-ramsay", "socrates", "karen"])
+    pa.add_argument("--model", default=None)
+    pa.add_argument("--provider", default=None)
+    pa.add_argument("--status", default=None, choices=["idle", "working", "auditing", "waiting", "done"])
+    pa.add_argument("--task", default=None)
+    pa.add_argument("--tokens", type=int, default=None)
+    pa.add_argument("--tokens-in", type=int, default=None)
+    pa.add_argument("--tokens-out", type=int, default=None)
+    pa.set_defaults(func=cmd_agent)
 
     pt = sub.add_parser("typing")
     pt.add_argument("--dir", default=".mnm")
