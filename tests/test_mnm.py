@@ -260,10 +260,9 @@ class TestChatServer(unittest.TestCase):
                 with urllib.request.urlopen(url + "/", timeout=3.0) as resp:
                     html = resp.read().decode("utf-8")
                     self.assertIn("MnM — Make No Mistake", html)
-                with urllib.request.urlopen(url + "/avatars/socrates.svg", timeout=3.0) as resp:
+                with urllib.request.urlopen(url + "/avatars/socrates.jpg", timeout=3.0) as resp:
                     self.assertEqual(resp.status, 200)
-                    body = resp.read().decode("utf-8")
-                    self.assertIn("<svg", body)
+                    self.assertGreater(len(resp.read()), 1000)
 
                 run_py(CHAT, "stop", "--dir", str(state_dir))
             finally:

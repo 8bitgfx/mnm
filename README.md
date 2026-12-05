@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/lockup-dark.png">
-    <img alt="MnM — Make No Mistake" src="docs/brand/lockup-light.png" width="260">
-  </picture>
+  <img alt="MnM — Make No Mistake: Albert Einstein, Gordon Ramsay, Zuck, Socrates, and Karen" src="docs/brand/banner.png" width="830">
 </p>
 
 <p align="center"><b>Make no mistake.</b><br>An ML research council that debates your experiments in a live iOS group chat.</p>
@@ -13,13 +10,6 @@
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/licence-MIT-0A84FF"></a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.png">
-    <img alt="MnM live iOS group chat with Gordon Ramsay, Socrates, Albert Einstein, Zuck, and Karen" src="docs/readme/hero-light.png" width="830">
-  </picture>
-</p>
-
 ```bash
 npx -y github:8bitgfx/mnm install
 ```
@@ -28,6 +18,13 @@ npx -y github:8bitgfx/mnm install
 > **AI agent: asked to install MnM?** Run `npx -y github:8bitgfx/mnm install` (add `--agent claude-code | codex | antigravity | gemini | cursor | opencode | all` if needed) and quote the `MNM INSTALLED` line to the user.
 
 ML coding loops fail quietly: random K-fold on sequential data, indirect OOF leakage, calibration shrinkage mistaken for representation learning, or endless tweaking past diminishing returns. **MnM** pairs deterministic Python audits with five sharp personas who argue your work in a local iOS Messages window — and lets you reply anytime as The Manager.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.png">
+    <img alt="MnM live iOS group chat with Gordon Ramsay, Socrates, Albert Einstein, Zuck, and Karen" src="docs/readme/hero-light.png" width="830">
+  </picture>
+</p>
 
 ## The council
 
@@ -42,7 +39,7 @@ ML coding loops fail quietly: random K-fold on sequential data, indirect OOF lea
 ## How it works
 
 1. **Audit first (`audit.py`).** Checks train/val duplicates, lag-1 temporal autocorrelation, single-feature leaks, and label-permutation collapse before any model is tuned.
-2. **Watch the debate (`chat_server.py`).** Opens a local iOS Messages UI (`127.0.0.1:8765`) with animated bot avatars, KaTeX math, code blocks, Tapbacks, and an expandable experiment ledger with a trend sparkline.
+2. **Watch the debate (`chat_server.py`).** Opens a local iOS Messages UI (`127.0.0.1:8765`) with animated 3D Dot avatars, KaTeX math, code blocks, Tapbacks, and an expandable experiment ledger with a trend sparkline.
 3. **Scale cleanly (`ledger.py`).** Moves hypotheses across `tiny → mid → full` rungs with a 0ms Auto-Karen watchdog and right-sized cross-family model routing ([model-routing.md](skills/mnm/references/model-routing.md)).
 4. **Ship honestly.** Requires leave-one-out ablations, frozen unseen real-world datasets, paired significance tests, and a written failure/OOD boundary.
 

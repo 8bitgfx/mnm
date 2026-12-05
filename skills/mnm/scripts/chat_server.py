@@ -29,7 +29,7 @@ MEMBERS = {
         "side": "right",
         "accent": "#0A84FF",
         "initials": "MZ",
-        "avatar": "/avatars/zuck.svg",
+        "avatar": "/avatars/zuck.jpg",
     },
     "einstein": {
         "id": "einstein",
@@ -37,7 +37,7 @@ MEMBERS = {
         "side": "left",
         "accent": "#30D158",
         "initials": "AE",
-        "avatar": "/avatars/einstein.svg",
+        "avatar": "/avatars/einstein.jpg",
     },
     "gordon-ramsay": {
         "id": "gordon-ramsay",
@@ -45,7 +45,7 @@ MEMBERS = {
         "side": "left",
         "accent": "#FF453A",
         "initials": "GR",
-        "avatar": "/avatars/gordon-ramsay.svg",
+        "avatar": "/avatars/gordon-ramsay.jpg",
     },
     "socrates": {
         "id": "socrates",
@@ -53,7 +53,7 @@ MEMBERS = {
         "side": "left",
         "accent": "#BF5AF2",
         "initials": "SO",
-        "avatar": "/avatars/socrates.svg",
+        "avatar": "/avatars/socrates.jpg",
     },
     "karen": {
         "id": "karen",
@@ -61,7 +61,7 @@ MEMBERS = {
         "side": "left",
         "accent": "#FF9F0A",
         "initials": "KR",
-        "avatar": "/avatars/karen.svg",
+        "avatar": "/avatars/karen.jpg",
     },
     "user": {
         "id": "user",
@@ -273,6 +273,19 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .msg-av {
     width: 28px; height: 28px; border-radius: 50%;
     object-fit: cover; background: var(--surface-2);
+    animation: dot-bob 4.2s ease-in-out infinite;
+    transition: transform 0.16s ease;
+  }
+  .msg-av:hover { transform: scale(1.14); }
+  @keyframes dot-bob {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-1.5px) scale(1.03); }
+  }
+  .row.typing-row .msg-av { animation: dot-talk 1.1s ease-in-out infinite; }
+  @keyframes dot-talk {
+    0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+    35% { transform: translateY(-2.5px) rotate(-4deg) scale(1.06); }
+    70% { transform: translateY(-1px) rotate(4deg) scale(1.04); }
   }
   .col {
     display: flex; flex-direction: column;
@@ -867,7 +880,7 @@ function renderFeed(data, forceScroll) {
     const next = i < msgs.length - 1 ? msgs[i + 1] : null;
     const clusterStart = !prev || prev.who !== m.who;
     const clusterEnd = !next || next.who !== m.who;
-    const member = data.members[m.who] || { name: m.who, side: "left", avatar: "/avatars/zuck.svg" };
+    const member = data.members[m.who] || { name: m.who, side: "left", avatar: "/avatars/zuck.jpg" };
     const isRight = member.side === "right";
 
     const rowCls = [
@@ -921,7 +934,7 @@ function renderFeed(data, forceScroll) {
   for (const who of (data.typing || [])) {
     const member = data.members[who];
     if (!member) continue;
-    html += `<div class="row left cluster-start tail">
+    html += `<div class="row left cluster-start tail typing-row">
       <div class="av-slot"><img class="msg-av" src="${member.avatar}" alt="${esc(member.name)}" /></div>
       <div class="col">
         <div class="sender-name">${esc(member.name)}</div>
