@@ -1,34 +1,34 @@
-# MnM Model Routing & Provider Presets
+# MnM — Model Routing
 
-MnM uses **tiered intelligence** instead of burning flagship high-thinking tokens on every agent. Deep reasoning goes where mistakes are expensive (**Zuck**, **Socrates**, **Gordon Ramsay**); fast synthesis goes to **Einstein**; and deterministic zero-token code (`ledger.py`) handles routine checks before **Karen** ever spends a token.
+Spend reasoning where mistakes are expensive. Strong models for **Zuck**, **Socrates** and **Gordon Ramsay**; a fast model for **Euler**; no model for **Karen** (`ledger.py` alerts).
 
-## Why Cross-Family Routing Matters
+## Use a different model family for the reviewers
 
-When the coder and the critic run on the exact same model family, they share blind spots. Routing **Socrates** and **Gordon Ramsay** onto a different model family than **Zuck** (when your host supports multi-CLI / cross-provider delegation) measurably increases catch rates on subtle leakage, evaluation bias, and math bugs.
+If the builder and the reviewers run on the same model family, they share blind spots. When the host supports cross-provider delegation, put Socrates and Gordon on a different family than Zuck. This catches more leakage, evaluation and math bugs.
 
-## Multi-Provider Setup (e.g. T3 Code / Multi-CLI)
+## Multi-provider hosts (e.g. T3 Code)
 
-Call `orchestrator_capabilities` once per thread before the first `delegate_task` (or `swarm(action="models")` in native swarm mode) to discover the exact model IDs configured on your machine, then map them by tier:
+Call `orchestrator_capabilities` once before the first `delegate_task` (or `swarm(action="models")` in native swarm mode), then map:
 
-| Role | Tier | Effort | Rationale |
+| Handle | Model | Effort | Why |
 | :--- | :--- | :--- | :--- |
-| `coordinator` (**Zuck**) | Flagship coder + reasoner | Medium / High | Owns code, experiments, synthesis, and final calls. |
-| `socrates` (**Socrates**) | Cross-family flagship reasoner | Medium / High | Highest reasoning ROI for Pure-Questions Eudaimonia loops. |
-| `gordon-ramsay` (**Gordon**) | Cross-family high-precision model | Medium | Never under-power Gordon — leakage and math audits need sharp reasoning. |
-| `einstein` (**Einstein**) | Fast mid-tier synthesis model | Medium | Fast paper, community repo, and Rust/C++ framework scouting without flagship burn. |
-| `karen` (**Karen**) | 0-token Python + lightweight mini | Low | Reads only a compact TSV ledger to call `PIVOT_NOW / SCALE_UP_VERIFY / SHIP_BEST / CALL_THE_MANAGER`. |
+| `zuck` (Builder) | Parent session, strongest coder | Medium–High | Owns code, experiments and decisions. |
+| `socrates` (Questions Only) | Strong reasoner, other family | Medium–High | Finding the flaw in a claim is the hardest reasoning job. |
+| `gordon-ramsay` (Code & Math Falsifier) | Precise reasoner, other family | Medium | Leakage and math checks need precision; only runs at gates. |
+| `euler` (Prior-Art Scout) | Fast mid-tier with web/code search | Low–Medium | Search and synthesis, not deep reasoning. |
+| `karen` (Watchdog) | None | — | Deterministic `ledger.py` alerts. |
 
-## Single-Provider Hosts
+## Single-provider hosts
 
-| Host | Zuck | Socrates | Gordon Ramsay | Einstein | Karen (Escalations) |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Claude Code** | Parent (`opus` / `sonnet`) | `opus` | `opus` or `sonnet` | `sonnet` | `haiku` |
-| **Gemini CLI / Antigravity** | Parent (`pro`) | `inherit` (`pro`) | `inherit` (`pro`) | `flash` | `flash-lite` |
-| **Codex** | Parent | Flagship reasoning | Flagship reasoning | Mid-tier | Fast mini |
-| **Cursor / OpenCode** | Primary | Strongest reasoning | Strongest reasoning | Fast coding/search | Fast mini |
+| Host | Zuck | Socrates | Gordon Ramsay | Euler |
+| :--- | :--- | :--- | :--- | :--- |
+| **Claude Code** | Parent (Opus / Sonnet) | Opus | Opus or Sonnet | Sonnet or Haiku |
+| **Gemini CLI / Antigravity** | Parent (Pro) | Pro | Pro | Flash |
+| **Codex** | Parent | Flagship reasoning | Flagship reasoning | Mid-tier |
+| **Cursor / OpenCode** | Primary | Strongest reasoning | Strongest reasoning | Fast search model |
 
-## Forking & Context-Rot Rule
+## Forking and context rot
 
-- When your host supports forked subagents (`fork: "coordinator"`), fork council members so they share the prompt-cache prefix and full experimental nuance.
-- **Re-fork every ~5–6 iterations** (or after any paradigm pivot) so old dead-end hypotheses do not poison fresh questioning.
-- When delegating across providers without shared history, pass the **Fallback Context Card** from [council-briefs.md](./council-briefs.md).
+- Fork members from the coordinator when the host supports it, so they share the prompt cache and full context.
+- Re-fork every ~5–6 iterations or after a pivot so dead-end hypotheses don't bias fresh review.
+- Across providers without shared history, pass the Context Card from [council-briefs.md](./council-briefs.md).

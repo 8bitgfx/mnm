@@ -137,7 +137,7 @@ class TestLedger(unittest.TestCase):
                 "--hypothesis",
                 "Regression 2",
             )
-            self.assertIn("STALL(2_NON_KEEP_RUNS -> WAKE_KAREN)", r4.stdout)
+            self.assertIn("STALL(2_NON_KEEP_RUNS)", r4.stdout)
 
             rep = run_py(LEDGER, "report", "--file", tsv)
             self.assertIn("### MnM ML Ledger", rep.stdout)
@@ -203,8 +203,27 @@ class TestAudit(unittest.TestCase):
             self.assertEqual(suite["verdict"], "QUALIFY_CLAIM")
 
 
+class TestKarenAutoPost(unittest.TestCase):
+    def test_alarms_post_to_chat_with_next_step(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tsv = str(Path(tmp) / "e.tsv")
+            chat_dir = str(Path(tmp) / ".mnm")
+            run_py(LEDGER, "init", "--file", tsv, "--metric", "ll", "--goal", "min")
+            base = ["log", "--file", tsv, "--wall-s", "1", "--chat-dir", chat_dir]
+            run_py(LEDGER, *base, "--exp", "e0", "--metric-val", "0.5", "--secondary", "roc=0.90", "--hypothesis", "base")
+            self.assertFalse((Path(chat_dir) / "messages.jsonl").exists(), "clean runs must not post")
+            r = run_py(LEDGER, *base, "--exp", "e1", "--metric-val", "0.45", "--secondary", "roc=0.89",
+                       "--scale", "mid", "--hypothesis", "shrinkage")
+            self.assertIn("CALIBRATION_ONLY", r.stdout)
+            msgs = [json.loads(l) for l in (Path(chat_dir) / "messages.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(msgs), 1)
+            self.assertEqual(msgs[0]["who"], "karen")
+            self.assertEqual(msgs[0]["exp_id"], "e1")
+            self.assertIn("Platt", msgs[0]["text"])
+
+
 class TestChatServer(unittest.TestCase):
-    def test_live_server_post_react_and_user_inbox(self):
+    def test_live_server_post_and_user_inbox(self):
         with tempfile.TemporaryDirectory() as tmp:
             state_dir = Path(tmp) / ".mnm"
             state_dir.mkdir(parents=True)
@@ -244,7 +263,7 @@ class TestChatServer(unittest.TestCase):
                     "18420",
                 )
 
-                # Multi-bubble post with evidence metadata + react
+                # Multi-bubble post with evidence metadata
                 msg_id = run_py(
                     CHAT,
                     "post",
@@ -261,7 +280,6 @@ class TestChatServer(unittest.TestCase):
                     "--text",
                     "Did ROC improve? || Or just calibration?",
                 ).stdout.strip()
-                run_py(CHAT, "react", "--dir", str(state_dir), "--id", msg_id, "--who", "gordon-ramsay", "--emoji", "💀")
 
                 # User replies via HTTP with reply_to and @mention
                 req = urllib.request.Request(
@@ -280,7 +298,7 @@ class TestChatServer(unittest.TestCase):
                     data = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(data["title"], "MnM Test")
                 self.assertEqual(len(data["messages"]), 3)
-                self.assertEqual(data["messages"][1]["reactions"][0]["emoji"], "💀")
+                self.assertNotIn("reactions", data["messages"][1])
                 self.assertEqual(data["messages"][1]["exp_id"], "exp01")
                 self.assertEqual(data["messages"][1]["artifact"], "reports/exp01_cal.json")
                 self.assertEqual(data["messages"][2]["reply_to"], msg_id)
@@ -291,11 +309,11 @@ class TestChatServer(unittest.TestCase):
                 inbox = run_py(CHAT, "inbox", "--dir", str(state_dir)).stdout
                 self.assertIn("Run chronological split", inbox)
 
-                # HTML page & all 5 PNG avatar routes serve 200
+                # HTML page & all 5 PNG avatar routes serve 200 (Einstein is gone)
                 with urllib.request.urlopen(url + "/", timeout=3.0) as resp:
                     html = resp.read().decode("utf-8")
                     self.assertIn("MnM — Make No Mistake", html)
-                for member in ("zuck", "einstein", "gordon-ramsay", "socrates", "karen"):
+                for member in ("zuck", "euler", "gordon-ramsay", "socrates", "karen"):
                     with urllib.request.urlopen(f"{url}/avatars/{member}.png", timeout=3.0) as resp:
                         self.assertEqual(resp.status, 200)
                         self.assertEqual(resp.headers.get("Content-Type"), "image/png")

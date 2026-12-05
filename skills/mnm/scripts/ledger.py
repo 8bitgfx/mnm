@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MnM (Make No Mistake) ML experiment ledger + 0ms Auto-Karen watchdog.
+"""MnM (Make No Mistake) ML experiment ledger + Karen, the 0-token watchdog.
 
 Tracks git SHA, compute scale (tiny/mid/full), multi-seed uncertainty,
 train-vs-val overfit gap, secondary ranking/calibration metric, p-value,
@@ -9,6 +9,7 @@ Usage:
   python ledger.py init   --file experiments.tsv --metric val_logloss --goal min --budget-s 60 --min-delta 0.002 --dummy-val 0.50 --max-gap 0.05 --split-type chronological
   python ledger.py log    --file experiments.tsv --exp exp01 --metric-val 0.2458 --train-val 0.2310 --std 0.0018 --n-seeds 3 --scale full --wall-s 2.15 \
       --secondary "roc=0.9547" --p-value 0.008 --leak-checked --hypothesis "4-fold LGBM + TreeKernelNewton"
+      [--chat-dir .mnm]   # post tripped alarms to the MnM chat as Karen (no LLM, 0 tokens)
   python ledger.py status --file experiments.tsv
   python ledger.py report --file experiments.tsv
 """
@@ -19,6 +20,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 
 HEADER = [
@@ -108,6 +110,53 @@ def load_meta_and_rows(tsv_path: str):
     return meta, rows
 
 
+RANKING_KEYS = {"roc", "roc_auc", "auc", "pr", "pr_auc", "ap", "ndcg", "map"}
+
+
+def parse_secondary(s: str) -> dict:
+    out = {}
+    for part in (s or "").replace(",", ";").split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            try:
+                out[k.strip().lower()] = float(v)
+            except ValueError:
+                pass
+    return out
+
+
+ALARM_ACTIONS = {
+    "STALL": "pivot to a different idea or ship the current best",
+    "SLOW": "cut data/rung or speed up the loop before more runs",
+    "ZERO_WALL_CHEAT": "re-log with cumulative train+eval time",
+    "LOSES_TO_DUMMY": "find the bug before tuning anything",
+    "OVERFIT_GAP": "@gordon-ramsay check for leakage / overfit",
+    "SINGLE_SEED_FULL": "rerun with >=3 seeds",
+    "UNAUDITED_FULL": "run audit.py and pass --leak-checked",
+    "NOT_SIGNIFICANT": "treat as noise until a paired test passes",
+    "UNDER_NOISE_FLOOR": "treat as noise; don't stack on it",
+    "CALIBRATION_ONLY": "ranking didn't improve; compare against base + Platt/temperature scaling",
+}
+
+
+def post_karen(chat_dir: str, exp_id: str, alarms: list) -> None:
+    os.makedirs(chat_dir, exist_ok=True)
+    lines = []
+    for a in alarms:
+        key = a.split("(", 1)[0]
+        hint = ALARM_ACTIONS.get(key)
+        lines.append(f"`{a}`" + (f" → {hint}" if hint else ""))
+    msg = {
+        "id": f"k_{int(time.time() * 1000)}_{os.getpid()}",
+        "who": "karen",
+        "text": f"{exp_id}: " + "\n".join(lines),
+        "time": time.strftime("%H:%M", time.localtime()),
+        "exp_id": exp_id,
+    }
+    with open(os.path.join(chat_dir, "messages.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps(msg) + "\n")
+
+
 def cmd_log(args: argparse.Namespace) -> None:
     meta, rows = load_meta_and_rows(args.file)
     goal = meta["goal"]
@@ -155,23 +204,31 @@ def cmd_log(args: argparse.Namespace) -> None:
     if args.wall_s > budget_s:
         alarms.append(f"SLOW({args.wall_s:.2f}s>{budget_s:.1f}s)")
     if decision == "KEEP" and args.wall_s < 0.001:
-        alarms.append("ZERO_WALL_CHEAT(log cumulative train+eval time)")
+        alarms.append("ZERO_WALL_CHEAT")
     if decision != "BASELINE" and dummy_val is not None and not is_better(args.metric_val, float(dummy_val), goal, 0.0):
         alarms.append(f"LOSES_TO_DUMMY({args.metric_val:.4f} vs {float(dummy_val):.4f})")
     if args.train_val is not None and max_gap is not None:
         overfit_gap = signed_gain(args.train_val, args.metric_val, goal)
         if overfit_gap > float(max_gap):
-            alarms.append(f"OVERFIT_GAP({overfit_gap:.4f}>{float(max_gap):.4f} -> WAKE_RAMSAY)")
+            alarms.append(f"OVERFIT_GAP({overfit_gap:.4f}>{float(max_gap):.4f})")
     if decision == "KEEP" and args.scale == "full" and args.n_seeds < 2:
-        alarms.append("SINGLE_SEED_FULL(verify >=3 seeds before claiming SOTA)")
+        alarms.append(f"SINGLE_SEED_FULL(n_seeds={args.n_seeds})")
     if decision == "KEEP" and args.scale == "full" and not args.leak_checked:
-        alarms.append("UNAUDITED_FULL(run audit.py & pass --leak-checked)")
+        alarms.append("UNAUDITED_FULL")
     if decision == "KEEP" and args.p_value is not None and args.p_value >= 0.05:
         alarms.append(f"NOT_SIGNIFICANT(p={args.p_value:.4f}>=0.05)")
     if decision == "NOISE_REVERT":
         alarms.append(f"UNDER_NOISE_FLOOR(+{delta:.4f}<{eff_threshold:.4f})")
+    if decision == "KEEP" and args.secondary:
+        new_sec = parse_secondary(args.secondary)
+        prev_kept = [r for r in rows if r.get("decision") in ("KEEP", "BASELINE")]
+        prev_sec = parse_secondary(prev_kept[-1].get("secondary", "")) if prev_kept else {}
+        for k in RANKING_KEYS & new_sec.keys() & prev_sec.keys():
+            if new_sec[k] <= prev_sec[k]:
+                alarms.append(f"CALIBRATION_ONLY({k} {new_sec[k]:.4f}<={prev_sec[k]:.4f})")
+                break
     if streak >= stall_limit:
-        alarms.append(f"STALL({streak}_NON_KEEP_RUNS -> WAKE_KAREN)")
+        alarms.append(f"STALL({streak}_NON_KEEP_RUNS)")
 
     alarm_str = "; ".join(alarms) if alarms else "OK"
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -212,6 +269,8 @@ def cmd_log(args: argparse.Namespace) -> None:
         f"{meta['metric']}={args.metric_val:.4f}{std_disp}{tr_disp}{sec_disp}{p_disp} "
         f"(gain={delta:+.4f}) | wall={args.wall_s:.3f}s | KAREN: {alarm_str}"
     )
+    if args.chat_dir and alarms:
+        post_karen(args.chat_dir, args.exp, alarms)
 
 
 def get_best(rows, goal: str):
@@ -277,7 +336,7 @@ def cmd_report(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="MnM Serious ML Ledger & 0ms Auto-Karen Watchdog")
+    p = argparse.ArgumentParser(description="MnM experiment ledger + Karen, the 0-token watchdog")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pi = sub.add_parser("init")
@@ -309,6 +368,7 @@ def main() -> None:
     pl.add_argument("--artifact", default="")
     pl.add_argument("--hypothesis", required=True)
     pl.add_argument("--extra", default="")
+    pl.add_argument("--chat-dir", default=None, help="MnM chat state dir (e.g. .mnm): post tripped alarms as Karen")
     pl.add_argument(
         "--force-decision",
         choices=["BASELINE", "KEEP", "REVERT", "NOISE_REVERT", "CRASH"],

@@ -1,32 +1,32 @@
-# Host Support & Installation
+# Hosts and Install
 
-MnM ships as a standard `SKILL.md` bundle with zero external Python or Node dependencies (Python 3.9+ standard library and Node 18+ built-ins only).
+MnM is a `SKILL.md` bundle. It needs Python 3.9+ and Node 18+, nothing else.
 
-## One-Command Install
+## Install
 
 ```bash
 npx -y github:8bitgfx/mnm install
 ```
 
-Pass `--agent <name>` to target a specific host, or `--agent all` to install everywhere:
+Auto-detects your agents. Use `--agent <name>` for one host, or `--agent all`:
 
-| Host (`--agent`) | Destination | Notes |
-| :--- | :--- | :--- |
-| `claude-code` | `~/.claude/skills/mnm` | Works with Claude Code subagents & `/swarm` |
-| `codex` | `~/.codex/skills/mnm` | Works with Codex subagents |
-| `antigravity` | `~/.gemini/config/skills/mnm` (+ T3 Antigravity config dirs) | Auto-detects both standalone Antigravity and T3 Code Antigravity userdata |
-| `gemini` | `~/.gemini/skills/mnm` | Gemini CLI skills directory |
-| `cursor` | `~/.cursor/skills/mnm` | Cursor global skills directory |
-| `opencode` | `~/.config/opencode/skills/mnm` | OpenCode global skills directory |
+| `--agent` | Destination |
+| :--- | :--- |
+| `claude-code` | `~/.claude/skills/mnm` |
+| `codex` | `~/.codex/skills/mnm` |
+| `antigravity` | `~/.gemini/config/skills/mnm` (plus T3 Antigravity config dirs if found) |
+| `gemini` | `~/.gemini/skills/mnm` |
+| `cursor` | `~/.cursor/skills/mnm` |
+| `opencode` | `~/.config/opencode/skills/mnm` |
 
-## Checking Your Environment
+## Check your setup
 
 ```bash
 npx -y github:8bitgfx/mnm doctor
 ```
 
-Verifies Python 3.9+, Node.js, and every detected coding-agent installation path.
+Checks Python, Node and each detected agent path.
 
-## Mobile & Remote Viewing (e.g. T3 Phone Connect)
+## Viewing from a phone
 
-By default, `chat.py start` binds strictly to `127.0.0.1` for safety. If you are monitoring from a phone on the same trusted local network, start the viewer with `--bind 0.0.0.0`, or ask your agent to capture a live screenshot of the phone UI.
+`chat.py start` binds to `127.0.0.1` only. To open it from a phone on the same trusted network, add `--bind 0.0.0.0`.
