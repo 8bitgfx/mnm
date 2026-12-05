@@ -17,7 +17,7 @@
   </picture>
 </p>
 
-MnM makes your coding agent check its own ML work: leakage, unfair baselines, single-seed "wins", calibration mistaken for real improvement, and time wasted on tiny tweaks. Works with Claude Code, Codex, Antigravity/Gemini, Cursor and OpenCode.
+MnM makes your coding agent check its own ML work: train/val duplicates, entity/group leakage, categorical and nonlinear target proxies, unfair baselines, single-seed "wins", calibration mistaken for ranking gains, and negative-mean benchmark claims. Works with Claude Code, Codex, Antigravity/Gemini, Cursor and OpenCode.
 
 ```bash
 npx -y github:8bitgfx/mnm install
@@ -28,31 +28,29 @@ npx -y github:8bitgfx/mnm install
 
 ## What you get
 
-- **Checks that run as code.** `audit.py` and `ledger.py` need no dependencies. They catch what prose rules miss.
-- **A small council of reviewer agents.** Each has one job and runs only when needed.
-- **A local chat window.** Watch the council and reply to it at `http://127.0.0.1:8765`.
+- **Checks that run as code.** `audit.py`, `ledger.py`, and `memory.py` use Python's stdlib only. Audits write verifiable receipts; the ledger isolates `tiny`/`mid`/`full` champions, blocks invalid runs from taking the crown, and honors ablations as `INFO_GAIN`.
+- **A lean council with separated context.** Each reviewer loads only its own role file and a bias-separated evidence packet from `memory.py packet` (raw metrics and discoveries separated from coordinator assumptions).
+- **A calm local console.** Inspect models, tokens, supporting evidence, and the experiment ledger at `http://127.0.0.1:8765`, and steer anytime with replies or `@mentions`.
 
 ## The council
 
 | Name (Role) | What it does | When it runs |
 | :--- | :--- | :--- |
-| **Zuck** (Builder) | The main agent. Writes code, runs experiments, logs them. | Always |
-| **Euler** (Prior-Art Scout) | Finds existing papers, repos, theorems and fast libraries. | Before you build something |
-| **Gordon Ramsay** (Code & Math Falsifier) | Checks code and math for leakage and bugs. Cites file:line. | Only at gates: eval changes, overfit alarms, before shipping |
-| **Socrates** (Questions Only) | Asks hard questions. Never proposes fixes. | When a claim needs pressure |
-| **Karen** (Watchdog, 0 tokens) | Not an LLM. It is the `ledger.py` alerts, posted to the chat with a suggested next step. | Every logged run |
+| **Zuck** (Builder) | The main agent. Writes code, runs experiments, logs the ledger and memory. | Always |
+| **Euler** (Prior-Art Scout) | Finds existing papers, repos, theorems, patents and fast libraries so you don't reinvent solved work. | Phase 0, plateaus, pivots |
+| **Gordon Ramsay** (Code & Math Falsifier) | Audits code and math for leakage, OOF traps, and bugs. Cites `file:line`. | Gates only: Phase 0, eval/arch changes, alarms, pre-ship |
+| **Socrates** (Questions Only) | Asks first-principles questions. Never proposes fixes. | After major benchmarks or claims |
+| **Karen** (Watchdog, 0 tokens) | Not an LLM. Deterministic `ledger.py` alerts posted straight to chat with a suggested next step. | Every logged run |
 
-Cheap by design: your strongest models go to Zuck, Socrates and Gordon (ideally Gordon from a different model family than Zuck), a fast model to Euler, nothing to Karen. See [model-routing.md](skills/mnm/references/model-routing.md).
+Right-sized by design: strongest models go to Zuck, Socrates, and Gordon (ideally cross-family), Euler scales dynamically from mid-tier scouting to flagship on hard math, and Karen costs 0 tokens. See [model-routing.md](skills/mnm/references/model-routing.md).
 
 ## How a loop goes
 
-1. Euler checks for prior art. Zuck audits the data (`audit.py`).
-2. Zuck builds and logs each run to `experiments.tsv` with `ledger.py log`.
-3. If a run trips an alarm, Karen posts it in the chat with a next step.
-4. At a gate, Gordon checks the code and Socrates questions the claim.
-5. Before shipping: multiple seeds, a significance test, and a written note on where it fails.
-
-You can read the evidence in the chat window, or reply and @mention anyone.
+1. Run `audit.py` (`duplicates`, `groups`, `leak-scan`, `temporal`) with `--audit-log .mnm/audits.jsonl`. Euler checks prior art.
+2. Zuck runs experiments and logs them with `ledger.py log --audit-log .mnm/audits.jsonl --chat-dir .mnm`.
+3. Invalid/unaudited runs become `BLOCKED` or `PROVISIONAL` (never Champion), and Karen posts tripped alarms to the console at 0 tokens.
+4. `memory.py packet` builds bias-free packets for Gordon (at gates) and Socrates (after benchmarks), keeping unresolved disagreements and Euler's checked sources in `.mnm/memory.jsonl`.
+5. Before shipping: leave-one-out ablations (`--kind ablation`), frozen unseen evaluation, HLN paired significance + `suite-check`, and a written failure/OOD boundary.
 
 ## Use it
 
@@ -60,33 +58,36 @@ You can read the evidence in the chat window, or reply and @mention anyone.
 Run MnM on this pipeline. Beat our LightGBM baseline with no leakage.
 ```
 
-Or call the scripts yourself:
+Or call the scripts directly:
 
 ```bash
-python skills/mnm/scripts/audit.py temporal --csv data.csv --target y
-python skills/mnm/scripts/audit.py leak-scan --csv data.csv --target y --strict
-python skills/mnm/scripts/ledger.py init --file experiments.tsv --metric val_logloss --goal min
+python skills/mnm/scripts/audit.py duplicates --train train.csv --val val.csv --strict --audit-log .mnm/audits.jsonl
+python skills/mnm/scripts/audit.py groups --train train.csv --val val.csv --group-col user_id --strict --audit-log .mnm/audits.jsonl
+python skills/mnm/scripts/audit.py leak-scan --csv data.csv --target y --strict --audit-log .mnm/audits.jsonl
+python skills/mnm/scripts/audit.py temporal --csv data.csv --target y --audit-log .mnm/audits.jsonl
+python skills/mnm/scripts/ledger.py init --file experiments.tsv --metric val_logloss --goal min --audit-log .mnm/audits.jsonl --resume
 python skills/mnm/scripts/ledger.py log --exp e1 --metric-val 0.31 --wall-s 42 --hypothesis "add lag features" --chat-dir .mnm
+python skills/mnm/scripts/memory.py packet --dir .mnm --role socrates --ledger experiments.tsv
 python skills/mnm/scripts/chat.py start --dir .mnm --ledger experiments.tsv
 ```
 
-`audit.py` also has `duplicates`, `calibration`, `significance` and `suite-check`.
+`audit.py` also includes `calibration`, `significance` (HLN Student-t Diebold-Mariano), and `suite-check`.
 
-**Ledger alarms:** `STALL`, `SLOW`, `ZERO_WALL_CHEAT`, `LOSES_TO_DUMMY`, `OVERFIT_GAP`, `SINGLE_SEED_FULL`, `UNAUDITED_FULL`, `NOT_SIGNIFICANT`, `UNDER_NOISE_FLOOR`, `CALIBRATION_ONLY`.
+**Ledger alarms:** `STALL`, `DIAGNOSTIC_DRIFT`, `SLOW`, `ZERO_WALL_CHEAT`, `LOSES_TO_DUMMY`, `OVERFIT_GAP`, `SINGLE_SEED_FULL`, `UNAUDITED_FULL`, `UNVERIFIED_LEAK_FLAG`, `AUDIT_KILL_PRESENT`, `NOT_SIGNIFICANT`, `UNDER_NOISE_FLOOR`, `CALIBRATION_ONLY`.
 
 ## The chat window
 
-Laid out like iOS Messages. Tap an avatar to see its model, tokens and task. Tap an experiment chip to see the evidence. Open the ledger sheet to see every run. Start it with `chat.py start`.
+Laid out like iOS Messages without reactions or animation gimmicks. Tap an avatar to inspect its model, tokens, and task. Tap an experiment chip to inspect supporting evidence. Open the ledger sheet to see every run and the verified champion.
 
 ## Install options
 
 ```bash
 npx -y github:8bitgfx/mnm install --agent codex   # or claude-code, antigravity, gemini, cursor, opencode, all
-npx -y github:8bitgfx/mnm doctor                  # check your setup
+npx -y github:8bitgfx/mnm doctor                  # checks Python, Node, scripts, and installed hosts
 ```
 
 ## Docs
 
-[Architecture](docs/ARCHITECTURE.md) · [Hosts](docs/HOSTS.md) · [Skill protocol](skills/mnm/SKILL.md) · [Council briefs](skills/mnm/references/council-briefs.md) · [Model routing](skills/mnm/references/model-routing.md)
+[Architecture](docs/ARCHITECTURE.md) · [Hosts](docs/HOSTS.md) · [Skill router](skills/mnm/SKILL.md) · [Agents](skills/mnm/agents/socrates.md) · [Model routing](skills/mnm/references/model-routing.md)
 
 MIT License. See [LICENSE](LICENSE).

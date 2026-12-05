@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """MnM (Make No Mistake) deterministic ML data, leakage, calibration & significance auditor.
 
-Zero required external packages (pure Python stdlib — uses fast stdlib math so it works
-in any Python 3.9+ environment out of the box).
+Zero required external packages (pure Python 3.9+ stdlib).
 
 Subcommands:
-  audit.py duplicates   --train train.csv --val val.csv [--drop-cols id,target]
-  audit.py leak-scan    --csv data.csv --target y [--threshold 0.90]
-  audit.py temporal     --csv data.csv --target y [--threshold 0.35]
-  audit.py calibration  --y-true y.txt --y-prob p.txt [--bins 10]
-  audit.py significance --base loss_a.txt --cand loss_b.txt [--hac-lag 0]
-  audit.py suite-check  --deltas 0.015,0.016,0.000,0.000,0.000,0.000,0.000,0.000
+  audit.py duplicates   --train train.csv --val val.csv [--drop-cols id,target] [--strict] [--audit-log .mnm/audits.jsonl]
+  audit.py groups       --train train.csv --val val.csv --group-col user_id [--strict] [--audit-log .mnm/audits.jsonl]
+  audit.py leak-scan    --csv data.csv --target y [--threshold 0.92] [--mi-threshold 0.85] [--strict] [--audit-log .mnm/audits.jsonl]
+  audit.py temporal     --csv data.csv --target y [--threshold 0.35] [--audit-log .mnm/audits.jsonl]
+  audit.py calibration  --y-true y.txt --y-prob p.txt [--bins 10] [--audit-log .mnm/audits.jsonl]
+  audit.py significance --base loss_a.txt --cand loss_b.txt [--hac-lag 0] [--audit-log .mnm/audits.jsonl]
+  audit.py suite-check  --deltas 0.015,0.016,0.000,... [--eps 1e-6] [--audit-log .mnm/audits.jsonl]
 """
 
 import argparse
@@ -18,9 +18,17 @@ import csv
 import hashlib
 import json
 import math
+import re
 import sys
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
+
+DATE_RE = re.compile(
+    r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T\s]\d{1,2}:\d{2}(?::\d{2})?)?"
+)
+TIME_COL_HINT_RE = re.compile(r"(?:^|_)(?:date|time|timestamp|ts|created|updated|epoch|day|week|month|year)(?:$|_)", re.I)
 
 
 def read_floats(path: str) -> List[float]:
@@ -28,11 +36,11 @@ def read_floats(path: str) -> List[float]:
     return [float(x.strip()) for x in raw if x.strip()]
 
 
-def parse_float(val: str) -> Optional[float]:
+def parse_float(val: Optional[str]) -> Optional[float]:
     if val is None:
         return None
     s = val.strip()
-    if not s or s.lower() in ("nan", "na", "null", "none"):
+    if not s or s.lower() in ("nan", "na", "null", "none", "inf", "-inf"):
         return None
     try:
         v = float(s)
@@ -41,7 +49,40 @@ def parse_float(val: str) -> Optional[float]:
         return None
 
 
-def pearson(xs: List[float], ys: List[float]) -> float:
+def file_sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()[:16]
+
+
+def write_receipt(audit_log: Optional[str], out: dict, input_files: Optional[Dict[str, str]] = None) -> None:
+    if not audit_log:
+        return
+    p = Path(audit_log)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    hashes = {}
+    for k, fpath in (input_files or {}).items():
+        if fpath and Path(fpath).exists():
+            hashes[k] = file_sha256(fpath)
+    payload_str = json.dumps({"check": out.get("check"), "verdict": out.get("verdict"), "hashes": hashes, "ts": ts}, sort_keys=True)
+    aid = f"aud_{hashlib.blake2b(payload_str.encode('utf-8'), digest_size=6).hexdigest()}"
+    rec = {
+        "audit_id": aid,
+        "timestamp_utc": ts,
+        "check": out.get("check"),
+        "verdict": out.get("verdict"),
+        "input_hashes": hashes,
+        "result": out,
+    }
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec) + "\n")
+    out["audit_id"] = aid
+
+
+def pearson(xs: Sequence[float], ys: Sequence[float]) -> float:
     n = len(xs)
     if n < 3:
         return 0.0
@@ -55,13 +96,12 @@ def pearson(xs: List[float], ys: List[float]) -> float:
     return num / (dx * dy)
 
 
-def roc_auc_binary(scores: List[float], labels: List[int]) -> Optional[float]:
+def roc_auc_binary(scores: Sequence[float], labels: Sequence[int]) -> Optional[float]:
     pairs = sorted(zip(scores, labels), key=lambda t: t[0])
     n_pos = sum(1 for _, y in pairs if y == 1)
     n_neg = len(pairs) - n_pos
     if n_pos == 0 or n_neg == 0:
         return None
-    # Tie-safe average ranks (Mann-Whitney U)
     rank_sum = 0.0
     i = 0
     n = len(pairs)
@@ -78,38 +118,263 @@ def roc_auc_binary(scores: List[float], labels: List[int]) -> Optional[float]:
     return u / (n_pos * n_neg)
 
 
-def norm_sf_two_sided(z: float) -> float:
-    return math.erfc(abs(z) / math.sqrt(2.0))
+def quantile_bins(xs: Sequence[float], max_bins: int = 10) -> List[int]:
+    n = len(xs)
+    if n == 0:
+        return []
+    uniq = sorted(set(xs))
+    if len(uniq) <= max_bins:
+        idx_map = {v: i for i, v in enumerate(uniq)}
+        return [idx_map[x] for x in xs]
+    sorted_xs = sorted(xs)
+    edges = [sorted_xs[int(n * q / max_bins)] for q in range(1, max_bins)]
+    # Deduplicate edges
+    edges = sorted(set(edges))
+    out = []
+    for x in xs:
+        b = 0
+        while b < len(edges) and x > edges[b]:
+            b += 1
+        out.append(b)
+    return out
+
+
+def theils_u(xs: Sequence, ys: Sequence, min_group_size: int = 2) -> Tuple[float, float]:
+    """Compute Theil's uncertainty coefficient U(Y|X) = I(X;Y) / H(Y) over non-singleton groups.
+
+    Returns (u_score, coverage_fraction) so unique ID columns do not produce false-positive 1.0 leaks.
+    """
+    n_total = len(xs)
+    if n_total < 10:
+        return 0.0, 0.0
+    counts_x = Counter(xs)
+    keep = [(x, y) for x, y in zip(xs, ys) if counts_x[x] >= min_group_size]
+    coverage = len(keep) / n_total
+    if len(keep) < 10 or coverage < 0.15:
+        return 0.0, coverage
+
+    n = len(keep)
+    cy = Counter(y for _, y in keep)
+    h_y = -sum((c / n) * math.log(c / n) for c in cy.values() if c > 0)
+    if h_y <= 1e-12:
+        return 0.0, coverage
+
+    by_x: Dict = defaultdict(Counter)
+    for x, y in keep:
+        by_x[x][y] += 1
+
+    h_y_given_x = 0.0
+    for _, y_counter in by_x.items():
+        nx = sum(y_counter.values())
+        hx = -sum((c / nx) * math.log(c / nx) for c in y_counter.values() if c > 0)
+        h_y_given_x += (nx / n) * hx
+
+    mi = max(0.0, h_y - h_y_given_x)
+    return min(1.0, mi / h_y), coverage
+
+
+def eta_squared(groups: Sequence, ys: Sequence[float], min_group_size: int = 2) -> Tuple[float, float]:
+    """Variance explained R^2 = 1 - SS_within / SS_total for categorical/binned X -> continuous Y."""
+    n_total = len(groups)
+    if n_total < 10:
+        return 0.0, 0.0
+    counts = Counter(groups)
+    keep = [(g, y) for g, y in zip(groups, ys) if counts[g] >= min_group_size]
+    coverage = len(keep) / n_total
+    if len(keep) < 10 or coverage < 0.15:
+        return 0.0, coverage
+
+    mean_y = sum(y for _, y in keep) / len(keep)
+    ss_tot = sum((y - mean_y) ** 2 for _, y in keep)
+    if ss_tot <= 1e-15:
+        return 0.0, coverage
+
+    by_g: Dict = defaultdict(list)
+    for g, y in keep:
+        by_g[g].append(y)
+    ss_within = 0.0
+    for vals in by_g.values():
+        mg = sum(vals) / len(vals)
+        ss_within += sum((v - mg) ** 2 for v in vals)
+    return max(0.0, min(1.0, 1.0 - ss_within / ss_tot)), coverage
+
+
+def _betacf(a: float, b: float, x: float) -> float:
+    """Lentz's continued fraction for regularized incomplete beta I_x(a, b)."""
+    max_iter = 200
+    eps = 3.0e-12
+    fpmin = 1.0e-30
+    qab = a + b
+    qap = a + 1.0
+    qam = a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < fpmin:
+        d = fpmin
+    d = 1.0 / d
+    h = d
+    for m in range(1, max_iter + 1):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < eps:
+            break
+    return h
+
+
+def betainc(a: float, b: float, x: float) -> float:
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    bt = math.exp(
+        math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b) + a * math.log(x) + b * math.log(1.0 - x)
+    )
+    if x < (a + 1.0) / (a + b + 2.0):
+        return bt * _betacf(a, b, x) / a
+    return 1.0 - bt * _betacf(b, a, 1.0 - x) / b
+
+
+def student_t_sf_two_sided(t_stat: float, df: int) -> float:
+    if df <= 0:
+        return 1.0
+    x = df / (df + t_stat * t_stat)
+    return max(0.0, min(1.0, betainc(0.5 * df, 0.5, x)))
 
 
 def cmd_duplicates(args: argparse.Namespace) -> None:
-    drop = set(c.strip() for c in (args.drop_cols or "").split(",") if c.strip())
+    drop = {c.strip() for c in (args.drop_cols or "").split(",") if c.strip()}
 
-    def row_hashes(path: str):
-        hashes = set()
-        total = 0
-        with open(path, "r", encoding="utf-8", newline="") as f:
-            reader = csv.DictReader(f)
-            cols = [c for c in (reader.fieldnames or []) if c not in drop]
-            for row in reader:
-                total += 1
-                key = "\x1f".join((row.get(c) or "").strip() for c in cols)
-                hashes.add(hashlib.blake2b(key.encode("utf-8"), digest_size=12).hexdigest())
-        return hashes, total
+    with open(args.train, "r", encoding="utf-8", newline="") as f:
+        tr_reader = csv.DictReader(f)
+        tr_fields = [c for c in (tr_reader.fieldnames or []) if c not in drop]
+        tr_rows = list(tr_reader)
 
-    tr_h, tr_n = row_hashes(args.train)
-    va_h, va_n = row_hashes(args.val)
-    overlap = len(tr_h & va_h)
-    pct = (100.0 * overlap / max(1, va_n))
-    verdict = "PASS" if overlap == 0 else ("WARN" if pct < 0.5 else "KILL")
+    with open(args.val, "r", encoding="utf-8", newline="") as f:
+        va_reader = csv.DictReader(f)
+        va_fields = [c for c in (va_reader.fieldnames or []) if c not in drop]
+        va_rows = list(va_reader)
+
+    common_cols = sorted(set(tr_fields) & set(va_fields))
+    schema_mismatch = sorted(set(tr_fields) ^ set(va_fields))
+
+    if not common_cols or not tr_rows or not va_rows:
+        out = {
+            "check": "duplicates",
+            "train_rows": len(tr_rows),
+            "val_rows": len(va_rows),
+            "common_columns": len(common_cols),
+            "schema_mismatch_cols": schema_mismatch,
+            "verdict": "INCONCLUSIVE",
+            "reason": "Empty split or zero common columns after --drop-cols",
+        }
+        write_receipt(args.audit_log, out, {"train": args.train, "val": args.val})
+        print(json.dumps(out, indent=2))
+        if args.strict:
+            sys.exit(2)
+        return
+
+    def hash_rows(rows: List[dict]) -> List[str]:
+        hashes = []
+        for row in rows:
+            key = "\x1f".join((row.get(c) or "").strip() for c in common_cols)
+            hashes.append(hashlib.blake2b(key.encode("utf-8"), digest_size=12).hexdigest())
+        return hashes
+
+    tr_hashes = hash_rows(tr_rows)
+    va_hashes = hash_rows(va_rows)
+    tr_set = set(tr_hashes)
+    va_set = set(va_hashes)
+
+    affected_val_rows = sum(1 for h in va_hashes if h in tr_set)
+    unique_overlap = len(tr_set & va_set)
+    internal_tr_dups = len(tr_hashes) - len(tr_set)
+    internal_va_dups = len(va_hashes) - len(va_set)
+    pct = 100.0 * affected_val_rows / len(va_hashes)
+
+    verdict = "PASS" if affected_val_rows == 0 else ("WARN" if pct < 0.5 else "KILL")
     out = {
         "check": "duplicates",
-        "train_rows": tr_n,
-        "val_rows": va_n,
-        "exact_overlap_rows": overlap,
+        "train_rows": len(tr_hashes),
+        "val_rows": len(va_hashes),
+        "common_columns": len(common_cols),
+        "schema_mismatch_cols": schema_mismatch,
+        "exact_overlap_rows": affected_val_rows,
+        "unique_overlap_hashes": unique_overlap,
+        "val_overlap_pct": round(pct, 4),
+        "internal_train_duplicate_rows": internal_tr_dups,
+        "internal_val_duplicate_rows": internal_va_dups,
+        "verdict": verdict,
+    }
+    write_receipt(args.audit_log, out, {"train": args.train, "val": args.val})
+    print(json.dumps(out, indent=2))
+    if verdict == "KILL" and args.strict:
+        sys.exit(2)
+
+
+def cmd_groups(args: argparse.Namespace) -> None:
+    col = args.group_col
+
+    def load_groups(path: str) -> List[str]:
+        with open(path, "r", encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            if not reader.fieldnames or col not in reader.fieldnames:
+                print(f"ERROR: group column '{col}' not found in {path}", file=sys.stderr)
+                sys.exit(1)
+            return [(r.get(col) or "").strip() for r in reader]
+
+    tr_g = load_groups(args.train)
+    va_g = load_groups(args.val)
+    tr_nonempty = [g for g in tr_g if g]
+    va_nonempty = [g for g in va_g if g]
+    if not tr_nonempty or not va_nonempty:
+        out = {
+            "check": "group_overlap",
+            "group_col": col,
+            "verdict": "INCONCLUSIVE",
+            "reason": "No non-empty group values found",
+        }
+        write_receipt(args.audit_log, out, {"train": args.train, "val": args.val})
+        print(json.dumps(out, indent=2))
+        if args.strict:
+            sys.exit(2)
+        return
+
+    tr_set = set(tr_nonempty)
+    va_set = set(va_nonempty)
+    overlap_groups = tr_set & va_set
+    affected_val_rows = sum(1 for g in va_nonempty if g in tr_set)
+    pct = 100.0 * affected_val_rows / len(va_g)
+    verdict = "PASS" if not overlap_groups else "KILL"
+
+    out = {
+        "check": "group_overlap",
+        "group_col": col,
+        "train_groups": len(tr_set),
+        "val_groups": len(va_set),
+        "overlap_groups": len(overlap_groups),
+        "affected_val_rows": affected_val_rows,
         "val_overlap_pct": round(pct, 4),
         "verdict": verdict,
     }
+    write_receipt(args.audit_log, out, {"train": args.train, "val": args.val})
     print(json.dumps(out, indent=2))
     if verdict == "KILL" and args.strict:
         sys.exit(2)
@@ -122,47 +387,162 @@ def cmd_leak_scan(args: argparse.Namespace) -> None:
         print(f"ERROR: target column '{args.target}' not found in {args.csv}", file=sys.stderr)
         sys.exit(1)
 
-    y_raw = [parse_float(r[args.target]) for r in rows]
-    valid_idx = [i for i, v in enumerate(y_raw) if v is not None]
-    y_vals = [y_raw[i] for i in valid_idx]
-    uniq_y = set(y_vals)
-    is_binary = uniq_y.issubset({0.0, 1.0}) and len(uniq_y) == 2
+    raw_targets = [(r.get(args.target) or "").strip() for r in rows]
+    valid_idx = [i for i, v in enumerate(raw_targets) if v and v.lower() not in ("nan", "na", "null", "none")]
+    if len(valid_idx) < 10:
+        out = {
+            "check": "leak_scan",
+            "rows": len(valid_idx),
+            "features_scanned": 0,
+            "flagged": [],
+            "verdict": "INCONCLUSIVE",
+            "reason": "Fewer than 10 valid target rows",
+        }
+        write_receipt(args.audit_log, out, {"csv": args.csv})
+        print(json.dumps(out, indent=2))
+        if args.strict:
+            sys.exit(2)
+        return
 
-    flagged = []
+    y_parsed = [parse_float(raw_targets[i]) for i in valid_idx]
+    all_numeric_y = all(v is not None for v in y_parsed)
+    y_str = [raw_targets[i] for i in valid_idx]
+    uniq_str = sorted(set(y_str))
+
+    if len(uniq_str) < 2:
+        out = {
+            "check": "leak_scan",
+            "rows": len(valid_idx),
+            "target_type": "constant",
+            "features_scanned": 0,
+            "flagged": [],
+            "verdict": "INCONCLUSIVE",
+            "reason": "Target column is constant",
+        }
+        write_receipt(args.audit_log, out, {"csv": args.csv})
+        print(json.dumps(out, indent=2))
+        if args.strict:
+            sys.exit(2)
+        return
+
+    if len(uniq_str) == 2:
+        target_type = "binary"
+        pos_label = uniq_str[1]
+        y_bin = [1 if v == pos_label else 0 for v in y_str]
+        y_cat = y_str
+        y_num = [float(v) for v in y_bin]
+    elif not all_numeric_y or len(uniq_str) <= 20:
+        target_type = "multiclass" if not all_numeric_y else "numeric_discrete_or_regression"
+        y_bin = None
+        y_cat = y_str
+        y_num = [float(v) for v in y_parsed] if all_numeric_y else None
+    else:
+        target_type = "regression"
+        y_bin = None
+        y_cat = None
+        y_num = [float(v) for v in y_parsed]
+
     cols = [c for c in rows[0].keys() if c != args.target]
+    flagged = []
+    high_card_skipped = []
+    scanned = 0
+
     for col in cols:
-        xs, ys = [], []
-        for i in valid_idx:
-            xv = parse_float(rows[i][col])
-            if xv is not None:
-                xs.append(xv)
-                ys.append(y_raw[i])
-        if len(xs) < 10:
+        vals_raw = [(rows[i].get(col) or "").strip() for i in valid_idx]
+        non_missing = [idx for idx, v in enumerate(vals_raw) if v and v.lower() not in ("nan", "na", "null", "none")]
+        if len(non_missing) < 10:
             continue
-        score = 0.0
-        metric_name = "abs_pearson"
-        if is_binary:
-            auc = roc_auc_binary(xs, [int(v) for v in ys])
-            if auc is not None:
-                score = max(auc, 1.0 - auc)
-                metric_name = "univariate_auc"
+
+        num_pairs = [(idx, parse_float(vals_raw[idx])) for idx in non_missing]
+        numeric_ratio = sum(1 for _, v in num_pairs if v is not None) / len(non_missing)
+        scanned += 1
+
+        if numeric_ratio >= 0.85:
+            xs = [v for _, v in num_pairs if v is not None]
+            idxs = [idx for idx, v in num_pairs if v is not None]
+            if len(xs) < 10 or len(set(xs)) < 2:
+                continue
+
+            best_score = 0.0
+            best_metric = ""
+            if target_type == "binary" and y_bin is not None:
+                ys_sub = [y_bin[i] for i in idxs]
+                auc = roc_auc_binary(xs, ys_sub)
+                if auc is not None:
+                    auc_sym = max(auc, 1.0 - auc)
+                    best_score, best_metric = auc_sym, "univariate_auc"
+                xb = quantile_bins(xs, max_bins=10)
+                u_val, _ = theils_u(xb, ys_sub, min_group_size=2)
+                if u_val >= args.mi_threshold and u_val > best_score:
+                    best_score, best_metric = u_val, "binned_theils_u"
+            elif target_type == "multiclass" and y_cat is not None:
+                ys_sub = [y_cat[i] for i in idxs]
+                xb = quantile_bins(xs, max_bins=10)
+                u_val, _ = theils_u(xb, ys_sub, min_group_size=2)
+                best_score, best_metric = u_val, "binned_theils_u"
+            elif y_num is not None:
+                ys_sub = [y_num[i] for i in idxs]
+                r_abs = abs(pearson(xs, ys_sub))
+                best_score, best_metric = r_abs, "abs_pearson"
+                xb = quantile_bins(xs, max_bins=10)
+                e2, _ = eta_squared(xb, ys_sub, min_group_size=2)
+                if e2 >= args.mi_threshold and e2 > best_score:
+                    best_score, best_metric = e2, "binned_eta_sq"
+
+            thresh = args.mi_threshold if best_metric in ("binned_theils_u", "binned_eta_sq") else args.threshold
+            if best_score >= thresh:
+                flagged.append({"feature": col, "kind": "numeric", "metric": best_metric, "score": round(best_score, 5)})
         else:
-            score = abs(pearson(xs, ys))
-        if score >= args.threshold:
-            flagged.append({"feature": col, "metric": metric_name, "score": round(score, 5)})
+            xs_cat = [vals_raw[i] for i in non_missing]
+            uniq_ratio = len(set(xs_cat)) / len(xs_cat)
+            if y_cat is not None and target_type in ("binary", "multiclass"):
+                ys_sub = [y_cat[i] for i in non_missing]
+                u_val, cov = theils_u(xs_cat, ys_sub, min_group_size=2)
+                if cov < 0.15 and uniq_ratio > 0.85:
+                    high_card_skipped.append(col)
+                elif u_val >= args.mi_threshold:
+                    flagged.append({"feature": col, "kind": "categorical", "metric": "theils_u", "score": round(u_val, 5), "coverage": round(cov, 3)})
+            elif y_num is not None:
+                ys_sub = [y_num[i] for i in non_missing]
+                e2, cov = eta_squared(xs_cat, ys_sub, min_group_size=2)
+                if cov < 0.15 and uniq_ratio > 0.85:
+                    high_card_skipped.append(col)
+                elif e2 >= args.mi_threshold:
+                    flagged.append({"feature": col, "kind": "categorical", "metric": "eta_squared", "score": round(e2, 5), "coverage": round(cov, 3)})
 
     flagged.sort(key=lambda d: d["score"], reverse=True)
+    if scanned == 0:
+        verdict = "INCONCLUSIVE"
+    else:
+        verdict = "KILL" if flagged else "PASS"
+
     out = {
         "check": "leak_scan",
         "rows": len(valid_idx),
-        "features_scanned": len(cols),
+        "target_type": target_type,
+        "features_scanned": scanned,
+        "high_cardinality_id_like": high_card_skipped,
         "threshold": args.threshold,
+        "mi_threshold": args.mi_threshold,
         "flagged": flagged,
-        "verdict": "KILL" if flagged else "PASS",
+        "verdict": verdict,
     }
+    write_receipt(args.audit_log, out, {"csv": args.csv})
     print(json.dumps(out, indent=2))
-    if flagged and args.strict:
+    if verdict in ("KILL", "INCONCLUSIVE") and args.strict:
         sys.exit(2)
+
+
+def _categorical_lag1_stickiness(vals: Sequence[str]) -> Optional[float]:
+    if len(vals) < 10:
+        return None
+    n = len(vals)
+    counts = Counter(vals)
+    chance = sum((c / n) ** 2 for c in counts.values())
+    if chance >= 0.99:
+        return None
+    matches = sum(1 for a, b in zip(vals[:-1], vals[1:]) if a == b) / (n - 1)
+    return (matches - chance) / (1.0 - chance)
 
 
 def cmd_temporal(args: argparse.Namespace) -> None:
@@ -172,32 +552,94 @@ def cmd_temporal(args: argparse.Namespace) -> None:
         print(f"ERROR: target column '{args.target}' not found in {args.csv}", file=sys.stderr)
         sys.exit(1)
 
-    y_vals = [parse_float(r[args.target]) for r in rows]
-    y_clean = [v for v in y_vals if v is not None]
-    y_ac1 = abs(pearson(y_clean[:-1], y_clean[1:])) if len(y_clean) > 5 else 0.0
+    n_rows = len(rows)
+    y_raw = [(r.get(args.target) or "").strip() for r in rows]
+    y_num = [v for v in (parse_float(s) for s in y_raw) if v is not None]
+    y_checked = False
+    y_ac1 = 0.0
+    y_metric = "target_lag1_abs_r"
+
+    if len(y_num) >= 10 and len(y_num) >= 0.8 * n_rows:
+        y_ac1 = abs(pearson(y_num[:-1], y_num[1:]))
+        y_checked = True
+    else:
+        y_nonempty = [s for s in y_raw if s]
+        stick = _categorical_lag1_stickiness(y_nonempty)
+        if stick is not None:
+            y_ac1 = max(0.0, stick)
+            y_metric = "target_lag1_categorical_stickiness"
+            y_checked = True
 
     max_feat_ac1 = 0.0
     max_feat_name = None
-    cols = [c for c in rows[0].keys() if c != args.target][:50]
+    numeric_features_checked = 0
+    time_or_order_cols = []
+
+    cols = [c for c in rows[0].keys() if c != args.target]
     for col in cols:
-        xs = [parse_float(r[col]) for r in rows]
-        xc = [v for v in xs if v is not None]
-        if len(xc) > 10:
+        raw_col = [(r.get(col) or "").strip() for r in rows]
+        nonempty = [s for s in raw_col if s]
+        if not nonempty:
+            continue
+
+        # Detect ISO dates/timestamps or explicit time column names
+        sample = nonempty[: min(50, len(nonempty))]
+        date_hits = sum(1 for s in sample if DATE_RE.match(s))
+        if date_hits >= 0.8 * len(sample) or TIME_COL_HINT_RE.search(col):
+            time_or_order_cols.append(col)
+
+        xc = [v for v in (parse_float(s) for s in raw_col) if v is not None]
+        if len(xc) >= 10:
+            numeric_features_checked += 1
             ac = abs(pearson(xc[:-1], xc[1:]))
             if ac > max_feat_ac1:
                 max_feat_ac1 = ac
                 max_feat_name = col
+            # Monotonic sequence detector (catches sorted step/id/timestamp columns)
+            diffs = [b - a for a, b in zip(xc[:-1], xc[1:])]
+            if diffs and (all(d >= 0 for d in diffs) or all(d <= 0 for d in diffs)) and xc[0] != xc[-1]:
+                if col not in time_or_order_cols:
+                    time_or_order_cols.append(col)
 
-    sequential = (y_ac1 >= args.threshold) or (max_feat_ac1 >= max(args.threshold, 0.70))
+    if n_rows < 20 or (not y_checked and numeric_features_checked == 0):
+        out = {
+            "check": "temporal_autocorrelation",
+            "rows": n_rows,
+            "target_checked": y_checked,
+            "numeric_features_checked": numeric_features_checked,
+            "time_or_order_columns": time_or_order_cols,
+            "verdict": "INCONCLUSIVE",
+            "reason": "Too few rows (<20) or insufficient scannable target/features to rule out temporal structure",
+        }
+        write_receipt(args.audit_log, out, {"csv": args.csv})
+        print(json.dumps(out, indent=2))
+        return
+
+    sequential = (y_checked and y_ac1 >= args.threshold) or (max_feat_ac1 >= max(args.threshold, 0.70))
+    if sequential:
+        verdict = "WARN_SEQUENTIAL"
+        rec_split = "chronological_with_embargo_gap"
+    elif time_or_order_cols:
+        verdict = "WARN_TIME_COLUMN"
+        rec_split = "verify_chronological_or_grouped_split"
+    else:
+        verdict = "NO_LAG1_AUTOCORR_DETECTED"
+        rec_split = "stratified_or_grouped_kfold_after_checking_entity_ids"
+
     out = {
         "check": "temporal_autocorrelation",
+        "rows": n_rows,
+        "target_metric": y_metric,
         "target_lag1_abs_r": round(y_ac1, 5),
+        "numeric_features_checked": numeric_features_checked,
         "top_feature": max_feat_name,
         "top_feature_lag1_abs_r": round(max_feat_ac1, 5),
+        "time_or_order_columns": time_or_order_cols,
         "threshold": args.threshold,
-        "recommended_split": "chronological_with_embargo_gap" if sequential else "stratified_or_grouped_kfold",
-        "verdict": "WARN_SEQUENTIAL" if sequential else "PASS_IID",
+        "recommended_split": rec_split,
+        "verdict": verdict,
     }
+    write_receipt(args.audit_log, out, {"csv": args.csv})
     print(json.dumps(out, indent=2))
 
 
@@ -207,6 +649,20 @@ def cmd_calibration(args: argparse.Namespace) -> None:
     if len(y) != len(p) or not y:
         print("ERROR: y-true and y-prob must have identical non-zero length.", file=sys.stderr)
         sys.exit(1)
+
+    bad_y = [v for v in y if abs(v) > 1e-9 and abs(v - 1.0) > 1e-9]
+    if bad_y:
+        print("ERROR: y-true must contain binary labels in {0, 1} for binary calibration.", file=sys.stderr)
+        sys.exit(1)
+    bad_p = [v for v in p if not (0.0 <= v <= 1.0)]
+    if bad_p:
+        print(
+            f"ERROR: y-prob contains {len(bad_p)} values outside [0, 1] (e.g. {bad_p[0]}). "
+            "Did you pass raw logits instead of probabilities?",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     n = len(y)
     eps = 1e-15
     ll = 0.0
@@ -230,7 +686,6 @@ def cmd_calibration(args: argparse.Namespace) -> None:
         avg_y = sum(y[i] for i in idxs) / len(idxs)
         ece += (len(idxs) / n) * abs(avg_p - avg_y)
 
-    # Extreme tail bias (top 5% and bottom 5% predicted probabilities)
     order = sorted(range(n), key=lambda i: p[i])
     k = max(1, int(0.05 * n))
     lo_idx = order[:k]
@@ -248,7 +703,9 @@ def cmd_calibration(args: argparse.Namespace) -> None:
         "ece": round(ece, 6),
         "bottom_5pct_bias": round(lo_bias, 6),
         "top_5pct_bias": round(hi_bias, 6),
+        "verdict": "OK",
     }
+    write_receipt(args.audit_log, out, {"y_true": args.y_true, "y_prob": args.y_prob})
     print(json.dumps(out, indent=2))
 
 
@@ -258,34 +715,70 @@ def cmd_significance(args: argparse.Namespace) -> None:
     if len(a) != len(b) or len(a) < 5:
         print("ERROR: base and cand loss files must have equal length >= 5.", file=sys.stderr)
         sys.exit(1)
-    # Positive d means candidate beats baseline (lower loss)
+
     d = [ai - bi for ai, bi in zip(a, b)]
     n = len(d)
     mean_d = sum(d) / n
     centered = [x - mean_d for x in d]
 
-    # Newey-West / Bartlett HAC variance estimator (lag=0 reduces to standard paired DM)
     lag = max(0, min(args.hac_lag, n - 1))
-    gamma0 = sum(x * x for x in centered) / n
-    var_hac = gamma0
-    for h in range(1, lag + 1):
-        w = 1.0 - h / (lag + 1.0)
-        cov = sum(centered[t] * centered[t - h] for t in range(h, n)) / n
-        var_hac += 2.0 * w * cov
-    se = math.sqrt(max(var_hac, 1e-18) / n)
-    z = mean_d / se
-    p_val = norm_sf_two_sided(z)
+    if lag == 0:
+        var_hat = sum(x * x for x in centered) / max(1, n - 1)
+    else:
+        gamma0 = sum(x * x for x in centered) / n
+        var_hat = gamma0
+        for h in range(1, lag + 1):
+            w = 1.0 - h / (lag + 1.0)
+            cov = sum(centered[t] * centered[t - h] for t in range(h, n)) / n
+            var_hat += 2.0 * w * cov
+
+    if var_hat <= 1e-18:
+        if abs(mean_d) <= 1e-15:
+            t_stat = 0.0
+            p_val = 1.0
+            verdict = "NOT_SIGNIFICANT"
+        else:
+            t_stat = float("inf") if mean_d > 0 else float("-inf")
+            p_val = 0.0
+            verdict = "SIGNIFICANT_WIN" if mean_d > 0 else "SIGNIFICANT_LOSS"
+        out = {
+            "check": "paired_diebold_mariano_hln",
+            "n": n,
+            "df": n - 1,
+            "hac_lag": lag,
+            "mean_gain_base_minus_cand": round(mean_d, 6),
+            "se": 0.0,
+            "t_stat": "inf" if math.isinf(t_stat) and t_stat > 0 else ("-inf" if math.isinf(t_stat) else round(t_stat, 4)),
+            "two_sided_p": round(p_val, 6),
+            "note": "ZERO_VARIANCE_DIFF",
+            "verdict": verdict,
+        }
+        write_receipt(args.audit_log, out, {"base": args.base, "cand": args.cand})
+        print(json.dumps(out, indent=2))
+        return
+
+    se = math.sqrt(var_hat / n)
+    raw_stat = mean_d / se
+    # Harvey-Leybourne-Newbold (HLN) small-sample correction factor for horizon h = lag + 1
+    h_hor = lag + 1
+    hln_num = n + 1.0 - 2.0 * h_hor + (h_hor * (h_hor - 1.0)) / n
+    hln_factor = math.sqrt(max(hln_num, 1.0) / n) if lag > 0 else 1.0
+    t_stat = raw_stat * hln_factor
+    p_val = student_t_sf_two_sided(t_stat, df=n - 1)
 
     out = {
-        "check": "paired_diebold_mariano",
+        "check": "paired_diebold_mariano_hln",
         "n": n,
+        "df": n - 1,
         "hac_lag": lag,
         "mean_gain_base_minus_cand": round(mean_d, 6),
         "se": round(se, 6),
-        "z_stat": round(z, 4),
+        "t_stat": round(t_stat, 4),
+        "z_stat": round(t_stat, 4),
         "two_sided_p": round(p_val, 6),
         "verdict": "SIGNIFICANT_WIN" if (mean_d > 0 and p_val < 0.05) else ("SIGNIFICANT_LOSS" if (mean_d < 0 and p_val < 0.05) else "NOT_SIGNIFICANT"),
     }
+    write_receipt(args.audit_log, out, {"base": args.base, "cand": args.cand})
     print(json.dumps(out, indent=2))
 
 
@@ -299,11 +792,13 @@ def cmd_suite_check(args: argparse.Namespace) -> None:
     losses = sum(1 for x in deltas if x < -args.eps)
     ties = n - wins - losses
     mean_gain = sum(deltas) / n
+    sorted_d = sorted(deltas)
+    median_gain = sorted_d[n // 2] if n % 2 == 1 else 0.5 * (sorted_d[n // 2 - 1] + sorted_d[n // 2])
     total_pos = sum(x for x in deltas if x > 0)
     max_single = max(deltas)
+    worst_loss = min(deltas)
     max_share = (max_single / total_pos) if total_pos > 0 else 0.0
 
-    # Exact two-sided sign test over non-zero tasks
     k_nz = wins + losses
     if k_nz == 0:
         sign_p = 1.0
@@ -313,6 +808,14 @@ def cmd_suite_check(args: argparse.Namespace) -> None:
         sign_p = min(1.0, 2.0 * prob)
 
     flags = []
+    if mean_gain <= 0.0:
+        flags.append(f"MEAN_GAIN_NONPOSITIVE(mean={mean_gain:.6f}<=0)")
+    if median_gain <= 0.0:
+        flags.append(f"MEDIAN_GAIN_NONPOSITIVE(median={median_gain:.6f}<=0)")
+    if worst_loss < -args.eps and total_pos > 0 and abs(worst_loss) >= total_pos:
+        flags.append(f"CATASTROPHIC_LOSS(worst={worst_loss:.6f} wipes out total_pos={total_pos:.6f})")
+    if wins <= losses:
+        flags.append(f"WINS_DO_NOT_EXCEED_LOSSES({wins}W/{losses}L)")
     if max_share > 0.50 and wins > 1:
         flags.append(f"OUTLIER_DOMINATED(1 task carries {max_share*100:.1f}% of total gain)")
     if wins / n < 0.5:
@@ -328,11 +831,14 @@ def cmd_suite_check(args: argparse.Namespace) -> None:
         "losses": losses,
         "activation_rate": round(wins / n, 4),
         "mean_gain": round(mean_gain, 6),
+        "median_gain": round(median_gain, 6),
+        "worst_loss": round(worst_loss, 6),
         "max_single_task_share": round(max_share, 4),
         "exact_sign_test_p": round(sign_p, 6),
         "flags": flags,
         "verdict": "UNIVERSAL_CLAIM_OK" if not flags else "QUALIFY_CLAIM",
     }
+    write_receipt(args.audit_log, out)
     print(json.dumps(out, indent=2))
 
 
@@ -345,36 +851,51 @@ def main() -> None:
     pd.add_argument("--val", required=True)
     pd.add_argument("--drop-cols", default="")
     pd.add_argument("--strict", action="store_true")
+    pd.add_argument("--audit-log", default=None, help="Optional JSONL path to append verifiable audit receipt")
     pd.set_defaults(func=cmd_duplicates)
 
-    pl = sub.add_parser("leak-scan", help="Univariate single-feature target leakage scan")
+    pg = sub.add_parser("groups", help="Entity/group ID overlap check between train and val CSVs")
+    pg.add_argument("--train", required=True)
+    pg.add_argument("--val", required=True)
+    pg.add_argument("--group-col", required=True)
+    pg.add_argument("--strict", action="store_true")
+    pg.add_argument("--audit-log", default=None)
+    pg.set_defaults(func=cmd_groups)
+
+    pl = sub.add_parser("leak-scan", help="Univariate & nonlinear/categorical single-feature target leakage scan")
     pl.add_argument("--csv", required=True)
     pl.add_argument("--target", required=True)
     pl.add_argument("--threshold", type=float, default=0.92)
+    pl.add_argument("--mi-threshold", type=float, default=0.85)
     pl.add_argument("--strict", action="store_true")
+    pl.add_argument("--audit-log", default=None)
     pl.set_defaults(func=cmd_leak_scan)
 
-    pt = sub.add_parser("temporal", help="Lag-1 autocorrelation check to catch sequential datasets")
+    pt = sub.add_parser("temporal", help="Lag-1 autocorrelation, stickiness & time/order column detector")
     pt.add_argument("--csv", required=True)
     pt.add_argument("--target", required=True)
     pt.add_argument("--threshold", type=float, default=0.35)
+    pt.add_argument("--audit-log", default=None)
     pt.set_defaults(func=cmd_temporal)
 
-    pc = sub.add_parser("calibration", help="LogLoss, Brier, ROC-AUC, ECE & extreme-tail bias")
+    pc = sub.add_parser("calibration", help="Binary LogLoss, Brier, ROC-AUC, ECE & extreme-tail bias")
     pc.add_argument("--y-true", required=True)
     pc.add_argument("--y-prob", required=True)
     pc.add_argument("--bins", type=int, default=10)
+    pc.add_argument("--audit-log", default=None)
     pc.set_defaults(func=cmd_calibration)
 
-    ps = sub.add_parser("significance", help="Paired Diebold-Mariano test with optional Newey-West HAC lag")
+    ps = sub.add_parser("significance", help="Paired HLN Diebold-Mariano Student-t test with optional Newey-West HAC lag")
     ps.add_argument("--base", required=True)
     ps.add_argument("--cand", required=True)
     ps.add_argument("--hac-lag", type=int, default=0)
+    ps.add_argument("--audit-log", default=None)
     ps.set_defaults(func=cmd_significance)
 
-    psu = sub.add_parser("suite-check", help="Check activation rate, outlier dominance & exact sign-test p-value")
+    psu = sub.add_parser("suite-check", help="Check mean/median gain, catastrophic loss, outlier dominance & sign test")
     psu.add_argument("--deltas", required=True, help="Comma-separated gains (positive = improvement)")
     psu.add_argument("--eps", type=float, default=1e-6)
+    psu.add_argument("--audit-log", default=None)
     psu.set_defaults(func=cmd_suite_check)
 
     args = p.parse_args()

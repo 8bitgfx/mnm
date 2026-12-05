@@ -120,14 +120,34 @@ function resolveAgents(agentFlag) {
   return [agentFlag];
 }
 
-function checkPython() {
+function checkPythonBin() {
   for (const bin of ["python3", "python"]) {
     const r = spawnSync(bin, ["--version"], { encoding: "utf8" });
     if (r.status === 0) {
-      return (r.stdout || r.stderr || "").trim();
+      return { bin, version: (r.stdout || r.stderr || "").trim() };
     }
   }
   return null;
+}
+
+function checkPython() {
+  const found = checkPythonBin();
+  return found ? found.version : null;
+}
+
+function smokeCheckScripts(pyBin) {
+  const scripts = ["audit.py", "ledger.py", "memory.py", "chat.py"];
+  const results = [];
+  for (const name of scripts) {
+    const full = path.join(SKILL_SRC, "scripts", name);
+    if (!fs.existsSync(full)) {
+      results.push({ name, ok: false, detail: "missing" });
+      continue;
+    }
+    const r = spawnSync(pyBin, [full, "--help"], { encoding: "utf8" });
+    results.push({ name, ok: r.status === 0, detail: r.status === 0 ? "ok" : (r.stderr || "failed").trim() });
+  }
+  return results;
 }
 
 function cmdInstall(agentFlag, dryRun) {
@@ -175,10 +195,18 @@ function cmdUninstall(agentFlag, dryRun) {
 }
 
 function cmdDoctor() {
-  const py = checkPython();
+  const pyInfo = checkPythonBin();
+  const py = pyInfo ? pyInfo.version : null;
   console.log(`[${py ? "ok  " : "warn"}] Python: ${py || "not found (Python 3.9+ required for scripts)"}`);
   console.log(`[ok  ] Node.js: ${process.version}`);
   console.log(`[ok  ] Skill source: ${SKILL_SRC}`);
+  if (pyInfo) {
+    const checks = smokeCheckScripts(pyInfo.bin);
+    const failed = checks.filter((c) => !c.ok);
+    console.log(
+      `[${failed.length ? "warn" : "ok  "}] Scripts: ${checks.map((c) => `${c.name}=${c.detail}`).join(", ")}`
+    );
+  }
   for (const [id, host] of Object.entries(HOSTS)) {
     const targets = host.targets();
     const present = targets.filter((t) => fs.existsSync(path.join(t, "SKILL.md")));

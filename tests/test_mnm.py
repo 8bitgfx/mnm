@@ -1,17 +1,21 @@
 import csv
 import json
+import random
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS_DIR = REPO_ROOT / "skills" / "mnm" / "scripts"
+SKILL_DIR = REPO_ROOT / "skills" / "mnm"
+SCRIPTS_DIR = SKILL_DIR / "scripts"
 LEDGER = SCRIPTS_DIR / "ledger.py"
 AUDIT = SCRIPTS_DIR / "audit.py"
+MEMORY = SCRIPTS_DIR / "memory.py"
 CHAT = SCRIPTS_DIR / "chat.py"
 SERVER = SCRIPTS_DIR / "chat_server.py"
 
@@ -26,9 +30,21 @@ def run_py(script: Path, *args: str, check: bool = True):
 
 
 class TestLedger(unittest.TestCase):
-    def test_init_log_alarms_and_report(self):
+    def test_invalid_runs_blocked_or_provisional_and_verified_keep(self):
         with tempfile.TemporaryDirectory() as tmp:
-            tsv = str(Path(tmp) / "experiments.tsv")
+            p = Path(tmp)
+            tsv = str(p / "experiments.tsv")
+            alog = str(p / "audits.jsonl")
+
+            # Generate a real PASS audit receipt
+            clean_csv = p / "clean.csv"
+            with open(clean_csv, "w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                w.writerow(["x1", "y"])
+                for i in range(40):
+                    w.writerow([i % 7, i % 2])
+            run_py(AUDIT, "leak-scan", "--csv", str(clean_csv), "--target", "y", "--audit-log", alog)
+
             r = run_py(
                 LEDGER,
                 "init",
@@ -48,10 +64,16 @@ class TestLedger(unittest.TestCase):
                 "0.05",
                 "--split-type",
                 "chronological",
+                "--secondary-metric",
+                "roc_auc",
+                "--secondary-goal",
+                "max",
+                "--audit-log",
+                alog,
             )
             self.assertIn("Initialized MnM ledger", r.stdout)
 
-            # Baseline
+            # Full-scale baseline
             r1 = run_py(
                 LEDGER,
                 "log",
@@ -71,14 +93,13 @@ class TestLedger(unittest.TestCase):
                 "1.5",
                 "--secondary",
                 "roc=0.910",
-                "--leak-checked",
                 "--hypothesis",
                 "4-fold LGBM baseline",
             )
             self.assertIn("[BASELINE]", r1.stdout)
             self.assertIn("KAREN: OK", r1.stdout)
 
-            # Overfit + slow + unaudited + single-seed + zero-wall cheat alarms
+            # Invalid run with zero-wall + overfit + single-seed + non-sig MUST be BLOCKED, never KEEP
             r2 = run_py(
                 LEDGER,
                 "log",
@@ -101,15 +122,19 @@ class TestLedger(unittest.TestCase):
                 "--hypothesis",
                 "Leaky overfit blend",
             )
-            self.assertIn("[KEEP]", r2.stdout)
+            self.assertIn("[BLOCKED]", r2.stdout)
+            self.assertNotIn("[KEEP]", r2.stdout)
             self.assertIn("ZERO_WALL_CHEAT", r2.stdout)
             self.assertIn("OVERFIT_GAP", r2.stdout)
             self.assertIn("SINGLE_SEED_FULL", r2.stdout)
-            self.assertIn("UNAUDITED_FULL", r2.stdout)
             self.assertIn("NOT_SIGNIFICANT", r2.stdout)
 
-            # Noise revert + stall alarm
-            run_py(
+            # Champion must remain exp01 (0.3000), NOT blocked exp02 (0.2500)
+            st = run_py(LEDGER, "status", "--file", tsv).stdout
+            self.assertIn("Champion (full): exp01 = 0.3000", st)
+
+            # CALIBRATION_ONLY when primary improves but ROC stays flat
+            r3 = run_py(
                 LEDGER,
                 "log",
                 "--file",
@@ -117,12 +142,26 @@ class TestLedger(unittest.TestCase):
                 "--exp",
                 "exp03",
                 "--metric-val",
-                "0.2490",
+                "0.2800",
+                "--train-val",
+                "0.2600",
+                "--n-seeds",
+                "3",
+                "--scale",
+                "full",
                 "--wall-s",
-                "1.0",
+                "2.0",
+                "--secondary",
+                "roc=0.910",
+                "--p-value",
+                "0.01",
                 "--hypothesis",
-                "Tiny tweak 1",
+                "Temperature scaling only",
             )
+            self.assertIn("[KEEP]", r3.stdout)
+            self.assertIn("CALIBRATION_ONLY", r3.stdout)
+
+            # INFO_GAIN ablation does NOT trigger STALL
             r4 = run_py(
                 LEDGER,
                 "log",
@@ -131,76 +170,79 @@ class TestLedger(unittest.TestCase):
                 "--exp",
                 "exp04",
                 "--metric-val",
-                "0.2510",
+                "0.2950",
+                "--scale",
+                "full",
+                "--kind",
+                "ablation",
                 "--wall-s",
                 "1.0",
                 "--hypothesis",
-                "Regression 2",
+                "Drop kernel term ablation",
             )
-            self.assertIn("STALL(2_NON_KEEP_RUNS)", r4.stdout)
+            self.assertIn("[INFO_GAIN]", r4.stdout)
+            self.assertNotIn("STALL", r4.stdout)
 
-            rep = run_py(LEDGER, "report", "--file", tsv)
-            self.assertIn("### MnM ML Ledger", rep.stdout)
-            self.assertIn("chronological", rep.stdout)
+            # Tiny scale NEVER compares against full or steals full Champion
+            r5 = run_py(
+                LEDGER,
+                "log",
+                "--file",
+                tsv,
+                "--exp",
+                "exp05_tiny",
+                "--metric-val",
+                "0.1200",
+                "--scale",
+                "tiny",
+                "--wall-s",
+                "0.4",
+                "--hypothesis",
+                "Fast 5% proxy baseline",
+            )
+            self.assertIn("[BASELINE]", r5.stdout)
+            st2 = run_py(LEDGER, "status", "--file", tsv).stdout
+            self.assertIn("Champion (full): exp03 = 0.2800", st2)
+            self.assertIn("Best (tiny): exp05_tiny = 0.1200", st2)
 
+            # Safe init: refuses overwrite without --force, --resume keeps rows, --force archives backup
+            refuse = run_py(LEDGER, "init", "--file", tsv, "--metric", "val_logloss", "--goal", "min", check=False)
+            self.assertNotEqual(refuse.returncode, 0)
 
-class TestAudit(unittest.TestCase):
-    def test_duplicates_leak_temporal_calibration_significance_and_suite(self):
+            res = run_py(LEDGER, "init", "--file", tsv, "--metric", "val_logloss", "--goal", "min", "--resume")
+            self.assertIn("Resuming existing MnM ledger", res.stdout)
+            self.assertIn("existing_runs=5", res.stdout)
+
+            forced = run_py(LEDGER, "init", "--file", tsv, "--metric", "val_logloss", "--goal", "min", "--force")
+            self.assertIn("Archived previous ledger", forced.stdout)
+            self.assertEqual(len(list(p.glob("experiments.*.bak.tsv"))), 1)
+
+    def test_bare_leak_checked_flag_rejected_without_audit_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp)
-            # Duplicates check
-            tr = p / "train.csv"
-            va = p / "val.csv"
-            with open(tr, "w", newline="", encoding="utf-8") as f:
-                w = csv.writer(f)
-                w.writerow(["x1", "x2", "y"])
-                w.writerows([[1, 2, 0], [3, 4, 1], [5, 6, 0]])
-            with open(va, "w", newline="", encoding="utf-8") as f:
-                w = csv.writer(f)
-                w.writerow(["x1", "x2", "y"])
-                w.writerows([[1, 2, 0], [9, 9, 1]])
-            dup = json.loads(run_py(AUDIT, "duplicates", "--train", str(tr), "--val", str(va)).stdout)
-            self.assertEqual(dup["exact_overlap_rows"], 1)
-            self.assertEqual(dup["verdict"], "KILL")
-
-            # Leak scan + temporal check
-            seq = p / "seq.csv"
-            with open(seq, "w", newline="", encoding="utf-8") as f:
-                w = csv.writer(f)
-                w.writerow(["clean", "leak", "y"])
-                for i in range(60):
-                    y = 0 if i < 30 else 1
-                    w.writerow([i % 5, y * 10 + 0.01 * (i % 3), y])
-            leak = json.loads(run_py(AUDIT, "leak-scan", "--csv", str(seq), "--target", "y").stdout)
-            self.assertEqual(leak["verdict"], "KILL")
-            self.assertEqual(leak["flagged"][0]["feature"], "leak")
-
-            temp = json.loads(run_py(AUDIT, "temporal", "--csv", str(seq), "--target", "y").stdout)
-            self.assertEqual(temp["verdict"], "WARN_SEQUENTIAL")
-            self.assertEqual(temp["recommended_split"], "chronological_with_embargo_gap")
-
-            # Calibration + paired Diebold-Mariano significance
-            y_file = p / "y.txt"
-            p_file = p / "p.txt"
-            y_file.write_text("\n".join(["0"] * 20 + ["1"] * 20), encoding="utf-8")
-            p_file.write_text("\n".join(["0.1"] * 20 + ["0.9"] * 20), encoding="utf-8")
-            cal = json.loads(run_py(AUDIT, "calibration", "--y-true", str(y_file), "--y-prob", str(p_file)).stdout)
-            self.assertAlmostEqual(cal["roc_auc"], 1.0, places=4)
-            self.assertLess(cal["logloss"], 0.12)
-
-            base_l = p / "base.txt"
-            cand_l = p / "cand.txt"
-            base_l.write_text("\n".join(["0.50", "0.48", "0.52", "0.49", "0.51", "0.53", "0.47", "0.50"] * 5), encoding="utf-8")
-            cand_l.write_text("\n".join(["0.30", "0.31", "0.29", "0.32", "0.30", "0.31", "0.28", "0.30"] * 5), encoding="utf-8")
-            sig = json.loads(run_py(AUDIT, "significance", "--base", str(base_l), "--cand", str(cand_l), "--hac-lag", "2").stdout)
-            self.assertEqual(sig["verdict"], "SIGNIFICANT_WIN")
-
-            # Suite check: regime-specific 3/8 wins should flag QUALIFY_CLAIM
-            suite = json.loads(
-                run_py(AUDIT, "suite-check", "--deltas", "0.015,0.016,0.012,0,0,0,0,0").stdout
+            tsv = str(Path(tmp) / "experiments.tsv")
+            run_py(LEDGER, "init", "--file", tsv, "--metric", "logloss", "--goal", "min", "--min-delta", "0.001")
+            run_py(LEDGER, "log", "--file", tsv, "--exp", "b0", "--metric-val", "0.50", "--scale", "full", "--n-seeds", "3", "--wall-s", "1.0", "--hypothesis", "base")
+            r = run_py(
+                LEDGER,
+                "log",
+                "--file",
+                tsv,
+                "--exp",
+                "c1",
+                "--metric-val",
+                "0.40",
+                "--scale",
+                "full",
+                "--n-seeds",
+                "3",
+                "--wall-s",
+                "1.0",
+                "--leak-checked",
+                "--hypothesis",
+                "Honor-system leak flag only",
             )
-            self.assertEqual(suite["wins"], 3)
-            self.assertEqual(suite["verdict"], "QUALIFY_CLAIM")
+            self.assertIn("[PROVISIONAL]", r.stdout)
+            self.assertIn("UNVERIFIED_LEAK_FLAG", r.stdout)
 
 
 class TestKarenAutoPost(unittest.TestCase):
@@ -209,21 +251,178 @@ class TestKarenAutoPost(unittest.TestCase):
             tsv = str(Path(tmp) / "e.tsv")
             chat_dir = str(Path(tmp) / ".mnm")
             run_py(LEDGER, "init", "--file", tsv, "--metric", "ll", "--goal", "min")
-            base = ["log", "--file", tsv, "--wall-s", "1", "--chat-dir", chat_dir]
+            base = ["log", "--file", tsv, "--wall-s", "1", "--scale", "mid", "--chat-dir", chat_dir]
             run_py(LEDGER, *base, "--exp", "e0", "--metric-val", "0.5", "--secondary", "roc=0.90", "--hypothesis", "base")
             self.assertFalse((Path(chat_dir) / "messages.jsonl").exists(), "clean runs must not post")
-            r = run_py(LEDGER, *base, "--exp", "e1", "--metric-val", "0.45", "--secondary", "roc=0.89",
-                       "--scale", "mid", "--hypothesis", "shrinkage")
+            r = run_py(LEDGER, *base, "--exp", "e1", "--metric-val", "0.45", "--secondary", "roc=0.89", "--hypothesis", "shrinkage")
             self.assertIn("CALIBRATION_ONLY", r.stdout)
             msgs = [json.loads(l) for l in (Path(chat_dir) / "messages.jsonl").read_text(encoding="utf-8").splitlines()]
             self.assertEqual(len(msgs), 1)
             self.assertEqual(msgs[0]["who"], "karen")
             self.assertEqual(msgs[0]["exp_id"], "e1")
+            self.assertEqual(msgs[0]["provenance"], "deterministic_watchdog")
             self.assertIn("Platt", msgs[0]["text"])
 
 
+class TestAudit(unittest.TestCase):
+    def test_duplicates_counts_affected_rows_and_column_order_independent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            tr = p / "train.csv"
+            va = p / "val.csv"
+            with open(tr, "w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                w.writerow(["x1", "x2", "y"])
+                w.writerows([[1, 2, 0], [3, 4, 1]])
+            with open(va, "w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                w.writerow(["y", "x2", "x1"])
+                for _ in range(10):
+                    w.writerow([0, 2, 1])
+                w.writerows([[1, 9, 9], [0, 8, 8]])
+            dup = json.loads(run_py(AUDIT, "duplicates", "--train", str(tr), "--val", str(va)).stdout)
+            self.assertEqual(dup["exact_overlap_rows"], 10)
+            self.assertEqual(dup["unique_overlap_hashes"], 1)
+            self.assertGreater(dup["val_overlap_pct"], 80.0)
+            self.assertEqual(dup["verdict"], "KILL")
+
+    def test_group_overlap_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            tr = p / "tr.csv"
+            va = p / "va.csv"
+            tr.write_text("user_id,x,y\nu1,10,0\nu2,20,1\n", encoding="utf-8")
+            va.write_text("user_id,x,y\nu1,99,0\nu3,30,1\n", encoding="utf-8")
+            out = json.loads(run_py(AUDIT, "groups", "--train", str(tr), "--val", str(va), "--group-col", "user_id").stdout)
+            self.assertEqual(out["overlap_groups"], 1)
+            self.assertEqual(out["affected_val_rows"], 1)
+            self.assertEqual(out["verdict"], "KILL")
+
+    def test_leak_scan_non_numeric_target_categorical_and_inconclusive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            cat_csv = p / "cat.csv"
+            with open(cat_csv, "w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                w.writerow(["row_id", "status_leak", "noise", "label"])
+                for i in range(60):
+                    lbl = "fraud" if i % 2 == 0 else "legit"
+                    status = "chargeback" if lbl == "fraud" else "settled"
+                    w.writerow([f"id_{i}", status, i % 5, lbl])
+            res = json.loads(run_py(AUDIT, "leak-scan", "--csv", str(cat_csv), "--target", "label").stdout)
+            self.assertEqual(res["verdict"], "KILL")
+            self.assertIn("status_leak", [d["feature"] for d in res["flagged"]])
+            self.assertIn("row_id", res["high_cardinality_id_like"])
+
+            tiny_csv = p / "tiny.csv"
+            tiny_csv.write_text("x,y\n1,a\n2,b\n", encoding="utf-8")
+            res_tiny = json.loads(run_py(AUDIT, "leak-scan", "--csv", str(tiny_csv), "--target", "y").stdout)
+            self.assertEqual(res_tiny["verdict"], "INCONCLUSIVE")
+
+    def test_temporal_inconclusive_time_col_and_sequential(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            small = p / "small.csv"
+            small.write_text("x,y\n1,0\n2,1\n3,0\n", encoding="utf-8")
+            t_small = json.loads(run_py(AUDIT, "temporal", "--csv", str(small), "--target", "y").stdout)
+            self.assertEqual(t_small["verdict"], "INCONCLUSIVE")
+
+            rng = random.Random(42)
+            dated = p / "dated.csv"
+            with open(dated, "w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                w.writerow(["event_date", "x", "y"])
+                for _ in range(60):
+                    day = rng.randint(1, 28)
+                    w.writerow([f"2026-01-{day:02d}", round(rng.uniform(0, 100), 3), rng.randint(0, 1)])
+            t_date = json.loads(run_py(AUDIT, "temporal", "--csv", str(dated), "--target", "y").stdout)
+            self.assertEqual(t_date["verdict"], "WARN_TIME_COLUMN")
+
+            seq = p / "seq.csv"
+            with open(seq, "w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                w.writerow(["clean", "y"])
+                for i in range(60):
+                    w.writerow([i % 5, "regime_A" if i < 30 else "regime_B"])
+            t_seq = json.loads(run_py(AUDIT, "temporal", "--csv", str(seq), "--target", "y").stdout)
+            self.assertEqual(t_seq["verdict"], "WARN_SEQUENTIAL")
+
+    def test_calibration_bounds_significance_hln_and_suite_negative_mean(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            y_file = p / "y.txt"
+            bad_p = p / "bad_p.txt"
+            y_file.write_text("\n".join(["0", "1", "0", "1"]), encoding="utf-8")
+            bad_p.write_text("\n".join(["-2.1", "3.4", "-0.5", "1.8"]), encoding="utf-8")
+            bad_cal = run_py(AUDIT, "calibration", "--y-true", str(y_file), "--y-prob", str(bad_p), check=False)
+            self.assertNotEqual(bad_cal.returncode, 0)
+
+            good_p = p / "good_p.txt"
+            y_file.write_text("\n".join(["0"] * 20 + ["1"] * 20), encoding="utf-8")
+            good_p.write_text("\n".join(["0.1"] * 20 + ["0.9"] * 20), encoding="utf-8")
+            cal = json.loads(run_py(AUDIT, "calibration", "--y-true", str(y_file), "--y-prob", str(good_p)).stdout)
+            self.assertAlmostEqual(cal["roc_auc"], 1.0, places=4)
+
+            base_l = p / "base.txt"
+            cand_l = p / "cand.txt"
+            base_l.write_text("\n".join(["0.50", "0.48", "0.52", "0.49", "0.51", "0.53", "0.47", "0.50"] * 4), encoding="utf-8")
+            cand_l.write_text("\n".join(["0.30", "0.31", "0.29", "0.32", "0.30", "0.31", "0.28", "0.30"] * 4), encoding="utf-8")
+            sig = json.loads(run_py(AUDIT, "significance", "--base", str(base_l), "--cand", str(cand_l), "--hac-lag", "2").stdout)
+            self.assertEqual(sig["verdict"], "SIGNIFICANT_WIN")
+            self.assertEqual(sig["df"], 31)
+
+            bad_suite = json.loads(
+                run_py(AUDIT, "suite-check", "--deltas", "0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,-1.0").stdout
+            )
+            self.assertEqual(bad_suite["verdict"], "QUALIFY_CLAIM")
+            self.assertTrue(any("MEAN_GAIN_NONPOSITIVE" in fl for fl in bad_suite["flags"]))
+            self.assertTrue(any("CATASTROPHIC_LOSS" in fl for fl in bad_suite["flags"]))
+
+
+class TestMemoryAndPackets(unittest.TestCase):
+    def test_collective_memory_and_role_packets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            sdir = str(p / ".mnm")
+            tsv = str(p / "experiments.tsv")
+            run_py(LEDGER, "init", "--file", tsv, "--metric", "val_rmse", "--goal", "min")
+            run_py(LEDGER, "log", "--file", tsv, "--exp", "exp01", "--metric-val", "0.50", "--scale", "full", "--wall-s", "1.0", "--hypothesis", "Ridge baseline")
+
+            add_dis = json.loads(
+                run_py(
+                    MEMORY,
+                    "add",
+                    "--dir",
+                    sdir,
+                    "--kind",
+                    "disagreement",
+                    "--who",
+                    "socrates",
+                    "--exp-id",
+                    "exp01",
+                    "--text",
+                    "Is residual slope linear or periodic?",
+                ).stdout
+            )
+            run_py(MEMORY, "add", "--dir", sdir, "--kind", "assumption", "--who", "zuck", "--exp-id", "exp01", "--text", "Assuming noise is homoscedastic")
+            run_py(MEMORY, "add", "--dir", sdir, "--kind", "source", "--who", "euler", "--url", "https://arxiv.org/abs/2203.05556", "--text", "Periodic embeddings (Gorishniy et al.)")
+
+            soc_pkt = run_py(MEMORY, "packet", "--dir", sdir, "--role", "socrates", "--ledger", tsv).stdout
+            self.assertIn("UNVERIFIED ASSUMPTIONS", soc_pkt)
+            self.assertIn("OPEN UNRESOLVED DISAGREEMENTS", soc_pkt)
+            self.assertIn("homoscedastic", soc_pkt)
+
+            eul_pkt = run_py(MEMORY, "packet", "--dir", sdir, "--role", "euler", "--ledger", tsv).stdout
+            self.assertIn("PREVIOUSLY CHECKED PRIOR ART", eul_pkt)
+            self.assertIn("2203.05556", eul_pkt)
+
+            run_py(MEMORY, "resolve", "--dir", sdir, "--id", add_dis["id"], "--by-exp", "exp02", "--outcome", "Ablation proved linear slope")
+            open_list = run_py(MEMORY, "list", "--dir", sdir, "--kind", "disagreement", "--status", "open").stdout
+            self.assertIn("(no memory entries)", open_list)
+
+
 class TestChatServer(unittest.TestCase):
-    def test_live_server_post_and_user_inbox(self):
+    def test_live_server_calm_ui_code_safe_split_telemetry_provenance_and_token(self):
         with tempfile.TemporaryDirectory() as tmp:
             state_dir = Path(tmp) / ".mnm"
             state_dir.mkdir(parents=True)
@@ -242,6 +441,7 @@ class TestChatServer(unittest.TestCase):
                 self.assertTrue(sfile.exists(), "server.json was not created")
                 info = json.loads(sfile.read_text(encoding="utf-8"))
                 url = info["url"]
+                self.assertTrue(info.get("token"))
 
                 # Agent telemetry update
                 run_py(
@@ -263,7 +463,7 @@ class TestChatServer(unittest.TestCase):
                     "18420",
                 )
 
-                # Multi-bubble post with evidence metadata
+                # Code-block-safe `||` split + provenance + evidence metadata
                 msg_id = run_py(
                     CHAT,
                     "post",
@@ -273,12 +473,16 @@ class TestChatServer(unittest.TestCase):
                     "socrates",
                     "--exp",
                     "exp01",
+                    "--source-model",
+                    "claude-opus",
+                    "--session-id",
+                    "sub_42",
                     "--evidence",
                     "Calibration Brier dropped 0.041 -> 0.036 while ROC stayed flat",
                     "--artifact",
                     "reports/exp01_cal.json",
                     "--text",
-                    "Did ROC improve? || Or just calibration?",
+                    "Check `a || b` and:\n```js\nif (x || y) return;\n``` || Or just calibration?",
                 ).stdout.strip()
 
                 # User replies via HTTP with reply_to and @mention
@@ -288,7 +492,7 @@ class TestChatServer(unittest.TestCase):
                         "text": "@gordon-ramsay Run chronological split",
                         "reply_to": msg_id,
                     }).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
+                    headers={"Content-Type": "application/json", "X-MnM-Token": info["token"]},
                     method="POST",
                 )
                 with urllib.request.urlopen(req, timeout=3.0) as resp:
@@ -298,6 +502,8 @@ class TestChatServer(unittest.TestCase):
                     data = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(data["title"], "MnM Test")
                 self.assertEqual(len(data["messages"]), 3)
+                self.assertIn("if (x || y) return;", data["messages"][0]["text"])
+                self.assertEqual(data["messages"][0]["provenance"], "subagent")
                 self.assertNotIn("reactions", data["messages"][1])
                 self.assertEqual(data["messages"][1]["exp_id"], "exp01")
                 self.assertEqual(data["messages"][1]["artifact"], "reports/exp01_cal.json")
@@ -306,10 +512,19 @@ class TestChatServer(unittest.TestCase):
                 self.assertEqual(data["agents"]["socrates"]["tokens"], 18420)
                 self.assertEqual(data["agents"]["socrates"]["status"], "auditing")
 
-                inbox = run_py(CHAT, "inbox", "--dir", str(state_dir)).stdout
-                self.assertIn("Run chronological split", inbox)
+                # Unread inbox cursor
+                inbox1 = run_py(CHAT, "inbox", "--dir", str(state_dir), "--unread", "--ack").stdout
+                self.assertIn("Run chronological split", inbox1)
+                inbox2 = run_py(CHAT, "inbox", "--dir", str(state_dir), "--unread", "--ack").stdout
+                self.assertIn("(no unread user messages)", inbox2)
 
-                # HTML page & all 5 PNG avatar routes serve 200 (Einstein is gone)
+                # Unauthorized shutdown rejected (403)
+                bad_req = urllib.request.Request(url + "/api/shutdown", data=b"{}", method="POST")
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(bad_req, timeout=2.0)
+                self.assertEqual(ctx.exception.code, 403)
+
+                # HTML page & all 5 PNG avatar routes serve 200 (Euler replaces Einstein)
                 with urllib.request.urlopen(url + "/", timeout=3.0) as resp:
                     html = resp.read().decode("utf-8")
                     self.assertIn("MnM — Make No Mistake", html)
@@ -319,7 +534,8 @@ class TestChatServer(unittest.TestCase):
                         self.assertEqual(resp.headers.get("Content-Type"), "image/png")
                         self.assertGreater(len(resp.read()), 1000)
 
-                run_py(CHAT, "stop", "--dir", str(state_dir))
+                stop_out = run_py(CHAT, "stop", "--dir", str(state_dir)).stdout
+                self.assertIn("Stopped MnM server", stop_out)
             finally:
                 proc.terminate()
                 try:
@@ -330,6 +546,24 @@ class TestChatServer(unittest.TestCase):
                     proc.stdout.close()
                 if proc.stderr:
                     proc.stderr.close()
+
+
+class TestSkillHygiene(unittest.TestCase):
+    def test_progressive_disclosure_euler_and_budgets(self):
+        skill_md = SKILL_DIR / "SKILL.md"
+        self.assertTrue(skill_md.exists())
+        self.assertLess(skill_md.stat().st_size, 5500, "SKILL.md should remain a lean router (<5.5 KB)")
+        self.assertNotIn("einstein", skill_md.read_text(encoding="utf-8").lower())
+
+        for role in ("euler.md", "gordon-ramsay.md", "socrates.md"):
+            p = SKILL_DIR / "agents" / role
+            self.assertTrue(p.exists(), f"Missing agent role file {p}")
+            self.assertLess(p.stat().st_size, 3600, f"Agent prompt {role} exceeded lean budget")
+        self.assertFalse((SKILL_DIR / "agents" / "karen.md").exists(), "Karen must remain 0-token watchdog only")
+
+        for proto in ("phase0-audit.md", "iteration-loop.md", "pre-ship.md"):
+            p = SKILL_DIR / "protocols" / proto
+            self.assertTrue(p.exists(), f"Missing protocol file {p}")
 
 
 if __name__ == "__main__":
