@@ -265,7 +265,7 @@ function checkPython() {
 }
 
 function smokeCheckScripts(pyBin) {
-  const scripts = ["audit.py", "checks.py", "ledger.py", "memory.py", "chat.py", "council.py", "asks.py", "vault.py", "jsonl.py"];
+  const scripts = ["audit.py", "checks.py", "ledger.py", "memory.py", "chat.py", "council.py", "asks.py", "vault.py", "jsonl.py", "sessions.py"];
   const results = [];
   for (const name of scripts) {
     const full = path.join(SKILL_SRC, "scripts", name);
