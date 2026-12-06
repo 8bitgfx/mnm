@@ -706,6 +706,7 @@ class TestEnforcement(unittest.TestCase):
         self.env.pop("MNM_REVIEWER", None)
         self.proj = self.root / "proj"
         (self.proj / ".mnm").mkdir(parents=True)
+        (self.proj / ".mnm" / "project.json").write_text("{}", encoding="utf-8")  # what mnm_start leaves
         (self.proj / "bench.py").write_text("import time\nt = time.time()\n", encoding="utf-8")
 
     def tearDown(self):
@@ -748,6 +749,33 @@ class TestEnforcement(unittest.TestCase):
         consult = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "consult", "--subject", "plan",
                                      "--wait").stdout)
         self.assertEqual(set(consult["roles"]), {"scout", "questioner"})
+
+    def test_guard_ignores_projects_that_never_used_mnm(self):
+        # Regression: the global config folder (~/.mnm) sat above every project, so the guard
+        # blocked every session on the machine. Neither it nor an unused .mnm/ is a project.
+        home = self.root / "home"
+        (home / ".mnm").mkdir(parents=True)
+        cfg = home / ".mnm" / "config.json"
+        cfg.write_text(json.dumps({"models": {"frontier": []}}), encoding="utf-8")
+        other = home / "work" / "app"
+        (other / ".mnm").mkdir(parents=True)  # empty: MnM never ran here
+        env = dict(self.env, MNM_CONFIG=str(cfg))
+        for event in ("prompt", "stop"):
+            r = self.py(GUARD, event, "--host", "claude", env=env,
+                        stdin=json.dumps({"cwd": str(other), "session_id": "s9", "prompt": "hi"}))
+            self.assertEqual(r.stdout.strip(), "", event)
+        self.assertFalse((home / ".mnm" / "session.json").exists())
+        self.assertFalse((home / ".mnm" / "guard.json").exists())
+
+    def test_guard_does_not_block_common_file_names(self):
+        # Regression: bare-name matching blocked `sed -i ... tsconfig.json` everywhere.
+        def pre(cmd):
+            return self.py(GUARD, "pretool", "--host", "claude",
+                           stdin=json.dumps({"cwd": str(self.proj), "tool_name": "Bash", "tool_input": {"command": cmd}})).stdout
+        self.assertEqual(pre("sed -i s/a/b/ tsconfig.json"), "")
+        self.assertEqual(pre("echo {} > tests/fixtures/guard.json"), "")
+        self.assertIn("deny", pre("echo {} > .mnm/audits.jsonl"))
+        self.assertIn("deny", pre(f"echo x > {self.cfg}"))
 
     def test_detached_council_survives_concurrent_polling(self):
         self.set_models(["codex:gpt-test"])

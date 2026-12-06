@@ -50,10 +50,16 @@ def now_iso() -> str:
 
 
 def find_state(cwd: str) -> Optional[Path]:
+    """Nearest project .mnm/ folder. The global config folder (~/.mnm) is not a project, and a
+    folder only counts once MnM has worked there (project.json, audits or memory)."""
+    config_dir = Path(mnmconfig.CONFIG_PATH).resolve().parent
     p = Path(cwd or ".").resolve()
     for d in [p] + list(p.parents):
-        if (d / ".mnm").is_dir():
-            return d / ".mnm"
+        cand = d / ".mnm"
+        if not cand.is_dir() or cand.resolve() == config_dir:
+            continue
+        if any((cand / f).exists() for f in ("project.json", "audits.jsonl", "memory.jsonl")):
+            return cand
     return None
 
 
@@ -189,6 +195,24 @@ def on_prompt(payload: dict, state: Optional[Path]) -> Optional[str]:
     return ctx
 
 
+def _mentions(cmd: str, prot: List[Path], state: Optional[Path]) -> bool:
+    """Does a shell command name a protected file? Bare names like config.json or guard.json are too
+    common (tsconfig.json), so match full paths and `.mnm/<file>`; only the ledger, whose name the
+    project chose, matches by bare name."""
+    c = cmd.replace("\\", "/")
+    needles = []
+    for p in prot:
+        full = str(p).replace("\\", "/")
+        needles.append(full)
+        if p.parent.name == ".mnm":
+            needles.append(".mnm/" + p.name)
+    if state:
+        meta = _load(state / "project.json", {})
+        if meta.get("ledger"):
+            needles.append(Path(meta["ledger"]).name)
+    return any(n and n in c for n in needles)
+
+
 def on_pretool(payload: dict, state: Optional[Path]) -> Optional[str]:
     tool = str(payload.get("tool_name") or "")
     ti = payload.get("tool_input") or {}
@@ -205,8 +229,7 @@ def on_pretool(payload: dict, state: Optional[Path]) -> Optional[str]:
         cmd = " ".join(map(str, ti["command"]))
     if not cmd:
         return None
-    names = [p.name for p in prot if p.name] + [".mnm/council", ".mnm\\council"]
-    mentions = any(n and n in cmd for n in names)
+    mentions = _mentions(cmd, prot, state)
     if tool == "apply_patch" and mentions:
         return "MnM guard: patches may not touch MnM's records."
     if mentions and WRITE_HINT.search(cmd) and not OUR_SCRIPTS.search(cmd):
