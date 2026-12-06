@@ -1310,6 +1310,99 @@ class TestPanelPorts(unittest.TestCase):
                 self.assertFalse((d / "server.json").exists())
 
 
+class TestSessions(unittest.TestCase):
+    def test_each_chat_gets_its_own_session_and_the_panel_shows_one_at_a_time(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            proj = Path(tmp) / "proj"
+            proj.mkdir()
+            cfg = Path(tmp) / "config.json"
+            cfg.write_text(json.dumps({"viewer": "off", "models": {"frontier": ["codex:gpt-test"]}}), encoding="utf-8")
+            env = dict(os.environ, MNM_CONFIG=str(cfg), MNM_PROJECT_DIR=str(proj))
+            env.pop("MNM_SESSION", None)
+            code = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import mcp_server
+srv = mcp_server.Server()
+out = [srv.t_start({"goal": "make the parser 2x faster", "mode": "investigate"})]
+st = srv.state()
+import subprocess
+subprocess.run([sys.executable, os.path.join(sys.argv[1], "chat.py"), "post", "--dir", str(st), "--who", "builder", "--text", "first try"], check=True)
+out.append(srv.t_start({"goal": "make the parser 2x faster on real logs", "mode": "investigate"}))
+out.append(srv.t_start({"goal": "retry with a new idea", "mode": "investigate", "session": "new"}))
+print(json.dumps({"out": out, "sid": srv.session}))
+"""
+            runs = []
+            for _ in range(2):  # two chats = two MCP server processes
+                r = subprocess.run([sys.executable, "-c", code, str(SCRIPTS_DIR)], capture_output=True, text=True, env=env, cwd=str(proj))
+                self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+                runs.append(json.loads(r.stdout.strip().splitlines()[-1]))
+            first = runs[0]["out"]
+            self.assertIn("New session", first[0])
+            self.assertIn("Continuing session", first[1], "a second mnm_start in the same chat keeps the session")
+            self.assertIn("New session", first[2], "session=new starts a fresh try")
+            self.assertIn("New session", runs[1]["out"][0], "a new chat starts a new session")
+            sys.path.insert(0, str(SCRIPTS_DIR))
+            import sessions
+            import chat_server
+            st = proj / ".mnm"
+            ss = sessions.all_sessions(st)
+            self.assertEqual(len(ss), 4)
+            self.assertEqual(ss[0]["goals"], ["make the parser 2x faster", "make the parser 2x faster on real logs"])
+            self.assertEqual(ss[1]["goals"], ["retry with a new idea"])
+            msgs = [json.loads(x) for x in (st / "messages.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+            self.assertTrue(all(m.get("session") for m in msgs), "every message is tagged with its session")
+            latest = chat_server.read_state(st, None)
+            self.assertEqual(latest["session"], ss[-1]["id"])
+            self.assertTrue(all(m["session"] == ss[-1]["id"] for m in latest["messages"]))
+            self.assertEqual(len(latest["sessions"]), 4)
+            older = chat_server.read_state(st, None, ss[0]["id"])
+            self.assertIn("first try", [m["text"] for m in older["messages"]])
+            self.assertNotIn("first try", [m["text"] for m in latest["messages"]])
+            self.assertEqual(chat_server.read_state(st, None, "earlier")["messages"], [])
+            sys.path.insert(0, str(SCRIPTS_DIR))
+            import council
+            rec = {"goals": ["retry with a new idea"]}
+            self.assertEqual(council._goals(st, rec), "1. retry with a new idea", "the Referee judges against the session's goal")
+
+    def test_an_outdated_panel_for_the_project_is_replaced_not_duplicated(self):
+        import shutil
+        import urllib.request
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            old = Path(tmp) / "old_scripts"
+            shutil.copytree(SCRIPTS_DIR, old, ignore=shutil.ignore_patterns("__pycache__"))
+            with open(old / "chat_server.py", "a", encoding="utf-8") as f:
+                f.write("\n# an older build\n")
+            st = Path(tmp) / "proj" / ".mnm"
+            st.mkdir(parents=True)
+            env = dict(os.environ, MNM_CONFIG=str(Path(tmp) / "config.json"))
+            r = subprocess.run([sys.executable, str(old / "chat.py"), "start", "--dir", str(st), "--no-open"], capture_output=True, text=True, env=env)
+            self.assertIn("MnM live", r.stdout, r.stderr)
+            before = json.loads((st / "server.json").read_text(encoding="utf-8"))
+            try:
+                r = subprocess.run([sys.executable, str(CHAT), "start", "--dir", str(st), "--no-open"], capture_output=True, text=True, env=env)
+                self.assertIn("MnM live", r.stdout, r.stderr)
+                after = json.loads((st / "server.json").read_text(encoding="utf-8"))
+                self.assertNotEqual(before["pid"], after["pid"], "the outdated panel was kept")
+                self.assertEqual(before["port"], after["port"], "the new panel took the old one's port instead of opening a second")
+                with self.assertRaises(Exception):
+                    _pid_alive_or_raise(before["pid"])
+                ident = json.loads(urllib.request.urlopen(after["url"] + "/api/id", timeout=3).read())
+                self.assertTrue(ident.get("build"))
+            finally:
+                subprocess.run([sys.executable, str(CHAT), "stop", "--dir", str(st)], capture_output=True, env=env)
+
+
+def _pid_alive_or_raise(pid: int) -> None:
+    """Raises when the process is gone."""
+    if os.name == "nt":
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        if str(pid) not in out:
+            raise ProcessLookupError(pid)
+    else:
+        os.kill(pid, 0)
+
+
 class TestChatServer(unittest.TestCase):
     def test_live_server_calm_ui_code_safe_split_telemetry_provenance_and_token(self):
         with tempfile.TemporaryDirectory() as tmp:

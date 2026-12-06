@@ -35,6 +35,9 @@ else:
 
 def append(path, records: Iterable[dict]) -> None:
     path = Path(path)
+    sid = os.environ.get("MNM_SESSION")
+    if sid:  # tag what this chat writes, so the panel can show one session at a time
+        records = [dict(r, session=r.get("session") or sid) if isinstance(r, dict) else r for r in records]
     data = "".join(json.dumps(r) + "\n" for r in records)
     if not data:
         return

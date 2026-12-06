@@ -190,7 +190,9 @@ def _packet(state_dir: Path, role: str, ledger: Optional[str]) -> str:
         return f"(packet unavailable: {e})"
 
 
-def _goals(state_dir: Path) -> str:
+def _goals(state_dir: Path, rec: Optional[dict] = None) -> str:
+    if rec and rec.get("goals"):  # the session's own goal, fixed when the council started
+        return "\n".join(f"{i}. {g}" for i, g in enumerate(rec["goals"], 1))
     try:
         meta = json.loads((state_dir / "project.json").read_text(encoding="utf-8"))
     except Exception:
@@ -208,7 +210,7 @@ def build_prompt(state_dir: Path, rec: dict, role: str, contract: Optional[str] 
         f"# Stage: {rec['stage']}\n# What to review\n{rec['subject']}",
     ]
     if role == "referee":
-        parts.insert(3, "# ORIGINAL GOAL (what the user asked for; later goals follow)\n" + _goals(state_dir))
+        parts.insert(3, "# ORIGINAL GOAL (what the user asked for; later goals follow)\n" + _goals(state_dir, rec))
         sc = (rec.get("roles") or {}).get("scout") or {}
         if sc.get("status") == "OK" and rec.get("stage") != "chat":
             parts.insert(4, "# The Scout's findings this round (what already exists; judge novelty against them)\n"
@@ -349,7 +351,7 @@ def _quote_ok(ev: str, rec: Optional[dict], state_dir: Path) -> bool:
     m = re.match(r"\s*quote:\s*[\"'\u201c]?(.+?)[\"'\u201d]?\s*$", ev or "", re.S | re.I)
     if not m or len(m.group(1).strip()) < 8:
         return False
-    hay = _norm((rec or {}).get("subject", "")) + " " + _norm(_goals(state_dir))
+    hay = _norm((rec or {}).get("subject", "")) + " " + _norm(_goals(state_dir, rec))
     return _norm(m.group(1)) in hay
 
 
@@ -822,6 +824,11 @@ def start_job(state_dir: Path, stage: str, subject: str, files: List[str], domai
            "roles": {r: {"status": "running", "cli": pick["cli"], "model": pick["model"], "family": pick["family"],
                          "cross_family": pick["cross_family"]} for r in roles}}
     rec.update(extra or {})
+    sid = rec.get("session") or os.environ.get("MNM_SESSION")
+    if sid:
+        import sessions
+        rec["session"] = sid
+        rec.setdefault("goals", (sessions.get(state_dir, sid) or {}).get("goals") or [])
     write_job(state_dir, rec)
     for r in roles:
         _py("chat.py", "agent", "--dir", str(state_dir), "--who", r, "--model", pick["model"], "--provider", PROVIDER_NAME.get(pick["family"], pick["family"]),
@@ -848,6 +855,8 @@ def debate_on() -> bool:
 
 def run_job(state_dir: Path, job: str) -> None:
     rec = read_job(state_dir, job)
+    if rec.get("session"):
+        os.environ["MNM_SESSION"] = rec["session"]  # role messages land in this council's session
     lock = threading.Lock()
     later = ["referee"] if "referee" in rec["roles"] and "scout" in rec["roles"] and rec["stage"] != "chat" else []
     threads = {r: threading.Thread(target=run_role, args=(state_dir, rec, r, lock)) for r in rec["roles"] if r not in later}

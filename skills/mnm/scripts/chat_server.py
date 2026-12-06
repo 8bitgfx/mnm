@@ -33,21 +33,29 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from ledger import read_rows, select_champions
 import asks as asks_mod
+import hashlib
+import sessions
+
+BUILD = hashlib.sha1(Path(__file__).read_bytes()).hexdigest()[:12]  # chat.py replaces a panel running older code
 
 JOB_RE = re.compile(r"^c_[0-9a-f]{6,20}$")
 
 
-def council_live(state_dir: Path) -> list:
-    """The last 20 councils, each as a compact summary for the panel's cards (no bulky replies)."""
+def council_live(state_dir: Path, sid: Optional[str] = "*") -> list:
+    """The session's last 20 councils, each as a compact summary for the panel's cards (no bulky replies)."""
     out = []
     d = state_dir / "council"
     if not d.is_dir():
         return out
-    for f in sorted(d.glob("c_*.json"), key=lambda x: x.stat().st_mtime)[-20:]:
+    recs = []
+    for f in sorted(d.glob("c_*.json"), key=lambda x: x.stat().st_mtime):
         try:
             rec = json.loads(f.read_text(encoding="utf-8"))
         except Exception:
             continue
+        if sid == "*" or sessions.belongs(rec, sid):
+            recs.append(rec)
+    for rec in recs[-20:]:
         roles = {}
         for r, sl in (rec.get("roles") or {}).items():
             deb = sl.get("debate") or {}
@@ -91,20 +99,28 @@ def role_summary(role: str, sl: dict) -> dict:
     return s
 
 
-def question_tree(state_dir: Path) -> list:
+def question_tree(state_dir: Path, sid: Optional[str] = "*") -> list:
     """The Socratic loop as data: questions with parent links, answers and status (newest 80)."""
     try:
         import memory
         entries = memory.load_entries(state_dir)
     except Exception:
         return []
-    qs = [e for e in entries if e.get("kind") == "question"][-80:]
+    qs = [e for e in entries if e.get("kind") == "question" and (sid == "*" or sessions.belongs(e, sid))][-80:]
     return [{"id": e.get("id"), "text": e.get("text", ""), "parent": e.get("parent") or None,
              "status": e.get("status") or "open", "answer": e.get("answer", ""), "evidence": e.get("answer_evidence", ""),
              "resolution": e.get("resolution", ""), "at": e.get("timestamp_utc", "")} for e in qs]
 
 
 def start_replies(state_dir: Path, msg: dict) -> None:
+    """@scout / @reviewer / @questioner / @referee answer on their own, on the user's models."""
+    env = {k: v for k, v in os.environ.items() if k != "MNM_SESSION"}
+    if msg.get("session"):
+        env["MNM_SESSION"] = msg["session"]
+    _start_replies(state_dir, msg, env)
+
+
+def _start_replies(state_dir: Path, msg: dict, env: dict) -> None:
     """@scout / @reviewer / @questioner / @referee answer on their own, on the user's models."""
     roles = [r for r in (msg.get("mentions") or []) if r in ("scout", "reviewer", "questioner", "referee")]
     if not roles:
@@ -118,7 +134,7 @@ def start_replies(state_dir: Path, msg: dict) -> None:
     subprocess.Popen([sys.executable, str(SCRIPTS_DIR / "council.py"), "chat", "--dir", str(state_dir),
                       "--roles", ",".join(roles), "--msg", msg["id"], "--text", msg["text"]],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     cwd=str(state_dir.parent), **kw)
+                     cwd=str(state_dir.parent), env=env, **kw)
 
 
 def council_detail(state_dir: Path, job: str) -> Optional[dict]:
@@ -280,6 +296,18 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .ttl { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
   .ttl h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ttl .sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .ttlbtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; }
+  .ttlbtn::after { content: ""; flex: 0 0 auto; width: 6px; height: 6px; margin-top: -3px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); }
+  .ttlbtn:hover::after { border-color: var(--text); }
+  .ttlbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .sess { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .sess button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 2px; width: 100%; padding: 10px 12px; border-radius: 8px; }
+  .sess button:hover { background: var(--overlay); }
+  .sess button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .sess .st { font-size: 13.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sess .sm { font-size: 12px; color: var(--muted); }
+  .sess .on .st { font-weight: 600; }
+  .sess .on .sm::after { content: " · showing"; color: var(--accent); }
   .hbtn, .icon {
     height: 32px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex-shrink: 0;
@@ -763,7 +791,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <div class="app" id="app">
   <div class="main">
     <header class="top">
-      <div class="ttl"><h1 id="title">MnM</h1><span class="sub" id="sub"></span></div>
+      <div class="ttl"><h1><button class="ttlbtn" id="title" type="button" data-view="sessions" title="Sessions">MnM</button></h1><span class="sub" id="sub"></span></div>
       <button class="hbtn best" id="bestBtn" type="button" aria-controls="side" aria-expanded="true" title="Show or hide runs"></button>
       <button class="hbtn stack" id="teamBtn" type="button" aria-haspopup="dialog" aria-expanded="false" title="Team"></button>
       <button class="icon" id="moreBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Settings" title="Settings">
@@ -1116,10 +1144,30 @@ function scaleNotes(L) {
   if (keys.length > 1) lines.push(...keys.map(k => `${esc(k)}: <b>${fmtNum(by[k].metric_val)}</b> ${esc(by[k].exp_id)}`));
   return lines.length ? `<div class="scales">${lines.map(l => `<div>${l}</div>`).join("")}</div>` : "";
 }
+function sessionsView() {
+  const list = state.data?.sessions || [], cur = state.data?.session;
+  const when = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); };
+  const row = (id, title, meta) => `<li><button type="button" class="${id === cur ? "on" : ""}" data-session="${esc(id)}"><span class="st">${esc(title)}</span><span class="sm">${esc(meta)}</span></button></li>`;
+  const body = list.length
+    ? `<p style="margin:0 0 10px;font-size:12.5px;color:var(--muted)">Each chat or new try is its own session. Memory and runs are shared.</p><ul class="sess">${list.map((x, i) => row(x.id, x.title || "Untitled", (i === 0 ? "Latest · " : "") + when(x.started))).join("")}${row("earlier", "Earlier", "Before sessions")}</ul>`
+    : `<p style="color:var(--muted)">One session so far. A new chat starts a new one.</p>`;
+  return { title: "Sessions", body };
+}
+function pickSession(id) {
+  const latest = state.data?.sessions?.[0]?.id;
+  state.session = id === latest ? null : id;
+  const u = new URL(location.href);
+  if (state.session) u.searchParams.set("session", state.session); else u.searchParams.delete("session");
+  history.replaceState(null, "", u);
+  state.sig = null;
+  state.view = { kind: "runs" };
+  poll(true);
+}
 function questionsView() {
   const qs = state.data?.questions || [];
   const ids = new Set(qs.map(q => q.id)), kids = {}, roots = [];
   for (const q of qs) { if (q.parent && ids.has(q.parent)) (kids[q.parent] ||= []).push(q); else roots.push(q); }
+  roots.reverse();  /* newest line of questioning first */
   const st = q => q.status === "resolved" ? "resolved" : q.status || "open";
   const label = { open: "open", answered: "answered, waiting for the Socratic Questioner", resolved: "settled", reopened: "reopened", checked: "settled" };
   const node = q => `<li class="qn"><div class="qh"><span class="qdot ${esc(st(q))}" title="${esc(label[st(q)] || st(q))}"></span><span>${esc(q.text)}</span></div>
@@ -1332,7 +1380,7 @@ function show(view, dir = "fwd") {
 }
 function renderSide(dir) {
   const v = state.view;
-  const out = v.kind === "run" ? runView(v.id) : v.kind === "agent" ? agentView(v.id) : v.kind === "evidence" ? evidenceView(v.msg) : v.kind === "questions" ? questionsView() : runsView();
+  const out = v.kind === "run" ? runView(v.id) : v.kind === "agent" ? agentView(v.id) : v.kind === "evidence" ? evidenceView(v.msg) : v.kind === "questions" ? questionsView() : v.kind === "sessions" ? sessionsView() : runsView();
   $("sideTitle").innerHTML = out.title;
   const body = $("sideBody");
   body.innerHTML = out.body;
@@ -1730,7 +1778,7 @@ $("backBtn").onclick = () => show({ kind: "runs" }, "back");
 
 /* ---------- One click handler for everything with a data-action ---------- */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-toggle],[data-reply],[data-who],[data-agent],[data-exp],[data-msg],[data-jump],[data-suggest],[data-theme-set],[data-copy],[data-pref],[data-view]");
+  const t = e.target.closest("[data-toggle],[data-reply],[data-who],[data-agent],[data-exp],[data-msg],[data-jump],[data-suggest],[data-theme-set],[data-copy],[data-pref],[data-view],[data-session]");
   const inPop = e.target.closest("#pop");
   if (!t) {
     if (!inPop) closePop();
@@ -1771,6 +1819,7 @@ document.addEventListener("click", (e) => {
   if (d.jump) return jumpTo(d.jump);
   if (d.agent) return show({ kind: "agent", id: d.agent });
   if (d.msg) return show({ kind: "evidence", msg: d.msg });
+  if (d.session) { if (narrow()) closeSide(); return pickSession(d.session); }
   if (d.view) return show({ kind: d.view });
   if (d.exp) return show({ kind: "run", id: d.exp });
 });
@@ -1862,7 +1911,7 @@ $("form").onsubmit = async (e) => {
     await fetch("/api/user-message", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-MnM-Token": window.__MNM_TOKEN__ || "" },
-      body: JSON.stringify({ text, mentions }),
+      body: JSON.stringify({ text, mentions, session: state.data?.session }),
     });
   } catch (err) {}
   poll(true);
@@ -1880,11 +1929,14 @@ window.addEventListener("resize", closePop);
 /* ---------- Polling ---------- */
 async function poll(force) {
   try {
-    const res = await fetch("/api/state", { cache: "no-store" });
+    if (state.session === undefined) state.session = new URLSearchParams(location.search).get("session") || null;
+    const res = await fetch("/api/state" + (state.session ? "?session=" + encodeURIComponent(state.session) : ""), { cache: "no-store" });
     if (!res.ok) return;
     const d = await res.json();
-    const sig = JSON.stringify([d.title, d.messages, d.typing, d.ledger, d.agents, d.council, d.asks, d.turn_end]);
+    const sig = JSON.stringify([d.session, d.sessions, d.title, d.messages, d.typing, d.ledger, d.agents, d.council, d.asks, d.turn_end, d.questions]);
     if (!force && sig === state.sig) return;
+    const switched = state.prev && state.prev.session !== d.session;  /* a new chat started a session, or the user picked one */
+    if (switched) { state.prev = null; state.sig = null; }
     const first = !state.sig;
     state.sig = sig;
     noticeChanges(state.prev, d);
@@ -1898,6 +1950,7 @@ async function poll(force) {
       else if (kind === "agent" && id) state.view = { kind: "agent", id };
       else if (kind === "evidence" && id) state.view = { kind: "evidence", msg: id };
       else if (kind === "questions") state.view = { kind: "questions" };
+      else if (kind === "sessions") state.view = { kind: "sessions" };
       if (v && v !== "runs") setTimeout(openSide);
       if (kind === "team") setTimeout(() => openPop($("teamBtn"), teamPop()));
     }
@@ -1919,7 +1972,11 @@ setInterval(() => poll(false), 1000);
 """
 
 
-def read_state(state_dir: Path, ledger_path: Optional[Path]):
+def read_state(state_dir: Path, ledger_path: Optional[Path], want: Optional[str] = None):
+    """want: a session id, "earlier" for records from before sessions, or None for the newest session."""
+    slist = sessions.all_sessions(state_dir)
+    cur = next((s for s in slist if s["id"] == want), None) if want and want != "earlier" else (None if want == "earlier" else (slist[-1] if slist else None))
+    sid = cur["id"] if cur else None
     meta_file = state_dir / "meta.json"
     meta = {"title": "MnM"}
     if meta_file.exists():
@@ -1936,9 +1993,11 @@ def read_state(state_dir: Path, ledger_path: Optional[Path]):
             if not line:
                 continue
             try:
-                msgs.append(json.loads(line))
+                m = json.loads(line)
             except Exception:
-                pass
+                continue
+            if sessions.belongs(m, sid):
+                msgs.append(m)
 
     typing = []
     typing_file = state_dir / "typing.json"
@@ -1984,7 +2043,8 @@ def read_state(state_dir: Path, ledger_path: Optional[Path]):
 
     open_asks = {}
     for aid, a in asks_mod.load(state_dir).items():
-        open_asks[aid] = asks_mod.public(a)
+        if a.get("kind") == "models" or sessions.belongs(a, sid):
+            open_asks[aid] = asks_mod.public(a)
     turn_end = None
     try:
         turn_end = json.loads((state_dir / "turn_end.json").read_text(encoding="utf-8")).get("at")
@@ -1992,16 +2052,18 @@ def read_state(state_dir: Path, ledger_path: Optional[Path]):
         pass
 
     return {
-        "title": meta.get("title", "MnM"),
+        "title": (cur or {}).get("title") or meta.get("title", "MnM"),
+        "session": sid or "earlier",
+        "sessions": [{"id": s["id"], "title": s.get("title", ""), "started": s.get("started", "")} for s in slist][::-1],
         "members": MEMBERS,
         "agents": agents,
         "messages": msgs,
         "typing": typing,
         "ledger": ledger,
-        "council": council_live(state_dir),
+        "council": council_live(state_dir, sid),
         "asks": open_asks,
         "turn_end": turn_end,
-        "questions": question_tree(state_dir),
+        "questions": question_tree(state_dir, sid),
     }
 
 
@@ -2047,11 +2109,13 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list,
                 self._send(200, rendered_html, "text/html; charset=utf-8")
                 return
             if parsed.path == "/api/state":
-                payload = json.dumps(read_state(state_dir, ledger_path)).encode("utf-8")
+                from urllib.parse import parse_qs
+                want = (parse_qs(parsed.query).get("session") or [None])[0]
+                payload = json.dumps(read_state(state_dir, ledger_path, want)).encode("utf-8")
                 self._send(200, payload, "application/json; charset=utf-8")
                 return
             if parsed.path == "/api/id":  # lets chat.py tell this project's panel from another's
-                self._send(200, json.dumps({"dir": str(state_dir)}).encode("utf-8"), "application/json")
+                self._send(200, json.dumps({"dir": str(state_dir), "build": BUILD}).encode("utf-8"), "application/json")
                 return
             if parsed.path == "/api/council":
                 from urllib.parse import parse_qs
@@ -2090,6 +2154,9 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list,
                     }
                     if data.get("reply_to"):
                         msg["reply_to"] = str(data["reply_to"])
+                    sess = str(data.get("session") or "")
+                    if sess and sessions.get(state_dir, sess):
+                        msg["session"] = sess  # the session the user is looking at
                     if mentions:
                         msg["mentions"] = mentions
                     jsonl.append(state_dir / "messages.jsonl", [msg])
