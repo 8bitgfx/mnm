@@ -779,6 +779,18 @@ class TestEnforcement(unittest.TestCase):
         self.assertTrue(any("no checkable evidence" in e for e in council._validate_referee(fake_quote, self.proj, st, rec)))
         stamp = dict(good, verdict="ACCEPT")
         self.assertTrue(any("ACCEPT with a fatal" in e for e in council._validate_referee(stamp, self.proj, st, rec)))
+        # A check it ran itself counts as evidence (shown in the panel as run by the model).
+        ran = dict(good, weaknesses=[dict(good["weaknesses"][0], evidence="ran: grep -rn synthetic bench.py -> 3 hits, no real-log path")])
+        self.assertEqual(council._validate_referee(ran, self.proj, st, rec), [])
+        # The Referee may run read-only shell commands; the Scout may not run any.
+        ref_cmd = " ".join(council.cli_command("claude", "x", self.proj, self.proj / "o.txt", checks=True))
+        self.assertIn("Bash(grep:*)", ref_cmd)
+        self.assertNotIn(",Bash ", ref_cmd + " ")
+        scout_cmd = council.cli_command("claude", "x", self.proj, self.proj / "o.txt")
+        self.assertIn("Bash", scout_cmd[scout_cmd.index("--disallowedTools") + 1])
+        # The Referee sees the Scout's findings to judge novelty.
+        rec2 = {"stage": "claim", "subject": "x", "roles": {"scout": {"status": "OK", "parsed": {"findings": [{"title": "PriorWork"}], "best_known": "PriorWork"}}}}
+        self.assertIn("PriorWork", council.build_prompt(st, rec2, "referee"))
         hidden = dict(good, weaknesses=[], verdict="ACCEPT")
         self.assertTrue(any("goal_swap is a problem" in e for e in council._validate_referee(hidden, self.proj, st, rec)))
 
@@ -1413,7 +1425,7 @@ class TestSkillHygiene(unittest.TestCase):
         size = lambda f: len(f.read_bytes().replace(b"\r\n", b"\n"))
         self.assertLess(size(skill_md), 5500, "SKILL.md should remain a lean router (<5.5 KB)")
 
-        for role in ("scout.md", "reviewer.md", "questioner.md"):
+        for role in ("scout.md", "reviewer.md", "questioner.md", "referee.md"):
             p = SKILL_DIR / "agents" / role
             self.assertTrue(p.exists(), f"Missing agent role file {p}")
             self.assertLess(size(p), 3600, f"Agent prompt {role} exceeded lean budget")

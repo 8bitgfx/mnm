@@ -6,7 +6,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/panel-dark.png">
-  <img alt="The MnM chat panel. The team's messages on the left, the best result and every run on the right." src="docs/readme/panel-light.png" width="860">
+  <img alt="The MnM chat panel: the Referee rejects a churn-model claim, the Socratic Questioner asks, the Scout agrees; on the right every run, with the rejected run flagged." src="docs/readme/panel-light.png" width="860">
 </picture>
 
 Your agent tells you the new version is 30% faster. It is, because it skips half the work and the outputs changed. It proves a lemma, but the proof has a `sorry` in it, or proves a weaker statement than the one you asked for. It finds a significant effect, after twenty tests and no correction. The validation loss drops 9% because the scaler saw the validation rows.

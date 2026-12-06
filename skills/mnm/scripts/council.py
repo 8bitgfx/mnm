@@ -67,6 +67,7 @@ CONTRACTS = {
 {"verdict": "KILL" | "FIX_FIRST" | "PASS",
  "findings": [{"issue": "...", "evidence": "path/file.py:123 | aud_xxxx | mem_xxxx | derivation: <the steps>",
                "severity": "critical" | "major" | "minor", "falsification_test": "..."}],
+ (evidence may also be "ran: <read-only command> -> <the output that matters>")
  "verified": ["mem_... ids of derivations you checked and found correct"],
  "chat": ["1 to 3 short messages for the user, exact numbers and references"]}
 Every finding needs evidence that exists: a real file:line in this project, a receipt id from the
@@ -87,7 +88,7 @@ deep where the answers exposed the most. Fewer, sharper questions beat a long ba
  "shown": "one plain sentence: what the evidence actually shows, no adjectives",
  "checked": [{"kind": "goal_swap", "status": "ok" | "problem" | "n/a", "how": "what you looked at"}, ...one per checklist item],
  "weaknesses": [{"kind": "a checklist item", "issue": "...", "severity": "fatal" | "major" | "minor",
-                 "evidence": "path/file.py:123 | aud_xxxx | mem_xxxx | derivation: <steps> | quote: \"exact words from the claim or goal\"",
+                 "evidence": "path/file.py:123 | aud_xxxx | mem_xxxx | derivation: <steps> | ran: <command> -> <output> | quote: \"exact words from the claim or goal\"",
                  "needed": "what would settle it"}],
  "would_change_mind": "the evidence that would flip your verdict",
  "chat": ["1 to 3 short messages for the user, blunt, with exact numbers"]}
@@ -208,6 +209,10 @@ def build_prompt(state_dir: Path, rec: dict, role: str, contract: Optional[str] 
     ]
     if role == "referee":
         parts.insert(3, "# ORIGINAL GOAL (what the user asked for; later goals follow)\n" + _goals(state_dir))
+        sc = (rec.get("roles") or {}).get("scout") or {}
+        if sc.get("status") == "OK" and rec.get("stage") != "chat":
+            parts.insert(4, "# The Scout's findings this round (what already exists; judge novelty against them)\n"
+                         + json.dumps({k: (sc.get("parsed") or {}).get(k) for k in ("findings", "best_known")}, indent=1)[:12000])
     if rec.get("files"):
         parts.append("# Files (project root is your working directory; contents below, cite them as path:line)")
         budget = 200_000
@@ -223,7 +228,12 @@ def build_prompt(state_dir: Path, rec: dict, role: str, contract: Optional[str] 
             budget -= len(text)
             numbered = "\n".join(f"{i:>5}  {ln}" for i, ln in enumerate(text.splitlines(), 1))
             parts.append(f"## {f}\n```\n{numbered}\n```")
-    parts.append("You are read-only: read files and search, never edit or run anything that changes state.")
+    if role in CHECK_ROLES:
+        parts.append("You may check claims yourself with read-only commands: recompute a number, rerun a script that "
+                     "writes nothing, grep for hard-coded answers or skipped tests, read git history. Never edit files or "
+                     "run anything that changes state. Cite what you ran as `ran: <command> -> <the output that matters>`.")
+    else:
+        parts.append("You are read-only: read files and search, never edit or run anything that changes state.")
     parts.append(contract or CONTRACTS[role])
     return "\n\n".join(parts)
 
@@ -243,15 +253,20 @@ def debate_prompt(state_dir: Path, rec: dict, role: str, others: List[str]) -> s
 
 # ---------------------------------------------------------------- running a role
 
-def cli_command(cli: str, model: str, project: Path, out_file: Path) -> List[str]:
+CHECK_ROLES = ("referee", "reviewer")  # may run read-only commands to check a claim themselves
+READ_ONLY_BASH = ",".join(f"Bash({c}:*)" for c in ("grep", "rg", "ls", "wc", "head", "tail", "cat", "find", "git log",
+                                                   "git diff", "git show", "git status", "git blame", "sha256sum", "diff"))
+
+
+def cli_command(cli: str, model: str, project: Path, out_file: Path, checks: bool = False) -> List[str]:
     fake = os.environ.get("MNM_COUNCIL_FAKE")
     if fake:  # tests: a script that plays the model
         return [sys.executable, fake, cli, model]
     m = [] if model in ("", "default") else None
     if cli == "claude":
-        cmd = ["claude", "-p", "--output-format", "text", "--no-session-persistence",
-               "--allowedTools", "Read,Grep,Glob,WebSearch,WebFetch",
-               "--disallowedTools", "Write,Edit,MultiEdit,NotebookEdit,Bash"]
+        allowed = "Read,Grep,Glob,WebSearch,WebFetch" + ("," + READ_ONLY_BASH if checks else "")
+        cmd = ["claude", "-p", "--output-format", "text", "--no-session-persistence", "--allowedTools", allowed,
+               "--disallowedTools", "Write,Edit,MultiEdit,NotebookEdit" + ("" if checks else ",Bash")]
         return cmd + ([] if m == [] else ["--model", model])
     if cli == "codex":
         cmd = ["codex", "exec", "-s", "read-only", "-C", str(project), "--skip-git-repo-check",
@@ -263,13 +278,13 @@ def cli_command(cli: str, model: str, project: Path, out_file: Path) -> List[str
     raise ValueError(f"unknown CLI {cli}")
 
 
-def call_model(cli: str, model: str, prompt: str, project: Path) -> str:
+def call_model(cli: str, model: str, prompt: str, project: Path, checks: bool = False) -> str:
     fd, name = tempfile.mkstemp(prefix="mnm_council_", suffix=".txt")
     os.close(fd)  # the CLI writes it; an open handle would block that on Windows
     out_file = Path(name)
     env = dict(os.environ, MNM_REVIEWER="1")  # our own hooks stay quiet inside reviewer sessions
     try:
-        cmd = cli_command(cli, model, project, out_file)
+        cmd = cli_command(cli, model, project, out_file, checks)
         exe = shutil.which(cmd[0]) or cmd[0]
         proc = subprocess.run([exe] + cmd[1:], input=prompt, capture_output=True, text=True, **NO_WINDOW,
                               encoding="utf-8", errors="replace", timeout=ROLE_TIMEOUT_S, cwd=str(project), env=env)
@@ -325,6 +340,11 @@ def _norm(t: str) -> str:
     return re.sub(r"\s+", " ", t or "").strip().lower()
 
 
+def _ran_ok(ev: str) -> bool:
+    m = re.match(r"\s*ran:\s*(.+?)\s*(?:->|=>|\u2192)\s*(.+)$", ev or "", re.S | re.I)
+    return bool(m and len(m.group(1).strip()) >= 3 and len(m.group(2).strip()) >= 3)
+
+
 def _quote_ok(ev: str, rec: Optional[dict], state_dir: Path) -> bool:
     m = re.match(r"\s*quote:\s*[\"'\u201c]?(.+?)[\"'\u201d]?\s*$", ev or "", re.S | re.I)
     if not m or len(m.group(1).strip()) < 8:
@@ -358,9 +378,9 @@ def _validate_referee(data: dict, project: Path, state_dir: Path, rec: Optional[
             errs.append(f"weakness {i + 1}: kind must be one of {', '.join(GARBAGE)}.")
         if w.get("severity") not in ("fatal", "major", "minor"):
             errs.append(f"weakness {i + 1}: severity must be fatal, major or minor.")
-        if not (_evidence_ok(ev, project, state_dir) or _quote_ok(ev, rec, state_dir)):
+        if not (_evidence_ok(ev, project, state_dir) or _quote_ok(ev, rec, state_dir) or _ran_ok(ev)):
             errs.append(f"weakness {i + 1} ('{str(w.get('issue', ''))[:60]}') has no checkable evidence: cite an existing "
-                        "file:line, a receipt or memory id, 'derivation: <steps>', or quote: \"exact words from the claim or goal\".")
+                        "file:line, a receipt or memory id, 'derivation: <steps>', 'ran: <command> -> <output>', or quote: \"exact words from the claim or goal\".")
     sev = {w.get("severity") for w in weak}
     if verdict == "REJECT" and "fatal" not in sev:
         errs.append("REJECT needs a fatal weakness with evidence.")
@@ -400,7 +420,7 @@ def validate(role: str, data: Optional[dict], project: Path, state_dir: Path, re
         if data.get("verdict") not in ("KILL", "FIX_FIRST", "PASS"):
             errs.append("`verdict` must be KILL, FIX_FIRST or PASS.")
         for i, f in enumerate(data.get("findings") or []):
-            if not _evidence_ok(str(f.get("evidence", "")), project, state_dir):
+            if not (_evidence_ok(str(f.get("evidence", "")), project, state_dir) or _ran_ok(str(f.get("evidence", "")))):
                 errs.append(f"finding {i + 1} ('{str(f.get('issue', ''))[:60]}') has no checkable evidence: "
                             "cite an existing file:line, a receipt or memory id from the packet, or 'derivation: <steps>'.")
         if data.get("verdict") in ("KILL", "FIX_FIRST") and not data.get("findings"):
@@ -506,7 +526,7 @@ def _set(state_dir: Path, rec: dict, lock: threading.Lock, slot: dict, **kv) -> 
 
 
 def _attempts(state_dir: Path, rec: dict, lock: threading.Lock, slot: dict, cli: str, model: str,
-              prompt: str, check, phase: str) -> tuple:
+              prompt: str, check, phase: str, checks: bool = False) -> tuple:
     """Ask, validate, send back once with the errors. Returns (status, data, attempts, reply text)."""
     project = state_dir.parent
     attempts: list = []
@@ -516,7 +536,7 @@ def _attempts(state_dir: Path, rec: dict, lock: threading.Lock, slot: dict, cli:
             _set(state_dir, rec, lock, slot, phase=phase if n == 1 else "rewriting", phase_started=now(), attempt=n,
                  rejected_for=(attempts[-1].get("errors") if attempts else None))
             try:
-                text = call_model(cli, model, prompt, project)
+                text = call_model(cli, model, prompt, project, checks)
             except Exception as e:
                 attempts.append({"error": str(e)})
                 break
@@ -598,7 +618,8 @@ def run_role(state_dir: Path, rec: dict, role: str, lock: threading.Lock) -> Non
         prompt, slot["build_error"] = "", str(e)
     status, data, attempts, reply = _attempts(
         state_dir, rec, lock, slot, slot["cli"], slot["model"], prompt,
-        validate_chat if chat else (lambda d: validate(role, d, project, state_dir, rec)), "replying" if chat else "thinking")
+        validate_chat if chat else (lambda d: validate(role, d, project, state_dir, rec)), "replying" if chat else "thinking",
+        role in CHECK_ROLES)
     with lock:
         slot.update(attempts=attempts, finished=now(), reasoning=reply, status=status, phase="done")
         if status != "FAILED":
@@ -622,7 +643,7 @@ def run_debate(state_dir: Path, rec: dict, role: str, others: List[str], lock: t
     project = state_dir.parent
     status, data, attempts, reply = _attempts(
         state_dir, rec, lock, deb, slot["cli"], slot["model"], debate_prompt(state_dir, rec, role, others),
-        lambda d: validate_debate(role, d, others, project, state_dir, rec), "debating")
+        lambda d: validate_debate(role, d, others, project, state_dir, rec), "debating", role in CHECK_ROLES)
     if status == "REJECTED" and isinstance(data, dict):
         keep = [r for r in data.get("responses") or []
                 if not validate_debate(role, dict(data, responses=[r]), others, project, state_dir, rec)]
@@ -793,10 +814,15 @@ def debate_on() -> bool:
 def run_job(state_dir: Path, job: str) -> None:
     rec = read_job(state_dir, job)
     lock = threading.Lock()
-    threads = [threading.Thread(target=run_role, args=(state_dir, rec, r, lock)) for r in rec["roles"]]
-    for t in threads:
+    later = ["referee"] if "referee" in rec["roles"] and "scout" in rec["roles"] and rec["stage"] != "chat" else []
+    threads = {r: threading.Thread(target=run_role, args=(state_dir, rec, r, lock)) for r in rec["roles"] if r not in later}
+    for t in threads.values():
         t.start()
-    for t in threads:
+    if later:  # the Referee judges novelty against what the Scout found, so it starts when the Scout is done
+        threads["scout"].join()
+        threads["referee"] = threading.Thread(target=run_role, args=(state_dir, rec, "referee", lock))
+        threads["referee"].start()
+    for t in threads.values():
         t.join()
     if rec["stage"] == "chat":  # a reply to the user: no debate, no receipt, not a review
         rec["status"], rec["finished"] = "done", now()
