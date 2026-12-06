@@ -82,7 +82,10 @@ def _save(path: Path, data) -> None:
 
 
 def protected_paths(state: Optional[Path]) -> List[Path]:
-    out = [mnmconfig.CONFIG_PATH.resolve(), mnmconfig.CONFIG_PATH.resolve().parent / "vault",
+    # Shell commands can use the configured spelling (such as a Windows short path)
+    # or its resolved spelling. Keep both absolute so common bare names are unaffected.
+    config = mnmconfig.CONFIG_PATH.absolute()
+    out = [config, config.parent / "vault", config.resolve(), config.resolve().parent / "vault",
            SCRIPTS_DIR / "guard.py", SCRIPTS_DIR / "mnmconfig.py"]
     if state:
         out += [state / f for f in RECORD_FILES] + [state / "council"]

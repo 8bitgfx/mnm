@@ -1114,6 +1114,10 @@ class TestEnforcement(unittest.TestCase):
         self.assertEqual(pre("echo {} > tests/fixtures/guard.json"), "")
         self.assertIn("deny", pre("echo {} > .mnm/audits.jsonl"))
         self.assertIn("deny", pre(f"echo x > {self.cfg}"))
+        # A configured path may have a different spelling from its resolved path.
+        self.env["MNM_CONFIG"] = str(self.proj / ".." / self.cfg.name)
+        self.assertIn("deny", pre(f"echo x > {self.env['MNM_CONFIG']}"))
+        self.assertIn("deny", pre(f"echo x > {self.cfg.resolve()}"))
 
     def test_detached_council_survives_concurrent_polling(self):
         self.set_models(["codex:gpt-test"])
