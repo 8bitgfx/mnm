@@ -18,13 +18,17 @@ bad = mode == "always_bad" or (mode == "bad_first" and not retry)
 if "# Debate round" in prompt:
     import re
     others = [o.lower() for o in re.findall(r"## Reply from the (\w+)", prompt)]
-    me = "reviewer" if "You are the Reviewer" in prompt else "questioner" if "You are the Socratic Questioner" in prompt else "scout"
+    me = ("reviewer" if "You are the Reviewer" in prompt else "questioner" if "You are the Socratic Questioner" in prompt
+          else "referee" if "You are the Referee" in prompt else "scout")
     if bad or os.environ.get("MNM_FAKE_DEBATE") == "bad":
         out = {"responses": [{"to": "nobody", "stance": "shrug", "point": ""}], "chat": ["meh"]}
     elif me == "questioner":
         out = {"responses": [{"to": others[0], "about": "the timing", "stance": "dispute",
                               "point": "Was warmup excluded in every run?", "evidence": "bench.py:2"}],
                "chat": ["Was warmup excluded in every run?"]}
+    elif me == "referee":
+        out = {"responses": [{"to": others[0], "about": "the speed-up", "stance": "agree", "point": "Agreed, one size is not enough."}],
+               "verdict": os.environ.get("MNM_FAKE_REFEREE2", "MAJOR_REVISION"), "chat": ["Still needs a second input size."]}
     elif me == "scout":
         out = {"responses": [{"to": others[0], "about": "method", "stance": "refine", "point": "hyperfine already does warmup runs.",
                               "evidence": "https://github.com/sharkdp/hyperfine"}], "chat": ["hyperfine already handles warmup."]}
@@ -40,6 +44,21 @@ elif "You are the Reviewer" in prompt:
                "verified": [], "chat": ["Timing at bench.py:2 excludes warmup."]}
         if os.environ.get("MNM_FAKE_AGREE"):
             out = {"verdict": "PASS", "findings": [], "verified": [], "chat": ["Nothing to fix."]}
+elif "You are the Referee" in prompt:
+    kinds = ["goal_swap", "weak_baseline", "unfair_comparison", "cherry_picking", "success_theater",
+             "noise", "clear_error", "not_useful", "overclaim", "slop"]
+    if bad:
+        out = {"verdict": "ACCEPT", "shown": "it works", "checked": [], "chat": ["Looks great!"]}
+    elif os.environ.get("MNM_FAKE_AGREE"):
+        out = {"verdict": "ACCEPT", "shown": "Two input sizes, five runs each, both faster than the baseline.",
+               "checked": [{"kind": k, "status": "ok", "how": "read bench.py and the ledger"} for k in kinds],
+               "weaknesses": [], "chat": ["Holds up."]}
+    else:
+        out = {"verdict": "MAJOR_REVISION", "shown": "One input size was timed once against the old version.",
+               "checked": [{"kind": k, "status": "problem" if k == "noise" else "ok", "how": "read bench.py and the claim"} for k in kinds],
+               "weaknesses": [{"kind": "noise", "issue": "one run per side", "severity": "major", "evidence": "bench.py:2",
+                               "needed": "five runs per side with the spread"}],
+               "would_change_mind": "five runs per side where the gap beats the spread", "chat": ["One run per side is not a speed-up."]}
 elif "You are the Socratic Questioner" in prompt:
     if bad:
         out = {"questions": [{"q": "Try a bigger cache."}], "chat": ["Try a bigger cache."]}

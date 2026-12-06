@@ -26,10 +26,10 @@ Load the domain pack that fits, or several: [ml](./domains/ml/DOMAIN.md), [math]
 | Role | Runs | When |
 | :--- | :--- | :--- |
 | Builder | You (the parent session) | Always: framing, work, decisions |
-| Scout, Reviewer, Socratic Questioner | `mnm_council`, on the user's models, cross-family, in parallel | The stage decides who: `consult` / `framing` / `stall` = Scout + Socratic Questioner; `gate` / `claim` / `appraise` = all three |
+| Scout, Reviewer, Socratic Questioner, Referee | `mnm_council`, on the user's models, cross-family, in parallel | The stage decides who: `framing` = Scout + Socratic Questioner; `consult` / `stall` add the Referee; `gate` adds the Reviewer; `claim` / `appraise` = all four |
 | Watchdog | `ledger.py` alarms, 0 tokens | Every logged run |
 
-Role prompts: [scout](./agents/scout.md), [reviewer](./agents/reviewer.md), [questioner](./agents/questioner.md). Never play a reviewer yourself or hand-pick one.
+Role prompts: [scout](./agents/scout.md), [reviewer](./agents/reviewer.md), [questioner](./agents/questioner.md), [referee](./agents/referee.md) (hostile peer review: swapped goals, weak comparisons, success theater; its REJECT counts as KILL). Never play a reviewer yourself or hand-pick one.
 
 ## How to work
 

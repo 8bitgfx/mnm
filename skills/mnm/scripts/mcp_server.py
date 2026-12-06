@@ -215,7 +215,12 @@ class Server:
         st = self.state()
         st.mkdir(parents=True, exist_ok=True)
         meta = guard._load(st / "project.json", {})
-        meta.update({"title": a.get("goal", "MnM")[:120], "mode": a.get("mode"), "domains": a.get("domains") or []})
+        goal = str(a.get("goal") or "").strip()
+        goals = meta.get("goals") or []
+        if goal and (not goals or goals[-1] != goal):
+            goals.append(goal)  # the first stays: the Referee compares every claim with what was asked
+        meta.update({"title": (goal or "MnM")[:120], "goals": goals[-6:] if len(goals) <= 6 else goals[:1] + goals[-5:],
+                     "mode": a.get("mode"), "domains": a.get("domains") or []})
         if a.get("ledger"):
             meta["ledger"] = a["ledger"]
         (st / "project.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
