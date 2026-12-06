@@ -6,8 +6,8 @@ MnM always runs on state-of-the-art models. A wrong review costs far more than t
 
 1. **Use the user's frontier list.** `models.frontier` in `~/.mnm/config.json` (see [setup.md](./setup.md)) lists the user's strongest models, best first. Use the first one your host can run, unless a rule below says otherwise.
 2. **No list? Ask the user.** `mnm_start` shows them a form; without one, ask in chat which models to use, best first, and save their answer with `mnm_setup`. Never choose for them, and never fall back to an older generation or a smaller tier on your own.
-3. **Cheap models only where the user allowed them**, and only for bulk, low-risk work: Scout searches, collecting sources, summaries, formatting. Never for reviewing code or math, asking the Questioner's questions, or deciding.
-4. **Cross-family review.** With `routing: cross-family`, give the Reviewer and Questioner a frontier model from a different family than the Builder's, if the frontier list or host has one. A coder and a checker from the same family share blind spots. If no other family is available, use the Builder's model and tell the user once.
+3. **Cheap models only where the user allowed them**, and only for bulk, low-risk work: Scout searches, collecting sources, summaries, formatting. Never for reviewing code or math, asking the Socratic Questioner's questions, or deciding.
+4. **Cross-family review.** With `routing: cross-family`, give the Reviewer and Socratic Questioner a frontier model from a different family than the Builder's, if the frontier list or host has one. A coder and a checker from the same family share blind spots. If no other family is available, use the Builder's model and tell the user once.
 5. **Unavailable model?** Say so and use the next model in the list. Don't switch silently.
 
 ## Roles

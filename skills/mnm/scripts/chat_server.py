@@ -13,6 +13,7 @@ posted by ledger.py and cost no tokens.
 
 import argparse
 import json
+import jsonl  # locked appends: council roles post in parallel
 import os
 import re
 import secrets
@@ -32,40 +33,96 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from ledger import read_rows, select_champions
 import asks as asks_mod
+import hashlib
+import sessions
+
+BUILD = hashlib.sha1(Path(__file__).read_bytes()).hexdigest()[:12]  # chat.py replaces a panel running older code
 
 JOB_RE = re.compile(r"^c_[0-9a-f]{6,20}$")
 
 
-def council_live(state_dir: Path) -> list:
-    """Running councils and ones finished in the last 30 minutes, without the bulky replies."""
+def council_live(state_dir: Path, sid: Optional[str] = "*") -> list:
+    """The session's last 20 councils, each as a compact summary for the panel's cards (no bulky replies)."""
     out = []
     d = state_dir / "council"
     if not d.is_dir():
         return out
-    now = time.time()
-    for f in sorted(d.glob("c_*.json"), key=lambda x: x.stat().st_mtime)[-8:]:
-        if now - f.stat().st_mtime > 1800:
-            continue
+    recs = []
+    for f in sorted(d.glob("c_*.json"), key=lambda x: x.stat().st_mtime):
         try:
             rec = json.loads(f.read_text(encoding="utf-8"))
         except Exception:
             continue
+        if sid == "*" or sessions.belongs(rec, sid):
+            recs.append(rec)
+    for rec in recs[-20:]:
         roles = {}
         for r, sl in (rec.get("roles") or {}).items():
             deb = sl.get("debate") or {}
             live = deb if deb and deb.get("status") == "running" else sl
             roles[r] = {"status": sl.get("status"), "phase": live.get("phase"), "since": live.get("phase_started"),
                         "attempt": live.get("attempt"), "model": sl.get("model"), "debate": deb.get("status"),
-                        "rejected_for": live.get("rejected_for")}
+                        "rejected_for": live.get("rejected_for"), "msg_id": sl.get("msg_id"),
+                        "sum": role_summary(r, sl)}
         out.append({"job": rec.get("job"), "stage": rec.get("stage"), "status": rec.get("status"),
                     "round": rec.get("round") or "first", "started": rec.get("started"), "finished": rec.get("finished"),
-                    "verdict": rec.get("verdict"), "verdict_round1": rec.get("verdict_round1"), "roles": roles})
+                    "verdict": rec.get("verdict"), "verdict_round1": rec.get("verdict_round1"),
+                    "referee": rec.get("referee"), "referee_round1": rec.get("referee_round1"),
+                    "debate_reason": rec.get("debate_reason"), "roles": roles,
+                    "edges": [{"from": r, "to": x.get("to"), "stance": x.get("stance"), "about": str(x.get("about", ""))[:80]}
+                              for r, sl in (rec.get("roles") or {}).items()
+                              for x in (((sl.get("debate") or {}).get("parsed") or {}).get("responses") or [])
+                              if isinstance(x, dict) and (sl.get("debate") or {}).get("status") == "OK"]})
     return out
 
 
+def role_summary(role: str, sl: dict) -> dict:
+    """What a card needs from one role's reply: verdicts, counts, the Referee's checklist, a chart."""
+    p = sl.get("parsed") or {}
+    dp = (sl.get("debate") or {}).get("parsed") or {}
+    s = {"chart": p.get("chart") if isinstance(p.get("chart"), dict) else None}
+    if role == "reviewer":
+        f = [x for x in p.get("findings") or [] if isinstance(x, dict)]
+        s.update(verdict=p.get("verdict"), after=dp.get("verdict"), findings=len(f),
+                 critical=sum(1 for x in f if x.get("severity") == "critical"))
+    elif role == "referee":
+        s.update(verdict=p.get("verdict"), after=dp.get("verdict"), shown=p.get("shown"),
+                 checked=[{"kind": c.get("kind"), "status": c.get("status")} for c in p.get("checked") or [] if isinstance(c, dict)],
+                 weaknesses=len(p.get("weaknesses") or []))
+    elif role == "questioner":
+        s.update(questions=len(p.get("questions") or []), contradictions=len(p.get("disagreements") or []),
+                 settled=sum(1 for x in p.get("examined") or [] if isinstance(x, dict) and x.get("action") == "settled"))
+    elif role == "scout":
+        f = [x for x in p.get("findings") or [] if isinstance(x, dict)]
+        s.update(sources=len(f), exists=sum(1 for x in f if x.get("status") == "EXISTS"),
+                 partial=sum(1 for x in f if x.get("status") == "PARTIAL"))
+    return s
+
+
+def question_tree(state_dir: Path, sid: Optional[str] = "*") -> list:
+    """The Socratic loop as data: questions with parent links, answers and status (newest 80)."""
+    try:
+        import memory
+        entries = memory.load_entries(state_dir)
+    except Exception:
+        return []
+    qs = [e for e in entries if e.get("kind") == "question" and (sid == "*" or sessions.belongs(e, sid))][-80:]
+    return [{"id": e.get("id"), "text": e.get("text", ""), "parent": e.get("parent") or None,
+             "status": e.get("status") or "open", "answer": e.get("answer", ""), "evidence": e.get("answer_evidence", ""),
+             "resolution": e.get("resolution", ""), "at": e.get("timestamp_utc", "")} for e in qs]
+
+
 def start_replies(state_dir: Path, msg: dict) -> None:
-    """@scout / @reviewer / @questioner answer on their own, on the user's models."""
-    roles = [r for r in (msg.get("mentions") or []) if r in ("scout", "reviewer", "questioner")]
+    """@scout / @reviewer / @questioner / @referee answer on their own, on the user's models."""
+    env = {k: v for k, v in os.environ.items() if k != "MNM_SESSION"}
+    if msg.get("session"):
+        env["MNM_SESSION"] = msg["session"]
+    _start_replies(state_dir, msg, env)
+
+
+def _start_replies(state_dir: Path, msg: dict, env: dict) -> None:
+    """@scout / @reviewer / @questioner / @referee answer on their own, on the user's models."""
+    roles = [r for r in (msg.get("mentions") or []) if r in ("scout", "reviewer", "questioner", "referee")]
     if not roles:
         return
     import mnmconfig
@@ -77,7 +134,7 @@ def start_replies(state_dir: Path, msg: dict) -> None:
     subprocess.Popen([sys.executable, str(SCRIPTS_DIR / "council.py"), "chat", "--dir", str(state_dir),
                       "--roles", ",".join(roles), "--msg", msg["id"], "--text", msg["text"]],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     cwd=str(state_dir.parent), **kw)
+                     cwd=str(state_dir.parent), env=env, **kw)
 
 
 def council_detail(state_dir: Path, job: str) -> Optional[dict]:
@@ -95,7 +152,7 @@ def council_detail(state_dir: Path, job: str) -> Optional[dict]:
     return rec
 
 SKILL_DIR = SCRIPTS_DIR.parent
-ROLES = ("builder", "scout", "reviewer", "questioner")
+ROLES = ("builder", "scout", "reviewer", "questioner", "referee")
 
 MEMBERS = {
     "builder": {
@@ -124,11 +181,19 @@ MEMBERS = {
     },
     "questioner": {
         "id": "questioner",
-        "name": "Questioner",
-        "role": "Asks what a result actually proves. Never proposes fixes.",
+        "name": "Socratic Questioner",
+        "role": "Socratic method: draws out what a claim really commits you to, until a contradiction or a tested answer. Never proposes fixes.",
         "default_model": "",
         "default_provider": "",
         "default_task": "Questioning the latest claim",
+    },
+    "referee": {
+        "id": "referee",
+        "name": "Referee",
+        "role": "Hostile peer review: swapped goals, weak comparisons, success theater, overclaims, useless work.",
+        "default_model": "",
+        "default_provider": "",
+        "default_task": "Refereeing the latest claim",
     },
     "watchdog": {
         "id": "watchdog",
@@ -231,6 +296,18 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .ttl { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
   .ttl h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ttl .sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .ttlbtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; }
+  .ttlbtn::after { content: ""; flex: 0 0 auto; width: 6px; height: 6px; margin-top: -3px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); }
+  .ttlbtn:hover::after { border-color: var(--text); }
+  .ttlbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .sess { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .sess button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 2px; width: 100%; padding: 10px 12px; border-radius: 8px; }
+  .sess button:hover { background: var(--overlay); }
+  .sess button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .sess .st { font-size: 13.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sess .sm { font-size: 12px; color: var(--muted); }
+  .sess .on .st { font-weight: 600; }
+  .sess .on .sm::after { content: " · showing"; color: var(--accent); }
   .hbtn, .icon {
     height: 32px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex-shrink: 0;
@@ -616,6 +693,97 @@ HTML_PAGE = r"""<!DOCTYPE html>
   details.raw summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 0.15s var(--ease); }
   details.raw[open] summary::before { transform: rotate(45deg); }
   details.raw .body { margin-top: 10px; font-size: 13px; max-height: 420px; overflow: auto; }
+  /* ---------- Visual layer: council cards, charts, question tree ---------- */
+  .card { margin: 4px 0 14px 44px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--raised); overflow: hidden; }
+  .card-h { display: flex; align-items: center; gap: 8px; padding: 11px 14px; font-size: 13px; color: var(--muted); }
+  .card-h b { color: var(--text); font-weight: 500; }
+  .card-h .fin { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .card-h .tag, .vrow .tag { height: 22px; font-size: 12px; }
+  .shift { font: 12px var(--mono); color: var(--faint); }
+  .vrows { display: grid; border-top: 1px solid var(--line); }
+  .vrow { display: grid; grid-template-columns: 20px 128px minmax(0, 1fr); align-items: center; gap: 10px; min-height: 40px; padding: 6px 14px;
+    border: 0; background: none; text-align: left; cursor: pointer; font-size: 13px; color: var(--body); }
+  .vrow + .vrow { border-top: 1px solid var(--line); }
+  .vrow:hover { background: var(--hover); }
+  .vrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .vrow .logo { width: 18px; height: 18px; color: var(--muted); }
+  .vrow .logo svg { width: 16px; height: 16px; }
+  .vrow .nm { color: var(--text); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vrow .what { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--muted); }
+  .vrow .what > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cells { display: inline-flex; gap: 3px; flex: 0 0 auto; align-items: center; }
+  .cell { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
+  .cell.ok { background: var(--muted); opacity: .55; }
+  .cell.problem { background: var(--bad); }
+  .cell.na { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .card-f { display: grid; gap: 8px; padding: 11px 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--body); }
+  .card-f .lab { color: var(--muted); }
+  .dmap { display: grid; gap: 4px; font-size: 12.5px; }
+  .dedge { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+  .dedge .dn { color: var(--text); flex: 0 0 auto; }
+  .dedge .ds { flex: 0 0 auto; }
+  .dedge .ds::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 5px; vertical-align: 1px; }
+  .dedge .da { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .dedge .da::before { content: "· "; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+  .legend { color: var(--muted); } .legend > span { color: var(--muted) !important; }
+  .legend .ld { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+  .legend .s-agree .ld { background: var(--good); } .legend span[style*="warn"] .ld { background: var(--warn); } .legend span[style*="bad"] .ld { background: var(--bad); }
+  .legend .ld.ring { background: none; box-shadow: inset 0 0 0 1.5px var(--text); }
+  .legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; background: currentColor; }
+  .s-agree { color: var(--good); } .s-dispute { color: var(--bad); } .s-refine { color: var(--accent); }
+  .chart { margin: 12px 0 14px; display: grid; gap: 6px; font-size: 12.5px; }
+  .chart .ct { color: var(--muted); }
+  .hbar { display: grid; grid-template-columns: minmax(0, 38%) minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+  .hbar .bl { color: var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hbar .track { position: relative; height: 12px; }
+  .hbar .fill { position: absolute; top: 0; height: 12px; border-radius: 0 4px 4px 0; background: var(--accent); }
+  .hbar .fill.neg { border-radius: 4px 0 0 4px; background: var(--muted); }
+  .hbar .zero { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--line-strong); }
+  .hbar .bv { font: 12px var(--mono); color: var(--text); text-align: right; }
+  .hbar .track.dots::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--line); }
+  .hbar .dot { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+  .hbar.axis .track { display: flex; justify-content: space-between; height: auto; font: 11px var(--mono); color: var(--muted); }
+  .hbar.axis .bv { font: 11px var(--sans, inherit); color: var(--muted); }
+  .lchart, .rchart { width: 100%; height: auto; display: block; overflow: visible; }
+  .lchart text, .rchart text { font: 11px var(--mono); fill: var(--muted); }
+  .lchart .ln { fill: none; stroke: var(--accent); stroke-width: 2; }
+  .lchart .pt { fill: var(--accent); stroke: var(--raised); stroke-width: 2; }
+  .rchart .grid { stroke: var(--line); stroke-width: .75; }
+  .rchart .trend { fill: none; stroke: var(--line-strong); stroke-width: 1.25; }
+  .rchart .base { stroke: var(--muted); stroke-dasharray: 2 4; opacity: .7; }
+  .rchart .err { stroke: var(--muted); stroke-width: 1.5; }
+  .rchart .pt { stroke: var(--bg); stroke-width: 2; cursor: pointer; }
+  .rchart .pt.keep { fill: var(--good); } .rchart .pt.open { fill: var(--warn); } .rchart .pt.revert { fill: var(--bad); }
+  .rchart .ring { fill: none; stroke: var(--text); stroke-width: 1.5; }
+  .rchart .alarm { fill: none; stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 2 2; }
+  .rchart g[data-exp]:hover .pt { stroke: var(--text); }
+  .scales { margin-top: 10px; font-size: 12.5px; color: var(--muted); display: grid; gap: 2px; }
+  .scales b { font: 500 12.5px var(--mono); color: var(--text); }
+  .tip { position: fixed; z-index: 60; pointer-events: none; padding: 6px 9px; border-radius: 8px; background: var(--overlay); border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow); font-size: 12px; color: var(--text); white-space: pre; opacity: 0; transition: opacity 0.1s ease; }
+  .tip.on { opacity: 1; }
+  .meas { text-decoration: underline dotted color-mix(in srgb, var(--good) 80%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 3px; cursor: help; }
+  .qcount { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+  .qcount b { color: var(--text); font-weight: 500; }
+  .qt { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .qt .qt { margin-top: 10px; padding-left: 14px; border-left: 1px solid var(--line-strong); }
+  .qn { display: grid; gap: 4px; font-size: 13.5px; color: var(--text); }
+  .qh { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 8px; align-items: start; }
+  .qdot { width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; border: 1.5px solid var(--accent); }
+  .qdot.answered { background: var(--warn); border-color: var(--warn); }
+  .qdot.resolved, .qdot.checked { background: var(--good); border-color: var(--good); }
+  .qdot.reopened { background: var(--bad); border-color: var(--bad); }
+  .qa { margin-left: 20px; font-size: 13px; color: var(--body); }
+  .qa .lab { color: var(--muted); }
+  .qa .ev { font: 12px var(--mono); color: var(--muted); }
+  .qbtn { margin-top: 10px; }
+  @media (max-width: 600px) {
+    .card { margin-left: 0; }
+    .vrow { grid-template-columns: 20px minmax(0, 1fr); }
+    .vrow .what { grid-column: 2; }
+  }
+
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -623,7 +791,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <div class="app" id="app">
   <div class="main">
     <header class="top">
-      <div class="ttl"><h1 id="title">MnM</h1><span class="sub" id="sub"></span></div>
+      <div class="ttl"><h1><button class="ttlbtn" id="title" type="button" data-view="sessions" title="Sessions">MnM</button></h1><span class="sub" id="sub"></span></div>
       <button class="hbtn best" id="bestBtn" type="button" aria-controls="side" aria-expanded="true" title="Show or hide runs"></button>
       <button class="hbtn stack" id="teamBtn" type="button" aria-haspopup="dialog" aria-expanded="false" title="Team"></button>
       <button class="icon" id="moreBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Settings" title="Settings">
@@ -667,9 +835,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
 </div>
 
 <script>
-const ROLES = ["builder", "scout", "reviewer", "questioner"];
+const ROLES = ["builder", "scout", "reviewer", "questioner", "referee"];
 const TEAM = [...ROLES, "watchdog"];
-const ROLE_RE = /(^|\s)@(builder|scout|reviewer|questioner)\b/gi;
+const ROLE_RE = /(^|\s)@(builder|scout|reviewer|questioner|referee)\b/gi;
 const state = { data: null, sig: "", view: { kind: "runs" }, seen: new Set(), open: new Set(), first: true, menuIdx: 0, menuItems: [],
   drafts: {}, picks: {}, askErr: {}, councils: {}, prev: null };
 const $ = (id) => document.getElementById(id);
@@ -744,7 +912,7 @@ function statusText(p) { return p.id === "watchdog" ? "on every run" : p.status;
 
 /* ---------- Text ---------- */
 function math(expr, display) {
-  if (window.katex) { try { return katex.renderToString(expr.trim(), { displayMode: display, throwOnError: false }); } catch (e) {} }
+  if (window.katex) { try { return katex.renderToString(expr.trim(), { displayMode: display, throwOnError: false, output: "html" }); } catch (e) {} }
   return `<code>${esc(expr)}</code>`;
 }
 function inline(line) {
@@ -839,6 +1007,204 @@ function ledgerStrip(L) {
   }).join("")}</div>`;
 }
 
+
+/* ---------- Visual layer ---------- */
+const ROLE_ORDER = ["reviewer", "referee", "questioner", "scout"];
+const CELL_NAMES = { goal_swap: "Swapped goal", weak_baseline: "Weak baseline", unfair_comparison: "Unfair comparison", cherry_picking: "Cherry-picking",
+  success_theater: "Success theater", noise: "Noise", clear_error: "Clear error", not_useful: "Not useful", overclaim: "Overclaim", slop: "Slop" };
+function jobOf(items) { for (const m of items) { const j = /^council:(c_[0-9a-f]+)/.exec(m.evidence || "")?.[1]; if (j) return j; } return null; }
+function councilOf(job) { return (state.data?.council || []).find(c => c.job === job); }
+function vtag(v) { return v ? `<span class="tag ${VERDICT[v] || ""}">${esc(words(v))}</span>` : ""; }
+function cellsOf(checked) {
+  const by = Object.fromEntries((checked || []).map(c => [c.kind, c.status]));
+  return `<span class="cells" role="img" aria-label="Referee checklist: ${Object.keys(CELL_NAMES).map(k => `${CELL_NAMES[k]} ${by[k] || "not checked"}`).join(", ")}">${Object.keys(CELL_NAMES).map(k =>
+    `<span class="cell ${by[k] === "n/a" ? "na" : esc(by[k] || "")}" data-tip="${esc(CELL_NAMES[k])}: ${esc(by[k] || "not checked")}"></span>`).join("")}</span>`;
+}
+function roleLine(id, r) {
+  const s = r.sum || {};
+  if (r.status !== "OK") return `<span class="tag bad">${esc(words(r.status))}</span><span>${r.status === "running" ? "still working" : "reply not recorded; see Details"}</span>`;
+  if (id === "reviewer") {
+    const shift = s.after && s.after !== s.verdict ? ` <span class="shift">→ ${esc(words(s.after))}</span>` : "";
+    return `${vtag(s.verdict)}${shift}<span>${s.findings || 0} finding${s.findings === 1 ? "" : "s"}${s.critical ? `, ${s.critical} critical` : ""}</span>`;
+  }
+  if (id === "referee") {
+    const shift = s.after && s.after !== s.verdict ? ` <span class="shift">→ ${esc(words(s.after))}</span>` : "";
+    const bad = (s.checked || []).filter(c => c.status === "problem").length;
+    return `${vtag(s.verdict)}${shift}${cellsOf(s.checked)}<span>${bad ? `${bad} problem${bad > 1 ? "s" : ""}` : "no problems found"}</span>`;
+  }
+  if (id === "questioner") return `<span>${s.questions || 0} question${s.questions === 1 ? "" : "s"}${s.contradictions ? ` · ${s.contradictions} contradiction${s.contradictions > 1 ? "s" : ""}` : ""}${s.settled ? ` · ${s.settled} settled` : ""}</span>`;
+  if (id === "scout") return `<span>${s.sources || 0} source${s.sources === 1 ? "" : "s"}${s.exists ? ` · ${s.exists} already exist${s.exists === 1 ? "s" : ""}` : ""}${s.partial ? ` · ${s.partial} partly` : ""}</span>`;
+  return "";
+}
+function debateMap(c) {
+  const edges = (c.edges || []).filter(e => e.to && c.roles[e.to] && c.roles[e.from] && STANCE[e.stance]);
+  if (!edges.length) return "";
+  const nm = r => esc(member(r).name.replace("Socratic ", ""));
+  return `<div class="dmap" role="list" aria-label="Debate">${edges.map(e => `<div class="dedge" role="listitem"><span class="dn">${nm(e.from)}</span><span class="ds s-${esc(e.stance)}">${esc(STANCE[e.stance][1].toLowerCase())}</span><span class="dn">${nm(e.to)}</span><span class="da">${esc(e.about || "")}</span></div>`).join("")}</div>`;
+}
+function councilCard(c) {
+  const ids = ROLE_ORDER.filter(r => c.roles[r]);
+  const mins = c.started && c.finished ? Math.max(1, Math.round((Date.parse(c.finished) - Date.parse(c.started)) / 60000)) : null;
+  const shift = c.verdict_round1 && c.verdict_round1 !== c.verdict ? `<span class="shift">${esc(words(c.verdict_round1))} →</span>` : "";
+  const rows = ids.map(id => {
+    const r = c.roles[id], p = member(id);
+    const target = id === "questioner" ? `data-view="questions"` : r.msg_id ? `data-msg="${esc(r.msg_id)}"` : "";
+    return `<button class="vrow" type="button" ${target}>${logo(p)}<span class="nm">${esc(p.name)}</span><span class="what">${roleLine(id, r)}</span></button>`;
+  }).join("");
+  const shown = c.roles.referee?.sum?.shown;
+  const foot = [shown ? `<div><span class="lab">What the evidence shows: </span>${esc(shown)}</div>` : "", debateMap(c)].filter(Boolean).join("");
+  return `<section class="card" aria-label="${esc(cap(c.stage))} council verdict"><div class="card-h"><b>${esc(cap(c.stage))} council</b><span>· ${ids.length} roles${mins ? ` · ${mins} min` : ""}</span>
+    <span class="fin">${shift}${vtag(c.verdict)}</span></div><div class="vrows">${rows}</div>${foot ? `<div class="card-f">${foot}</div>` : ""}</section>`;
+}
+function chartHtml(ch) {
+  if (!ch || !Array.isArray(ch.points) || ch.points.length < 2) return "";
+  const pts = ch.points.filter(p => Number.isFinite(Number(p.value)));
+  const unit = ch.unit ? ` ${esc(ch.unit)}` : "";
+  const fmt = v => { const n = Number(v); return Math.abs(n) >= 100 ? n.toFixed(0) : Math.abs(n) >= 1 ? n.toFixed(2) : n.toPrecision(3); };
+  const head = `<div class="ct">${esc(ch.title || "")}${ch.unit ? ` (${esc(ch.unit)})` : ""}</div>`;
+  if (ch.type === "line") {
+    const vs = pts.map(p => Number(p.value)), lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1, W = 320, H = 110, L = 8, R = 8, T = 10, B = 24;
+    const X = i => L + (W - L - R) * (pts.length === 1 ? 0.5 : i / (pts.length - 1)), Y = v => T + (H - T - B) * (1 - (v - lo) / span);
+    const line = pts.map((p, i) => `${X(i)},${Y(Number(p.value))}`).join(" ");
+    return `<div class="chart">${head}<svg class="lchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(ch.title)}: ${esc(pts.map(p => `${p.label} ${p.value}`).join(", "))}">
+      <polyline class="ln" points="${line}"/>${pts.map((p, i) => `<circle class="pt" cx="${X(i)}" cy="${Y(Number(p.value))}" r="4" data-tip="${esc(p.label)}: ${esc(fmt(p.value))}${unit}&#10;${esc(p.evidence || "")}"/>`).join("")}
+      <text x="${X(0)}" y="${H - 6}" text-anchor="start">${esc(pts[0].label)}</text><text x="${X(pts.length - 1)}" y="${H - 6}" text-anchor="end">${esc(pts[pts.length - 1].label)}</text></svg></div>`;
+  }
+  const vs = pts.map(p => Number(p.value)), mn = Math.min(0, ...vs), mx = Math.max(0, ...vs), span = mx - mn || 1, z = (-mn / span) * 100;
+  const lo0 = Math.min(...vs), hi0 = Math.max(...vs);
+  if (lo0 > 0 && (hi0 - lo0) < 0.25 * hi0) {
+    /* values close together: bars from zero would all look equal, so show dots on a zoomed axis */
+    const pd = (hi0 - lo0 || hi0 || 1) * 0.15, a0 = lo0 - pd, a1 = hi0 + pd, X = v => (v - a0) / (a1 - a0) * 100;
+    return `<div class="chart" role="img" aria-label="${esc(ch.title)}: ${esc(pts.map(p => `${p.label} ${p.value}`).join(", "))}">${head}${pts.map(p => {
+      const v = Number(p.value);
+      return `<div class="hbar" data-tip="${esc(p.label)}: ${esc(fmt(v))}${unit}&#10;${esc(p.evidence || "")}"><span class="bl">${esc(p.label)}</span><span class="track dots"><span class="dot" style="left:${X(v)}%"></span></span><span class="bv">${esc(fmt(v))}${unit}</span></div>`;
+    }).join("")}<div class="hbar axis"><span class="bl"></span><span class="track ax"><span>${esc(fmt(a0))}</span><span>${esc(fmt(a1))}</span></span><span class="bv">axis not from 0</span></div></div>`;
+  }
+  return `<div class="chart" role="img" aria-label="${esc(ch.title)}: ${esc(pts.map(p => `${p.label} ${p.value}`).join(", "))}">${head}${pts.map(p => {
+    const v = Number(p.value), w = Math.abs(v) / span * 100;
+    return `<div class="hbar" data-tip="${esc(p.label)}: ${esc(fmt(v))}${unit}&#10;${esc(p.evidence || "")}"><span class="bl">${esc(p.label)}</span><span class="track">${mn < 0 ? `<span class="zero" style="left:${z}%"></span>` : ""}<span class="fill${v < 0 ? " neg" : ""}" style="left:${v < 0 ? z - w : z}%;width:${Math.max(w, 0.8)}%"></span></span><span class="bv">${esc(fmt(v))}${unit}</span></div>`;
+  }).join("")}</div>`;
+}
+function chartFor(msgId) {
+  for (const c of state.data?.council || []) for (const r of Object.values(c.roles || {})) if (r.msg_id === msgId && r.sum?.chart) return chartHtml(r.sum.chart);
+  return "";
+}
+function measuredMap() {
+  const M = [], L = state.data?.ledger;
+  for (const r of rows()) for (const [k, lab] of [["metric_val", L?.metric || "metric"], ["std", "spread"]]) {
+    const v = Number(r[k]);
+    if (r[k] !== "" && r[k] != null && Number.isFinite(v)) M.push([v, `${r.exp_id} ${lab}`]);
+  }
+  return M;
+}
+function markMeasured(html) {
+  const M = measuredMap();
+  if (!M.length) return html;
+  return html.replace(/(^|>)([^<]+)/g, (all, a, txt) => a + txt.replace(/(^|[^\w.])(\d+\.\d{2,})(?![\w.])/g, (x, pre, num) => {
+    const v = parseFloat(num), tol = 0.5 * Math.pow(10, -num.split(".")[1].length) + 1e-12;
+    const hit = M.find(([k]) => Math.abs(k - v) <= tol);
+    return hit ? `${pre}<span class="meas" data-tip="Measured: ${esc(hit[1])} in the run ledger">${num}</span>` : x;
+  }));
+}
+function runsChart(L) {
+  const rs = rows().filter(r => Number.isFinite(Number(r.metric_val)));
+  if (rs.length < 2) return "";
+  const W = 320, H = 132, Lm = 46, R = 10, T = 12, B = 22;
+  const lows = rs.map(r => Number(r.metric_val) - (Number(r.std) || 0)), highs = rs.map(r => Number(r.metric_val) + (Number(r.std) || 0));
+  let lo = Math.min(...lows), hi = Math.max(...highs); const pad = (hi - lo || Math.abs(hi) || 1) * 0.12; lo -= pad; hi += pad;
+  const X = i => Lm + 12 + (W - Lm - R - 20) * (rs.length === 1 ? 0.5 : i / (rs.length - 1));
+  const Y = v => T + (H - T - B) * (L.goal === "min" ? (v - lo) / (hi - lo) : 1 - (v - lo) / (hi - lo));
+  const base = {};
+  for (const r of rs) { const sc = r.scale || "full"; if (r.decision === "BASELINE" && !(sc in base)) base[sc] = Number(r.metric_val); }
+  const scales = Object.keys(base);
+  const baseLines = scales.map(sc => `<line class="base" x1="${Lm}" x2="${W - R}" y1="${Y(base[sc])}" y2="${Y(base[sc])}"/><text x="${W - R}" y="${Y(base[sc]) - 4}" text-anchor="end">${scales.length > 1 ? esc(sc) + " " : ""}baseline</text>`).join("");
+  const grid = [hi - pad, lo + pad].map(v => `<line class="grid" x1="${Lm}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${Lm - 6}" y="${Y(v) + 4}" text-anchor="end">${fmtNum(v)}</text>`).join("");
+  const dots = rs.map((r, i) => {
+    const v = Number(r.metric_val), sd = Number(r.std) || 0, cx = X(i), cy = Y(v), al = alarmsOf(r);
+    const best = L.best && L.best.exp_id === r.exp_id;
+    const tip = `${r.exp_id} · ${r.scale || "full"} · ${fmtNum(v)}${sd ? ` ± ${fmtNum(sd)}` : ""}${r.n_seeds ? ` · ${r.n_seeds} seed${r.n_seeds == 1 ? "" : "s"}` : ""}&#10;${words(r.decision)}${al.length ? ` · ${al.length} alarm${al.length > 1 ? "s" : ""}` : ""}`;
+    return `<g data-exp="${esc(r.exp_id)}" data-tip="${esc(tip)}">${sd ? `<line class="err" x1="${cx}" x2="${cx}" y1="${Y(v - sd)}" y2="${Y(v + sd)}"/>` : ""}
+      <rect x="${cx - 10}" y="${T}" width="20" height="${H - T - B}" fill="transparent"/>${best ? `<circle class="ring" cx="${cx}" cy="${cy}" r="8"/>` : ""}
+      <circle class="pt ${decisionClass(r.decision)}" cx="${cx}" cy="${cy}" r="4"/></g>`;
+  }).join("");
+  const trend = `<polyline class="trend" points="${rs.map((r, i) => `${X(i)},${Y(Number(r.metric_val))}`).join(" ")}"/>`;
+  const ticks = rs.length <= 8 ? rs.map((r, i) => `<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${esc(r.exp_id.replace(/^exp/, ""))}</text>`).join("") : "";
+  return `<svg class="rchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L.metric)} for each run; ${L.goal === "min" ? "lower" : "higher"} is better, drawn higher on the chart">${grid}${baseLines}${trend}${dots}${ticks}</svg>
+    <div class="legend" style="margin-top:6px"><span class="s-agree"><b class="ld"></b>kept</span><span style="color:var(--warn)"><b class="ld"></b>provisional</span><span style="color:var(--bad)"><b class="ld"></b>reverted</span><span><b class="ld ring"></b>best</span></div>`;
+}
+function scaleNotes(L) {
+  const by = L.best_by_scale || {};
+  const keys = ["full", "mid", "tiny"].filter(k => by[k]);
+  const lines = [];
+  const b = L.best;
+  if (b) {
+    const same = rows().filter(r => (r.scale || "full") === (b.scale || "full"));
+    if (b.decision === "BASELINE" && same.length === 1) lines.push(`First run at ${esc(b.scale || "full")} scale: nothing compared against it yet.`);
+  }
+  if (keys.length > 1) lines.push(...keys.map(k => `${esc(k)}: <b>${fmtNum(by[k].metric_val)}</b> ${esc(by[k].exp_id)}`));
+  return lines.length ? `<div class="scales">${lines.map(l => `<div>${l}</div>`).join("")}</div>` : "";
+}
+function sessionsView() {
+  const list = state.data?.sessions || [], cur = state.data?.session;
+  const when = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); };
+  const row = (id, title, meta) => `<li><button type="button" class="${id === cur ? "on" : ""}" data-session="${esc(id)}"><span class="st">${esc(title)}</span><span class="sm">${esc(meta)}</span></button></li>`;
+  const body = list.length
+    ? `<p style="margin:0 0 10px;font-size:12.5px;color:var(--muted)">Each chat or new try is its own session. Memory and runs are shared.</p><ul class="sess">${list.map((x, i) => row(x.id, x.title || "Untitled", (i === 0 ? "Latest · " : "") + when(x.started))).join("")}${row("earlier", "Earlier", "Before sessions")}</ul>`
+    : `<p style="color:var(--muted)">One session so far. A new chat starts a new one.</p>`;
+  return { title: "Sessions", body };
+}
+function pickSession(id) {
+  const latest = state.data?.sessions?.[0]?.id;
+  state.session = id === latest ? null : id;
+  const u = new URL(location.href);
+  if (state.session) u.searchParams.set("session", state.session); else u.searchParams.delete("session");
+  history.replaceState(null, "", u);
+  state.sig = null;
+  state.view = { kind: "runs" };
+  poll(true);
+}
+function questionsView() {
+  const qs = state.data?.questions || [];
+  const ids = new Set(qs.map(q => q.id)), kids = {}, roots = [];
+  for (const q of qs) { if (q.parent && ids.has(q.parent)) (kids[q.parent] ||= []).push(q); else roots.push(q); }
+  roots.reverse();  /* newest line of questioning first */
+  const st = q => q.status === "resolved" ? "resolved" : q.status || "open";
+  const label = { open: "open", answered: "answered, waiting for the Socratic Questioner", resolved: "settled", reopened: "reopened", checked: "settled" };
+  const node = q => `<li class="qn"><div class="qh"><span class="qdot ${esc(st(q))}" title="${esc(label[st(q)] || st(q))}"></span><span>${esc(q.text)}</span></div>
+    ${q.answer ? `<div class="qa"><span class="lab">Answer: </span>${markMeasured(esc(q.answer))}${q.evidence ? ` <span class="ev">${esc(q.evidence)}</span>` : ""}</div>` : ""}
+    ${q.resolution ? `<div class="qa"><span class="lab">${q.resolution.startsWith("followed up") ? "" : "Settled: "}</span>${esc(q.resolution.replace(/^settled by the Socratic Questioner:\s*/, ""))}</div>` : ""}
+    ${kids[q.id] ? `<ul class="qt">${kids[q.id].map(node).join("")}</ul>` : ""}</li>`;
+  const n = k => qs.filter(q => st(q) === k).length;
+  const counts = `<div class="qcount"><span><span class="qdot" style="display:inline-block;margin:0 6px 0 0;vertical-align:-1px"></span><b>${n("open")}</b> open</span>
+    <span><span class="qdot answered" style="display:inline-block;margin:0 6px 0 0;vertical-align:-1px"></span><b>${n("answered")}</b> answered</span>
+    <span><span class="qdot resolved" style="display:inline-block;margin:0 6px 0 0;vertical-align:-1px"></span><b>${n("resolved") + n("checked")}</b> settled</span></div>`;
+  const body = qs.length ? `<section class="sect">${counts}</section><section class="sect"><ul class="qt">${[...roots].reverse().map(node).join("")}</ul></section>`
+    : `<section class="sect"><p class="quiet" style="margin:0">No questions yet. The Socratic Questioner's questions, your answers and its follow-ups appear here as a tree.</p></section>`;
+  return { title: "Questions", body };
+}
+function questionsSummary() {
+  const qs = state.data?.questions || [];
+  if (!qs.length) return "";
+  const open = qs.filter(q => (q.status || "open") === "open").length, ans = qs.filter(q => q.status === "answered").length;
+  return `<section class="sect"><div class="label"><span>Socratic questions <span class="n">${qs.length}</span></span></div>
+    <div class="qcount"><span><b>${open}</b> open</span><span><b>${ans}</b> answered</span><span><b>${qs.length - open - ans}</b> settled</span></div>
+    <button class="btn qbtn" type="button" data-view="questions">Open the question tree</button></section>`;
+}
+(() => {
+  const tip = document.createElement("div");
+  tip.className = "tip"; tip.setAttribute("role", "tooltip"); document.body.appendChild(tip);
+  document.addEventListener("mouseover", e => {
+    const t = e.target.closest?.("[data-tip]");
+    if (!t) { tip.classList.remove("on"); return; }
+    tip.textContent = t.getAttribute("data-tip");
+    const r = t.getBoundingClientRect();
+    tip.classList.add("on");
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
+    tip.style.top = (r.top - h - 8 < 8 ? r.bottom + 8 : r.top - h - 8) + "px";
+  });
+})();
+
 /* ---------- Header ---------- */
 function renderHeader(d) {
   $("title").textContent = d.title || "MnM";
@@ -885,6 +1251,7 @@ function renderFeed(d, stick) {
       ["builder", "@builder check the setup and plan the first step"],
       ["scout", "@scout find prior work that already solves this"],
       ["questioner", "@questioner what would prove the best result is real?"],
+      ["referee", "@referee is this comparison fair, and is the result worth anything?"],
     ].map(([id, t]) => `<button type="button" data-suggest="${esc(t)}">${tile(member(id))}<span>${esc(t)}</span></button>`).join("")}</div></div>`;
     state.first = false;
     return;
@@ -892,6 +1259,7 @@ function renderFeed(d, stick) {
   const byId = Object.fromEntries(msgs.map(m => [m.id, m]));
   let anyNew = false;
   const html = [];
+  const cards = new Set();
   for (const g of groupsOf(msgs)) {
     const head = g.items[0];
     const fresh = !state.first && g.items.some(m => !state.seen.has(m.id));
@@ -899,8 +1267,10 @@ function renderFeed(d, stick) {
     if (g.who === "system") { html.push(`<div class="divider${fresh ? " new" : ""}">${esc(head.text)}</div>`); continue; }
     if (g.who === "watchdog") { html.push(eventHtml(head, fresh)); continue; }
     if (head.ask) { html.push(askCard(head, fresh)); continue; }
+    const job = jobOf(g.items);
+    if (job && !cards.has(job)) { cards.add(job); const c = councilOf(job); if (c && c.stage !== "chat" && c.status === "done") html.push(councilCard(c)); }
     const ids = g.items.map(m => m.id).join(" ");
-    const body = `<div class="body">${g.items.map(m => render(m.text)).join("")}</div>`;
+    const body = `<div class="body">${g.items.map(m => markMeasured(render(m.text)) + chartFor(m.id)).join("")}</div>`;
     const q = head.reply_to && byId[head.reply_to] ? `<div class="quote">↳ ${esc(member(byId[head.reply_to].who).name)}: ${esc(plain(byId[head.reply_to].text, 90))}</div>` : "";
     if (g.who === "user") {
       html.push(`<article class="msg me${fresh ? " new" : ""}" data-ids="${esc(ids)}"><div class="bubble">${q}${body}</div><div class="me-meta">You${head.time ? " · " + esc(head.time) : ""}</div></article>`);
@@ -927,7 +1297,7 @@ function renderFeed(d, stick) {
   else { feed.scrollTop = top; if (anyNew) $("jump").classList.add("on"); }
   state.first = false;
 }
-const DOING = { scout: "searching prior work", reviewer: "checking the evidence", questioner: "drafting questions" };
+const DOING = { scout: "searching prior work", reviewer: "checking the evidence", questioner: "drafting questions", referee: "hunting for garbage" };
 function since(iso) {
   const t = Date.parse(iso || "");
   if (!Number.isFinite(t)) return "";
@@ -1010,7 +1380,7 @@ function show(view, dir = "fwd") {
 }
 function renderSide(dir) {
   const v = state.view;
-  const out = v.kind === "run" ? runView(v.id) : v.kind === "agent" ? agentView(v.id) : v.kind === "evidence" ? evidenceView(v.msg) : runsView();
+  const out = v.kind === "run" ? runView(v.id) : v.kind === "agent" ? agentView(v.id) : v.kind === "evidence" ? evidenceView(v.msg) : v.kind === "questions" ? questionsView() : v.kind === "sessions" ? sessionsView() : runsView();
   $("sideTitle").innerHTML = out.title;
   const body = $("sideBody");
   body.innerHTML = out.body;
@@ -1027,7 +1397,7 @@ function runsView() {
     parts.push(`<section class="sect"><div class="label"><span>Best ${esc(L.metric)}</span><span>${L.goal === "min" ? "lower" : "higher"} is better</span></div>
       <div class="big">${fmtNum(L.best.metric_val)}</div>
       <button class="best-link" type="button" data-exp="${esc(L.best.exp_id)}"><span class="mono">${esc(L.best.exp_id)}</span> · ${esc(L.best.hypothesis || "")}</button>
-      ${ledgerStrip(L)}</section>`);
+      ${scaleNotes(L)}${runsChart(L)}</section>`);
   }
   const all = [...rows()].reverse();
   parts.push(`<section class="sect"><div class="label"><span>All runs <span class="n">${all.length}</span></span></div>${all.length ? `<div class="list">${all.map(r => {
@@ -1035,6 +1405,7 @@ function runsView() {
     const note = L?.best?.exp_id === r.exp_id ? `<span class="note">best</span>` : n ? `<span class="note warn">${n} alarm${n > 1 ? "s" : ""}</span>` : `<span class="note">${esc(words(r.decision))}</span>`;
     return `<button class="run rule-${decisionClass(r.decision)}" type="button" data-exp="${esc(r.exp_id)}"><span><span class="id">${esc(r.exp_id)}</span>${note}</span><span class="val">${fmtNum(r.metric_val)}</span><span class="hyp">${esc(r.hypothesis || "")}</span></button>`;
   }).join("")}</div>` : `<p class="quiet" style="margin:0">No runs yet. They appear here when the Builder logs them.</p>`}</section>`);
+  parts.push(questionsSummary());
   return { title: "Runs", body: parts.join("") };
 }
 function thread(list) {
@@ -1084,7 +1455,8 @@ function agentView(id) {
   return { title: esc(p.name), body: parts.join("") };
 }
 const SEV = { critical: "bad", major: "warn", minor: "" };
-const VERDICT = { PASS: "good", FIX_FIRST: "warn", KILL: "bad", DONE: "good", INCOMPLETE: "" };
+const VERDICT = { PASS: "good", FIX_FIRST: "warn", KILL: "bad", DONE: "good", INCOMPLETE: "", ACCEPT: "good", MAJOR_REVISION: "warn", REJECT: "bad" };
+const SEV2 = { fatal: "bad", major: "warn", minor: "" };
 const STANCE = { agree: ["good", "Agrees with"], dispute: ["bad", "Disputes"], refine: ["info", "Refines"] };
 function loadCouncil(job) {
   const c = state.councils[job];
@@ -1097,6 +1469,7 @@ function loadCouncil(job) {
   }).catch(() => { state.councils[job] = { data: null, at: Date.now(), loading: false }; });
   return c?.data;
 }
+function evText(ev) { return /^\s*ran:/i.test(ev || "") ? `${esc(ev)} <span class="quiet">(run by the model, not rerun by MnM)</span>` : esc(ev || ""); }
 function linkify(url, text) { return /^https?:\/\//.test(url || "") ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text || url)}</a>` : esc(text || url || ""); }
 function councilDetail(m, job) {
   const rec = loadCouncil(job);
@@ -1110,7 +1483,10 @@ function councilDetail(m, job) {
     const after = rec.verdict && rec.verdict !== data.verdict ? ` <span>then <span class="tag ${VERDICT[rec.verdict] || ""}">${esc(words(rec.verdict))}</span> after the debate</span>` : "";
     out.push(`<section class="sect"><div class="verdict"><span class="tag ${VERDICT[data.verdict] || ""}">${esc(words(data.verdict))}</span>${after}</div></section>`);
   }
-  if (isDebate && m.who === "reviewer" && data.verdict) {
+  if (m.who === "referee" && !isDebate && data.verdict) {
+    out.push(`<section class="sect"><div class="verdict"><span class="tag ${VERDICT[data.verdict] || ""}">${esc(words(data.verdict))}</span></div>${data.shown ? `<div class="body" style="margin-top:8px">What it actually shows: ${esc(data.shown)}</div>` : ""}</section>`);
+  }
+  if (isDebate && (m.who === "reviewer" || m.who === "referee") && data.verdict) {
     out.push(`<section class="sect"><div class="verdict"><span>Verdict after the debate</span><span class="tag ${VERDICT[data.verdict] || ""}">${esc(words(data.verdict))}</span></div></section>`);
   }
   const list = (label, arr, fn) => arr && arr.length ? out.push(`<section class="sect"><div class="label"><span>${label} <span class="n">${arr.length}</span></span></div><ul class="items">${arr.map(fn).join("")}</ul></section>`) : 0;
@@ -1119,8 +1495,13 @@ function councilDetail(m, job) {
       ${r.about ? `<div class="sub">On: ${esc(r.about)}</div>` : ""}<div>${esc(r.point || "")}</div>${r.evidence ? `<div class="ev">${linkify(r.evidence)}</div>` : ""}</li>`; });
   } else if (m.who === "reviewer") {
     list("Findings", data.findings, f => `<li><div class="ih">${f.severity ? `<span class="tag ${SEV[f.severity] || ""}">${esc(f.severity)}</span>` : ""}<span>${esc(f.issue || "")}</span></div>
-      <div class="ev">${esc(f.evidence || "")}</div>${f.falsification_test ? `<div class="sub">Test that would settle it: ${esc(f.falsification_test)}</div>` : ""}</li>`);
+      <div class="ev">${evText(f.evidence)}</div>${f.falsification_test ? `<div class="sub">Test that would settle it: ${esc(f.falsification_test)}</div>` : ""}</li>`);
     list("Checked and correct", data.verified, v => `<li><span class="ev">${esc(v)}</span></li>`);
+  } else if (m.who === "referee") {
+    list("Weaknesses", data.weaknesses, w => `<li><div class="ih">${w.severity ? `<span class="tag ${SEV2[w.severity] || ""}">${esc(w.severity)}</span>` : ""}<span>${esc(words(w.kind || ""))}: ${esc(w.issue || "")}</span></div>
+      <div class="ev">${evText(w.evidence)}</div>${w.needed ? `<div class="sub">Needed: ${esc(w.needed)}</div>` : ""}</li>`);
+    if (data.would_change_mind) out.push(`<section class="sect"><div class="label"><span>Would change its mind</span></div><div class="body">${esc(data.would_change_mind)}</div></section>`);
+    list("Checklist", (data.checked || []).filter(c => c.status !== "problem"), c => `<li><div class="sub">${esc(words(c.kind || ""))} · ${esc(c.status || "")}: ${esc(c.how || "")}</div></li>`);
   } else if (m.who === "questioner") {
     list("Questions", data.questions, q => `<li><div>${esc(q.q || q)}</div>${q.targets ? `<div class="sub">About: ${esc(q.targets)}</div>` : ""}${q.parent ? `<div class="ev">follows ${esc(q.parent)}</div>` : ""}</li>`);
     list("Contradictions", data.disagreements, x => `<li>${esc(x)}</li>`);
@@ -1129,6 +1510,8 @@ function councilDetail(m, job) {
       ${f.mechanism ? `<div>${esc(f.mechanism)}</div>` : ""}${f.limits ? `<div class="sub">Limits here: ${esc(f.limits)}</div>` : ""}</li>`);
     if (data.best_known) out.push(`<section class="sect"><div class="label"><span>Best known</span></div><div class="body">${esc(data.best_known)}</div></section>`);
   }
+  if (!isDebate && data.chart) out.push(`<section class="sect">${chartHtml(data.chart)}</section>`);
+  if (!isDebate) { const live = councilOf(job); if (live && (m.who === "reviewer" || m.who === "referee") && live.edges?.length) out.push(`<section class="sect"><div class="label"><span>Debate</span></div>${debateMap(live)}</section>`); }
   const rejected = (part.attempts || []).filter(a => a.errors && a.errors.length || a.error);
   if (rejected.length) list("Sent back", rejected, a => `<li><div class="ih"><span class="tag ${a.error ? "bad" : "warn"}">${a.error ? "failed" : "rejected"}</span></div>${a.error ? `<div class="sub">${esc(a.error)}</div>` : a.errors.map(x => `<div class="sub">${esc(x)}</div>`).join("")}</li>`);
   const roles = Object.entries(rec.roles || {});
@@ -1395,7 +1778,7 @@ $("backBtn").onclick = () => show({ kind: "runs" }, "back");
 
 /* ---------- One click handler for everything with a data-action ---------- */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-toggle],[data-reply],[data-who],[data-agent],[data-exp],[data-msg],[data-jump],[data-suggest],[data-theme-set],[data-copy],[data-pref]");
+  const t = e.target.closest("[data-toggle],[data-reply],[data-who],[data-agent],[data-exp],[data-msg],[data-jump],[data-suggest],[data-theme-set],[data-copy],[data-pref],[data-view],[data-session]");
   const inPop = e.target.closest("#pop");
   if (!t) {
     if (!inPop) closePop();
@@ -1436,6 +1819,8 @@ document.addEventListener("click", (e) => {
   if (d.jump) return jumpTo(d.jump);
   if (d.agent) return show({ kind: "agent", id: d.agent });
   if (d.msg) return show({ kind: "evidence", msg: d.msg });
+  if (d.session) { if (narrow()) closeSide(); return pickSession(d.session); }
+  if (d.view) return show({ kind: d.view });
   if (d.exp) return show({ kind: "run", id: d.exp });
 });
 
@@ -1460,7 +1845,7 @@ function fit() {
 function paint() {
   const v = input.value;
   $("field").classList.toggle("painted", !!v);
-  $("hl").innerHTML = esc(v).replace(/(^|[^\w@])@(builder|scout|reviewer|questioner)\b/gi, '$1<span class="at">@$2</span>') + (v.endsWith("\n") ? " " : "");
+  $("hl").innerHTML = esc(v).replace(/(^|[^\w@])@(builder|scout|reviewer|questioner|referee)\b/gi, '$1<span class="at">@$2</span>') + (v.endsWith("\n") ? " " : "");
   $("hl").scrollTop = input.scrollTop;
 }
 input.addEventListener("scroll", () => { $("hl").scrollTop = input.scrollTop; });
@@ -1526,7 +1911,7 @@ $("form").onsubmit = async (e) => {
     await fetch("/api/user-message", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-MnM-Token": window.__MNM_TOKEN__ || "" },
-      body: JSON.stringify({ text, mentions }),
+      body: JSON.stringify({ text, mentions, session: state.data?.session }),
     });
   } catch (err) {}
   poll(true);
@@ -1544,11 +1929,14 @@ window.addEventListener("resize", closePop);
 /* ---------- Polling ---------- */
 async function poll(force) {
   try {
-    const res = await fetch("/api/state", { cache: "no-store" });
+    if (state.session === undefined) state.session = new URLSearchParams(location.search).get("session") || null;
+    const res = await fetch("/api/state" + (state.session ? "?session=" + encodeURIComponent(state.session) : ""), { cache: "no-store" });
     if (!res.ok) return;
     const d = await res.json();
-    const sig = JSON.stringify([d.title, d.messages, d.typing, d.ledger, d.agents, d.council, d.asks, d.turn_end]);
+    const sig = JSON.stringify([d.session, d.sessions, d.title, d.messages, d.typing, d.ledger, d.agents, d.council, d.asks, d.turn_end, d.questions]);
     if (!force && sig === state.sig) return;
+    const switched = state.prev && state.prev.session !== d.session;  /* a new chat started a session, or the user picked one */
+    if (switched) { state.prev = null; state.sig = null; }
     const first = !state.sig;
     state.sig = sig;
     noticeChanges(state.prev, d);
@@ -1561,6 +1949,8 @@ async function poll(force) {
       if (kind === "run" && id) state.view = { kind: "run", id };
       else if (kind === "agent" && id) state.view = { kind: "agent", id };
       else if (kind === "evidence" && id) state.view = { kind: "evidence", msg: id };
+      else if (kind === "questions") state.view = { kind: "questions" };
+      else if (kind === "sessions") state.view = { kind: "sessions" };
       if (v && v !== "runs") setTimeout(openSide);
       if (kind === "team") setTimeout(() => openPop($("teamBtn"), teamPop()));
     }
@@ -1582,7 +1972,11 @@ setInterval(() => poll(false), 1000);
 """
 
 
-def read_state(state_dir: Path, ledger_path: Optional[Path]):
+def read_state(state_dir: Path, ledger_path: Optional[Path], want: Optional[str] = None):
+    """want: a session id, "earlier" for records from before sessions, or None for the newest session."""
+    slist = sessions.all_sessions(state_dir)
+    cur = next((s for s in slist if s["id"] == want), None) if want and want != "earlier" else (None if want == "earlier" else (slist[-1] if slist else None))
+    sid = cur["id"] if cur else None
     meta_file = state_dir / "meta.json"
     meta = {"title": "MnM"}
     if meta_file.exists():
@@ -1599,9 +1993,11 @@ def read_state(state_dir: Path, ledger_path: Optional[Path]):
             if not line:
                 continue
             try:
-                msgs.append(json.loads(line))
+                m = json.loads(line)
             except Exception:
-                pass
+                continue
+            if sessions.belongs(m, sid):
+                msgs.append(m)
 
     typing = []
     typing_file = state_dir / "typing.json"
@@ -1647,7 +2043,8 @@ def read_state(state_dir: Path, ledger_path: Optional[Path]):
 
     open_asks = {}
     for aid, a in asks_mod.load(state_dir).items():
-        open_asks[aid] = asks_mod.public(a)
+        if a.get("kind") == "models" or sessions.belongs(a, sid):
+            open_asks[aid] = asks_mod.public(a)
     turn_end = None
     try:
         turn_end = json.loads((state_dir / "turn_end.json").read_text(encoding="utf-8")).get("at")
@@ -1655,15 +2052,18 @@ def read_state(state_dir: Path, ledger_path: Optional[Path]):
         pass
 
     return {
-        "title": meta.get("title", "MnM"),
+        "title": (cur or {}).get("title") or meta.get("title", "MnM"),
+        "session": sid or "earlier",
+        "sessions": [{"id": s["id"], "title": s.get("title", ""), "started": s.get("started", "")} for s in slist][::-1],
         "members": MEMBERS,
         "agents": agents,
         "messages": msgs,
         "typing": typing,
         "ledger": ledger,
-        "council": council_live(state_dir),
+        "council": council_live(state_dir, sid),
         "asks": open_asks,
         "turn_end": turn_end,
+        "questions": question_tree(state_dir, sid),
     }
 
 
@@ -1709,11 +2109,13 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list,
                 self._send(200, rendered_html, "text/html; charset=utf-8")
                 return
             if parsed.path == "/api/state":
-                payload = json.dumps(read_state(state_dir, ledger_path)).encode("utf-8")
+                from urllib.parse import parse_qs
+                want = (parse_qs(parsed.query).get("session") or [None])[0]
+                payload = json.dumps(read_state(state_dir, ledger_path, want)).encode("utf-8")
                 self._send(200, payload, "application/json; charset=utf-8")
                 return
             if parsed.path == "/api/id":  # lets chat.py tell this project's panel from another's
-                self._send(200, json.dumps({"dir": str(state_dir)}).encode("utf-8"), "application/json")
+                self._send(200, json.dumps({"dir": str(state_dir), "build": BUILD}).encode("utf-8"), "application/json")
                 return
             if parsed.path == "/api/council":
                 from urllib.parse import parse_qs
@@ -1752,12 +2154,13 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list,
                     }
                     if data.get("reply_to"):
                         msg["reply_to"] = str(data["reply_to"])
+                    sess = str(data.get("session") or "")
+                    if sess and sessions.get(state_dir, sess):
+                        msg["session"] = sess  # the session the user is looking at
                     if mentions:
                         msg["mentions"] = mentions
-                    with open(state_dir / "messages.jsonl", "a", encoding="utf-8") as f:
-                        f.write(json.dumps(msg) + "\n")
-                    with open(state_dir / "user_inbox.jsonl", "a", encoding="utf-8") as f:
-                        f.write(json.dumps(msg) + "\n")
+                    jsonl.append(state_dir / "messages.jsonl", [msg])
+                    jsonl.append(state_dir / "user_inbox.jsonl", [msg])
                     start_replies(state_dir, msg)
                 self._send(200, b'{"ok":true}', "application/json")
                 return

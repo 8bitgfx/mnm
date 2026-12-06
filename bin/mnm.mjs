@@ -265,7 +265,7 @@ function checkPython() {
 }
 
 function smokeCheckScripts(pyBin) {
-  const scripts = ["audit.py", "checks.py", "ledger.py", "memory.py", "chat.py", "council.py", "asks.py", "vault.py"];
+  const scripts = ["audit.py", "checks.py", "ledger.py", "memory.py", "chat.py", "council.py", "asks.py", "vault.py", "jsonl.py", "sessions.py"];
   const results = [];
   for (const name of scripts) {
     const full = path.join(SKILL_SRC, "scripts", name);
@@ -491,7 +491,7 @@ async function cmdSetup(o) {
     };
     await list("frontier", "3/5  Your frontier models",
       [
-        "The strongest models you can run, best first. They do the Builder, Reviewer and Questioner",
+        "The strongest models you can run, best first. They do the Builder, Reviewer and Socratic Questioner",
         "work and any hard Scout reasoning. Use the names your agent CLIs know them by.",
         "Example: Opus 5.5 (Claude CLI), Neon 4. Reviews cannot run until you name at least one.",
       ], "e.g. claude:opus, codex:default");
@@ -500,7 +500,7 @@ async function cmdSetup(o) {
         "Used only for bulk, low-risk work: Scout searches, summaries, formatting.",
         "Type none to always use frontier models.",
       ], "none");
-    await q("routing", "5/5  Reviewer and Questioner model family", [
+    await q("routing", "5/5  Reviewer and Socratic Questioner model family", [
       { value: "cross-family", label: "cross-family  a different family than the Builder when your list allows (recommended)" },
       { value: "same", label: "same          the Builder's model" },
     ]);

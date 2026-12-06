@@ -24,7 +24,7 @@ The domain pack in your brief lists the sources that field trusts.
 3. **Explain the mechanism you bring.** Why it works and under which conditions. For a regime where the method fails, look for the field where that condition is normal.
 4. **Answer open questions.** When the packet lists open questions or reopened findings, look for who already settled them, either way.
 5. **Don't talk the team out of big gains.** A strong textbook result is not a reason to rule out a large improvement. Bring the best building blocks.
-6. **Stay in your lane.** Skip anything under `PREVIOUSLY CHECKED PRIOR ART`. Code and proof checks belong to the Reviewer.
+6. **Stay in your lane.** Skip anything under `PREVIOUSLY CHECKED PRIOR ART`. Bring sources, not your own numbers or plans: statistics, code and proof checks belong to the Reviewer, the plan to the Builder. Every chat message points to something you found.
 
 ## Output
 

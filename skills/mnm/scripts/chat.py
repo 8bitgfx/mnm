@@ -13,6 +13,7 @@ Commands:
 
 import argparse
 import json
+import jsonl  # locked appends: council roles post in parallel
 import os
 import subprocess
 import sys
@@ -68,16 +69,81 @@ def split_bubbles_safe(text: str) -> List[str]:
     return parts if parts else ([text.strip()] if text.strip() else [])
 
 
-def server_alive(url: str, state_dir: Optional[Path] = None) -> bool:
-    """A panel answers at url, and (given state_dir) it is this project's panel, not another's."""
+NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}  # no console flash on Windows
+
+
+def build_id() -> str:
+    """Fingerprint of the panel code, so an outdated panel left running is replaced, not kept."""
+    import hashlib
+    return hashlib.sha1(SERVER_SCRIPT.read_bytes()).hexdigest()[:12]
+
+
+def server_alive(url: str, state_dir: Optional[Path] = None, current: bool = False) -> bool:
+    """A panel answers at url, and (given state_dir) it is this project's panel, not another's.
+    current=True also requires it to run this version of the panel code."""
     try:
         if state_dir is None:
             with urllib.request.urlopen(url + "/api/state", timeout=1.0) as r:
                 return r.status == 200
         with urllib.request.urlopen(url + "/api/id", timeout=1.0) as r:
-            return Path(json.loads(r.read().decode("utf-8")).get("dir", "")).resolve() == Path(state_dir).resolve()
+            info = json.loads(r.read().decode("utf-8"))
+        if Path(info.get("dir", "")).resolve() != Path(state_dir).resolve():
+            return False
+        return not current or info.get("build") == build_id()
     except Exception:
         return False
+
+
+def stop_stale(info: dict, state_dir: Path) -> None:
+    """Stop an outdated panel this project started (its pid is in server.json), so it frees the port."""
+    pid = int(info.get("pid") or 0)
+    if not pid or pid == os.getpid():
+        return
+    try:
+        with urllib.request.urlopen(info["url"] + "/api/state", timeout=1.0) as r:
+            if r.status != 200:
+                return
+    except Exception:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=10, **NO_WINDOW)
+        else:
+            os.kill(pid, 15)
+    except Exception:
+        return
+    for _ in range(30):
+        if not server_alive(info["url"]):
+            return
+        time.sleep(0.1)
+
+
+def open_browser(url: str) -> bool:
+    """webbrowser.open fails quietly in some agent sandboxes; fall back to the OS opener."""
+    try:
+        if webbrowser.open(url):
+            return True
+    except Exception:
+        pass
+    try:
+        if os.name == "nt":
+            os.startfile(url)  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **NO_WINDOW)
+        else:
+            subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **NO_WINDOW)
+        return True
+    except Exception:
+        return False
+
+
+def _announce(url: str, args) -> None:
+    if args.no_open or os.environ.get("MNM_NO_BROWSER"):
+        print(f"MnM live at {url}")
+    elif open_browser(url):
+        print(f"MnM live at {url} (opened in the browser)")
+    else:
+        print(f"MnM live at {url} (could not open a browser: give the user this link)")
 
 
 def cmd_start(args):
@@ -95,11 +161,14 @@ def cmd_start(args):
     if sfile.exists():
         try:
             info = json.loads(sfile.read_text(encoding="utf-8"))
-            if server_alive(info["url"], state_dir):
-                print(f"MnM live at {info['url']}")
-                if not args.no_open and not os.environ.get("MNM_NO_BROWSER"):
-                    webbrowser.open(info["url"])
+            if server_alive(info["url"], state_dir, current=True):
+                _announce(info["url"], args)
                 return
+            stop_stale(info, state_dir)  # an older MnM panel for this project: replace it
+        except Exception:
+            pass
+        try:
+            sfile.unlink()
         except Exception:
             pass
 
@@ -117,6 +186,7 @@ def cmd_start(args):
         cmd += ["--ledger", str(Path(args.ledger).resolve())]
 
     popen_kwargs = {
+        "env": {k: v for k, v in os.environ.items() if k != "MNM_SESSION"},  # the panel serves every session
         "stdout": subprocess.DEVNULL,
         "stderr": subprocess.DEVNULL,
         "stdin": subprocess.DEVNULL,
@@ -133,7 +203,7 @@ def cmd_start(args):
 
     subprocess.Popen(cmd, **popen_kwargs)
 
-    deadline = time.time() + 4.0
+    deadline = time.time() + 20.0  # a cold Python start on Windows can take several seconds
     url = None
     while time.time() < deadline:
         if sfile.exists():
@@ -150,9 +220,7 @@ def cmd_start(args):
         print("ERROR: MnM server failed to start.", file=sys.stderr)
         sys.exit(1)
 
-    print(f"MnM live at {url}")
-    if not args.no_open and not os.environ.get("MNM_NO_BROWSER"):
-        webbrowser.open(url)
+    _announce(url, args)
 
 
 def cmd_post(args):
@@ -187,7 +255,8 @@ def cmd_post(args):
         else:
             provenance = "relayed_unverified"
 
-    with open(state_dir / "messages.jsonl", "a", encoding="utf-8") as f:
+    out = []
+    if True:
         for idx, part in enumerate(parts):
             msg_id = args.id if (args.id and len(parts) == 1) else f"m_{base_ts + idx}_{os.getpid()}"
             msg = {
@@ -214,8 +283,9 @@ def cmd_post(args):
                     msg["artifact"] = args.artifact
             elif exp_id:
                 msg["exp_id"] = exp_id
-            f.write(json.dumps(msg) + "\n")
+            out.append(msg)
             last_id = msg_id
+    jsonl.append(state_dir / "messages.jsonl", out)
 
     tfile = state_dir / "typing.json"
     if tfile.exists():
@@ -355,7 +425,7 @@ def main():
     pp.add_argument(
         "--who",
         required=True,
-        choices=["builder", "scout", "reviewer", "questioner", "watchdog", "user", "system"],
+        choices=["builder", "scout", "reviewer", "questioner", "referee", "watchdog", "user", "system"],
     )
     pp.add_argument("--text", default="")
     pp.add_argument("--text-file", default=None)
@@ -379,7 +449,7 @@ def main():
 
     pa = sub.add_parser("agent", help="Update an agent's live model, token usage, status, and task")
     pa.add_argument("--dir", default=".mnm")
-    pa.add_argument("--who", required=True, choices=["builder", "scout", "reviewer", "questioner"])
+    pa.add_argument("--who", required=True, choices=["builder", "scout", "reviewer", "questioner", "referee"])
     pa.add_argument("--model", default=None)
     pa.add_argument("--provider", default=None)
     pa.add_argument("--status", default=None, choices=["idle", "working", "auditing", "waiting", "done"])

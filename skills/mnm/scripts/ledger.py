@@ -18,6 +18,7 @@ Usage:
 import argparse
 import csv
 import json
+import jsonl  # locked appends: council roles post in parallel
 import os
 import re
 import shutil
@@ -152,8 +153,7 @@ def post_watchdog(chat_dir: str, exp_id: str, decision: str, alarms: List[str]) 
         "exp_id": exp_id,
         "provenance": "deterministic_watchdog",
     }
-    with open(os.path.join(chat_dir, "messages.jsonl"), "a", encoding="utf-8") as f:
-        f.write(json.dumps(msg) + "\n")
+    jsonl.append(os.path.join(chat_dir, "messages.jsonl"), [msg])
 
 
 def verify_audit_log(audit_log_path: Optional[str], audit_id: Optional[str] = None) -> Tuple[str, Optional[str]]:

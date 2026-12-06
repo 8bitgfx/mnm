@@ -4,7 +4,7 @@ description: >-
   MnM: Make No Mistake. Rigorous research: math, ML, software performance, science.
   Use for any question, proof, benchmark, experiment or study where a wrong conclusion
   would be expensive. Scripts check proofs (Lean), leakage, benchmarks, power and
-  significance at 0 tokens; a Scout, Reviewer and Questioner question the work.
+  significance at 0 tokens; a Scout, Reviewer and Socratic Questioner question the work.
 ---
 
 # MnM: Make No Mistake
@@ -26,17 +26,17 @@ Load the domain pack that fits, or several: [ml](./domains/ml/DOMAIN.md), [math]
 | Role | Runs | When |
 | :--- | :--- | :--- |
 | Builder | You (the parent session) | Always: framing, work, decisions |
-| Scout, Reviewer, Questioner | `mnm_council`, on the user's models, cross-family, in parallel | The stage decides who: `consult` / `framing` / `stall` = Scout + Questioner; `gate` / `claim` / `appraise` = all three |
+| Scout, Reviewer, Socratic Questioner, Referee | `mnm_council`, on the user's models, cross-family, in parallel | The stage decides who: `framing` = Scout + Socratic Questioner; `consult` / `stall` add the Referee; `gate` adds the Reviewer; `claim` / `appraise` = all four |
 | Watchdog | `ledger.py` alarms, 0 tokens | Every logged run |
 
-Role prompts: [scout](./agents/scout.md), [reviewer](./agents/reviewer.md), [questioner](./agents/questioner.md). Never play a reviewer yourself or hand-pick one.
+Role prompts: [scout](./agents/scout.md), [reviewer](./agents/reviewer.md), [questioner](./agents/questioner.md), [referee](./agents/referee.md) (hostile peer review; its REJECT counts as KILL). Never play a reviewer yourself or hand-pick one.
 
 ## How to work
 
 1. **Understand before solving.** State the problem, what "right" means, and what would show you are wrong.
-2. **Frame it more than one way.** For a new or hard problem, or a stall, start 2 or 3 one-off Builder drafts that see only the problem statement, never your notes. Each writes a one-paragraph framing and plan. Run `mnm_council` stage `framing` with all of them, so the Scout and Questioner ask where they disagree and why. Pick, merge or test cheaply; save the others with `memory.py add --kind hypothesis --tags framing`.
+2. **Frame it more than one way.** For a new or hard problem, or a stall, start 2 or 3 one-off Builder drafts that see only the problem statement, never your notes. Each writes a one-paragraph framing. Run `mnm_council` stage `framing` with all of them, so the Scout and Socratic Questioner ask where they disagree and why. Pick, merge or test cheaply; save the others with `memory.py add --kind hypothesis --tags framing`.
 3. **Choose the cheapest decisive method.** Derive, look it up (Scout), simulate, or run an experiment: whichever settles the open question for the least cost. A proof or a known result can replace a run.
-4. **Question until it stops paying.** Plan 2 to 4 rounds for a normal problem; 5 or more only when the goal is unclear or answers keep contradicting (value falls off near five). Each round, name the one decision still open. Keep going while a question's answer would change it. Settle when a round only re-asks a ranking already given. Save chains with `memory.py add --kind question --parent <id>`.
+4. **Question until it stops paying.** Plan 2 to 4 rounds normally; 5+ only when the goal is unclear or answers contradict (one measured session: value fell off near five). Each round, name the one decision still open. Settle when a round only re-asks a ranking already given. Stop when no question would change it, or the budget ends. Save chains with `memory.py add --kind question --parent <id>`.
 5. **Label what each claim rests on.** Measured (`discovery`, `error_slice`, `regime`), derived (`proof`, claimed until `memory.py check` with a reviewer or receipt), untested (`hypothesis`, `assumption`). A threshold or size in a final claim needs a second instance or a parameter sweep first, since one setting can hide a 10x swing. Settled is never final: give `--reopen-if`, and record contradicting evidence with `--contradicts <id>`, which reopens it.
 6. **Make tools you need.** Put new checks in `.mnm/tools/`. A tool prints one JSON line with a verdict; validate it on a planted error and a clean case (`checks.py custom --validate`) before it can gate. Promote tools that recur into a domain pack.
 
@@ -47,11 +47,11 @@ With the `mnm` MCP server and guard hooks installed (`npx -y github:8bitgfx/mnm 
 1. **`mnm_start`** first. It asks the user which models to use if none are set, creates `.mnm/`, opens the chat panel in their browser, and lists the packs to read.
 2. **`mnm_council`** (stage + subject with exact numbers and ids), then **`mnm_wait`**. Use `gate` after work that changes data, method, ruler or proof; `claim` before reporting anything as better, faster, proved or significant. Report the verdict as given, including `KILL` / `FIX_FIRST`.
 3. **`mnm_check`**, **`mnm_ledger`**, **`mnm_memory`** for checks, runs and findings. Never edit `.mnm/` by hand: receipts are hash-chained, and the guard refuses it.
-4. **Answer the Questioner, don't collect questions.** Answer the ones that matter with `mnm_memory answer` (with evidence; run any check that costs minutes first, and mark each number measured or guessed), then `mnm_council` stage `followup`: it examines your answers and asks the next question, or settles them.
+4. **Answer the Socratic Questioner, don't collect questions.** Answer the ones that matter with `mnm_memory answer` (with evidence; run any check that costs minutes first, and mark each number measured or guessed), then `mnm_council` stage `followup`: it examines your answers and asks the next question, or settles them.
 5. **`mnm_ask`** asks the user in the panel (confirm, choice, text, an API key into the OS vault, models); **`mnm_reply`** answers what they wrote to you there.
 6. **`mnm_status`** shows what still blocks you. The Stop hook won't let the turn end while a council runs, work is unreviewed, a verdict is unreported, or the user's panel message is unread.
 
-Without the server (skill-only hosts), run the same through the scripts: `council.py start --stage <s> --subject "..." --wait`, `audit.py`, `checks.py`, `ledger.py`, `memory.py`, and `chat.py start` for the panel. Never pick models yourself: if `~/.mnm/config.json` has none, ask the user ([setup.md](./references/setup.md)).
+Without the server, use the scripts: `council.py start --stage <s> --subject "..." --wait`, `audit.py`, `checks.py`, `ledger.py`, `memory.py`, and `chat.py start` for the panel. Never pick models yourself: if `~/.mnm/config.json` has none, ask the user ([setup.md](./references/setup.md)).
 
 ## Before any claim
 

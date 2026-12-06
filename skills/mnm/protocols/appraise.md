@@ -4,9 +4,9 @@ For "what does this repo, paper or result do, and does it matter?". The work is 
 
 1. **Read the source, not the summary.** Clone the repo or get the paper. Find the core claim in the authors' own words, the code that implements it, and how it was measured (data, baselines, metric, number of runs, hardware).
 2. **Rerun what is cheap.** Tests, the smallest benchmark, a notebook, a proof check. Mark each claim as reproduced, not reproduced, or not tried. Run the domain pack's checks on anything you can (`audit.py`, `checks.py`).
-3. **Wake the Scout and the Questioner in parallel,** each with its role file, the domain pack and your notes.
+3. **Wake the Scout and the Socratic Questioner in parallel,** each with its role file, the domain pack and your notes.
    - Scout: the state of the art for this problem, the closest prior work, and whether this is new.
-   - Questioner: what the measurements establish, what they leave open, and the conditions where it must fail. Follow the chain while it pays (SKILL.md, step 4).
+   - Socratic Questioner: what the measurements establish, what they leave open, and the conditions where it must fail. Follow the chain while it pays (SKILL.md, step 4).
 4. **Write the appraisal**, in plain words, short sentences:
    - **What it does:** the problem, the mechanism, and what a user gets.
    - **When it helps and when it doesn't:** the measured regimes, including where it loses or does nothing.

@@ -24,7 +24,7 @@ python "<skill_dir>/scripts/checks.py" multitest --pvals pvals.txt --method holm
 
 Outcome switching and analyses chosen after seeing data; forking paths; confounding and selection bias; regression to the mean; survivorship; missing data handled silently; pseudo-replication (repeated measures counted as independent); simulation results that depend on one seed or one parameter setting; a mismatch between the population studied and the population claimed.
 
-## Questioner adds
+## Socratic Questioner adds
 
 What would the world look like if the hypothesis were false, and does the data rule that out? Which alternative causal path fits the same numbers? Would the result replicate in another lab, sample or season? Is the effect large enough to matter, not only to detect?
 

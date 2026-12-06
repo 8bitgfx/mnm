@@ -12,7 +12,7 @@ Read once per project, before startup step 1 in [SKILL.md](../SKILL.md#startup).
 | `viewer` | `browser`, `side`, `off` | `browser` | Where to show the chat panel. See [Viewer](#viewer). |
 | `models.frontier` | model names, best first | `[]` | The user's strongest models. See [model-routing.md](./model-routing.md). |
 | `models.cheap` | model names, or `[]` | `[]` | Cheaper models the user allows for bulk, low-risk work. Empty means frontier everywhere. |
-| `routing` | `cross-family`, `same` | `cross-family` | Reviewer and Questioner model family relative to the Builder. |
+| `routing` | `cross-family`, `same` | `cross-family` | Reviewer and Socratic Questioner model family relative to the Builder. |
 
 ## If the config is missing, or `models.frontier` is empty
 
