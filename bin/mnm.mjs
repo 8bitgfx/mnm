@@ -322,12 +322,10 @@ function printNextSteps() {
 ${b("Next steps")}
   1. Verify the install
        ${b(`${CLI} doctor`)}
-  2. Configure (your models, chat viewer, routing)
-       ${b(`${CLI} setup`)}        ${dim("interactive")}
-       ${b(`${CLI} setup --yes`)}  ${dim("defaults, no prompts (for agents)")}
-  3. Start the chat viewer in your project folder (http://127.0.0.1:8765)
-       ${b(`${pyName} <skill_dir>/scripts/chat.py start --dir .mnm --ledger experiments.tsv`)}
-       ${dim("<skill_dir> is the mnm folder under your agent's skills directory.")}
+  2. Pick your reviewer models (you choose; agents may not)
+       ${b(`${CLI} setup`)}        ${dim("or answer the form MnM shows on first use")}
+  3. The chat panel opens in your browser when the agent calls mnm_start
+       ${dim(`manual: ${pyName} <skill_dir>/scripts/chat.py start --dir .mnm`)}
   4. First prompt to give your agent
        ${b('"Use mnm. Help me prove, measure or test <your question>."')}
 `);
@@ -373,7 +371,7 @@ function cmdDoctor() {
       console.log(`         ${k}: ${shown}`);
     }
     if (!cfg.models || !(cfg.models.frontier || []).length) {
-      console.log(`[info] No frontier models set; agents pick the newest their host offers. Set them: ${CLI} setup`);
+      console.log(`[info] No frontier models set; MnM asks you on first use (agents may not choose). Or set them now: ${CLI} setup`);
     }
   } else {
     console.log(`[info] Config: not configured, run: ${CLI} setup`);
@@ -495,8 +493,8 @@ async function cmdSetup(o) {
       [
         "The strongest models you can run, best first. They do the Builder, Reviewer and Questioner",
         "work and any hard Scout reasoning. Use the names your agent CLIs know them by.",
-        "Example: Opus 5.5 (Claude CLI), Neon 4. Leave empty to let the agent pick its host's newest.",
-      ], "empty: newest available");
+        "Example: Opus 5.5 (Claude CLI), Neon 4. Reviews cannot run until you name at least one.",
+      ], "e.g. claude:opus, codex:default");
     await list("cheap", "4/5  Cheaper models, if any",
       [
         "Used only for bulk, low-risk work: Scout searches, summaries, formatting.",
@@ -514,7 +512,7 @@ async function cmdSetup(o) {
     console.log(`\n${b("Saved")} ${CONFIG_PATH}`);
     console.log(`  hosts     ${cfg.hosts.join(", ")}`);
     console.log(`  viewer    ${cfg.viewer}`);
-    console.log(`  frontier  ${cfg.models.frontier.join(", ") || "newest available on each host"}`);
+    console.log(`  frontier  ${cfg.models.frontier.join(", ") || "none yet (MnM will ask on first use)"}`);
     console.log(`  cheap     ${cfg.models.cheap.join(", ") || "none (frontier everywhere)"}`);
     console.log(`  routing   ${cfg.routing}`);
     console.log(`
