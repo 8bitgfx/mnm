@@ -234,7 +234,7 @@ def build_prompt(state_dir: Path, rec: dict, role: str, contract: Optional[str] 
                      "run anything that changes state. Cite what you ran as `ran: <command> -> <the output that matters>`.")
     else:
         parts.append("You are read-only: read files and search, never edit or run anything that changes state.")
-    parts.append(contract or CONTRACTS[role])
+    parts.append(contract or (CONTRACTS[role] + ("\n" + CHART_NOTE if role in ("reviewer", "referee", "scout") else "")))
     return "\n\n".join(parts)
 
 
@@ -419,10 +419,38 @@ def _chat_errs(role: str, chat, allow_empty: bool = False) -> List[str]:
     return errs
 
 
+CHART_NOTE = """Optional: when numbers compare better as a picture, add
+ "chart": {"title": "...", "type": "bar" | "line", "unit": "ms | % | ...",
+           "points": [{"label": "...", "value": 1.23, "evidence": "file:line | aud_/mem_ id | ran: <cmd> -> <out> | https://..."}]}
+2 to 12 points, one unit, every value traced to its evidence. The panel draws it."""
+
+
+def _validate_chart(chart, project: Path, state_dir: Path, rec: Optional[dict]) -> List[str]:
+    if chart is None:
+        return []
+    if not isinstance(chart, dict) or chart.get("type") not in ("bar", "line") or not str(chart.get("title", "")).strip():
+        return ["`chart` needs a title and type bar or line (or leave it out)."]
+    pts = chart.get("points")
+    if not isinstance(pts, list) or not 2 <= len(pts) <= 12:
+        return ["`chart.points` needs 2 to 12 points."]
+    errs = []
+    for i, pt in enumerate(pts):
+        if not isinstance(pt, dict) or not str(pt.get("label", "")).strip() or not isinstance(pt.get("value"), (int, float)) \
+                or isinstance(pt.get("value"), bool):
+            errs.append(f"chart point {i + 1} needs a label and a numeric value.")
+            continue
+        ev = str(pt.get("evidence", ""))
+        if not (ev.startswith(("http://", "https://")) or _evidence_ok(ev, project, state_dir) or _ran_ok(ev) or _quote_ok(ev, rec, state_dir)):
+            errs.append(f"chart point {i + 1} ('{pt.get('label')}') has no checkable evidence: a chart only shows traced numbers.")
+    return errs
+
+
 def validate(role: str, data: Optional[dict], project: Path, state_dir: Path, rec: Optional[dict] = None) -> List[str]:
     if not isinstance(data, dict):
         return ["No parsable ```json block at the end of the reply."]
     errs = _chat_errs(role, data.get("chat"))
+    if role in ("reviewer", "referee", "scout"):
+        errs += _validate_chart(data.get("chart"), project, state_dir, rec)
     if role == "reviewer":
         if data.get("verdict") not in ("KILL", "FIX_FIRST", "PASS"):
             errs.append("`verdict` must be KILL, FIX_FIRST or PASS.")
