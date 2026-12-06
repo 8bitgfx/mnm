@@ -420,6 +420,8 @@ def validate(role: str, data: Optional[dict], project: Path, state_dir: Path, re
                 errs.append(f"answer {mid} is settled without saying why.")
             elif x.get("action") not in ("follow_up", "settled"):
                 errs.append(f"answer {mid}: action must be follow_up or settled.")
+        if len(qs) > 6:
+            errs.append(f"{len(qs)} questions: keep the 1 to 4 that would change a decision, never more than 6.")
         if not qs and not (to_examine and all((examined.get(m) or {}).get("action") == "settled" for m in to_examine)):
             errs.append("No questions.")
         for i, q in enumerate(qs):
