@@ -689,12 +689,18 @@ def _chain_depth(state_dir: Path):
     return depth
 
 
-def open_questions(state_dir: Path, sid: Optional[str] = None) -> List[dict]:
-    """The Socratic Questioner's questions in this session that nobody has answered yet."""
+def topic_name(t: Optional[str]) -> str:
+    """A short slug: "Speed / latency" -> "speed-latency". Empty means the chat's main line of work."""
+    t = re.sub(r"[^a-z0-9]+", "-", str(t or "").lower()).strip("-")[:24]
+    return t or "main"
+
+
+def open_questions(state_dir: Path, sid: Optional[str] = None, topic: Optional[str] = None) -> List[dict]:
+    """The Socratic Questioner's questions in this session (and topic) that nobody has answered yet."""
     try:
         sys.path.insert(0, str(SCRIPTS_DIR))
         import memory
-        return [e for e in memory.session_questions(memory.load_entries(state_dir), "open", sid) if e.get("who") == "questioner"]
+        return [e for e in memory.session_questions(memory.load_entries(state_dir), "open", sid, topic) if e.get("who") == "questioner"]
     except Exception:
         return []
 
@@ -822,7 +828,7 @@ def record(state_dir: Path, rec: dict) -> None:
             for q in data.get("questions") or []:
                 q = q if isinstance(q, dict) else {"q": str(q)}
                 args = ["add", "--dir", d, "--kind", "question", "--who", "questioner", "--text", str(q.get("q", "")),
-                        "--tags", f"{tag},level:{q.get('level') or 'detail'}"]
+                        "--tags", f"{tag},level:{q.get('level') or 'detail'},topic:{topic_name(rec.get('topic'))}"]
                 if q.get("parent"):
                     args += ["--parent", str(q["parent"])]
                 try:
@@ -932,14 +938,15 @@ def start_job(state_dir: Path, stage: str, subject: str, files: List[str], domai
                          "cross_family": pick["cross_family"]} for r in roles}}
     rec.update(extra or {})
     sid = rec.get("session") or os.environ.get("MNM_SESSION")
-    if stage != "chat":  # two councils at once review the same work twice and race on the same answers
+    topic = rec["topic"] = topic_name(rec.get("topic"))
+    if stage != "chat":  # two councils on one topic review the same work twice and race on the same answers
         stale = datetime.fromtimestamp(time.time() - 2 * 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         busy = [j for j in pending_jobs(state_dir) if j.get("stage") != "chat" and j.get("started", "") > stale
-                and (not sid or j.get("session") in (sid, None))]
+                and (not sid or j.get("session") in (sid, None)) and topic_name(j.get("topic")) == topic]
         if busy:
-            raise LookupError(f"Council {busy[-1]['job']} ({busy[-1]['stage']}) is still running. Call mnm_wait for it, "
-                              "then start the next one.")
-    waiting = open_questions(state_dir, sid) if sid and stage == "claim" else []
+            raise LookupError(f"Council {busy[-1]['job']} ({busy[-1]['stage']}, topic {topic}) is still running. Call "
+                              "mnm_wait for it, then start the next one. Separate work runs in parallel under its own topic.")
+    waiting = open_questions(state_dir, sid, topic) if sid and stage == "claim" else []
     if waiting:  # a result is not reported over the Questioner's head
         raise LookupError(f"{len(waiting)} Socratic Questioner question(s) in this session are unanswered. Answer each with "
                           "mnm_memory answer (evidence, or 'unknown, finding out costs X', or 'does not change the decision "
@@ -977,6 +984,7 @@ def run_job(state_dir: Path, job: str) -> None:
     rec = read_job(state_dir, job)
     if rec.get("session"):
         os.environ["MNM_SESSION"] = rec["session"]  # role messages land in this council's session
+    os.environ["MNM_TOPIC"] = topic_name(rec.get("topic"))  # the Questioner sees and examines this topic's questions
     lock = threading.Lock()
     later = ["referee"] if "referee" in rec["roles"] and "scout" in rec["roles"] and rec["stage"] != "chat" else []
     threads = {r: threading.Thread(target=run_role, args=(state_dir, rec, r, lock)) for r in rec["roles"] if r not in later}
@@ -1045,7 +1053,7 @@ def summary(rec: dict) -> dict:
                "stage=followup only when the answers changed something.")
         for x in rec.get("questions") or []:
             nxt += f"\n- {x['id']}: {x['q']}" + (f" (answered by the {x['answered_by']} in the debate)" if x.get("answered_by") else "")
-    return {"job": rec["job"], "stage": rec["stage"], "status": rec["status"], "verdict": rec.get("verdict"),
+    return {"job": rec["job"], "stage": rec["stage"], "topic": topic_name(rec.get("topic")), "status": rec["status"], "verdict": rec.get("verdict"),
             "verdict_round1": rec.get("verdict_round1"), "referee": rec.get("referee"),
             "debate": rec.get("debate_reason"), "next": nxt,
             "receipt": rec.get("receipt"), "roles": roles}
@@ -1077,6 +1085,7 @@ def main() -> None:
     ps.add_argument("--builder", default=None, help="Builder's model family: anthropic, openai, google")
     ps.add_argument("--ledger", default=None)
     ps.add_argument("--wait", action="store_true", help="Run in this process and print the result")
+    ps.add_argument("--topic", default=None, help="A separate line of work (e.g. speed); one council runs per topic")
     pr = sub.add_parser("run")
     pr.add_argument("--dir", default=".mnm")
     pr.add_argument("--job", required=True)
@@ -1093,7 +1102,8 @@ def main() -> None:
     if a.cmd == "start":
         try:
             rec = start_job(state_dir, a.stage, a.subject, [f for f in a.files.split(",") if f],
-                            [d for d in a.domains.split(",") if d], a.builder, a.ledger, detach=not a.wait)
+                            [d for d in a.domains.split(",") if d], a.builder, a.ledger, detach=not a.wait,
+                            extra={"topic": a.topic} if a.topic else None)
         except LookupError as e:
             print(str(e), file=sys.stderr)
             sys.exit(3)

@@ -95,11 +95,19 @@ def load_entries(state_dir: Path) -> List[dict]:
     return [items[rid] for rid in order if rid in items]
 
 
-def session_questions(entries: List[dict], status: str, sid: Optional[str] = None) -> List[dict]:
-    """This chat's questions with that status (every question when no session is set)."""
+def topic_of(e: dict) -> str:
+    """The council topic a record belongs to ("main" unless the council named one)."""
+    return next((t[6:] for t in e.get("tags") or [] if str(t).startswith("topic:")), "main")
+
+
+def session_questions(entries: List[dict], status: str, sid: Optional[str] = None,
+                      topic: Optional[str] = None) -> List[dict]:
+    """This chat's questions with that status, in one topic when a council runs on a topic
+    (every question when no session is set)."""
     sid = sid if sid is not None else os.environ.get("MNM_SESSION")
+    topic = topic if topic is not None else os.environ.get("MNM_TOPIC")
     return [e for e in entries if e.get("kind") == "question" and e.get("status") == status
-            and (not sid or e.get("session") == sid)]
+            and (not sid or e.get("session") == sid) and (not topic or topic_of(e) == topic)]
 
 
 def cmd_add(args: argparse.Namespace) -> None:

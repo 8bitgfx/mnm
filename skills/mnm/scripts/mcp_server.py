@@ -70,7 +70,10 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "stage": {"type": "string", "enum": list(council.STAGES)},
          "subject": {"type": "string", "description": "What to review: the claim, plan, result or diff, with exact numbers, exp ids and receipt ids"},
-         "files": _arr("Project-relative files the reviewers should read")},
+         "files": _arr("Project-relative files the reviewers should read"),
+         "topic": {"type": "string", "description": "A separate line of work in this chat, e.g. 'speed' or 'optimization'. "
+                   "Councils on different topics run in parallel, each with its own questions and followups; one "
+                   "council runs per topic. Omit for the chat's main line of work."}},
          "required": ["stage", "subject"]}},
     {"name": "mnm_wait", "description": "Wait for a council job (default: the latest running) and return every role's findings, questions, sources and verdict.",
      "inputSchema": {"type": "object", "properties": {
@@ -290,9 +293,11 @@ class Server:
             raise RuntimeError(msg)
         meta = guard._load(self.state() / "project.json", {})
         rec = council.start_job(self.state(), a["stage"], a["subject"], a.get("files") or [], meta.get("domains") or [],
-                                self.builder_family(), meta.get("ledger"))
+                                self.builder_family(), meta.get("ledger"),
+                                extra={"topic": a["topic"]} if a.get("topic") else None)
         roles = ", ".join(f"{r} ({s['cli']}:{s['model']})" for r, s in rec["roles"].items())
-        return f"Council {rec['job']} started for stage {a['stage']}: {roles}. Call mnm_wait with job {rec['job']}."
+        on = f" on topic {rec['topic']}" if rec.get("topic", "main") != "main" else ""
+        return f"Council {rec['job']} started for stage {a['stage']}{on}: {roles}. Call mnm_wait with job {rec['job']}."
 
     def t_wait(self, a: dict) -> str:
         st = self.state()

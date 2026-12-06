@@ -1012,10 +1012,24 @@ class TestEnforcement(unittest.TestCase):
         first = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "followup", "--subject", "a", env=slow).stdout)
         r = self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "followup", "--subject", "a", env=slow, check=False)
         self.assertEqual(r.returncode, 3)
-        self.assertIn(f"Council {first['job']} (followup) is still running", r.stderr)
+        self.assertIn(f"Council {first['job']} (followup, topic main) is still running", r.stderr)
+        # Separate lines of work run in parallel under their own topic, each with its own questions.
+        speed = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "s", "--topic", "Speed",
+                                   env=dict(slow, MNM_DEBATE="0")).stdout)
+        self.assertEqual(speed["topic"], "speed")
         deadline = time.time() + 60
-        while time.time() < deadline and council.read_job(st, first["job"]).get("status") != "done":
+        while time.time() < deadline and any(council.read_job(st, j).get("status") != "done" for j in (first["job"], speed["job"])):
             time.sleep(0.3)
+        mem = self._mem()
+        speed_qs = [e for e in mem.values() if e["kind"] == "question" and e["status"] == "open" and "topic:speed" in e.get("tags", [])]
+        self.assertTrue(speed_qs, "the speed council's questions are filed under its topic")
+        for e in mem.values():  # answer everything except the speed topic's questions
+            if e["kind"] == "question" and e["status"] == "open" and e not in speed_qs:
+                self.py(MEMORY, "answer", "--dir", ".mnm", "--id", e["id"], "--text", "measured", env=env)
+        r = self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "claim", "--subject", "c", "--topic", "speed", "--wait", env=env, check=False)
+        self.assertEqual(r.returncode, 3, "the speed claim waits for the speed questions")
+        r = self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "claim", "--subject", "c", "--topic", "optimization", "--wait", env=env)
+        self.assertEqual(json.loads(r.stdout)["topic"], "optimization", "another topic is not blocked by them")
 
     def test_no_debate_when_the_roles_agree(self):
         self.set_models(["codex:gpt-test"])
@@ -1382,7 +1396,7 @@ class TestSessions(unittest.TestCase):
             proj.mkdir()
             cfg = Path(tmp) / "config.json"
             cfg.write_text(json.dumps({"viewer": "off", "models": {"frontier": ["codex:gpt-test"]}}), encoding="utf-8")
-            env = dict(os.environ, MNM_CONFIG=str(cfg), MNM_PROJECT_DIR=str(proj))
+            env = dict(os.environ, MNM_CONFIG=str(cfg), MNM_PROJECT_DIR=str(proj), MNM_COUNCIL_FAKE=str(FAKE_MODEL))
             env.pop("MNM_SESSION", None)
             code = r"""
 import json, os, sys
