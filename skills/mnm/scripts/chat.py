@@ -120,9 +120,9 @@ def cmd_start(args):
     }
     if os.name == "nt":
         popen_kwargs["creationflags"] = (
-            subprocess.DETACHED_PROCESS
-            | subprocess.CREATE_NEW_PROCESS_GROUP
-            | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            # not DETACHED_PROCESS: Windows ignores CREATE_NO_WINDOW alongside it
+            subprocess.CREATE_NEW_PROCESS_GROUP
+            | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         )
     else:
         popen_kwargs["start_new_session"] = True
