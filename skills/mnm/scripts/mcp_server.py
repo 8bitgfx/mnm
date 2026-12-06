@@ -29,6 +29,7 @@ import asks  # noqa: E402
 import council  # noqa: E402
 import guard  # noqa: E402
 import mnmconfig  # noqa: E402
+import sessions  # noqa: E402
 
 # Windows: a process without a console makes every console child (python, claude, codex) open a
 # visible window. CREATE_NO_WINDOW gives children a hidden console instead.
@@ -53,7 +54,11 @@ TOOLS = [
          "goal": {"type": "string", "description": "The question or task, in one sentence"},
          "mode": {"type": "string", "enum": ["consult", "investigate", "appraise"]},
          "domains": {"type": "array", "items": {"type": "string", "enum": ["ml", "math", "perf", "science"]}},
-         "ledger": {"type": "string", "description": "Ledger file for measured runs, e.g. experiments.tsv"}},
+         "ledger": {"type": "string", "description": "Ledger file for measured runs, e.g. experiments.tsv"},
+         "session": {"type": "string", "enum": ["auto", "new", "continue"],
+                     "description": "auto (default): a new chat gets a new session; later calls in this chat keep it. "
+                                    "new: start a fresh session in this chat (a new try or a new subject). "
+                                    "continue: pick up the project's latest session (only when the user asks to resume)."}},
          "required": ["goal", "mode"]}},
     {"name": "mnm_setup", "description": "Save the models the USER named for MnM's reviewers (best first, e.g. 'codex:gpt-6-luna, claude:claude-opus-5-5'). Only call with the user's own answer, never your choice.",
      "inputSchema": {"type": "object", "properties": {
@@ -100,6 +105,7 @@ class Server:
         self.next_id = 1_000_000
         self.client: dict = {}
         self.client_caps: dict = {}
+        self.session: Optional[str] = None  # one MnM session per chat (this server process) unless asked otherwise
 
     # ---------------------------------------------------------- transport
     def send(self, msg: dict) -> None:
@@ -211,16 +217,42 @@ class Server:
         return cfg
 
     # ---------------------------------------------------------- tools
+    def use_session(self, sid: Optional[str]) -> None:
+        self.session = sid
+        if sid:
+            os.environ["MNM_SESSION"] = sid  # every script and council this chat starts tags its records
+        else:
+            os.environ.pop("MNM_SESSION", None)
+
+    def adopt_session(self) -> None:
+        """Tools called before mnm_start in this chat join the project's latest session."""
+        if not self.session:
+            cur = sessions.current(self.state())
+            if cur:
+                self.use_session(cur["id"])
+
     def t_start(self, a: dict) -> str:
         st = self.state()
         st.mkdir(parents=True, exist_ok=True)
         meta = guard._load(st / "project.json", {})
         goal = str(a.get("goal") or "").strip()
-        goals = meta.get("goals") or []
-        if goal and (not goals or goals[-1] != goal):
-            goals.append(goal)  # the first stays: the Referee compares every claim with what was asked
-        meta.update({"title": (goal or "MnM")[:120], "goals": goals[-6:] if len(goals) <= 6 else goals[:1] + goals[-5:],
-                     "mode": a.get("mode"), "domains": a.get("domains") or []})
+        how = a.get("session") or "auto"
+        cur = sessions.get(st, self.session) if self.session else None
+        if how == "continue" and not cur:
+            cur = sessions.current(st)
+        if how == "new" or not cur:
+            cur = sessions.start(st, goal, a.get("mode"), a.get("domains") or [])
+            fresh = True
+        else:
+            goals = cur.get("goals") or []
+            if goal and (not goals or goals[-1] != goal):
+                goals.append(goal)  # the first stays: the Referee compares every claim with what was asked
+            cur = sessions.update(st, cur["id"], goals=goals[-6:] if len(goals) <= 6 else goals[:1] + goals[-5:],
+                                  mode=a.get("mode"), domains=a.get("domains") or None) or cur
+            fresh = False
+        self.use_session(cur["id"])
+        meta.update({"title": cur.get("title") or (goal or "MnM")[:120], "goals": cur.get("goals") or [],
+                     "mode": a.get("mode"), "domains": a.get("domains") or [], "session": cur["id"]})
         if a.get("ledger"):
             meta["ledger"] = a["ledger"]
         (st / "project.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -233,9 +265,14 @@ class Server:
         packs = [str(SKILL_DIR / "domains" / d / "DOMAIN.md") for d in (a.get("domains") or [])]
         mode_file = {"consult": "protocols/consult.md", "appraise": "protocols/appraise.md",
                      "investigate": "protocols/iteration-loop.md"}.get(a.get("mode", ""), "SKILL.md")
+        older = len(sessions.all_sessions(st)) - 1
         return "\n".join([
             f"MnM started in {self.project()}",
+            (f"New session {cur['id']}" + (f" (the project has {older} earlier; memory and runs are shared, "
+                                           "the chat and councils start clean)" if older > 0 else "")) if fresh
+            else f"Continuing session {cur['id']}: {cur.get('title', '')}",
             f"Chat panel: {panel}",
+            "Tell the user the panel link above in your reply.",
             f"Reviewers run on {pick['cli']}:{pick['model']} (cross-family: {pick['cross_family']}).",
             f"Read now: {SKILL_DIR / 'SKILL.md'}, {SKILL_DIR / mode_file}" + (", " + ", ".join(packs) if packs else ""),
             "", guard.RULES])
@@ -247,6 +284,7 @@ class Server:
         return f"Saved. Reviewer models: {', '.join(cfg['models']['frontier'])} (routing {cfg.get('routing', 'cross-family')})."
 
     def t_council(self, a: dict) -> str:
+        self.adopt_session()
         msg = self.ensure_models()
         if msg:
             raise RuntimeError(msg)
@@ -375,6 +413,11 @@ class Server:
         p = msg.get("params") or {}
         name, args = p.get("name"), p.get("arguments") or {}
         fn = getattr(self, "t_" + str(name).replace("mnm_", ""), None)
+        if name != "mnm_start":
+            try:
+                self.adopt_session()
+            except Exception:
+                pass
         try:
             if not fn:
                 raise RuntimeError(f"Unknown tool {name}")

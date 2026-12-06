@@ -21,6 +21,7 @@ Commands:
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -105,6 +106,7 @@ def cmd_add(args: argparse.Namespace) -> None:
         "op": "add",
         "id": rid,
         "timestamp_utc": ts,
+        **({"session": os.environ["MNM_SESSION"]} if os.environ.get("MNM_SESSION") else {}),
         "kind": args.kind,
         "who": args.who,
         "exp_id": args.exp_id or "",
