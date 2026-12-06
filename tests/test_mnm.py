@@ -833,7 +833,9 @@ class TestEnforcement(unittest.TestCase):
         # Nothing new to say is allowed, and posts nothing.
         self.assertEqual(council.validate_debate("scout", {"responses": [], "chat": []}, ["reviewer"], self.proj, self.proj / ".mnm"), [])
         # Chat stays chat: walls of text and Questioner statements are sent back.
-        self.assertTrue(council._chat_errs("reviewer", ["x" * 500]))
+        self.assertTrue(council._chat_errs("reviewer", ["word " * 130]))  # padding is sent back
+        dense = "Gate E scores the RFT pool: " + " ".join(f"PLAN.md:{i} 0.{i}2 -> 0.9{i}" for i in range(60))
+        self.assertEqual(council._chat_errs("reviewer", [dense]), [])  # numbers and references don't count
         self.assertTrue(council._chat_errs("questioner", ["I agree with the Reviewer."]))
 
         # the user can switch the round off

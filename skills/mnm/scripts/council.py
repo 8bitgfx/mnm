@@ -104,8 +104,8 @@ Only cite sources you actually found and read. No URL, no finding.""",
 
 DEBATE_CONTRACT = """# Debate round
 The other roles answered the same subject; their replies are below, after yours. Answer only points that
-change the verdict. Never repeat what you said in round 1, and never restate a point another role already
-made: agree with it in one response instead. Agreeing is fine when it is earned; do not invent disputes.
+change the verdict. Don't repeat round 1. Restating another role's point is fine when you add evidence or a
+number; otherwise agree with it in one response. Agreeing is fine when it is earned; do not invent disputes.
 If nothing you could say changes the verdict, return {"responses": [], "chat": []} and stay silent.
 End your reply with one fenced ```json block:
 {"responses": [{"to": "%(others)s", "about": "the point you answer, quoted briefly",
@@ -365,7 +365,8 @@ def _validate_referee(data: dict, project: Path, state_dir: Path, rec: Optional[
     if missing:
         errs.append("`checked` skips " + ", ".join(missing) + ": look at every checklist item and say what you looked at.")
     for k, c in checked.items():
-        if k in GARBAGE and (c.get("status") not in ("ok", "problem", "n/a") or len(str(c.get("how", "")).strip()) < 10):
+        need = 10 if c.get("status") == "problem" else 3  # a passed check needs only a short note
+        if k in GARBAGE and (c.get("status") not in ("ok", "problem", "n/a") or len(str(c.get("how", "")).strip()) < need):
             errs.append(f"checked {k}: status must be ok, problem or n/a, and `how` must say what you looked at.")
     weak = [w for w in (data.get("weaknesses") or []) if isinstance(w, dict)]
     kinds = {str(w.get("kind")) for w in weak}
@@ -393,7 +394,13 @@ def _validate_referee(data: dict, project: Path, state_dir: Path, rec: Optional[
     return errs
 
 
-CHAT_MAX = 360  # characters per chat message: the panel is a chat, not a report
+CHAT_MAX = 600  # characters of prose per chat message; numbers, references and links don't count
+
+
+def _prose_len(text: str) -> int:
+    """Length without the substance: links, `code`, file:line refs, ids and numbers are free."""
+    t = re.sub(r"https?://\S+|`[^`]*`|[\w./\-]+\.\w+:\d+|\b(?:aud|mem|exp|c)_\w+|[-+]?\d[\d.,:%x×eE^/±-]*", "", text)
+    return len(re.sub(r"\s+", " ", t).strip())
 
 
 def _chat_errs(role: str, chat, allow_empty: bool = False) -> List[str]:
@@ -405,8 +412,8 @@ def _chat_errs(role: str, chat, allow_empty: bool = False) -> List[str]:
     if len(chat) > 3:
         errs.append("`chat` has more than 3 messages.")
     for i, c in enumerate(chat[:3]):
-        if len(c) > CHAT_MAX:
-            errs.append(f"chat message {i + 1} is {len(c)} characters; keep each under {CHAT_MAX}: the point, the number, the reference. Details belong in the JSON fields.")
+        if _prose_len(c) > CHAT_MAX:
+            errs.append(f"chat message {i + 1} has {_prose_len(c)} characters of prose; keep it under {CHAT_MAX} (numbers, links and references don't count). Details belong in the JSON fields.")
         if role == "questioner" and not c.strip().endswith("?"):
             errs.append(f"chat message {i + 1} is not a question: '{c[:60]}'. The Socratic Questioner only asks.")
     return errs

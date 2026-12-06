@@ -18,6 +18,7 @@ Python 3.9+ stdlib only.
 
 import argparse
 import json
+import jsonl  # locked appends: council roles post in parallel
 import os
 import sys
 import threading
@@ -70,8 +71,7 @@ def _save(state_dir: Path, data: dict) -> None:
 
 
 def _post(state_dir: Path, msg: dict) -> None:
-    with open(state_dir / "messages.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(msg) + "\n")
+    jsonl.append(state_dir / "messages.jsonl", [msg])
 
 
 def create(state_dir: Path, kind: str, question: str, options: Optional[List[str]] = None,
@@ -148,8 +148,7 @@ def answer(state_dir: Path, aid: str, value, note: str = "") -> dict:
     msg = {"id": f"u_{int(time.time() * 1000)}", "who": "user", "text": shown, "time": time.strftime("%H:%M"),
            "provenance": "direct", "reply_to": aid, "answers": aid}
     _post(state_dir, msg)
-    with open(state_dir / "user_inbox.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(msg) + "\n")
+    jsonl.append(state_dir / "user_inbox.jsonl", [msg])
     return public(rec)
 
 
