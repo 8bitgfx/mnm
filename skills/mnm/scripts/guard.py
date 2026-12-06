@@ -220,7 +220,7 @@ def on_prompt(payload: dict, state: Optional[Path]) -> Optional[str]:
     return ctx
 
 
-def _mentions(cmd: str, prot: List[Path], state: Optional[Path]) -> bool:
+def _mentions(cmd: str, prot: List[Path], state: Optional[Path], cwd: Optional[str] = None) -> bool:
     """Does a shell command name a protected file? Bare names like config.json or guard.json are too
     common (tsconfig.json), so match full paths and `.mnm/<file>`; only the ledger, whose name the
     project chose, matches by bare name."""
@@ -235,7 +235,20 @@ def _mentions(cmd: str, prot: List[Path], state: Optional[Path]) -> bool:
         meta = _load(state / "project.json", {})
         if meta.get("ledger"):
             needles.append(Path(meta["ledger"]).name)
-    return any(n and n in c for n in needles)
+    if os.name == "nt":
+        c, needles = c.lower(), [n.lower() for n in needles]
+    if any(n and n in c for n in needles):
+        return True
+    # The same file under another spelling: a relative path, `..`, or a Windows short name (RUNNER~1).
+    for tok in re.findall(r"[^\s\"'<>|;&()]+", cmd):
+        if ("/" in tok or "\\" in tok) and len(tok) < 1024:
+            try:
+                t = Path(os.path.expandvars(os.path.expanduser(tok)))
+                if _is_protected((t if t.is_absolute() or not cwd else Path(cwd) / t).resolve(), prot):
+                    return True
+            except (OSError, ValueError):
+                continue
+    return False
 
 
 def on_pretool(payload: dict, state: Optional[Path]) -> Optional[str]:
@@ -245,7 +258,8 @@ def on_pretool(payload: dict, state: Optional[Path]) -> Optional[str]:
     paths = []
     for key in ("file_path", "path", "notebook_path"):
         if ti.get(key):
-            paths.append(Path(str(ti[key])))
+            fp = Path(str(ti[key]))
+            paths.append(fp if fp.is_absolute() or not payload.get("cwd") else Path(payload["cwd"]) / fp)
     for p in paths:
         if _is_protected(p, prot) and tool.lower() not in ("read", "grep", "glob", "read_file", "view"):
             return f"MnM guard: {p} is written only by MnM's own scripts. Use the mnm tools instead of editing it."
@@ -254,7 +268,7 @@ def on_pretool(payload: dict, state: Optional[Path]) -> Optional[str]:
         cmd = " ".join(map(str, ti["command"]))
     if not cmd:
         return None
-    mentions = _mentions(cmd, prot, state)
+    mentions = _mentions(cmd, prot, state, payload.get("cwd"))
     if tool == "apply_patch" and mentions:
         return "MnM guard: patches may not touch MnM's records."
     if mentions and WRITE_HINT.search(cmd) and not OUR_SCRIPTS.search(cmd):

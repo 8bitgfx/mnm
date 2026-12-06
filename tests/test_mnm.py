@@ -1150,6 +1150,12 @@ class TestEnforcement(unittest.TestCase):
         self.assertEqual(pre("echo {} > tests/fixtures/guard.json"), "")
         self.assertIn("deny", pre("echo {} > .mnm/audits.jsonl"))
         self.assertIn("deny", pre(f"echo x > {self.cfg}"))
+        self.assertIn("deny", pre("echo x > ../config.json"), "a relative path to the config is the same file")
+        if os.name == "nt":  # the same file under its 8.3 short name (CI temp dirs are RUNNER~1)
+            import ctypes
+            buf = ctypes.create_unicode_buffer(1024)
+            if ctypes.windll.kernel32.GetShortPathNameW(str(self.cfg), buf, 1024) and buf.value != str(self.cfg):
+                self.assertIn("deny", pre(f"echo x > {buf.value}"))
 
     def test_detached_council_survives_concurrent_polling(self):
         self.set_models(["codex:gpt-test"])
