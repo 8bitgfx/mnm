@@ -13,6 +13,7 @@ Commands:
 
 import argparse
 import json
+import jsonl  # locked appends: council roles post in parallel
 import os
 import subprocess
 import sys
@@ -187,7 +188,8 @@ def cmd_post(args):
         else:
             provenance = "relayed_unverified"
 
-    with open(state_dir / "messages.jsonl", "a", encoding="utf-8") as f:
+    out = []
+    if True:
         for idx, part in enumerate(parts):
             msg_id = args.id if (args.id and len(parts) == 1) else f"m_{base_ts + idx}_{os.getpid()}"
             msg = {
@@ -214,8 +216,9 @@ def cmd_post(args):
                     msg["artifact"] = args.artifact
             elif exp_id:
                 msg["exp_id"] = exp_id
-            f.write(json.dumps(msg) + "\n")
+            out.append(msg)
             last_id = msg_id
+    jsonl.append(state_dir / "messages.jsonl", out)
 
     tfile = state_dir / "typing.json"
     if tfile.exists():

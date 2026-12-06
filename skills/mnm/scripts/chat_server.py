@@ -13,6 +13,7 @@ posted by ledger.py and cost no tokens.
 
 import argparse
 import json
+import jsonl  # locked appends: council roles post in parallel
 import os
 import re
 import secrets
@@ -1773,10 +1774,8 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list,
                         msg["reply_to"] = str(data["reply_to"])
                     if mentions:
                         msg["mentions"] = mentions
-                    with open(state_dir / "messages.jsonl", "a", encoding="utf-8") as f:
-                        f.write(json.dumps(msg) + "\n")
-                    with open(state_dir / "user_inbox.jsonl", "a", encoding="utf-8") as f:
-                        f.write(json.dumps(msg) + "\n")
+                    jsonl.append(state_dir / "messages.jsonl", [msg])
+                    jsonl.append(state_dir / "user_inbox.jsonl", [msg])
                     start_replies(state_dir, msg)
                 self._send(200, b'{"ok":true}', "application/json")
                 return
