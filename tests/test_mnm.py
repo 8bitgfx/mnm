@@ -761,6 +761,30 @@ class TestEnforcement(unittest.TestCase):
         # With no Reviewer, the Referee's verdict is the council's: an idea it rejects must be reported like a KILL.
         self.assertEqual(consult["verdict"], "FIX_FIRST")
 
+    def test_chart_blocks_only_show_traced_numbers(self):
+        sys.path.insert(0, str(Path(COUNCIL).parent))
+        import council
+        import chat_server
+        st = self.proj / ".mnm"
+        st.mkdir(exist_ok=True)
+        ok = {"title": "LogLoss by run", "type": "bar", "points": [
+            {"label": "exp01", "value": 0.412, "evidence": "ran: tail -2 experiments.tsv -> exp01 0.412"},
+            {"label": "exp02", "value": 0.371, "evidence": "https://example.org/table"}]}
+        self.assertEqual(council._validate_chart(None, self.proj, st, None), [])
+        self.assertEqual(council._validate_chart(ok, self.proj, st, None), [])
+        bad = json.loads(json.dumps(ok)); bad["points"][1]["evidence"] = "trust me"
+        self.assertTrue(any("no checkable evidence" in e for e in council._validate_chart(bad, self.proj, st, None)))
+        one = dict(ok, points=ok["points"][:1])
+        self.assertTrue(council._validate_chart(one, self.proj, st, None))
+        self.assertTrue(council._validate_chart(dict(ok, type="pie"), self.proj, st, None))
+        boolv = json.loads(json.dumps(ok)); boolv["points"][0]["value"] = True
+        self.assertTrue(council._validate_chart(boolv, self.proj, st, None))
+        self.assertIn('"chart"', council.CHART_NOTE)
+        s = chat_server.role_summary("referee", {"parsed": {"verdict": "REJECT", "chart": ok, "weaknesses": [{}],
+                                                            "checked": [{"kind": "noise", "status": "problem"}]}})
+        self.assertEqual((s["verdict"], s["weaknesses"], s["chart"]["title"]), ("REJECT", 1, "LogLoss by run"))
+        self.assertEqual(s["checked"], [{"kind": "noise", "status": "problem"}])
+
     def test_referee_contract_blocks_rubber_stamps_and_needs_real_evidence(self):
         sys.path.insert(0, str(Path(COUNCIL).parent))
         import council
