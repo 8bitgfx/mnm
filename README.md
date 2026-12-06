@@ -2,7 +2,7 @@
 
 **MnM: Make No Mistake.** Rigorous research: math, ML, software performance, science.
 
-[![CI](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg)](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml) ![v3.1.0](https://img.shields.io/badge/version-3.1.0-111216) [![MIT](https://img.shields.io/badge/licence-MIT-1f6fe5)](LICENSE)
+[![CI](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg)](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml) ![v3.2.0](https://img.shields.io/badge/version-3.2.0-111216) [![MIT](https://img.shields.io/badge/licence-MIT-1f6fe5)](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/panel-dark.png">
@@ -22,6 +22,8 @@ MnM is a skill you install into your agent. It doesn't tell the agent how to thi
   - **Science:** catches underpowered studies and uncorrected multiple tests.
 - **Enforced, not suggested.** `install` adds an MnM tool server and guard hooks to Claude Code, Codex and Gemini CLI. Reviews run the whole team, in parallel, on the models you chose. The agent can't pick one reviewer, write a verdict itself, edit the records, or end its turn with unreviewed work or a hidden `KILL`. On first use, MnM asks you which models to use, and opens the chat panel in your browser.
 - **Reviews that have to show their work.** A finding without a real `file:line`, receipt or derivation, a Scout source without a URL, or a Questioner "question" that is really a suggestion is sent back. If it still fails, it is marked rejected instead of recorded.
+- **Questions that go somewhere.** Answer the Questioner (`mnm_memory answer`) and stage `followup` examines each answer: it asks the next question under it, or settles it with a reason. Debates between reviewers run only when they conflict (a `KILL`, a contradiction, prior work found), and can be switched off with `"debate": false`.
+- **A panel you can talk to.** `@scout`, `@reviewer` or `@questioner` in the panel gets a reply from that role; anything else reaches the Builder before its turn ends. The panel shows who is searching, reviewing, rewriting or debating, a Details view per message, and cards for choosing models, confirming a plan or saving an API key to the OS vault (DPAPI, Keychain, Secret Service). It chimes when it needs you.
 - **Memory that can change its mind.** Every claim is labelled measured, proved or untested. A proof counts only once it is checked. New contradicting evidence reopens a settled finding.
 - **A small team.** A Scout finds what is already known. A Reviewer checks the proofs, code and numbers. A Questioner keeps asking what the result actually shows, as long as the questions keep changing decisions. Reviews can come from another model family, so they don't share your agent's blind spots.
 - **Room to grow.** Agents can write their own checks for the problem at hand. A new check is trusted only after it catches a planted error and passes a clean case.

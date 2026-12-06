@@ -33,7 +33,7 @@ import mnmconfig  # noqa: E402
 NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
 MAX_BLOCKS = 3
-RECORD_FILES = ("audits.jsonl", "memory.jsonl", "guard.json", "session.json", "project.json")
+RECORD_FILES = ("audits.jsonl", "memory.jsonl", "guard.json", "session.json", "project.json", "asks.json")
 WRITE_HINT = re.compile(
     r"(>>?|\bsed\s+-i|\brm\b|\bdel\b|\bmv\b|\bcp\b|\btee\b|\btruncate\b|Set-Content|Add-Content|Out-File|"
     r"Remove-Item|Move-Item|Copy-Item|New-Item|\bopen\(|write_text|writeFile|\becho\b|\bprintf\b|\bpython[\d.]*\s+-c|\bnode\s+-e|"
@@ -82,7 +82,8 @@ def _save(path: Path, data) -> None:
 
 
 def protected_paths(state: Optional[Path]) -> List[Path]:
-    out = [mnmconfig.CONFIG_PATH.resolve(), SCRIPTS_DIR / "guard.py", SCRIPTS_DIR / "mnmconfig.py"]
+    out = [mnmconfig.CONFIG_PATH.resolve(), mnmconfig.CONFIG_PATH.resolve().parent / "vault",
+           SCRIPTS_DIR / "guard.py", SCRIPTS_DIR / "mnmconfig.py"]
     if state:
         out += [state / f for f in RECORD_FILES] + [state / "council"]
         meta = _load(state / "project.json", {})
@@ -127,11 +128,13 @@ def gate_state(state: Path, since: Optional[str] = None) -> dict:
         rec = _load(p, {})
         if rec:
             jobs.append(rec)
-    running = [j for j in jobs if j.get("status") == "running"]
+    running = [j for j in jobs if j.get("status") == "running" and j.get("stage") != "chat"]
     if running:
         problems.append(("council_running", f"Council {running[-1]['job']} ({running[-1]['stage']}) is still running. Call mnm_wait."))
     done = [j for j in jobs if j.get("status") == "done"]
-    last_council = max((j.get("finished", "") for j in done), default="")
+    # Only a council with a Reviewer reviews work; consult and followup only ask questions.
+    last_council = max((j.get("finished", "") for j in done
+                        if "reviewer" in (j.get("roles") or {}) and j.get("stage") != "chat"), default="")
     receipts = [r for r in _jsonl(state / "audits.jsonl") if r.get("check") != "council"]
     builder_mem = [m for m in _jsonl(state / "memory.jsonl") if m.get("op", "add") == "add" and m.get("who") == "builder"]
     work_times = [r.get("timestamp_utc", "") for r in receipts] + [m.get("timestamp_utc", "") for m in builder_mem]
@@ -188,7 +191,7 @@ def on_prompt(payload: dict, state: Optional[Path]) -> Optional[str]:
     prompt = str(payload.get("prompt") or payload.get("user_prompt") or "")
     if not state and not re.search(r"\bmnm\b|make no mistake", prompt, re.I):
         return None
-    ctx = RULES
+    ctx = RULES if state else RULES.replace("MnM is active in this project.", "You mentioned MnM. If you use it here:", 1)
     if not mnmconfig.models_chosen():
         ctx += "\n\nMODELS NOT SET. Before anything else: " + mnmconfig.needs_user_message()
     if state:
@@ -244,9 +247,33 @@ def on_pretool(payload: dict, state: Optional[Path]) -> Optional[str]:
     return None
 
 
+def builder_mail(state: Path, mark: bool = True) -> Optional[str]:
+    """Panel messages for the Builder (no mention, or @builder) it hasn't been shown yet."""
+    inbox = _jsonl(state / "user_inbox.jsonl")
+    g = _load(state / "guard.json", {})
+    seen = set(g.get("delivered") or [])
+    new = [m for m in inbox if m.get("id") and m["id"] not in seen and not m.get("answers")
+           and (not m.get("mentions") or "builder" in m.get("mentions"))]
+    if not new:
+        return None
+    if mark:
+        g["delivered"] = (list(seen) + [m["id"] for m in new])[-300:]
+        _save(state / "guard.json", g)
+    lines = "\n".join(f"- [{m['id']}] {str(m.get('text', ''))[:1500]}" for m in new)
+    return ("The user wrote to you in the MnM chat panel:\n" + lines +
+            "\nAnswer them there with mnm_reply (reply_to = the id), then act on it.")
+
+
+def on_posttool(payload: dict, state: Optional[Path]) -> Optional[str]:
+    return builder_mail(state) if state else None
+
+
 def on_stop(payload: dict, state: Optional[Path]) -> Optional[str]:
     if not state:
         return None
+    mail = builder_mail(state)
+    if mail:
+        return "MnM guard (cannot end the turn yet):\n- " + mail
     guard = _load(state / "guard.json", {})
     sid = payload.get("session_id") or "unknown"
     since = (_load(state / "session.json", {}).get("sessions") or {}).get(sid)
@@ -295,7 +322,7 @@ def emit(event: str, host: str, message: Optional[str]) -> int:
             print(json.dumps({}))
         return 0
     if host == "gemini":
-        if event == "prompt":
+        if event in ("prompt", "posttool"):
             print(json.dumps({"hookSpecificOutput": {"additionalContext": message}}))
             return 0
         print(json.dumps({"decision": "deny", "reason": message}))
@@ -303,6 +330,9 @@ def emit(event: str, host: str, message: Optional[str]) -> int:
         return 2
     if event == "prompt":
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": message}}))
+        return 0
+    if event == "posttool":
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": message}}))
         return 0
     if event == "pretool":
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
@@ -317,7 +347,7 @@ def main() -> int:
     host = "claude"
     if "--host" in sys.argv:
         host = sys.argv[sys.argv.index("--host") + 1]
-    if os.environ.get("MNM_REVIEWER") or event not in ("prompt", "pretool", "stop"):
+    if os.environ.get("MNM_REVIEWER") or event not in ("prompt", "pretool", "posttool", "stop"):
         return emit(event, host, None)
     try:
         payload = json.loads(sys.stdin.read() or "{}")
@@ -325,10 +355,15 @@ def main() -> int:
         payload = {}
     state = find_state(payload.get("cwd") or os.getcwd())
     try:
-        msg = {"prompt": on_prompt, "pretool": on_pretool, "stop": on_stop}[event](payload, state)
+        msg = {"prompt": on_prompt, "pretool": on_pretool, "posttool": on_posttool, "stop": on_stop}[event](payload, state)
     except Exception as e:  # a broken guard must never brick the agent
         sys.stderr.write(f"mnm guard error: {e}\n")
         return 0
+    if event == "stop" and not msg and state:  # the turn really ends: the panel chimes
+        try:
+            _save(state / "turn_end.json", {"at": now_iso()})
+        except Exception:
+            pass
     return emit(event, host, msg)
 
 

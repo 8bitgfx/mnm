@@ -25,6 +25,7 @@ SKILL_DIR = SCRIPTS_DIR.parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import asks  # noqa: E402
 import council  # noqa: E402
 import guard  # noqa: E402
 import mnmconfig  # noqa: E402
@@ -34,7 +35,7 @@ import mnmconfig  # noqa: E402
 NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
 PROTOCOL = "2025-06-18"
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 INSTRUCTIONS = """MnM: Make No Mistake. Rigorous research: math, ML, software performance, science.
 Call mnm_start before anything else in a research task. Get reviews only from mnm_council (the stage decides
 who reviews) and wait with mnm_wait. Run checks with mnm_check, log runs with mnm_ledger, record findings with
@@ -77,6 +78,16 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"args": _arr("e.g. ['log','--exp','e3','--metric-val','0.41',...]")}, "required": ["args"]}},
     {"name": "mnm_memory", "description": "Run memory.py (add, resolve, check, reopen, list, search, packet). --dir .mnm is added for you.",
      "inputSchema": {"type": "object", "properties": {"args": _arr("e.g. ['add','--kind','proof','--who','builder','--text','...']")}, "required": ["args"]}},
+    {"name": "mnm_ask", "description": "Ask the user in the MnM chat panel (it chimes) and wait for the answer. kind: confirm (yes/no, e.g. 'Does this look good?'), choice (give options), text, secret (an API key: saved to the OS vault, never shown to you; use it in commands as $(python <scripts>/vault.py get NAME)), models (which reviewer models). Prefer this to asking in the terminal. If it returns 'waiting', call again with ask_id.",
+     "inputSchema": {"type": "object", "properties": {
+         "kind": {"type": "string", "enum": ["confirm", "choice", "text", "secret", "models"]},
+         "question": {"type": "string"},
+         "options": _arr("Answers to offer (choice; optional for confirm)"),
+         "name": {"type": "string", "description": "secret only: the key's name, e.g. HF_TOKEN"},
+         "ask_id": {"type": "string", "description": "Keep waiting on a question you already asked"},
+         "wait_s": {"type": "integer", "minimum": 0, "maximum": 600}}}},
+    {"name": "mnm_reply", "description": "Answer the user in the MnM chat panel as the Builder (when they wrote to you there, reply_to their message id).",
+     "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}, "reply_to": {"type": "string"}}, "required": ["text"]}},
     {"name": "mnm_status", "description": "What MnM still requires before you can finish: models, running councils, unreviewed work, the latest verdict.",
      "inputSchema": {"type": "object", "properties": {}}},
 ]
@@ -121,6 +132,23 @@ class Server:
                 return fam
         return None
 
+    def max_wait(self) -> int:
+        """Codex gives MCP tools 60 s by default; stay under it there."""
+        if os.environ.get("MNM_ASK_WAIT_S"):
+            return int(os.environ["MNM_ASK_WAIT_S"])
+        return 50 if "codex" in str(self.client.get("name", "")).lower() else 300
+
+    def open_panel(self) -> str:
+        cfg = mnmconfig.load()
+        if cfg.get("viewer", "browser") == "off":
+            return "off (viewer=off)"
+        st = self.state()
+        meta = guard._load(st / "project.json", {})
+        args = ["start", "--dir", str(st), "--title", meta.get("title") or "MnM"]
+        if meta.get("ledger"):
+            args += ["--ledger", meta["ledger"]]
+        return self.run_script("chat.py", args, timeout=30)
+
     def run_script(self, script: str, args: list, timeout: int = 1800) -> str:
         proc = subprocess.run([sys.executable, str(SCRIPTS_DIR / script)] + [str(a) for a in args], **NO_WINDOW,
                               capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
@@ -132,9 +160,20 @@ class Server:
 
     # ---------------------------------------------------------- models
     def ensure_models(self) -> Optional[str]:
-        """None if models are set (asking the user through the host if it can); else the message to relay."""
+        """None if models are set. Asks the user in the panel's model picker, else the host's form,
+        else returns the message to relay."""
         if mnmconfig.models_chosen():
             return None
+        st = self.state()
+        if mnmconfig.load().get("viewer", "browser") != "off" and st.is_dir():
+            panel = self.open_panel()
+            pending = [a for a in asks.load(st).values() if a.get("kind") == "models" and a.get("status") == "open"]
+            rec = pending[-1] if pending else asks.create(st, "models", "Which models should MnM's reviewers use? Pick them, best first.")
+            res = asks.wait(st, rec["id"], self.max_wait())
+            if res.get("status") == "answered" and mnmconfig.models_chosen():
+                return None
+            return (f"MNM_WAITING_FOR_USER: the model picker is open in the MnM panel ({panel.strip().splitlines()[-1] if panel.strip() else 'panel'}). "
+                    "Tell the user it is there, then call this tool again. Do not choose models for them.")
         if "elicitation" in self.client_caps:
             clis = ", ".join(mnmconfig.installed_clis()) or "none found"
             res = self.request_client("elicitation/create", {
@@ -173,9 +212,6 @@ class Server:
 
     # ---------------------------------------------------------- tools
     def t_start(self, a: dict) -> str:
-        msg = self.ensure_models()
-        if msg:
-            raise RuntimeError(msg)
         st = self.state()
         st.mkdir(parents=True, exist_ok=True)
         meta = guard._load(st / "project.json", {})
@@ -183,13 +219,11 @@ class Server:
         if a.get("ledger"):
             meta["ledger"] = a["ledger"]
         (st / "project.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        panel = self.open_panel()
+        msg = self.ensure_models()
+        if msg:
+            raise RuntimeError(msg)
         cfg = mnmconfig.load()
-        panel = "off (viewer=off)"
-        if cfg.get("viewer", "browser") != "off":
-            args = ["start", "--dir", str(st), "--title", meta["title"]]
-            if meta.get("ledger"):
-                args += ["--ledger", meta["ledger"]]
-            panel = self.run_script("chat.py", args, timeout=30)
         pick = mnmconfig.pick_reviewer(self.builder_family(), cfg)
         packs = [str(SKILL_DIR / "domains" / d / "DOMAIN.md") for d in (a.get("domains") or [])]
         mode_file = {"consult": "protocols/consult.md", "appraise": "protocols/appraise.md",
@@ -225,7 +259,7 @@ class Server:
             if not running:
                 return "No council is running."
             job = running[-1]["job"]
-        deadline = time.time() + int(a.get("timeout_s") or 300)
+        deadline = time.time() + min(int(a.get("timeout_s") or self.max_wait()), self.max_wait())
         while True:
             rec = council.read_job(st, job)
             if rec.get("status") == "done" or time.time() > deadline:
@@ -235,6 +269,37 @@ class Server:
         if rec.get("status") != "done":
             return json.dumps(s, indent=2) + "\nStill running; call mnm_wait again."
         return json.dumps(s, indent=2)
+
+    def t_ask(self, a: dict) -> str:
+        st = self.state()
+        if not st.is_dir():
+            raise RuntimeError("Call mnm_start first.")
+        if a.get("ask_id"):
+            rec = asks.load(st).get(a["ask_id"])
+            if not rec:
+                raise RuntimeError(f"No question {a['ask_id']}.")
+        else:
+            if not a.get("kind") or not a.get("question"):
+                raise RuntimeError("kind and question are required.")
+            self.open_panel()
+            rec = asks.create(st, a["kind"], a["question"], a.get("options") or [], a.get("name"))
+        wait = min(int(a.get("wait_s") if a.get("wait_s") is not None else self.max_wait()), self.max_wait())
+        rec = asks.wait(st, rec["id"], wait)
+        if rec.get("status") != "answered":
+            return f"waiting: the question is in the MnM panel. Call mnm_ask with ask_id={rec['id']} to keep waiting."
+        ans = rec.get("answer") or {}
+        if rec["kind"] == "secret":
+            return (f"Saved as {ans.get('saved')}. Use it only inside commands, e.g. "
+                    f"\"$(python \"{SCRIPTS_DIR / 'vault.py'}\" get {ans.get('saved')})\". Never print or log it.")
+        if rec["kind"] == "models":
+            return f"The user chose reviewers: {', '.join(ans.get('frontier') or [])} ({ans.get('routing')})."
+        return json.dumps({"answer": ans.get("value"), "note": ans.get("note") or None})
+
+    def t_reply(self, a: dict) -> str:
+        args = ["post", "--dir", str(self.state()), "--who", "builder", "--text", a["text"]]
+        if a.get("reply_to"):
+            args += ["--reply-to", a["reply_to"]]
+        return "Posted " + self.run_script("chat.py", args, timeout=30)
 
     def t_check(self, a: dict) -> str:
         args = list(a["args"])

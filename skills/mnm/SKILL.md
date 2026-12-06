@@ -47,7 +47,9 @@ With the `mnm` MCP server and guard hooks installed (`npx -y github:8bitgfx/mnm 
 1. **`mnm_start`** first. It asks the user which models to use if none are set, creates `.mnm/`, opens the chat panel in their browser, and lists the packs to read.
 2. **`mnm_council`** (stage + subject with exact numbers and ids), then **`mnm_wait`**. Use `gate` after work that changes data, method, ruler or proof; `claim` before reporting anything as better, faster, proved or significant. Report the verdict as given, including `KILL` / `FIX_FIRST`.
 3. **`mnm_check`**, **`mnm_ledger`**, **`mnm_memory`** for checks, runs and findings. Never edit `.mnm/` by hand: receipts are hash-chained, and the guard refuses it.
-4. **`mnm_status`** shows what still blocks you. The Stop hook won't let the turn end while a council runs, work is unreviewed, or a verdict is unreported.
+4. **Answer the Questioner, don't collect questions.** Answer the ones that matter with `mnm_memory answer` (with evidence; run the experiment first when that answers it better), then `mnm_council` stage `followup`: it examines your answers and asks the next question, or settles them.
+5. **`mnm_ask`** asks the user in the panel (confirm, choice, text, an API key into the OS vault, models); **`mnm_reply`** answers what they wrote to you there.
+6. **`mnm_status`** shows what still blocks you. The Stop hook won't let the turn end while a council runs, work is unreviewed, a verdict is unreported, or the user's panel message is unread.
 
 Without the server (skill-only hosts), run the same through the scripts: `council.py start --stage <s> --subject "..." --wait`, `audit.py`, `checks.py`, `ledger.py`, `memory.py`, and `chat.py start` for the panel. Never pick models yourself: if `~/.mnm/config.json` has none, ask the user ([setup.md](./references/setup.md)).
 

@@ -6,6 +6,13 @@ read-only CLI session (claude -p, codex exec, gemini -p) on the model the user c
 another family than the Builder when possible. Output must follow the role's contract and cite
 evidence; a reply that does not is sent back once with the errors, then marked REJECTED.
 
+After the first round, every role that answered reads the others' replies and answers them point
+by point (agree, dispute or refine; disputes cite evidence). The Reviewer may change its verdict.
+Set "debate": false in ~/.mnm/config.json, or MNM_DEBATE=0, to skip that round.
+
+Each role's phase (thinking, rewriting, debating) and its start time are written to the job file
+as they change, so the chat panel can show who is doing what.
+
 Results go to .mnm/council/<job>.json, memory (questions, sources, disagreements), the chat
 panel (with the real model id) and an audit receipt (check "council").
 
@@ -44,6 +51,7 @@ NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
 # Who reviews at each stage. Fixed: the Builder can't drop a role.
 STAGES = {
+    "followup": ("questioner",),             # the Builder answered questions: examine the answers
     "consult": ("scout", "questioner"),      # planning, nothing run yet
     "framing": ("scout", "questioner"),      # comparing independent framings
     "stall": ("scout", "questioner"),        # plateau or pivot
@@ -64,11 +72,16 @@ CONTRACTS = {
 Every finding needs evidence that exists: a real file:line in this project, a receipt id from the
 packet, a memory id, or a written derivation. No evidence, no finding. PASS with no findings is fine.""",
     "questioner": """End your reply with one fenced ```json block:
-{"questions": [{"q": "a question ending with ?", "targets": "the claim, exp_id, theorem or plan section",
-                "parent": "mem_... id of the open question this continues, or null"}],
+{"examined": [{"id": "mem_... of an answer under ANSWERS TO EXAMINE", "action": "follow_up" | "settled",
+               "why": "what the answer established, or what it left open"}],
+ "questions": [{"q": "a question ending with ?", "targets": "the claim, exp_id, theorem or plan section",
+                "parent": "mem_... id of the question this continues, or null"}],
  "disagreements": ["contradictions between claims and evidence, as statements"],
  "chat": ["1 to 3 of the questions, verbatim"]}
-Questions only: never suggest a method, fix or next step. Go deep on the answer that exposed the most.""",
+Questions only: never suggest a method, fix or next step. Examine every answer you were given: either ask
+about the answer itself (a question whose parent is that id: the assumption it rests on, what it implies,
+the test that would tell) or settle it when more questions would not change the next decision. Then go
+deep where the answers exposed the most. Fewer, sharper questions beat a long batch.""",
     "scout": """End your reply with one fenced ```json block:
 {"findings": [{"title": "...", "url": "https://...", "mechanism": "why it works / what it states",
                "status": "EXISTS" | "PARTIAL" | "UNEXPLORED", "limits": "where it breaks here"}],
@@ -76,6 +89,29 @@ Questions only: never suggest a method, fix or next step. Go deep on the answer 
  "chat": ["1 to 3 short messages"]}
 Only cite sources you actually found and read. No URL, no finding.""",
 }
+
+DEBATE_CONTRACT = """# Debate round
+The other roles answered the same subject; their replies are below, after yours. Answer them point by
+point where it matters for the verdict. Agreeing is fine when it is earned; do not invent disputes.
+End your reply with one fenced ```json block:
+{"responses": [{"to": "%(others)s", "about": "the point you answer, quoted briefly",
+                "stance": "agree" | "dispute" | "refine", "point": "your answer",
+                "evidence": "file:line | aud_/mem_ id | https://source | derivation: <steps>"}],
+ %(verdict)s"chat": ["1 to 3 short messages for the user: where you agree, where you don't, and why"]}
+A dispute or refine needs evidence that exists.%(extra)s"""
+CHAT_CONTRACT = """# The user wrote to you in the MnM chat panel
+%(message)s
+
+# Recent conversation (oldest first)
+%(history)s
+
+Answer the user directly, as the %(Role)s, from what you can read and check. Cite file:line, memory or
+receipt ids, or URLs for any factual claim; say plainly what you don't know.%(extra)s
+End your reply with one fenced ```json block:
+{"chat": ["1 to 3 short messages to the user"]}"""
+
+DEBATE_VERDICT = '"verdict": "KILL" | "FIX_FIRST" | "PASS" (after reading the others; may be unchanged),\n '
+STANCES = ("agree", "dispute", "refine")
 
 SUGGESTION_RE = re.compile(r"^\s*(try|use|switch|add|replace|consider|you should|we should|i suggest|i recommend|recommend|instead)\b", re.I)
 
@@ -133,7 +169,7 @@ def _packet(state_dir: Path, role: str, ledger: Optional[str]) -> str:
         return f"(packet unavailable: {e})"
 
 
-def build_prompt(state_dir: Path, rec: dict, role: str) -> str:
+def build_prompt(state_dir: Path, rec: dict, role: str, contract: Optional[str] = None) -> str:
     role_md = (SKILL_DIR / "agents" / f"{role}.md").read_text(encoding="utf-8")
     parts = [
         role_md,
@@ -157,8 +193,21 @@ def build_prompt(state_dir: Path, rec: dict, role: str) -> str:
             numbered = "\n".join(f"{i:>5}  {ln}" for i, ln in enumerate(text.splitlines(), 1))
             parts.append(f"## {f}\n```\n{numbered}\n```")
     parts.append("You are read-only: read files and search, never edit or run anything that changes state.")
-    parts.append(CONTRACTS[role])
+    parts.append(contract or CONTRACTS[role])
     return "\n\n".join(parts)
+
+
+def debate_prompt(state_dir: Path, rec: dict, role: str, others: List[str]) -> str:
+    def reply(r: str) -> str:
+        return json.dumps(rec["roles"][r].get("parsed") or {}, indent=1)[:12_000]
+    contract = DEBATE_CONTRACT % {
+        "others": '" | "'.join(others),
+        "verdict": DEBATE_VERDICT if role == "reviewer" else "",
+        "extra": " As Questioner, every point is a question ending with ?" if role == "questioner" else "",
+    }
+    debate = [f"# Round 1: your reply ({role})\n```json\n{reply(role)}\n```"]
+    debate += [f"## Reply from the {r.capitalize()}\n```json\n{reply(r)}\n```" for r in others]
+    return build_prompt(state_dir, rec, role, "\n\n".join(debate) + "\n\n" + contract)
 
 
 # ---------------------------------------------------------------- running a role
@@ -259,7 +308,20 @@ def validate(role: str, data: Optional[dict], project: Path, state_dir: Path) ->
             errs.append("A KILL or FIX_FIRST verdict needs at least one finding with evidence.")
     elif role == "questioner":
         qs = data.get("questions") or []
-        if not qs:
+        to_examine = _answered_ids(state_dir)
+        examined = {str(x.get("id")): x for x in (data.get("examined") or []) if isinstance(x, dict)}
+        parents = {str(q.get("parent")) for q in qs if isinstance(q, dict) and q.get("parent")}
+        for mid in to_examine:
+            x = examined.get(mid)
+            if not x:
+                errs.append(f"answer {mid} was not examined: follow it up or settle it.")
+            elif x.get("action") == "follow_up" and mid not in parents:
+                errs.append(f"answer {mid} is marked follow_up but no question has parent {mid}.")
+            elif x.get("action") == "settled" and not str(x.get("why", "")).strip():
+                errs.append(f"answer {mid} is settled without saying why.")
+            elif x.get("action") not in ("follow_up", "settled"):
+                errs.append(f"answer {mid}: action must be follow_up or settled.")
+        if not qs and not (to_examine and all((examined.get(m) or {}).get("action") == "settled" for m in to_examine)):
             errs.append("No questions.")
         for i, q in enumerate(qs):
             text = str(q.get("q", "")).strip() if isinstance(q, dict) else str(q)
@@ -276,24 +338,88 @@ def validate(role: str, data: Optional[dict], project: Path, state_dir: Path) ->
     return errs
 
 
-def run_role(state_dir: Path, rec: dict, role: str, lock: threading.Lock) -> None:
-    project = state_dir.parent
-    slot = rec["roles"][role]
-    attempts: list = []
-    data = None
-    reasoning = ""
+def chat_contract(state_dir: Path, rec: dict, role: str) -> str:
+    hist = []
     try:
-        prompt = build_prompt(state_dir, rec, role)
-        for _ in range(2):
+        lines = (state_dir / "messages.jsonl").read_text(encoding="utf-8").splitlines()[-24:]
+        for ln in lines:
+            m = json.loads(ln)
+            if m.get("id") != rec.get("reply_to"):
+                hist.append(f"{m.get('who')}: {str(m.get('text', ''))[:600]}")
+    except (OSError, ValueError):
+        pass
+    extra = (" As the Questioner, answer what they asked, then ask the one question that matters most."
+             if role == "questioner" else "")
+    return CHAT_CONTRACT % {"message": rec["subject"], "history": "\n".join(hist[-20:]) or "(none)",
+                            "Role": role.capitalize(), "extra": extra}
+
+
+def validate_chat(data: Optional[dict]) -> List[str]:
+    if not isinstance(data, dict):
+        return ["No parsable ```json block at the end of the reply."]
+    chat = data.get("chat")
+    if not isinstance(chat, list) or not chat or not all(isinstance(c, str) and c.strip() for c in chat):
+        return ["`chat` must be a list of 1 to 3 non-empty strings."]
+    return []
+
+
+def validate_debate(role: str, data: Optional[dict], others: List[str], project: Path, state_dir: Path) -> List[str]:
+    if not isinstance(data, dict):
+        return ["No parsable ```json block at the end of the reply."]
+    errs = []
+    chat = data.get("chat")
+    if not isinstance(chat, list) or not chat or not all(isinstance(c, str) and c.strip() for c in chat):
+        errs.append("`chat` must be a list of 1 to 3 non-empty strings.")
+    resp = data.get("responses")
+    if not isinstance(resp, list):
+        errs.append("`responses` must be a list.")
+        resp = []
+    for i, r in enumerate(resp):
+        if not isinstance(r, dict):
+            errs.append(f"response {i + 1} is not an object.")
+            continue
+        if r.get("to") not in others:
+            errs.append(f"response {i + 1}: `to` must be one of {', '.join(others)}.")
+        if r.get("stance") not in STANCES:
+            errs.append(f"response {i + 1}: `stance` must be agree, dispute or refine.")
+        point = str(r.get("point", "")).strip()
+        if not point:
+            errs.append(f"response {i + 1} has no point.")
+        elif role == "questioner" and not point.endswith("?"):
+            errs.append(f"response {i + 1} is not a question: '{point[:80]}'")
+        ev = str(r.get("evidence", "")).strip()
+        if r.get("stance") in ("dispute", "refine") and not (
+                ev.startswith(("http://", "https://")) or _evidence_ok(ev, project, state_dir)):
+            errs.append(f"response {i + 1} ({r.get('stance')} to {r.get('to')}) has no checkable evidence.")
+    if role == "reviewer" and "verdict" in data and data["verdict"] not in ("KILL", "FIX_FIRST", "PASS"):
+        errs.append("`verdict` must be KILL, FIX_FIRST or PASS.")
+    return errs
+
+
+def _set(state_dir: Path, rec: dict, lock: threading.Lock, slot: dict, **kv) -> None:
+    with lock:
+        slot.update(kv)
+        write_job(state_dir, rec)
+
+
+def _attempts(state_dir: Path, rec: dict, lock: threading.Lock, slot: dict, cli: str, model: str,
+              prompt: str, check, phase: str) -> tuple:
+    """Ask, validate, send back once with the errors. Returns (status, data, attempts, reply text)."""
+    project = state_dir.parent
+    attempts: list = []
+    data, text = None, ""
+    try:
+        for n in (1, 2):
+            _set(state_dir, rec, lock, slot, phase=phase if n == 1 else "rewriting", phase_started=now(), attempt=n,
+                 rejected_for=(attempts[-1].get("errors") if attempts else None))
             try:
-                text = call_model(slot["cli"], slot["model"], prompt, project)
+                text = call_model(cli, model, prompt, project)
             except Exception as e:
                 attempts.append({"error": str(e)})
                 break
             data = parse_contract(text)
-            errs = validate(role, data, project, state_dir)
+            errs = check(data)
             attempts.append({"errors": errs, "chars": len(text)})
-            reasoning = text[-20000:]
             if not errs:
                 break
             prompt += ("\n\n# Your previous reply was rejected\n" + "\n".join(f"- {e}" for e in errs) +
@@ -302,19 +428,108 @@ def run_role(state_dir: Path, rec: dict, role: str, lock: threading.Lock) -> Non
         import traceback
         attempts.append({"error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]})
     last = attempts[-1] if attempts else {"error": "no attempt"}
+    status = "FAILED" if "error" in last else "REJECTED" if last.get("errors") else "OK"
+    return status, data, attempts, text[-20000:]
+
+
+def _post(state_dir: Path, who: str, model: str, text: str, evidence: str, reply_to: Optional[str] = None) -> Optional[str]:
+    args = ["post", "--dir", str(state_dir), "--who", who, "--source-model", model, "--provenance", "subagent",
+            "--evidence", evidence, "--text", text or "(no message)"]
+    if reply_to:
+        args += ["--reply-to", reply_to]
+    try:
+        r = subprocess.run([sys.executable, str(SCRIPTS_DIR / "chat.py"), *args], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, cwd=str(state_dir.parent), timeout=60, **NO_WINDOW)
+        return (r.stdout or "").strip().splitlines()[-1] if r.returncode == 0 and r.stdout.strip() else None
+    except Exception:
+        return None
+
+
+def _problem(attempts: list) -> str:
+    last = (attempts or [{}])[-1]
+    return "; ".join(last.get("errors") or [str(last.get("error", ""))])[:600]
+
+
+def _answered_ids(state_dir: Path) -> List[str]:
+    """Questions the Builder answered that nobody has examined yet (newest 8, as in the packet)."""
+    try:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import memory
+        return [e["id"] for e in memory.load_entries(state_dir)
+                if e.get("kind") == "question" and e.get("status") == "answered"][-8:]
+    except Exception:
+        return []
+
+
+def conflict(rec: dict) -> Optional[str]:
+    """Why the first-round replies are worth debating, or None. Agreement is not debated."""
+    roles = rec["roles"]
+    ok = {r: (s.get("parsed") or {}) for r, s in roles.items() if s["status"] == "OK"}
+    if len(ok) < 2:
+        return None
+    rev, que, sco = ok.get("reviewer"), ok.get("questioner"), ok.get("scout")
+    if rev is not None:
+        if que and que.get("disagreements"):
+            return "the Questioner found contradictions the Reviewer has to weigh"
+        if sco and any(f.get("status") in ("EXISTS", "PARTIAL") for f in sco.get("findings") or []):
+            return "the Scout found prior work that may change the verdict"
+        if rev.get("verdict") in ("KILL", "FIX_FIRST") and (que or sco):
+            return f"the Reviewer said {rev.get('verdict')}; the others may know why it holds or not"
+        return None
+    if que and sco and any(f.get("status") == "EXISTS" for f in sco.get("findings") or []):
+        return "the Scout says this already exists; the Questioner's premises may not hold"
+    return None
+
+
+def run_role(state_dir: Path, rec: dict, role: str, lock: threading.Lock) -> None:
+    slot = rec["roles"][role]
+    project = state_dir.parent
+    chat = rec["stage"] == "chat"
+    try:
+        prompt = build_prompt(state_dir, rec, role, chat_contract(state_dir, rec, role) if chat else None)
+    except Exception as e:
+        prompt, slot["build_error"] = "", str(e)
+    status, data, attempts, reply = _attempts(
+        state_dir, rec, lock, slot, slot["cli"], slot["model"], prompt,
+        validate_chat if chat else (lambda d: validate(role, d, project, state_dir)), "replying" if chat else "thinking")
     with lock:
-        slot["attempts"] = attempts
-        slot["finished"] = now()
-        slot["reasoning"] = reasoning
-        if "error" in last:
-            slot["status"] = "FAILED"
-        elif last.get("errors"):
-            slot["status"] = "REJECTED"
-            slot["parsed"] = data
-        else:
-            slot["status"] = "OK"
+        slot.update(attempts=attempts, finished=now(), reasoning=reply, status=status, phase="done")
+        if status != "FAILED":
             slot["parsed"] = data
         write_job(state_dir, rec)
+    tag = f"council:{rec['job']}"
+    if status == "OK":
+        sep = "\n\n" if rec["stage"] == "chat" else " || "  # a reply to the user stays one message
+        text = sep.join(str(c) for c in (data.get("chat") or [])[:3])
+    else:
+        text = f"{role} reply {status.lower()}: {_problem(attempts)}"
+    mid = _post(state_dir, role, slot["model"], text, tag, rec.get("reply_to"))
+    _set(state_dir, rec, lock, slot, msg_id=mid)
+
+
+def run_debate(state_dir: Path, rec: dict, role: str, others: List[str], lock: threading.Lock) -> None:
+    slot = rec["roles"][role]
+    deb = {"status": "running", "others": others}
+    _set(state_dir, rec, lock, slot, debate=deb)
+    project = state_dir.parent
+    status, data, attempts, reply = _attempts(
+        state_dir, rec, lock, deb, slot["cli"], slot["model"], debate_prompt(state_dir, rec, role, others),
+        lambda d: validate_debate(role, d, others, project, state_dir), "debating")
+    with lock:
+        deb.update(attempts=attempts, finished=now(), reasoning=reply, status=status, phase="done")
+        if status != "FAILED":
+            deb["parsed"] = data
+        write_job(state_dir, rec)
+    tag = f"council:{rec['job']}"
+    if status == "OK":
+        targets = [r.get("to") for r in data.get("responses") or [] if isinstance(r, dict)]
+        main = max(set(targets), key=targets.count) if targets else None
+        reply_to = rec["roles"].get(main, {}).get("msg_id") if main else None
+        text = " || ".join(str(c) for c in (data.get("chat") or [])[:3])
+    else:
+        reply_to, text = None, f"{role} debate reply {status.lower()}: {_problem(attempts)}"
+    mid = _post(state_dir, role, slot["model"], text, tag, reply_to)
+    _set(state_dir, rec, lock, deb, msg_id=mid)
 
 
 # ---------------------------------------------------------------- recording results
@@ -331,12 +546,13 @@ def record(state_dir: Path, rec: dict) -> None:
     for role, slot in rec["roles"].items():
         data = slot.get("parsed") or {}
         if slot["status"] != "OK":
-            _py("chat.py", "post", "--dir", d, "--who", role, "--source-model", slot["model"], "--provenance", "subagent",
-                "--text", f"{role} reply {slot['status'].lower()}: " + "; ".join(
-                    (slot.get("attempts") or [{}])[-1].get("errors") or [str((slot.get("attempts") or [{}])[-1].get("error", ""))])[:600],
-                cwd=project)
             continue
         if role == "questioner":
+            for x in data.get("examined") or []:
+                if not isinstance(x, dict) or not x.get("id"):
+                    continue
+                outcome = ("settled by the Questioner: " if x.get("action") == "settled" else "followed up: ") + str(x.get("why", ""))
+                _py("memory.py", "resolve", "--dir", d, "--id", str(x["id"]), "--outcome", outcome[:500], cwd=project)
             for q in data.get("questions") or []:
                 args = ["add", "--dir", d, "--kind", "question", "--who", "questioner", "--text", str(q.get("q", "")), "--tags", tag]
                 if q.get("parent"):
@@ -357,18 +573,29 @@ def record(state_dir: Path, rec: dict) -> None:
             for mid in data.get("verified") or []:
                 _py("memory.py", "check", "--dir", d, "--id", str(mid), "--by", f"reviewer ({slot['model']})",
                     "--evidence", tag, cwd=project)
-        _py("chat.py", "post", "--dir", d, "--who", role, "--source-model", slot["model"], "--provenance", "subagent",
-            "--evidence", tag, "--text", " || ".join(str(c) for c in (data.get("chat") or [])[:3]), cwd=project)
+        deb = slot.get("debate") or {}
+        if deb.get("status") == "OK":
+            for r in (deb.get("parsed") or {}).get("responses") or []:
+                if r.get("stance") == "dispute":
+                    _py("memory.py", "add", "--dir", d, "--kind", "disagreement", "--who", role, "--text",
+                        f"{role} disputes {r.get('to')}: {r.get('about', '')} -> {r.get('point', '')} Evidence: {r.get('evidence', '')}",
+                        "--tags", tag, cwd=project)
 
     statuses = {r: s["status"] for r, s in rec["roles"].items()}
     rev = rec["roles"].get("reviewer")
     if rev:
         verdict = (rev.get("parsed") or {}).get("verdict") if rev["status"] == "OK" else "INCOMPLETE"
+        rd = rev.get("debate") or {}
+        after = (rd.get("parsed") or {}).get("verdict") if rd.get("status") == "OK" else None
+        if rev["status"] == "OK" and after and after != verdict:
+            rec["verdict_round1"] = verdict
+            verdict = after
     else:
         verdict = "DONE" if all(s == "OK" for s in statuses.values()) else "INCOMPLETE"
     rec["verdict"] = verdict
     out = {"check": "council", "stage": rec["stage"], "job": rec["job"], "verdict": verdict,
-           "roles": {r: {"status": s["status"], "model": s["model"], "cli": s["cli"]} for r, s in rec["roles"].items()},
+           "roles": {r: {"status": s["status"], "model": s["model"], "cli": s["cli"],
+                         "debate": (s.get("debate") or {}).get("status")} for r, s in rec["roles"].items()},
            "subject": rec["subject"][:300]}
     write_receipt(str(state_dir / "audits.jsonl"), out)
     rec["receipt"] = out.get("audit_id")
@@ -376,10 +603,26 @@ def record(state_dir: Path, rec: dict) -> None:
 
 # ---------------------------------------------------------------- commands
 
+def start_chat(state_dir: Path, roles: List[str], msg_id: str, text: str, detach: bool = True) -> dict:
+    """The user @mentioned council roles in the panel: each answers, threaded under the message."""
+    roles = [r for r in dict.fromkeys(roles) if r in CONTRACTS]
+    if not roles:
+        raise ValueError("No council role mentioned.")
+    meta = {}
+    try:
+        meta = json.loads((state_dir / "project.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    return start_job(state_dir, "chat", text, [], meta.get("domains") or [], None, meta.get("ledger"), detach,
+                     roles=roles, extra={"reply_to": msg_id})
+
+
 def start_job(state_dir: Path, stage: str, subject: str, files: List[str], domains: List[str],
-              builder_family: Optional[str], ledger: Optional[str] = None, detach: bool = True) -> dict:
-    if stage not in STAGES:
+              builder_family: Optional[str], ledger: Optional[str] = None, detach: bool = True,
+              roles: Optional[List[str]] = None, extra: Optional[dict] = None) -> dict:
+    if stage not in STAGES and stage != "chat":
         raise ValueError(f"stage must be one of {', '.join(STAGES)}")
+    roles = roles or list(STAGES[stage])
     cfg = mnmconfig.load()
     if not mnmconfig.models_chosen(cfg):
         raise LookupError(mnmconfig.needs_user_message())
@@ -389,11 +632,12 @@ def start_job(state_dir: Path, stage: str, subject: str, files: List[str], domai
     rec = {"job": job, "stage": stage, "subject": subject, "files": files, "domains": domains,
            "ledger": ledger, "builder_family": builder_family, "status": "running", "started": now(),
            "roles": {r: {"status": "running", "cli": pick["cli"], "model": pick["model"], "family": pick["family"],
-                         "cross_family": pick["cross_family"]} for r in STAGES[stage]}}
+                         "cross_family": pick["cross_family"]} for r in roles}}
+    rec.update(extra or {})
     write_job(state_dir, rec)
-    for r in STAGES[stage]:
+    for r in roles:
         _py("chat.py", "agent", "--dir", str(state_dir), "--who", r, "--model", pick["model"], "--provider", PROVIDER_NAME.get(pick["family"], pick["family"]),
-            "--status", "working", "--task", f"{stage}: {subject[:80]}", cwd=state_dir.parent)
+            "--status", "working", "--task", ("replying to you" if stage == "chat" else f"{stage}: {subject[:80]}"), cwd=state_dir.parent)
     if detach:
         kw = {}
         if os.name == "nt":
@@ -408,6 +652,12 @@ def start_job(state_dir: Path, stage: str, subject: str, files: List[str], domai
     return read_job(state_dir, job)
 
 
+def debate_on() -> bool:
+    if os.environ.get("MNM_DEBATE", "").strip() == "0":
+        return False
+    return mnmconfig.load().get("debate", True) is not False
+
+
 def run_job(state_dir: Path, job: str) -> None:
     rec = read_job(state_dir, job)
     lock = threading.Lock()
@@ -416,6 +666,23 @@ def run_job(state_dir: Path, job: str) -> None:
         t.start()
     for t in threads:
         t.join()
+    if rec["stage"] == "chat":  # a reply to the user: no debate, no receipt, not a review
+        rec["status"], rec["finished"] = "done", now()
+        _set(state_dir, rec, lock, rec)
+        for r in rec["roles"]:
+            _py("chat.py", "agent", "--dir", str(state_dir), "--who", r, "--status", "idle", cwd=state_dir.parent)
+        return
+    ok = [r for r, s in rec["roles"].items() if s["status"] == "OK"]
+    why = conflict(rec) if debate_on() else None
+    _set(state_dir, rec, lock, rec, debate_reason=why)
+    if why:
+        _set(state_dir, rec, lock, rec, round="debate")
+        threads = [threading.Thread(target=run_debate, args=(state_dir, rec, r, [o for o in ok if o != r], lock)) for r in ok]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    _set(state_dir, rec, lock, rec, round="recording")
     try:
         record(state_dir, rec)
     finally:
@@ -439,7 +706,19 @@ def summary(rec: dict) -> dict:
             roles[r].update(findings=p.get("findings"), best_known=p.get("best_known"))
         if s["status"] != "OK":
             roles[r]["problem"] = (s.get("attempts") or [{}])[-1]
+        deb = s.get("debate") or {}
+        if deb:
+            roles[r]["debate"] = {"status": deb.get("status"), "responses": (deb.get("parsed") or {}).get("responses"),
+                                  "verdict": (deb.get("parsed") or {}).get("verdict")}
+    q = rec["roles"].get("questioner", {}).get("parsed") or {}
+    if q.get("questions"):
+        nxt = ("Answer the questions worth answering with mnm_memory ['answer','--id',<question mem id>,'--text',...,'--evidence',...] "
+               "(ids: mnm_memory ['list','--kind','question']), run an experiment first when that would answer it better, "
+               "then mnm_council stage=followup so the Questioner examines your answers.")
+    else:
+        nxt = None
     return {"job": rec["job"], "stage": rec["stage"], "status": rec["status"], "verdict": rec.get("verdict"),
+            "verdict_round1": rec.get("verdict_round1"), "debate": rec.get("debate_reason"), "next": nxt,
             "receipt": rec.get("receipt"), "roles": roles}
 
 
@@ -475,6 +754,11 @@ def main() -> None:
     pt = sub.add_parser("status")
     pt.add_argument("--dir", default=".mnm")
     pt.add_argument("--job", default=None)
+    pc = sub.add_parser("chat")  # internal: the panel server, when the user @mentions roles
+    pc.add_argument("--dir", default=".mnm")
+    pc.add_argument("--roles", required=True)
+    pc.add_argument("--msg", required=True)
+    pc.add_argument("--text", required=True)
     a = p.parse_args()
     state_dir = Path(a.dir).resolve()
     if a.cmd == "start":
@@ -487,6 +771,13 @@ def main() -> None:
         print(json.dumps(summary(rec), indent=2))
     elif a.cmd == "run":
         run_job(state_dir, a.job)
+    elif a.cmd == "chat":
+        try:
+            rec = start_chat(state_dir, a.roles.split(","), a.msg, a.text, detach=False)
+        except LookupError as e:
+            print(str(e), file=sys.stderr)
+            sys.exit(3)
+        print(json.dumps(summary(rec), indent=2))
     else:
         if a.job:
             print(json.dumps(summary(read_job(state_dir, a.job)), indent=2))

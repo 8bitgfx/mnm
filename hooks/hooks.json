@@ -7,6 +7,9 @@
       { "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/mnm.mjs\" guard pretool --host claude", "timeout": 60 }] }
     ],
+    "PostToolUse": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/mnm.mjs\" guard posttool --host claude", "timeout": 30 }] }
+    ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/mnm.mjs\" guard stop --host claude", "timeout": 60 }] }
     ]

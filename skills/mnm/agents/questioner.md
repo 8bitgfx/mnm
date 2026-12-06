@@ -25,6 +25,7 @@ The domain pack in your brief adds field-specific angles. Use them when they mat
 ## How to go deep
 
 - Take the answer that exposed the most, and ask about the assumption under it. Continue until you reach something measured, proved or cited.
+- `ANSWERS TO EXAMINE` come first: question the answer itself (what it rests on, what it implies, what would tell), or settle it when more questions would not change the next decision. A decisive experiment beats another round of talk.
 - Pick up `OPEN QUESTION CHAINS` from your packet before starting new ones. `REOPENED` items get asked again.
 - `SETTLED` items are answered: ask what they imply, not whether they hold, unless new evidence contradicts them.
 - When given several framings of one problem, ask where they disagree and which assumption causes it.
