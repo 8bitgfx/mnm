@@ -32,6 +32,8 @@ if "# Debate round" in prompt:
     elif me == "scout":
         out = {"responses": [{"to": others[0], "about": "method", "stance": "refine", "point": "hyperfine already does warmup runs.",
                               "evidence": "https://github.com/sharkdp/hyperfine"}], "chat": ["hyperfine already handles warmup."]}
+        if "# The Socratic Questioner's questions" in prompt:  # settle the first question with a source
+            out["answers"] = [{"q": 1, "answer": "hyperfine reports it per input size.", "evidence": "https://github.com/sharkdp/hyperfine"}]
     else:
         out = {"responses": [{"to": others[0], "about": "warmup", "stance": "agree", "point": "Agreed, warmup matters."}],
                "verdict": os.environ.get("MNM_FAKE_VERDICT2", "FIX_FIRST"), "chat": ["Still FIX_FIRST after the debate."]}
@@ -65,13 +67,16 @@ elif "You are the Socratic Questioner" in prompt:
     else:
         import re
         answered = re.findall(r"- \[(mem_\w+)\] Q:", prompt)
-        out = {"questions": [{"q": "Does the gain survive at 10x the input size?", "targets": "claim", "parent": None}],
+        level = os.environ.get("MNM_FAKE_LEVEL", "cost")
+        out = {"questions": [{"q": "Does the gain survive at 10x the input size?", "targets": "claim", "level": level, "parent": None}],
                "disagreements": [] if os.environ.get("MNM_FAKE_AGREE") else ["The claim says 2x but only one size was measured."],
                "chat": ["Does the gain survive at 10x the input size?"]}
         if answered:  # examine the Builder's answers: follow the first up, settle the rest
             out["examined"] = [{"id": answered[0], "action": "follow_up", "why": "the answer rests on one machine"}] + [
                 {"id": a, "action": "settled", "why": "a measured answer; more questions would not change the plan"} for a in answered[1:]]
-            out["questions"] = [{"q": "Does the answer hold on a second machine?", "targets": "answer", "parent": answered[0]}]
+            out["questions"] = [{"q": "Does the answer hold on a second machine?", "targets": "answer", "level": "detail", "parent": answered[0]}]
+            if "# Stage: followup" not in prompt:  # outside a followup, one question still zooms out
+                out["questions"].append({"q": "Where does the time go, and what is the floor?", "targets": "plan", "level": "cost", "parent": None})
 else:
     if bad:
         out = {"findings": [{"title": "Some paper"}], "chat": ["x"]}

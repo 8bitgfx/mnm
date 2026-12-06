@@ -952,6 +952,42 @@ class TestEnforcement(unittest.TestCase):
             proc.kill()
             proc.wait()
 
+    def test_questions_get_answered_before_a_claim(self):
+        self.set_models(["codex:gpt-test"])
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import council
+        import sessions
+        st = self.proj / ".mnm"
+        st.mkdir(exist_ok=True)
+        sid = sessions.start(st, "make the parser 2x faster", "investigate", [])["id"]
+        env = dict(self.env, MNM_SESSION=sid)
+        # Only details is sent back: one question has to zoom out (approach, cost or feasibility).
+        details = {"questions": [{"q": "Was warmup excluded?", "targets": "bench.py", "level": "detail"}],
+                   "chat": ["Was warmup excluded?"]}
+        errs = council.validate("questioner", details, self.proj, st, {"stage": "gate"})
+        self.assertTrue(any("Zoom out" in e for e in errs))
+        self.assertEqual(council.validate("questioner", details, self.proj, st, {"stage": "followup"}), [])
+        five = dict(details, questions=[dict(details["questions"][0], level="cost")] * 5)
+        self.assertTrue(any("1 to 4" in e for e in council.validate("questioner", five, self.proj, st, {"stage": "gate"})))
+
+        # In the debate, the Scout settles the Questioner's question with a source: recorded as its answer.
+        res = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "x", "--wait", env=env).stdout)
+        q = self._mem()[res["next"].split("\n- ")[1].split(":")[0]]
+        self.assertEqual((q["status"], q["answered_by"]), ("answered", "scout"))
+        self.assertIn("answered by the scout", res["next"])
+
+        # Without a debate nobody answers, so the claim waits for the Builder, and so does the end of the turn.
+        self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "y", "--wait", env=dict(env, MNM_DEBATE="0"))
+        r = self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "claim", "--subject", "2x faster", "--wait", env=env, check=False)
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("unanswered", r.stderr)
+        stop = self.py(GUARD, "stop", "--host", "claude", stdin=json.dumps({"cwd": str(self.proj), "session_id": "h1"})).stdout
+        self.assertIn("Socratic Questioner question(s) are unanswered", stop)
+        for mid in re.findall(r"- (mem_\w+):", r.stderr):
+            self.py(MEMORY, "answer", "--dir", ".mnm", "--id", mid, "--text", "Unknown; a 10x run costs 2 min", env=env)
+        r = self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "claim", "--subject", "2x faster", "--wait", env=env)
+        self.assertIn("questioner", json.loads(r.stdout)["roles"])
+
     def test_no_debate_when_the_roles_agree(self):
         self.set_models(["codex:gpt-test"])
         res = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "x", "--wait",
@@ -1547,7 +1583,7 @@ class TestSkillHygiene(unittest.TestCase):
         for role in ("scout.md", "reviewer.md", "questioner.md", "referee.md"):
             p = SKILL_DIR / "agents" / role
             self.assertTrue(p.exists(), f"Missing agent role file {p}")
-            self.assertLess(size(p), 3600, f"Agent prompt {role} exceeded lean budget")
+            self.assertLess(size(p), 4000, f"Agent prompt {role} exceeded lean budget")
         self.assertFalse((SKILL_DIR / "agents" / "watchdog.md").exists(), "Watchdog must remain 0-token only")
 
         # No leftover persona names

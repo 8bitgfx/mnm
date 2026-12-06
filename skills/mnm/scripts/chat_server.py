@@ -109,7 +109,8 @@ def question_tree(state_dir: Path, sid: Optional[str] = "*") -> list:
     qs = [e for e in entries if e.get("kind") == "question" and (sid == "*" or sessions.belongs(e, sid))][-80:]
     return [{"id": e.get("id"), "text": e.get("text", ""), "parent": e.get("parent") or None,
              "status": e.get("status") or "open", "answer": e.get("answer", ""), "evidence": e.get("answer_evidence", ""),
-             "resolution": e.get("resolution", ""), "at": e.get("timestamp_utc", "")} for e in qs]
+             "resolution": e.get("resolution", ""), "at": e.get("timestamp_utc", ""),
+             "by": e.get("answered_by") or "", "level": next((t[6:] for t in e.get("tags") or [] if t.startswith("level:")), "")} for e in qs]
 
 
 def start_replies(state_dir: Path, msg: dict) -> None:
@@ -1170,8 +1171,8 @@ function questionsView() {
   roots.reverse();  /* newest line of questioning first */
   const st = q => q.status === "resolved" ? "resolved" : q.status || "open";
   const label = { open: "open", answered: "answered, waiting for the Socratic Questioner", resolved: "settled", reopened: "reopened", checked: "settled" };
-  const node = q => `<li class="qn"><div class="qh"><span class="qdot ${esc(st(q))}" title="${esc(label[st(q)] || st(q))}"></span><span>${esc(q.text)}</span></div>
-    ${q.answer ? `<div class="qa"><span class="lab">Answer: </span>${markMeasured(esc(q.answer))}${q.evidence ? ` <span class="ev">${esc(q.evidence)}</span>` : ""}</div>` : ""}
+  const node = q => `<li class="qn"><div class="qh"><span class="qdot ${esc(st(q))}" title="${esc(label[st(q)] || st(q))}"></span><span>${q.level && q.level !== "detail" ? `<span class="lab">${esc(q.level[0].toUpperCase() + q.level.slice(1))} · </span>` : ""}${esc(q.text)}</span></div>
+    ${q.answer ? `<div class="qa"><span class="lab">${q.by && q.by !== "builder" ? esc(q.by[0].toUpperCase() + q.by.slice(1)) + " answered: " : "Answer: "}</span>${markMeasured(esc(q.answer))}${q.evidence ? ` <span class="ev">${esc(q.evidence)}</span>` : ""}</div>` : ""}
     ${q.resolution ? `<div class="qa"><span class="lab">${q.resolution.startsWith("followed up") ? "" : "Settled: "}</span>${esc(q.resolution.replace(/^settled by the Socratic Questioner:\s*/, ""))}</div>` : ""}
     ${kids[q.id] ? `<ul class="qt">${kids[q.id].map(node).join("")}</ul>` : ""}</li>`;
   const n = k => qs.filter(q => st(q) === k).length;
