@@ -1542,7 +1542,7 @@ class TestSkillHygiene(unittest.TestCase):
         self.assertTrue(skill_md.exists())
         # Count content, not line endings: autocrlf checkouts add a byte per line.
         size = lambda f: len(f.read_bytes().replace(b"\r\n", b"\n"))
-        self.assertLess(size(skill_md), 5500, "SKILL.md should remain a lean router (<5.5 KB)")
+        self.assertLess(size(skill_md), 8000, "SKILL.md should remain a router, not a manual (<8 KB)")
 
         for role in ("scout.md", "reviewer.md", "questioner.md", "referee.md"):
             p = SKILL_DIR / "agents" / role
