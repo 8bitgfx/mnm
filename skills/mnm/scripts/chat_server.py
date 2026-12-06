@@ -1107,6 +1107,7 @@ function loadCouncil(job) {
   }).catch(() => { state.councils[job] = { data: null, at: Date.now(), loading: false }; });
   return c?.data;
 }
+function evText(ev) { return /^\s*ran:/i.test(ev || "") ? `${esc(ev)} <span class="quiet">(run by the model, not rerun by MnM)</span>` : esc(ev || ""); }
 function linkify(url, text) { return /^https?:\/\//.test(url || "") ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text || url)}</a>` : esc(text || url || ""); }
 function councilDetail(m, job) {
   const rec = loadCouncil(job);
@@ -1132,11 +1133,11 @@ function councilDetail(m, job) {
       ${r.about ? `<div class="sub">On: ${esc(r.about)}</div>` : ""}<div>${esc(r.point || "")}</div>${r.evidence ? `<div class="ev">${linkify(r.evidence)}</div>` : ""}</li>`; });
   } else if (m.who === "reviewer") {
     list("Findings", data.findings, f => `<li><div class="ih">${f.severity ? `<span class="tag ${SEV[f.severity] || ""}">${esc(f.severity)}</span>` : ""}<span>${esc(f.issue || "")}</span></div>
-      <div class="ev">${esc(f.evidence || "")}</div>${f.falsification_test ? `<div class="sub">Test that would settle it: ${esc(f.falsification_test)}</div>` : ""}</li>`);
+      <div class="ev">${evText(f.evidence)}</div>${f.falsification_test ? `<div class="sub">Test that would settle it: ${esc(f.falsification_test)}</div>` : ""}</li>`);
     list("Checked and correct", data.verified, v => `<li><span class="ev">${esc(v)}</span></li>`);
   } else if (m.who === "referee") {
     list("Weaknesses", data.weaknesses, w => `<li><div class="ih">${w.severity ? `<span class="tag ${SEV2[w.severity] || ""}">${esc(w.severity)}</span>` : ""}<span>${esc(words(w.kind || ""))}: ${esc(w.issue || "")}</span></div>
-      <div class="ev">${esc(w.evidence || "")}</div>${w.needed ? `<div class="sub">Needed: ${esc(w.needed)}</div>` : ""}</li>`);
+      <div class="ev">${evText(w.evidence)}</div>${w.needed ? `<div class="sub">Needed: ${esc(w.needed)}</div>` : ""}</li>`);
     if (data.would_change_mind) out.push(`<section class="sect"><div class="label"><span>Would change its mind</span></div><div class="body">${esc(data.would_change_mind)}</div></section>`);
     list("Checklist", (data.checked || []).filter(c => c.status !== "problem"), c => `<li><div class="sub">${esc(words(c.kind || ""))} · ${esc(c.status || "")}: ${esc(c.how || "")}</div></li>`);
   } else if (m.who === "questioner") {
