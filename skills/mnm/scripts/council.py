@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MnM council: runs the Scout, Reviewer and Questioner on real models, in parallel.
+"""MnM council: runs the Scout, Reviewer and Socratic Questioner on real models, in parallel.
 
 The stage decides who reviews; the Builder cannot hand-pick one role. Each role runs in a
 read-only CLI session (claude -p, codex exec, gemini -p) on the model the user chose, from
@@ -52,12 +52,12 @@ NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
 # Who reviews at each stage. Fixed: the Builder can't drop a role.
 STAGES = {
     "followup": ("questioner",),             # the Builder answered questions: examine the answers
-    "consult": ("scout", "questioner"),      # planning, nothing run yet
+    "consult": ("scout", "questioner", "referee"),   # planning, nothing run yet
     "framing": ("scout", "questioner"),      # comparing independent framings
-    "stall": ("scout", "questioner"),        # plateau or pivot
+    "stall": ("scout", "questioner", "referee"),     # plateau or pivot
     "gate": ("scout", "reviewer", "questioner"),     # after work that changes data, method, ruler or proof
-    "claim": ("scout", "reviewer", "questioner"),    # before telling the user something is better / true
-    "appraise": ("scout", "reviewer", "questioner"), # explaining someone else's work
+    "claim": ("scout", "reviewer", "questioner", "referee"),    # before telling the user something is better / true
+    "appraise": ("scout", "reviewer", "questioner", "referee"), # explaining someone else's work
 }
 PROVIDER_NAME = {"anthropic": "Anthropic", "openai": "OpenAI", "google": "Google"}
 ROLE_TIMEOUT_S = int(os.environ.get("MNM_ROLE_TIMEOUT_S", "1500"))
@@ -67,6 +67,7 @@ CONTRACTS = {
 {"verdict": "KILL" | "FIX_FIRST" | "PASS",
  "findings": [{"issue": "...", "evidence": "path/file.py:123 | aud_xxxx | mem_xxxx | derivation: <the steps>",
                "severity": "critical" | "major" | "minor", "falsification_test": "..."}],
+ (evidence may also be "ran: <read-only command> -> <the output that matters>")
  "verified": ["mem_... ids of derivations you checked and found correct"],
  "chat": ["1 to 3 short messages for the user, exact numbers and references"]}
 Every finding needs evidence that exists: a real file:line in this project, a receipt id from the
@@ -82,6 +83,17 @@ Questions only: never suggest a method, fix or next step. Examine every answer y
 about the answer itself (a question whose parent is that id: the assumption it rests on, what it implies,
 the test that would tell) or settle it when more questions would not change the next decision. Then go
 deep where the answers exposed the most. Fewer, sharper questions beat a long batch.""",
+    "referee": """End your reply with one fenced ```json block:
+{"verdict": "ACCEPT" | "MAJOR_REVISION" | "REJECT",
+ "shown": "one plain sentence: what the evidence actually shows, no adjectives",
+ "checked": [{"kind": "goal_swap", "status": "ok" | "problem" | "n/a", "how": "what you looked at"}, ...one per checklist item],
+ "weaknesses": [{"kind": "a checklist item", "issue": "...", "severity": "fatal" | "major" | "minor",
+                 "evidence": "path/file.py:123 | aud_xxxx | mem_xxxx | derivation: <steps> | ran: <command> -> <output> | quote: \"exact words from the claim or goal\"",
+                 "needed": "what would settle it"}],
+ "would_change_mind": "the evidence that would flip your verdict",
+ "chat": ["1 to 3 short messages for the user, blunt, with exact numbers"]}
+`checked` covers all ten checklist items. Every "problem" has a weakness of that kind with evidence that
+exists. REJECT needs a fatal weakness, MAJOR_REVISION a major or fatal one; ACCEPT has neither.""",
     "scout": """End your reply with one fenced ```json block:
 {"findings": [{"title": "...", "url": "https://...", "mechanism": "why it works / what it states",
                "status": "EXISTS" | "PARTIAL" | "UNEXPLORED", "limits": "where it breaks here"}],
@@ -91,14 +103,16 @@ Only cite sources you actually found and read. No URL, no finding.""",
 }
 
 DEBATE_CONTRACT = """# Debate round
-The other roles answered the same subject; their replies are below, after yours. Answer them point by
-point where it matters for the verdict. Agreeing is fine when it is earned; do not invent disputes.
+The other roles answered the same subject; their replies are below, after yours. Answer only points that
+change the verdict. Don't repeat round 1. Restating another role's point is fine when you add evidence or a
+number; otherwise agree with it in one response. Agreeing is fine when it is earned; do not invent disputes.
+If nothing you could say changes the verdict, return {"responses": [], "chat": []} and stay silent.
 End your reply with one fenced ```json block:
 {"responses": [{"to": "%(others)s", "about": "the point you answer, quoted briefly",
                 "stance": "agree" | "dispute" | "refine", "point": "your answer",
                 "evidence": "file:line | aud_/mem_ id | https://source | derivation: <steps>"}],
  %(verdict)s"chat": ["1 to 3 short messages for the user: where you agree, where you don't, and why"]}
-A dispute or refine needs evidence that exists.%(extra)s"""
+A dispute or refine needs evidence that exists. Each chat message is one or two sentences.%(extra)s"""
 CHAT_CONTRACT = """# The user wrote to you in the MnM chat panel
 %(message)s
 
@@ -111,7 +125,14 @@ End your reply with one fenced ```json block:
 {"chat": ["1 to 3 short messages to the user"]}"""
 
 DEBATE_VERDICT = '"verdict": "KILL" | "FIX_FIRST" | "PASS" (after reading the others; may be unchanged),\n '
+REFEREE_DEBATE_VERDICT = '"verdict": "ACCEPT" | "MAJOR_REVISION" | "REJECT" (after reading the others; may be unchanged),\n '
 STANCES = ("agree", "dispute", "refine")
+
+GARBAGE = ("goal_swap", "weak_baseline", "unfair_comparison", "cherry_picking", "success_theater",
+           "noise", "clear_error", "not_useful", "overclaim", "slop")
+REFEREE_VERDICTS = ("ACCEPT", "MAJOR_REVISION", "REJECT")
+AS_VERDICT = {"ACCEPT": "PASS", "MAJOR_REVISION": "FIX_FIRST", "REJECT": "KILL"}
+SEVERITY_ORDER = {"PASS": 0, "DONE": 0, "FIX_FIRST": 1, "INCOMPLETE": 1, "KILL": 2}
 
 SUGGESTION_RE = re.compile(r"^\s*(try|use|switch|add|replace|consider|you should|we should|i suggest|i recommend|recommend|instead)\b", re.I)
 
@@ -169,6 +190,17 @@ def _packet(state_dir: Path, role: str, ledger: Optional[str]) -> str:
         return f"(packet unavailable: {e})"
 
 
+def _goals(state_dir: Path, rec: Optional[dict] = None) -> str:
+    if rec and rec.get("goals"):  # the session's own goal, fixed when the council started
+        return "\n".join(f"{i}. {g}" for i, g in enumerate(rec["goals"], 1))
+    try:
+        meta = json.loads((state_dir / "project.json").read_text(encoding="utf-8"))
+    except Exception:
+        return "(no goal recorded)"
+    goals = meta.get("goals") or ([meta["title"]] if meta.get("title") else [])
+    return "\n".join(f"{i}. {g}" for i, g in enumerate(goals, 1)) or "(no goal recorded)"
+
+
 def build_prompt(state_dir: Path, rec: dict, role: str, contract: Optional[str] = None) -> str:
     role_md = (SKILL_DIR / "agents" / f"{role}.md").read_text(encoding="utf-8")
     parts = [
@@ -177,6 +209,12 @@ def build_prompt(state_dir: Path, rec: dict, role: str, contract: Optional[str] 
         "# Context packet\n" + _packet(state_dir, role, rec.get("ledger")),
         f"# Stage: {rec['stage']}\n# What to review\n{rec['subject']}",
     ]
+    if role == "referee":
+        parts.insert(3, "# ORIGINAL GOAL (what the user asked for; later goals follow)\n" + _goals(state_dir, rec))
+        sc = (rec.get("roles") or {}).get("scout") or {}
+        if sc.get("status") == "OK" and rec.get("stage") != "chat":
+            parts.insert(4, "# The Scout's findings this round (what already exists; judge novelty against them)\n"
+                         + json.dumps({k: (sc.get("parsed") or {}).get(k) for k in ("findings", "best_known")}, indent=1)[:12000])
     if rec.get("files"):
         parts.append("# Files (project root is your working directory; contents below, cite them as path:line)")
         budget = 200_000
@@ -192,8 +230,13 @@ def build_prompt(state_dir: Path, rec: dict, role: str, contract: Optional[str] 
             budget -= len(text)
             numbered = "\n".join(f"{i:>5}  {ln}" for i, ln in enumerate(text.splitlines(), 1))
             parts.append(f"## {f}\n```\n{numbered}\n```")
-    parts.append("You are read-only: read files and search, never edit or run anything that changes state.")
-    parts.append(contract or CONTRACTS[role])
+    if role in CHECK_ROLES:
+        parts.append("You may check claims yourself with read-only commands: recompute a number, rerun a script that "
+                     "writes nothing, grep for hard-coded answers or skipped tests, read git history. Never edit files or "
+                     "run anything that changes state. Cite what you ran as `ran: <command> -> <the output that matters>`.")
+    else:
+        parts.append("You are read-only: read files and search, never edit or run anything that changes state.")
+    parts.append(contract or (CONTRACTS[role] + ("\n" + CHART_NOTE if role in ("reviewer", "referee", "scout") else "")))
     return "\n\n".join(parts)
 
 
@@ -202,8 +245,8 @@ def debate_prompt(state_dir: Path, rec: dict, role: str, others: List[str]) -> s
         return json.dumps(rec["roles"][r].get("parsed") or {}, indent=1)[:12_000]
     contract = DEBATE_CONTRACT % {
         "others": '" | "'.join(others),
-        "verdict": DEBATE_VERDICT if role == "reviewer" else "",
-        "extra": " As Questioner, every point is a question ending with ?" if role == "questioner" else "",
+        "verdict": DEBATE_VERDICT if role == "reviewer" else REFEREE_DEBATE_VERDICT if role == "referee" else "",
+        "extra": " As Socratic Questioner, every point is a question ending with ?" if role == "questioner" else "",
     }
     debate = [f"# Round 1: your reply ({role})\n```json\n{reply(role)}\n```"]
     debate += [f"## Reply from the {r.capitalize()}\n```json\n{reply(r)}\n```" for r in others]
@@ -212,15 +255,20 @@ def debate_prompt(state_dir: Path, rec: dict, role: str, others: List[str]) -> s
 
 # ---------------------------------------------------------------- running a role
 
-def cli_command(cli: str, model: str, project: Path, out_file: Path) -> List[str]:
+CHECK_ROLES = ("referee", "reviewer")  # may run read-only commands to check a claim themselves
+READ_ONLY_BASH = ",".join(f"Bash({c}:*)" for c in ("grep", "rg", "ls", "wc", "head", "tail", "cat", "find", "git log",
+                                                   "git diff", "git show", "git status", "git blame", "sha256sum", "diff"))
+
+
+def cli_command(cli: str, model: str, project: Path, out_file: Path, checks: bool = False) -> List[str]:
     fake = os.environ.get("MNM_COUNCIL_FAKE")
     if fake:  # tests: a script that plays the model
         return [sys.executable, fake, cli, model]
     m = [] if model in ("", "default") else None
     if cli == "claude":
-        cmd = ["claude", "-p", "--output-format", "text", "--no-session-persistence",
-               "--allowedTools", "Read,Grep,Glob,WebSearch,WebFetch",
-               "--disallowedTools", "Write,Edit,MultiEdit,NotebookEdit,Bash"]
+        allowed = "Read,Grep,Glob,WebSearch,WebFetch" + ("," + READ_ONLY_BASH if checks else "")
+        cmd = ["claude", "-p", "--output-format", "text", "--no-session-persistence", "--allowedTools", allowed,
+               "--disallowedTools", "Write,Edit,MultiEdit,NotebookEdit" + ("" if checks else ",Bash")]
         return cmd + ([] if m == [] else ["--model", model])
     if cli == "codex":
         cmd = ["codex", "exec", "-s", "read-only", "-C", str(project), "--skip-git-repo-check",
@@ -232,13 +280,13 @@ def cli_command(cli: str, model: str, project: Path, out_file: Path) -> List[str
     raise ValueError(f"unknown CLI {cli}")
 
 
-def call_model(cli: str, model: str, prompt: str, project: Path) -> str:
+def call_model(cli: str, model: str, prompt: str, project: Path, checks: bool = False) -> str:
     fd, name = tempfile.mkstemp(prefix="mnm_council_", suffix=".txt")
     os.close(fd)  # the CLI writes it; an open handle would block that on Windows
     out_file = Path(name)
     env = dict(os.environ, MNM_REVIEWER="1")  # our own hooks stay quiet inside reviewer sessions
     try:
-        cmd = cli_command(cli, model, project, out_file)
+        cmd = cli_command(cli, model, project, out_file, checks)
         exe = shutil.which(cmd[0]) or cmd[0]
         proc = subprocess.run([exe] + cmd[1:], input=prompt, capture_output=True, text=True, **NO_WINDOW,
                               encoding="utf-8", errors="replace", timeout=ROLE_TIMEOUT_S, cwd=str(project), env=env)
@@ -290,18 +338,126 @@ def _evidence_ok(ev: str, project: Path, state_dir: Path) -> bool:
     return False
 
 
-def validate(role: str, data: Optional[dict], project: Path, state_dir: Path) -> List[str]:
+def _norm(t: str) -> str:
+    return re.sub(r"\s+", " ", t or "").strip().lower()
+
+
+def _ran_ok(ev: str) -> bool:
+    m = re.match(r"\s*ran:\s*(.+?)\s*(?:->|=>|\u2192)\s*(.+)$", ev or "", re.S | re.I)
+    return bool(m and len(m.group(1).strip()) >= 3 and len(m.group(2).strip()) >= 3)
+
+
+def _quote_ok(ev: str, rec: Optional[dict], state_dir: Path) -> bool:
+    m = re.match(r"\s*quote:\s*[\"'\u201c]?(.+?)[\"'\u201d]?\s*$", ev or "", re.S | re.I)
+    if not m or len(m.group(1).strip()) < 8:
+        return False
+    hay = _norm((rec or {}).get("subject", "")) + " " + _norm(_goals(state_dir, rec))
+    return _norm(m.group(1)) in hay
+
+
+def _validate_referee(data: dict, project: Path, state_dir: Path, rec: Optional[dict] = None) -> List[str]:
+    errs = []
+    verdict = data.get("verdict")
+    if verdict not in REFEREE_VERDICTS:
+        errs.append("`verdict` must be ACCEPT, MAJOR_REVISION or REJECT.")
+    if len(str(data.get("shown", "")).strip()) < 15:
+        errs.append("`shown` must say in one plain sentence what the evidence actually shows.")
+    checked = {str(c.get("kind")): c for c in (data.get("checked") or []) if isinstance(c, dict)}
+    missing = [k for k in GARBAGE if k not in checked]
+    if missing:
+        errs.append("`checked` skips " + ", ".join(missing) + ": look at every checklist item and say what you looked at.")
+    for k, c in checked.items():
+        need = 10 if c.get("status") == "problem" else 3  # a passed check needs only a short note
+        if k in GARBAGE and (c.get("status") not in ("ok", "problem", "n/a") or len(str(c.get("how", "")).strip()) < need):
+            errs.append(f"checked {k}: status must be ok, problem or n/a, and `how` must say what you looked at.")
+    weak = [w for w in (data.get("weaknesses") or []) if isinstance(w, dict)]
+    kinds = {str(w.get("kind")) for w in weak}
+    for k, c in checked.items():
+        if c.get("status") == "problem" and k not in kinds:
+            errs.append(f"checked {k} is a problem but no weakness of that kind says what and where.")
+    for i, w in enumerate(weak):
+        ev = str(w.get("evidence", ""))
+        if w.get("kind") not in GARBAGE:
+            errs.append(f"weakness {i + 1}: kind must be one of {', '.join(GARBAGE)}.")
+        if w.get("severity") not in ("fatal", "major", "minor"):
+            errs.append(f"weakness {i + 1}: severity must be fatal, major or minor.")
+        if not (_evidence_ok(ev, project, state_dir) or _quote_ok(ev, rec, state_dir) or _ran_ok(ev)):
+            errs.append(f"weakness {i + 1} ('{str(w.get('issue', ''))[:60]}') has no checkable evidence: cite an existing "
+                        "file:line, a receipt or memory id, 'derivation: <steps>', 'ran: <command> -> <output>', or quote: \"exact words from the claim or goal\".")
+    sev = {w.get("severity") for w in weak}
+    if verdict == "REJECT" and "fatal" not in sev:
+        errs.append("REJECT needs a fatal weakness with evidence.")
+    if verdict == "MAJOR_REVISION" and not sev & {"fatal", "major"}:
+        errs.append("MAJOR_REVISION needs a major or fatal weakness with evidence.")
+    if verdict == "ACCEPT" and sev & {"fatal", "major"}:
+        errs.append("ACCEPT with a fatal or major weakness is a contradiction: change the verdict or the severity.")
+    if verdict in ("REJECT", "MAJOR_REVISION") and len(str(data.get("would_change_mind", "")).strip()) < 10:
+        errs.append("`would_change_mind` must name the evidence that would flip the verdict.")
+    return errs
+
+
+CHAT_MAX = 600  # characters of prose per chat message; numbers, references and links don't count
+
+
+def _prose_len(text: str) -> int:
+    """Length without the substance: links, `code`, file:line refs, ids and numbers are free."""
+    t = re.sub(r"https?://\S+|`[^`]*`|[\w./\-]+\.\w+:\d+|\b(?:aud|mem|exp|c)_\w+|[-+]?\d[\d.,:%x×eE^/±-]*", "", text)
+    return len(re.sub(r"\s+", " ", t).strip())
+
+
+def _chat_errs(role: str, chat, allow_empty: bool = False) -> List[str]:
+    if allow_empty and chat == []:
+        return []
+    if not isinstance(chat, list) or not chat or not all(isinstance(c, str) and c.strip() for c in chat):
+        return ["`chat` must be a list of 1 to 3 non-empty strings."]
+    errs = []
+    if len(chat) > 3:
+        errs.append("`chat` has more than 3 messages.")
+    for i, c in enumerate(chat[:3]):
+        if _prose_len(c) > CHAT_MAX:
+            errs.append(f"chat message {i + 1} has {_prose_len(c)} characters of prose; keep it under {CHAT_MAX} (numbers, links and references don't count). Details belong in the JSON fields.")
+        if role == "questioner" and not c.strip().endswith("?"):
+            errs.append(f"chat message {i + 1} is not a question: '{c[:60]}'. The Socratic Questioner only asks.")
+    return errs
+
+
+CHART_NOTE = """Optional: when numbers compare better as a picture, add
+ "chart": {"title": "...", "type": "bar" | "line", "unit": "ms | % | ...",
+           "points": [{"label": "...", "value": 1.23, "evidence": "file:line | aud_/mem_ id | ran: <cmd> -> <out> | https://..."}]}
+2 to 12 points, one unit, every value traced to its evidence. The panel draws it."""
+
+
+def _validate_chart(chart, project: Path, state_dir: Path, rec: Optional[dict]) -> List[str]:
+    if chart is None:
+        return []
+    if not isinstance(chart, dict) or chart.get("type") not in ("bar", "line") or not str(chart.get("title", "")).strip():
+        return ["`chart` needs a title and type bar or line (or leave it out)."]
+    pts = chart.get("points")
+    if not isinstance(pts, list) or not 2 <= len(pts) <= 12:
+        return ["`chart.points` needs 2 to 12 points."]
+    errs = []
+    for i, pt in enumerate(pts):
+        if not isinstance(pt, dict) or not str(pt.get("label", "")).strip() or not isinstance(pt.get("value"), (int, float)) \
+                or isinstance(pt.get("value"), bool):
+            errs.append(f"chart point {i + 1} needs a label and a numeric value.")
+            continue
+        ev = str(pt.get("evidence", ""))
+        if not (ev.startswith(("http://", "https://")) or _evidence_ok(ev, project, state_dir) or _ran_ok(ev) or _quote_ok(ev, rec, state_dir)):
+            errs.append(f"chart point {i + 1} ('{pt.get('label')}') has no checkable evidence: a chart only shows traced numbers.")
+    return errs
+
+
+def validate(role: str, data: Optional[dict], project: Path, state_dir: Path, rec: Optional[dict] = None) -> List[str]:
     if not isinstance(data, dict):
         return ["No parsable ```json block at the end of the reply."]
-    errs = []
-    chat = data.get("chat")
-    if not isinstance(chat, list) or not chat or not all(isinstance(c, str) and c.strip() for c in chat):
-        errs.append("`chat` must be a list of 1 to 3 non-empty strings.")
+    errs = _chat_errs(role, data.get("chat"))
+    if role in ("reviewer", "referee", "scout"):
+        errs += _validate_chart(data.get("chart"), project, state_dir, rec)
     if role == "reviewer":
         if data.get("verdict") not in ("KILL", "FIX_FIRST", "PASS"):
             errs.append("`verdict` must be KILL, FIX_FIRST or PASS.")
         for i, f in enumerate(data.get("findings") or []):
-            if not _evidence_ok(str(f.get("evidence", "")), project, state_dir):
+            if not (_evidence_ok(str(f.get("evidence", "")), project, state_dir) or _ran_ok(str(f.get("evidence", "")))):
                 errs.append(f"finding {i + 1} ('{str(f.get('issue', ''))[:60]}') has no checkable evidence: "
                             "cite an existing file:line, a receipt or memory id from the packet, or 'derivation: <steps>'.")
         if data.get("verdict") in ("KILL", "FIX_FIRST") and not data.get("findings"):
@@ -321,6 +477,8 @@ def validate(role: str, data: Optional[dict], project: Path, state_dir: Path) ->
                 errs.append(f"answer {mid} is settled without saying why.")
             elif x.get("action") not in ("follow_up", "settled"):
                 errs.append(f"answer {mid}: action must be follow_up or settled.")
+        if len(qs) > 6:
+            errs.append(f"{len(qs)} questions: keep the 1 to 4 that would change a decision, never more than 6.")
         if not qs and not (to_examine and all((examined.get(m) or {}).get("action") == "settled" for m in to_examine)):
             errs.append("No questions.")
         for i, q in enumerate(qs):
@@ -329,6 +487,8 @@ def validate(role: str, data: Optional[dict], project: Path, state_dir: Path) ->
                 errs.append(f"question {i + 1} is not a question: '{text[:80]}'")
             elif SUGGESTION_RE.search(text):
                 errs.append(f"question {i + 1} is a suggestion in disguise: '{text[:80]}'")
+    elif role == "referee":
+        errs += _validate_referee(data, project, state_dir, rec)
     elif role == "scout":
         for i, f in enumerate(data.get("findings") or []):
             if not str(f.get("url", "")).startswith(("http://", "https://")):
@@ -348,7 +508,7 @@ def chat_contract(state_dir: Path, rec: dict, role: str) -> str:
                 hist.append(f"{m.get('who')}: {str(m.get('text', ''))[:600]}")
     except (OSError, ValueError):
         pass
-    extra = (" As the Questioner, answer what they asked, then ask the one question that matters most."
+    extra = (" As the Socratic Questioner, answer what they asked, then ask the one question that matters most."
              if role == "questioner" else "")
     return CHAT_CONTRACT % {"message": rec["subject"], "history": "\n".join(hist[-20:]) or "(none)",
                             "Role": role.capitalize(), "extra": extra}
@@ -363,13 +523,11 @@ def validate_chat(data: Optional[dict]) -> List[str]:
     return []
 
 
-def validate_debate(role: str, data: Optional[dict], others: List[str], project: Path, state_dir: Path) -> List[str]:
+def validate_debate(role: str, data: Optional[dict], others: List[str], project: Path, state_dir: Path, rec: Optional[dict] = None) -> List[str]:
     if not isinstance(data, dict):
         return ["No parsable ```json block at the end of the reply."]
-    errs = []
-    chat = data.get("chat")
-    if not isinstance(chat, list) or not chat or not all(isinstance(c, str) and c.strip() for c in chat):
-        errs.append("`chat` must be a list of 1 to 3 non-empty strings.")
+    resp_in = data.get("responses")
+    errs = _chat_errs(role, data.get("chat"), allow_empty=resp_in == [])
     resp = data.get("responses")
     if not isinstance(resp, list):
         errs.append("`responses` must be a list.")
@@ -389,10 +547,12 @@ def validate_debate(role: str, data: Optional[dict], others: List[str], project:
             errs.append(f"response {i + 1} is not a question: '{point[:80]}'")
         ev = str(r.get("evidence", "")).strip()
         if r.get("stance") in ("dispute", "refine") and not (
-                ev.startswith(("http://", "https://")) or _evidence_ok(ev, project, state_dir)):
+                ev.startswith(("http://", "https://")) or _evidence_ok(ev, project, state_dir) or _quote_ok(ev, rec, state_dir)):
             errs.append(f"response {i + 1} ({r.get('stance')} to {r.get('to')}) has no checkable evidence.")
     if role == "reviewer" and "verdict" in data and data["verdict"] not in ("KILL", "FIX_FIRST", "PASS"):
         errs.append("`verdict` must be KILL, FIX_FIRST or PASS.")
+    if role == "referee" and "verdict" in data and data["verdict"] not in REFEREE_VERDICTS:
+        errs.append("`verdict` must be ACCEPT, MAJOR_REVISION or REJECT.")
     return errs
 
 
@@ -403,7 +563,7 @@ def _set(state_dir: Path, rec: dict, lock: threading.Lock, slot: dict, **kv) -> 
 
 
 def _attempts(state_dir: Path, rec: dict, lock: threading.Lock, slot: dict, cli: str, model: str,
-              prompt: str, check, phase: str) -> tuple:
+              prompt: str, check, phase: str, checks: bool = False) -> tuple:
     """Ask, validate, send back once with the errors. Returns (status, data, attempts, reply text)."""
     project = state_dir.parent
     attempts: list = []
@@ -413,7 +573,7 @@ def _attempts(state_dir: Path, rec: dict, lock: threading.Lock, slot: dict, cli:
             _set(state_dir, rec, lock, slot, phase=phase if n == 1 else "rewriting", phase_started=now(), attempt=n,
                  rejected_for=(attempts[-1].get("errors") if attempts else None))
             try:
-                text = call_model(cli, model, prompt, project)
+                text = call_model(cli, model, prompt, project, checks)
             except Exception as e:
                 attempts.append({"error": str(e)})
                 break
@@ -467,17 +627,21 @@ def conflict(rec: dict) -> Optional[str]:
     ok = {r: (s.get("parsed") or {}) for r, s in roles.items() if s["status"] == "OK"}
     if len(ok) < 2:
         return None
-    rev, que, sco = ok.get("reviewer"), ok.get("questioner"), ok.get("scout")
+    rev, que, sco, ref = ok.get("reviewer"), ok.get("questioner"), ok.get("scout"), ok.get("referee")
+    if ref and ref.get("verdict") in ("REJECT", "MAJOR_REVISION"):
+        return f"the Referee said {ref.get('verdict')}; the others may know whether it holds"
+    if ref and rev and AS_VERDICT.get(ref.get("verdict")) != rev.get("verdict"):
+        return "the Referee and the Reviewer disagree on the verdict"
     if rev is not None:
         if que and que.get("disagreements"):
-            return "the Questioner found contradictions the Reviewer has to weigh"
+            return "the Socratic Questioner found contradictions the Reviewer has to weigh"
         if sco and any(f.get("status") in ("EXISTS", "PARTIAL") for f in sco.get("findings") or []):
             return "the Scout found prior work that may change the verdict"
         if rev.get("verdict") in ("KILL", "FIX_FIRST") and (que or sco):
             return f"the Reviewer said {rev.get('verdict')}; the others may know why it holds or not"
         return None
     if que and sco and any(f.get("status") == "EXISTS" for f in sco.get("findings") or []):
-        return "the Scout says this already exists; the Questioner's premises may not hold"
+        return "the Scout says this already exists; the Socratic Questioner's premises may not hold"
     return None
 
 
@@ -491,7 +655,8 @@ def run_role(state_dir: Path, rec: dict, role: str, lock: threading.Lock) -> Non
         prompt, slot["build_error"] = "", str(e)
     status, data, attempts, reply = _attempts(
         state_dir, rec, lock, slot, slot["cli"], slot["model"], prompt,
-        validate_chat if chat else (lambda d: validate(role, d, project, state_dir)), "replying" if chat else "thinking")
+        validate_chat if chat else (lambda d: validate(role, d, project, state_dir, rec)), "replying" if chat else "thinking",
+        role in CHECK_ROLES)
     with lock:
         slot.update(attempts=attempts, finished=now(), reasoning=reply, status=status, phase="done")
         if status != "FAILED":
@@ -502,7 +667,8 @@ def run_role(state_dir: Path, rec: dict, role: str, lock: threading.Lock) -> Non
         sep = "\n\n" if rec["stage"] == "chat" else " || "  # a reply to the user stays one message
         text = sep.join(str(c) for c in (data.get("chat") or [])[:3])
     else:
-        text = f"{role} reply {status.lower()}: {_problem(attempts)}"
+        text = (f"My reply broke MnM's evidence rules twice, so it is not recorded. What was wrong is under Details."
+                if status == "REJECTED" else "My reply failed to run (the model call errored). The error is under Details.")
     mid = _post(state_dir, role, slot["model"], text, tag, rec.get("reply_to"))
     _set(state_dir, rec, lock, slot, msg_id=mid)
 
@@ -514,20 +680,27 @@ def run_debate(state_dir: Path, rec: dict, role: str, others: List[str], lock: t
     project = state_dir.parent
     status, data, attempts, reply = _attempts(
         state_dir, rec, lock, deb, slot["cli"], slot["model"], debate_prompt(state_dir, rec, role, others),
-        lambda d: validate_debate(role, d, others, project, state_dir), "debating")
+        lambda d: validate_debate(role, d, others, project, state_dir, rec), "debating", role in CHECK_ROLES)
+    if status == "REJECTED" and isinstance(data, dict):
+        keep = [r for r in data.get("responses") or []
+                if not validate_debate(role, dict(data, responses=[r]), others, project, state_dir, rec)]
+        dropped = len(data.get("responses") or []) - len(keep)
+        trial = dict(data, responses=keep)
+        if keep and dropped and not validate_debate(role, trial, others, project, state_dir, rec):
+            data, status = trial, "OK"
+            deb["dropped"] = dropped  # shown in Details; the valid points still count
     with lock:
         deb.update(attempts=attempts, finished=now(), reasoning=reply, status=status, phase="done")
         if status != "FAILED":
             deb["parsed"] = data
         write_job(state_dir, rec)
     tag = f"council:{rec['job']}"
-    if status == "OK":
-        targets = [r.get("to") for r in data.get("responses") or [] if isinstance(r, dict)]
-        main = max(set(targets), key=targets.count) if targets else None
-        reply_to = rec["roles"].get(main, {}).get("msg_id") if main else None
-        text = " || ".join(str(c) for c in (data.get("chat") or [])[:3])
-    else:
-        reply_to, text = None, f"{role} debate reply {status.lower()}: {_problem(attempts)}"
+    if status != "OK" or not data.get("chat"):
+        return  # nothing new, or a reply that broke the rules: it is in Details, not in the user's chat
+    targets = [r.get("to") for r in data.get("responses") or [] if isinstance(r, dict)]
+    main = max(set(targets), key=targets.count) if targets else None
+    reply_to = rec["roles"].get(main, {}).get("msg_id") if main else None
+    text = " || ".join(str(c) for c in (data.get("chat") or [])[:3])
     mid = _post(state_dir, role, slot["model"], text, tag, reply_to)
     _set(state_dir, rec, lock, deb, msg_id=mid)
 
@@ -551,7 +724,7 @@ def record(state_dir: Path, rec: dict) -> None:
             for x in data.get("examined") or []:
                 if not isinstance(x, dict) or not x.get("id"):
                     continue
-                outcome = ("settled by the Questioner: " if x.get("action") == "settled" else "followed up: ") + str(x.get("why", ""))
+                outcome = ("settled by the Socratic Questioner: " if x.get("action") == "settled" else "followed up: ") + str(x.get("why", ""))
                 _py("memory.py", "resolve", "--dir", d, "--id", str(x["id"]), "--outcome", outcome[:500], cwd=project)
             for q in data.get("questions") or []:
                 args = ["add", "--dir", d, "--kind", "question", "--who", "questioner", "--text", str(q.get("q", "")), "--tags", tag]
@@ -573,6 +746,11 @@ def record(state_dir: Path, rec: dict) -> None:
             for mid in data.get("verified") or []:
                 _py("memory.py", "check", "--dir", d, "--id", str(mid), "--by", f"reviewer ({slot['model']})",
                     "--evidence", tag, cwd=project)
+        elif role == "referee":
+            for w in data.get("weaknesses") or []:
+                _py("memory.py", "add", "--dir", d, "--kind", "disagreement", "--who", "referee", "--text",
+                    f"[{w.get('severity', '')}/{w.get('kind', '')}] {w.get('issue', '')} Evidence: {w.get('evidence', '')}. "
+                    f"Needed: {w.get('needed', '')}", "--tags", tag, cwd=project)
         deb = slot.get("debate") or {}
         if deb.get("status") == "OK":
             for r in (deb.get("parsed") or {}).get("responses") or []:
@@ -592,11 +770,23 @@ def record(state_dir: Path, rec: dict) -> None:
             verdict = after
     else:
         verdict = "DONE" if all(s == "OK" for s in statuses.values()) else "INCOMPLETE"
+    ref = rec["roles"].get("referee")
+    if ref:
+        rv = (ref.get("parsed") or {}).get("verdict") if ref["status"] == "OK" else None
+        rd = ref.get("debate") or {}
+        after = (rd.get("parsed") or {}).get("verdict") if rd.get("status") == "OK" else None
+        if rv and after and after != rv:
+            rec["referee_round1"] = rv
+            rv = after
+        rec["referee"] = rv or "INCOMPLETE"
+        mapped = AS_VERDICT.get(rv, "INCOMPLETE")
+        if SEVERITY_ORDER.get(mapped, 1) > SEVERITY_ORDER.get(verdict, 1) or verdict == "DONE":
+            verdict = mapped  # the worse of the Reviewer and the Referee stands
     rec["verdict"] = verdict
     out = {"check": "council", "stage": rec["stage"], "job": rec["job"], "verdict": verdict,
            "roles": {r: {"status": s["status"], "model": s["model"], "cli": s["cli"],
                          "debate": (s.get("debate") or {}).get("status")} for r, s in rec["roles"].items()},
-           "subject": rec["subject"][:300]}
+           "referee": rec.get("referee"), "subject": rec["subject"][:300]}
     write_receipt(str(state_dir / "audits.jsonl"), out)
     rec["receipt"] = out.get("audit_id")
 
@@ -634,6 +824,11 @@ def start_job(state_dir: Path, stage: str, subject: str, files: List[str], domai
            "roles": {r: {"status": "running", "cli": pick["cli"], "model": pick["model"], "family": pick["family"],
                          "cross_family": pick["cross_family"]} for r in roles}}
     rec.update(extra or {})
+    sid = rec.get("session") or os.environ.get("MNM_SESSION")
+    if sid:
+        import sessions
+        rec["session"] = sid
+        rec.setdefault("goals", (sessions.get(state_dir, sid) or {}).get("goals") or [])
     write_job(state_dir, rec)
     for r in roles:
         _py("chat.py", "agent", "--dir", str(state_dir), "--who", r, "--model", pick["model"], "--provider", PROVIDER_NAME.get(pick["family"], pick["family"]),
@@ -660,11 +855,18 @@ def debate_on() -> bool:
 
 def run_job(state_dir: Path, job: str) -> None:
     rec = read_job(state_dir, job)
+    if rec.get("session"):
+        os.environ["MNM_SESSION"] = rec["session"]  # role messages land in this council's session
     lock = threading.Lock()
-    threads = [threading.Thread(target=run_role, args=(state_dir, rec, r, lock)) for r in rec["roles"]]
-    for t in threads:
+    later = ["referee"] if "referee" in rec["roles"] and "scout" in rec["roles"] and rec["stage"] != "chat" else []
+    threads = {r: threading.Thread(target=run_role, args=(state_dir, rec, r, lock)) for r in rec["roles"] if r not in later}
+    for t in threads.values():
         t.start()
-    for t in threads:
+    if later:  # the Referee judges novelty against what the Scout found, so it starts when the Scout is done
+        threads["scout"].join()
+        threads["referee"] = threading.Thread(target=run_role, args=(state_dir, rec, "referee", lock))
+        threads["referee"].start()
+    for t in threads.values():
         t.join()
     if rec["stage"] == "chat":  # a reply to the user: no debate, no receipt, not a review
         rec["status"], rec["finished"] = "done", now()
@@ -704,6 +906,9 @@ def summary(rec: dict) -> dict:
             roles[r].update(questions=p.get("questions"), disagreements=p.get("disagreements"))
         elif r == "scout":
             roles[r].update(findings=p.get("findings"), best_known=p.get("best_known"))
+        elif r == "referee":
+            roles[r].update(verdict=p.get("verdict"), shown=p.get("shown"), weaknesses=p.get("weaknesses"),
+                            would_change_mind=p.get("would_change_mind"))
         if s["status"] != "OK":
             roles[r]["problem"] = (s.get("attempts") or [{}])[-1]
         deb = s.get("debate") or {}
@@ -714,11 +919,12 @@ def summary(rec: dict) -> dict:
     if q.get("questions"):
         nxt = ("Answer the questions worth answering with mnm_memory ['answer','--id',<question mem id>,'--text',...,'--evidence',...] "
                "(ids: mnm_memory ['list','--kind','question']), run an experiment first when that would answer it better, "
-               "then mnm_council stage=followup so the Questioner examines your answers.")
+               "then mnm_council stage=followup so the Socratic Questioner examines your answers.")
     else:
         nxt = None
     return {"job": rec["job"], "stage": rec["stage"], "status": rec["status"], "verdict": rec.get("verdict"),
-            "verdict_round1": rec.get("verdict_round1"), "debate": rec.get("debate_reason"), "next": nxt,
+            "verdict_round1": rec.get("verdict_round1"), "referee": rec.get("referee"),
+            "debate": rec.get("debate_reason"), "next": nxt,
             "receipt": rec.get("receipt"), "roles": roles}
 
 

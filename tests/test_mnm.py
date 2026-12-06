@@ -738,13 +738,17 @@ class TestEnforcement(unittest.TestCase):
         r = self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "claim", "--subject", "new loop is 2x faster",
                     "--builder", "anthropic", "--wait", env=env)
         res = json.loads(r.stdout)
-        self.assertEqual(set(res["roles"]), {"scout", "reviewer", "questioner"})
+        self.assertEqual(set(res["roles"]), {"scout", "reviewer", "questioner", "referee"})
         for role, info in res["roles"].items():
             self.assertEqual(info["status"], "OK", role)
             self.assertEqual(info["model"], "codex:gpt-test")  # cross-family from an Anthropic builder
         self.assertEqual(res["verdict"], "FIX_FIRST")
         job = json.loads((self.proj / ".mnm" / "council" / f"{res['job']}.json").read_text(encoding="utf-8"))
         self.assertEqual(len(job["roles"]["reviewer"]["attempts"]), 2, "first reply broke the contract and was retried")
+        # A rubber-stamp ACCEPT with no checklist is sent back; the retry has to go through every garbage check.
+        self.assertEqual(len(job["roles"]["referee"]["attempts"]), 2)
+        self.assertIn("`checked` skips goal_swap", " ".join(job["roles"]["referee"]["attempts"][0]["errors"]))
+        self.assertEqual(res["referee"], "MAJOR_REVISION")
         mem = (self.proj / ".mnm" / "memory.jsonl").read_text(encoding="utf-8")
         self.assertIn("Does the gain survive at 10x", mem)
         self.assertIn("hyperfine", mem)
@@ -753,7 +757,66 @@ class TestEnforcement(unittest.TestCase):
 
         consult = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "consult", "--subject", "plan",
                                      "--wait").stdout)
-        self.assertEqual(set(consult["roles"]), {"scout", "questioner"})
+        self.assertEqual(set(consult["roles"]), {"scout", "questioner", "referee"})
+        # With no Reviewer, the Referee's verdict is the council's: an idea it rejects must be reported like a KILL.
+        self.assertEqual(consult["verdict"], "FIX_FIRST")
+
+    def test_chart_blocks_only_show_traced_numbers(self):
+        sys.path.insert(0, str(Path(COUNCIL).parent))
+        import council
+        import chat_server
+        st = self.proj / ".mnm"
+        st.mkdir(exist_ok=True)
+        ok = {"title": "LogLoss by run", "type": "bar", "points": [
+            {"label": "exp01", "value": 0.412, "evidence": "ran: tail -2 experiments.tsv -> exp01 0.412"},
+            {"label": "exp02", "value": 0.371, "evidence": "https://example.org/table"}]}
+        self.assertEqual(council._validate_chart(None, self.proj, st, None), [])
+        self.assertEqual(council._validate_chart(ok, self.proj, st, None), [])
+        bad = json.loads(json.dumps(ok)); bad["points"][1]["evidence"] = "trust me"
+        self.assertTrue(any("no checkable evidence" in e for e in council._validate_chart(bad, self.proj, st, None)))
+        one = dict(ok, points=ok["points"][:1])
+        self.assertTrue(council._validate_chart(one, self.proj, st, None))
+        self.assertTrue(council._validate_chart(dict(ok, type="pie"), self.proj, st, None))
+        boolv = json.loads(json.dumps(ok)); boolv["points"][0]["value"] = True
+        self.assertTrue(council._validate_chart(boolv, self.proj, st, None))
+        self.assertIn('"chart"', council.CHART_NOTE)
+        s = chat_server.role_summary("referee", {"parsed": {"verdict": "REJECT", "chart": ok, "weaknesses": [{}],
+                                                            "checked": [{"kind": "noise", "status": "problem"}]}})
+        self.assertEqual((s["verdict"], s["weaknesses"], s["chart"]["title"]), ("REJECT", 1, "LogLoss by run"))
+        self.assertEqual(s["checked"], [{"kind": "noise", "status": "problem"}])
+
+    def test_referee_contract_blocks_rubber_stamps_and_needs_real_evidence(self):
+        sys.path.insert(0, str(Path(COUNCIL).parent))
+        import council
+        st = self.proj / ".mnm"
+        st.mkdir(exist_ok=True)
+        (st / "project.json").write_text(json.dumps({"goals": ["make the parser 2x faster on real logs"]}), encoding="utf-8")
+        rec = {"subject": "the parser is 2x faster on the synthetic sample"}
+        kinds = list(council.GARBAGE)
+        good = {"verdict": "REJECT", "shown": "A synthetic sample was timed once per version.",
+                "checked": [{"kind": k, "status": "problem" if k == "goal_swap" else "ok", "how": "compared the goal with the claim"} for k in kinds],
+                "weaknesses": [{"kind": "goal_swap", "issue": "measured on synthetic data, not real logs", "severity": "fatal",
+                                "evidence": 'quote: "2x faster on the synthetic sample"', "needed": "time it on real logs"}],
+                "would_change_mind": "the same 2x on a real log file", "chat": ["Synthetic data is not the goal."]}
+        self.assertEqual(council._validate_referee(good, self.proj, st, rec), [])
+        fake_quote = dict(good, weaknesses=[dict(good["weaknesses"][0], evidence='quote: "words the Builder never wrote"')])
+        self.assertTrue(any("no checkable evidence" in e for e in council._validate_referee(fake_quote, self.proj, st, rec)))
+        stamp = dict(good, verdict="ACCEPT")
+        self.assertTrue(any("ACCEPT with a fatal" in e for e in council._validate_referee(stamp, self.proj, st, rec)))
+        # A check it ran itself counts as evidence (shown in the panel as run by the model).
+        ran = dict(good, weaknesses=[dict(good["weaknesses"][0], evidence="ran: grep -rn synthetic bench.py -> 3 hits, no real-log path")])
+        self.assertEqual(council._validate_referee(ran, self.proj, st, rec), [])
+        # The Referee may run read-only shell commands; the Scout may not run any.
+        ref_cmd = " ".join(council.cli_command("claude", "x", self.proj, self.proj / "o.txt", checks=True))
+        self.assertIn("Bash(grep:*)", ref_cmd)
+        self.assertNotIn(",Bash ", ref_cmd + " ")
+        scout_cmd = council.cli_command("claude", "x", self.proj, self.proj / "o.txt")
+        self.assertIn("Bash", scout_cmd[scout_cmd.index("--disallowedTools") + 1])
+        # The Referee sees the Scout's findings to judge novelty.
+        rec2 = {"stage": "claim", "subject": "x", "roles": {"scout": {"status": "OK", "parsed": {"findings": [{"title": "PriorWork"}], "best_known": "PriorWork"}}}}
+        self.assertIn("PriorWork", council.build_prompt(st, rec2, "referee"))
+        hidden = dict(good, weaknesses=[], verdict="ACCEPT")
+        self.assertTrue(any("goal_swap is a problem" in e for e in council._validate_referee(hidden, self.proj, st, rec)))
 
     def test_roles_debate_each_other_and_the_reviewer_may_change_its_verdict(self):
         self.set_models(["codex:gpt-test"])
@@ -778,6 +841,26 @@ class TestEnforcement(unittest.TestCase):
                                  env=dict(self.env, MNM_FAKE_DEBATE="bad")).stdout)
         self.assertEqual(res["verdict"], "FIX_FIRST")
         self.assertEqual({i["debate"]["status"] for i in res["roles"].values()}, {"REJECTED"})
+        chat_log = (self.proj / ".mnm" / "messages.jsonl").read_text(encoding="utf-8")
+        self.assertNotIn("debate reply rejected", chat_log)  # rule breaks go to Details, not the user's chat
+        self.assertNotIn("has no checkable evidence", chat_log)
+
+        # A partly bad debate reply keeps its valid points instead of losing the whole reply.
+        sys.path.insert(0, str(Path(COUNCIL).parent))
+        import council
+        mixed = {"responses": [{"to": "reviewer", "about": "x", "stance": "agree", "point": "Agreed."},
+                               {"to": "reviewer", "about": "y", "stance": "dispute", "point": "No.", "evidence": "vibes"}],
+                 "chat": ["Agreed on x."]}
+        self.assertTrue(council.validate_debate("scout", mixed, ["reviewer"], self.proj, self.proj / ".mnm"))
+        self.assertEqual(council.validate_debate("scout", dict(mixed, responses=mixed["responses"][:1]), ["reviewer"],
+                                                 self.proj, self.proj / ".mnm"), [])
+        # Nothing new to say is allowed, and posts nothing.
+        self.assertEqual(council.validate_debate("scout", {"responses": [], "chat": []}, ["reviewer"], self.proj, self.proj / ".mnm"), [])
+        # Chat stays chat: walls of text and Questioner statements are sent back.
+        self.assertTrue(council._chat_errs("reviewer", ["word " * 130]))  # padding is sent back
+        dense = "Gate E scores the RFT pool: " + " ".join(f"PLAN.md:{i} 0.{i}2 -> 0.9{i}" for i in range(60))
+        self.assertEqual(council._chat_errs("reviewer", [dense]), [])  # numbers and references don't count
+        self.assertTrue(council._chat_errs("questioner", ["I agree with the Reviewer."]))
 
         # the user can switch the round off
         res = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "z", "--wait",
@@ -1227,6 +1310,99 @@ class TestPanelPorts(unittest.TestCase):
                 self.assertFalse((d / "server.json").exists())
 
 
+class TestSessions(unittest.TestCase):
+    def test_each_chat_gets_its_own_session_and_the_panel_shows_one_at_a_time(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            proj = Path(tmp) / "proj"
+            proj.mkdir()
+            cfg = Path(tmp) / "config.json"
+            cfg.write_text(json.dumps({"viewer": "off", "models": {"frontier": ["codex:gpt-test"]}}), encoding="utf-8")
+            env = dict(os.environ, MNM_CONFIG=str(cfg), MNM_PROJECT_DIR=str(proj))
+            env.pop("MNM_SESSION", None)
+            code = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import mcp_server
+srv = mcp_server.Server()
+out = [srv.t_start({"goal": "make the parser 2x faster", "mode": "investigate"})]
+st = srv.state()
+import subprocess
+subprocess.run([sys.executable, os.path.join(sys.argv[1], "chat.py"), "post", "--dir", str(st), "--who", "builder", "--text", "first try"], check=True)
+out.append(srv.t_start({"goal": "make the parser 2x faster on real logs", "mode": "investigate"}))
+out.append(srv.t_start({"goal": "retry with a new idea", "mode": "investigate", "session": "new"}))
+print(json.dumps({"out": out, "sid": srv.session}))
+"""
+            runs = []
+            for _ in range(2):  # two chats = two MCP server processes
+                r = subprocess.run([sys.executable, "-c", code, str(SCRIPTS_DIR)], capture_output=True, text=True, env=env, cwd=str(proj))
+                self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+                runs.append(json.loads(r.stdout.strip().splitlines()[-1]))
+            first = runs[0]["out"]
+            self.assertIn("New session", first[0])
+            self.assertIn("Continuing session", first[1], "a second mnm_start in the same chat keeps the session")
+            self.assertIn("New session", first[2], "session=new starts a fresh try")
+            self.assertIn("New session", runs[1]["out"][0], "a new chat starts a new session")
+            sys.path.insert(0, str(SCRIPTS_DIR))
+            import sessions
+            import chat_server
+            st = proj / ".mnm"
+            ss = sessions.all_sessions(st)
+            self.assertEqual(len(ss), 4)
+            self.assertEqual(ss[0]["goals"], ["make the parser 2x faster", "make the parser 2x faster on real logs"])
+            self.assertEqual(ss[1]["goals"], ["retry with a new idea"])
+            msgs = [json.loads(x) for x in (st / "messages.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+            self.assertTrue(all(m.get("session") for m in msgs), "every message is tagged with its session")
+            latest = chat_server.read_state(st, None)
+            self.assertEqual(latest["session"], ss[-1]["id"])
+            self.assertTrue(all(m["session"] == ss[-1]["id"] for m in latest["messages"]))
+            self.assertEqual(len(latest["sessions"]), 4)
+            older = chat_server.read_state(st, None, ss[0]["id"])
+            self.assertIn("first try", [m["text"] for m in older["messages"]])
+            self.assertNotIn("first try", [m["text"] for m in latest["messages"]])
+            self.assertEqual(chat_server.read_state(st, None, "earlier")["messages"], [])
+            sys.path.insert(0, str(SCRIPTS_DIR))
+            import council
+            rec = {"goals": ["retry with a new idea"]}
+            self.assertEqual(council._goals(st, rec), "1. retry with a new idea", "the Referee judges against the session's goal")
+
+    def test_an_outdated_panel_for_the_project_is_replaced_not_duplicated(self):
+        import shutil
+        import urllib.request
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            old = Path(tmp) / "old_scripts"
+            shutil.copytree(SCRIPTS_DIR, old, ignore=shutil.ignore_patterns("__pycache__"))
+            with open(old / "chat_server.py", "a", encoding="utf-8") as f:
+                f.write("\n# an older build\n")
+            st = Path(tmp) / "proj" / ".mnm"
+            st.mkdir(parents=True)
+            env = dict(os.environ, MNM_CONFIG=str(Path(tmp) / "config.json"))
+            r = subprocess.run([sys.executable, str(old / "chat.py"), "start", "--dir", str(st), "--no-open"], capture_output=True, text=True, env=env)
+            self.assertIn("MnM live", r.stdout, r.stderr)
+            before = json.loads((st / "server.json").read_text(encoding="utf-8"))
+            try:
+                r = subprocess.run([sys.executable, str(CHAT), "start", "--dir", str(st), "--no-open"], capture_output=True, text=True, env=env)
+                self.assertIn("MnM live", r.stdout, r.stderr)
+                after = json.loads((st / "server.json").read_text(encoding="utf-8"))
+                self.assertNotEqual(before["pid"], after["pid"], "the outdated panel was kept")
+                self.assertEqual(before["port"], after["port"], "the new panel took the old one's port instead of opening a second")
+                with self.assertRaises(Exception):
+                    _pid_alive_or_raise(before["pid"])
+                ident = json.loads(urllib.request.urlopen(after["url"] + "/api/id", timeout=3).read())
+                self.assertTrue(ident.get("build"))
+            finally:
+                subprocess.run([sys.executable, str(CHAT), "stop", "--dir", str(st)], capture_output=True, env=env)
+
+
+def _pid_alive_or_raise(pid: int) -> None:
+    """Raises when the process is gone."""
+    if os.name == "nt":
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        if str(pid) not in out:
+            raise ProcessLookupError(pid)
+    else:
+        os.kill(pid, 0)
+
+
 class TestChatServer(unittest.TestCase):
     def test_live_server_calm_ui_code_safe_split_telemetry_provenance_and_token(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1343,7 +1519,7 @@ class TestChatServer(unittest.TestCase):
                     state = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(
                     set(state["members"]),
-                    {"builder", "scout", "reviewer", "questioner", "watchdog", "user"},
+                    {"builder", "scout", "reviewer", "questioner", "referee", "watchdog", "user"},
                 )
 
                 stop_out = run_py(CHAT, "stop", "--dir", str(state_dir)).stdout
@@ -1366,9 +1542,9 @@ class TestSkillHygiene(unittest.TestCase):
         self.assertTrue(skill_md.exists())
         # Count content, not line endings: autocrlf checkouts add a byte per line.
         size = lambda f: len(f.read_bytes().replace(b"\r\n", b"\n"))
-        self.assertLess(size(skill_md), 5500, "SKILL.md should remain a lean router (<5.5 KB)")
+        self.assertLess(size(skill_md), 8000, "SKILL.md should remain a router, not a manual (<8 KB)")
 
-        for role in ("scout.md", "reviewer.md", "questioner.md"):
+        for role in ("scout.md", "reviewer.md", "questioner.md", "referee.md"):
             p = SKILL_DIR / "agents" / role
             self.assertTrue(p.exists(), f"Missing agent role file {p}")
             self.assertLess(size(p), 3600, f"Agent prompt {role} exceeded lean budget")

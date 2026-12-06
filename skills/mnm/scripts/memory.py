@@ -21,6 +21,7 @@ Commands:
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -105,6 +106,7 @@ def cmd_add(args: argparse.Namespace) -> None:
         "op": "add",
         "id": rid,
         "timestamp_utc": ts,
+        **({"session": os.environ["MNM_SESSION"]} if os.environ.get("MNM_SESSION") else {}),
         "kind": args.kind,
         "who": args.who,
         "exp_id": args.exp_id or "",
@@ -292,7 +294,7 @@ def _format_question(e: dict) -> str:
 
 
 def cmd_answer(args: argparse.Namespace) -> None:
-    """The Builder's answer to one question. The Questioner examines it next (council stage followup)."""
+    """The Builder's answer to one question. The Socratic Questioner examines it next (council stage followup)."""
     state_dir = Path(args.dir).resolve()
     entries = {e["id"]: e for e in load_entries(state_dir)}
     q = entries.get(args.id)
@@ -307,7 +309,7 @@ def cmd_answer(args: argparse.Namespace) -> None:
            "evidence": (args.evidence or "").strip(), "by": args.who}
     chain.append(memory_file(state_dir), [rec])
     print(json.dumps({"id": args.id, "status": "answered",
-                      "next": "Run mnm_council stage=followup: the Questioner examines the answer."}))
+                      "next": "Run mnm_council stage=followup: the Socratic Questioner examines the answer."}))
 
 
 def _format_answered(e: dict) -> str:
@@ -393,7 +395,7 @@ def cmd_packet(args: argparse.Namespace) -> None:
         e for e in entries if e.get("kind") in OPEN_KINDS and e.get("status") == "resolved"
     ]
 
-    if role == "reviewer":
+    if role in ("reviewer", "referee"):
         lines.append("\n## AUDIT RECEIPTS (DETERMINISTIC)")
         if latest_audits:
             for chk, rec in sorted(latest_audits.items()):
@@ -560,7 +562,7 @@ def main() -> None:
     pr.add_argument("--outcome", required=True)
     pr.set_defaults(func=cmd_resolve)
 
-    pw = sub.add_parser("answer", help="Answer a question (Builder). The Questioner examines the answer next: council stage followup")
+    pw = sub.add_parser("answer", help="Answer a question (Builder). The Socratic Questioner examines the answer next: council stage followup")
     pw.add_argument("--dir", default=".mnm")
     pw.add_argument("--id", required=True)
     pw.add_argument("--text", required=True)

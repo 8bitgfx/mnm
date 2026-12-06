@@ -77,7 +77,7 @@ def parse_model(spec: str) -> Tuple[str, str, str]:
 
 
 def pick_reviewer(builder_family: Optional[str], cfg: Optional[dict] = None) -> Dict[str, str]:
-    """The model for the Reviewer and Questioner: the user's first frontier model whose CLI is
+    """The model for the Reviewer and Socratic Questioner: the user's first frontier model whose CLI is
     installed, from another family than the Builder when routing is cross-family."""
     cfg = load() if cfg is None else cfg
     frontier = (cfg.get("models") or {}).get("frontier") or []
