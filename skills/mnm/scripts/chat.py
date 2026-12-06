@@ -20,7 +20,7 @@ import time
 import urllib.request
 import webbrowser
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 SERVER_SCRIPT = SCRIPTS_DIR / "chat_server.py"
@@ -68,10 +68,14 @@ def split_bubbles_safe(text: str) -> List[str]:
     return parts if parts else ([text.strip()] if text.strip() else [])
 
 
-def server_alive(url: str) -> bool:
+def server_alive(url: str, state_dir: Optional[Path] = None) -> bool:
+    """A panel answers at url, and (given state_dir) it is this project's panel, not another's."""
     try:
-        with urllib.request.urlopen(url + "/api/state", timeout=1.0) as r:
-            return r.status == 200
+        if state_dir is None:
+            with urllib.request.urlopen(url + "/api/state", timeout=1.0) as r:
+                return r.status == 200
+        with urllib.request.urlopen(url + "/api/id", timeout=1.0) as r:
+            return Path(json.loads(r.read().decode("utf-8")).get("dir", "")).resolve() == Path(state_dir).resolve()
     except Exception:
         return False
 
@@ -91,9 +95,9 @@ def cmd_start(args):
     if sfile.exists():
         try:
             info = json.loads(sfile.read_text(encoding="utf-8"))
-            if server_alive(info["url"]):
+            if server_alive(info["url"], state_dir):
                 print(f"MnM live at {info['url']}")
-                if not args.no_open:
+                if not args.no_open and not os.environ.get("MNM_NO_BROWSER"):
                     webbrowser.open(info["url"])
                 return
         except Exception:
@@ -135,7 +139,7 @@ def cmd_start(args):
         if sfile.exists():
             try:
                 info = json.loads(sfile.read_text(encoding="utf-8"))
-                if server_alive(info["url"]):
+                if server_alive(info["url"], state_dir):
                     url = info["url"]
                     break
             except Exception:
@@ -147,7 +151,7 @@ def cmd_start(args):
         sys.exit(1)
 
     print(f"MnM live at {url}")
-    if not args.no_open:
+    if not args.no_open and not os.environ.get("MNM_NO_BROWSER"):
         webbrowser.open(url)
 
 
@@ -193,6 +197,8 @@ def cmd_post(args):
                 "time": tstr,
                 "provenance": provenance,
             }
+            if args.evidence:
+                msg["evidence"] = args.evidence
             if args.reply_to and idx == 0:
                 msg["reply_to"] = args.reply_to
             if args.git_sha:
@@ -204,8 +210,6 @@ def cmd_post(args):
             if idx == len(parts) - 1:
                 if exp_id:
                     msg["exp_id"] = exp_id
-                if args.evidence:
-                    msg["evidence"] = args.evidence
                 if args.artifact:
                     msg["artifact"] = args.artifact
             elif exp_id:
@@ -316,6 +320,10 @@ def cmd_stop(args):
         print("No MnM server running.")
         return
     info = json.loads(sfile.read_text(encoding="utf-8"))
+    if not server_alive(info["url"], Path(args.dir).resolve()):
+        print("MnM server already stopped.")
+        sfile.unlink(missing_ok=True)
+        return
     headers = {"Content-Type": "application/json"}
     if info.get("token"):
         headers["X-MnM-Token"] = info["token"]

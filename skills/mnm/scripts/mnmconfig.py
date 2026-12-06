@@ -12,7 +12,15 @@ import shutil
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-CONFIG_PATH = Path(os.environ.get("MNM_CONFIG", str(Path.home() / ".mnm" / "config.json")))
+def config_path() -> Path:
+    """Read on every use, so a process that sets MNM_CONFIG after importing this module still gets it."""
+    return Path(os.environ.get("MNM_CONFIG") or Path.home() / ".mnm" / "config.json")
+
+
+def __getattr__(name: str):  # mnmconfig.CONFIG_PATH stays available, but is never stale
+    if name == "CONFIG_PATH":
+        return config_path()
+    raise AttributeError(name)
 
 # Which family a model belongs to, and the CLI that runs it non-interactively.
 FAMILIES = (
@@ -32,14 +40,15 @@ NEEDS_USER = (
 
 def load() -> dict:
     try:
-        return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        return json.loads(config_path().read_text(encoding="utf-8"))
     except Exception:
         return {}
 
 
 def save(cfg: dict) -> None:
-    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG_PATH.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    path = config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 
 
 def installed_clis() -> List[str]:

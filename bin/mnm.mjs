@@ -101,14 +101,14 @@ const HOSTS = {
 const ENFORCE = {
   "claude-code": {
     settings: () => path.join(HOME, ".claude", "settings.json"),
-    events: { UserPromptSubmit: ["prompt", null], PreToolUse: ["pretool", "Write|Edit|MultiEdit|NotebookEdit|Bash"], Stop: ["stop", null] },
+    events: { UserPromptSubmit: ["prompt", null], PreToolUse: ["pretool", "Write|Edit|MultiEdit|NotebookEdit|Bash"], PostToolUse: ["posttool", null], Stop: ["stop", null] },
     host: "claude",
     mcpAdd: (py, server) => ["claude", ["mcp", "add", "--scope", "user", "mnm", "--", py, server]],
     mcpRemove: () => ["claude", ["mcp", "remove", "--scope", "user", "mnm"]],
   },
   codex: {
     settings: () => path.join(HOME, ".codex", "hooks.json"),
-    events: { UserPromptSubmit: ["prompt", null], PreToolUse: ["pretool", "Bash|apply_patch"], Stop: ["stop", null] },
+    events: { UserPromptSubmit: ["prompt", null], PreToolUse: ["pretool", "Bash|apply_patch"], PostToolUse: ["posttool", null], Stop: ["stop", null] },
     host: "codex",
     mcpAdd: (py, server) => ["codex", ["mcp", "add", "mnm", "--", py, server]],
     mcpRemove: () => ["codex", ["mcp", "remove", "mnm"]],
@@ -116,7 +116,7 @@ const ENFORCE = {
   },
   gemini: {
     settings: () => path.join(HOME, ".gemini", "settings.json"),
-    events: { BeforeAgent: ["prompt", null], BeforeTool: ["pretool", "write_file|replace|run_shell_command"], AfterAgent: ["stop", null] },
+    events: { BeforeAgent: ["prompt", null], BeforeTool: ["pretool", "write_file|replace|run_shell_command"], AfterTool: ["posttool", null], AfterAgent: ["stop", null] },
     host: "gemini",
     mcpJson: true,
   },
@@ -265,7 +265,7 @@ function checkPython() {
 }
 
 function smokeCheckScripts(pyBin) {
-  const scripts = ["audit.py", "checks.py", "ledger.py", "memory.py", "chat.py", "council.py"];
+  const scripts = ["audit.py", "checks.py", "ledger.py", "memory.py", "chat.py", "council.py", "asks.py", "vault.py"];
   const results = [];
   for (const name of scripts) {
     const full = path.join(SKILL_SRC, "scripts", name);

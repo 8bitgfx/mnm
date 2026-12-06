@@ -8,6 +8,11 @@ import sys
 import tempfile
 import time
 import unittest
+
+os.environ["MNM_NO_BROWSER"] = "1"  # tests must never open the user's browser
+# ...or touch the user's real ~/.mnm (config, vault). Tests that need a config set their own.
+_SAFE_HOME = tempfile.mkdtemp(prefix="mnm_test_home_")
+os.environ["MNM_CONFIG"] = os.path.join(_SAFE_HOME, "config.json")
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -750,6 +755,198 @@ class TestEnforcement(unittest.TestCase):
                                      "--wait").stdout)
         self.assertEqual(set(consult["roles"]), {"scout", "questioner"})
 
+    def test_roles_debate_each_other_and_the_reviewer_may_change_its_verdict(self):
+        self.set_models(["codex:gpt-test"])
+        env = dict(self.env, MNM_FAKE_VERDICT2="PASS")
+        res = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "x", "--wait", env=env).stdout)
+        self.assertEqual(res["verdict"], "PASS")
+        self.assertEqual(res["verdict_round1"], "FIX_FIRST")
+        for role, info in res["roles"].items():
+            self.assertEqual(info["debate"]["status"], "OK", role)
+        job = json.loads((self.proj / ".mnm" / "council" / f"{res['job']}.json").read_text(encoding="utf-8"))
+        msgs = [json.loads(l) for l in (self.proj / ".mnm" / "messages.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+        first_ids = {job["roles"][r]["msg_id"] for r in job["roles"]}
+        replies = [m for m in msgs if m.get("reply_to")]
+        self.assertEqual(len(replies), 3, "each debate reply answers a round-1 message")
+        self.assertTrue(all(m["reply_to"] in first_ids for m in replies))
+        mem = (self.proj / ".mnm" / "memory.jsonl").read_text(encoding="utf-8")
+        self.assertIn("questioner disputes", mem)
+        self.assertEqual({s["phase"] for s in job["roles"].values()}, {"done"})
+
+        # a debate reply that breaks its contract is rejected; round 1 stands
+        res = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "y", "--wait",
+                                 env=dict(self.env, MNM_FAKE_DEBATE="bad")).stdout)
+        self.assertEqual(res["verdict"], "FIX_FIRST")
+        self.assertEqual({i["debate"]["status"] for i in res["roles"].values()}, {"REJECTED"})
+
+        # the user can switch the round off
+        res = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "z", "--wait",
+                                 env=dict(self.env, MNM_DEBATE="0")).stdout)
+        self.assertTrue(all("debate" not in i for i in res["roles"].values()))
+
+    def _mem(self):
+        sys.path.insert(0, str(Path(COUNCIL).parent))
+        import memory
+        return {e["id"]: e for e in memory.load_entries(self.proj / ".mnm")}
+
+    def test_questioner_examines_the_builders_answers(self):
+        # Socratic loop: questions -> the Builder answers with evidence -> the Questioner follows up on
+        # the answer or settles it. A reply that ignores an answer is sent back.
+        self.set_models(["codex:gpt-test"])
+        self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "consult", "--subject", "plan", "--wait")
+        qs = [i for i, e in self._mem().items() if e["kind"] == "question"]
+        self.assertTrue(qs)
+        q1 = qs[0]
+        self.py(MEMORY, "answer", "--dir", ".mnm", "--id", q1, "--text", "Yes, measured at 10x", "--evidence", "bench.py:2")
+        self.assertEqual(self._mem()[q1]["status"], "answered")
+        res = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "followup", "--subject", "answers", "--wait").stdout)
+        self.assertEqual(set(res["roles"]), {"questioner"})
+        self.assertEqual(res["roles"]["questioner"]["status"], "OK")
+        mem = self._mem()
+        self.assertEqual(mem[q1]["status"], "resolved")
+        self.assertIn("followed up", mem[q1]["resolution"])
+        child = [e for e in mem.values() if e.get("parent") == q1]
+        self.assertTrue(child and child[0]["text"].endswith("?"), "the next question continues the answer")
+
+        # Ignoring an answer breaks the contract.
+        self.py(MEMORY, "answer", "--dir", ".mnm", "--id", child[0]["id"], "--text", "Not tested yet")
+        res = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "followup", "--subject", "answers", "--wait",
+                                 env=dict(self.env, MNM_FAKE_MODE="always_bad")).stdout)
+        self.assertEqual(res["roles"]["questioner"]["status"], "REJECTED")
+
+        # A questions-only council does not count as reviewing work.
+        self.py(MEMORY, "add", "--dir", ".mnm", "--kind", "discovery", "--who", "builder", "--text", "loop is 2x faster")
+        self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "followup", "--subject", "answers", "--wait")
+        out = self.py(GUARD, "stop", "--host", "claude", stdin=json.dumps({"cwd": str(self.proj), "session_id": "s1"})).stdout
+        self.assertIn("Work was recorded since the last council", out)
+
+    def test_mentioned_roles_answer_the_user_and_builder_mail_reaches_the_agent(self):
+        import urllib.request
+        self.set_models(["codex:gpt-test"])
+        st = self.proj / ".mnm"
+        proc = subprocess.Popen([sys.executable, str(SERVER), "--dir", str(st), "--port", "18965"], env=self.env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.time() + 5
+            while time.time() < deadline and not (st / "server.json").exists():
+                time.sleep(0.1)
+            info = json.loads((st / "server.json").read_text(encoding="utf-8"))
+
+            def say(text):
+                req = urllib.request.Request(info["url"] + "/api/user-message", method="POST", data=json.dumps({"text": text}).encode(),
+                                             headers={"Content-Type": "application/json", "X-MnM-Token": info["token"]})
+                urllib.request.urlopen(req, timeout=5)
+            say("@reviewer @questioner is the timing at bench.py:2 sound?")
+            user_id = [json.loads(l) for l in (st / "messages.jsonl").read_text(encoding="utf-8").splitlines()][-1]["id"]
+            deadline = time.time() + 60
+            replies = []
+            while time.time() < deadline and len(replies) < 2:
+                msgs = [json.loads(l) for l in (st / "messages.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+                replies = [m for m in msgs if m.get("reply_to") == user_id]
+                time.sleep(0.3)
+            self.assertEqual({m["who"] for m in replies}, {"reviewer", "questioner"}, "each mentioned role answered, threaded")
+            # a chat reply is not a review: it neither clears unreviewed work nor blocks the agent while running
+            self.py(MEMORY, "add", "--dir", ".mnm", "--kind", "discovery", "--who", "builder", "--text", "2x faster")
+            gs = guard_state = json.loads(subprocess.run([sys.executable, "-c",
+                "import sys,json; sys.path.insert(0, sys.argv[1]); import guard; from pathlib import Path; "
+                "print(json.dumps([k for k, _ in guard.gate_state(Path(sys.argv[2]), None)['problems']]))",
+                str(SCRIPTS_DIR), str(st)], capture_output=True, text=True, env=self.env).stdout)
+            self.assertIn("unreviewed", gs)
+
+            # @builder (or no mention) reaches the agent after its next tool call, once; @scout-only does not.
+            say("@builder use the 10x input too")
+            say("@scout anything on SIMD parsers?")
+            post = lambda: self.py(GUARD, "posttool", "--host", "claude", stdin=json.dumps({"cwd": str(self.proj), "session_id": "s1"})).stdout
+            first = post()
+            self.assertIn("use the 10x input too", first)
+            self.assertNotIn("SIMD", first)
+            self.assertIn("PostToolUse", first)
+            self.assertEqual(post().strip(), "", "delivered once")
+            say("also log wall time")
+            out = self.py(GUARD, "stop", "--host", "claude", stdin=json.dumps({"cwd": str(self.proj), "session_id": "s1"})).stdout
+            self.assertIn("also log wall time", out, "the agent can't stop without seeing it")
+        finally:
+            proc.kill()
+            proc.wait()
+
+    def test_no_debate_when_the_roles_agree(self):
+        self.set_models(["codex:gpt-test"])
+        res = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "x", "--wait",
+                                 env=dict(self.env, MNM_FAKE_AGREE="1")).stdout)
+        self.assertEqual(res["verdict"], "PASS")
+        self.assertIsNone(res["debate"])
+        self.assertTrue(all("debate" not in i for i in res["roles"].values()))
+
+    def test_user_answers_in_the_panel_models_confirm_and_secret(self):
+        sys.path.insert(0, str(Path(COUNCIL).parent))
+        import asks
+        import vault
+        self.cfg.write_text(json.dumps({"viewer": "browser"}), encoding="utf-8")
+        env = dict(self.env, MNM_PROJECT_DIR=str(self.proj), MNM_ASK_WAIT_S="1", MNM_VAULT_BACKEND="file")
+        st = self.proj / ".mnm"
+        proc = subprocess.Popen([sys.executable, str(MCP)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, cwd=str(self.proj), env=env)
+        old = {k: os.environ.get(k) for k in ("MNM_CONFIG", "MNM_VAULT_BACKEND")}
+        os.environ.update(MNM_CONFIG=str(self.cfg), MNM_VAULT_BACKEND="file")
+        n = [10]
+
+        def call(name, args):
+            n[0] += 1
+            proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": n[0], "method": "tools/call", "params": {"name": name, "arguments": args}}) + "\n")
+            proc.stdin.flush()
+            r = json.loads(proc.stdout.readline())["result"]
+            return r["isError"], r["content"][0]["text"]
+
+        def open_ask(kind):
+            return [a for a in asks.load(st).values() if a["kind"] == kind and a["status"] == "open"][-1]
+        try:
+            proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "clientInfo": {"name": "claude-code"}, "capabilities": {}}}) + "\n")
+            proc.stdin.flush()
+            proc.stdout.readline()
+            # No models: the panel's picker asks; the agent is told to wait, not to choose.
+            err, text = call("mnm_start", {"goal": "speed up parser", "mode": "investigate"})
+            self.assertTrue(err)
+            self.assertIn("MNM_WAITING_FOR_USER", text)
+            a = open_ask("models")
+            self.assertIn("codex", a["suggest"] if a["clis"] else {"codex": []})
+            with self.assertRaises(ValueError):
+                asks.answer(st, a["id"], {"frontier": []})
+            asks.answer(st, a["id"], {"frontier": ["codex:gpt-test"], "routing": "cross-family"})
+            err, text = call("mnm_start", {"goal": "speed up parser", "mode": "investigate"})
+            self.assertFalse(err, text)
+            cfg = json.loads(self.cfg.read_text(encoding="utf-8"))
+            self.assertEqual(cfg["models"]["frontier"], ["codex:gpt-test"])
+            self.assertTrue(cfg["models_confirmed_by_user"])
+
+            err, text = call("mnm_ask", {"kind": "confirm", "question": "Does this look good?"})
+            self.assertTrue(text.startswith("waiting"))
+            a = open_ask("confirm")
+            self.assertEqual(a["options"], ["Yes", "No"])
+            asks.answer(st, a["id"], "Yes", "ship it")
+            err, text = call("mnm_ask", {"ask_id": a["id"]})
+            self.assertEqual(json.loads(text), {"answer": "Yes", "note": "ship it"})
+
+            call("mnm_ask", {"kind": "secret", "question": "Paste your Hugging Face token", "name": "HF_TOKEN"})
+            a = open_ask("secret")
+            asks.answer(st, a["id"], "hf_secret_value_123")
+            err, text = call("mnm_ask", {"ask_id": a["id"]})
+            self.assertIn("Saved as HF_TOKEN", text)
+            self.assertNotIn("hf_secret_value_123", text)
+            self.assertEqual(vault.get("HF_TOKEN"), "hf_secret_value_123")
+            for f in ("asks.json", "messages.jsonl", "user_inbox.jsonl"):
+                self.assertNotIn("hf_secret_value_123", (st / f).read_text(encoding="utf-8"), f)
+            out = self.py(GUARD, "pretool", "--host", "claude", stdin=json.dumps({
+                "cwd": str(self.proj), "tool_name": "Write", "tool_input": {"file_path": str(st / "asks.json")}})).stdout
+            self.assertIn("deny", out, "agents can't forge the user's answers")
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            proc.kill()
+            for s in (proc.stdin, proc.stdout, proc.stderr):
+                s.close()
+            self.py(CHAT, "stop", "--dir", str(st), check=False)
+
     def test_guard_ignores_projects_that_never_used_mnm(self):
         # Regression: the global config folder (~/.mnm) sat above every project, so the guard
         # blocked every session on the machine. Neither it nor an unused .mnm/ is a project.
@@ -896,8 +1093,8 @@ class TestEnforcement(unittest.TestCase):
         self.assertEqual(cfg["theme"], "dark")
         cmds = [h["command"] for ev in cfg["hooks"].values() for g in ev for h in g["hooks"]]
         self.assertIn("echo mine", cmds)
-        self.assertEqual(sum("guard.py" in c for c in cmds), 3)
-        self.assertEqual({ev for ev in cfg["hooks"]}, {"PreToolUse", "UserPromptSubmit", "Stop"})
+        self.assertEqual(sum("guard.py" in c for c in cmds), 4)  # prompt, pretool, posttool, stop
+        self.assertEqual({ev for ev in cfg["hooks"]}, {"PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"})
         doc = subprocess.run(node + ["doctor"], capture_output=True, text=True, env=env, timeout=120).stdout
         self.assertIn("Claude Code enforcement: guard hooks on", doc)
         subprocess.run(node + ["uninstall", "--agent", "claude-code"], capture_output=True, text=True, env=env, timeout=120)
@@ -907,6 +1104,7 @@ class TestEnforcement(unittest.TestCase):
 
     def test_mcp_server_protocol_models_and_council(self):
         env = dict(self.env, MNM_PROJECT_DIR=str(self.proj))
+        self.cfg.write_text(json.dumps({"viewer": "off"}), encoding="utf-8")  # no panel: the host's form asks
         proc = subprocess.Popen([sys.executable, str(MCP)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True, cwd=str(self.proj), env=env)
         try:
@@ -948,6 +1146,85 @@ class TestEnforcement(unittest.TestCase):
             proc.kill()
             for s in (proc.stdin, proc.stdout, proc.stderr):
                 s.close()
+
+
+class TestPanelAnswers(unittest.TestCase):
+    def test_answers_need_the_session_token_and_council_details_are_served(self):
+        import urllib.error
+        import urllib.request
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            st = Path(tmp) / ".mnm"
+            st.mkdir()
+            (st / "council").mkdir()
+            (st / "council" / "c_abcdef1234.json").write_text(json.dumps({"job": "c_abcdef1234", "stage": "gate", "status": "running",
+                "round": "debate", "roles": {"reviewer": {"status": "OK", "phase": "done", "model": "m",
+                "debate": {"status": "running", "phase": "debating", "phase_started": "2026-01-01T00:00:00Z", "attempt": 1}}}}), encoding="utf-8")
+            sys.path.insert(0, str(SCRIPTS_DIR))
+            import asks
+            env = dict(os.environ, MNM_CONFIG=str(Path(tmp) / "config.json"))
+            proc = subprocess.Popen([sys.executable, str(SERVER), "--dir", str(st), "--port", "18865"], env=env,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                deadline = time.time() + 5
+                while time.time() < deadline and not (st / "server.json").exists():
+                    time.sleep(0.1)
+                info = json.loads((st / "server.json").read_text(encoding="utf-8"))
+                a = asks.create(st, "confirm", "Does this look good?")
+
+                def post(token):
+                    req = urllib.request.Request(info["url"] + "/api/answer", method="POST",
+                                                 data=json.dumps({"id": a["id"], "value": "Yes"}).encode(),
+                                                 headers={"Content-Type": "application/json", **({"X-MnM-Token": token} if token else {})})
+                    try:
+                        return urllib.request.urlopen(req, timeout=5).status
+                    except urllib.error.HTTPError as e:
+                        return e.code
+                self.assertEqual(post(None), 403, "another web page can't answer for the user")
+                self.assertEqual(post(info["token"]), 200)
+                self.assertEqual(post(info["token"]), 400, "answered once")
+                state = json.loads(urllib.request.urlopen(info["url"] + "/api/state", timeout=5).read())
+                self.assertEqual(state["asks"][a["id"]]["status"], "answered")
+                live = state["council"][0]
+                self.assertEqual(live["round"], "debate")
+                self.assertEqual(live["roles"]["reviewer"]["phase"], "debating", "the live phase comes from the debate")
+                det = json.loads(urllib.request.urlopen(info["url"] + "/api/council?job=c_abcdef1234", timeout=5).read())
+                self.assertEqual(det["stage"], "gate")
+                with self.assertRaises(urllib.error.HTTPError):
+                    urllib.request.urlopen(info["url"] + "/api/council?job=../config", timeout=5)
+            finally:
+                proc.kill()
+                proc.wait()
+
+
+class TestPanelPorts(unittest.TestCase):
+    def test_a_second_project_never_shares_or_hijacks_a_panel_port(self):
+        # Regression: on Windows SO_REUSEADDR let every new panel bind 8765 on top of the user's open
+        # panel, and chat.py then reported (and stopped) the other project's server.
+        import socket
+        busy = socket.socket()
+        busy.bind(("127.0.0.1", 0))
+        busy.listen(1)
+        port = busy.getsockname()[1]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            a, b = Path(tmp) / "a" / ".mnm", Path(tmp) / "b" / ".mnm"
+            try:
+                for d in (a, b):
+                    r = run_py(CHAT, "start", "--dir", str(d), "--port", str(port), "--no-open")
+                    self.assertIn("MnM live", r.stdout)
+                urls = [json.loads((d / "server.json").read_text(encoding="utf-8"))["url"] for d in (a, b)]
+                self.assertNotIn(f":{port}", urls[0], "the busy port was taken anyway")
+                self.assertNotEqual(urls[0], urls[1], "two projects share one panel")
+                import urllib.request
+                for d, u in zip((a, b), urls):
+                    ident = json.loads(urllib.request.urlopen(u + "/api/id", timeout=3).read())
+                    self.assertEqual(Path(ident["dir"]).resolve(), d.resolve())
+            finally:
+                for d in (a, b):
+                    run_py(CHAT, "stop", "--dir", str(d))
+                busy.close()
+            time.sleep(0.5)
+            for d in (a, b):
+                self.assertFalse((d / "server.json").exists())
 
 
 class TestChatServer(unittest.TestCase):
@@ -1030,12 +1307,17 @@ class TestChatServer(unittest.TestCase):
                 with urllib.request.urlopen(url + "/api/state", timeout=3.0) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(data["title"], "MnM Test")
+                # @reviewer with no models chosen: the panel asks the user to pick them (no silent default)
+                picker = [m for m in data["messages"] if m.get("ask")]
+                self.assertEqual([data["asks"][m["ask"]]["kind"] for m in picker], ["models"])
+                data["messages"] = [m for m in data["messages"] if not m.get("ask")]
                 self.assertEqual(len(data["messages"]), 3)
                 self.assertIn("if (x || y) return;", data["messages"][0]["text"])
                 self.assertEqual(data["messages"][0]["provenance"], "subagent")
                 self.assertNotIn("reactions", data["messages"][1])
                 self.assertEqual(data["messages"][1]["exp_id"], "exp01")
                 self.assertEqual(data["messages"][1]["artifact"], "reports/exp01_cal.json")
+                self.assertTrue(data["messages"][0].get("evidence"))  # every part links to its proof
                 self.assertEqual(data["messages"][2]["reply_to"], msg_id)
                 self.assertIn("reviewer", data["messages"][2]["mentions"])
                 self.assertEqual(data["agents"]["questioner"]["tokens"], 18420)

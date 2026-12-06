@@ -4,6 +4,8 @@
 Zero external dependencies. Serves one HTML page plus a small JSON API:
 - GET  /api/state         messages, members, live agent telemetry, typing, ledger
 - POST /api/user-message  a message from the user (lands in user_inbox.jsonl)
+- GET  /api/council?job=  one council job: every role's structured reply, debate, rejected attempts
+- POST /api/answer        the user's answer to an ask card (needs the session token)
 - POST /api/shutdown      stop the server (needs the session token)
 Each sender is shown by role with its model provider's logo. Watchdog alarms are
 posted by ledger.py and cost no tokens.
@@ -14,6 +16,8 @@ import json
 import os
 import re
 import secrets
+import socket
+import subprocess
 import sys
 import threading
 import time
@@ -27,6 +31,68 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from ledger import read_rows, select_champions
+import asks as asks_mod
+
+JOB_RE = re.compile(r"^c_[0-9a-f]{6,20}$")
+
+
+def council_live(state_dir: Path) -> list:
+    """Running councils and ones finished in the last 30 minutes, without the bulky replies."""
+    out = []
+    d = state_dir / "council"
+    if not d.is_dir():
+        return out
+    now = time.time()
+    for f in sorted(d.glob("c_*.json"), key=lambda x: x.stat().st_mtime)[-8:]:
+        if now - f.stat().st_mtime > 1800:
+            continue
+        try:
+            rec = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        roles = {}
+        for r, sl in (rec.get("roles") or {}).items():
+            deb = sl.get("debate") or {}
+            live = deb if deb and deb.get("status") == "running" else sl
+            roles[r] = {"status": sl.get("status"), "phase": live.get("phase"), "since": live.get("phase_started"),
+                        "attempt": live.get("attempt"), "model": sl.get("model"), "debate": deb.get("status"),
+                        "rejected_for": live.get("rejected_for")}
+        out.append({"job": rec.get("job"), "stage": rec.get("stage"), "status": rec.get("status"),
+                    "round": rec.get("round") or "first", "started": rec.get("started"), "finished": rec.get("finished"),
+                    "verdict": rec.get("verdict"), "verdict_round1": rec.get("verdict_round1"), "roles": roles})
+    return out
+
+
+def start_replies(state_dir: Path, msg: dict) -> None:
+    """@scout / @reviewer / @questioner answer on their own, on the user's models."""
+    roles = [r for r in (msg.get("mentions") or []) if r in ("scout", "reviewer", "questioner")]
+    if not roles:
+        return
+    import mnmconfig
+    if not mnmconfig.models_chosen():
+        if not any(a.get("kind") == "models" and a.get("status") == "open" for a in asks_mod.load(state_dir).values()):
+            asks_mod.create(state_dir, "models", "Pick the models the team runs on, best first, and they will answer you.")
+        return
+    kw = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}  # hidden console
+    subprocess.Popen([sys.executable, str(SCRIPTS_DIR / "council.py"), "chat", "--dir", str(state_dir),
+                      "--roles", ",".join(roles), "--msg", msg["id"], "--text", msg["text"]],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     cwd=str(state_dir.parent), **kw)
+
+
+def council_detail(state_dir: Path, job: str) -> Optional[dict]:
+    if not JOB_RE.match(job or ""):
+        return None
+    try:
+        rec = json.loads((state_dir / "council" / f"{job}.json").read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    for sl in (rec.get("roles") or {}).values():
+        for a in sl.get("attempts") or []:
+            a.pop("trace", None)
+        for a in (sl.get("debate") or {}).get("attempts") or []:
+            a.pop("trace", None)
+    return rec
 
 SKILL_DIR = SCRIPTS_DIR.parent
 ROLES = ("builder", "scout", "reviewer", "questioner")
@@ -306,12 +372,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
     position: relative; display: grid; gap: 4px; padding: 10px 8px 8px 14px; border: 1px solid var(--line-strong); border-radius: 14px;
     background: var(--raised); transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }
-  .box:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .box:focus-within { border-color: var(--line-strong); }
   .preview { max-height: 220px; overflow-y: auto; padding: 0 0 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); animation: rise 0.18s var(--ease); }
   .preview[hidden] { display: none; }
   .pv-h { margin-bottom: 4px; font-size: 12px; color: var(--faint); }
   .box textarea { width: 100%; height: 23px; max-height: 200px; resize: none; overflow-y: hidden; padding: 0; border: 0; outline: none; background: none; color: var(--text); font: 14.5px/1.6 var(--sans); }
-  .box textarea::placeholder { color: var(--faint); }
+  .box textarea::placeholder { color: var(--muted); }
   .box-row { display: flex; align-items: center; gap: 4px; }
   .box-row .icon { width: 30px; height: 30px; }
   .box-row .icon svg { width: 16px; height: 16px; }
@@ -471,6 +537,85 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .run-ref { padding: 12px 4px; margin: -12px -4px; }
   }
   @media (hover: none) { .msg:hover { background: none; } }
+
+  /* ---------- Composer: mentions highlighted as you type ---------- */
+  .field { position: relative; }
+  .field .hl, .box textarea { font: 14.5px/1.6 var(--sans); letter-spacing: normal; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; tab-size: 4; }
+  .field .hl { position: absolute; inset: 0; margin: 0; padding: 0; color: var(--text); pointer-events: none; overflow: hidden; }
+  .field .hl .at { color: var(--accent); }
+  .field.painted textarea { color: transparent; caret-color: var(--text); }
+  .field.painted textarea::selection { color: transparent; background: var(--accent-soft); }
+
+  /* ---------- Live activity ---------- */
+  .typing { height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 2px; column-gap: 14px; padding: 2px 2px 4px; }
+  .act { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .act .tile { width: 18px; height: 18px; border-radius: 5px; }
+  .act .tile .logo { width: 10px; height: 10px; }
+  .act .t { font-variant-numeric: tabular-nums; color: var(--faint); }
+  .act.retry b { color: var(--warn); }
+  .act.debate b { color: var(--accent); }
+  .act.head { color: var(--faint); }
+
+  /* ---------- Ask cards ---------- */
+  .ask { margin: 6px 0 10px 44px; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--raised); display: grid; gap: 12px; }
+  .ask .q { display: flex; gap: 10px; align-items: flex-start; }
+  .ask .q .body { margin: 0; color: var(--text); font-weight: 500; }
+  .ask .who { font-size: 12.5px; color: var(--muted); }
+  .ask .opts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ask .row { display: flex; gap: 8px; align-items: center; }
+  .ask .row input[type="text"], .ask input[type="password"], .ask textarea {
+    flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px;
+    background: var(--bg); color: var(--text); font: 13.5px/1.4 var(--sans); outline: none;
+  }
+  .ask textarea { height: 64px; padding: 8px 10px; resize: vertical; }
+  .ask input:focus, .ask textarea:focus { border-color: var(--muted); }
+  .ask input.mono { font-family: var(--mono); font-size: 12.5px; }
+  .ask .fine { font-size: 12px; color: var(--muted); }
+  .ask .err { font-size: 12.5px; color: var(--bad); }
+  .ask .done { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .ask .done svg { width: 16px; height: 16px; color: var(--good); flex-shrink: 0; }
+  .ask .done b { color: var(--text); font-weight: 500; }
+  .pickers { display: grid; gap: 10px; }
+  @media (max-width: 600px) { .ask { margin-left: 0; padding: 12px; } .cli { grid-template-columns: 1fr; gap: 4px; } }
+  .cli { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; align-items: center; }
+  .cli > span { font-size: 12.5px; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: none; cursor: pointer; font: 500 12.5px/1 var(--mono); color: var(--body); display: inline-flex; align-items: center; gap: 6px; }
+  .chip:hover { background: var(--active); }
+  .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); }
+  .chip.add { width: 128px; background: none; color: var(--text); font-family: var(--mono); font-weight: 400; cursor: text; padding: 0 12px; outline: none; }
+  .chip.add::placeholder { color: var(--muted); font-family: var(--sans); }
+  .chip.add:focus { border-color: var(--muted); }
+  .order { display: grid; gap: 4px; padding: 0; margin: 0; list-style: none; counter-reset: n; }
+  .order li { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font: 12.5px var(--mono); counter-increment: n; }
+  .order li::before { content: counter(n); color: var(--faint); width: 14px; font-family: var(--sans); font-variant-numeric: tabular-nums; }
+  .order li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .order li .fam { flex: 0 0 auto; color: var(--faint); font-family: var(--sans); font-size: 12px; }
+  .mini { width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; cursor: pointer; color: var(--muted); display: grid; place-items: center; }
+  .mini:hover { background: var(--active); color: var(--text); }
+  .mini:disabled { opacity: 0.3; cursor: default; background: none; }
+  .mini svg { width: 14px; height: 14px; }
+  .seg { display: inline-flex; padding: 2px; border: 1px solid var(--line-strong); border-radius: 9px; gap: 2px; flex-wrap: wrap; }
+  .seg button { height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: none; cursor: pointer; font-size: 12.5px; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--active); color: var(--text); }
+
+  /* ---------- Details (side) ---------- */
+  .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11.5px; font-weight: 500; background: transparent; color: var(--muted); white-space: nowrap; padding: 0; }
+  .tag.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); padding: 0 7px; }
+  .tag.bad { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); padding: 0 7px; }
+  .items { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+  .items li { display: grid; gap: 4px; font-size: 13.5px; color: var(--body); }
+  .items .ih { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--text); }
+  .items .ev { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .items .sub { font-size: 12.5px; color: var(--muted); }
+  .items a { color: var(--accent); text-decoration: none; text-underline-offset: 3px; }
+  .items a:hover { text-decoration: underline; }
+  .verdict { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+  .verdict .tag { height: 24px; font-size: 12.5px; padding: 0 9px; }
+  details.raw summary { cursor: pointer; color: var(--muted); font-size: 13px; list-style: none; display: flex; align-items: center; gap: 6px; }
+  details.raw summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 0.15s var(--ease); }
+  details.raw[open] summary::before { transform: rotate(45deg); }
+  details.raw .body { margin-top: 10px; font-size: 13px; max-height: 420px; overflow: auto; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -494,7 +639,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <form class="box" id="form">
         <div class="menu" id="menu" role="listbox" aria-label="Mention a role"></div>
         <div class="preview" id="preview" hidden><div class="pv-h">Preview</div><div class="body" id="previewBody"></div></div>
-        <textarea id="input" rows="1" placeholder="Message the team · @ to mention a role" autocomplete="off" aria-label="Message"></textarea>
+        <div class="field" id="field"><div class="hl" id="hl" aria-hidden="true"></div><textarea id="input" rows="1" placeholder="Message the team · @ to mention a role" autocomplete="off" aria-label="Message"></textarea></div>
         <div class="box-row">
           <span class="hint">Enter to send · Shift+Enter for a new line</span>
           <button class="send" id="send" type="submit" aria-label="Send" disabled>
@@ -525,7 +670,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
 const ROLES = ["builder", "scout", "reviewer", "questioner"];
 const TEAM = [...ROLES, "watchdog"];
 const ROLE_RE = /(^|\s)@(builder|scout|reviewer|questioner)\b/gi;
-const state = { data: null, sig: "", view: { kind: "runs" }, seen: new Set(), open: new Set(), first: true, menuIdx: 0, menuItems: [] };
+const state = { data: null, sig: "", view: { kind: "runs" }, seen: new Set(), open: new Set(), first: true, menuIdx: 0, menuItems: [],
+  drafts: {}, picks: {}, askErr: {}, councils: {}, prev: null };
 const $ = (id) => document.getElementById(id);
 const narrow = () => matchMedia("(max-width: 979px)").matches;
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
@@ -546,6 +692,9 @@ const ICON = {
   reply: S("M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"),
   run: S("M3 3v16a2 2 0 0 0 2 2h16M7 16l4-4l4 4l6-6"),
   doc: S("M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7ZM14 2v4a2 2 0 0 0 2 2h4M9 13h6m-6 4h6"),
+  up: S("m18 15l-6-6l-6 6"),
+  x: S("M18 6L6 18M6 6l12 12"),
+  ok: S("M20 6L9 17l-5-5", 2.2),
   chev: S("m9 18l6-6l-6-6", 2),
   check: S("M20 6L9 17l-5-5", 2),
 };
@@ -693,7 +842,6 @@ function ledgerStrip(L) {
 /* ---------- Header ---------- */
 function renderHeader(d) {
   $("title").textContent = d.title || "MnM";
-  document.title = (d.title ? d.title + " · " : "") + "MnM: Make No Mistake";
   const L = d.ledger, n = L ? L.rows.length : 0;
   $("sub").textContent = n ? `${n} run${n === 1 ? "" : "s"}` : "No runs yet";
   $("bestBtn").innerHTML = L && L.best
@@ -709,7 +857,7 @@ function groupsOf(msgs) {
   const groups = [];
   for (const m of msgs) {
     const last = groups[groups.length - 1];
-    const solo = m.who === "system" || m.who === "watchdog";
+    const solo = m.who === "system" || m.who === "watchdog" || m.ask || (last && last.items[0].ask);
     if (last && !solo && last.who === m.who && !m.reply_to && (last.items[0].exp_id || "") === (m.exp_id || "")) last.items.push(m);
     else groups.push({ who: m.who, items: [m] });
   }
@@ -750,6 +898,7 @@ function renderFeed(d, stick) {
     anyNew = anyNew || fresh;
     if (g.who === "system") { html.push(`<div class="divider${fresh ? " new" : ""}">${esc(head.text)}</div>`); continue; }
     if (g.who === "watchdog") { html.push(eventHtml(head, fresh)); continue; }
+    if (head.ask) { html.push(askCard(head, fresh)); continue; }
     const ids = g.items.map(m => m.id).join(" ");
     const body = `<div class="body">${g.items.map(m => render(m.text)).join("")}</div>`;
     const q = head.reply_to && byId[head.reply_to] ? `<div class="quote">↳ ${esc(member(byId[head.reply_to].who).name)}: ${esc(plain(byId[head.reply_to].text, 90))}</div>` : "";
@@ -763,28 +912,55 @@ function renderFeed(d, stick) {
     const model = modelLabel(p);
     const tools = [
       `<button class="tb" type="button" data-reply="${esc(p.id)}" title="Reply to ${esc(p.name)}" aria-label="Reply to ${esc(p.name)}">${ICON.reply}</button>`,
-      ev ? `<button class="tb" type="button" data-msg="${esc(ev.id)}" title="Evidence" aria-label="Evidence">${ICON.doc}</button>` : "",
+      ev ? `<button class="tb" type="button" data-msg="${esc(ev.id)}" title="Details: findings, sources, debate, full reply" aria-label="Details">${ICON.doc}</button>` : "",
     ].join("");
     html.push(`<article class="msg ${ruleOf(exp)}${fresh ? " new" : ""}" data-ids="${esc(ids)}">${tile(p)}<div class="mc">
       <div class="sig"><button class="role" type="button" data-who="${esc(p.id)}" title="${esc(model)}">${esc(p.name)}</button>${exp ? `<button class="run-ref" type="button" data-exp="${esc(exp)}">${esc(exp)}</button>` : ""}<time class="mono">${esc(head.time || "")}</time></div>
       ${q}${body}</div><div class="tools">${tools}</div></article>`);
   }
   const top = feed.scrollTop;
+  const focus = document.activeElement?.closest?.(".ask") ? { id: document.activeElement.id, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
   col.innerHTML = html.join("");
+  if (focus && focus.id && $(focus.id)) { const el = $(focus.id); el.focus(); try { el.setSelectionRange(focus.a, focus.b); } catch (e) {} }
   msgs.forEach(m => state.seen.add(m.id));
   if (stick || nearBottom || state.first) { feed.scrollTop = feed.scrollHeight; $("jump").classList.remove("on"); }
   else { feed.scrollTop = top; if (anyNew) $("jump").classList.add("on"); }
   state.first = false;
 }
+const DOING = { scout: "searching prior work", reviewer: "checking the evidence", questioner: "drafting questions" };
+function since(iso) {
+  const t = Date.parse(iso || "");
+  if (!Number.isFinite(t)) return "";
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
 function renderTyping(d) {
-  const who = (d.typing || []).map(id => member(id));
+  d = d || state.data || {};
   const el = $("typing");
-  if (!who.length) { el.classList.remove("on"); return; }
-  const names = who.map(p => `<b>${esc(p.name)}</b>`);
-  const list = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
-  el.innerHTML = `<span class="dots"><i></i><i></i><i></i></span><span>${list} ${names.length === 1 ? "is" : "are"} working</span>`;
+  const out = [];
+  const running = (d.council || []).filter(c => c.status === "running");
+  const inCouncil = new Set();
+  for (const c of running) {
+    const roles = Object.entries(c.roles || {}).filter(([, r]) => r.phase && r.phase !== "done");
+    roles.forEach(([id]) => inCouncil.add(id));
+    const names = roles.map(([id]) => member(id).name);
+    const list = names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+    const redo = roles.filter(([, r]) => r.phase === "rewriting").map(([id, r]) => `<span title="${esc((r.rejected_for || []).join(" · "))}">${esc(member(id).name)} is redoing a rejected reply</span>`);
+    const verb = c.round === "recording" ? `Recording the ${esc(c.stage)} verdict` : c.stage === "chat" ? `${esc(list)} ${names.length === 1 ? "is" : "are"} replying to you`
+      : c.round === "debate" ? `${esc(list)} ${names.length === 1 ? "is" : "are"} debating` : `${esc(list)} ${names.length === 1 ? "is" : "are"} reviewing`;
+    out.push(`<span class="act"><span class="dots"><i></i><i></i><i></i></span><span>${verb}${redo.length ? " · " + redo.join(" · ") : ""}</span><span class="t">${since(c.started)}</span></span>`);
+  }
+  const typers = (d.typing || []).filter(id => !inCouncil.has(id)).map(id => member(id));
+  if (typers.length) {
+    const names = typers.map(p => `<b>${esc(p.name)}</b>`);
+    const list = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+    out.unshift(`<span class="act"><span class="dots"><i></i><i></i><i></i></span><span>${list} ${names.length === 1 ? "is" : "are"} working</span></span>`);
+  }
+  if (!out.length) { el.classList.remove("on"); el.innerHTML = ""; return; }
+  el.innerHTML = out.join("");
   el.classList.add("on");
 }
+setInterval(() => renderTyping(), 1000);
 function markSelected() {
   const v = state.view;
   document.querySelectorAll("#sideBody .run[data-exp]").forEach(b => b.classList.toggle("on", v.kind === "run" && b.dataset.exp === v.id));
@@ -907,9 +1083,75 @@ function agentView(id) {
   parts.push(`<section class="sect"><div class="label"><span>Recent messages</span></div>${thread(msgs)}</section>`);
   return { title: esc(p.name), body: parts.join("") };
 }
+const SEV = { critical: "bad", major: "warn", minor: "" };
+const VERDICT = { PASS: "good", FIX_FIRST: "warn", KILL: "bad", DONE: "good", INCOMPLETE: "" };
+const STANCE = { agree: ["good", "Agrees with"], dispute: ["bad", "Disputes"], refine: ["info", "Refines"] };
+function loadCouncil(job) {
+  const c = state.councils[job];
+  const live = (state.data?.council || []).find(x => x.job === job);
+  if (c && (c.loading || (c.data && !(live && live.status === "running")) || Date.now() - c.at < 2500)) return c.data;
+  state.councils[job] = { ...(c || {}), loading: true, at: Date.now() };
+  fetch(`/api/council?job=${encodeURIComponent(job)}`, { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => {
+    state.councils[job] = { data, at: Date.now(), loading: false };
+    if (state.view.kind === "evidence") renderSide(null);
+  }).catch(() => { state.councils[job] = { data: null, at: Date.now(), loading: false }; });
+  return c?.data;
+}
+function linkify(url, text) { return /^https?:\/\//.test(url || "") ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text || url)}</a>` : esc(text || url || ""); }
+function councilDetail(m, job) {
+  const rec = loadCouncil(job);
+  if (!rec) return `<section class="sect"><p class="quiet" style="margin:0">${state.councils[job]?.loading ? "Loading the council…" : "This council's record is gone."}</p></section>`;
+  const slot = rec.roles?.[m.who] || {};
+  const isDebate = slot.debate && slot.debate.msg_id === m.id;
+  const part = isDebate ? slot.debate : slot;
+  const data = part.parsed || {};
+  const out = [];
+  if (m.who === "reviewer" && !isDebate && data.verdict) {
+    const after = rec.verdict && rec.verdict !== data.verdict ? ` <span>then <span class="tag ${VERDICT[rec.verdict] || ""}">${esc(words(rec.verdict))}</span> after the debate</span>` : "";
+    out.push(`<section class="sect"><div class="verdict"><span class="tag ${VERDICT[data.verdict] || ""}">${esc(words(data.verdict))}</span>${after}</div></section>`);
+  }
+  if (isDebate && m.who === "reviewer" && data.verdict) {
+    out.push(`<section class="sect"><div class="verdict"><span>Verdict after the debate</span><span class="tag ${VERDICT[data.verdict] || ""}">${esc(words(data.verdict))}</span></div></section>`);
+  }
+  const list = (label, arr, fn) => arr && arr.length ? out.push(`<section class="sect"><div class="label"><span>${label} <span class="n">${arr.length}</span></span></div><ul class="items">${arr.map(fn).join("")}</ul></section>`) : 0;
+  if (isDebate) {
+    list("Debate", data.responses, r => { const [cls, verb] = STANCE[r.stance] || ["", r.stance]; return `<li><div class="ih"><span class="tag ${cls}">${esc(verb)}</span><span>the ${esc(member(r.to).name)}</span></div>
+      ${r.about ? `<div class="sub">On: ${esc(r.about)}</div>` : ""}<div>${esc(r.point || "")}</div>${r.evidence ? `<div class="ev">${linkify(r.evidence)}</div>` : ""}</li>`; });
+  } else if (m.who === "reviewer") {
+    list("Findings", data.findings, f => `<li><div class="ih">${f.severity ? `<span class="tag ${SEV[f.severity] || ""}">${esc(f.severity)}</span>` : ""}<span>${esc(f.issue || "")}</span></div>
+      <div class="ev">${esc(f.evidence || "")}</div>${f.falsification_test ? `<div class="sub">Test that would settle it: ${esc(f.falsification_test)}</div>` : ""}</li>`);
+    list("Checked and correct", data.verified, v => `<li><span class="ev">${esc(v)}</span></li>`);
+  } else if (m.who === "questioner") {
+    list("Questions", data.questions, q => `<li><div>${esc(q.q || q)}</div>${q.targets ? `<div class="sub">About: ${esc(q.targets)}</div>` : ""}${q.parent ? `<div class="ev">follows ${esc(q.parent)}</div>` : ""}</li>`);
+    list("Contradictions", data.disagreements, x => `<li>${esc(x)}</li>`);
+  } else if (m.who === "scout") {
+    list("Sources", data.findings, f => `<li><div class="ih">${f.status ? `<span class="tag ${f.status === "EXISTS" ? "good" : f.status === "PARTIAL" ? "warn" : ""}">${esc(words(f.status))}</span>` : ""}${linkify(f.url, f.title || f.url)}</div>
+      ${f.mechanism ? `<div>${esc(f.mechanism)}</div>` : ""}${f.limits ? `<div class="sub">Limits here: ${esc(f.limits)}</div>` : ""}</li>`);
+    if (data.best_known) out.push(`<section class="sect"><div class="label"><span>Best known</span></div><div class="body">${esc(data.best_known)}</div></section>`);
+  }
+  const rejected = (part.attempts || []).filter(a => a.errors && a.errors.length || a.error);
+  if (rejected.length) list("Sent back", rejected, a => `<li><div class="ih"><span class="tag ${a.error ? "bad" : "warn"}">${a.error ? "failed" : "rejected"}</span></div>${a.error ? `<div class="sub">${esc(a.error)}</div>` : a.errors.map(x => `<div class="sub">${esc(x)}</div>`).join("")}</li>`);
+  const roles = Object.entries(rec.roles || {});
+  out.push(`<section class="sect"><div class="label"><span>Council</span></div><dl class="facts">
+    <dt>Stage</dt><dd>${esc(rec.stage)}${rec.round === "debate" && rec.status === "running" ? " · debating" : ""}</dd>
+    <dt>Verdict</dt><dd>${rec.verdict ? `<span class="tag ${VERDICT[rec.verdict] || ""}">${esc(words(rec.verdict))}</span>` : esc(rec.status === "running" ? "still running" : "—")}</dd>
+    ${roles.map(([r, sl]) => `<dt>${esc(member(r).name)}</dt><dd><span class="tag ${sl.status === "OK" ? "good" : sl.status === "running" ? "" : "bad"}">${esc(words(sl.status))}</span>${sl.debate ? ` <span class="tag ${sl.debate.status === "OK" ? "info" : sl.debate.status === "running" ? "" : "bad"}">debate ${esc(words(sl.debate.status))}</span>` : ""} <span class="mono quiet">${esc(sl.model || "")}</span></dd>`).join("")}
+    <dt>Job</dt><dd class="num">${esc(rec.job)}</dd></dl></section>`);
+  if (part.reasoning) {
+    const text = String(part.reasoning).replace(/```json[\s\S]*?```\s*$/, "").trim();
+    if (text) out.push(`<section class="sect"><details class="raw"><summary>Full reply</summary><div class="body">${render(text)}</div></details></section>`);
+  }
+  return out.join("");
+}
 function evidenceView(msgId) {
   const m = (state.data?.messages || []).find(x => x.id === msgId);
-  if (!m) return { title: "Evidence", body: `<section class="sect"><p class="quiet" style="margin:0">This message is no longer in the log.</p></section>` };
+  if (!m) return { title: "Details", body: `<section class="sect"><p class="quiet" style="margin:0">This message is no longer in the log.</p></section>` };
+  const job = /^council:(c_[0-9a-f]+)/.exec(m.evidence || "")?.[1];
+  if (job) {
+    const p = member(m.who, m);
+    return { title: "Details", body: `<section class="sect"><div class="label"><span>${esc(p.name)} · ${esc(m.time || "")}</span><span class="mono">${esc(p.model)}</span></div><div class="body">${render(m.text)}</div>
+      <div class="actions"><button class="btn" type="button" data-jump="${esc(m.id)}">Show in chat</button></div></section>` + councilDetail(m, job) };
+  }
   const p = member(m.who, m);
   const parts = [`<section class="sect"><div class="label"><span>${esc(p.name)} · ${esc(m.time || "")}</span></div><div class="body">${render(m.text)}</div>
     <div class="actions"><button class="btn" type="button" data-jump="${esc(m.id)}">Show in chat</button></div></section>`];
@@ -922,7 +1164,168 @@ function evidenceView(msgId) {
     m.provenance && `<dt>Source</dt><dd>${esc(cap(words(m.provenance)))}</dd>`,
   ].filter(Boolean);
   if (facts.length) parts.push(`<section class="sect"><div class="label"><span>Sources</span></div><dl class="facts">${facts.join("")}</dl></section>`);
-  return { title: "Evidence", body: parts.join("") };
+  return { title: "Details", body: parts.join("") };
+}
+
+
+/* ---------- Ask cards: the team asks, you answer here ---------- */
+const FAMILY = { claude: "Anthropic", codex: "OpenAI", gemini: "Google" };
+function askOf(id) { return state.data?.asks?.[id]; }
+function pickOf(a) {
+  if (!state.picks[a.id]) state.picks[a.id] = { frontier: [...(a.current?.frontier || [])], routing: a.current?.routing || "cross-family" };
+  return state.picks[a.id];
+}
+function famOf(spec) { const c = String(spec).split(":")[0]; return FAMILY[c] || ""; }
+function askCard(m, fresh) {
+  const a = askOf(m.ask) || { id: m.ask, kind: "text", status: "open", question: m.text };
+  const p = member(m.who, m);
+  const open = a.status === "open";
+  const err = state.askErr[a.id] ? `<div class="err" role="alert">${esc(state.askErr[a.id])}</div>` : "";
+  let ctl = "";
+  if (!open) {
+    const ans = a.answer || {};
+    const said = a.kind === "secret" ? `Saved as <b class="mono">${esc(ans.saved || a.name)}</b>${ans.store === "file" ? " (MnM vault, not encrypted on this system)" : " in the system vault"}`
+      : a.kind === "models" ? `Reviewers: <b class="mono">${esc((ans.frontier || []).join(", "))}</b> · ${esc(ans.routing === "same" ? "same family" : "different family")}`
+      : `<b>${esc(ans.value || "")}</b>${ans.note ? ` · ${esc(ans.note)}` : ""}`;
+    ctl = `<div class="done">${ICON.ok}<span>${said}</span></div>`;
+  } else if (a.kind === "confirm" || a.kind === "choice") {
+    ctl = `<div class="opts">${(a.options || []).map((o, k) => `<button class="btn${k === 0 ? " primary" : ""}" type="button" data-ask-opt="${esc(a.id)}" data-v="${esc(o)}">${esc(o)}</button>`).join("")}</div>
+      <div class="row"><input type="text" id="note-${esc(a.id)}" data-draft="${esc(a.id)}:note" placeholder="${a.kind === "choice" ? "Or write your own answer, then press Enter" : "Add a note (optional)"}" value="${esc(state.drafts[a.id + ":note"] || "")}" aria-label="Note"></div>`;
+  } else if (a.kind === "text") {
+    ctl = `<div class="row"><input type="text" id="text-${esc(a.id)}" data-draft="${esc(a.id)}:text" placeholder="Your answer" value="${esc(state.drafts[a.id + ":text"] || "")}" aria-label="Your answer">
+      <button class="btn primary" type="button" data-ask-send="${esc(a.id)}">Send</button></div>`;
+  } else if (a.kind === "secret") {
+    ctl = `<div class="row"><input type="password" class="mono" id="sec-${esc(a.id)}" data-draft="${esc(a.id)}:secret" autocomplete="off" spellcheck="false" placeholder="${esc(a.name || "API key")}" value="${esc(state.drafts[a.id + ":secret"] || "")}" aria-label="${esc(a.name || "API key")}">
+      <button class="btn primary" type="button" data-ask-send="${esc(a.id)}">Save key</button></div>
+      <div class="fine">Saved as <span class="mono">${esc(a.name || "")}</span> in ${a.store_hint === "file" ? "MnM's vault folder (this system has no keyring, so it is not encrypted)" : a.store_hint === "keychain" ? "your macOS Keychain" : a.store_hint === "secret-service" ? "your system keyring" : "Windows' encrypted store for your account"}. Agents use it inside commands without seeing it, and it never appears in chat.</div>`;
+  } else if (a.kind === "models") {
+    const pk = pickOf(a);
+    const clis = a.clis || [];
+    const rows = clis.length ? clis.map(c => `<div class="cli"><span>${esc(FAMILY[c] || c)}</span><div class="chips">${(a.suggest?.[c] || []).map(mo => {
+        const spec = `${c}:${mo}`;
+        return `<button class="chip" type="button" aria-pressed="${pk.frontier.includes(spec)}" data-pick="${esc(a.id)}" data-v="${esc(spec)}">${esc(mo)}</button>`;
+      }).join("")}<input class="chip add" type="text" id="add-${esc(a.id)}-${esc(c)}" data-add="${esc(a.id)}" data-cli="${esc(c)}" placeholder="other model" aria-label="Another ${esc(c)} model"></div></div>`).join("")
+      : `<div class="fine">No model CLI found (claude, codex or gemini). Install one, then answer here.</div>`;
+    const order = pk.frontier.length ? `<ol class="order">${pk.frontier.map((f, k) => `<li><span>${esc(f)}</span><span class="fam">${esc(famOf(f))}</span>
+        <button class="mini" type="button" data-move="${esc(a.id)}" data-k="${k}" ${k === 0 ? "disabled" : ""} aria-label="Move up">${ICON.up}</button>
+        <button class="mini" type="button" data-drop="${esc(a.id)}" data-k="${k}" aria-label="Remove">${ICON.x}</button></li>`).join("")}</ol>`
+      : `<div class="fine">Pick one or more. The first is used first.</div>`;
+    ctl = `<div class="pickers">${rows}</div>
+      <div><div class="label" style="margin-bottom:6px"><span>Reviewers, best first</span></div>${order}</div>
+      <div class="row" style="flex-wrap:wrap"><span class="fine" style="margin-right:4px">Review with</span><div class="seg">
+        <button type="button" data-route="${esc(a.id)}" data-v="cross-family" aria-pressed="${pk.routing !== "same"}">a different family than the agent</button>
+        <button type="button" data-route="${esc(a.id)}" data-v="same" aria-pressed="${pk.routing === "same"}">the same family</button></div></div>
+      <div class="opts"><button class="btn primary" type="button" data-ask-send="${esc(a.id)}" ${pk.frontier.length ? "" : "disabled"}>Save reviewers</button></div>`;
+  }
+  return `<article class="ask${open ? " open" : ""}${fresh ? " new" : ""}" data-ids="${esc(m.id)}" data-ask="${esc(a.id)}">
+    <div class="q">${tile(p)}<div><div class="who">${esc(p.name)} asks${m.time ? " · " + esc(m.time) : ""}</div><div class="body">${render(a.question || m.text)}</div></div></div>${ctl}${err}</article>`;
+}
+async function answerAsk(id, value, note) {
+  delete state.askErr[id];
+  try {
+    const res = await fetch("/api/answer", { method: "POST", headers: { "Content-Type": "application/json", "X-MnM-Token": window.__MNM_TOKEN__ || "" },
+      body: JSON.stringify({ id, value, note: note || "" }) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) state.askErr[id] = out.error || `Could not save (${res.status}).`;
+    else Object.keys(state.drafts).filter(k => k.startsWith(id + ":")).forEach(k => delete state.drafts[k]);
+  } catch (e) { state.askErr[id] = "The panel lost its connection to MnM. Is the agent still running?"; }
+  if (state.data) renderFeed(state.data, false);
+  poll(true);
+}
+function rerenderAsk() { if (state.data) renderFeed(state.data, false); }
+$("feedCol").addEventListener("input", (e) => {
+  const d = e.target.dataset;
+  if (d.draft) state.drafts[d.draft] = e.target.value;
+});
+$("feedCol").addEventListener("keydown", (e) => {
+  const t = e.target, d = t.dataset;
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+  if (d.add) {
+    e.preventDefault();
+    const v = t.value.trim();
+    if (!v) return;
+    const spec = v.includes(":") ? v : `${d.cli}:${v}`;
+    const pk = pickOf(askOf(d.add));
+    if (!pk.frontier.includes(spec)) pk.frontier.push(spec);
+    t.value = "";
+    return rerenderAsk();
+  }
+  if (d.draft) {
+    e.preventDefault();
+    const [id, kind] = d.draft.split(":");
+    const v = t.value.trim();
+    if (!v) return;
+    if (kind === "note" && askOf(id)?.kind === "choice") return answerAsk(id, v, "");
+    if (kind === "note") return;
+    answerAsk(id, v, "");
+  }
+});
+$("feedCol").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-ask-opt],[data-ask-send],[data-pick],[data-move],[data-drop],[data-route]");
+  if (!t) return;
+  e.stopPropagation();
+  const d = t.dataset;
+  if (d.askOpt) return answerAsk(d.askOpt, d.v, state.drafts[d.askOpt + ":note"] || "");
+  if (d.askSend) {
+    const a = askOf(d.askSend);
+    if (!a) return;
+    if (a.kind === "models") return answerAsk(a.id, pickOf(a), "");
+    const v = (state.drafts[a.id + ":" + (a.kind === "secret" ? "secret" : "text")] || "").trim();
+    if (!v) { state.askErr[a.id] = a.kind === "secret" ? "Paste the key first." : "Write an answer first."; return rerenderAsk(); }
+    return answerAsk(a.id, v, "");
+  }
+  const id = d.pick || d.move || d.drop || d.route;
+  const pk = pickOf(askOf(id));
+  if (d.pick) { const i = pk.frontier.indexOf(d.v); i >= 0 ? pk.frontier.splice(i, 1) : pk.frontier.push(d.v); }
+  if (d.move) { const k = +d.k; [pk.frontier[k - 1], pk.frontier[k]] = [pk.frontier[k], pk.frontier[k - 1]]; }
+  if (d.drop) pk.frontier.splice(+d.k, 1);
+  if (d.route) pk.routing = d.v;
+  rerenderAsk();
+});
+
+/* ---------- Sound and alerts: finished, or needs you ---------- */
+let audio = null;
+function unlockAudio() {
+  if (audio) return;
+  try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audio = null; }
+}
+window.addEventListener("pointerdown", unlockAudio, { once: true });
+window.addEventListener("keydown", unlockAudio, { once: true });
+function chime(kind) {
+  if (store.get("mnm-sound") === "off" || !audio) return;
+  if (audio.state === "suspended") audio.resume().catch(() => {});
+  const notes = kind === "needs" ? [659.25, 880, 1174.66] : [880, 659.25];
+  const t0 = audio.currentTime + 0.02;
+  notes.forEach((f, i) => {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = "sine"; o.frequency.value = f;
+    const t = t0 + i * 0.13;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    o.connect(g).connect(audio.destination);
+    o.start(t); o.stop(t + 0.45);
+  });
+}
+function alertUser(kind, text) {
+  chime(kind);
+  if (store.get("mnm-alerts") === "on" && document.hidden && "Notification" in window && Notification.permission === "granted") {
+    try { new Notification(kind === "needs" ? "MnM needs you" : "MnM", { body: text, tag: "mnm-" + kind }); } catch (e) {}
+  }
+}
+function noticeChanges(prev, d) {
+  if (!prev) return;
+  const was = prev.asks || {};
+  const fresh = Object.values(d.asks || {}).filter(a => a.status === "open" && !(was[a.id]));
+  if (fresh.length) alertUser("needs", fresh[0].question || "A question is waiting in the panel.");
+  const before = Object.fromEntries((prev.council || []).map(c => [c.job, c.status]));
+  const ended = (d.council || []).filter(c => c.status === "done" && before[c.job] === "running");
+  if (ended.length) alertUser("done", `Council ${ended[0].stage} finished${ended[0].verdict ? ": " + ended[0].verdict : ""}.`);
+  else if (d.turn_end && d.turn_end !== prev.turn_end) alertUser("done", "The agent finished its turn.");
+}
+function updateTitle(d) {
+  const n = Object.values(d.asks || {}).filter(a => a.status === "open").length;
+  document.title = (n ? `(${n}) Needs you · ` : "") + (d.title ? d.title + " · " : "") + "MnM: Make No Mistake";
 }
 
 /* ---------- Popovers ---------- */
@@ -967,10 +1370,16 @@ function roleCard(id) {
     ${watch ? "" : `<div class="now"><b>${esc(cap(p.status))}</b>${p.task ? ` · ${esc(p.task)}` : ""}<br>${fmtTokens(p.tokens)} tokens · ${esc(p.providerName || "")}</div>`}
     <div class="actions">${watch ? "" : `<button class="btn primary" type="button" data-reply="${esc(id)}">Message ${esc(p.name)}</button>`}<button class="link-btn" type="button" data-agent="${esc(id)}">Details</button></div></div>`;
 }
+function toggle(key, label, on) {
+  return `<button class="pop-row" type="button" data-pref="${key}" role="menuitemcheckbox" aria-checked="${on}">${label}${on ? `<span class="check">${ICON.check}</span>` : ""}</button>`;
+}
 function morePop() {
   const t = store.get("mnm-theme") || "system";
   const row = (k, l) => `<button class="pop-row" type="button" data-theme-set="${k}" role="menuitemradio" aria-checked="${t === k}">${l}${t === k ? `<span class="check">${ICON.check}</span>` : ""}</button>`;
   return `<div class="pop-h">Theme</div>${row("system", "Match system")}${row("light", "Light")}${row("dark", "Dark")}
+    <div class="pop-sep"></div><div class="pop-h">Alerts</div>
+    ${toggle("mnm-sound", "Sound when done or when you're needed", store.get("mnm-sound") !== "off")}
+    ${"Notification" in window ? toggle("mnm-alerts", "Desktop alert when this tab is hidden", store.get("mnm-alerts") === "on" && Notification.permission === "granted") : ""}
     <div class="pop-sep"></div><div class="pop-h" style="padding-bottom:8px">Press <span class="mono">/</span> to type · <span class="mono">Esc</span> to close</div>`;
 }
 $("teamBtn").onclick = (e) => { e.stopPropagation(); openPop($("teamBtn"), teamPop()); };
@@ -986,7 +1395,7 @@ $("backBtn").onclick = () => show({ kind: "runs" }, "back");
 
 /* ---------- One click handler for everything with a data-action ---------- */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-toggle],[data-reply],[data-who],[data-agent],[data-exp],[data-msg],[data-jump],[data-suggest],[data-theme-set],[data-copy]");
+  const t = e.target.closest("[data-toggle],[data-reply],[data-who],[data-agent],[data-exp],[data-msg],[data-jump],[data-suggest],[data-theme-set],[data-copy],[data-pref]");
   const inPop = e.target.closest("#pop");
   if (!t) {
     if (!inPop) closePop();
@@ -1010,6 +1419,16 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (d.themeSet) { setTheme(d.themeSet, true); $("pop").innerHTML = morePop(); return; }
+  if (d.pref) {
+    unlockAudio();
+    if (d.pref === "mnm-sound") { const on = store.get("mnm-sound") === "off"; store.set("mnm-sound", on ? "on" : "off"); if (on) chime("done"); }
+    if (d.pref === "mnm-alerts") {
+      if (store.get("mnm-alerts") === "on" && Notification.permission === "granted") store.set("mnm-alerts", "off");
+      else Notification.requestPermission().then(p => { store.set("mnm-alerts", p === "granted" ? "on" : "off"); $("pop").innerHTML = morePop(); });
+    }
+    $("pop").innerHTML = morePop();
+    return;
+  }
   if (d.who) { e.stopPropagation(); return openPop(t, roleCard(d.who), "left"); }
   closePop();
   if (d.reply) { if (narrow()) closeSide(); return setInput(`@${d.reply} `); }
@@ -1038,7 +1457,14 @@ function fit() {
   input.style.height = Math.min(h, 200) + "px";
   input.style.overflowY = h > 200 ? "auto" : "hidden";
 }
-function setInput(v) { input.value = v; fit(); send.disabled = !v.trim(); input.focus(); input.setSelectionRange(v.length, v.length); updateMenu(); renderPreview(); }
+function paint() {
+  const v = input.value;
+  $("field").classList.toggle("painted", !!v);
+  $("hl").innerHTML = esc(v).replace(/(^|[^\w@])@(builder|scout|reviewer|questioner)\b/gi, '$1<span class="at">@$2</span>') + (v.endsWith("\n") ? " " : "");
+  $("hl").scrollTop = input.scrollTop;
+}
+input.addEventListener("scroll", () => { $("hl").scrollTop = input.scrollTop; });
+function setInput(v) { input.value = v; fit(); paint(); send.disabled = !v.trim(); input.focus(); input.setSelectionRange(v.length, v.length); updateMenu(); renderPreview(); }
 function updateMenu() {
   const m = /(?:^|\s)@([a-z-]*)$/i.exec(input.value.slice(0, input.selectionStart));
   const q = m ? m[1].toLowerCase() : null;
@@ -1060,6 +1486,7 @@ function pick(id) {
   const pos = input.selectionStart;
   const before = input.value.slice(0, pos).replace(/(^|\s)@[a-z-]*$/i, `$1@${id} `);
   input.value = before + input.value.slice(pos);
+  paint();
   input.setSelectionRange(before.length, before.length);
   menu.classList.remove("open");
   send.disabled = false;
@@ -1072,7 +1499,7 @@ function renderPreview() {
   $("preview").hidden = !rich;
   if (rich) $("previewBody").innerHTML = render(v);
 }
-input.addEventListener("input", () => { fit(); send.disabled = !input.value.trim(); updateMenu(); cancelAnimationFrame(pvFrame); pvFrame = requestAnimationFrame(renderPreview); });
+input.addEventListener("input", () => { fit(); paint(); send.disabled = !input.value.trim(); updateMenu(); cancelAnimationFrame(pvFrame); pvFrame = requestAnimationFrame(renderPreview); });
 input.addEventListener("blur", () => setTimeout(() => menu.classList.remove("open"), 120));
 input.addEventListener("keydown", (e) => {
   if (menu.classList.contains("open")) {
@@ -1120,11 +1547,14 @@ async function poll(force) {
     const res = await fetch("/api/state", { cache: "no-store" });
     if (!res.ok) return;
     const d = await res.json();
-    const sig = JSON.stringify([d.title, d.messages, d.typing, d.ledger, d.agents]);
+    const sig = JSON.stringify([d.title, d.messages, d.typing, d.ledger, d.agents, d.council, d.asks, d.turn_end]);
     if (!force && sig === state.sig) return;
     const first = !state.sig;
     state.sig = sig;
+    noticeChanges(state.prev, d);
+    state.prev = d;
     state.data = d;
+    updateTitle(d);
     if (first) {
       const v = new URLSearchParams(location.search).get("view") || "";
       const [kind, id] = v.split(":");
@@ -1215,6 +1645,15 @@ def read_state(state_dir: Path, ledger_path: Optional[Path]):
             "best_by_scale": by_scale,
         }
 
+    open_asks = {}
+    for aid, a in asks_mod.load(state_dir).items():
+        open_asks[aid] = asks_mod.public(a)
+    turn_end = None
+    try:
+        turn_end = json.loads((state_dir / "turn_end.json").read_text(encoding="utf-8")).get("at")
+    except Exception:
+        pass
+
     return {
         "title": meta.get("title", "MnM"),
         "members": MEMBERS,
@@ -1222,7 +1661,21 @@ def read_state(state_dir: Path, ledger_path: Optional[Path]):
         "messages": msgs,
         "typing": typing,
         "ledger": ledger,
+        "council": council_live(state_dir),
+        "asks": open_asks,
+        "turn_end": turn_end,
     }
+
+
+class PanelServer(ThreadingHTTPServer):
+    """One panel per port. On Windows SO_REUSEADDR lets a second server bind a port that is in use,
+    so two projects' panels would share 8765 and answer each other's requests."""
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list, token: str, require_token_all: bool):
@@ -1259,6 +1712,17 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list,
                 payload = json.dumps(read_state(state_dir, ledger_path)).encode("utf-8")
                 self._send(200, payload, "application/json; charset=utf-8")
                 return
+            if parsed.path == "/api/id":  # lets chat.py tell this project's panel from another's
+                self._send(200, json.dumps({"dir": str(state_dir)}).encode("utf-8"), "application/json")
+                return
+            if parsed.path == "/api/council":
+                from urllib.parse import parse_qs
+                rec = council_detail(state_dir, (parse_qs(parsed.query).get("job") or [""])[0])
+                if rec is None:
+                    self._send(404, b'{"error":"no such council"}', "application/json")
+                    return
+                self._send(200, json.dumps(rec).encode("utf-8"), "application/json; charset=utf-8")
+                return
             self._send(404, b"Not found", "text/plain")
 
         def do_POST(self):
@@ -1294,7 +1758,24 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list,
                         f.write(json.dumps(msg) + "\n")
                     with open(state_dir / "user_inbox.jsonl", "a", encoding="utf-8") as f:
                         f.write(json.dumps(msg) + "\n")
+                    start_replies(state_dir, msg)
                 self._send(200, b'{"ok":true}', "application/json")
+                return
+
+            if parsed.path == "/api/answer":
+                # Always token-checked: answers can save API keys and change which models review.
+                if not self._authorized(True):
+                    self._send(403, b'{"error":"forbidden"}', "application/json")
+                    return
+                try:
+                    rec = asks_mod.answer(state_dir, str(data.get("id", "")), data.get("value"), str(data.get("note", "")))
+                except (KeyError, ValueError) as e:
+                    self._send(400, json.dumps({"error": str(e)}).encode("utf-8"), "application/json")
+                    return
+                except Exception as e:  # vault or config failure: say so, never echo the value
+                    self._send(500, json.dumps({"error": type(e).__name__ + ": " + str(e)[:200]}).encode("utf-8"), "application/json")
+                    return
+                self._send(200, json.dumps({"ok": True, "ask": rec}).encode("utf-8"), "application/json")
                 return
 
             if parsed.path == "/api/shutdown":
@@ -1329,7 +1810,7 @@ def main():
     httpd = None
     for candidate in range(port, port + 40):
         try:
-            httpd = ThreadingHTTPServer(
+            httpd = PanelServer(
                 (args.bind, candidate),
                 make_handler(state_dir, ledger_path, server_ref, token, require_token_all),
             )

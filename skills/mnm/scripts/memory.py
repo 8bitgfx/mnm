@@ -77,6 +77,12 @@ def load_entries(state_dir: Path) -> List[dict]:
             items[rid]["resolved_by_exp"] = rec.get("by_exp", "")
             items[rid]["resolution"] = rec.get("outcome", "")
             items[rid]["resolved_at"] = rec.get("timestamp_utc", "")
+        elif op == "answer" and rid in items:
+            items[rid]["status"] = "answered"
+            items[rid]["answer"] = rec.get("text", "")
+            items[rid]["answer_evidence"] = rec.get("evidence", "")
+            items[rid]["answered_by"] = rec.get("by", "")
+            items[rid]["answered_at"] = rec.get("timestamp_utc", "")
         elif op == "check" and rid in items:
             items[rid]["status"] = "checked"
             items[rid]["checked_by"] = rec.get("by", "")
@@ -285,6 +291,30 @@ def _format_question(e: dict) -> str:
     return f"- [{e['id']}]{parent} {e['text']}"
 
 
+def cmd_answer(args: argparse.Namespace) -> None:
+    """The Builder's answer to one question. The Questioner examines it next (council stage followup)."""
+    state_dir = Path(args.dir).resolve()
+    entries = {e["id"]: e for e in load_entries(state_dir)}
+    q = entries.get(args.id)
+    if not q:
+        print(f"ERROR: Memory entry '{args.id}' not found in {memory_file(state_dir)}", file=sys.stderr)
+        sys.exit(1)
+    if q.get("kind") != "question":
+        print(f"ERROR: {args.id} is a {q.get('kind')}, not a question.", file=sys.stderr)
+        sys.exit(1)
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rec = {"op": "answer", "id": args.id, "timestamp_utc": ts, "text": args.text.strip(),
+           "evidence": (args.evidence or "").strip(), "by": args.who}
+    chain.append(memory_file(state_dir), [rec])
+    print(json.dumps({"id": args.id, "status": "answered",
+                      "next": "Run mnm_council stage=followup: the Questioner examines the answer."}))
+
+
+def _format_answered(e: dict) -> str:
+    ev = f" [evidence: {e['answer_evidence']}]" if e.get("answer_evidence") else ""
+    return f"- [{e['id']}] Q: {e['text']}\n  A ({e.get('answered_by') or 'builder'}): {e.get('answer', '')}{ev}"
+
+
 def cmd_packet(args: argparse.Namespace) -> None:
     role = args.role
     state_dir = Path(args.dir).resolve()
@@ -355,6 +385,7 @@ def cmd_packet(args: argparse.Namespace) -> None:
     regimes = [e for e in entries if e.get("kind") == "regime"]
     hypotheses = [e for e in entries if e.get("kind") == "hypothesis" and e.get("status") == "open"]
     questions = [e for e in entries if e.get("kind") == "question" and e.get("status") == "open"]
+    answered = [e for e in entries if e.get("kind") == "question" and e.get("status") == "answered"]
     reopened = [e for e in entries if e.get("status") == "reopened"]
     # Settled answers: checked proofs plus anything resolved. Shown so nobody re-asks them,
     # each with the evidence that would reopen it. Reopened items drop out of this list.
@@ -417,6 +448,10 @@ def cmd_packet(args: argparse.Namespace) -> None:
             lines.append("\n## OPEN HYPOTHESES (NOT YET TESTED)")
             for h in hypotheses[-6:]:
                 lines.append(_format_entry(h))
+        if answered:
+            lines.append("\n## ANSWERS TO EXAMINE (FOR EACH: ASK ABOUT THE ANSWER, OR SETTLE IT AND SAY WHY)")
+            for q in answered[-8:]:
+                lines.append(_format_answered(q))
         if questions:
             lines.append("\n## OPEN QUESTION CHAINS (CONTINUE THE DEEPEST ONE)")
             for q in questions[-8:]:
@@ -524,6 +559,14 @@ def main() -> None:
     pr.add_argument("--by-exp", default="")
     pr.add_argument("--outcome", required=True)
     pr.set_defaults(func=cmd_resolve)
+
+    pw = sub.add_parser("answer", help="Answer a question (Builder). The Questioner examines the answer next: council stage followup")
+    pw.add_argument("--dir", default=".mnm")
+    pw.add_argument("--id", required=True)
+    pw.add_argument("--text", required=True)
+    pw.add_argument("--evidence", default="", help="exp id, receipt id, file:line, URL or derivation behind the answer")
+    pw.add_argument("--who", default="builder")
+    pw.set_defaults(func=cmd_answer)
 
     pl = sub.add_parser("list", help="List memory entries")
     pl.add_argument("--dir", default=".mnm")
