@@ -72,6 +72,9 @@ elif "You are the Socratic Questioner" in prompt:
             out["examined"] = [{"id": answered[0], "action": "follow_up", "why": "the answer rests on one machine"}] + [
                 {"id": a, "action": "settled", "why": "a measured answer; more questions would not change the plan"} for a in answered[1:]]
             out["questions"] = [{"q": "Does the answer hold on a second machine?", "targets": "answer", "parent": answered[0]}]
+        if os.environ.get("MNM_FAKE_SETTLE"):
+            out = {"examined": [{"id": a, "action": "settled", "why": "The receipt settles the open decision."}
+                                for a in answered], "questions": [], "disagreements": [], "chat": []}
 else:
     if bad:
         out = {"findings": [{"title": "Some paper"}], "chat": ["x"]}

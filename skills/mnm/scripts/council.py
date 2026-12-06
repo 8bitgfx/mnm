@@ -82,7 +82,8 @@ packet, a memory id, or a written derivation. No evidence, no finding. PASS with
 Questions only: never suggest a method, fix or next step. Examine every answer you were given: either ask
 about the answer itself (a question whose parent is that id: the assumption it rests on, what it implies,
 the test that would tell) or settle it when more questions would not change the next decision. Then go
-deep where the answers exposed the most. Fewer, sharper questions beat a long batch.""",
+deep where the answers exposed the most. If every supplied answer is settled and no question remains,
+return empty questions and chat arrays.""",
     "referee": """End your reply with one fenced ```json block:
 {"verdict": "ACCEPT" | "MAJOR_REVISION" | "REJECT",
  "shown": "one plain sentence: what the evidence actually shows, no adjectives",
@@ -207,8 +208,9 @@ def build_prompt(state_dir: Path, rec: dict, role: str, contract: Optional[str] 
         "# Context packet\n" + _packet(state_dir, role, rec.get("ledger")),
         f"# Stage: {rec['stage']}\n# What to review\n{rec['subject']}",
     ]
-    if role == "referee":
+    if role in ("questioner", "referee"):
         parts.insert(3, "# ORIGINAL GOAL (what the user asked for; later goals follow)\n" + _goals(state_dir))
+    if role == "referee":
         sc = (rec.get("roles") or {}).get("scout") or {}
         if sc.get("status") == "OK" and rec.get("stage") != "chat":
             parts.insert(4, "# The Scout's findings this round (what already exists; judge novelty against them)\n"
@@ -448,7 +450,8 @@ def _validate_chart(chart, project: Path, state_dir: Path, rec: Optional[dict]) 
 def validate(role: str, data: Optional[dict], project: Path, state_dir: Path, rec: Optional[dict] = None) -> List[str]:
     if not isinstance(data, dict):
         return ["No parsable ```json block at the end of the reply."]
-    errs = _chat_errs(role, data.get("chat"))
+    # A silent Questioner must still pass the settlement checks below.
+    errs = _chat_errs(role, data.get("chat"), allow_empty=role == "questioner" and data.get("questions") == [])
     if role in ("reviewer", "referee", "scout"):
         errs += _validate_chart(data.get("chart"), project, state_dir, rec)
     if role == "reviewer":
@@ -662,6 +665,8 @@ def run_role(state_dir: Path, rec: dict, role: str, lock: threading.Lock) -> Non
         write_job(state_dir, rec)
     tag = f"council:{rec['job']}"
     if status == "OK":
+        if not data.get("chat"):
+            return  # A fully settled round has no question to post.
         sep = "\n\n" if rec["stage"] == "chat" else " || "  # a reply to the user stays one message
         text = sep.join(str(c) for c in (data.get("chat") or [])[:3])
     else:

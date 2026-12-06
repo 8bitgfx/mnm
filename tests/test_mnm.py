@@ -903,6 +903,41 @@ class TestEnforcement(unittest.TestCase):
         out = self.py(GUARD, "stop", "--host", "claude", stdin=json.dumps({"cwd": str(self.proj), "session_id": "s1"})).stdout
         self.assertIn("Work was recorded since the last council", out)
 
+    def test_questioner_sees_original_goal_when_current_metric_is_a_proxy(self):
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import council
+        state = self.proj / ".mnm"
+        (state / "project.json").write_text(json.dumps({"goals": ["Earlier proof feedback", "Free runner time"]}),
+                                            encoding="utf-8")
+        prompt = council.build_prompt(state, {"stage": "followup", "subject": "Rank by runner-seconds"}, "questioner")
+        self.assertIn("1. Earlier proof feedback\n2. Free runner time", prompt)
+        self.assertIn("Rank by runner-seconds", prompt)
+
+    def test_questioner_can_finish_a_settled_round_without_posting(self):
+        self.set_models(["codex:gpt-test"])
+        env = dict(self.env, MNM_FAKE_SETTLE="1")
+
+        def followup():
+            return json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "followup",
+                                      "--subject", "Which decision remains?", "--wait", env=env).stdout)
+
+        self.assertEqual(followup()["roles"]["questioner"]["status"], "REJECTED")
+        self.py(MEMORY, "add", "--dir", ".mnm", "--kind", "question", "--who", "questioner",
+                "--text", "Can this clock establish the claimed speedup?")
+        qid = next(iter(self._mem()))
+        self.py(MEMORY, "answer", "--dir", ".mnm", "--id", qid,
+                "--text", "The clock measures runner occupancy.", "--evidence", "bench.py:2")
+        result = followup()
+        self.assertEqual(result["roles"]["questioner"]["status"], "OK")
+        self.assertIsNone(result["next"])
+        self.assertEqual(self._mem()[qid]["status"], "resolved")
+        job = json.loads((self.proj / ".mnm" / "council" / (result["job"] + ".json")).read_text(encoding="utf-8"))
+        self.assertEqual(len(job["roles"]["questioner"]["attempts"]), 1)
+        self.assertFalse(job["roles"]["questioner"].get("msg_id"))
+        messages = (self.proj / ".mnm" / "messages.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertFalse(any(m["who"] == "questioner" and m.get("tag") == "council:" + result["job"]
+                             for m in map(json.loads, messages)))
+
     def test_mentioned_roles_answer_the_user_and_builder_mail_reaches_the_agent(self):
         import urllib.request
         self.set_models(["codex:gpt-test"])
