@@ -15,6 +15,7 @@ import argparse
 import json
 import jsonl  # locked appends: council roles post in parallel
 import os
+import re
 import subprocess
 import sys
 import time
@@ -223,6 +224,21 @@ def cmd_start(args):
     _announce(url, args)
 
 
+COUNCIL_ROLES = ("scout", "reviewer", "questioner", "referee")
+
+
+def council_post_ok(state_dir: Path, who: str, evidence: Optional[str]) -> bool:
+    """A council role's message comes from that role's slot in a council that is running now."""
+    m = re.match(r"council:(c_[0-9a-f]+)$", (evidence or "").strip())
+    if not m:
+        return False
+    try:
+        rec = json.loads((state_dir / "council" / f"{m.group(1)}.json").read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    return rec.get("status") == "running" and who in (rec.get("roles") or {})
+
+
 def cmd_post(args):
     state_dir = Path(args.dir).resolve()
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -234,6 +250,12 @@ def cmd_post(args):
         if args.text_file:
             text = Path(args.text_file).read_text(encoding="utf-8").strip()
         parts = split_bubbles_safe(text)
+    parts = ["\n\n".join(parts)] if parts else []  # one reply is one message; `||` only breaks paragraphs
+
+    if args.who in COUNCIL_ROLES and not council_post_ok(state_dir, args.who, args.evidence):
+        print(f"ERROR: only a running council posts as the {args.who}. Run mnm_council (the stage picks the roles) "
+              "instead of writing a reviewer's words yourself.", file=sys.stderr)
+        sys.exit(2)
 
     if not parts:
         print("ERROR: empty message text.", file=sys.stderr)

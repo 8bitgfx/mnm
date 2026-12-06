@@ -479,7 +479,8 @@ def validate(role: str, data: Optional[dict], project: Path, state_dir: Path, re
             errs.append("A KILL or FIX_FIRST verdict needs at least one finding with evidence.")
     elif role == "questioner":
         qs = data.get("questions") or []
-        to_examine = _answered_ids(state_dir)
+        # The answers its prompt showed, not ones the Builder added while it was thinking.
+        to_examine = (rec or {}).get("to_examine") if (rec or {}).get("to_examine") is not None else _answered_ids(state_dir)
         examined = {str(x.get("id")): x for x in (data.get("examined") or []) if isinstance(x, dict)}
         parents = {str(q.get("parent")) for q in qs if isinstance(q, dict) and q.get("parent")}
         for mid in to_examine:
@@ -509,6 +510,19 @@ def validate(role: str, data: Optional[dict], project: Path, state_dir: Path, re
             errs.append("Every question is a detail. Zoom out in at least one: approach (why this way and not the obvious "
                         "other one?), cost (where does the time go, what is the floor, could it be 10x less?) or "
                         "feasibility (is the target possible at all, and what bound or proof says so?).")
+        if stage == "followup":  # a followup only narrows: each round can shrink the pile, never grow it
+            follow = {m for m, x in examined.items() if x.get("action") == "follow_up" and m in to_examine}
+            depth = _chain_depth(state_dir)
+            for i, q in enumerate(qs):
+                par = str(q.get("parent") or "") if isinstance(q, dict) else ""
+                if par not in follow:
+                    errs.append(f"question {i + 1} starts a new line of questioning. In a followup every question continues "
+                                "an answer you marked follow_up (parent = its id); new lines wait for the next gate or claim.")
+                elif depth(par) >= MAX_CHAIN:
+                    errs.append(f"question {i + 1} would be the {depth(par) + 1}th question in one chain. Settle {par}: "
+                                "say what is still unknown and what the Builder should do about it.")
+            if len(qs) > max(1, len(follow)):
+                errs.append(f"{len(qs)} questions for {len(follow)} followed-up answer(s): one question per answer.")
     elif role == "referee":
         errs += _validate_referee(data, project, state_dir, rec)
     elif role == "scout":
@@ -653,6 +667,28 @@ def _answered_ids(state_dir: Path) -> List[str]:
         return []
 
 
+MAX_CHAIN = 3  # a question, its follow-up, and one more: then the Questioner settles it
+
+
+def _chain_depth(state_dir: Path):
+    """id -> how many questions deep its chain is (a root question is 1)."""
+    try:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import memory
+        parent = {e["id"]: e.get("parent") for e in memory.load_entries(state_dir) if e.get("kind") == "question"}
+    except Exception:
+        parent = {}
+
+    def depth(mid: str) -> int:
+        n, seen = 0, set()
+        while mid and mid in parent and mid not in seen:
+            seen.add(mid)
+            n += 1
+            mid = parent[mid]
+        return n
+    return depth
+
+
 def open_questions(state_dir: Path, sid: Optional[str] = None) -> List[dict]:
     """The Socratic Questioner's questions in this session that nobody has answered yet."""
     try:
@@ -699,6 +735,8 @@ def run_role(state_dir: Path, rec: dict, role: str, lock: threading.Lock) -> Non
     slot = rec["roles"][role]
     project = state_dir.parent
     chat = rec["stage"] == "chat"
+    if role == "questioner" and not chat:
+        _set(state_dir, rec, lock, rec, to_examine=_answered_ids(state_dir))
     try:
         prompt = build_prompt(state_dir, rec, role, chat_contract(state_dir, rec, role) if chat else None)
     except Exception as e:
@@ -894,6 +932,13 @@ def start_job(state_dir: Path, stage: str, subject: str, files: List[str], domai
                          "cross_family": pick["cross_family"]} for r in roles}}
     rec.update(extra or {})
     sid = rec.get("session") or os.environ.get("MNM_SESSION")
+    if stage != "chat":  # two councils at once review the same work twice and race on the same answers
+        stale = datetime.fromtimestamp(time.time() - 2 * 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        busy = [j for j in pending_jobs(state_dir) if j.get("stage") != "chat" and j.get("started", "") > stale
+                and (not sid or j.get("session") in (sid, None))]
+        if busy:
+            raise LookupError(f"Council {busy[-1]['job']} ({busy[-1]['stage']}) is still running. Call mnm_wait for it, "
+                              "then start the next one.")
     waiting = open_questions(state_dir, sid) if sid and stage == "claim" else []
     if waiting:  # a result is not reported over the Questioner's head
         raise LookupError(f"{len(waiting)} Socratic Questioner question(s) in this session are unanswered. Answer each with "
@@ -995,8 +1040,9 @@ def summary(rec: dict) -> dict:
     if q.get("questions"):
         nxt = ("Answer each open question with mnm_memory ['answer','--id',<id>,'--text',...,'--evidence',...]: run the check "
                "or experiment first when that answers it better, mark each number measured or guessed, and say 'unknown, "
-               "finding out costs X' or 'does not change the decision because Y' when that is the truth. Then mnm_council "
-               "stage=followup. A claim council and the end of the turn wait until they are answered.")
+               "finding out costs X', 'out of scope' or 'does not change the decision because Y' when that is the truth. A "
+               "claim council and the end of the turn wait until they are answered; answered is enough. Run mnm_council "
+               "stage=followup only when the answers changed something.")
         for x in rec.get("questions") or []:
             nxt += f"\n- {x['id']}: {x['q']}" + (f" (answered by the {x['answered_by']} in the debate)" if x.get("answered_by") else "")
     return {"job": rec["job"], "stage": rec["stage"], "status": rec["status"], "verdict": rec.get("verdict"),

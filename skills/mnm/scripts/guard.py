@@ -119,8 +119,10 @@ def _mem_entries(state: Path) -> List[dict]:
         return []
 
 
-def gate_state(state: Path, since: Optional[str] = None) -> dict:
-    """What still blocks ending the turn. `since` limits 'unreviewed work' to this session."""
+def gate_state(state: Path, since: Optional[str] = None, mnm_session: Optional[str] = None) -> dict:
+    """What still blocks ending the turn. `since` limits 'unreviewed work' to this session; `mnm_session`
+    is the MnM session this chat works in (only its questions block it; a chat that never used MnM
+    tools is never blocked by another chat's questions)."""
     import chain
 
     problems = []
@@ -156,17 +158,13 @@ def gate_state(state: Path, since: Optional[str] = None) -> dict:
     if last_work and last_work > last_council:
         problems.append(("unreviewed", "Work was recorded since the last council (runs, checks or findings). "
                          "Call mnm_council with stage `gate` (or `claim` if you are reporting a result) and mnm_wait."))
-    qs = [m for m in _mem_entries(state) if m.get("kind") == "question" and m.get("status") == "open" and m.get("who") == "questioner"]
-    if since:
-        qs = [m for m in qs if m.get("timestamp_utc", "") >= since]
-    else:
-        import sessions
-        cur = sessions.current(state)
-        qs = [m for m in qs if cur and m.get("session") == cur["id"]]
+    qs = [m for m in _mem_entries(state) if m.get("kind") == "question" and m.get("status") == "open"
+          and m.get("who") == "questioner" and mnm_session and m.get("session") == mnm_session]
     if qs:
-        problems.append(("questions", f"{len(qs)} Socratic Questioner question(s) are unanswered. Answer each with mnm_memory "
-                         "answer (run the check first if it costs minutes; 'unknown, finding out costs X' or 'does not change "
-                         "the decision because Y' are answers too), then mnm_council stage=followup: "
+        problems.append(("questions", f"{len(qs)} Socratic Questioner question(s) from your councils are unanswered. Answer "
+                         "each with mnm_memory answer (run the check first if it costs minutes; 'unknown, finding out costs X', "
+                         "'out of scope' or 'does not change the decision because Y' are answers too). Answered is enough to "
+                         "end the turn; run a followup council only if the answers changed something: "
                          + " ".join(f"{m['id']} ({m.get('text', '')[:90]})" for m in qs[-4:])))
     latest = max(done, key=lambda j: j.get("finished", ""), default=None)
     session_councils = [j for j in jobs if j.get("started", "") >= (since or "")]
@@ -284,8 +282,30 @@ def builder_mail(state: Path, mark: bool = True) -> Optional[str]:
             "\nAnswer them there with mnm_reply (reply_to = the id), then act on it.")
 
 
+def link_session(payload: dict, state: Path) -> None:
+    """Remember which MnM session this chat works in, from what mnm_start or mnm_council told it."""
+    if "mnm" not in str(payload.get("tool_name", "")).lower():
+        return
+    out = json.dumps(payload.get("tool_response") or payload.get("tool_output") or "")
+    m = re.search(r"(?:New|Continuing) session (s_[0-9a-f]{8})", out)
+    mnm_sid = m.group(1) if m else None
+    if not mnm_sid:
+        j = re.search(r"Council (c_[0-9a-f]+) started", out)
+        mnm_sid = _load(state / "council" / f"{j.group(1)}.json", {}).get("session") if j else None
+    if mnm_sid:
+        session = _load(state / "session.json", {})
+        session.setdefault("mnm", {})[payload.get("session_id") or "unknown"] = mnm_sid
+        _save(state / "session.json", session)
+
+
 def on_posttool(payload: dict, state: Optional[Path]) -> Optional[str]:
-    return builder_mail(state) if state else None
+    if not state:
+        return None
+    try:
+        link_session(payload, state)
+    except Exception:
+        pass
+    return builder_mail(state)
 
 
 def on_stop(payload: dict, state: Optional[Path]) -> Optional[str]:
@@ -296,8 +316,9 @@ def on_stop(payload: dict, state: Optional[Path]) -> Optional[str]:
         return "MnM guard (cannot end the turn yet):\n- " + mail
     guard = _load(state / "guard.json", {})
     sid = payload.get("session_id") or "unknown"
-    since = (_load(state / "session.json", {}).get("sessions") or {}).get(sid)
-    gs = gate_state(state, since)
+    sess = _load(state / "session.json", {})
+    since = (sess.get("sessions") or {}).get(sid)
+    gs = gate_state(state, since, (sess.get("mnm") or {}).get(sid))
     reasons = [msg for _, msg in gs["problems"]]
     latest = gs["latest_council"]
     final = last_assistant_text(payload)
