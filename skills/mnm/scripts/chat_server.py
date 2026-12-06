@@ -297,7 +297,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .ttl { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
   .ttl h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ttl .sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
-  .ttlbtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; }
+  .ttlbtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; white-space: nowrap; border-radius: 6px; }
+  .ttlbtn .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .ttlbtn::after { content: ""; flex: 0 0 auto; width: 6px; height: 6px; margin-top: -3px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); }
   .ttlbtn:hover::after { border-color: var(--text); }
   .ttlbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -720,6 +721,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .card-f { display: grid; gap: 8px; padding: 11px 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--body); }
   .card-f .lab { color: var(--muted); }
   .dmap { display: grid; gap: 4px; font-size: 12.5px; }
+  .unver { font-size: 12px; color: var(--warn, #d9a441); margin: 2px 0 4px; }
   .dedge { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
   .dedge .dn { color: var(--text); flex: 0 0 auto; }
   .dedge .ds { flex: 0 0 auto; }
@@ -1041,7 +1043,7 @@ function debateMap(c) {
   const edges = (c.edges || []).filter(e => e.to && c.roles[e.to] && c.roles[e.from] && STANCE[e.stance]);
   if (!edges.length) return "";
   const nm = r => esc(member(r).name.replace("Socratic ", ""));
-  return `<div class="dmap" role="list" aria-label="Debate">${edges.map(e => `<div class="dedge" role="listitem"><span class="dn">${nm(e.from)}</span><span class="ds s-${esc(e.stance)}">${esc(STANCE[e.stance][1].toLowerCase())}</span><span class="dn">${nm(e.to)}</span><span class="da">${esc(e.about || "")}</span></div>`).join("")}</div>`;
+  return `<div class="dmap" role="list" aria-label="Debate">${edges.map(e => `<div class="dedge" role="listitem"><span class="dn">${nm(e.from)}</span><span class="ds s-${esc(e.stance)}">${esc(STANCE[e.stance][1].toLowerCase())}</span><span class="dn">${nm(e.to)}</span><span class="da">${esc(String(e.about || "").replace(/[*_`]+/g, ""))}</span></div>`).join("")}</div>`;
 }
 function councilCard(c) {
   const ids = ROLE_ORDER.filter(r => c.roles[r]);
@@ -1208,7 +1210,7 @@ function questionsSummary() {
 
 /* ---------- Header ---------- */
 function renderHeader(d) {
-  $("title").textContent = d.title || "MnM";
+  $("title").innerHTML = `<span class="tt">${esc(d.title || "MnM")}</span>`; $("title").title = d.title || "MnM";
   const L = d.ledger, n = L ? L.rows.length : 0;
   $("sub").textContent = n ? `${n} run${n === 1 ? "" : "s"}` : "No runs yet";
   $("bestBtn").innerHTML = L && L.best
@@ -1220,12 +1222,16 @@ function renderHeader(d) {
 }
 
 /* ---------- Feed ---------- */
+function samePost(a, b) {  /* older MnM split one post on || into ids m_<ms>_<pid> with consecutive ms */
+  const pa = /^m_(\d+)_(\d+)$/.exec(a.id || ""), pb = /^m_(\d+)_(\d+)$/.exec(b.id || "");
+  return !!(pa && pb && pa[2] === pb[2] && +pb[1] - +pa[1] >= 0 && +pb[1] - +pa[1] <= 5);
+}
 function groupsOf(msgs) {
   const groups = [];
   for (const m of msgs) {
     const last = groups[groups.length - 1];
     const solo = m.who === "system" || m.who === "watchdog" || m.ask || (last && last.items[0].ask);
-    if (last && !solo && last.who === m.who && !m.reply_to && (last.items[0].exp_id || "") === (m.exp_id || "")) last.items.push(m);
+    if (last && !solo && last.who === m.who && !m.reply_to && samePost(last.items[last.items.length - 1], m)) last.items.push(m);
     else groups.push({ who: m.who, items: [m] });
   }
   return groups;
@@ -1243,6 +1249,7 @@ function eventHtml(m, fresh) {
     ${rest ? `<div class="ev-body"><div><div class="body">${render(rest)}</div></div></div>` : ""}
   </div>`;
 }
+const ROLE_IDS = ["scout", "reviewer", "questioner", "referee"];
 function renderFeed(d, stick) {
   const feed = $("feed"), col = $("feedCol");
   const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
@@ -1287,7 +1294,7 @@ function renderFeed(d, stick) {
     ].join("");
     html.push(`<article class="msg ${ruleOf(exp)}${fresh ? " new" : ""}" data-ids="${esc(ids)}">${tile(p)}<div class="mc">
       <div class="sig"><button class="role" type="button" data-who="${esc(p.id)}" title="${esc(model)}">${esc(p.name)}</button>${exp ? `<button class="run-ref" type="button" data-exp="${esc(exp)}">${esc(exp)}</button>` : ""}<time class="mono">${esc(head.time || "")}</time></div>
-      ${q}${body}</div><div class="tools">${tools}</div></article>`);
+      ${q}${g.items.some(m => m.unverified) ? `<div class="unver">Posted by the Builder in the ${esc(p.name)}'s name, not by a council</div>` : ""}${body}</div><div class="tools">${tools}</div></article>`);
   }
   const top = feed.scrollTop;
   const focus = document.activeElement?.closest?.(".ask") ? { id: document.activeElement.id, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
@@ -1702,10 +1709,8 @@ function noticeChanges(prev, d) {
   const was = prev.asks || {};
   const fresh = Object.values(d.asks || {}).filter(a => a.status === "open" && !(was[a.id]));
   if (fresh.length) alertUser("needs", fresh[0].question || "A question is waiting in the panel.");
-  const before = Object.fromEntries((prev.council || []).map(c => [c.job, c.status]));
-  const ended = (d.council || []).filter(c => c.status === "done" && before[c.job] === "running");
-  if (ended.length) alertUser("done", `Council ${ended[0].stage} finished${ended[0].verdict ? ": " + ended[0].verdict : ""}.`);
-  else if (d.turn_end && d.turn_end !== prev.turn_end) alertUser("done", "The agent finished its turn.");
+  /* chime only on a handoff: the agent's turn ended, or something needs the user. Councils finish often. */
+  if (d.turn_end && d.turn_end !== prev.turn_end) alertUser("done", "The agent finished its turn.");
 }
 function updateTitle(d) {
   const n = Object.values(d.asks || {}).filter(a => a.status === "open").length;
@@ -1973,6 +1978,37 @@ setInterval(() => poll(false), 1000);
 """
 
 
+COUNCIL_ROLES = ("scout", "reviewer", "questioner", "referee")
+
+
+def _norm_text(t: str) -> str:
+    return re.sub(r"\s+", " ", str(t or "")).strip()[:80]
+
+
+def _tag_council_posts(state_dir: Path, msgs: list) -> None:
+    """A council role's message carries council:<job>. Older MnM didn't tag them: find the council whose reply has
+    the same words. A role message that no council wrote is marked, so the user sees the Builder wrote it."""
+    loose = [m for m in msgs if m.get("who") in COUNCIL_ROLES and not str(m.get("evidence", "")).startswith("council:")]
+    if not loose:
+        return
+    said = {}
+    for f in (state_dir / "council").glob("c_*.json"):
+        try:
+            rec = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for role, slot in (rec.get("roles") or {}).items():
+            for data in (slot.get("parsed") or {}, ((slot.get("debate") or {}).get("parsed") or {})):
+                for c in data.get("chat") or []:
+                    said[(role, _norm_text(c))] = rec.get("job")
+    for m in loose:
+        job = said.get((m["who"], _norm_text(m.get("text"))))
+        if job:
+            m["evidence"] = f"council:{job}"
+        else:
+            m["unverified"] = True
+
+
 def read_state(state_dir: Path, ledger_path: Optional[Path], want: Optional[str] = None):
     """want: a session id, "earlier" for records from before sessions, or None for the newest session."""
     slist = sessions.all_sessions(state_dir)
@@ -1999,6 +2035,7 @@ def read_state(state_dir: Path, ledger_path: Optional[Path], want: Optional[str]
                 continue
             if sessions.belongs(m, sid):
                 msgs.append(m)
+    _tag_council_posts(state_dir, msgs)
 
     typing = []
     typing_file = state_dir / "typing.json"

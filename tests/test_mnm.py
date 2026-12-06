@@ -966,7 +966,7 @@ class TestEnforcement(unittest.TestCase):
                    "chat": ["Was warmup excluded?"]}
         errs = council.validate("questioner", details, self.proj, st, {"stage": "gate"})
         self.assertTrue(any("Zoom out" in e for e in errs))
-        self.assertEqual(council.validate("questioner", details, self.proj, st, {"stage": "followup"}), [])
+        self.assertFalse(any("Zoom out" in e for e in council.validate("questioner", details, self.proj, st, {"stage": "followup"})))
         five = dict(details, questions=[dict(details["questions"][0], level="cost")] * 5)
         self.assertTrue(any("1 to 4" in e for e in council.validate("questioner", five, self.proj, st, {"stage": "gate"})))
 
@@ -981,12 +981,41 @@ class TestEnforcement(unittest.TestCase):
         r = self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "claim", "--subject", "2x faster", "--wait", env=env, check=False)
         self.assertEqual(r.returncode, 3)
         self.assertIn("unanswered", r.stderr)
-        stop = self.py(GUARD, "stop", "--host", "claude", stdin=json.dumps({"cwd": str(self.proj), "session_id": "h1"})).stdout
-        self.assertIn("Socratic Questioner question(s) are unanswered", stop)
+        stop = lambda host: self.py(GUARD, "stop", "--host", "claude", stdin=json.dumps({"cwd": str(self.proj), "session_id": host})).stdout
+        self.assertNotIn("unanswered", stop("other-chat"), "another chat is never blocked by this chat's questions")
+        self.py(GUARD, "posttool", "--host", "claude", stdin=json.dumps({  # this chat started the MnM session
+            "cwd": str(self.proj), "session_id": "h1", "tool_name": "mcp__mnm__mnm_start",
+            "tool_response": [{"type": "text", "text": f"MnM started\nNew session {sid}"}]}))
+        self.assertIn("question(s) from your councils are unanswered", stop("h1"))
         for mid in re.findall(r"- (mem_\w+):", r.stderr):
             self.py(MEMORY, "answer", "--dir", ".mnm", "--id", mid, "--text", "Unknown; a 10x run costs 2 min", env=env)
         r = self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "claim", "--subject", "2x faster", "--wait", env=env)
         self.assertIn("questioner", json.loads(r.stdout)["roles"])
+
+        # A followup only narrows: no new lines of questioning, and a chain stops at 3 questions.
+        ids = []
+        for i in range(3):
+            args = ["add", "--dir", ".mnm", "--kind", "question", "--who", "questioner", "--text", f"chain {i}?"]
+            ids.append(json.loads(self.py(MEMORY, *(args + (["--parent", ids[-1]] if ids else []))).stdout)["id"])
+        fu = {"stage": "followup", "to_examine": [ids[1]]}
+        ok = {"examined": [{"id": ids[1], "action": "follow_up", "why": "rests on one machine"}],
+              "questions": [{"q": "Which machine?", "targets": "answer", "level": "detail", "parent": ids[1]}], "chat": ["Which machine?"]}
+        self.assertEqual(council.validate("questioner", ok, self.proj, st, fu), [])
+        wide = dict(ok, questions=ok["questions"] + [{"q": "Why this approach?", "targets": "plan", "level": "approach", "parent": None}])
+        self.assertTrue(any("new line of questioning" in e for e in council.validate("questioner", wide, self.proj, st, fu)))
+        deep = {"examined": [{"id": ids[2], "action": "follow_up", "why": "x"}],
+                "questions": [{"q": "And then?", "targets": "answer", "level": "detail", "parent": ids[2]}], "chat": ["And then?"]}
+        self.assertTrue(any("Settle" in e for e in council.validate("questioner", deep, self.proj, st, {"stage": "followup", "to_examine": [ids[2]]})))
+
+        # One council at a time per chat: a second one started in parallel is refused, not run twice.
+        slow = dict(env, MNM_FAKE_SLEEP="3")
+        first = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "followup", "--subject", "a", env=slow).stdout)
+        r = self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "followup", "--subject", "a", env=slow, check=False)
+        self.assertEqual(r.returncode, 3)
+        self.assertIn(f"Council {first['job']} (followup) is still running", r.stderr)
+        deadline = time.time() + 60
+        while time.time() < deadline and council.read_job(st, first["job"]).get("status") != "done":
+            time.sleep(0.3)
 
     def test_no_debate_when_the_roles_agree(self):
         self.set_models(["codex:gpt-test"])
@@ -1481,14 +1510,20 @@ class TestChatServer(unittest.TestCase):
                     "18420",
                 )
 
-                # Code-block-safe `||` split + provenance + evidence metadata
+                # Only a running council posts as a council role.
+                fake = run_py(CHAT, "post", "--dir", str(state_dir), "--who", "reviewer", "--text", "VERDICT: PASS", check=False)
+                self.assertEqual(fake.returncode, 2)
+                self.assertIn("only a running council", fake.stderr)
+                # One post is one message: a code-safe `||` only breaks paragraphs.
                 msg_id = run_py(
                     CHAT,
                     "post",
                     "--dir",
                     str(state_dir),
                     "--who",
-                    "questioner",
+                    "builder",
+                    "--provenance",
+                    "subagent",
                     "--exp",
                     "exp01",
                     "--source-model",
@@ -1523,15 +1558,16 @@ class TestChatServer(unittest.TestCase):
                 picker = [m for m in data["messages"] if m.get("ask")]
                 self.assertEqual([data["asks"][m["ask"]]["kind"] for m in picker], ["models"])
                 data["messages"] = [m for m in data["messages"] if not m.get("ask")]
-                self.assertEqual(len(data["messages"]), 3)
+                self.assertEqual(len(data["messages"]), 2)
                 self.assertIn("if (x || y) return;", data["messages"][0]["text"])
+                self.assertTrue(data["messages"][0]["text"].endswith("```\n\nOr just calibration?"))
                 self.assertEqual(data["messages"][0]["provenance"], "subagent")
-                self.assertNotIn("reactions", data["messages"][1])
-                self.assertEqual(data["messages"][1]["exp_id"], "exp01")
-                self.assertEqual(data["messages"][1]["artifact"], "reports/exp01_cal.json")
-                self.assertTrue(data["messages"][0].get("evidence"))  # every part links to its proof
-                self.assertEqual(data["messages"][2]["reply_to"], msg_id)
-                self.assertIn("reviewer", data["messages"][2]["mentions"])
+                self.assertNotIn("reactions", data["messages"][0])
+                self.assertEqual(data["messages"][0]["exp_id"], "exp01")
+                self.assertEqual(data["messages"][0]["artifact"], "reports/exp01_cal.json")
+                self.assertTrue(data["messages"][0].get("evidence"))
+                self.assertEqual(data["messages"][1]["reply_to"], msg_id)
+                self.assertIn("reviewer", data["messages"][1]["mentions"])
                 self.assertEqual(data["agents"]["questioner"]["tokens"], 18420)
                 self.assertEqual(data["agents"]["questioner"]["status"], "auditing")
 
