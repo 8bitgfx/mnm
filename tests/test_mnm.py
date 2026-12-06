@@ -708,6 +708,14 @@ class TestEnforcement(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.cfg = self.root / "config.json"
         self.env = dict(os.environ, MNM_CONFIG=str(self.cfg), MNM_COUNCIL_FAKE=str(FAKE_MODEL))
+        # Exercise CLI discovery on bare CI runners. The fake model handles every invocation.
+        cli_dir = self.root / "test-clis"
+        cli_dir.mkdir()
+        for cli in ("claude", "codex"):
+            stub = cli_dir / (cli + ".cmd" if os.name == "nt" else cli)
+            stub.write_text("@exit /b 1\n" if os.name == "nt" else "#!/bin/sh\nexit 1\n", encoding="ascii")
+            stub.chmod(0o755)
+        self.env["PATH"] = str(cli_dir) + os.pathsep + self.env.get("PATH", "")
         self.env.pop("MNM_REVIEWER", None)
         self.proj = self.root / "proj"
         (self.proj / ".mnm").mkdir(parents=True)
