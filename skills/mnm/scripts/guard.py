@@ -46,7 +46,7 @@ RULES = """MnM is active in this project. Rules enforced by hooks:
 - Reviews come only from `mnm_council` (stage consult/framing/stall/gate/claim/appraise). The stage picks the roles; you can't hand-pick one, and you can't write a reviewer's verdict yourself. Wait with `mnm_wait`.
 - Run checks through `mnm_check` / `mnm_ledger` / `mnm_memory` (or the scripts). Never edit `.mnm/` records by hand.
 - Before telling the user a result is better, faster, proved or significant, run `mnm_council` with stage `claim` and report its verdict, including KILL or FIX_FIRST.
-- You can't end your turn while a council is running, work since the last council is unreviewed, or a KILL is unreported."""
+- You can't end your turn while a council is running, work since the last council is unreviewed, a KILL is unreported, or the Socratic Questioner's questions are unanswered. Answer them with `mnm_memory answer`, then `mnm_council` stage `followup`."""
 
 
 def now_iso() -> str:
@@ -111,6 +111,14 @@ def _jsonl(path: Path) -> List[dict]:
     return out
 
 
+def _mem_entries(state: Path) -> List[dict]:
+    try:
+        import memory
+        return memory.load_entries(state)
+    except Exception:
+        return []
+
+
 def gate_state(state: Path, since: Optional[str] = None) -> dict:
     """What still blocks ending the turn. `since` limits 'unreviewed work' to this session."""
     import chain
@@ -148,6 +156,18 @@ def gate_state(state: Path, since: Optional[str] = None) -> dict:
     if last_work and last_work > last_council:
         problems.append(("unreviewed", "Work was recorded since the last council (runs, checks or findings). "
                          "Call mnm_council with stage `gate` (or `claim` if you are reporting a result) and mnm_wait."))
+    qs = [m for m in _mem_entries(state) if m.get("kind") == "question" and m.get("status") == "open" and m.get("who") == "questioner"]
+    if since:
+        qs = [m for m in qs if m.get("timestamp_utc", "") >= since]
+    else:
+        import sessions
+        cur = sessions.current(state)
+        qs = [m for m in qs if cur and m.get("session") == cur["id"]]
+    if qs:
+        problems.append(("questions", f"{len(qs)} Socratic Questioner question(s) are unanswered. Answer each with mnm_memory "
+                         "answer (run the check first if it costs minutes; 'unknown, finding out costs X' or 'does not change "
+                         "the decision because Y' are answers too), then mnm_council stage=followup: "
+                         + " ".join(f"{m['id']} ({m.get('text', '')[:90]})" for m in qs[-4:])))
     latest = max(done, key=lambda j: j.get("finished", ""), default=None)
     session_councils = [j for j in jobs if j.get("started", "") >= (since or "")]
     return {"problems": problems, "latest_council": latest, "running": running, "done": done,

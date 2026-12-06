@@ -76,13 +76,17 @@ packet, a memory id, or a written derivation. No evidence, no finding. PASS with
 {"examined": [{"id": "mem_... of an answer under ANSWERS TO EXAMINE", "action": "follow_up" | "settled",
                "why": "what the answer established, or what it left open"}],
  "questions": [{"q": "a question ending with ?", "targets": "the claim, exp_id, theorem or plan section",
+                "level": "approach" | "cost" | "feasibility" | "detail",
                 "parent": "mem_... id of the question this continues, or null"}],
  "disagreements": ["contradictions between claims and evidence, as statements"],
  "chat": ["1 to 3 of the questions, verbatim"]}
 Questions only: never suggest a method, fix or next step. Examine every answer you were given: either ask
 about the answer itself (a question whose parent is that id: the assumption it rests on, what it implies,
 the test that would tell) or settle it when more questions would not change the next decision. Then go
-deep where the answers exposed the most. Fewer, sharper questions beat a long batch.""",
+deep where the answers exposed the most. 1 to 4 questions, ranked by how much the answer could change.
+Outside a followup, at least one zooms out (level approach, cost or feasibility): why this approach and not
+the obvious other one; where the time or compute goes and what the floor is (a step took 129 s: what
+dominates it, could it be 10x less?); whether the target is possible at all (what bound or proof says so).""",
     "referee": """End your reply with one fenced ```json block:
 {"verdict": "ACCEPT" | "MAJOR_REVISION" | "REJECT",
  "shown": "one plain sentence: what the evidence actually shows, no adjectives",
@@ -124,6 +128,14 @@ receipt ids, or URLs for any factual claim; say plainly what you don't know.%(ex
 End your reply with one fenced ```json block:
 {"chat": ["1 to 3 short messages to the user"]}"""
 
+ANSWERS_NOTE = """
+
+# The Socratic Questioner's questions
+Answer the ones you can settle with evidence, so the team discusses instead of collecting questions: add
+"answers": [{"q": <question number>, "answer": "...", "evidence": "https://source | file:line | aud_/mem_ id |
+ran: <command> -> <output> | derivation: <steps>"}] to the json block. Skip any you can't settle; the Builder
+answers the rest."""
+
 DEBATE_VERDICT = '"verdict": "KILL" | "FIX_FIRST" | "PASS" (after reading the others; may be unchanged),\n '
 REFEREE_DEBATE_VERDICT = '"verdict": "ACCEPT" | "MAJOR_REVISION" | "REJECT" (after reading the others; may be unchanged),\n '
 STANCES = ("agree", "dispute", "refine")
@@ -134,6 +146,7 @@ REFEREE_VERDICTS = ("ACCEPT", "MAJOR_REVISION", "REJECT")
 AS_VERDICT = {"ACCEPT": "PASS", "MAJOR_REVISION": "FIX_FIRST", "REJECT": "KILL"}
 SEVERITY_ORDER = {"PASS": 0, "DONE": 0, "FIX_FIRST": 1, "INCOMPLETE": 1, "KILL": 2}
 
+LEVELS = ("approach", "cost", "feasibility", "detail")
 SUGGESTION_RE = re.compile(r"^\s*(try|use|switch|add|replace|consider|you should|we should|i suggest|i recommend|recommend|instead)\b", re.I)
 
 
@@ -243,10 +256,12 @@ def build_prompt(state_dir: Path, rec: dict, role: str, contract: Optional[str] 
 def debate_prompt(state_dir: Path, rec: dict, role: str, others: List[str]) -> str:
     def reply(r: str) -> str:
         return json.dumps(rec["roles"][r].get("parsed") or {}, indent=1)[:12_000]
+    asked = _asked(rec) if role != "questioner" and "questioner" in others else []
     contract = DEBATE_CONTRACT % {
         "others": '" | "'.join(others),
         "verdict": DEBATE_VERDICT if role == "reviewer" else REFEREE_DEBATE_VERDICT if role == "referee" else "",
-        "extra": " As Socratic Questioner, every point is a question ending with ?" if role == "questioner" else "",
+        "extra": " As Socratic Questioner, every point is a question ending with ?" if role == "questioner" else
+                 (ANSWERS_NOTE + "\n" + "\n".join(f"{i}. {q}" for i, q in enumerate(asked, 1))) if asked else "",
     }
     debate = [f"# Round 1: your reply ({role})\n```json\n{reply(role)}\n```"]
     debate += [f"## Reply from the {r.capitalize()}\n```json\n{reply(r)}\n```" for r in others]
@@ -477,8 +492,8 @@ def validate(role: str, data: Optional[dict], project: Path, state_dir: Path, re
                 errs.append(f"answer {mid} is settled without saying why.")
             elif x.get("action") not in ("follow_up", "settled"):
                 errs.append(f"answer {mid}: action must be follow_up or settled.")
-        if len(qs) > 6:
-            errs.append(f"{len(qs)} questions: keep the 1 to 4 that would change a decision, never more than 6.")
+        if len(qs) > 4:
+            errs.append(f"{len(qs)} questions: keep the 1 to 4 that would change a decision. Nobody answers a long batch.")
         if not qs and not (to_examine and all((examined.get(m) or {}).get("action") == "settled" for m in to_examine)):
             errs.append("No questions.")
         for i, q in enumerate(qs):
@@ -487,6 +502,13 @@ def validate(role: str, data: Optional[dict], project: Path, state_dir: Path, re
                 errs.append(f"question {i + 1} is not a question: '{text[:80]}'")
             elif SUGGESTION_RE.search(text):
                 errs.append(f"question {i + 1} is a suggestion in disguise: '{text[:80]}'")
+            if isinstance(q, dict) and q.get("level", "detail") not in LEVELS:
+                errs.append(f"question {i + 1}: level must be one of {', '.join(LEVELS)}.")
+        stage = (rec or {}).get("stage")
+        if qs and stage not in ("followup", None) and all(isinstance(q, dict) and q.get("level", "detail") == "detail" for q in qs):
+            errs.append("Every question is a detail. Zoom out in at least one: approach (why this way and not the obvious "
+                        "other one?), cost (where does the time go, what is the floor, could it be 10x less?) or "
+                        "feasibility (is the target possible at all, and what bound or proof says so?).")
     elif role == "referee":
         errs += _validate_referee(data, project, state_dir, rec)
     elif role == "scout":
@@ -549,6 +571,17 @@ def validate_debate(role: str, data: Optional[dict], others: List[str], project:
         if r.get("stance") in ("dispute", "refine") and not (
                 ev.startswith(("http://", "https://")) or _evidence_ok(ev, project, state_dir) or _quote_ok(ev, rec, state_dir)):
             errs.append(f"response {i + 1} ({r.get('stance')} to {r.get('to')}) has no checkable evidence.")
+    asked = _asked(rec) if rec else []
+    for i, a in enumerate(data.get("answers") or []):
+        n = a.get("q") if isinstance(a, dict) else None
+        if role == "questioner" or not isinstance(n, int) or not 1 <= n <= len(asked):
+            errs.append(f"answer {i + 1}: `q` must be the number of one of the Socratic Questioner's questions (1 to {len(asked)}).")
+            continue
+        ev = str(a.get("evidence", "")).strip()
+        if not str(a.get("answer", "")).strip():
+            errs.append(f"answer {i + 1} is empty.")
+        elif not (ev.startswith(("http://", "https://")) or _evidence_ok(ev, project, state_dir) or _ran_ok(ev)):
+            errs.append(f"answer {i + 1} (to question {n}) has no checkable evidence.")
     if role == "reviewer" and "verdict" in data and data["verdict"] not in ("KILL", "FIX_FIRST", "PASS"):
         errs.append("`verdict` must be KILL, FIX_FIRST or PASS.")
     if role == "referee" and "verdict" in data and data["verdict"] not in REFEREE_VERDICTS:
@@ -615,10 +648,27 @@ def _answered_ids(state_dir: Path) -> List[str]:
     try:
         sys.path.insert(0, str(SCRIPTS_DIR))
         import memory
-        return [e["id"] for e in memory.load_entries(state_dir)
-                if e.get("kind") == "question" and e.get("status") == "answered"][-8:]
+        return [e["id"] for e in memory.session_questions(memory.load_entries(state_dir), "answered")][-8:]
     except Exception:
         return []
+
+
+def open_questions(state_dir: Path, sid: Optional[str] = None) -> List[dict]:
+    """The Socratic Questioner's questions in this session that nobody has answered yet."""
+    try:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import memory
+        return [e for e in memory.session_questions(memory.load_entries(state_dir), "open", sid) if e.get("who") == "questioner"]
+    except Exception:
+        return []
+
+
+def _asked(rec: dict) -> List[str]:
+    """The Socratic Questioner's round-1 questions, in order (the debate numbers them from 1)."""
+    q = (rec.get("roles") or {}).get("questioner") or {}
+    if q.get("status") != "OK":
+        return []
+    return [str(x.get("q", "")) if isinstance(x, dict) else str(x) for x in (q.get("parsed") or {}).get("questions") or []]
 
 
 def conflict(rec: dict) -> Optional[str]:
@@ -683,10 +733,12 @@ def run_debate(state_dir: Path, rec: dict, role: str, others: List[str], lock: t
         lambda d: validate_debate(role, d, others, project, state_dir, rec), "debating", role in CHECK_ROLES)
     if status == "REJECTED" and isinstance(data, dict):
         keep = [r for r in data.get("responses") or []
-                if not validate_debate(role, dict(data, responses=[r]), others, project, state_dir, rec)]
-        dropped = len(data.get("responses") or []) - len(keep)
-        trial = dict(data, responses=keep)
-        if keep and dropped and not validate_debate(role, trial, others, project, state_dir, rec):
+                if not validate_debate(role, dict(data, responses=[r], answers=[]), others, project, state_dir, rec)]
+        good = [a for a in data.get("answers") or []
+                if not validate_debate(role, dict(data, responses=[], answers=[a]), others, project, state_dir, rec)]
+        dropped = len(data.get("responses") or []) - len(keep) + len(data.get("answers") or []) - len(good)
+        trial = dict(data, responses=keep, answers=good)
+        if (keep or good) and dropped and not validate_debate(role, trial, others, project, state_dir, rec):
             data, status = trial, "OK"
             deb["dropped"] = dropped  # shown in Details; the valid points still count
     with lock:
@@ -707,16 +759,19 @@ def run_debate(state_dir: Path, rec: dict, role: str, others: List[str], lock: t
 
 # ---------------------------------------------------------------- recording results
 
-def _py(script: str, *args: str, cwd: Path) -> None:
-    subprocess.run([sys.executable, str(SCRIPTS_DIR / script), *args], capture_output=True, text=True, **NO_WINDOW,
-                   stdin=subprocess.DEVNULL, cwd=str(cwd), timeout=60)
+def _py(script: str, *args: str, cwd: Path) -> str:
+    r = subprocess.run([sys.executable, str(SCRIPTS_DIR / script), *args], capture_output=True, text=True, **NO_WINDOW,
+                       stdin=subprocess.DEVNULL, cwd=str(cwd), timeout=60)
+    return r.stdout or ""
 
 
 def record(state_dir: Path, rec: dict) -> None:
     project = state_dir.parent
     d = str(state_dir)
     tag = f"council:{rec['job']}"
-    for role, slot in rec["roles"].items():
+    qids: List[Optional[str]] = []  # memory ids of this round's questions, so the others' answers attach to them
+    by: Dict[int, str] = {}  # question number -> the role that answered it in the debate
+    for role, slot in sorted(rec["roles"].items(), key=lambda kv: kv[0] != "questioner"):
         data = slot.get("parsed") or {}
         if slot["status"] != "OK":
             continue
@@ -727,10 +782,15 @@ def record(state_dir: Path, rec: dict) -> None:
                 outcome = ("settled by the Socratic Questioner: " if x.get("action") == "settled" else "followed up: ") + str(x.get("why", ""))
                 _py("memory.py", "resolve", "--dir", d, "--id", str(x["id"]), "--outcome", outcome[:500], cwd=project)
             for q in data.get("questions") or []:
-                args = ["add", "--dir", d, "--kind", "question", "--who", "questioner", "--text", str(q.get("q", "")), "--tags", tag]
+                q = q if isinstance(q, dict) else {"q": str(q)}
+                args = ["add", "--dir", d, "--kind", "question", "--who", "questioner", "--text", str(q.get("q", "")),
+                        "--tags", f"{tag},level:{q.get('level') or 'detail'}"]
                 if q.get("parent"):
                     args += ["--parent", str(q["parent"])]
-                _py("memory.py", *args, cwd=project)
+                try:
+                    qids.append(json.loads(_py("memory.py", *args, cwd=project).strip().splitlines()[-1])["id"])
+                except Exception:
+                    qids.append(None)
             for dis in data.get("disagreements") or []:
                 _py("memory.py", "add", "--dir", d, "--kind", "disagreement", "--who", "questioner", "--text", str(dis), "--tags", tag, cwd=project)
         elif role == "scout":
@@ -758,6 +818,15 @@ def record(state_dir: Path, rec: dict) -> None:
                     _py("memory.py", "add", "--dir", d, "--kind", "disagreement", "--who", role, "--text",
                         f"{role} disputes {r.get('to')}: {r.get('about', '')} -> {r.get('point', '')} Evidence: {r.get('evidence', '')}",
                         "--tags", tag, cwd=project)
+            for x in (deb.get("parsed") or {}).get("answers") or []:  # a peer settled one of the Questioner's questions
+                n = x.get("q") if isinstance(x, dict) else None
+                if isinstance(n, int) and 1 <= n <= len(qids) and qids[n - 1] and n not in by:
+                    _py("memory.py", "answer", "--dir", d, "--id", qids[n - 1], "--who", role, "--text", str(x.get("answer", "")),
+                        "--evidence", str(x.get("evidence", "")), cwd=project)
+                    by[n] = role
+    asked = _asked(rec)
+    rec["questions"] = [{"id": i, "q": asked[n - 1] if n <= len(asked) else "", "answered_by": by.get(n)}
+                        for n, i in enumerate(qids, 1) if i]
 
     statuses = {r: s["status"] for r, s in rec["roles"].items()}
     rev = rec["roles"].get("reviewer")
@@ -825,6 +894,12 @@ def start_job(state_dir: Path, stage: str, subject: str, files: List[str], domai
                          "cross_family": pick["cross_family"]} for r in roles}}
     rec.update(extra or {})
     sid = rec.get("session") or os.environ.get("MNM_SESSION")
+    waiting = open_questions(state_dir, sid) if sid and stage == "claim" else []
+    if waiting:  # a result is not reported over the Questioner's head
+        raise LookupError(f"{len(waiting)} Socratic Questioner question(s) in this session are unanswered. Answer each with "
+                          "mnm_memory answer (evidence, or 'unknown, finding out costs X', or 'does not change the decision "
+                          "because Y'), run mnm_council stage=followup, then the claim:\n"
+                          + "\n".join(f"- {e['id']}: {e['text']}" for e in waiting[-8:]))
     if sid:
         import sessions
         rec["session"] = sid
@@ -916,12 +991,14 @@ def summary(rec: dict) -> dict:
             roles[r]["debate"] = {"status": deb.get("status"), "responses": (deb.get("parsed") or {}).get("responses"),
                                   "verdict": (deb.get("parsed") or {}).get("verdict")}
     q = rec["roles"].get("questioner", {}).get("parsed") or {}
+    nxt = None
     if q.get("questions"):
-        nxt = ("Answer the questions worth answering with mnm_memory ['answer','--id',<question mem id>,'--text',...,'--evidence',...] "
-               "(ids: mnm_memory ['list','--kind','question']), run an experiment first when that would answer it better, "
-               "then mnm_council stage=followup so the Socratic Questioner examines your answers.")
-    else:
-        nxt = None
+        nxt = ("Answer each open question with mnm_memory ['answer','--id',<id>,'--text',...,'--evidence',...]: run the check "
+               "or experiment first when that answers it better, mark each number measured or guessed, and say 'unknown, "
+               "finding out costs X' or 'does not change the decision because Y' when that is the truth. Then mnm_council "
+               "stage=followup. A claim council and the end of the turn wait until they are answered.")
+        for x in rec.get("questions") or []:
+            nxt += f"\n- {x['id']}: {x['q']}" + (f" (answered by the {x['answered_by']} in the debate)" if x.get("answered_by") else "")
     return {"job": rec["job"], "stage": rec["stage"], "status": rec["status"], "verdict": rec.get("verdict"),
             "verdict_round1": rec.get("verdict_round1"), "referee": rec.get("referee"),
             "debate": rec.get("debate_reason"), "next": nxt,

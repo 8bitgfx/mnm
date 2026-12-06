@@ -95,6 +95,13 @@ def load_entries(state_dir: Path) -> List[dict]:
     return [items[rid] for rid in order if rid in items]
 
 
+def session_questions(entries: List[dict], status: str, sid: Optional[str] = None) -> List[dict]:
+    """This chat's questions with that status (every question when no session is set)."""
+    sid = sid if sid is not None else os.environ.get("MNM_SESSION")
+    return [e for e in entries if e.get("kind") == "question" and e.get("status") == status
+            and (not sid or e.get("session") == sid)]
+
+
 def cmd_add(args: argparse.Namespace) -> None:
     state_dir = Path(args.dir).resolve()
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -386,8 +393,8 @@ def cmd_packet(args: argparse.Namespace) -> None:
     unchecked_proofs = [e for e in proofs if e.get("status") == "claimed"]
     regimes = [e for e in entries if e.get("kind") == "regime"]
     hypotheses = [e for e in entries if e.get("kind") == "hypothesis" and e.get("status") == "open"]
-    questions = [e for e in entries if e.get("kind") == "question" and e.get("status") == "open"]
-    answered = [e for e in entries if e.get("kind") == "question" and e.get("status") == "answered"]
+    questions = session_questions(entries, "open")  # other chats' questions stay in their own sessions
+    answered = session_questions(entries, "answered")
     reopened = [e for e in entries if e.get("status") == "reopened"]
     # Settled answers: checked proofs plus anything resolved. Shown so nobody re-asks them,
     # each with the evidence that would reopen it. Reopened items drop out of this list.
