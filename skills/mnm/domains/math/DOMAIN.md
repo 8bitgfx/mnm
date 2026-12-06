@@ -32,6 +32,6 @@ A passing check proves the Lean statement, not your claim. The receipt includes 
 
 Statement fidelity (definitions match the informal ones; hypotheses are satisfiable, so the theorem is not vacuous; `Nat` subtraction and division by zero behave as intended); every case covered; constants and bounds tight where claimed; no circular use of the result.
 
-## Questioner adds
+## Socratic Questioner adds
 
 Is this the interesting statement, or a special case of a known one? Which hypothesis is doing the work, and is it necessary? What is the extremal or boundary example? Does the proof idea generalise, and to what?

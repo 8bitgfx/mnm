@@ -26,7 +26,7 @@ For training, evaluating or fine-tuning models: tables, text, code, images, LLMs
 5. **Timing.** Preprocessing left out of wall time (`ZERO_WALL_CHEAT`), unequal hardware.
 6. **Weak baselines.** Unequal budgets, missing standard tuning, a restricted blend against an unconstrained stack.
 
-## Questioner adds
+## Socratic Questioner adds
 
 Which statistical assumption does the method rely on (i.i.d., stationarity, smoothness, Markov property), and what breaks when the data violates it? Did ranking improve or only calibration? Given the error slices and falsified ideas, what caps performance now: representation, inductive bias, loss, optimisation, or missing signal?
 

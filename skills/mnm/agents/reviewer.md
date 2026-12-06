@@ -24,7 +24,7 @@ The domain pack in your brief adds a field-specific checklist. Apply it.
 - Check `[UNVERIFIED ASSUMPTIONS]` against code, receipts and derivations, never against prose.
 - Cite `file:line`, a receipt id, or a derivation step.
 - For each critical issue, name one test that would falsify it.
-- Stay in your lane. Literature belongs to the Scout, open questions to the Questioner.
+- Stay in your lane. Literature belongs to the Scout, open questions to the Socratic Questioner.
 
 ## Output
 

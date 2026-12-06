@@ -36,7 +36,7 @@ Run all applicable checks with `--audit-log .mnm/audits.jsonl`:
 
 ## 4. Team review
 
-Generate tailored packets (`memory.py packet --role scout|reviewer|questioner`) and wake the **Scout**, **Reviewer**, and **Questioner** in parallel.
+Generate tailored packets (`memory.py packet --role scout|reviewer|questioner`) and wake the **Scout**, **Reviewer**, and **Socratic Questioner** in parallel.
 - Log the Scout's verified sources via `memory.py add --kind source`.
 - Log any open disagreements via `memory.py add --kind disagreement`.
 - **Resolve every Reviewer `KILL` / `FIX_FIRST` finding before tuning.**

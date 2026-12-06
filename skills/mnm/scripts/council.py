@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MnM council: runs the Scout, Reviewer and Questioner on real models, in parallel.
+"""MnM council: runs the Scout, Reviewer and Socratic Questioner on real models, in parallel.
 
 The stage decides who reviews; the Builder cannot hand-pick one role. Each role runs in a
 read-only CLI session (claude -p, codex exec, gemini -p) on the model the user chose, from
@@ -203,7 +203,7 @@ def debate_prompt(state_dir: Path, rec: dict, role: str, others: List[str]) -> s
     contract = DEBATE_CONTRACT % {
         "others": '" | "'.join(others),
         "verdict": DEBATE_VERDICT if role == "reviewer" else "",
-        "extra": " As Questioner, every point is a question ending with ?" if role == "questioner" else "",
+        "extra": " As Socratic Questioner, every point is a question ending with ?" if role == "questioner" else "",
     }
     debate = [f"# Round 1: your reply ({role})\n```json\n{reply(role)}\n```"]
     debate += [f"## Reply from the {r.capitalize()}\n```json\n{reply(r)}\n```" for r in others]
@@ -348,7 +348,7 @@ def chat_contract(state_dir: Path, rec: dict, role: str) -> str:
                 hist.append(f"{m.get('who')}: {str(m.get('text', ''))[:600]}")
     except (OSError, ValueError):
         pass
-    extra = (" As the Questioner, answer what they asked, then ask the one question that matters most."
+    extra = (" As the Socratic Questioner, answer what they asked, then ask the one question that matters most."
              if role == "questioner" else "")
     return CHAT_CONTRACT % {"message": rec["subject"], "history": "\n".join(hist[-20:]) or "(none)",
                             "Role": role.capitalize(), "extra": extra}
@@ -470,14 +470,14 @@ def conflict(rec: dict) -> Optional[str]:
     rev, que, sco = ok.get("reviewer"), ok.get("questioner"), ok.get("scout")
     if rev is not None:
         if que and que.get("disagreements"):
-            return "the Questioner found contradictions the Reviewer has to weigh"
+            return "the Socratic Questioner found contradictions the Reviewer has to weigh"
         if sco and any(f.get("status") in ("EXISTS", "PARTIAL") for f in sco.get("findings") or []):
             return "the Scout found prior work that may change the verdict"
         if rev.get("verdict") in ("KILL", "FIX_FIRST") and (que or sco):
             return f"the Reviewer said {rev.get('verdict')}; the others may know why it holds or not"
         return None
     if que and sco and any(f.get("status") == "EXISTS" for f in sco.get("findings") or []):
-        return "the Scout says this already exists; the Questioner's premises may not hold"
+        return "the Scout says this already exists; the Socratic Questioner's premises may not hold"
     return None
 
 
@@ -551,7 +551,7 @@ def record(state_dir: Path, rec: dict) -> None:
             for x in data.get("examined") or []:
                 if not isinstance(x, dict) or not x.get("id"):
                     continue
-                outcome = ("settled by the Questioner: " if x.get("action") == "settled" else "followed up: ") + str(x.get("why", ""))
+                outcome = ("settled by the Socratic Questioner: " if x.get("action") == "settled" else "followed up: ") + str(x.get("why", ""))
                 _py("memory.py", "resolve", "--dir", d, "--id", str(x["id"]), "--outcome", outcome[:500], cwd=project)
             for q in data.get("questions") or []:
                 args = ["add", "--dir", d, "--kind", "question", "--who", "questioner", "--text", str(q.get("q", "")), "--tags", tag]
@@ -714,7 +714,7 @@ def summary(rec: dict) -> dict:
     if q.get("questions"):
         nxt = ("Answer the questions worth answering with mnm_memory ['answer','--id',<question mem id>,'--text',...,'--evidence',...] "
                "(ids: mnm_memory ['list','--kind','question']), run an experiment first when that would answer it better, "
-               "then mnm_council stage=followup so the Questioner examines your answers.")
+               "then mnm_council stage=followup so the Socratic Questioner examines your answers.")
     else:
         nxt = None
     return {"job": rec["job"], "stage": rec["stage"], "status": rec["status"], "verdict": rec.get("verdict"),

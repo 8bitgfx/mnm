@@ -61,7 +61,7 @@ TOOLS = [
          "routing": {"type": "string", "enum": ["cross-family", "same"]},
          "user_said": {"type": "string", "description": "The user's words, quoted"}},
          "required": ["frontier", "user_said"]}},
-    {"name": "mnm_council", "description": "Run the review team for a stage, in parallel, on the user's models. consult/framing/stall: Scout + Questioner. gate/claim/appraise: Scout + Reviewer + Questioner. Returns a job id; then call mnm_wait.",
+    {"name": "mnm_council", "description": "Run the review team for a stage, in parallel, on the user's models. consult/framing/stall: Scout + Socratic Questioner. gate/claim/appraise: Scout + Reviewer + Socratic Questioner. Returns a job id; then call mnm_wait.",
      "inputSchema": {"type": "object", "properties": {
          "stage": {"type": "string", "enum": list(council.STAGES)},
          "subject": {"type": "string", "description": "What to review: the claim, plan, result or diff, with exact numbers, exp ids and receipt ids"},

@@ -22,7 +22,7 @@ python "<skill_dir>/scripts/checks.py" bench-compare --base bench.json --base-na
 
 Dead-code elimination or constant folding in microbenchmarks; warm vs cold caches; debug vs release builds; CPU turbo, thermal throttling and laptop power modes; JIT and GC warm-up; different inputs or sizes between versions; I/O cached in one run only; a speed-up that only holds at one size; precision or semantics quietly changed.
 
-## Questioner adds
+## Socratic Questioner adds
 
 Is this the bottleneck the user feels, or the one that was easy to measure? Does the gain survive at real sizes and on other hardware? Is there an algorithmic change (complexity, data layout, avoiding the work) that makes this micro-optimisation unnecessary?
 

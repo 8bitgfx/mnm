@@ -18,7 +18,7 @@ bad = mode == "always_bad" or (mode == "bad_first" and not retry)
 if "# Debate round" in prompt:
     import re
     others = [o.lower() for o in re.findall(r"## Reply from the (\w+)", prompt)]
-    me = "reviewer" if "You are the Reviewer" in prompt else "questioner" if "You are the Questioner" in prompt else "scout"
+    me = "reviewer" if "You are the Reviewer" in prompt else "questioner" if "You are the Socratic Questioner" in prompt else "scout"
     if bad or os.environ.get("MNM_FAKE_DEBATE") == "bad":
         out = {"responses": [{"to": "nobody", "stance": "shrug", "point": ""}], "chat": ["meh"]}
     elif me == "questioner":
@@ -40,7 +40,7 @@ elif "You are the Reviewer" in prompt:
                "verified": [], "chat": ["Timing at bench.py:2 excludes warmup."]}
         if os.environ.get("MNM_FAKE_AGREE"):
             out = {"verdict": "PASS", "findings": [], "verified": [], "chat": ["Nothing to fix."]}
-elif "You are the Questioner" in prompt:
+elif "You are the Socratic Questioner" in prompt:
     if bad:
         out = {"questions": [{"q": "Try a bigger cache."}], "chat": ["Try a bigger cache."]}
     else:
