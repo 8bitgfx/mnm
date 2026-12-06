@@ -124,8 +124,8 @@ MEMBERS = {
     },
     "questioner": {
         "id": "questioner",
-        "name": "Questioner",
-        "role": "Asks what a result actually proves. Never proposes fixes.",
+        "name": "Socratic Questioner",
+        "role": "Socratic method: draws out what a claim really commits you to, until a contradiction or a tested answer. Never proposes fixes.",
         "default_model": "",
         "default_provider": "",
         "default_task": "Questioning the latest claim",

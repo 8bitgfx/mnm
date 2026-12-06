@@ -21,11 +21,11 @@ MnM is a skill you install into your agent. It doesn't tell the agent how to thi
   - **ML:** catches data leaks, near-duplicates across splits and model judges that disagree with people.
   - **Science:** catches underpowered studies and uncorrected multiple tests.
 - **Enforced, not suggested.** `install` adds an MnM tool server and guard hooks to Claude Code, Codex and Gemini CLI. Reviews run the whole team, in parallel, on the models you chose. The agent can't pick one reviewer, write a verdict itself, edit the records, or end its turn with unreviewed work or a hidden `KILL`. On first use, MnM asks you which models to use, and opens the chat panel in your browser.
-- **Reviews that have to show their work.** A finding without a real `file:line`, receipt or derivation, a Scout source without a URL, or a Questioner "question" that is really a suggestion is sent back. If it still fails, it is marked rejected instead of recorded.
-- **Questions that go somewhere.** Answer the Questioner (`mnm_memory answer`) and stage `followup` examines each answer: it asks the next question under it, or settles it with a reason. Debates between reviewers run only when they conflict (a `KILL`, a contradiction, prior work found), and can be switched off with `"debate": false`.
+- **Reviews that have to show their work.** A finding without a real `file:line`, receipt or derivation, a Scout source without a URL, or a Socratic Questioner "question" that is really a suggestion is sent back. If it still fails, it is marked rejected instead of recorded.
+- **Questions that go somewhere.** Answer the Socratic Questioner (`mnm_memory answer`) and stage `followup` examines each answer: it asks the next question under it, or settles it with a reason. Debates between reviewers run only when they conflict (a `KILL`, a contradiction, prior work found), and can be switched off with `"debate": false`.
 - **A panel you can talk to.** `@scout`, `@reviewer` or `@questioner` in the panel gets a reply from that role; anything else reaches the Builder before its turn ends. The panel shows who is searching, reviewing, rewriting or debating, a Details view per message, and cards for choosing models, confirming a plan or saving an API key to the OS vault (DPAPI, Keychain, Secret Service). It chimes when it needs you.
 - **Memory that can change its mind.** Every claim is labelled measured, proved or untested. A proof counts only once it is checked. New contradicting evidence reopens a settled finding.
-- **A small team.** A Scout finds what is already known. A Reviewer checks the proofs, code and numbers. A Questioner keeps asking what the result actually shows, as long as the questions keep changing decisions. Reviews can come from another model family, so they don't share your agent's blind spots.
+- **A small team.** A Scout finds what is already known. A Reviewer checks the proofs, code and numbers. A Socratic Questioner keeps asking what the result actually shows, as long as the questions keep changing decisions. Reviews can come from another model family, so they don't share your agent's blind spots.
 - **Room to grow.** Agents can write their own checks for the problem at hand. A new check is trusted only after it catches a planted error and passes a clean case.
 - **A chat panel** where you can watch all of it and step in: `@reviewer does that lemma need n > 0?`
 
@@ -86,7 +86,7 @@ Anything else uses the core alone: questioning, prior-art search, memory and rev
 ## How it works
 
 1. **Understand first.** The agent states the problem, what "right" means and what would prove it wrong.
-2. **Frame it more than one way.** For hard problems, 2 or 3 drafts are written without seeing each other. The Questioner asks where they disagree before the agent picks one.
+2. **Frame it more than one way.** For hard problems, 2 or 3 drafts are written without seeing each other. The Socratic Questioner asks where they disagree before the agent picks one.
 3. **Pick the cheapest decisive method.** Derive it, look it up, simulate it or run it, whichever settles the question for the least cost.
 4. **Check claims, not thinking.** Gates apply to what gets claimed. A result is only marked best once its receipts pass. The Watchdog (`ledger.py`, no model, no tokens) flags noise, overfitting and missing checks on every run.
 

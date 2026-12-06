@@ -292,7 +292,7 @@ def _format_question(e: dict) -> str:
 
 
 def cmd_answer(args: argparse.Namespace) -> None:
-    """The Builder's answer to one question. The Questioner examines it next (council stage followup)."""
+    """The Builder's answer to one question. The Socratic Questioner examines it next (council stage followup)."""
     state_dir = Path(args.dir).resolve()
     entries = {e["id"]: e for e in load_entries(state_dir)}
     q = entries.get(args.id)
@@ -307,7 +307,7 @@ def cmd_answer(args: argparse.Namespace) -> None:
            "evidence": (args.evidence or "").strip(), "by": args.who}
     chain.append(memory_file(state_dir), [rec])
     print(json.dumps({"id": args.id, "status": "answered",
-                      "next": "Run mnm_council stage=followup: the Questioner examines the answer."}))
+                      "next": "Run mnm_council stage=followup: the Socratic Questioner examines the answer."}))
 
 
 def _format_answered(e: dict) -> str:
@@ -560,7 +560,7 @@ def main() -> None:
     pr.add_argument("--outcome", required=True)
     pr.set_defaults(func=cmd_resolve)
 
-    pw = sub.add_parser("answer", help="Answer a question (Builder). The Questioner examines the answer next: council stage followup")
+    pw = sub.add_parser("answer", help="Answer a question (Builder). The Socratic Questioner examines the answer next: council stage followup")
     pw.add_argument("--dir", default=".mnm")
     pw.add_argument("--id", required=True)
     pw.add_argument("--text", required=True)
