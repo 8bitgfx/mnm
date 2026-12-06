@@ -38,6 +38,10 @@ if str(SCRIPTS_DIR) not in sys.path:
 import mnmconfig  # noqa: E402
 from audit import write_receipt  # noqa: E402
 
+# Windows: a process without a console makes every console child (python, claude, codex) open a
+# visible window. CREATE_NO_WINDOW gives children a hidden console instead.
+NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
+
 # Who reviews at each stage. Fixed: the Builder can't drop a role.
 STAGES = {
     "consult": ("scout", "questioner"),      # planning, nothing run yet
@@ -124,7 +128,7 @@ def _packet(state_dir: Path, role: str, ledger: Optional[str]) -> str:
     if ledger:
         cmd += ["--ledger", ledger]
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=60, cwd=str(state_dir.parent)).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=60, cwd=str(state_dir.parent), **NO_WINDOW).stdout
     except Exception as e:  # the packet is helpful, not essential
         return f"(packet unavailable: {e})"
 
@@ -187,7 +191,7 @@ def call_model(cli: str, model: str, prompt: str, project: Path) -> str:
     try:
         cmd = cli_command(cli, model, project, out_file)
         exe = shutil.which(cmd[0]) or cmd[0]
-        proc = subprocess.run([exe] + cmd[1:], input=prompt, capture_output=True, text=True,
+        proc = subprocess.run([exe] + cmd[1:], input=prompt, capture_output=True, text=True, **NO_WINDOW,
                               encoding="utf-8", errors="replace", timeout=ROLE_TIMEOUT_S, cwd=str(project), env=env)
         text = out_file.read_text(encoding="utf-8", errors="replace") if out_file.stat().st_size else ""
         text = text or proc.stdout or ""
@@ -316,7 +320,7 @@ def run_role(state_dir: Path, rec: dict, role: str, lock: threading.Lock) -> Non
 # ---------------------------------------------------------------- recording results
 
 def _py(script: str, *args: str, cwd: Path) -> None:
-    subprocess.run([sys.executable, str(SCRIPTS_DIR / script), *args], capture_output=True, text=True,
+    subprocess.run([sys.executable, str(SCRIPTS_DIR / script), *args], capture_output=True, text=True, **NO_WINDOW,
                    stdin=subprocess.DEVNULL, cwd=str(cwd), timeout=60)
 
 
@@ -393,7 +397,7 @@ def start_job(state_dir: Path, stage: str, subject: str, files: List[str], domai
     if detach:
         kw = {}
         if os.name == "nt":
-            kw["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+            kw["creationflags"] = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP (hidden console the children share)
         else:
             kw["start_new_session"] = True
         subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "run", "--dir", str(state_dir), "--job", job],

@@ -767,6 +767,21 @@ class TestEnforcement(unittest.TestCase):
         self.assertFalse((home / ".mnm" / "session.json").exists())
         self.assertFalse((home / ".mnm" / "guard.json").exists())
 
+    def test_every_subprocess_hides_its_console_window(self):
+        # Regression: the detached council worker had no console, so on Windows every reviewer
+        # CLI and helper script it started opened an empty visible console window.
+        import ast
+        scripts = Path(COUNCIL).parent
+        for f in sorted(scripts.glob("*.py")):
+            for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and node.func.attr in ("run", "Popen") and getattr(node.func.value, "id", "") == "subprocess"):
+                    hidden = any(k.arg is None and getattr(k.value, "id", "") == "NO_WINDOW" for k in node.keywords) \
+                        or any(k.arg is None and getattr(k.value, "id", "") in ("kw", "popen_kwargs") for k in node.keywords)
+                    self.assertTrue(hidden, f"{f.name}:{node.lineno} starts a subprocess without NO_WINDOW")
+        src = (scripts / "council.py").read_text(encoding="utf-8")
+        self.assertNotIn("0x00000008", src)  # DETACHED_PROCESS gives children their own windows
+
     def test_guard_does_not_block_common_file_names(self):
         # Regression: bare-name matching blocked `sed -i ... tsconfig.json` everywhere.
         def pre(cmd):

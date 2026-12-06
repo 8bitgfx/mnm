@@ -29,6 +29,10 @@ import council  # noqa: E402
 import guard  # noqa: E402
 import mnmconfig  # noqa: E402
 
+# Windows: a process without a console makes every console child (python, claude, codex) open a
+# visible window. CREATE_NO_WINDOW gives children a hidden console instead.
+NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
+
 PROTOCOL = "2025-06-18"
 VERSION = "3.1.0"
 INSTRUCTIONS = """MnM: Make No Mistake. Rigorous research: math, ML, software performance, science.
@@ -118,7 +122,7 @@ class Server:
         return None
 
     def run_script(self, script: str, args: list, timeout: int = 1800) -> str:
-        proc = subprocess.run([sys.executable, str(SCRIPTS_DIR / script)] + [str(a) for a in args],
+        proc = subprocess.run([sys.executable, str(SCRIPTS_DIR / script)] + [str(a) for a in args], **NO_WINDOW,
                               capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
                               cwd=str(self.project()), timeout=timeout)
         out = (proc.stdout or "").strip()

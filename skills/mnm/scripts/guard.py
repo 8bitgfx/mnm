@@ -28,6 +28,10 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import mnmconfig  # noqa: E402
 
+# Windows: a process without a console makes every console child (python, claude, codex) open a
+# visible window. CREATE_NO_WINDOW gives children a hidden console instead.
+NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
+
 MAX_BLOCKS = 3
 RECORD_FILES = ("audits.jsonl", "memory.jsonl", "guard.json", "session.json", "project.json")
 WRITE_HINT = re.compile(
@@ -278,7 +282,7 @@ def on_stop(payload: dict, state: Optional[Path]) -> Optional[str]:
 
 def _tell_user(state: Path, text: str) -> None:
     import subprocess
-    subprocess.run([sys.executable, str(SCRIPTS_DIR / "chat.py"), "post", "--dir", str(state), "--who", "watchdog",
+    subprocess.run(**NO_WINDOW, args=[sys.executable, str(SCRIPTS_DIR / "chat.py"), "post", "--dir", str(state), "--who", "watchdog",
                     "--provenance", "deterministic_watchdog", "--text", text[:900]],
                    capture_output=True, text=True, cwd=str(state.parent))
 

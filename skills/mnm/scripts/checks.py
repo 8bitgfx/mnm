@@ -35,6 +35,10 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from audit import load_items, read_floats, write_receipt  # noqa: E402
 
+# Windows: a process without a console makes every console child (python, claude, codex) open a
+# visible window. CREATE_NO_WINDOW gives children a hidden console instead.
+NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
+
 STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 CUSTOM_VERDICTS = ("PASS", "WARN", "KILL", "INCONCLUSIVE")
 
@@ -90,7 +94,7 @@ def cmd_lean_check(args: argparse.Namespace) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(probe)
-        proc = subprocess.run(f'{args.lean_cmd} "{tmp}"', shell=True, cwd=str(project),
+        proc = subprocess.run(f'{args.lean_cmd} "{tmp}"', shell=True, cwd=str(project), **NO_WINDOW,
                               capture_output=True, text=True, timeout=args.timeout)
         log = (proc.stdout or "") + (proc.stderr or "")
     except subprocess.TimeoutExpired:
@@ -310,7 +314,7 @@ def cmd_multitest(args: argparse.Namespace) -> None:
 
 def _run_tool(cmd: str, timeout: int) -> dict:
     try:
-        proc = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout, **NO_WINDOW)
     except subprocess.TimeoutExpired:
         return {"verdict": "INCONCLUSIVE", "reason": f"timed out after {timeout}s"}
     lines = [ln for ln in (proc.stdout or "").strip().splitlines() if ln.strip()]
