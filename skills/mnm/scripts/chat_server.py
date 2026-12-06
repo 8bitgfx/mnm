@@ -64,7 +64,7 @@ def council_live(state_dir: Path, sid: Optional[str] = "*") -> list:
                         "attempt": live.get("attempt"), "model": sl.get("model"), "debate": deb.get("status"),
                         "rejected_for": live.get("rejected_for"), "msg_id": sl.get("msg_id"),
                         "sum": role_summary(r, sl)}
-        out.append({"job": rec.get("job"), "stage": rec.get("stage"), "status": rec.get("status"),
+        out.append({"job": rec.get("job"), "stage": rec.get("stage"), "topic": rec.get("topic") or "main", "status": rec.get("status"),
                     "round": rec.get("round") or "first", "started": rec.get("started"), "finished": rec.get("finished"),
                     "verdict": rec.get("verdict"), "verdict_round1": rec.get("verdict_round1"),
                     "referee": rec.get("referee"), "referee_round1": rec.get("referee_round1"),
@@ -721,6 +721,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .card-f { display: grid; gap: 8px; padding: 11px 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--body); }
   .card-f .lab { color: var(--muted); }
   .dmap { display: grid; gap: 4px; font-size: 12.5px; }
+  .card-h .topic { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; margin-left: 8px; }
   .unver { font-size: 12px; color: var(--warn, #d9a441); margin: 2px 0 4px; }
   .dedge { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
   .dedge .dn { color: var(--text); flex: 0 0 auto; }
@@ -1056,7 +1057,7 @@ function councilCard(c) {
   }).join("");
   const shown = c.roles.referee?.sum?.shown;
   const foot = [shown ? `<div><span class="lab">What the evidence shows: </span>${esc(shown)}</div>` : "", debateMap(c)].filter(Boolean).join("");
-  return `<section class="card" aria-label="${esc(cap(c.stage))} council verdict"><div class="card-h"><b>${esc(cap(c.stage))} council</b><span>· ${ids.length} roles${mins ? ` · ${mins} min` : ""}</span>
+  return `<section class="card" aria-label="${esc(cap(c.stage))} council verdict"><div class="card-h"><b>${esc(cap(c.stage))} council</b>${c.topic && c.topic !== "main" ? `<span class="topic">${esc(c.topic)}</span>` : ""}<span>· ${ids.length} roles${mins ? ` · ${mins} min` : ""}</span>
     <span class="fin">${shift}${vtag(c.verdict)}</span></div><div class="vrows">${rows}</div>${foot ? `<div class="card-f">${foot}</div>` : ""}</section>`;
 }
 function chartHtml(ch) {
@@ -1326,7 +1327,7 @@ function renderTyping(d) {
     const redo = roles.filter(([, r]) => r.phase === "rewriting").map(([id, r]) => `<span title="${esc((r.rejected_for || []).join(" · "))}">${esc(member(id).name)} is redoing a rejected reply</span>`);
     const verb = c.round === "recording" ? `Recording the ${esc(c.stage)} verdict` : c.stage === "chat" ? `${esc(list)} ${names.length === 1 ? "is" : "are"} replying to you`
       : c.round === "debate" ? `${esc(list)} ${names.length === 1 ? "is" : "are"} debating` : `${esc(list)} ${names.length === 1 ? "is" : "are"} reviewing`;
-    out.push(`<span class="act"><span class="dots"><i></i><i></i><i></i></span><span>${verb}${redo.length ? " · " + redo.join(" · ") : ""}</span><span class="t">${since(c.started)}</span></span>`);
+    out.push(`<span class="act"><span class="dots"><i></i><i></i><i></i></span><span>${verb}${c.topic && c.topic !== "main" ? ` (${esc(c.topic)})` : ""}${redo.length ? " · " + redo.join(" · ") : ""}</span><span class="t">${since(c.started)}</span></span>`);
   }
   const typers = (d.typing || []).filter(id => !inCouncil.has(id)).map(id => member(id));
   if (typers.length) {

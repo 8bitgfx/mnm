@@ -52,6 +52,8 @@ def save(cfg: dict) -> None:
 
 
 def installed_clis() -> List[str]:
+    if os.environ.get("MNM_COUNCIL_FAKE"):  # tests: a script plays every model, so every CLI counts as installed
+        return ["claude", "codex", "gemini"]
     return [c for c in ("claude", "codex", "gemini") if shutil.which(c)]
 
 
