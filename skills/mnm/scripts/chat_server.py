@@ -64,8 +64,8 @@ def council_live(state_dir: Path) -> list:
 
 
 def start_replies(state_dir: Path, msg: dict) -> None:
-    """@scout / @reviewer / @questioner answer on their own, on the user's models."""
-    roles = [r for r in (msg.get("mentions") or []) if r in ("scout", "reviewer", "questioner")]
+    """@scout / @reviewer / @questioner / @referee answer on their own, on the user's models."""
+    roles = [r for r in (msg.get("mentions") or []) if r in ("scout", "reviewer", "questioner", "referee")]
     if not roles:
         return
     import mnmconfig
@@ -95,7 +95,7 @@ def council_detail(state_dir: Path, job: str) -> Optional[dict]:
     return rec
 
 SKILL_DIR = SCRIPTS_DIR.parent
-ROLES = ("builder", "scout", "reviewer", "questioner")
+ROLES = ("builder", "scout", "reviewer", "questioner", "referee")
 
 MEMBERS = {
     "builder": {
@@ -129,6 +129,14 @@ MEMBERS = {
         "default_model": "",
         "default_provider": "",
         "default_task": "Questioning the latest claim",
+    },
+    "referee": {
+        "id": "referee",
+        "name": "Referee",
+        "role": "Hostile peer review: swapped goals, weak comparisons, success theater, overclaims, useless work.",
+        "default_model": "",
+        "default_provider": "",
+        "default_task": "Refereeing the latest claim",
     },
     "watchdog": {
         "id": "watchdog",
@@ -667,9 +675,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
 </div>
 
 <script>
-const ROLES = ["builder", "scout", "reviewer", "questioner"];
+const ROLES = ["builder", "scout", "reviewer", "questioner", "referee"];
 const TEAM = [...ROLES, "watchdog"];
-const ROLE_RE = /(^|\s)@(builder|scout|reviewer|questioner)\b/gi;
+const ROLE_RE = /(^|\s)@(builder|scout|reviewer|questioner|referee)\b/gi;
 const state = { data: null, sig: "", view: { kind: "runs" }, seen: new Set(), open: new Set(), first: true, menuIdx: 0, menuItems: [],
   drafts: {}, picks: {}, askErr: {}, councils: {}, prev: null };
 const $ = (id) => document.getElementById(id);
@@ -744,7 +752,7 @@ function statusText(p) { return p.id === "watchdog" ? "on every run" : p.status;
 
 /* ---------- Text ---------- */
 function math(expr, display) {
-  if (window.katex) { try { return katex.renderToString(expr.trim(), { displayMode: display, throwOnError: false }); } catch (e) {} }
+  if (window.katex) { try { return katex.renderToString(expr.trim(), { displayMode: display, throwOnError: false, output: "html" }); } catch (e) {} }
   return `<code>${esc(expr)}</code>`;
 }
 function inline(line) {
@@ -885,6 +893,7 @@ function renderFeed(d, stick) {
       ["builder", "@builder check the setup and plan the first step"],
       ["scout", "@scout find prior work that already solves this"],
       ["questioner", "@questioner what would prove the best result is real?"],
+      ["referee", "@referee is this comparison fair, and is the result worth anything?"],
     ].map(([id, t]) => `<button type="button" data-suggest="${esc(t)}">${tile(member(id))}<span>${esc(t)}</span></button>`).join("")}</div></div>`;
     state.first = false;
     return;
@@ -927,7 +936,7 @@ function renderFeed(d, stick) {
   else { feed.scrollTop = top; if (anyNew) $("jump").classList.add("on"); }
   state.first = false;
 }
-const DOING = { scout: "searching prior work", reviewer: "checking the evidence", questioner: "drafting questions" };
+const DOING = { scout: "searching prior work", reviewer: "checking the evidence", questioner: "drafting questions", referee: "hunting for garbage" };
 function since(iso) {
   const t = Date.parse(iso || "");
   if (!Number.isFinite(t)) return "";
@@ -1084,7 +1093,8 @@ function agentView(id) {
   return { title: esc(p.name), body: parts.join("") };
 }
 const SEV = { critical: "bad", major: "warn", minor: "" };
-const VERDICT = { PASS: "good", FIX_FIRST: "warn", KILL: "bad", DONE: "good", INCOMPLETE: "" };
+const VERDICT = { PASS: "good", FIX_FIRST: "warn", KILL: "bad", DONE: "good", INCOMPLETE: "", ACCEPT: "good", MAJOR_REVISION: "warn", REJECT: "bad" };
+const SEV2 = { fatal: "bad", major: "warn", minor: "" };
 const STANCE = { agree: ["good", "Agrees with"], dispute: ["bad", "Disputes"], refine: ["info", "Refines"] };
 function loadCouncil(job) {
   const c = state.councils[job];
@@ -1110,7 +1120,10 @@ function councilDetail(m, job) {
     const after = rec.verdict && rec.verdict !== data.verdict ? ` <span>then <span class="tag ${VERDICT[rec.verdict] || ""}">${esc(words(rec.verdict))}</span> after the debate</span>` : "";
     out.push(`<section class="sect"><div class="verdict"><span class="tag ${VERDICT[data.verdict] || ""}">${esc(words(data.verdict))}</span>${after}</div></section>`);
   }
-  if (isDebate && m.who === "reviewer" && data.verdict) {
+  if (m.who === "referee" && !isDebate && data.verdict) {
+    out.push(`<section class="sect"><div class="verdict"><span class="tag ${VERDICT[data.verdict] || ""}">${esc(words(data.verdict))}</span></div>${data.shown ? `<div class="body" style="margin-top:8px">What it actually shows: ${esc(data.shown)}</div>` : ""}</section>`);
+  }
+  if (isDebate && (m.who === "reviewer" || m.who === "referee") && data.verdict) {
     out.push(`<section class="sect"><div class="verdict"><span>Verdict after the debate</span><span class="tag ${VERDICT[data.verdict] || ""}">${esc(words(data.verdict))}</span></div></section>`);
   }
   const list = (label, arr, fn) => arr && arr.length ? out.push(`<section class="sect"><div class="label"><span>${label} <span class="n">${arr.length}</span></span></div><ul class="items">${arr.map(fn).join("")}</ul></section>`) : 0;
@@ -1121,6 +1134,11 @@ function councilDetail(m, job) {
     list("Findings", data.findings, f => `<li><div class="ih">${f.severity ? `<span class="tag ${SEV[f.severity] || ""}">${esc(f.severity)}</span>` : ""}<span>${esc(f.issue || "")}</span></div>
       <div class="ev">${esc(f.evidence || "")}</div>${f.falsification_test ? `<div class="sub">Test that would settle it: ${esc(f.falsification_test)}</div>` : ""}</li>`);
     list("Checked and correct", data.verified, v => `<li><span class="ev">${esc(v)}</span></li>`);
+  } else if (m.who === "referee") {
+    list("Weaknesses", data.weaknesses, w => `<li><div class="ih">${w.severity ? `<span class="tag ${SEV2[w.severity] || ""}">${esc(w.severity)}</span>` : ""}<span>${esc(words(w.kind || ""))}: ${esc(w.issue || "")}</span></div>
+      <div class="ev">${esc(w.evidence || "")}</div>${w.needed ? `<div class="sub">Needed: ${esc(w.needed)}</div>` : ""}</li>`);
+    if (data.would_change_mind) out.push(`<section class="sect"><div class="label"><span>Would change its mind</span></div><div class="body">${esc(data.would_change_mind)}</div></section>`);
+    list("Checklist", (data.checked || []).filter(c => c.status !== "problem"), c => `<li><div class="sub">${esc(words(c.kind || ""))} · ${esc(c.status || "")}: ${esc(c.how || "")}</div></li>`);
   } else if (m.who === "questioner") {
     list("Questions", data.questions, q => `<li><div>${esc(q.q || q)}</div>${q.targets ? `<div class="sub">About: ${esc(q.targets)}</div>` : ""}${q.parent ? `<div class="ev">follows ${esc(q.parent)}</div>` : ""}</li>`);
     list("Contradictions", data.disagreements, x => `<li>${esc(x)}</li>`);
@@ -1460,7 +1478,7 @@ function fit() {
 function paint() {
   const v = input.value;
   $("field").classList.toggle("painted", !!v);
-  $("hl").innerHTML = esc(v).replace(/(^|[^\w@])@(builder|scout|reviewer|questioner)\b/gi, '$1<span class="at">@$2</span>') + (v.endsWith("\n") ? " " : "");
+  $("hl").innerHTML = esc(v).replace(/(^|[^\w@])@(builder|scout|reviewer|questioner|referee)\b/gi, '$1<span class="at">@$2</span>') + (v.endsWith("\n") ? " " : "");
   $("hl").scrollTop = input.scrollTop;
 }
 input.addEventListener("scroll", () => { $("hl").scrollTop = input.scrollTop; });

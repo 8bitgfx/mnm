@@ -393,7 +393,7 @@ def cmd_packet(args: argparse.Namespace) -> None:
         e for e in entries if e.get("kind") in OPEN_KINDS and e.get("status") == "resolved"
     ]
 
-    if role == "reviewer":
+    if role in ("reviewer", "referee"):
         lines.append("\n## AUDIT RECEIPTS (DETERMINISTIC)")
         if latest_audits:
             for chk, rec in sorted(latest_audits.items()):

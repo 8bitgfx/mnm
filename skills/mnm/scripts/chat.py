@@ -355,7 +355,7 @@ def main():
     pp.add_argument(
         "--who",
         required=True,
-        choices=["builder", "scout", "reviewer", "questioner", "watchdog", "user", "system"],
+        choices=["builder", "scout", "reviewer", "questioner", "referee", "watchdog", "user", "system"],
     )
     pp.add_argument("--text", default="")
     pp.add_argument("--text-file", default=None)
@@ -379,7 +379,7 @@ def main():
 
     pa = sub.add_parser("agent", help="Update an agent's live model, token usage, status, and task")
     pa.add_argument("--dir", default=".mnm")
-    pa.add_argument("--who", required=True, choices=["builder", "scout", "reviewer", "questioner"])
+    pa.add_argument("--who", required=True, choices=["builder", "scout", "reviewer", "questioner", "referee"])
     pa.add_argument("--model", default=None)
     pa.add_argument("--provider", default=None)
     pa.add_argument("--status", default=None, choices=["idle", "working", "auditing", "waiting", "done"])

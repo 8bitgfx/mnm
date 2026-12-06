@@ -738,13 +738,17 @@ class TestEnforcement(unittest.TestCase):
         r = self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "claim", "--subject", "new loop is 2x faster",
                     "--builder", "anthropic", "--wait", env=env)
         res = json.loads(r.stdout)
-        self.assertEqual(set(res["roles"]), {"scout", "reviewer", "questioner"})
+        self.assertEqual(set(res["roles"]), {"scout", "reviewer", "questioner", "referee"})
         for role, info in res["roles"].items():
             self.assertEqual(info["status"], "OK", role)
             self.assertEqual(info["model"], "codex:gpt-test")  # cross-family from an Anthropic builder
         self.assertEqual(res["verdict"], "FIX_FIRST")
         job = json.loads((self.proj / ".mnm" / "council" / f"{res['job']}.json").read_text(encoding="utf-8"))
         self.assertEqual(len(job["roles"]["reviewer"]["attempts"]), 2, "first reply broke the contract and was retried")
+        # A rubber-stamp ACCEPT with no checklist is sent back; the retry has to go through every garbage check.
+        self.assertEqual(len(job["roles"]["referee"]["attempts"]), 2)
+        self.assertIn("`checked` skips goal_swap", " ".join(job["roles"]["referee"]["attempts"][0]["errors"]))
+        self.assertEqual(res["referee"], "MAJOR_REVISION")
         mem = (self.proj / ".mnm" / "memory.jsonl").read_text(encoding="utf-8")
         self.assertIn("Does the gain survive at 10x", mem)
         self.assertIn("hyperfine", mem)
@@ -753,7 +757,30 @@ class TestEnforcement(unittest.TestCase):
 
         consult = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "consult", "--subject", "plan",
                                      "--wait").stdout)
-        self.assertEqual(set(consult["roles"]), {"scout", "questioner"})
+        self.assertEqual(set(consult["roles"]), {"scout", "questioner", "referee"})
+        # With no Reviewer, the Referee's verdict is the council's: an idea it rejects must be reported like a KILL.
+        self.assertEqual(consult["verdict"], "FIX_FIRST")
+
+    def test_referee_contract_blocks_rubber_stamps_and_needs_real_evidence(self):
+        sys.path.insert(0, str(Path(COUNCIL).parent))
+        import council
+        st = self.proj / ".mnm"
+        st.mkdir(exist_ok=True)
+        (st / "project.json").write_text(json.dumps({"goals": ["make the parser 2x faster on real logs"]}), encoding="utf-8")
+        rec = {"subject": "the parser is 2x faster on the synthetic sample"}
+        kinds = list(council.GARBAGE)
+        good = {"verdict": "REJECT", "shown": "A synthetic sample was timed once per version.",
+                "checked": [{"kind": k, "status": "problem" if k == "goal_swap" else "ok", "how": "compared the goal with the claim"} for k in kinds],
+                "weaknesses": [{"kind": "goal_swap", "issue": "measured on synthetic data, not real logs", "severity": "fatal",
+                                "evidence": 'quote: "2x faster on the synthetic sample"', "needed": "time it on real logs"}],
+                "would_change_mind": "the same 2x on a real log file", "chat": ["Synthetic data is not the goal."]}
+        self.assertEqual(council._validate_referee(good, self.proj, st, rec), [])
+        fake_quote = dict(good, weaknesses=[dict(good["weaknesses"][0], evidence='quote: "words the Builder never wrote"')])
+        self.assertTrue(any("no checkable evidence" in e for e in council._validate_referee(fake_quote, self.proj, st, rec)))
+        stamp = dict(good, verdict="ACCEPT")
+        self.assertTrue(any("ACCEPT with a fatal" in e for e in council._validate_referee(stamp, self.proj, st, rec)))
+        hidden = dict(good, weaknesses=[], verdict="ACCEPT")
+        self.assertTrue(any("goal_swap is a problem" in e for e in council._validate_referee(hidden, self.proj, st, rec)))
 
     def test_roles_debate_each_other_and_the_reviewer_may_change_its_verdict(self):
         self.set_models(["codex:gpt-test"])
@@ -778,6 +805,24 @@ class TestEnforcement(unittest.TestCase):
                                  env=dict(self.env, MNM_FAKE_DEBATE="bad")).stdout)
         self.assertEqual(res["verdict"], "FIX_FIRST")
         self.assertEqual({i["debate"]["status"] for i in res["roles"].values()}, {"REJECTED"})
+        chat_log = (self.proj / ".mnm" / "messages.jsonl").read_text(encoding="utf-8")
+        self.assertNotIn("debate reply rejected", chat_log)  # rule breaks go to Details, not the user's chat
+        self.assertNotIn("has no checkable evidence", chat_log)
+
+        # A partly bad debate reply keeps its valid points instead of losing the whole reply.
+        sys.path.insert(0, str(Path(COUNCIL).parent))
+        import council
+        mixed = {"responses": [{"to": "reviewer", "about": "x", "stance": "agree", "point": "Agreed."},
+                               {"to": "reviewer", "about": "y", "stance": "dispute", "point": "No.", "evidence": "vibes"}],
+                 "chat": ["Agreed on x."]}
+        self.assertTrue(council.validate_debate("scout", mixed, ["reviewer"], self.proj, self.proj / ".mnm"))
+        self.assertEqual(council.validate_debate("scout", dict(mixed, responses=mixed["responses"][:1]), ["reviewer"],
+                                                 self.proj, self.proj / ".mnm"), [])
+        # Nothing new to say is allowed, and posts nothing.
+        self.assertEqual(council.validate_debate("scout", {"responses": [], "chat": []}, ["reviewer"], self.proj, self.proj / ".mnm"), [])
+        # Chat stays chat: walls of text and Questioner statements are sent back.
+        self.assertTrue(council._chat_errs("reviewer", ["x" * 500]))
+        self.assertTrue(council._chat_errs("questioner", ["I agree with the Reviewer."]))
 
         # the user can switch the round off
         res = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "z", "--wait",
@@ -1343,7 +1388,7 @@ class TestChatServer(unittest.TestCase):
                     state = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(
                     set(state["members"]),
-                    {"builder", "scout", "reviewer", "questioner", "watchdog", "user"},
+                    {"builder", "scout", "reviewer", "questioner", "referee", "watchdog", "user"},
                 )
 
                 stop_out = run_py(CHAT, "stop", "--dir", str(state_dir)).stdout
