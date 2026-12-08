@@ -4,6 +4,7 @@ import math
 import os
 import random
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -716,6 +717,81 @@ class TestResearchChecks(unittest.TestCase):
         for h in planted:
             kinds = re.search(r"planted:\s*([\w, ]+)", h).group(1).split(",")
             self.assertTrue(all(k.strip() in checks.REFEREE_KINDS for k in kinds), h)
+
+    def test_neff_measures_overlap_and_correlation_from_data(self):
+        rng = random.Random(7)
+        T, h, k = 1500, 5, 6
+        common = [rng.gauss(0, 1) for _ in range(T + h)]
+        steps = [[math.sqrt(.4) * common[t] + math.sqrt(.6) * rng.gauss(0, 1) for t in range(T + h)] for _ in range(k)]
+        cols = [[sum(s[t:t + h]) for t in range(T)] for s in steps]  # overlapping 5-step sums, correlation 0.4
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "s.csv"
+            f.write_text("\n".join(["a,b,c,d,e,f"] + [",".join(f"{c[t]:.6f}" for c in cols) for t in range(T)]),
+                         encoding="utf-8")
+            out = json.loads(run_py(CHECKS, "neff", "--data", str(f), "--horizon", str(h), "--t", "4.0").stdout)
+        self.assertAlmostEqual(out["autocorr_factor"], 5, delta=0.8)  # measured, not assumed
+        self.assertAlmostEqual(out["rho"], 0.4, delta=0.1)
+        self.assertIn("measured", out["basis"]["overlap"])
+        self.assertGreater(out["df_adjusted"], 100)
+        assumed = json.loads(run_py(CHECKS, "neff", "--n", "45", "--series", "3", "--t", "4.1").stdout)
+        self.assertIn("rho assumed 0", assumed["warning"])
+        # judged on Student t at the effective df, not 1.96: t 2.1 on 9 effective rows is not significant
+        small = json.loads(run_py(CHECKS, "neff", "--n", "10", "--t", "2.1").stdout)
+        self.assertEqual(small["df_adjusted"], 9)
+        self.assertGreater(small["p_adjusted"], 0.05)
+
+    def test_dsr_measures_inputs_and_flags_annualised_sharpe(self):
+        rng = random.Random(3)
+        strats = [[rng.gauss(0, 0.01) for _ in range(500)] for _ in range(40)]
+        srs = [statistics.fmean(r) / statistics.stdev(r) for r in strats]
+        with tempfile.TemporaryDirectory() as tmp:
+            best, alls = Path(tmp) / "best.txt", Path(tmp) / "all.txt"
+            best.write_text("\n".join(map(str, strats[srs.index(max(srs))])), encoding="utf-8")
+            alls.write_text("\n".join(map(str, srs)), encoding="utf-8")
+            naive = json.loads(run_py(CHECKS, "dsr", "--returns", str(best), "--trials", "1").stdout)
+            out = json.loads(run_py(CHECKS, "dsr", "--returns", str(best), "--sharpes", str(alls)).stdout)
+        self.assertEqual(out["trials"], 40)
+        self.assertIn("measured", out["basis"]["var_sr"])
+        self.assertEqual(out["verdict"], "QUALIFY_CLAIM")  # the luckiest of 40 noise strategies
+        self.assertGreater(naive["dsr"], out["dsr"])
+        ann = json.loads(run_py(CHECKS, "dsr", "--sharpe", "1.8", "--n", "750", "--trials", "40").stdout)
+        self.assertEqual(ann["verdict"], "INCONCLUSIVE")
+        trl = json.loads(run_py(CHECKS, "dsr", "--sharpe", "0.05", "--n", "300", "--trials", "1").stdout)
+        self.assertEqual(trl["verdict"], "QUALIFY_CLAIM")
+        self.assertGreater(trl["min_track_record"], 300)  # 1 + (1.645 / 0.05)^2 * (1 + 0.5 * 0.0025) = about 1084
+        self.assertAlmostEqual(trl["min_track_record"], 1084, delta=3)
+
+    def test_referee_anchor_batch_reports_a_pass_rate_interval(self):
+        w = {"kind": "noise", "severity": "fatal", "issue": "x", "evidence": "quote: \"x\""}
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            (p / "a.txt").write_text(json.dumps({"verdict": "REJECT", "weaknesses": [w]}), encoding="utf-8")
+            (p / "b.txt").write_text(json.dumps({"verdict": "MAJOR_REVISION", "weaknesses": []}), encoding="utf-8")
+            (p / "c.txt").write_text(json.dumps({"verdict": "REJECT", "weaknesses": [w]}), encoding="utf-8")
+            (p / "ok.jsonl").write_text('{"reply": "a.txt", "planted": "noise"}\n{"reply": "b.txt", "planted": ""}\n'
+                                        '{"reply": "c.txt", "planted": "noise,overclaim"}\n', encoding="utf-8")
+            (p / "bad.jsonl").write_text('{"reply": "a.txt", "planted": "noise"}\n{"reply": "c.txt", "planted": ""}\n',
+                                         encoding="utf-8")
+            (p / "half.jsonl").write_text('{"reply": "a.txt", "planted": "noise"}\n', encoding="utf-8")
+            ok = json.loads(run_py(CHECKS, "referee-anchor", "--batch", str(p / "ok.jsonl")).stdout)
+            bad = json.loads(run_py(CHECKS, "referee-anchor", "--batch", str(p / "bad.jsonl")).stdout)
+            half = json.loads(run_py(CHECKS, "referee-anchor", "--batch", str(p / "half.jsonl")).stdout)
+        self.assertEqual(ok["verdict"], "PASS")
+        self.assertEqual(ok["pass_rate_95ci"][0], 0.438)  # 3 of 3 still allows a 56% failure rate
+        self.assertIn("56%", ok["reason"])
+        self.assertEqual(bad["verdict"], "KILL")  # REJECTed the sound anchor
+        self.assertEqual(half["verdict"], "INCONCLUSIVE")  # no sound anchor
+
+    def test_referee_may_quote_a_file_under_review(self):
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import council
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            (proj / ".mnm").mkdir()
+            (proj / "results.md").write_text("Pooling gives 630 observations and a t of 4.1.", encoding="utf-8")
+            rec = {"subject": "dispersion signal", "files": ["results.md"], "goals": ["find an edge"]}
+            self.assertTrue(council._quote_ok('quote: "630 observations and a t of 4.1"', rec, proj / ".mnm"))
+            self.assertFalse(council._quote_ok('quote: "a t of 9.9 on 630 rows"', rec, proj / ".mnm"))
 
     def test_agent_made_tool_must_be_validated_before_it_gates(self):
         with tempfile.TemporaryDirectory() as tmp:
