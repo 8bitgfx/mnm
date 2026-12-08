@@ -92,7 +92,7 @@ dominates it, could it be 10x less?); whether the target is possible at all (wha
  "shown": "one plain sentence: what the evidence actually shows, no adjectives",
  "checked": [{"kind": "goal_swap", "status": "ok" | "problem" | "n/a", "how": "what you looked at"}, ...one per checklist item],
  "weaknesses": [{"kind": "a checklist item", "issue": "...", "severity": "fatal" | "major" | "minor",
-                 "evidence": "path/file.py:123 | aud_xxxx | mem_xxxx | derivation: <steps> | ran: <command> -> <output> | quote: \"exact words from the claim or goal\"",
+                 "evidence": "path/file.py:123 | aud_xxxx | mem_xxxx | derivation: <steps> | ran: <command> -> <output> | quote: \"exact words from the claim, goal or a file under review\"",
                  "needed": "what would settle it"}],
  "would_change_mind": "the evidence that would flip your verdict",
  "chat": ["1 to 3 short messages for the user, blunt, with exact numbers"]}
@@ -366,8 +366,16 @@ def _quote_ok(ev: str, rec: Optional[dict], state_dir: Path) -> bool:
     m = re.match(r"\s*quote:\s*[\"'\u201c]?(.+?)[\"'\u201d]?\s*$", ev or "", re.S | re.I)
     if not m or len(m.group(1).strip()) < 8:
         return False
-    hay = _norm((rec or {}).get("subject", "")) + " " + _norm(_goals(state_dir, rec))
-    return _norm(m.group(1)) in hay
+    q = _norm(m.group(1))
+    if q in _norm((rec or {}).get("subject", "")) + " " + _norm(_goals(state_dir, rec)):
+        return True
+    for f in (rec or {}).get("files") or []:  # the files under review: a reviewer may quote the evidence itself
+        try:
+            if q in _norm((state_dir.parent / f).read_text(encoding="utf-8", errors="replace")[:2_000_000]):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def _validate_referee(data: dict, project: Path, state_dir: Path, rec: Optional[dict] = None) -> List[str]:
@@ -398,7 +406,7 @@ def _validate_referee(data: dict, project: Path, state_dir: Path, rec: Optional[
             errs.append(f"weakness {i + 1}: severity must be fatal, major or minor.")
         if not (_evidence_ok(ev, project, state_dir) or _quote_ok(ev, rec, state_dir) or _ran_ok(ev)):
             errs.append(f"weakness {i + 1} ('{str(w.get('issue', ''))[:60]}') has no checkable evidence: cite an existing "
-                        "file:line, a receipt or memory id, 'derivation: <steps>', 'ran: <command> -> <output>', or quote: \"exact words from the claim or goal\".")
+                        "file:line, a receipt or memory id, 'derivation: <steps>', 'ran: <command> -> <output>', or quote: \"exact words from the claim, goal or a file under review\".")
     sev = {w.get("severity") for w in weak}
     if verdict == "REJECT" and "fatal" not in sev:
         errs.append("REJECT needs a fatal weakness with evidence.")

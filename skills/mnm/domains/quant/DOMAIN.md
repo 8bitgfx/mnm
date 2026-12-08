@@ -15,11 +15,11 @@ For trading strategies, backtests, forecasts of prices or returns, and any claim
 ## Gates (`checks.py`, 0 tokens)
 
 ```bash
-python "<skill_dir>/scripts/checks.py" dsr --sharpe 0.06 --n 750 --trials 40 --audit-log .mnm/audits.jsonl
-python "<skill_dir>/scripts/checks.py" neff --n 500 --horizon 5 --series 12 --rho 0.5 --t 3.4 --audit-log .mnm/audits.jsonl
+python "<skill_dir>/scripts/checks.py" dsr --returns best.txt --sharpes all_trials.txt --audit-log .mnm/audits.jsonl
+python "<skill_dir>/scripts/checks.py" neff --data outcomes.csv --horizon 5 --audit-log .mnm/audits.jsonl
 ```
 
-`QUALIFY_CLAIM` from either means the claimed significance does not survive selection or the real sample size.
+Give data, not guesses: `--returns`, `--sharpes` and `--data` measure the moments, the spread of the trials, the autocorrelation and the correlation between series. Each output's `basis` says which inputs were measured and which assumed. `QUALIFY_CLAIM` from either means the claimed significance does not survive selection or the real sample size. `min_track_record` is how many periods this Sharpe needs before it clears the bar.
 
 ## Reviewer adds
 
