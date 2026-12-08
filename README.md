@@ -20,6 +20,7 @@ MnM is a skill you install into your agent. It doesn't tell the agent how to thi
   - **Performance:** rejects a speed-up whose outputs changed, and a "win" inside the noise.
   - **ML:** catches data leaks, near-duplicates across splits and model judges that disagree with people.
   - **Science:** catches underpowered studies and uncorrected multiple tests.
+  - **Quant:** deflates a backtest winner by the number of trials and catches t-statistics that count overlapping or correlated rows as independent.
 - **Enforced, not suggested.** `install` adds an MnM tool server and guard hooks to Claude Code, Codex and Gemini CLI. Reviews run the whole team, in parallel, on the models you chose. The agent can't pick one reviewer, write a verdict itself, edit the records, or end its turn with unreviewed work or a hidden `KILL`. On first use, MnM asks you which models to use, and opens the chat panel in your browser.
 - **Reviews that have to show their work.** A finding without a real `file:line`, receipt or derivation, a Scout source without a URL, or a Socratic Questioner "question" that is really a suggestion is sent back. If it still fails, it is marked rejected instead of recorded.
 - **A Referee against success theater.** Models optimize for looking successful. The Referee is a hostile peer reviewer that sees the user's original goal and goes through ten garbage checks (swapped goal, weak baseline, unfair comparison, cherry-picking, success theater, noise, clear errors, not useful, overclaim, slop), saying what it looked at for each. It can't rubber-stamp: an ACCEPT that skips a check or hides a problem is sent back. Its REJECT counts as a `KILL` the agent must report.
@@ -81,6 +82,7 @@ Each domain pack brings its own checks, the mistakes that field commonly makes, 
 | **Performance** | hyperfine, pyperf, criterion, samply, py-spy |
 | **ML** | MnM's own leakage, near-duplicate and judge-agreement audits |
 | **Science** | statsmodels, pingouin, PyMC, DoWhy, pint |
+| **Quant** | MnM's own deflated-Sharpe and effective-sample checks; matched-risk baselines, point-in-time data |
 
 Anything else uses the core alone: questioning, prior-art search, memory and review.
 
