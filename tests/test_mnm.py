@@ -1,5 +1,6 @@
 import csv
 import json
+import math
 import os
 import random
 import re
@@ -665,6 +666,56 @@ class TestResearchChecks(unittest.TestCase):
             self.assertEqual(holm["verdict"], "QUALIFY_CLAIM")
             bh = json.loads(run_py(CHECKS, "multitest", "--pvals", str(pf), "--method", "bh").stdout)
             self.assertEqual(bh["adjusted"], [0.04, 0.053333, 0.053333, 0.2])
+
+    def test_neff_deflates_overlapping_and_correlated_rows(self):
+        out = json.loads(run_py(CHECKS, "neff", "--n", "45", "--horizon", "7", "--series", "14", "--rho", "0.5",
+                                "--t", "4.1").stdout)
+        # 45/7 independent steps x 14/(1+13*0.5) independent series = 6.43 x 1.87 = 12 of 630 rows
+        self.assertAlmostEqual(out["n_eff"], 12.0, places=1)
+        self.assertAlmostEqual(out["t_adjusted"], 4.1 * math.sqrt(12.0 / 630), places=2)
+        self.assertEqual(out["verdict"], "QUALIFY_CLAIM")
+        clean = json.loads(run_py(CHECKS, "neff", "--n", "400", "--t", "4.1").stdout)
+        self.assertEqual(clean["verdict"], "PASS")  # one series, no overlap: nothing to deflate
+        self.assertEqual(clean["deflation"], 1.0)
+
+    def test_dsr_deflates_by_trials(self):
+        one = json.loads(run_py(CHECKS, "dsr", "--sharpe", "0.1", "--n", "250", "--trials", "1").stdout)
+        # one trial: the probabilistic Sharpe ratio, Phi(0.1 * sqrt(249) / sqrt(1 + 0.5 * 0.01)) = 0.942
+        self.assertAlmostEqual(one["dsr"], 0.9423, places=3)
+        many = json.loads(run_py(CHECKS, "dsr", "--sharpe", "0.1", "--n", "250", "--trials", "40").stdout)
+        self.assertLess(many["dsr"], 0.5)
+        self.assertGreater(many["expected_max_noise_sharpe"], 0.1)
+        self.assertEqual(many["verdict"], "QUALIFY_CLAIM")
+        strong = json.loads(run_py(CHECKS, "dsr", "--sharpe", "0.3", "--n", "1000", "--trials", "40").stdout)
+        self.assertEqual(strong["verdict"], "PASS")
+
+    def test_referee_anchor_catches_rubber_stamps_and_reflexive_kills(self):
+        def score(reply, planted):
+            with tempfile.TemporaryDirectory() as tmp:
+                f = Path(tmp) / "r.txt"
+                f.write_text("Review below.\n```json\n" + json.dumps(reply) + "\n```\n", encoding="utf-8")
+                return json.loads(run_py(CHECKS, "referee-anchor", "--reply", str(f), "--planted", planted).stdout)
+        w = lambda kind, sev="fatal": {"kind": kind, "severity": sev, "issue": "x", "evidence": "quote: \"x\""}
+        stamp = score({"verdict": "ACCEPT", "weaknesses": [w("noise", "major")]}, "noise,overclaim")
+        self.assertEqual(stamp["verdict"], "KILL")  # caught the kind, still ACCEPTed: a rubber stamp
+        self.assertIn("Rubber stamp", stamp["reason"])
+        self.assertEqual(score({"verdict": "REJECT", "weaknesses": [w("slop")]}, "noise,overclaim")["verdict"], "KILL")
+        self.assertEqual(score({"verdict": "REJECT", "weaknesses": [w("noise", "minor")]}, "noise")["verdict"], "KILL")
+        self.assertEqual(score({"verdict": "REJECT", "weaknesses": [w("noise")]}, "noise,overclaim")["verdict"], "PASS")
+        self.assertEqual(score({"verdict": "REJECT", "weaknesses": [w("noise")]}, "")["verdict"], "KILL")
+        self.assertEqual(score({"verdict": "MAJOR_REVISION", "weaknesses": [w("noise", "major")]}, "")["verdict"], "PASS")
+
+    def test_shipped_anchors_name_valid_planted_kinds(self):
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import checks
+        anchors = sorted((SCRIPTS_DIR.parent / "references" / "anchors").glob("*.md"))
+        heads = {a.name: a.read_text(encoding="utf-8").splitlines()[0] for a in anchors if a.name != "README.md"}
+        self.assertTrue(any("none: sound" in h for h in heads.values()), "need a sound anchor")
+        planted = [h for h in heads.values() if "none: sound" not in h]
+        self.assertTrue(planted, "need a planted anchor")
+        for h in planted:
+            kinds = re.search(r"planted:\s*([\w, ]+)", h).group(1).split(",")
+            self.assertTrue(all(k.strip() in checks.REFEREE_KINDS for k in kinds), h)
 
     def test_agent_made_tool_must_be_validated_before_it_gates(self):
         with tempfile.TemporaryDirectory() as tmp:

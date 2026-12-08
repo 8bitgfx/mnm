@@ -19,7 +19,7 @@ You choose how to think. MnM checks what you claim to know.
 | An existing paper, repo or result to explain | Appraise | [protocols/appraise.md](./protocols/appraise.md) |
 | Something to prove, measure or test | Investigate | Startup below, then [iteration-loop.md](./protocols/iteration-loop.md) |
 
-Load the domain pack that fits, or several: [ml](./domains/ml/DOMAIN.md), [math](./domains/math/DOMAIN.md), [perf](./domains/perf/DOMAIN.md) (software performance), [science](./domains/science/DOMAIN.md). With none, use the core alone. Each pack lists its rulers, usual mistakes, checks and community tools.
+Load the domain pack that fits, or several: [ml](./domains/ml/DOMAIN.md), [math](./domains/math/DOMAIN.md), [perf](./domains/perf/DOMAIN.md) (software performance), [science](./domains/science/DOMAIN.md), [quant](./domains/quant/DOMAIN.md) (trading, financial time series). With none, use the core alone. Each pack lists its rulers, usual mistakes, checks and community tools.
 
 ## Team
 
