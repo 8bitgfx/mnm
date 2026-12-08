@@ -20,6 +20,10 @@ MnM always runs on state-of-the-art models. A wrong review costs far more than t
 | `scout` | Frontier for synthesis and math; a cheap model only for raw searching, if allowed | High for synthesis |
 | `watchdog` | None. `ledger.py` alarms, never a model | none |
 
+## Calibrating a reviewer model
+
+A cheaper or new model in the Referee seat can be a rubber stamp (accepts everything) or a reflexive killer (rejects everything), and its replies still pass every format check. Before trusting its verdicts, and again when you change it, run it on the known-answer documents in [`anchors/`](./anchors/README.md) and score each reply with `checks.py referee-anchor`. Use planted and sound anchors both. A model that fails is not used for gating until it passes.
+
 ## Forking context
 
 Reviewers get their packet, not your context: `mnm_council` builds it. Fork the full context only for deep raw-log debugging where prompt caching pays off, and label your narrative there as `[UNVERIFIED INTERPRETATION]`.
