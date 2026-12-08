@@ -1,6 +1,6 @@
 # MnM
 
-**MnM: Make No Mistake.** Rigorous research: math, ML, software performance, science.
+**MnM: Make No Mistake.** Rigorous research: math, ML, software performance, science, quant.
 
 [![CI](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg)](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml) ![v3.2.0](https://img.shields.io/badge/version-3.2.0-111216) [![MIT](https://img.shields.io/badge/licence-MIT-1f6fe5)](LICENSE)
 
@@ -16,20 +16,19 @@ MnM is a skill you install into your agent. It doesn't tell the agent how to thi
 ## What it adds
 
 - **Checks that don't need a model.** Each one leaves a receipt, and a `KILL` blocks the result.
-  - **Math:** kernel-checks Lean 4 proofs and rejects `sorry`, new axioms and disabled kernel checks.
-  - **Performance:** rejects a speed-up whose outputs changed, and a "win" inside the noise.
-  - **ML:** catches data leaks, near-duplicates across splits and model judges that disagree with people.
-  - **Science:** catches underpowered studies and uncorrected multiple tests.
-  - **Quant:** deflates a backtest winner by the number of trials and catches t-statistics that count overlapping or correlated rows as independent.
-- **Enforced, not suggested.** `install` adds an MnM tool server and guard hooks to Claude Code, Codex and Gemini CLI. Reviews run the whole team, in parallel, on the models you chose. The agent can't pick one reviewer, write a verdict itself, edit the records, or end its turn with unreviewed work or a hidden `KILL`. On first use, MnM asks you which models to use, and opens the chat panel in your browser.
+  - **Math:** kernel-checks Lean 4 proofs (`lean-check`) and rejects `sorry`, new axioms and disabled kernel checks.
+  - **Performance:** rejects a speed-up whose outputs changed (`equivalence`), and a "win" inside the noise (`bench-compare`).
+  - **ML:** catches data leaks, group/temporal leaks, near-duplicates across splits and model judges that disagree with people (`audit.py`).
+  - **Science:** catches underpowered studies (`power`) and uncorrected multiple tests (`multitest`).
+  - **Quant:** deflates a backtest winner by the number of trials (`dsr`) and measures effective sample size when series overlap or correlate (`neff`).
+- **Enforced, not suggested.** `install` adds an MnM tool server and guard hooks to Claude Code, Codex and Gemini CLI (Cursor, Antigravity and OpenCode get the skill without hooks). Each stage runs its review roles in parallel on the models you chose, and separate `topic`s can run parallel lines of work. The agent can't pick one reviewer, write a verdict itself, edit the records, or end its turn with unreviewed work, unanswered panel messages, or a hidden `KILL`. On first use, MnM asks which models to use and opens the chat panel in your browser.
 - **Reviews that have to show their work.** A finding without a real `file:line`, receipt or derivation, a Scout source without a URL, or a Socratic Questioner "question" that is really a suggestion is sent back. If it still fails, it is marked rejected instead of recorded.
-- **A Referee against success theater.** Models optimize for looking successful. The Referee is a hostile peer reviewer that sees the user's original goal and goes through ten garbage checks (swapped goal, weak baseline, unfair comparison, cherry-picking, success theater, noise, clear errors, not useful, overclaim, slop), saying what it looked at for each. It can't rubber-stamp: an ACCEPT that skips a check or hides a problem is sent back. Its REJECT counts as a `KILL` the agent must report.
-- **Questions that go somewhere.** Answer the Socratic Questioner (`mnm_memory answer`) and stage `followup` examines each answer: it asks the next question under it, or settles it with a reason. Debates between reviewers run only when they conflict (a `KILL`, a contradiction, prior work found), and can be switched off with `"debate": false`.
-- **A panel you can talk to.** `@scout`, `@reviewer` or `@questioner` in the panel gets a reply from that role; anything else reaches the Builder before its turn ends. The panel shows who is searching, reviewing, rewriting or debating, a Details view per message, and cards for choosing models, confirming a plan or saving an API key to the OS vault (DPAPI, Keychain, Secret Service). It chimes when it needs you.
+- **A Referee against success theater.** Models optimize for looking successful. The Referee is a hostile peer reviewer that sees the user's original goal, runs read-only checks itself, judges novelty against the Scout's findings, and goes through ten checks (swapped goal, weak baseline, unfair comparison, cherry-picking, success theater, noise, clear errors, not useful, overclaim, slop), saying what it looked at for each. It can't rubber-stamp: an `ACCEPT` that skips a check or hides a problem is sent back. Its `REJECT` counts as a `KILL` the agent must report. Referee models can be calibrated against known-answer anchors (`checks.py referee-anchor --batch`).
+- **Questions that go somewhere.** Each round names the one open decision and caps at six testable, one-claim questions. Answer the Socratic Questioner (`mnm_memory answer`) and stage `followup` examines each answer: it asks a narrower question under it, or settles it with a reason. Debates between roles run only when they conflict (a `KILL`, a contradiction, prior work found) — where peers also answer open questions with evidence — and can be switched off with `"debate": false`.
+- **A small team.** Four review roles, each fed a bias-separated packet (`memory.py packet`): the **Scout** finds what is already known, the **Reviewer** checks proofs, code and numbers, the **Referee** hunts for success theater, and the **Socratic Questioner** keeps asking what the result actually shows, as long as the questions keep changing decisions. Reviews can come from another model family, so they don't share your agent's blind spots.
+- **A panel you can talk to.** Watch the live runs chart, Referee checklist, question tree, council cards, inline traced charts and per-session history, or step in directly: `@scout`, `@reviewer`, `@referee` or `@questioner` in the panel gets a reply from that role; anything else reaches the Builder before its turn ends. Includes cards for choosing models, confirming a plan or saving an API key to the OS vault (DPAPI, Keychain, Secret Service), and chimes when it needs you.
 - **Memory that can change its mind.** Every claim is labelled measured, proved or untested. A proof counts only once it is checked. New contradicting evidence reopens a settled finding.
-- **A small team.** A Scout finds what is already known. A Reviewer checks the proofs, code and numbers. A Socratic Questioner keeps asking what the result actually shows, as long as the questions keep changing decisions. Reviews can come from another model family, so they don't share your agent's blind spots.
-- **Room to grow.** Agents can write their own checks for the problem at hand. A new check is trusted only after it catches a planted error and passes a clean case.
-- **A chat panel** where you can watch all of it and step in: `@reviewer does that lemma need n > 0?`
+- **Room to grow.** Agents can write their own checks in `.mnm/tools/`. A new check is trusted only after it catches a planted error and passes a clean case (`checks.py custom --validate`).
 
 Works with Claude Code, Codex, Gemini CLI, Cursor, Antigravity and OpenCode. Needs Python 3.9+ and Node 18+.
 
@@ -38,6 +37,7 @@ Works with Claude Code, Codex, Gemini CLI, Cursor, Antigravity and OpenCode. Nee
 ```bash
 npx -y github:8bitgfx/mnm install
 npx -y github:8bitgfx/mnm setup
+npx -y github:8bitgfx/mnm doctor
 ```
 
 In Claude Code you can install it as a plugin instead (use one or the other, not both):
@@ -63,6 +63,8 @@ Then open your project and tell your agent one of these:
 > Use mnm. Make this parser faster without changing its output.
 >
 > Use mnm. Audit my data and plan the first experiment.
+>
+> Use mnm. Audit this trading strategy backtest for lookahead, selection bias and real sample size.
 >
 > Use mnm. Explain what this repo does, how it was measured and who should care.
 
