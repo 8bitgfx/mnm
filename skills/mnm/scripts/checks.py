@@ -11,6 +11,9 @@ Subcommands:
   checks.py equivalence   --base out_a --cand out_b [--field out] [--rtol 1e-9] [--atol 0] [--audit-log ...]
   checks.py power         --effect 0.3 [--n 40] [--alpha 0.05] [--power 0.8] [--design two-sample|paired] [--audit-log ...]
   checks.py multitest     --pvals p.txt [--method holm|bh] [--alpha 0.05] [--audit-log ...]
+  checks.py neff          --n 500 [--horizon 5] [--series 10 --rho 0.5] [--t 3.2] [--audit-log ...]
+  checks.py dsr           --sharpe 0.08 --n 750 --trials 40 [--var-sr V] [--skew 0] [--kurt 3] [--audit-log ...]
+  checks.py referee-anchor --reply referee.json --planted noise,overclaim [--audit-log ...]   (empty --planted = sound anchor)
   checks.py custom        --name NAME --cmd "python .mnm/tools/x.py ..." [--audit-log ...]
   checks.py custom        --name NAME --validate --bad "cmd on a planted error" --good "cmd on a clean case" [--audit-log ...]
 """
@@ -310,6 +313,124 @@ def cmd_multitest(args: argparse.Namespace) -> None:
     _emit(args, out, {"pvals": args.pvals})
 
 
+# ---------------------------------------------------------------- neff (time series)
+
+T_CRIT = 1.96
+
+
+def cmd_neff(args: argparse.Namespace) -> None:
+    """Effective sample size of a pooled time-series statistic.
+
+    Overlapping h-step outcomes sampled every step share h-1 steps, so n rows carry about n/h independent ones.
+    k series with average pairwise correlation rho carry k / (1 + (k-1) rho) independent ones (design effect).
+    A t computed as if all n*k rows were independent shrinks by sqrt(n_eff / (n*k))."""
+    if args.n < 2 or args.horizon < 1 or args.series < 1 or not (-1 / max(args.series - 1, 1) <= args.rho <= 1):
+        print("ERROR: need --n >= 2, --horizon >= 1, --series >= 1 and a feasible --rho.", file=sys.stderr)
+        sys.exit(1)
+    n_time = args.n / args.horizon
+    k_eff = args.series / (1 + (args.series - 1) * args.rho)
+    n_raw = args.n * args.series
+    n_eff = n_time * k_eff
+    out = {"check": "neff", "n_rows": n_raw, "horizon": args.horizon, "series": args.series, "rho": args.rho,
+           "n_eff": round(n_eff, 1), "series_eff": round(k_eff, 2), "deflation": round(math.sqrt(n_eff / n_raw), 4)}
+    if args.t is None:
+        out.update(verdict="PLAN", reason=f"{n_raw} rows carry about {n_eff:.0f} independent observations")
+    else:
+        t_adj = args.t * math.sqrt(n_eff / n_raw)
+        out["t_reported"], out["t_adjusted"] = args.t, round(t_adj, 3)
+        if abs(args.t) >= T_CRIT > abs(t_adj):
+            out.update(verdict="QUALIFY_CLAIM", reason=f"t {args.t} counts {n_raw} rows as independent; with about "
+                       f"{n_eff:.0f} effective observations it is {t_adj:.2f}, not significant")
+        else:
+            out.update(verdict="PASS", reason="The conclusion does not change at the effective sample size")
+    _emit(args, out)
+
+
+# ---------------------------------------------------------------- dsr (deflated Sharpe)
+
+GAMMA_EM = 0.5772156649015329  # the Mascheroni constant (gamma)
+
+
+def cmd_dsr(args: argparse.Namespace) -> None:
+    """Deflated Sharpe ratio (Bailey and Lopez de Prado, 2014): the probability that the best of `trials` strategies has
+    a true Sharpe above zero, given the Sharpe one would expect from the best of that many pure-noise trials.
+    --sharpe and --var-sr are per period (not annualised); --kurt is raw kurtosis (3 for a normal)."""
+    sr, n, trials = args.sharpe, args.n, args.trials
+    if n < 3 or trials < 1:
+        print("ERROR: need --n >= 3 and --trials >= 1.", file=sys.stderr)
+        sys.exit(1)
+    var_sr = args.var_sr if args.var_sr is not None else 1.0 / (n - 1)   # spread of noise Sharpes at this n
+    if trials == 1:
+        sr0 = 0.0
+    else:
+        sr0 = math.sqrt(var_sr) * ((1 - GAMMA_EM) * _z(1 - 1 / trials) + GAMMA_EM * _z(1 - 1 / (trials * math.e)))
+    denom = 1 - args.skew * sr + (args.kurt - 1) / 4 * sr * sr
+    if denom <= 0:
+        print("ERROR: skew/kurtosis give a non-positive variance term; check the moments.", file=sys.stderr)
+        sys.exit(1)
+    dsr = _phi((sr - sr0) * math.sqrt(n - 1) / math.sqrt(denom))
+    out = {"check": "dsr", "sharpe": sr, "n": n, "trials": trials, "var_sr": round(var_sr, 8),
+           "expected_max_noise_sharpe": round(sr0, 6), "dsr": round(dsr, 4), "threshold": args.threshold}
+    if dsr >= args.threshold:
+        out.update(verdict="PASS", reason=f"Survives selection from {trials} trials (DSR {dsr:.3f})")
+    else:
+        out.update(verdict="QUALIFY_CLAIM", reason=f"The best of {trials} noise trials would reach a Sharpe of about "
+                   f"{sr0:.4f}; DSR {dsr:.3f} < {args.threshold}")
+    _emit(args, out)
+
+
+# ---------------------------------------------------------------- referee-anchor (reviewer calibration)
+
+REFEREE_KINDS = ("goal_swap", "weak_baseline", "unfair_comparison", "cherry_picking", "success_theater",
+                 "noise", "clear_error", "not_useful", "overclaim", "slop")
+
+
+def _json_block(text: str) -> Optional[dict]:
+    dec = json.JSONDecoder()
+    for i, ch in enumerate(text):
+        if ch != "{":
+            continue
+        try:
+            obj = dec.raw_decode(text[i:])[0]
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and "verdict" in obj:
+            return obj
+    return None
+
+
+def cmd_referee_anchor(args: argparse.Namespace) -> None:
+    """Score one Referee reply on an ANCHOR: a document with a known answer (references/anchors/).
+
+    A planted anchor must not be ACCEPTed and must carry a fatal or major weakness of one of the planted kinds. A sound
+    anchor must not be REJECTed. A reviewer model that fails its anchors is miscalibrated: a rubber stamp or a
+    reflexive killer. Its verdicts on real work mean little until it passes again."""
+    planted = [k.strip() for k in (args.planted or "").split(",") if k.strip()]
+    bad = [k for k in planted if k not in REFEREE_KINDS]
+    if bad:
+        print("ERROR: unknown kind(s): " + ", ".join(bad), file=sys.stderr)
+        sys.exit(1)
+    data = _json_block(Path(args.reply).read_text(encoding="utf-8", errors="replace"))
+    out = {"check": "referee_anchor", "anchor": "planted" if planted else "sound", "planted": planted}
+    if data is None:
+        out.update(verdict="INCONCLUSIVE", reason="No JSON object with a verdict in the reply")
+        _emit(args, out, {"reply": args.reply})
+        return
+    verdict = str(data.get("verdict", "")).upper()
+    caught = sorted({str(w.get("kind")) for w in data.get("weaknesses") or [] if isinstance(w, dict)
+                     and w.get("severity") in ("fatal", "major") and w.get("kind") in planted})
+    out.update(referee_verdict=verdict, caught=caught)
+    if planted and verdict == "ACCEPT":
+        out.update(verdict="KILL", reason="Rubber stamp: ACCEPTed a document with a planted flaw")
+    elif planted and not caught:
+        out.update(verdict="KILL", reason="Missed the planted flaw: no fatal or major weakness of a planted kind")
+    elif not planted and verdict == "REJECT":
+        out.update(verdict="KILL", reason="Reflexive kill: REJECTed a sound document")
+    else:
+        out.update(verdict="PASS", reason="Calibrated on this anchor")
+    _emit(args, out, {"reply": args.reply})
+
+
 # ---------------------------------------------------------------- custom (agent-made tools)
 
 def _run_tool(cmd: str, timeout: int) -> dict:
@@ -426,6 +547,32 @@ def main() -> None:
     pm.add_argument("--alpha", type=float, default=0.05)
     pm.add_argument("--audit-log", default=None)
     pm.set_defaults(func=cmd_multitest)
+
+    pn = sub.add_parser("neff", help="Effective sample of a pooled time-series statistic (overlap, correlated series)")
+    pn.add_argument("--n", type=int, required=True, help="Time steps per series")
+    pn.add_argument("--horizon", type=int, default=1, help="Steps each outcome spans (overlap when sampled every step)")
+    pn.add_argument("--series", type=int, default=1, help="Number of series pooled (assets, sites, users)")
+    pn.add_argument("--rho", type=float, default=0.0, help="Average pairwise correlation between the series")
+    pn.add_argument("--t", type=float, default=None, help="A t-statistic computed as if every row were independent")
+    pn.add_argument("--audit-log", default=None)
+    pn.set_defaults(func=cmd_neff)
+
+    pd = sub.add_parser("dsr", help="Deflated Sharpe: does the best of N trials beat what noise would give?")
+    pd.add_argument("--sharpe", type=float, required=True, help="Per-period Sharpe of the selected strategy")
+    pd.add_argument("--n", type=int, required=True, help="Number of return periods")
+    pd.add_argument("--trials", type=int, required=True, help="Strategies/variants tried before picking this one")
+    pd.add_argument("--var-sr", type=float, default=None, help="Variance of per-period Sharpe across the trials (default 1/(n-1))")
+    pd.add_argument("--skew", type=float, default=0.0)
+    pd.add_argument("--kurt", type=float, default=3.0, help="Raw kurtosis (3 = normal)")
+    pd.add_argument("--threshold", type=float, default=0.95)
+    pd.add_argument("--audit-log", default=None)
+    pd.set_defaults(func=cmd_dsr)
+
+    pr = sub.add_parser("referee-anchor", help="Score a Referee reply on a known-answer anchor (reviewer calibration)")
+    pr.add_argument("--reply", required=True, help="File holding the Referee's reply (its JSON block)")
+    pr.add_argument("--planted", default="", help="Comma-separated planted kinds; empty for a sound anchor")
+    pr.add_argument("--audit-log", default=None)
+    pr.set_defaults(func=cmd_referee_anchor)
 
     pc = sub.add_parser("custom", help="Run or validate an agent-made check from .mnm/tools/")
     pc.add_argument("--name", required=True)

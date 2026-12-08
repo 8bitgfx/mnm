@@ -23,13 +23,15 @@ mnm/
 │   │   ├── ml/                DOMAIN.md, phase0-audit.md, metric-first.md
 │   │   ├── math/              DOMAIN.md (Lean 4 tooling and the proof gate)
 │   │   ├── perf/              DOMAIN.md (profiling, benchmarking, equivalence)
-│   │   └── science/           DOMAIN.md (pre-registration, power, causal design)
+│   │   ├── science/           DOMAIN.md (pre-registration, power, causal design)
+│   │   └── quant/             DOMAIN.md (trading and financial time series: DSR, effective n, matched risk)
 │   ├── references/
 │   │   ├── setup.md           Config keys and setup questions
-│   │   └── model-routing.md   Which model runs which role
+│   │   ├── model-routing.md   Which model runs which role
+│   │   └── anchors/           Known-answer documents for calibrating a Referee model
 │   └── scripts/               Python 3.9+ standard library only
 │       ├── audit.py           ML data checks: duplicates, groups, leak scan, temporal, near-dup, judge agreement, calibration, significance, suite check
-│       ├── checks.py          lean-check, bench-compare, equivalence, power, multitest, custom (agent-made tools)
+│       ├── checks.py          lean-check, bench-compare, equivalence, power, multitest, neff, dsr, referee-anchor, custom (agent-made tools)
 │       ├── ledger.py          Run ledger, per-scale champions, gate receipts, alarms, Watchdog posts
 │       ├── memory.py          Shared memory (claimed, checked, settled, reopened), question chains, per-role packets
 │       ├── chat.py            CLI: post, agent status, inbox, start, stop
