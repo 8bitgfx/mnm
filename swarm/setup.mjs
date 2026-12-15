@@ -62,6 +62,12 @@ export async function setup(args, { install, ui }) {
 
   console.log("1/5 Adding the swarm to T3 Code's workflows");
   install();
+  // The panel starts the server from here. npx may clean up the folder this runs from.
+  const app = path.join(MNM, "app"), top = path.join(SRC, "..");
+  if (path.resolve(top) !== path.resolve(app)) {
+    fs.rmSync(app, { recursive: true, force: true });
+    for (const f of ["package.json", "swarm/cli.mjs", "swarm/server.mjs", "swarm/setup.mjs", "swarm/mnm-swarm.ts", "swarm/panel.html", "swarm/mnm", "skills/mnm/scripts/vault.py"]) fs.cpSync(path.join(top, f), path.join(app, f), { recursive: true });
+  }
 
   if (old?.version === version && old.print === print && old.t3code === t3code && fs.existsSync(path.join(dist, "index.html"))) {
     console.log(`2/5 and 3/5 The panel for T3 Code ${version} is already built`);
@@ -102,5 +108,5 @@ export async function setup(args, { install, ui }) {
   const left = [`In T3 Code choose View > Use Custom Frontend${process.platform === "darwin" ? "" : " (tap Alt to see the menu)"}, paste this folder, then click Trust and Use:\n     ${dist}`];
   if (!/"workflowsEnabled"\s*:\s*true/.test(read(path.join(T3_HOME, "userdata/settings.json")) ?? "")) left.unshift("In T3 Code open Settings > Labs and turn on Workflows.");
   console.log(`\nMNM SWARM READY\nOnly the user can do the rest. Tell them:\n${left.map((t, i) => `  ${i + 1}. ${t}`).join("\n")}`);
-  console.log("If the panel is already showing, they only need to restart T3 Code.\nAfter a computer restart: mnm swarm ui --background. After a T3 Code update: run this setup again.");
+  console.log("If the panel is already showing, they only need to restart T3 Code.\nThe panel starts MnM by itself when T3 Code opens. After a T3 Code update: run this setup again.");
 }

@@ -24,7 +24,7 @@ Run it again after a T3 Code update.
 - What earlier runs learned about a project: `npx -y github:8bitgfx/mnm swarm notes <folder>`.
 - Questions for the user show up in the panel. Don't answer them yourself.
 - Work lands on the branch `mnm/<run>/main`. Nothing is merged or pushed; that is the user's call.
-- Panel gone after a restart: `npx -y github:8bitgfx/mnm swarm ui --background`.
+- The panel starts MnM by itself when T3 Code opens. If it stays asleep: `npx -y github:8bitgfx/mnm swarm ui --background`, and `~/.mnm/server.log` says why it stopped.
 - A helper tool is missing or broken: `npx -y github:8bitgfx/mnm swarm tools` downloads them again.
 - Which models it would pick, and why: `npx -y github:8bitgfx/mnm swarm models`.
 - Events, settings and the server's API: [docs/SWARM.md](docs/SWARM.md).

@@ -1,8 +1,15 @@
 // The only file that touches T3 Code's own state. `node swarm/panel/t3/add.mjs <t3code checkout>` copies it in.
-import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import { ThreadId } from "@t3tools/contracts";
+import { useCallback, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 
 import { useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
 import { useProjects } from "~/state/entities";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { serverEnvironment } from "~/state/server";
+import { terminalEnvironment } from "~/state/terminal";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { COMMAND } from "./command";
 import { HostContext, type Host } from "./host";
 import { loadActiveRun, refreshModels, startLive } from "./live";
 import { useMediaQuery } from "./media";
@@ -50,6 +57,40 @@ function Resizer() {
   );
 }
 
+const TERMINAL = { threadId: ThreadId.make("mnm-server"), terminalId: "mnm-server" };
+/** How long the server gets to answer before we say that it isn't running. */
+const PATIENCE = 20000;
+
+/** MnM's server stops when T3 Code closes, so the panel starts it again, in a terminal of T3 Code that ends by itself. */
+function useWake(): (() => void) | undefined {
+  const environmentId = usePrimaryEnvironmentId();
+  const down = useInspectorData((s) => s.server === "down");
+  const open = useAtomCommand(terminalEnvironment.open, { reportFailure: false });
+  const write = useAtomCommand(terminalEnvironment.write, { reportFailure: false });
+  const cwd = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.cwd;
+  const tried = useRef(false);
+  const ready = environmentId !== null && !!cwd;
+  const wake = useCallback(() => {
+    const { waking, setWaking } = useInspectorData.getState();
+    if (!environmentId || !cwd || waking) return;
+    setWaking(true);
+    setTimeout(() => setWaking(false), PATIENCE);
+    void (async () => {
+      const opened = await open({ environmentId, input: { ...TERMINAL, cwd } });
+      const typed = opened._tag === "Success" && (await write({ environmentId, input: { ...TERMINAL, data: `${COMMAND}\rexit\r` } }));
+      if (!typed || typed._tag !== "Success") setWaking(false);
+    })();
+  }, [environmentId, cwd, open, write]);
+  // Once by itself. After that it is the user's button, so a server that can't start isn't started for ever.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the server when the first connection fails
+  useEffect(() => {
+    if (!down || !ready || tried.current) return;
+    tried.current = true;
+    wake();
+  }, [down, ready, wake]);
+  return ready ? wake : undefined;
+}
+
 /** The swarm panel, docked on the right of T3 Code's window next to every chat. */
 export function SwarmInspectorMount() {
   const target = useActiveProjectTarget();
@@ -64,6 +105,7 @@ export function SwarmInspectorMount() {
   // In a small window it floats over the chat instead of squeezing it.
   const narrow = useMediaQuery("(max-width: 1099px)");
   useMountEffect(() => startLive());
+  const wake = useWake();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the run the panel should show
   useEffect(() => {
     if (up && active !== null && active !== shown) void loadActiveRun().catch(() => {});
@@ -87,8 +129,9 @@ export function SwarmInspectorMount() {
       pickFolder: async (from) =>
         (await window.desktopBridge?.pickFolder(from ? { initialPath: from } : undefined)) ?? null,
       hide: () => setOpen(false),
+      ...(wake && { wake }),
     }),
-    [all, current, setOpen],
+    [all, current, setOpen, wake],
   );
   return (
     <HostContext value={host}>

@@ -1,5 +1,6 @@
 // Puts the swarm panel into a T3 Code checkout: node swarm/panel/t3/add.mjs <checkout>
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,6 +12,9 @@ const to = path.join(web, "mnm");
 fs.rmSync(to, { recursive: true, force: true });
 fs.cpSync(path.join(here, "../src"), to, { recursive: true, filter: (f) => !f.endsWith("main.tsx") });
 fs.copyFileSync(path.join(here, "T3Mount.tsx"), path.join(to, "T3Mount.tsx"));
+// Where setup keeps MnM itself. Forward slashes and double quotes work in PowerShell, cmd, bash and zsh.
+const cli = path.join(process.env.MNM_HOME || path.join(os.homedir(), ".mnm"), "app/swarm/cli.mjs").replace(/\\/g, "/");
+fs.writeFileSync(path.join(to, "command.ts"), `export const COMMAND = ${JSON.stringify(`node "${cli}" ui --background`)};\n`);
 let s = fs.readFileSync(layout, "utf8");
 if (!s.includes("SwarmInspectorMount")) {
   const before = s;

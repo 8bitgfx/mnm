@@ -2,7 +2,7 @@
 import { useState, type CSSProperties } from "react";
 
 import { modelName } from "./brands";
-import { isOff, matches, POWER, providerOf, sameEffort, slug } from "./Settings";
+import { isOff, matches, PARTS, POWER, providerOf, sameEffort, slug } from "./Settings";
 import { Sheet } from "./Sheet";
 import { useInspectorData, useInspectorUi } from "./store";
 import type { RunOptions, SwarmConfig } from "./types";
@@ -14,16 +14,6 @@ const SIZES = [
   ["Normal", "normal"],
   ["Big", "large"],
 ] as const;
-
-type Part = { name: string; about: string; get: (c: RunOptions | SwarmConfig) => boolean | undefined; set: (on: boolean) => RunOptions };
-const PARTS: ReadonlyArray<Part> = [
-  { name: "Ask me questions", about: "Off: the team decides for you", get: (c) => c.ask, set: (ask) => ({ ask }) },
-  { name: "Debate the plan", about: "Others try to find holes in it", get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
-  { name: "Hidden tests", about: "Catch work that only looks done", get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
-  { name: "Managers check their part", about: "And order one round of fixes", get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
-  { name: "Beat the score", about: "When the goal is a number", get: (c) => c.improve, set: (improve) => ({ improve }) },
-  { name: "Final review", about: "Fresh eyes look for mistakes", get: (c) => c.review, set: (review) => ({ review }) },
-];
 
 /** Sets options, and drops those that are undefined. */
 export function change(old: RunOptions, next: RunOptions): RunOptions {
