@@ -59,7 +59,9 @@ STAGES = {
     "claim": ("scout", "reviewer", "questioner", "referee"),    # before telling the user something is better / true
     "appraise": ("scout", "reviewer", "questioner", "referee"), # explaining someone else's work
 }
-PROVIDER_NAME = {"anthropic": "Anthropic", "openai": "OpenAI", "google": "Google"}
+PROVIDER_NAME = {"anthropic": "Anthropic", "openai": "OpenAI", "google": "Google", "deepseek": "DeepSeek",
+                 "qwen": "Qwen", "zhipu": "Zhipu", "moonshot": "Moonshot", "minimax": "MiniMax", "mistral": "Mistral",
+                 "meta": "Meta", "xai": "xAI"}
 ROLE_TIMEOUT_S = int(os.environ.get("MNM_ROLE_TIMEOUT_S", "1500"))
 
 CONTRACTS = {
@@ -292,7 +294,18 @@ def cli_command(cli: str, model: str, project: Path, out_file: Path, checks: boo
     if cli == "gemini":
         cmd = ["gemini", "-p", "Follow the instructions given on stdin."]
         return cmd + ([] if m == [] else ["-m", model])
+    if cli == "opencode":  # the built-in "plan" agent is read-only; the prompt comes on stdin
+        return ["opencode", "run", "--agent", "plan", "--dir", str(project)] + ([] if m == [] else ["-m", model])
     raise ValueError(f"unknown CLI {cli}")
+
+
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def clean_opencode(text: str) -> str:
+    """`opencode run` prints colour codes and a '> agent · model' header line before the reply."""
+    lines = [ANSI.sub("", ln) for ln in text.splitlines()]
+    return "\n".join(ln for ln in lines if not re.match(r"^> \S+ · ", ln)).strip()
 
 
 def call_model(cli: str, model: str, prompt: str, project: Path, checks: bool = False) -> str:
@@ -307,6 +320,8 @@ def call_model(cli: str, model: str, prompt: str, project: Path, checks: bool = 
                               encoding="utf-8", errors="replace", timeout=ROLE_TIMEOUT_S, cwd=str(project), env=env)
         text = out_file.read_text(encoding="utf-8", errors="replace") if out_file.stat().st_size else ""
         text = text or proc.stdout or ""
+        if cli == "opencode":
+            text = clean_opencode(text)
         if not text.strip():
             raise RuntimeError(f"{cli} returned nothing (exit {proc.returncode}): {(proc.stderr or '')[-400:]}")
         return text
@@ -937,13 +952,13 @@ def start_job(state_dir: Path, stage: str, subject: str, files: List[str], domai
     cfg = mnmconfig.load()
     if not mnmconfig.models_chosen(cfg):
         raise LookupError(mnmconfig.needs_user_message())
-    pick = mnmconfig.pick_reviewer(builder_family, cfg)
+    picks = {r: mnmconfig.pick_role(r, builder_family, cfg) for r in roles}
     state_dir.mkdir(parents=True, exist_ok=True)
     job = "c_" + hashlib.blake2b(f"{now()}|{stage}|{subject}|{time.time()}".encode(), digest_size=5).hexdigest()
     rec = {"job": job, "stage": stage, "subject": subject, "files": files, "domains": domains,
            "ledger": ledger, "builder_family": builder_family, "status": "running", "started": now(),
-           "roles": {r: {"status": "running", "cli": pick["cli"], "model": pick["model"], "family": pick["family"],
-                         "cross_family": pick["cross_family"]} for r in roles}}
+           "roles": {r: {"status": "running", "cli": p["cli"], "model": p["model"], "family": p["family"],
+                         "cross_family": p["cross_family"], "tier": p.get("tier", "frontier")} for r, p in picks.items()}}
     rec.update(extra or {})
     sid = rec.get("session") or os.environ.get("MNM_SESSION")
     topic = rec["topic"] = topic_name(rec.get("topic"))
@@ -966,6 +981,7 @@ def start_job(state_dir: Path, stage: str, subject: str, files: List[str], domai
         rec.setdefault("goals", (sessions.get(state_dir, sid) or {}).get("goals") or [])
     write_job(state_dir, rec)
     for r in roles:
+        pick = picks[r]
         _py("chat.py", "agent", "--dir", str(state_dir), "--who", r, "--model", pick["model"], "--provider", PROVIDER_NAME.get(pick["family"], pick["family"]),
             "--status", "working", "--task", ("replying to you" if stage == "chat" else f"{stage}: {subject[:80]}"), cwd=state_dir.parent)
     if detach:
@@ -1035,7 +1051,8 @@ def summary(rec: dict) -> dict:
     roles = {}
     for r, s in rec["roles"].items():
         p = s.get("parsed") or {}
-        roles[r] = {"status": s["status"], "model": f"{s['cli']}:{s['model']}", "cross_family": s.get("cross_family")}
+        roles[r] = {"status": s["status"], "model": f"{s['cli']}:{s['model']}", "cross_family": s.get("cross_family"),
+                    "tier": s.get("tier", "frontier")}
         if r == "reviewer":
             roles[r].update(verdict=p.get("verdict"), findings=p.get("findings"), verified=p.get("verified"))
         elif r == "questioner":

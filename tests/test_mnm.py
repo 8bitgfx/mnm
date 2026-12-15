@@ -581,6 +581,60 @@ class TestMemoryAndPackets(unittest.TestCase):
             self.assertIn("OPEN QUESTIONS", s)
 
 
+class TestUserRulesAndDecisions(unittest.TestCase):
+    def test_rules_and_decisions_reach_every_packet_and_can_be_retired(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sdir = str(Path(tmp) / ".mnm")
+            env = dict(os.environ, MNM_RULES=str(Path(tmp) / "home" / "rules.jsonl"))
+            mem = lambda *a, check=True: subprocess.run([sys.executable, str(MEMORY), *a], capture_output=True,
+                                                         text=True, env=env, check=check)
+            g = json.loads(mem("add", "--dir", sdir, "--kind", "rule", "--who", "user", "--global",
+                               "--text", "Never spend money without asking").stdout)
+            self.assertTrue((Path(tmp) / "home" / "rules.jsonl").exists(), "global rules live outside the project")
+            local = json.loads(mem("add", "--dir", sdir, "--kind", "rule", "--who", "user", "--text", "Use tables").stdout)
+            mem("add", "--dir", sdir, "--kind", "decision", "--who", "user", "--text", "Target: private repo")
+            r = mem("add", "--dir", sdir, "--kind", "decision", "--who", "user", "--global", "--text", "x", check=False)
+            self.assertNotEqual(r.returncode, 0, "a decision belongs to its project")
+            for role in ("scout", "reviewer", "questioner"):
+                pk = mem("packet", "--dir", sdir, "--role", role, "--ledger", "none.tsv").stdout
+                self.assertIn("USER RULES", pk, role)
+                self.assertIn("Never spend money without asking", pk)
+                self.assertIn("Use tables", pk)
+                self.assertIn("Target: private repo", pk)
+            mem("retire", "--dir", sdir, "--id", local["id"], "--why", "user withdrew it")
+            mem("retire", "--dir", sdir, "--id", g["id"], "--global", "--why", "user withdrew it")
+            pk = mem("packet", "--dir", sdir, "--role", "reviewer", "--ledger", "none.tsv").stdout
+            self.assertNotIn("Use tables", pk)
+            self.assertNotIn("USER RULES", pk)
+            r = mem("retire", "--dir", sdir, "--id", "mem_nope", "--why", "x", check=False)
+            self.assertNotEqual(r.returncode, 0)
+            listed = mem("list", "--dir", sdir, "--kind", "rule").stdout
+            self.assertIn("rule/retired", listed)
+
+
+class TestMultiAsk(unittest.TestCase):
+    def test_multi_select_keeps_picks_and_own_answer(self):
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import asks
+        with tempfile.TemporaryDirectory() as tmp:
+            st = Path(tmp) / ".mnm"
+            with self.assertRaises(ValueError):
+                asks.create(st, "multi", "Which?")  # needs options
+            a = asks.create(st, "multi", "Which should the PR include?", ["Code (recommended)", "Docs", "Tests"])
+            with self.assertRaises(ValueError):
+                asks.answer(st, a["id"], [], "")
+            rec = asks.answer(st, a["id"], ["Code (recommended)", "Tests"], "and a changelog")
+            self.assertEqual(rec["answer"]["values"], ["Code (recommended)", "Tests"])
+            self.assertEqual(rec["answer"]["note"], "and a changelog")
+            self.assertEqual(rec["answer"]["value"], "Code (recommended); Tests; and a changelog")
+            b = asks.create(st, "multi", "Anything else?", ["A", "B"])
+            self.assertEqual(asks.answer(st, b["id"], [], "only my own idea")["answer"]["values"], [])
+            r = run_py(SCRIPTS_DIR / "asks.py", "ask", "--dir", str(st), "--kind", "multi", "--question", "q",
+                       "--options", "a, with comma|b")
+            self.assertEqual(json.loads(r.stdout)["options"], ["a, with comma", "b"])
+            self.assertIn("multi", (SCRIPTS_DIR / "chat_server.py").read_text(encoding="utf-8").split("data-mpick")[0][-2000:])
+
+
 class TestResearchChecks(unittest.TestCase):
     """checks.py: math (Lean), software performance, science and agent-made tools."""
 
@@ -853,6 +907,43 @@ class TestEnforcement(unittest.TestCase):
 
     def set_models(self, models):
         self.cfg.write_text(json.dumps({"models": {"frontier": models}, "routing": "cross-family", "viewer": "off"}), encoding="utf-8")
+
+    def test_scout_runs_cheap_only_when_the_user_allowed_it(self):
+        cfg = {"models": {"frontier": ["codex:gpt-test", "claude:claude-test"],
+                          "cheap": ["opencode:opencode/deepseek-test-free"]},
+               "routing": "cross-family", "viewer": "off"}
+        self.cfg.write_text(json.dumps(cfg), encoding="utf-8")
+        res = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "consult", "--subject", "plan",
+                                 "--builder", "anthropic", "--wait").stdout)
+        self.assertTrue(all(i["tier"] == "frontier" for i in res["roles"].values()), "cheap list alone is not consent")
+        cfg["cheap_roles"] = ["scout", "questioner", "referee"]  # only the Scout may actually go cheap
+        self.cfg.write_text(json.dumps(cfg), encoding="utf-8")
+        res = json.loads(self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "consult", "--subject", "plan 2",
+                                 "--builder", "anthropic", "--wait").stdout)
+        self.assertEqual(res["roles"]["scout"]["model"], "opencode:opencode/deepseek-test-free")
+        self.assertEqual(res["roles"]["scout"]["tier"], "cheap")
+        for role in ("questioner", "referee"):
+            self.assertEqual(res["roles"][role]["model"], "codex:gpt-test")
+            self.assertEqual(res["roles"][role]["tier"], "frontier")
+
+    def test_opencode_models_parse_command_and_output(self):
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import mnmconfig, council
+        self.assertEqual(mnmconfig.parse_model("opencode:opencode/deepseek-v9-free"),
+                         ("deepseek", "opencode", "opencode/deepseek-v9-free"))
+        self.assertEqual(mnmconfig.parse_model("opencode:anthropic/claude-x")[0], "anthropic")
+        with self.assertRaises(ValueError):
+            mnmconfig.parse_model("opencode:no-provider")
+        old = os.environ.pop("MNM_COUNCIL_FAKE", None)
+        try:
+            cmd = council.cli_command("opencode", "opencode/m-free", self.proj, self.proj / "o.txt")
+        finally:
+            if old:
+                os.environ["MNM_COUNCIL_FAKE"] = old
+        self.assertEqual(cmd[:4], ["opencode", "run", "--agent", "plan"])  # the read-only agent
+        self.assertEqual(cmd[-2:], ["-m", "opencode/m-free"])
+        raw = "\x1b[0m\n> plan · m-free\n\x1b[0m\n```json\n{\"verdict\": \"PASS\"}\n```"
+        self.assertEqual(council.parse_contract(council.clean_opencode(raw)), {"verdict": "PASS"})
 
     def test_council_refuses_without_user_models(self):
         r = self.py(COUNCIL, "start", "--dir", ".mnm", "--stage", "gate", "--subject", "x", "--wait", check=False)

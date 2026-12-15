@@ -5,6 +5,7 @@ An agent (through the mnm_ask MCP tool, or this script) posts a question; it sho
 panel with a chime. Kinds:
   confirm  yes / no, with an optional note          ("Does this look good?")
   choice   one of the options, or the user's own     ("Which split should we keep?")
+  multi    any number of the options, plus their own  ("Which of these should the PR include?")
   text     a free answer
   secret   an API key; saved to the OS vault (vault.py), never written to chat or to this file
   models   which models MnM's reviewers use; saved to ~/.mnm/config.json as the user's choice
@@ -31,7 +32,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 import mnmconfig  # noqa: E402
 import vault  # noqa: E402
 
-KINDS = ("confirm", "choice", "text", "secret", "models")
+KINDS = ("confirm", "choice", "multi", "text", "secret", "models")
 _lock = threading.Lock()
 
 # Model names each CLI accepts, offered as one-click picks in the panel (the user can type any other).
@@ -80,8 +81,8 @@ def create(state_dir: Path, kind: str, question: str, options: Optional[List[str
         raise ValueError(f"kind must be one of {', '.join(KINDS)}")
     if kind == "secret":
         vault._check(name or "")
-    if kind == "choice" and not options:
-        raise ValueError("A choice needs options.")
+    if kind in ("choice", "multi") and not options:
+        raise ValueError(f"A {kind} question needs options.")
     state_dir.mkdir(parents=True, exist_ok=True)
     aid = f"a_{int(time.time() * 1000)}_{os.getpid()}"
     rec = {"id": aid, "kind": kind, "question": question.strip(), "options": options or [],
@@ -135,6 +136,14 @@ def answer(state_dir: Path, aid: str, value, note: str = "") -> dict:
             mnmconfig.save(cfg)
             rec["answer"] = {"frontier": frontier, "routing": cfg.get("routing", "cross-family")}
             shown = "Reviewers: " + ", ".join(frontier) + f" ({cfg.get('routing', 'cross-family')})"
+        elif kind == "multi":
+            picked = value if isinstance(value, list) else ([value] if value else [])
+            picked = [str(v).strip() for v in picked if str(v).strip()]
+            own = note.strip()
+            if not picked and not own:
+                raise ValueError("Pick at least one, or write your own answer.")
+            rec["answer"] = {"value": "; ".join(picked + ([own] if own else [])), "values": picked, "note": own}
+            shown = rec["answer"]["value"]
         else:
             text = str(value or "").strip()
             if not text:
@@ -172,7 +181,7 @@ def main() -> None:
     a.add_argument("--dir", default=".mnm")
     a.add_argument("--kind", required=True, choices=KINDS)
     a.add_argument("--question", required=True)
-    a.add_argument("--options", default="")
+    a.add_argument("--options", default="", help="comma-separated, or |-separated when options contain commas")
     a.add_argument("--name", default=None)
     a.add_argument("--who", default="builder")
     a.add_argument("--wait", type=float, default=0)
@@ -182,7 +191,7 @@ def main() -> None:
     args = p.parse_args()
     st = Path(args.dir).resolve()
     if args.cmd == "ask":
-        opts = [o.strip() for o in args.options.split(",") if o.strip()]
+        opts = [o.strip() for o in args.options.split("|" if "|" in args.options else ",") if o.strip()]
         rec = create(st, args.kind, args.question, opts, args.name, args.who)
         if args.wait:
             rec = wait(st, rec["id"], args.wait)

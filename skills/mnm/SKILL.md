@@ -51,7 +51,11 @@ With the `mnm` MCP server and guard hooks installed (`npx -y github:8bitgfx/mnm 
 5. **`mnm_ask`** asks the user in the panel (confirm, choice, text, an API key into the OS vault, models); **`mnm_reply`** answers what they wrote to you there.
 6. **`mnm_status`** shows what still blocks you. The Stop hook won't let the turn end while a council runs, work is unreviewed, a verdict is unreported, or the user's panel message is unread.
 
-Without the server, use the scripts: `council.py start --stage <s> --subject "..." --wait`, `audit.py`, `checks.py`, `ledger.py`, `memory.py`, and `chat.py start` for the panel. Never pick models yourself: if `~/.mnm/config.json` has none, ask the user ([setup.md](./references/setup.md)).
+Without the server, use the scripts: `council.py start --stage <s> --subject "..." --wait`, `audit.py`, `checks.py`, `ledger.py`, `memory.py`, and `chat.py start` for the panel. Never pick models yourself: if `~/.mnm/config.json` has none, ask the user ([setup.md](./references/setup.md), also for setting up the T3 Code swarm).
+
+## The user's rules
+
+When the user corrects you, rejects an approach or locks a choice, save it at once: `memory.py add --kind rule --who user --text "<the rule, in their words>"` (add `--global` for "always"/"never" rules that hold in every project; `memory.py retire` when they withdraw one). Answers to intent questions are `--kind decision`. Every council packet lists both, so reviewers flag work that breaks them and nobody asks again.
 
 ## Before any claim
 
