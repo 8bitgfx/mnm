@@ -1,8 +1,10 @@
 // The only file that touches T3 Code's own state. `node swarm/panel/t3/add.mjs <t3code checkout>` copies it in.
 import { useAtomValue } from "@effect/atom-react";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { ThreadId } from "@t3tools/contracts";
-import { useCallback, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
+import { UsageAccessDialog, type UsageAccessPrompt } from "~/components/usage/UsageAccessDialog";
 import { useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -11,6 +13,7 @@ import { terminalEnvironment } from "~/state/terminal";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { COMMAND } from "./command";
 import { HostContext, type Host } from "./host";
+import { refreshModels } from "./live";
 import { useMediaQuery } from "./media";
 import { PanelBody, Rail } from "./PanelBody";
 import { clampWidth, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, useInspectorData, useInspectorUi } from "./store";
@@ -90,6 +93,28 @@ function useWake(): (() => void) | undefined {
   return ready ? wake : undefined;
 }
 
+/** T3 Code's own question whether it may read what is left of an AI. Only the user's click on Allow turns it on. */
+function useUsage() {
+  const environmentId = usePrimaryEnvironmentId();
+  const providers = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.providers;
+  // Kept while the window is open, so an AI doesn't drop out of it halfway through saving.
+  const [asking, setAsking] = useState<readonly UsageAccessPrompt[] | null>(null);
+  const usage = useMemo<Host["usage"]>(() => {
+    const open = (providers ?? []).filter((p) => p.enabled && p.usageLimits?.needsUsageAccess);
+    if (!environmentId || !open.length) return undefined;
+    return {
+      names: open.map((p) => resolveProviderInstanceDisplayName(p)).join(" and "),
+      ask: () => setAsking(open.map((p) => ({ environmentId, environmentLabel: "", instanceId: p.instanceId, driver: p.driver }))),
+    };
+  }, [environmentId, providers]);
+  const close = () => {
+    setAsking(null);
+    // T3 needs a moment to look.
+    for (const ms of [3000, 12000, 40000]) setTimeout(() => void refreshModels().catch(() => {}), ms);
+  };
+  return { usage, dialog: asking ? <UsageAccessDialog prompts={asking} onOpenChange={(open) => !open && close()} /> : null };
+}
+
 /** The swarm panel, docked on the right of T3 Code's window next to every chat. */
 export function SwarmInspectorMount() {
   const target = useActiveProjectTarget();
@@ -101,6 +126,7 @@ export function SwarmInspectorMount() {
   const narrow = useMediaQuery("(max-width: 1099px)");
   useLive();
   const wake = useWake();
+  const { usage, dialog } = useUsage();
 
   const taken = open && !narrow ? width : RAIL_WIDTH;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells T3's window-pinned buttons how much room the dock takes
@@ -117,8 +143,9 @@ export function SwarmInspectorMount() {
         (await window.desktopBridge?.pickFolder(from ? { initialPath: from } : undefined)) ?? null,
       hide: () => setOpen(false),
       ...(wake && { wake }),
+      ...(usage && { usage }),
     }),
-    [all, current, setOpen, wake],
+    [all, current, setOpen, wake, usage],
   );
   return (
     <HostContext value={host}>
@@ -131,6 +158,7 @@ export function SwarmInspectorMount() {
           <PanelBody />
         </div>
       </aside>
+      {dialog}
     </HostContext>
   );
 }

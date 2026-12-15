@@ -15,6 +15,8 @@ export interface Host {
   readonly hide?: () => void;
   /** Starts MnM's server. Only T3 Code can do that; a browser page can't. */
   readonly wake?: () => void;
+  /** Opens T3 Code's own question about reading what is left of these AIs. Only there when some are unanswered. */
+  readonly usage?: { readonly names: string; readonly ask: () => void };
 }
 
 const None: Host = { projects: [], current: null, pickFolder: async () => null };

@@ -27,7 +27,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | :--- | :--- |
 | `GET /api/health` | `{ ok, version, build }` |
 | `POST /api/quit` | Stops the server, so that an update can start the new one |
-| `GET /api/runs` | `[{ id, runId, goal, project, startedAt, endedAt, phase, ok }]`, newest first |
+| `GET /api/runs` | `[{ id, runId, goal, project, startedAt, endedAt, phase, ok, waiting }]`, newest first. `waiting` counts the questions still open |
 | `GET /api/runs/:id` | `{ id, events }` |
 | `GET /api/stream` | Server-sent events: `data: { run, event }` for every new line in any run. Comment line every 15 s |
 | `POST /api/runs` | `{ project, goal, options? }` starts a run. `options` has the shape of the settings and counts for this run only |

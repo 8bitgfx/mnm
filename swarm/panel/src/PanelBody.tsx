@@ -7,6 +7,7 @@ import { cast, headline, progress, type Orb } from "./cast";
 import { Chat } from "./Chat";
 import { Compose } from "./Compose";
 import { useHost } from "./host";
+import { Jobs } from "./Jobs";
 import { formatDuration } from "./plain";
 import { Projects } from "./Projects";
 import { isRunning, openQuestions } from "./reducer";
@@ -84,6 +85,7 @@ export function PanelBody() {
           </button>
         ) : null}
       </div>
+      <Jobs />
       <div className="m-scroll m-main">
         <Stage orbs={orbs} value={value} mood={down ? "rest" : mood} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} />
         <p className="m-legend" data-on={run.startedAt ? "" : undefined} aria-hidden={!run.startedAt}>
@@ -146,7 +148,9 @@ export function Rail() {
   const setOpen = useInspectorUi((s) => s.setOpen);
   const run = useInspectorData((s) => s.run);
   const value = progress(run);
-  const waiting = isRunning(run) ? openQuestions(run).length : 0;
+  const shown = useActiveRunId();
+  const elsewhere = useInspectorData((s) => s.runs.reduce((n, r) => n + (r.id === shown || r.endedAt ? 0 : (r.waiting ?? 0)), 0));
+  const waiting = elsewhere + (isRunning(run) ? openQuestions(run).length : 0);
   const { title } = headline(run, false);
   return (
     <button type="button" className="m-icon" aria-label={`Open the swarm. ${title}`} title={title} onClick={() => setOpen(true)}>

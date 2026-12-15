@@ -5,6 +5,11 @@ import { DEFAULT_BASE } from "./api";
 import { isSwarmEvent, reduceEvent, reduceEvents, emptyRun, type RunState } from "./reducer";
 import type { ModelsResponse, RunOptions, RunSummary, SwarmConfig, SwarmEvent } from "./types";
 
+/** Picked instead of a run: an empty box for another job. */
+export const NEW_JOB = "new";
+/** Jobs T3 runs side by side; more wait in line. The same number as `concurrency` in mnm-swarm.ts. */
+export const AT_ONCE = 2;
+
 export const PANEL_MIN_WIDTH = 340;
 export const PANEL_MAX_WIDTH = 560;
 export const PANEL_DEFAULT_WIDTH = 390;
@@ -13,7 +18,7 @@ export const PANEL_DEFAULT_WIDTH = 390;
 interface UiState {
   open: boolean;
   width: number;
-  /** null follows the newest run. */
+  /** null follows the newest run, NEW_JOB shows none. */
   selectedRun: string | null;
   baseUrl: string;
   /** Chosen by hand. null follows the project on screen. */
@@ -50,7 +55,7 @@ export const useInspectorUi = create<UiState>()(
       partialize: ({ open, width, selectedRun, baseUrl, project, options }) => ({
         open,
         width,
-        selectedRun,
+        selectedRun: selectedRun === NEW_JOB ? null : selectedRun,
         baseUrl,
         project,
         options,
@@ -120,8 +125,9 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   setConfig: (config) => set({ config }),
 }));
 
-/** The run the panel shows: the chosen one, else the newest. */
+/** The run the panel shows: the chosen one, else the newest. None for a new job. */
 export function resolveRunId(selected: string | null, runs: ReadonlyArray<RunSummary>) {
+  if (selected === NEW_JOB) return null;
   if (selected && runs.some((r) => r.id === selected)) return selected;
   return runs[0]?.id ?? null;
 }

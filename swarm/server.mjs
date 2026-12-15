@@ -71,9 +71,11 @@ function readEvents(id) {
 
 function summary(id, events, mtime) {
   const start = events.find((e) => e.type === "start"), end = events.findLast((e) => e.type === "end");
+  const asked = new Map(events.filter((e) => e.type === "question").map((e) => [e.id, e.state])); // the last state of each
+  const waiting = end ? 0 : [...asked.values()].filter((s) => s === "open").length;
   const phase = events.findLast((e) => e.type === "phase")?.phase;
   return { id, runId: start?.runId ?? null, goal: start?.goal ?? "", project: start?.project ?? "", startedAt: start?.at ?? mtime,
-    endedAt: end?.at ?? null, phase: end ? "done" : phase ?? null, ok: end ? end.ok : null };
+    endedAt: end?.at ?? null, phase: end ? "done" : phase ?? null, ok: end ? end.ok : null, waiting };
 }
 
 function listRuns() {
