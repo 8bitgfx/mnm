@@ -126,3 +126,17 @@ test("finds the thread of an agent that is still at work, once, and says so in t
     assert.equal(asked.length, 1);
   } finally { own.closeAllConnections(); own.close(); }
 });
+
+test("what the user says about MnM is noted, and sending needs the version they saw and the setting", async () => {
+  const post = (what, body) => call("POST", `/api/improve${what}`, { body });
+  assert.equal((await post("", { text: " " })).status, 400);
+  const { json } = await post("", { text: "Please let me sort the history by project", wish: true });
+  const [item] = json.items;
+  assert.deepEqual([item.kind, item.by, item.state], ["wish", "user", "new"]);
+  assert.equal((await post("/send", { id: item.id })).status, 400);
+  const off = await post("/send", { id: item.id, print: "x" });
+  assert.deepEqual([off.status, /off/.test(off.json.error)], [409, true]);
+  assert.equal((await call("PUT", "/api/config", { body: { contribute: "always" } })).status, 400);
+  assert.deepEqual((await post("/drop", { id: item.id })).json.items, []);
+  assert.deepEqual((await call("GET", "/api/improve")).json.items, []);
+});

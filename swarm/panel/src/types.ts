@@ -8,6 +8,21 @@ interface Base {
   readonly plain?: string;
 }
 
+export type Contribute = "off" | "ask" | "auto";
+/** Something noted about MnM itself. With `print` it is ready, and title, body and diff are exactly what would be sent. */
+export interface Report {
+  readonly id: string;
+  readonly state: string;
+  readonly text: string;
+  readonly url: string | null;
+  readonly why: ReadonlyArray<string>;
+  readonly stopped: boolean;
+  readonly title?: string;
+  readonly body?: string;
+  readonly diff?: string | null;
+  readonly print?: string;
+}
+
 /** plan: the council answers a question. build: the whole team makes something. */
 export type Mode = "plan" | "build";
 
@@ -254,6 +269,8 @@ export interface SwarmConfig {
   readonly review?: boolean;
   readonly ask?: boolean;
   readonly autoUpdate?: boolean;
+  /** May agents improve MnM itself. */
+  readonly contribute?: Contribute;
 }
 
 /** Settings for the next run only. What is left out follows the settings for every run. */
