@@ -584,7 +584,7 @@ const swarm = Effect.fn(function* (payload, run) {
     let g = yield* gate(name);
     for (let n = 1; !g.ok && n <= 2; n++) {
       const brief = B.judge({ contract, acceptance, log: g.problem });
-      const j = yield* read(`judge ${name}${n}`, "council", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family] });
+      const j = yield* read(`judge ${name}${n}`, "reviewer", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family] });
       if (!j.value) break;
       const wrong = j.value.wrongTests.filter((w) => w.file.startsWith(R.EVIL + "/"));
       dropped.push(...wrong);
@@ -713,7 +713,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const crossed = yield* Effect.all(panel.map((r, i) => Effect.gen(function* () {
       const theirs = found.filter((f) => f.by !== i && !found.some((o) => o.by === i && sameFinding(o, f)));
       if (!theirs.length || !r.value || !r.thread) return [];
-      const c = yield* read(`cross ${r.label}`, "council", r.label, B.crossCheck(theirs), Shape.Verdicts, { after: r, timeout: "15 minutes" });
+      const c = yield* read(`cross ${r.label}`, "reviewer", r.label, B.crossCheck(theirs), Shape.Verdicts, { after: r, timeout: "15 minutes" });
       const ruled = (c.value?.verdicts ?? []).filter((v) => theirs[v.n - 1]).map((v) => ({ ...v, f: theirs[v.n - 1] }));
       yield* code(`log verdicts ${r.label}`, async () => ruled.forEach((v) => {
         const finder = panel[v.f.by];
@@ -743,7 +743,7 @@ const swarm = Effect.fn(function* (payload, run) {
         const mine = found.filter((x) => x.by === by);
         if (!mine.length) return { r, still: [] };
         const brief = B.confirm({ findings: mine, branch: main.branch });
-        const c = yield* read(`confirm ${r.label}${tag}`, "council", r.label, brief, Shape.Verdicts, { after: r, timeout: "15 minutes" });
+        const c = yield* read(`confirm ${r.label}${tag}`, "reviewer", r.label, brief, Shape.Verdicts, { after: r, timeout: "15 minutes" });
         if (!c.value) unproven.push(`The ${r.label} did not confirm that the problems are fixed.`);
         const still = (c.value?.verdicts ?? []).filter((v) => v.real && mine[v.n - 1]).map((v) => ({ ...mine[v.n - 1], proof: v.reason }));
         return { r: c.thread ? c : r, still };
@@ -762,10 +762,10 @@ const swarm = Effect.fn(function* (payload, run) {
     // Two reviewers come from different families.
     const alone = size === "small", avoid = alone ? [lead.m.family] : [];
     const ctx = { goal, answers, contract, acceptance, watch, base: start.base, alone, board: yield* code("news review", async () => board(id)) };
-    const r1 = yield* pick("reviewer family", "council", { avoid });
+    const r1 = yield* pick("reviewer family", "reviewer", { avoid });
     const panel = yield* Effect.all([
-      read("reviewer", "council", "Reviewer", B.reviewer(ctx), Shape.Review, { book: "judge", wanted: r1.id, avoid }),
-      ...(alone ? [] : [read("referee", "council", "Referee", B.referee(ctx), Shape.Review, { book: "judge", avoid: [r1.family] })]),
+      read("reviewer", "reviewer", "Reviewer", B.reviewer(ctx), Shape.Review, { book: "judge", wanted: r1.id, avoid }),
+      ...(alone ? [] : [read("referee", "reviewer", "Referee", B.referee(ctx), Shape.Review, { book: "judge", avoid: [r1.family] })]),
     ], { concurrency: 2 });
     for (const r of panel) if (!r.value) unproven.push(`The ${r.label} did not finish: ${clip(r.reason, 120)}`);
 

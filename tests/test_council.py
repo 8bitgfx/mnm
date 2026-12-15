@@ -1,15 +1,29 @@
 """council.py run from start to finish with fake_model.py as every reviewer."""
 import json
 import re
+import subprocess
+import sys
 import time
 
-from helpers import ProjectTestCase, read_jsonl
+from helpers import SCRIPTS_DIR, ProjectTestCase, read_jsonl
 
 import council
 import sessions
 
 
 class TestRunningACouncil(ProjectTestCase):
+    def test_reviewers_picked_in_the_swarm_count_here_too(self):
+        def chosen():
+            code = "import sys; sys.path.insert(0, sys.argv[1]); import mnmconfig as m; print(m.frontier_models(), m.models_chosen())"
+            return subprocess.run([sys.executable, "-c", code, str(SCRIPTS_DIR)], capture_output=True, text=True, env=self.env).stdout.strip()
+        swarm = self.cfg.parent / "swarm.json"
+        swarm.write_text(json.dumps({"roles": {"council": ["claude-opus-5-5"]}}), encoding="utf-8")
+        self.assertEqual(chosen(), "[] False", "only Reviewers is that choice")
+        swarm.write_text(json.dumps({"roles": {"reviewer": ["claude-opus-5-5", "*astra*"]}}), encoding="utf-8")
+        self.assertEqual(chosen(), "['claude-opus-5-5'] True")
+        self.set_models(["codex:gpt-test"])
+        self.assertEqual(chosen(), "['codex:gpt-test'] True", "what was named for this skill wins")
+
     def test_council_refuses_without_user_models(self):
         r = self.start_council("gate", "x", "--wait", check=False)
         self.assertEqual(r.returncode, 3)
