@@ -12,9 +12,9 @@ import { useInspectorData } from "./store";
 import { useMountEffect } from "./useMountEffect";
 
 export type Scope = "every" | "next";
-const SCOPES: ReadonlyArray<{ name: string; value: Scope }> = [
-  { name: "Every run", value: "every" },
-  { name: "Next run only", value: "next" },
+const SCOPES: ReadonlyArray<{ name: string; about: string; value: Scope }> = [
+  { name: "Every run", about: "Your usual settings", value: "every" },
+  { name: "Next run only", about: "Goes back to usual after one run", value: "next" },
 ];
 
 export function Settings({ first, onClose }: { first: Scope; onClose: () => void }) {

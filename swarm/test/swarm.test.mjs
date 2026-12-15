@@ -33,6 +33,14 @@ test("debate, hidden tests and reviews can each be turned off", async () => {
   assert.deepEqual(names, ["questioner", "scout", "lead", "1-core add 0"]);
 });
 
+test("the Lead and the reviewers think as hard as the power setting says, on small jobs too", async () => {
+  for (const council of ["max", "low"]) {
+    const { t3 } = await swarm({}, { "Round?": "No" }, { options: { effort: { council } } });
+    const level = (name) => t3.seen.find((s) => s.name === name).model.options?.[0].value;
+    assert.deepEqual([level("lead"), level("reviewer")], [council, council]);
+  }
+});
+
 const only = ["claude-sonnet-5-5"];
 test("options for one run: only the chosen models, no questions, a fixed size; the saved settings stay", async () => {
   const { out, t3, events, names } = await swarm({ questioner: sized("large", [{ question: "Round?", choices: ["No", "Yes"] }]) }, { "Round?": "Yes" }, { options: { only, ask: false, size: "small", harshTests: false } });

@@ -10,7 +10,7 @@ process.env.MNM_HOME = path.join(tmp, "home");
 process.env.MNM_T3_CACHES = path.join(tmp, "caches");
 fs.mkdirSync(process.env.MNM_T3_CACHES, { recursive: true });
 globalThis.fetch = async () => { throw new Error("no network in tests"); };
-const provider = (id, models) => fs.writeFileSync(path.join(process.env.MNM_T3_CACHES, `${id}.json`), JSON.stringify({ enabled: true, status: "ready", instanceId: id, models: models.map((slug) => ({ slug })) }));
+const provider = (id, models) => fs.writeFileSync(path.join(process.env.MNM_T3_CACHES, `${id}.json`), JSON.stringify({ enabled: true, status: "ready", instanceId: id, models: models.map((slug) => ({ slug, capabilities: { optionDescriptors: [{ id: "effort", type: "select", options: ["low", "medium", "high", "max"].map((id) => ({ id })) }] } })) }));
 provider("claude", ["claude-opus-5-5", "claude-sonnet-5-5"]);
 provider("google", ["gemini-4-neon"]);
 provider("open", ["deepseek-flash-free"]);

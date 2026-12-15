@@ -13,9 +13,9 @@ import type { ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
 
 const ROLES = [
-  { id: "council", name: "Thinkers", about: "Plan the work, settle arguments, review the result" },
-  { id: "manager", name: "Managers", about: "Split the plan into tasks and check them" },
-  { id: "worker", name: "Builders", about: "Do the tasks" },
+  { id: "council", name: "Thinkers", about: "Plan and review" },
+  { id: "manager", name: "Managers", about: "Split up the work" },
+  { id: "worker", name: "Builders", about: "Do the work" },
 ] as const;
 
 // Saves go out one at a time, so a slow one can't overwrite a newer one.
@@ -78,11 +78,9 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
           That change wasn't saved. Try again.
         </p>
       ) : null}
-      <p className="m-about lead">Your usual settings. Every run uses them, unless you change something under Next run only.</p>
-
       <Power effort={config.effort} onPick={(effort) => save({ effort })} />
 
-      <Group name="Your AIs" about="Switch one off and MnM never uses it. The number is the % you have left. Tap a name to see its models." />
+      <Group name="Your AIs, and the % you have left" />
       <div className="m-list">
         {listed.map((p) => {
           const theirs = models.models.filter((m) => providerOf(m) === p.id);
@@ -155,7 +153,7 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
         ) : null}
       </div>
 
-      <Group name="Who does what" about="Which AIs may do each job. MnM picks the best one that has usage left." />
+      <Group name="Who does what" />
       <div className="m-list">
         {ROLES.map((r) => {
           const list = config.roles[r.id];
@@ -221,7 +219,7 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
         <div className="m-row">
           <span className="grow">
             Builders at once
-            <small>For each manager. More is faster, and uses up your limits sooner.</small>
+            <small>Per manager</small>
           </span>
           <b style={{ fontWeight: 600 }}>{config.workers}</b>
           <span className="m-step">
@@ -246,7 +244,7 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
         <div className="m-row">
           <span className="grow">
             Free models
-            <small>They cost nothing, but some may learn from your code. Switch off for private work.</small>
+            <small>Some may learn from your code</small>
           </span>
           <Switch
             on={config.freeModels}

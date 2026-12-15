@@ -30,7 +30,6 @@ export function NextRun({ models, config }: { models: ModelsResponse; config: Sw
   };
   return (
     <>
-      <p className="m-about lead">Change something here for one run only. After you start it, this goes back to your usual settings.</p>
       {Object.keys(options).length ? (
         <button type="button" className="m-link tight" onClick={() => setOptions({})}>
           Undo all changes
@@ -51,7 +50,7 @@ export function NextRun({ models, config }: { models: ModelsResponse; config: Sw
         onPick={(effort) => update({ effort: sameEffort(effort, config.effort) ? undefined : effort })}
       />
 
-      <Group name="AIs it may use" about="Tap one to leave it out. MnM picks the best of these for each task." changed={options.only !== undefined} />
+      <Group name="AIs it may use" changed={options.only !== undefined} />
       <div className="m-picks">
         {shown.map((m) => (
           <button key={m} type="button" role="checkbox" aria-checked={on.has(m)} className="m-pick" disabled={on.size === 1 && on.has(m)} onClick={() => tap(m)}>

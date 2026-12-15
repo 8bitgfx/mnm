@@ -203,9 +203,7 @@ html.wco:has(.m-dock) {
 .m-sheet h2 { grid-column: 2; font-size: 17px; font-weight: 600; }
 .m-done { justify-self: end; border: 0; background: var(--m-fill); font-weight: 550; font-size: 14px !important; padding: 5px 13px; border-radius: var(--m-r-in); }
 .m-group { margin: 24px 0 8px 2px !important; font-size: 14px; font-weight: 600; }
-.m-about { margin: 8px 2px 0 !important; font-size: 13px; line-height: 1.4; color: var(--m-dim); text-wrap: pretty; }
-.m-about.lead { margin: 0 2px 10px !important; }
-.m-seg + .m-about.lead { margin-top: 12px !important; }
+.m-about { margin: 6px 2px 0 !important; text-align: center; font-size: 13px; color: var(--m-dim); }
 .m-changed { margin-left: 8px; padding: 2px 6px; border-radius: var(--m-r-in); background: var(--m-on); font-size: 11px; font-style: normal; font-weight: 500; vertical-align: 1px; }
 .m-list { border-radius: var(--m-r); overflow: hidden; background: var(--m-card); }
 .m-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 8px 16px; border: 0; background: none; text-align: left; }

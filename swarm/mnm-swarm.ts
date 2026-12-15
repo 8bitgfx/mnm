@@ -254,7 +254,7 @@ const swarm = Effect.fn(function* (payload, run) {
       goal, size, answers: questions.map((q) => `${q.question} Assume "${q.choices[0]}".`), challenges: asked.value?.challenges ?? [],
       left: start.left.map((x) => x.text), found: found.map((f) => `${f.what} (${f.where}): ${f.effect}`),
       checks: start.checks, missing: start.missing, menu: menus.manager,
-    }) + B.workerMenus(menus), Shape.Plan, { effort: modes.effort[size] });
+    }) + B.workerMenus(menus), Shape.Plan);
 
     if (size === "small") return { menus, lead: yield* draft([]), points: [] };
     // With a debate, the Scout's finds reach the plan as stances. Without one, the Lead has to wait for them.
@@ -331,7 +331,6 @@ const swarm = Effect.fn(function* (payload, run) {
   const contract = contractOf(plan, settled ? [] : changed, settled ? [] : refined);
   const { acceptance } = plan;
   const lanes = plan.lanes.slice(0, 4).map((l, i) => ({ ...l, id: `${i + 1}-${slug(l.id)}` }));
-  const effort = modes.effort[size];
   const split = Object.fromEntries(lanes.map((l) => [l.id, l.tasks]));
   const logPlan = (name, plain) => code(`log plan ${name}`, async () => log({
     type: "plan", summary: plan.summary, plain, lanes: lanes.map((l) => ({
@@ -510,7 +509,7 @@ const swarm = Effect.fn(function* (payload, run) {
     let g = yield* gate(name);
     for (let n = 1; !g.ok && n <= 2; n++) {
       const brief = B.judge({ contract, acceptance, log: g.problem });
-      const j = yield* read(`judge ${name}${n}`, "council", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family], effort });
+      const j = yield* read(`judge ${name}${n}`, "council", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family] });
       if (!j.value) break;
       const wrong = j.value.wrongTests.filter((w) => w.file.startsWith(R.EVIL + "/"));
       dropped.push(...wrong);
@@ -686,10 +685,10 @@ const swarm = Effect.fn(function* (payload, run) {
     // Two reviewers come from different families.
     const alone = size === "small", avoid = alone ? [lead.m.family] : [];
     const ctx = { goal, answers, contract, acceptance, watch, base: start.base, alone, board: yield* code("news review", async () => board(id)) };
-    const r1 = yield* pick("reviewer family", "council", { avoid, effort });
+    const r1 = yield* pick("reviewer family", "council", { avoid });
     const panel = yield* Effect.all([
-      read("reviewer", "council", "Reviewer", B.reviewer(ctx), Shape.Review, { book: "judge", wanted: r1.id, avoid, effort }),
-      ...(alone ? [] : [read("referee", "council", "Referee", B.referee(ctx), Shape.Review, { book: "judge", avoid: [r1.family], effort })]),
+      read("reviewer", "council", "Reviewer", B.reviewer(ctx), Shape.Review, { book: "judge", wanted: r1.id, avoid }),
+      ...(alone ? [] : [read("referee", "council", "Referee", B.referee(ctx), Shape.Review, { book: "judge", avoid: [r1.family] })]),
     ], { concurrency: 2 });
     for (const r of panel) if (!r.value) unproven.push(`The ${r.label} did not finish: ${clip(r.reason, 120)}`);
 

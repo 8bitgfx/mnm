@@ -32,15 +32,12 @@ export function Segment<T>(props: {
 }
 
 /** The name of a group of settings. `changed` marks what is different for the next run. */
-export function Group({ name, about, changed }: { name: string; about?: string; changed?: boolean }) {
+export function Group({ name, changed }: { name: string; changed?: boolean }) {
   return (
-    <>
-      <h3 className="m-group">
-        {name}
-        {changed ? <Changed /> : null}
-      </h3>
-      {about ? <p className="m-about lead">{about}</p> : null}
-    </>
+    <h3 className="m-group">
+      {name}
+      {changed ? <Changed /> : null}
+    </h3>
   );
 }
 
@@ -65,7 +62,7 @@ export function Power({ effort, changed, onPick }: { effort: Effort; changed?: b
 export function Team({ config, options, onChange }: { config: SwarmConfig; options?: RunOptions; onChange: (next: RunOptions, usual: boolean) => void }) {
   return (
     <>
-      <Group name="What the team does" about="Each step makes the result safer, and takes more time and usage." />
+      <Group name="What the team does" />
       <div className="m-list">
         {PARTS.map((p) => {
           const usually = p.get(config) ?? true;
@@ -75,7 +72,7 @@ export function Team({ config, options, onChange }: { config: SwarmConfig; optio
               <span className="grow">
                 {p.name}
                 {own === undefined ? null : <Changed />}
-                <small>{options?.size === "small" && p.notSmall ? "Small jobs skip this." : p.about}</small>
+                <small>{options?.size === "small" && p.notSmall ? "Skipped on small jobs" : p.about}</small>
               </span>
               <Switch on={own ?? usually} label={p.name} onChange={(v) => onChange(p.set(v), v === usually)} />
             </div>
