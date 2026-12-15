@@ -73,6 +73,8 @@ interface DataState {
   version: string | null;
   /** False when Workflows is off in T3 Code, so nothing can start. null when nobody knows. */
   workflows: boolean | null;
+  /** What there is to say about updates, if anything. */
+  news: string | null;
   runs: RunSummary[];
   /** Events of the run on screen, in order. */
   events: SwarmEvent[];
@@ -82,7 +84,7 @@ interface DataState {
   config: SwarmConfig | null;
   setServer: (s: ServerStatus) => void;
   setWaking: (w: boolean) => void;
-  setVersion: (v: string) => void;
+  setVersion: (version: string | null, news: string | null) => void;
   setWorkflows: (on: boolean | null) => void;
   setRuns: (runs: RunSummary[]) => void;
   /** Replace the events of a run (initial load and reconnect). */
@@ -102,6 +104,7 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   waking: false,
   version: null,
   workflows: null,
+  news: null,
   runs: [],
   events: [],
   eventsRun: null,
@@ -110,7 +113,7 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   config: null,
   setServer: (server) => set(server === "up" ? { server, waking: false } : { server }),
   setWaking: (waking) => set({ waking }),
-  setVersion: (version) => set({ version }),
+  setVersion: (version, news) => set({ version, news }),
   setWorkflows: (workflows) => set({ workflows }),
   setRuns: (runs) => set({ runs }),
   loadRun: (id, raw) => {

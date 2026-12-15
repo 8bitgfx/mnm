@@ -4,10 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { atLeast, command, everything, NEEDS, reviewers } from "../../bin/setup.mjs";
-import { look } from "../doctor.mjs";
-import { aside, findT3, place, quick, shortPath, trusted } from "../frontend.mjs";
+import { look, verdict } from "../doctor.mjs";
+import { findT3, quick, shortPath, trusted } from "../frontend.mjs";
 import { catchUp, checkVersion, distOf, finish, foreignChanges, panelNow, setup, steps, stepsLeft, teach } from "../setup.mjs";
+import { aside, installed as commit, news, showPanel } from "../update.mjs";
 import { folder } from "./helpers.mjs";
+
+// setup teaches the agents it finds in the user's home. In here that is an empty folder, never the real one.
+process.env.HOME = process.env.USERPROFILE = folder({});
 
 /** An Electron archive with these files in it, packed the way T3 Code's are. */
 function asar(file, files) {
@@ -46,8 +50,10 @@ async function inHomes(f, t3files = {}) {
     process.exitCode = undefined;
   }
 }
-const chosen = (dist) => fs.mkdirSync(path.join(process.env.T3CODE_HOME, "userdata"), { recursive: true })
-  ?? fs.writeFileSync(path.join(process.env.T3CODE_HOME, "userdata/desktop-settings.json"), JSON.stringify({ customFrontend: { directory: dist } }));
+const chosen = (dist) => {
+  fs.mkdirSync(path.join(process.env.T3CODE_HOME, "userdata"), { recursive: true });
+  fs.writeFileSync(path.join(process.env.T3CODE_HOME, "userdata/desktop-settings.json"), JSON.stringify({ customFrontend: { directory: dist } }));
+};
 const switchOn = () => fs.writeFileSync(path.join(process.env.T3CODE_HOME, "userdata/settings.json"), '{"workflowsEnabled":true}');
 
 test("setup refuses a missing, old or unsafe T3 Code version", () => {
@@ -80,62 +86,115 @@ test("the quick panel is T3 Code's own frontend with the panel added, and the ap
   assert.equal(read("assets/mnm-panel.js"), "panel('$&')");
   assert.match(read("index.html"), /mnm-panel\.css.*\n.*mnm-panel\.js.*\n *<\/head>/);
   assert.deepEqual(fs.readFileSync(path.join(app, "server.asar")), before);
-  const dist = folder({ "index.html": "old", "assets/old.js": "old" });
-  place(aside(), dist);
-  assert.deepEqual(fs.readdirSync(path.join(dist, "assets")).sort(), ["app.js", "mnm-panel.css", "mnm-panel.js"]);
-  assert.equal(fs.existsSync(aside()), false);
   assert.equal(quick(folder({}), PAGE, aside()), false, "no T3 Code files to copy");
 }));
 
+/** setup() on a pretend computer. `did` keeps what it ran, in order. `full` is what the full build makes. */
+function computer(app = installed(), over = {}) {
+  const did = [], write = (into, text) => { fs.mkdirSync(into, { recursive: true }); fs.writeFileSync(path.join(into, "index.html"), text); };
+  const io = {
+    find: () => findT3([io.app]), quick: (...a) => { did.push("quick"); return quick(...a); }, later: () => did.push("later"), tools: async () => { did.push("tools"); },
+    exec: () => "", build: ({ into }) => { did.push("build"); write(into, "full"); }, install: () => did.push("workflow"), start: () => did.push("ui"), ...over, app,
+  };
+  return { did, io, go: (...args) => setup(args, io), index: () => fs.readFileSync(path.join(distOf(panelNow().t3code), "index.html"), "utf8") };
+}
+const NEW = "b".repeat(40);
+const update = async (c) => { process.env.MNM_UPDATE = NEW; try { await c.go(); } finally { delete process.env.MNM_UPDATE; } };
+const age = () => fs.writeFileSync(path.join(process.env.MNM_HOME, "t3-panel.json"), JSON.stringify({ ...panelNow(), print: "older" }));
+
 test("setup is done at once, builds the full panel afterwards, and skips what is there", () => inHomes(async (said) => {
-  const app = installed(), did = [];
-  const parts = { find: () => findT3([app]), quick: (...a) => { did.push("quick"); return quick(...a); }, later: () => did.push("later"), tools: async () => did.push("tools"),
-    build: ({ into }) => { did.push("build"); fs.mkdirSync(into, { recursive: true }); fs.writeFileSync(path.join(into, "index.html"), "full"); } };
-  const go = (args = []) => setup(args, { install: () => did.push("install"), ui: async () => did.push("ui"), parts });
-  await go();
-  assert.deepEqual(did.splice(0), ["install", "quick", "ui", "later"]);
-  const { t3code } = panelNow(), index = () => fs.readFileSync(path.join(distOf(t3code), "index.html"), "utf8");
-  assert.equal(panelNow().full, false); assert.match(index(), /mnm-panel/);
-  for (const f of ["swarm/doctor.mjs", "swarm/panel/t3/build.mjs"]) assert.ok(fs.existsSync(path.join(process.env.MNM_HOME, "app", f)), f);
-  await finish(parts);
-  assert.deepEqual(did.splice(0), ["tools", "build"]);
-  assert.equal(panelNow().full, true); assert.equal(index(), "full");
-  await go(["--wait"]);
-  assert.deepEqual(did.splice(0), ["install", "tools", "ui"], "nothing is made again");
-  assert.match(said.join("\n"), /background/);
+  const c = computer();
+  await c.go();
+  assert.deepEqual(c.did.splice(0), ["quick", "workflow", "ui", "later"]);
+  assert.notEqual(os.homedir(), os.userInfo().homedir, "tests stay out of the real home");
+  assert.equal(panelNow().full, false); assert.match(c.index(), /mnm-panel/); assert.match(said.join("\n"), /background/);
+  for (const f of ["swarm/doctor.mjs", "swarm/update.mjs", "swarm/panel/t3/build.mjs", "installed.json"]) assert.ok(fs.existsSync(path.join(process.env.MNM_HOME, "app", f)), f);
+  chosen(fs.realpathSync(distOf(panelNow().t3code)));
+  await finish(c.io);
+  assert.deepEqual(c.did.splice(0), ["tools", "build"]);
+  assert.deepEqual([panelNow().full, c.index(), news()], [true, "full", null], "the first one shows as setup said");
+  await c.go("--wait");
+  assert.deepEqual(c.did.splice(0), ["workflow", "ui", "tools"], "nothing is made again");
 }));
 
 test("a full panel that can't be built leaves the quick one working, and isn't tried for ever", () => inHomes(async () => {
-  const app = installed();
-  let built = 0;
-  const parts = { find: () => findT3([app]), quick, later() {}, tools: async () => {}, build() { built++; throw new Error("blocked\nby Windows"); } };
-  await setup([], { install() {}, ui: async () => {}, parts });
-  for (let i = 1; i <= 2; i++) { await assert.rejects(finish(parts), /blocked/); assert.equal(panelNow().tries, i); }
-  assert.equal(built, 2);
-  assert.ok(fs.existsSync(path.join(distOf(panelNow().t3code), "index.html")));
-  assert.equal(catchUp(parts), false);
-  const panel = (await look({ t3: findT3([app]), git: true, alive: true })).find((x) => x.what.includes("couldn't be built"));
+  const c = computer(installed(), { build() { throw new Error("blocked\nby Windows"); } });
+  await c.go();
+  for (let i = 1; i <= 2; i++) { await assert.rejects(finish(c.io), /blocked/); assert.equal(panelNow().tries, i); }
+  assert.match(c.index(), /mnm-panel/);
+  assert.equal(catchUp(c.io), false);
+  const panel = (await look({ t3: c.io.find(), git: true, alive: true })).find((x) => x.what.includes("couldn't be built"));
   assert.equal(panel.ok, null); assert.match(panel.what, /blocked by Windows/);
+  await c.go();
+  assert.equal(panelNow().tries, undefined, "asked by hand, it gets another chance");
 }));
 
-test("an update of T3 Code gets a new quick panel", () => inHomes(async () => {
-  let app = installed();
-  const parts = { find: () => findT3([app]), quick, later() {}, tools: async () => {}, build: ({ into }) => { quick(app, PAGE, into); } };
-  await setup(["--wait"], { install() {}, ui: async () => {}, parts });
+test("an update with the quick panel: no build, kept aside, the pinned commit; a failure leaves everything", () => inHomes(async () => {
+  const c = computer();
+  await c.go();
+  age(); fs.writeFileSync(path.join(distOf(panelNow().t3code), "index.html"), "before");
+  c.did.length = 0;
+  const before = [panelNow(), commit()], start = c.io.start;
+  c.io.start = () => { if (!c.did.includes("failed")) { c.did.push("failed"); throw new Error("doesn't start"); } };
+  await assert.rejects(update(c), /doesn't start/);
+  assert.deepEqual([[panelNow(), commit()], c.index(), news()], [before, "before", null]);
+  c.did.length = 0; c.io.start = start;
+  await update(c);
+  assert.deepEqual(c.did, ["quick", "tools", "workflow", "ui"]);
+  assert.deepEqual([commit(), c.index()], [{ commit: NEW, clean: true }, "before"]);
+  assert.match(news(), /Restart T3 Code/);
+  assert.equal(showPanel(), true); assert.match(c.index(), /mnm-panel/);
+  // The full panel that follows wasn't announced to anybody, so it waits too.
+  chosen(fs.realpathSync(distOf(panelNow().t3code)));
+  await finish(c.io);
+  assert.match(c.index(), /mnm-panel/); assert.match(news(), /Restart T3 Code/);
+  assert.equal(showPanel(), true); assert.equal(c.index(), "full");
+}));
+
+test("an update waits while the full panel is being built", () => inHomes(async () => {
+  const c = computer();
+  await c.go();
+  c.did.length = 0;
+  fs.writeFileSync(path.join(process.env.MNM_HOME, "t3-build.lock"), JSON.stringify({ pid: process.pid, at: Date.now() }));
+  await update(c);
+  assert.deepEqual([c.did, process.exitCode], [[], 75]);
+}));
+
+test("a checkout of T3 Code that is there already is used, unless it holds somebody's own work", () => inHomes(async () => {
+  const t3code = folder({ ".git/x": "", "README.md": "", "apps/web/dist/index.html": "full" });
+  fs.writeFileSync(path.join(process.env.MNM_HOME, "t3-panel.json"), JSON.stringify({ version: "0.1.16", print: "older", t3code }));
+  const c = computer();
+  await c.go("--t3code", t3code);
+  assert.deepEqual(c.did.splice(0), ["workflow", "ui", "later"], "the full panel of an earlier MnM stays until the next is built");
+  assert.equal(c.index(), "full");
+  c.io.exec = () => " M README.md\n";
+  await assert.rejects(c.go(), /has other changes/);
+  await assert.rejects(c.go("--t3code", folder({ "letter.txt": "" })), /not a T3 Code checkout/);
+  assert.deepEqual(c.did, []);
+}));
+
+test("a newer T3 Code gets a quick panel at once, then the full one", () => inHomes(async () => {
+  const c = computer();
+  await c.go("--wait");
   assert.equal(panelNow().full, true);
-  app = installed("0.1.17");
+  c.io.app = installed("0.1.17");
   let first;
-  await finish({ ...parts, tools: async () => { first = panelNow(); } });
-  assert.deepEqual([first.version, first.full], ["0.1.17", false]);
+  await finish({ ...c.io, tools: async () => { first = [panelNow().version, panelNow().full, c.index().includes("mnm-panel")]; } });
+  assert.deepEqual(first, ["0.1.17", false, true]);
   assert.deepEqual([panelNow().version, panelNow().full], ["0.1.17", true]);
 }));
+
+test("doctor says in its first line whether MnM is ready and which commit it is", () => {
+  assert.equal(verdict([{ ok: true }, { ok: null }], { commit: NEW, clean: true }), `MNM SWARM READY (commit ${NEW})`);
+  assert.match(verdict([{ ok: false }], null), /^MNM SWARM NOT READY: 1 to fix .*isn't known/);
+});
 
 test("the user's steps are read from T3 Code, never written, and go away by themselves", () => inHomes(async (said) => {
   const dist = distOf(path.join(process.env.MNM_HOME, "t3code"));
   fs.mkdirSync(dist, { recursive: true });
   assert.deepEqual(stepsLeft().map((s) => s.name), ["panel", "workflows"]);
   assert.equal(await steps(), false);
-  const waiting = steps({ wait: true, pause: 5 });
+  const waiting = steps({ wait: true, pause: 5, patience: 2000 });
   setTimeout(() => chosen(fs.realpathSync(dist)), 20); setTimeout(switchOn, 60);
   assert.equal(await waiting, true);
   assert.ok(trusted(dist));

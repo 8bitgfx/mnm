@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { home, t3Home } from "./mnm/config.mjs";
+import { t3Home } from "./mnm/config.mjs";
 import { parseJson, readJson, readText } from "./mnm/files.mjs";
 
 // ---- finding T3 Code
@@ -100,21 +100,6 @@ export function quick(resources, page, into) {
   fs.writeFileSync(index, html.replace("</head>", () =>
     '  <link rel="stylesheet" href="/assets/mnm-panel.css">\n    <script type="module" src="/assets/mnm-panel.js"></script>\n  </head>'));
   return true;
-}
-
-/** Where a new frontend is made, so that T3 Code never loads half of one. */
-export const aside = () => path.join(home(), "t3-next");
-
-/** Puts a finished frontend in the folder T3 Code watches. index.html goes last: that is the file T3 Code reloads for. */
-export function place(from, dist) {
-  const index = path.join(from, "index.html");
-  fs.cpSync(from, dist, { recursive: true, filter: (f) => f !== index });
-  fs.copyFileSync(index, path.join(dist, "index.html"));
-  for (const f of fs.readdirSync(dist, { recursive: true, withFileTypes: true })) {
-    const at = path.join(f.parentPath, f.name);
-    if (f.isFile() && !fs.existsSync(path.join(from, path.relative(dist, at)))) fs.rmSync(at, { force: true });
-  }
-  fs.rmSync(from, { recursive: true, force: true, maxRetries: 5 });
 }
 
 // ---- what the user has switched on. Read only: these are T3 Code's own trust switches

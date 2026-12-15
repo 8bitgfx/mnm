@@ -262,6 +262,16 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
             onChange={(freeModels) => save({ freeModels })}
           />
         </div>
+        <div className="m-row">
+          <div className="grow">
+            <Name name="Update MnM by itself" info={{ text: "When a new version of MnM passes its tests, it installs itself while no job is running. If it doesn't work, the version you have stays." }} />
+          </div>
+          <Switch
+            on={config.autoUpdate !== false}
+            label="Update MnM by itself"
+            onChange={(autoUpdate) => save({ autoUpdate })}
+          />
+        </div>
       </div>
     </>
   );

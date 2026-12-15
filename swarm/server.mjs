@@ -14,6 +14,7 @@ import { note, runFile, runsDir } from "./mnm/runs.mjs";
 import { loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3Async, workflowsOn } from "./mnm/t3.mjs";
 import { tell } from "./mnm/talk.mjs";
+import { news, showPanel, watchForUpdates } from "./update.mjs";
 
 export const PORT = 47821;
 /** What T3 Code's window calls itself. */
@@ -26,7 +27,7 @@ const MAX_BODY = 1024 * 1024;
 
 /** Changes when this code does, so an update can tell that the running server is an old one. */
 const HELPERS = fs.readdirSync(new URL("./mnm/", import.meta.url)).sort().map((f) => new URL(`./mnm/${f}`, import.meta.url));
-const BUILD = [new URL(import.meta.url), ...HELPERS]
+const BUILD = [new URL(import.meta.url), new URL("./update.mjs", import.meta.url), ...HELPERS]
   .reduce((h, f) => h.update(fs.readFileSync(f)), crypto.createHash("sha256")).digest("hex").slice(0, 12);
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -265,7 +266,7 @@ const isFolder = (p) => typeof p === "string" && p !== "" && fs.existsSync(p) &&
 
 export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4000, 10000, 20000] } = {}) {
   const clients = new Set(), findThreads = threadFinder(t3, waits);
-  let stop = null;
+  let stop = null, left = null;
   const send = (res, status, data) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
 
   function page(req, res) {
@@ -280,6 +281,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     res.write(": hello\n\n");
     const beat = setInterval(() => res.write(": ping\n\n"), 15000);
     clients.add(res);
+    clearTimeout(left);
     stop ??= tailer((e) => {
       for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`);
       if (e.event.step && e.event.type !== "thread") void findThreads(e.run);
@@ -287,7 +289,10 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     res.on("close", () => {
       clearInterval(beat);
       clients.delete(res);
-      if (!clients.size) { stop?.(); stop = null; }
+      if (clients.size) return;
+      stop?.(); stop = null;
+      // Nobody came back: T3 Code is closed. The best moment for a panel that an update left ready.
+      if (server.listening) left = setTimeout(() => { try { showPanel(); } catch {} }, 10000).unref();
     });
   }
 
@@ -328,7 +333,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
 
   const ROUTES = {
     "GET /": page,
-    "GET /api/health": (req, res) => send(res, 200, { ok: true, build: BUILD, version: version(), workflows: workflowsOn() }),
+    "GET /api/health": (req, res) => send(res, 200, { ok: true, build: BUILD, version: version(), news: news(), workflows: workflowsOn() }),
     // Runs live in T3 Code, so nothing is lost when this server makes way for a newer one.
     "POST /api/quit": (req, res) => {
       send(res, 200, { ok: true });
@@ -388,7 +393,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
       send(res, status, { error: status === 500 ? `Server error: ${e.message}` : e.message });
     }
   });
-  server.on("close", () => { stop?.(); for (const c of clients) c.end(); });
+  server.on("close", () => { clearTimeout(left); stop?.(); for (const c of clients) c.end(); });
   return server;
 }
 
@@ -423,5 +428,5 @@ export async function healthy(port = PORT) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const at = process.argv.indexOf("--port");
-  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).catch((e) => { console.error(`mnm swarm: ${e.message}`); process.exit(1); });
+  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then(watchForUpdates).catch((e) => { console.error(`mnm swarm: ${e.message}`); process.exit(1); });
 }
