@@ -1,0 +1,36 @@
+// mnm swarm doctor: what works, what doesn't, and the one thing to do about each. Changes nothing.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { findT3 } from "./frontend.mjs";
+import { t3Home } from "./mnm/config.mjs";
+import { building, checkVersion, distOf, panelNow, stepsLeft, TRIES } from "./setup.mjs";
+
+const SETUP = "Run: npx -y github:8bitgfx/mnm";
+const hasGit = () => { try { execFileSync("git", ["--version"], { stdio: "ignore", windowsHide: true }); return true; } catch { return false; } };
+
+/** [{ ok, what, fix }]. ok is null for something that will sort itself out. */
+export async function look({ t3 = findT3(), git = hasGit(), alive } = {}) {
+  const out = [], add = (ok, what, fix) => out.push({ ok, what, ...(!ok && fix && { fix }) });
+  try { add(true, `T3 Code ${checkVersion(t3.version)}`); } catch (e) { add(false, "T3 Code", e.message); return out; }
+  add(git, "git", "Install it from https://git-scm.com/downloads. MnM keeps each job on its own branch.");
+  const flow = path.join(process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows"), "mnm-swarm.ts");
+  add(fs.existsSync(flow), "MnM is one of T3 Code's workflows", SETUP);
+  const now = panelNow();
+  if (!now || !fs.existsSync(path.join(distOf(now.t3code), "index.html"))) add(false, "The panel", SETUP);
+  else if (now.version !== t3.version && !now.pinned) add(null, `The panel was made for T3 Code ${now.version}`, "Restart T3 Code and it is made again. If it isn't: npx -y github:8bitgfx/mnm");
+  else if (now.full) add(true, "The panel");
+  else if (building()) add(null, "The panel works. The full one is still being built", "Nothing to do. It takes about 5 minutes.");
+  else if (now.tries >= TRIES) add(null, `The panel works, but the full one couldn't be built: ${now.why}`, `You can leave it like this: only what an AI is doing right now is missing, and MnM doesn't start by itself. To try again: ${SETUP.slice(5)}`);
+  else add(null, "The panel works. The full one isn't built yet", SETUP);
+  alive ??= await (await import("./server.mjs")).healthy();
+  add(alive, "The panel's server", "Run: npx -y github:8bitgfx/mnm swarm ui --background");
+  for (const s of stepsLeft()) add(false, s.name === "panel" ? "T3 Code shows the panel" : "Workflows is on in T3 Code", s.text);
+  return out;
+}
+
+export async function report(found) {
+  const all = found ?? await look();
+  for (const { ok, what, fix } of all) console.log(`[${ok ? "ok  " : ok === null ? "info" : "fix "}] ${what}${fix ? `\n       ${fix}` : ""}`);
+  if (all.some((x) => x.ok === false)) process.exitCode = 1;
+}
