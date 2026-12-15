@@ -39,9 +39,13 @@ export function branch(root, run, name, from) {
   return locked(root, async () => {
     const dir = treeDir(run, name), br = `mnm/${run}/${name}`;
     if (!fs.existsSync(dir)) {
-      await git(root, "worktree", "prune");
-      const exists = await git(root, "rev-parse", "--verify", "-q", `refs/heads/${br}`).then(() => true, () => false);
-      await git(root, "worktree", "add", "-q", ...(exists ? [dir, br] : ["-b", br, dir, from]));
+      const add = async () => {
+        const exists = await git(root, "rev-parse", "--verify", "-q", `refs/heads/${br}`).then(() => true, () => false);
+        await git(root, "worktree", "add", "-q", ...(exists ? [dir, br] : ["-b", br, dir, from]));
+      };
+      // Pruning helps when git still lists a folder that is gone. Never do it up front: it also deletes
+      // the copy of an agent that T3 is creating at this very moment.
+      await add().catch(async () => { await git(root, "worktree", "prune"); await add(); });
     }
     return { dir, branch: br };
   });

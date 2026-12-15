@@ -18,8 +18,6 @@
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.gif">
     <img alt="The MnM panel from start to finish: someone asks where Pólya's conjecture breaks. The team plans, asks what would count as proof, works on it in two separate ways, tries to break the answer, and finishes: it breaks at 906,150,257." src="docs/readme/hero-light.gif" width="808">
   </picture>
-  <br>
-  <sub>The real panel in T3 Code, playing sample data. The maths is true: every limit up to 10 million looks fine.</sub>
 </p>
 
 ## Set it up
