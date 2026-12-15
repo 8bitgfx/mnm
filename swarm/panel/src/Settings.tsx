@@ -5,10 +5,11 @@ import { useState } from "react";
 import { Group, Segment } from "./Choices";
 import { EveryRun } from "./EveryRun";
 import { useHost } from "./host";
-import { loadActiveRun } from "./live";
+import { refreshModels, showRun } from "./live";
 import { NextRun } from "./NextRun";
 import { Sheet } from "./Sheet";
-import { useInspectorData, useInspectorUi } from "./store";
+import { useInspectorData } from "./store";
+import { useMountEffect } from "./useMountEffect";
 
 export type Scope = "every" | "next";
 const SCOPES: ReadonlyArray<{ name: string; value: Scope }> = [
@@ -18,7 +19,6 @@ const SCOPES: ReadonlyArray<{ name: string; value: Scope }> = [
 
 export function Settings({ first, onClose }: { first: Scope; onClose: () => void }) {
   const [scope, setScope] = useState(first);
-  const selectRun = useInspectorUi((s) => s.selectRun);
   const models = useInspectorData((s) => s.models);
   const config = useInspectorData((s) => s.config);
   const runs = useInspectorData((s) => s.runs);
@@ -26,6 +26,8 @@ export function Settings({ first, onClose }: { first: Scope; onClose: () => void
   const waking = useInspectorData((s) => s.waking);
   const version = useInspectorData((s) => s.version);
   const { wake } = useHost();
+  // What is left changes while you work.
+  useMountEffect(() => void refreshModels().catch(() => {}));
 
   if (!models || !config) {
     return (
@@ -55,8 +57,7 @@ export function Settings({ first, onClose }: { first: Scope; onClose: () => void
                 type="button"
                 className="m-row"
                 onClick={() => {
-                  selectRun(i === 0 ? null : r.id);
-                  void loadActiveRun().catch(() => {});
+                  showRun(i === 0 ? null : r.id);
                   onClose();
                 }}
               >

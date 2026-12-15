@@ -1,12 +1,12 @@
-import { ArrowUpIcon, ChevronsUpDownIcon, FolderIcon, SlidersHorizontalIcon, SquareIcon } from "lucide-react";
+import { ArrowUpIcon, ChevronsUpDownIcon, FolderIcon, PlusIcon, SlidersHorizontalIcon, SquareIcon } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "./api";
 import { folderName, useHost } from "./host";
-import { refreshRuns } from "./live";
+import { refreshRuns, showRun } from "./live";
 import { isRunning } from "./reducer";
 import { changesLabel } from "./options";
-import { useInspectorData, useInspectorUi } from "./store";
+import { AT_ONCE, NEW_JOB, useInspectorData, useInspectorUi } from "./store";
 
 /** One box: type what you want, or stop what is running. Same height either way, so nothing jumps. */
 export function Compose(props: { runId: string | null; onChooseProject: () => void; onSettings: () => void }) {
@@ -15,13 +15,15 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
   const setOptions = useInspectorUi((s) => s.setOptions);
   const base = useInspectorUi((s) => s.baseUrl);
   const chosen = useInspectorUi((s) => s.project);
-  const selectRun = useInspectorUi((s) => s.selectRun);
   const up = useInspectorData((s) => s.server === "up");
   const run = useInspectorData((s) => s.run);
+  const going = useInspectorData((s) => s.runs.filter((r) => !r.endedAt).length);
   const host = useHost();
   const [goal, setGoal] = useState("");
   const [busy, setBusy] = useState(false);
-  const [sure, setSure] = useState(false);
+  // The run it was asked about, so switching jobs never carries a "stop" over.
+  const [sureOf, setSureOf] = useState<string | null>(null);
+  const sure = sureOf !== null && sureOf === runId;
   const [error, setError] = useState<string | null>(null);
   const running = isRunning(run) && runId !== null;
   const project = running ? run.project : (chosen ?? host.current);
@@ -51,14 +53,14 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
     if (!ok) return;
     setGoal("");
     setOptions({}); // they were for this run only
-    selectRun(null);
+    showRun(null);
     await refreshRuns().catch(() => {});
   };
   const stop = async () => {
     if (!runId) return;
-    if (!sure) return setSure(true);
+    if (!sure) return setSureOf(runId);
     await attempt(() => api.cancel(base, runId), "Couldn't stop it. Try again.");
-    setSure(false);
+    setSureOf(null);
   };
 
   return (
@@ -80,7 +82,14 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
         <span className="m-one">{project ? folderName(project) : "Choose a project"}</span>
         {running ? null : <ChevronsUpDownIcon aria-hidden />}
       </button>
-      {running ? null : (
+      {running ? (
+        going < AT_ONCE ? (
+          <button type="button" className="m-folder" onClick={() => showRun(NEW_JOB)}>
+            <PlusIcon aria-hidden />
+            <span className="m-one">Another job</span>
+          </button>
+        ) : null
+      ) : (
         <button type="button" className="m-folder" disabled={!up} aria-label={`Settings for the next run: ${changesLabel(options)}`} onClick={props.onSettings}>
           <SlidersHorizontalIcon aria-hidden />
           <span className="m-one">{changesLabel(options)}</span>
@@ -110,7 +119,7 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
           />
         )}
         {running && sure ? (
-          <button type="button" className="m-done" onClick={() => setSure(false)}>
+          <button type="button" className="m-done" onClick={() => setSureOf(null)}>
             Keep going
           </button>
         ) : null}

@@ -42,6 +42,13 @@
 .m-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 12px; scrollbar-width: thin; scrollbar-color: var(--m-line) transparent; scrollbar-gutter: stable both-edges; }
 .m-main { scrollbar-width: none; overflow-x: hidden; }
 .m-nav { display: flex; align-items: flex-start; gap: 2px; padding: 16px 16px 0; }
+.m-jobs { display: flex; gap: 6px; padding: 10px 16px 0; animation: m-rise 0.3s var(--m-ease); }
+.m-jobs button { position: relative; display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; height: 30px; padding: 0 11px; border: 0; border-radius: var(--m-r-in); background: none; color: var(--m-dim) !important; font-size: 14px !important; transition: background 0.2s; }
+.m-jobs button:hover, .m-jobs [aria-pressed="true"] { background: var(--m-fill); }
+.m-jobs [aria-pressed="true"] { color: var(--m-text) !important; }
+.m-jobs .add { flex: none; padding: 0 8px; }
+.m-jobs svg { width: 15px; height: 15px; }
+.m-jobs i { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--m-red); }
 .m-title { animation: m-rise 0.4s var(--m-ease); font-size: 22px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.3; }
 .m-sub { color: var(--m-dim); margin-top: 2px !important; }
 .m-icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: var(--m-r-in); background: none; color: var(--m-dim) !important; border: 0; position: relative; transition: transform 0.15s var(--m-ease), background 0.2s; }

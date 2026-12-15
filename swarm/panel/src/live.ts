@@ -29,6 +29,12 @@ export async function loadActiveRun(): Promise<void> {
   if (current === id) data().loadRun(id, res.events);
 }
 
+/** Puts another run on screen. null is the newest, NEW_JOB an empty box. */
+export function showRun(id: string | null): void {
+  useInspectorUi.getState().selectRun(id);
+  void loadActiveRun().catch(() => {});
+}
+
 export async function refreshModels(): Promise<void> {
   const [models, config] = await Promise.all([api.models(base()), api.config(base())]);
   data().setModels(models);
@@ -84,7 +90,7 @@ export function startLive(): () => void {
       const shown = data().push(run, event as SwarmEvent);
       // A new run or a status change shows up in the picker.
       const type = (event as { type?: unknown }).type;
-      if (!known || type === "start" || type === "phase" || type === "end") scheduleRunsRefresh();
+      if (!known || type === "start" || type === "phase" || type === "question" || type === "end") scheduleRunsRefresh();
       if (!shown && !known) scheduleRunsRefresh();
     };
     es.onerror = () => {

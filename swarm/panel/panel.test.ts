@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { cast } from "./src/cast";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
 import { change, changesLabel, switchModel, toggleModel } from "./src/options";
+import { NEW_JOB, resolveRunId } from "./src/store";
 import type { SwarmEvent } from "./src/types";
 
 const t = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
@@ -95,5 +96,15 @@ describe("settings for the next run", () => {
     assert.deepEqual(change({ size: "small", review: false }, { review: undefined }), { size: "small" });
     assert.equal(changesLabel({}), "Usual settings");
     assert.equal(changesLabel({ only: ["a", "b"], size: "large", review: false, council: { debate: false } }), "2 AIs, Big, 2 off");
+  });
+});
+
+describe("which run is on screen", () => {
+  it("is the chosen one, else the newest, and none for a new job", () => {
+    const runs = [{ id: "new-one" }, { id: "old-one" }];
+    assert.equal(resolveRunId(null, runs), "new-one");
+    assert.equal(resolveRunId("old-one", runs), "old-one");
+    assert.equal(resolveRunId("gone", runs), "new-one");
+    assert.equal(resolveRunId(NEW_JOB, runs), null);
   });
 });

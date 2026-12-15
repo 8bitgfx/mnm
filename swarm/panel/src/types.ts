@@ -127,6 +127,8 @@ export interface RunSummary {
   readonly endedAt?: string | null;
   readonly phase?: string | null;
   readonly ok?: boolean | null;
+  /** Questions that wait for the user. */
+  readonly waiting?: number;
 }
 
 export interface ProviderInfo {

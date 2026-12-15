@@ -17,6 +17,8 @@ By hand:
 3. To put the panel inside T3 Code, install the dependencies of a T3 Code checkout, run `npm install` in `swarm/panel`, then `node swarm/panel/t3/build.mjs <checkout>`. Choose View > Use Custom Frontend (tap Alt for the menu on Windows) and give it `<checkout>/apps/web/dist`.
 4. Start a run from the panel, or with `mnm swarm start "<goal>" --project <folder>`.
 
+Two jobs can run side by side: tap **Another job**. More wait in line. Each works on its own branch, so two in one project are merged by you afterwards. They share your AI limits and your computer, so don't time code in one while the other works it hard.
+
 Small jobs skip managers, the Scout and the debate. Finished work stays on its own branch, `mnm/<run>/main`; nothing is merged or pushed.
 
 ## Settings

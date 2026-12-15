@@ -5,6 +5,7 @@ import { Fragment, useState } from "react";
 import { api } from "./api";
 import { modelName } from "./brands";
 import { Group, Power, Team } from "./Choices";
+import { useHost } from "./host";
 import { refreshModels } from "./live";
 import { isOff, matches, providerOf, slug, switchModel, toggleModel } from "./options";
 import { useInspectorData, useInspectorUi } from "./store";
@@ -32,6 +33,7 @@ function mergeConfig<T>(old: T, change: DeepPartial<T>): T {
 export function EveryRun({ models, config }: { models: ModelsResponse; config: SwarmConfig }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const setConfig = useInspectorData((s) => s.setConfig);
+  const { usage } = useHost();
   const [role, setRole] = useState<string | null>(null);
   const [company, setCompany] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -140,6 +142,17 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
             </Fragment>
           );
         })}
+        {usage ? (
+          <div className="m-row">
+            <span className="grow">
+              See what's left everywhere
+              <small>T3 asks if it may read the usage of {usage.names}</small>
+            </span>
+            <button type="button" className="m-done" onClick={usage.ask}>
+              Set up
+            </button>
+          </div>
+        ) : null}
       </div>
 
       <Group name="Who does what" about="Which AIs may do each job. MnM picks the best one that has usage left." />
