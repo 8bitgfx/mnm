@@ -22,7 +22,9 @@ export function sh(command, cwd, { timeout = 600000, env } = {}) {
   });
 }
 
+/** After a commit git tidies up in the background, which deletes a copy that T3 is still creating for an agent. Not for ours. */
+const QUIET = ["-c", "maintenance.auto=false"];
 export function git(cwd, ...args) {
-  return new Promise((ok, no) => execFile("git", args, { cwd, windowsHide: true, maxBuffer: 1 << 26 }, (e, stdout, stderr) =>
+  return new Promise((ok, no) => execFile("git", [...QUIET, ...args], { cwd, windowsHide: true, maxBuffer: 1 << 26 }, (e, stdout, stderr) =>
     e ? no(new Error(`git ${args[0]}: ${(stderr || stdout || e.message).trim().slice(0, 600)}`)) : ok(stdout.replace(/\s+$/, ""))));
 }
