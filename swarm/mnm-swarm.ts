@@ -48,6 +48,11 @@ const swarm = Effect.fn(function* (payload, run) {
   const { goal } = payload;
   const id = runName(run.id);
   const log = (e) => note(id, e);
+  /** What the notebook gave somebody, for the panel. `found` is code that already exists and may fit. */
+  const recalled = (who, book, found = []) => {
+    const known = book.split("\n").filter(Boolean);
+    if (known.length || found.length) log({ type: "recall", who, notes: known, found });
+  };
   const phase = (name, plain, more = {}) => code(`phase ${name}`, async () => log({ type: "phase", phase: name, plain, ...more }));
   yield* title(`MnM: ${goal.split("\n")[0].slice(0, 80)}`);
 
@@ -62,11 +67,14 @@ const swarm = Effect.fn(function* (payload, run) {
     const d = detect(repo.main.dir);
     log({
       type: "start", goal, mode: config.mode, project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id,
+      // The stages this run will go through, so that progress counts real ones.
+      steps: planning ? ["questions", "plan", "review"] : ["questions", "plan", "build", "join", "test", ...(config.review ? ["review"] : [])],
       plain: planning ? "Started. The council only thinks and tests; your files stay untouched." : "Started. Your own files stay untouched; the work happens in a copy.",
     });
+    recalled("The council", book.plan);
     return {
       ...repo, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
-      kit: B.kit(KIT, ready()), rules: userRules(repo.root),
+      kit: B.kit(KIT, ready(), id), rules: userRules(repo.root),
     };
   });
   const { root, main } = start;
@@ -87,7 +95,7 @@ const swarm = Effect.fn(function* (payload, run) {
     if (!c && o.optional) return null;
     if (!c) throw new Error(`No ${role} model is available. Check which models this run may use, which providers are on in T3 Code, and their quota.`);
     const facts = menu(rows).split("\n").find((l) => l.startsWith(`- ${c.id}: `))?.slice(c.id.length + 4).replace(/^code's pick, /, "");
-    if (o.who) log({ type: "thinking", who: o.who, model: c.id, plain: `The ${o.who} is thinking.` });
+    if (o.who) log({ type: "thinking", who: o.who, model: c.id, step: name, plain: `The ${o.who} is thinking.` });
     return { ...c, why: `${c.honoured ? "The planner chose it" : "Best score for this kind of job"}: ${facts}` };
   });
 
@@ -95,7 +103,10 @@ const swarm = Effect.fn(function* (payload, run) {
   const read = Effect.fn(function* (name, role, label, brief, returns, o = {}) {
     const m = o.after?.m ?? (yield* pick(name, role, { ...o, who: label }));
     const judging = o.book === "judge";
-    const heard = yield* code(`told ${name}`, async () => told(id, label, judging || JUDGES.includes(label)));
+    const heard = yield* code(`told ${name}`, async () => {
+      if (o.after?.thread) log({ type: "thinking", who: label, model: m.id, step: name, thread: o.after.thread.threadId, plain: `The ${label} looks again.` });
+      return told(id, label, judging || JUDGES.includes(label));
+    });
     const first = o.after ? "" : standing + B.notebook(start.book[o.book ?? "plan"]) + (judging ? "" : B.background(payload.notes));
     const r = yield* agent.try(name, {
       brief: brief + first + B.told(heard) + (config.plain ? B.SAY : ""),
@@ -179,12 +190,11 @@ const swarm = Effect.fn(function* (payload, run) {
       const event = { type: "job", job: name, lane, label, model: m.id, difficulty: level, why };
       // Messages are read here, inside a step, so a replay sees the same ones.
       const { t0, news, heard, book, near } = yield* code(`clock ${name} ${round}`, async () => {
-        log({ ...event, state: "working", text: "", plain: `Working on: ${label}.` });
-        return {
-          t0: Date.now(), news: board(id, lane), heard: told(id, label),
-          book: N.recall(root, { as: "build", text: label, files, blobs: await R.blobs(target.dir), size: 900 }),
-          near: await similar(target.dir, `${label} ${brief.split("\n\n# ")[0]}`).catch(() => []),
-        };
+        log({ ...event, step: `${name} ${round}`, state: "working", text: "", plain: `Working on: ${label}.` });
+        const book = N.recall(root, { as: "build", text: label, files, blobs: await R.blobs(target.dir), size: 900 });
+        const near = await similar(target.dir, `${label} ${brief.split("\n\n# ")[0]}`).catch(() => []);
+        recalled(label, book, near);
+        return { t0: Date.now(), news: board(id, lane), heard: told(id, label), book, near };
       });
       const before = round && problem ? `\n\n# A first attempt failed. Avoid this:\n${problem}` : "";
       let turn = yield* agent.try(`${name} ${round}`, {
@@ -204,7 +214,7 @@ const swarm = Effect.fn(function* (payload, run) {
           else if (over) recordJob({ model: m.id, role: "worker", difficulty: level, ok: r.ok, seconds });
           if (r.ok) await learn(turn.value, book, m.id);
           log({
-            ...event, ...(r.failed && { check: r.failed }), state: r.ok ? "done" : over ? "failed" : "retrying",
+            ...event, ...(r.failed && { check: r.failed }), ...(r.checks && { checks: r.checks }), state: r.ok ? "done" : over ? "failed" : "retrying",
             text: r.ok ? turn.value.summary : clip(r.problem, 1500), seconds, thread: turn.thread?.threadId,
             plain: r.ok ? turn.value.summary
               : over ? `${label}: this try did not work out.` : `${label}: the checks found a problem, so it is being fixed.`,
@@ -523,7 +533,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const bad = g.results.filter((r) => !r.ok && !r.known).map((r) => r.name).join(", ");
     log({
       type: "gate", name, ok: g.ok,
-      results: g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.failing && { failing: r.failing.slice(0, 10) }) })),
+      results: g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.cmd && { cmd: r.cmd }), ...(r.failing && { failing: r.failing.slice(0, 10) }) })),
       ...(g.ok ? {} : { problem: clip(failures(g), 2000) }),
       plain: g.ok ? "All automatic checks passed." : `Not passing yet: ${bad}.`,
     });

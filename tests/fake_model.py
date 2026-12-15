@@ -37,6 +37,13 @@ if "# Debate round" in prompt:
     else:
         out = {"responses": [{"to": others[0], "about": "warmup", "stance": "agree", "point": "Agreed, warmup matters."}],
                "verdict": os.environ.get("MNM_FAKE_VERDICT2", "FIX_FIRST"), "chat": ["Still FIX_FIRST after the debate."]}
+elif "# Stage: rivals" in prompt:
+    import re
+    ids = list(dict.fromkeys(re.findall(r"- \[(mem_\w+)\]", prompt.split("COMPETING HYPOTHESES", 1)[-1])))[:3]
+    out = {"cases": [{"hyp": h, "strongest_case": "fits the logged runs", "kill_test": "rerun with 5 seeds"} for h in ids],
+           "experiments": [{"exp": "five_seeds", "text": "rerun the best config with 5 seeds", "cost_tokens": 8000,
+                            "predict": {h: ("holds" if i == 0 else "vanishes") for i, h in enumerate(ids)}}],
+           "chat": ["Five seeds would separate them."]}
 elif "You are the Reviewer" in prompt:
     if bad:
         out = {"verdict": "KILL", "findings": [{"issue": "vibes", "evidence": "trust me"}], "chat": ["bad"]}

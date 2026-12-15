@@ -8,17 +8,20 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 
 | type | fields |
 | :--- | :--- |
-| `start` | `mode` (`plan`, `build`), `goal, project, branch, runId` (T3 workflow run id) |
+| `start` | `mode` (`plan`, `build`), `steps` (the stages this run goes through), `goal, project, branch, runId` (T3 workflow run id) |
 | `phase` | `phase`: `questions`, `plan`, `build`, `join`, `test`, `review`, `done`. The `plan` phase adds `size` (`small`, `normal`, `large`) and `why` |
 | `thinking` | `who, model`. Someone started work; their `said` follows |
 | `said` | `who` (Questioner, Dispatcher, Scout, Lead, Reviewer, Referee, Judge, Harsh test writer, "<part> manager"), `role` (`council` or `manager`), `model, ok, text` (string or object), `thread?` |
 | `debate` | `from, to, stance` (`agree`, `dispute`, `refine`), `about, text` |
+| `thread` | `step, thread`. The T3 thread of a step, added by the server as soon as its agent started |
+| `recall` | `who, notes, found`. What somebody got from the notebook, and existing code that may fit |
+| `saved` | `what, from, to`. A helper shortened a long output, in characters |
 | `steer` | `from, to` (a name or `all`), `text`. The user or their agent told the team something |
 | `reply` | `who, model, text`. An AI's answer to that |
 | `question` | `id, wait` (T3 ask name), `title, choices, state` (`open`, `answered`), `choice?` |
 | `plan` | `summary, lanes: [{ id, title, goal, tasks?: [{ id, title, difficulty, needs }] }]` |
 | `job` | `job` (unique), `lane` (a lane id or `council`), `label, model, difficulty, state` (`working`, `retrying`, `done`, `failed`), `text, seconds?, thread?, why?` (why this model) |
-| `gate` | `name, ok, results: [{ name, ok, failing? }], problem?` |
+| `gate` | `name, ok, results: [{ name, ok, known?, cmd?, said?, failing? }], problem?`. `known`: it failed before this work too |
 | `end` | `branch, ok, summary, size, checks, unfinished, droppedTests, openFindings, notes, unproven, score?: { before, after, tries }`. In plan mode `branch` is empty and there is `answer: { decision, why, claims: [{ text, state, how }], rejected: [{ option, why }], unsure, next, proof? }`; `state` is `checked`, `wrong` or `unsure` |
 
 ## Local server

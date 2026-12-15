@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { asText } from "./src/Answer";
-import { cast, headline, progress } from "./src/cast";
+import { activityOf, tokens } from "./src/activity";
+import { cast, headline, standing } from "./src/cast";
+import { milestones, progress } from "./src/milestones";
+import { recordOf } from "./src/record";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
 // @ts-expect-error plain JavaScript, without types
 import { LEVELS as SWARM_LEVELS } from "../mnm/config.mjs";
@@ -148,5 +151,78 @@ describe("plan mode", () => {
 
   it("does not count the kind of job as a changed setting", () => {
     assert.equal(changesLabel({ mode: "build" }), changesLabel({}));
+  });
+});
+
+describe("progress", () => {
+  const start: SwarmEvent = { at: t(0), type: "start", goal: "x", project: "/p", runId: "r", steps: ["questions", "plan", "build", "join", "test"] };
+  const plan: SwarmEvent = { at: t(2), type: "plan", lanes: [{ id: "a", title: "A", tasks: [{ id: "1", title: "One" }, { id: "2", title: "Two" }] }] };
+  const build: SwarmEvent = { at: t(3), type: "phase", phase: "build" };
+
+  it("has no total before there is a plan", () => {
+    const p = progress(reduceEvents([start, { at: t(1), type: "phase", phase: "plan" }]));
+    assert.deepEqual([p.done, p.total], [1, null]);
+  });
+
+  it("counts finished work, not time, and leaves out stages that are switched off", () => {
+    const run = reduceEvents([start, plan, build, { at: t(4), type: "job", job: "a1", lane: "a", label: "One", state: "done" }]);
+    const p = progress(run);
+    assert.deepEqual([p.plan, p.build, p.check, p.done, p.total], [1, 0.5, 0, 3, 6]);
+    assert.equal(milestones(run).some((m) => m.label.startsWith("Reviewed")), false);
+  });
+
+  it("does not call a stopped run complete", () => {
+    const p = progress(reduceEvents([start, plan, build, { at: t(5), type: "end", ok: false, branch: "", summary: "Cancelled" }]));
+    assert.deepEqual([p.done, p.total], [2, 6]);
+  });
+});
+
+describe("finished is not verified", () => {
+  const job = (checks?: ReadonlyArray<{ name: string; ok: boolean }>): SwarmEvent[] => [
+    { at: t(0), type: "start", goal: "x", project: "/p", runId: "r" },
+    { at: t(1), type: "phase", phase: "build" },
+    { at: t(2), type: "job", job: "j", lane: "a", label: "One", model: "m", step: "j 0", state: "working" },
+    { at: t(3), type: "thread", step: "j 0", thread: "workflow:1" },
+    { at: t(4), type: "job", job: "j", lane: "a", state: "done", checks },
+  ];
+  const orb = (events: SwarmEvent[]) => cast(reduceEvents(events), null)[0]!;
+
+  it("only says passed when a check ran", () => {
+    assert.equal(orb(job([])).verdict, null);
+    assert.match(standing(orb(job([]))), /isn't confirmed/);
+    assert.equal(orb(job([{ name: "test", ok: true }])).verdict, "passed");
+  });
+  it("knows the thread while the agent is still at work", () => {
+    assert.equal(orb(job().slice(0, 4)).thread, "workflow:1");
+  });
+});
+
+describe("what stands behind a result", () => {
+  it("ties an answer to the objection it answers, and keeps failures and receipts", () => {
+    const events: SwarmEvent[] = [
+      { at: t(1), type: "debate", from: "Referee", to: "Lead", stance: "dispute", about: "memory", text: "Too big" },
+      { at: t(2), type: "debate", from: "Lead", to: "Referee", stance: "agree", about: "memory", text: "Changed" },
+      { at: t(3), type: "gate", name: "claims first", ok: false, results: [{ name: "It fits", ok: false, cmd: "x", said: "10 GB" }] },
+      { at: t(4), type: "job", job: "j", label: "One", state: "done", checks: [{ name: "test", ok: true, cached: true }] },
+      { at: t(5), type: "saved", what: "rg", from: 9000, to: 1000 },
+    ];
+    const r = recordOf(reduceEvents(events), events);
+    assert.deepEqual(r.disputes.map((d) => [d.text, d.reply?.text, d.reply?.agreed]), [["Too big", "Changed", true]]);
+    assert.deepEqual(r.failures.map((f) => f.why), ["It fits"]);
+    assert.deepEqual([r.receipts.length, r.cached, r.saved.characters], [2, 1, 8000]);
+  });
+
+  it("reads what an agent is doing out of its thread", () => {
+    const a = activityOf({
+      turnItems: [
+        { type: "todo_list", status: "running", steps: [{ text: "Read", status: "completed" }, { text: "Time it", status: "running" }] } as never,
+        { type: "file_change", status: "completed", fileName: "a.py" } as never,
+        { type: "command_execution", status: "running", input: "python  bench.py" } as never,
+      ],
+      providerTurns: [{ tokenUsage: { usedTokens: 50_000, maxTokens: 200_000, inputTokens: 40_000, cachedInputTokens: 30_000, updatedAt: t(1) } }],
+    });
+    assert.deepEqual([a.now, a.objective, a.cached], ["Running python bench.py", "Time it", 0.75]);
+    assert.deepEqual(a.actions.map((x) => x.state), ["now", "done"]);
+    assert.deepEqual([tokens(950), tokens(1234), tokens(50_000)], ["950", "1.2k", "50k"]);
   });
 });

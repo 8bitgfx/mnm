@@ -33,6 +33,10 @@ export interface Job {
   readonly text: unknown;
   readonly seconds: number | null;
   readonly thread: string | null;
+  /** The T3 step it runs in now. */
+  readonly step: string | null;
+  /** How many checks passed on this part. */
+  readonly passed: number;
   readonly why: string | null;
   readonly plain: string | null;
   readonly firstAt: string;
@@ -55,6 +59,14 @@ export interface RunState {
   readonly startedAt: string | null;
   readonly endedAt: string | null;
   readonly phase: string | null;
+  /** The stage it is in, or was in when it ended. */
+  readonly stage: string | null;
+  /** The stages this run goes through. Empty in logs of older versions. */
+  readonly steps: ReadonlyArray<string>;
+  /** It went through every stage. A run that was stopped didn't. */
+  readonly finished: boolean;
+  /** T3 thread per step. */
+  readonly threads: Readonly<Record<string, string>>;
   readonly ok: boolean | null;
   readonly questions: ReadonlyArray<Question>;
   readonly planSummary: string | null;
@@ -81,6 +93,10 @@ export const emptyRun: RunState = {
   startedAt: null,
   endedAt: null,
   phase: null,
+  stage: null,
+  steps: [],
+  finished: false,
+  threads: {},
   ok: null,
   questions: [],
   planSummary: null,
@@ -132,6 +148,7 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
       return {
         ...base,
         mode: e.mode === "plan" ? "plan" : "build",
+        steps: e.steps ?? s.steps,
         goal: str(e.goal) ?? s.goal,
         project: str(e.project) ?? s.project,
         branch: str(e.branch) ?? s.branch,
@@ -139,7 +156,15 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
         startedAt: s.startedAt ?? at,
       };
     case "phase":
-      return { ...base, phase: str(e.phase) ?? s.phase, startedAt: s.startedAt ?? at };
+      return {
+        ...base,
+        phase: str(e.phase) ?? s.phase,
+        stage: e.phase === "done" ? s.stage : (str(e.phase) ?? s.stage),
+        finished: s.finished || e.phase === "done",
+        startedAt: s.startedAt ?? at,
+      };
+    case "thread":
+      return { ...base, threads: { ...s.threads, [e.step]: e.thread } };
     case "said":
       return {
         ...base,
@@ -196,7 +221,10 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
           status: jobStatus(j.state),
           text: j.text ?? old?.text ?? null,
           seconds: typeof j.seconds === "number" ? j.seconds : (old?.seconds ?? null),
-          thread: str(j.thread) ?? old?.thread ?? null,
+          // A try by another model is another step, in another thread.
+          thread: str(j.thread) ?? (j.step && j.step !== old?.step ? null : (old?.thread ?? null)),
+          step: str(j.step) ?? old?.step ?? null,
+          passed: j.checks?.filter((c) => c.ok).length ?? 0,
           why: str(j.why) ?? old?.why ?? null,
           plain: str(j.plain) ?? old?.plain ?? null,
           firstAt: old?.firstAt ?? at,

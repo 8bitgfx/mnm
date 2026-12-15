@@ -10,7 +10,7 @@ import { checkSettings, configFile, home, loadConfig, merge } from "./mnm/config
 import { jsonLines } from "./mnm/files.mjs";
 import { paused, readModels, statuses, usageNote } from "./mnm/providers.mjs";
 import { rank } from "./mnm/router.mjs";
-import { runFile, runsDir } from "./mnm/runs.mjs";
+import { note, runFile, runsDir } from "./mnm/runs.mjs";
 import { loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3Async } from "./mnm/t3.mjs";
 import { tell } from "./mnm/talk.mjs";
@@ -144,6 +144,37 @@ function tailer(emit, pollMs) {
   return () => { clearInterval(timer); watcher?.close(); };
 }
 
+// ---- which thread an agent works in, so that the panel can show what it is doing right now
+
+/** T3 knows the thread of a step as soon as the agent starts. This asks for it, and adds it to the run's log. */
+function threadFinder(t3, waits) {
+  const busy = new Set();
+  const missing = (events) => {
+    if (events.some((e) => e.type === "end")) return [];
+    const have = new Set(events.filter((e) => e.thread && e.step).map((e) => e.step));
+    const open = new Map(); // who is at work, and in which step
+    for (const e of events) {
+      const who = e.type === "job" ? e.job : e.who;
+      if (e.step && (e.type === "thinking" || e.state === "working")) open.set(who, e.step);
+      else if (e.type === "said" || e.state === "done" || e.state === "failed") open.delete(who);
+    }
+    return [...open.values()].filter((s) => !have.has(s));
+  };
+  return async (id) => {
+    if (busy.has(id)) return;
+    busy.add(id);
+    try {
+      for (const ms of waits) {
+        await new Promise((r) => setTimeout(r, ms));
+        const want = missing(readEvents(id));
+        if (!want.length) return;
+        const { steps } = JSON.parse(await t3(["workflow", "show", t3Run(id), "--json"]));
+        for (const s of steps) if (s.threadId && want.includes(s.name)) note(id, { type: "thread", step: s.name, thread: s.threadId });
+      }
+    } catch {} finally { busy.delete(id); }
+  };
+}
+
 // ---- models
 
 /** The window with the least left, or the pause after a limit was hit. Null when the provider reports nothing. */
@@ -232,8 +263,8 @@ function body(req) {
 const version = () => JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const isFolder = (p) => typeof p === "string" && p !== "" && fs.existsSync(p) && fs.statSync(p).isDirectory();
 
-export function createServer({ t3 = t3Async, pollMs = 500 } = {}) {
-  const clients = new Set();
+export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4000, 10000, 20000] } = {}) {
+  const clients = new Set(), findThreads = threadFinder(t3, waits);
   let stop = null;
   const send = (res, status, data) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
 
@@ -249,7 +280,10 @@ export function createServer({ t3 = t3Async, pollMs = 500 } = {}) {
     res.write(": hello\n\n");
     const beat = setInterval(() => res.write(": ping\n\n"), 15000);
     clients.add(res);
-    stop ??= tailer((e) => { for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`); }, pollMs);
+    stop ??= tailer((e) => {
+      for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`);
+      if (e.event.step && e.event.type !== "thread") void findThreads(e.run);
+    }, pollMs);
     res.on("close", () => {
       clearInterval(beat);
       clients.delete(res);
@@ -311,7 +345,10 @@ export function createServer({ t3 = t3Async, pollMs = 500 } = {}) {
     },
     "GET /api/runs": (req, res) => send(res, 200, listRuns()),
     "POST /api/runs": startRun,
-    "GET /api/runs/:id": (req, res, id) => send(res, 200, { id, events: readEvents(id) }),
+    "GET /api/runs/:id": (req, res, id) => {
+      send(res, 200, { id, events: readEvents(id) });
+      void findThreads(id);
+    },
     "POST /api/runs/:id/cancel": async (req, res, id) => {
       const out = await t3(["workflow", "cancel", t3Run(id), "--reason", "Cancelled from the Swarm Inspector"]);
       send(res, 200, { ok: true, output: out.trim() });

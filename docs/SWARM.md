@@ -32,6 +32,13 @@ In plan mode the Lead answers while the Questioner and the Scout look at the que
 
 Settings > Every run > Default mode picks which of the two a new job starts as. `mnm swarm start` follows it, `ask` and `build` don't.
 
+## What the panel shows
+
+- **Steps, not percentages.** The number in the ring is steps done of steps known, such as 4/9. Before there is a plan there is no number.
+- **Finished is not verified.** A grey tick means somebody is done. A green shield means the work passed a check that code or another AI ran. A red cross means it failed or didn't hold.
+- **Rest the pointer on an AI** to see its objective and the tool it is using right now (inside T3 Code).
+- **Details**, the list button on top, holds the steps, every check with its proof, what didn't work, who disagreed and how it ended, and how full each AI's context is.
+
 ## Talk to the team
 
 Tap an AI in the panel to see which model it is and what it did, and to message it. Someone who is busy reads it at their next step; someone who isn't answers right away. You can steer the work, not the verdict: those who judge it hear that you want something, and stay just as strict.

@@ -1,12 +1,14 @@
-import { MessageCircleIcon, PanelRightCloseIcon, SettingsIcon } from "lucide-react";
+import { ListChecksIcon, MessageCircleIcon, PanelRightCloseIcon, SettingsIcon } from "lucide-react";
 import { useState } from "react";
 
 import { gapsOf, issuesOf, News } from "./Cards";
-import { cast, headline, progress, type Orb } from "./cast";
+import { cast, headline, type Orb } from "./cast";
 import { Chat } from "./Chat";
 import { Compose } from "./Compose";
+import { Details } from "./Details";
 import { useHost } from "./host";
 import { Jobs } from "./Jobs";
+import { progress } from "./milestones";
 import { Person } from "./Person";
 import { Projects } from "./Projects";
 import { isRunning, openQuestions } from "./reducer";
@@ -16,7 +18,7 @@ import { Stage } from "./Stage";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { Ring, stepsOf } from "./ui";
 
-type Open = "chat" | "settings" | "issues" | "project" | "next" | Orb | null;
+type Open = "chat" | "details" | "settings" | "issues" | "project" | "next" | Orb | null;
 
 export function PanelBody() {
   const [sheet, setSheet] = useState<Open>(null);
@@ -45,6 +47,11 @@ export function PanelBody() {
           </h2>
           <p className="m-sub m-one">{sub}</p>
         </div>
+        {run.startedAt ? (
+          <button type="button" className="m-icon" aria-label="Details" title="Details" onClick={() => setSheet("details")}>
+            <ListChecksIcon />
+          </button>
+        ) : null}
         <button type="button" className="m-icon" aria-label="Chat" title="Chat" onClick={() => setSheet("chat")}>
           <MessageCircleIcon />
         </button>
@@ -97,6 +104,7 @@ export function PanelBody() {
           onClose={close}
         />
       ) : null}
+      {sheet === "details" ? <Details run={run} events={events} onClose={close} /> : null}
       {sheet === "chat" ? <Chat run={run} events={events} onClose={close} /> : null}
       {sheet === "settings" || sheet === "next" ? <Settings first={sheet === "next" ? "next" : "every"} onClose={close} /> : null}
       {sheet === "issues" ? (

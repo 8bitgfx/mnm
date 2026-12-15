@@ -1,18 +1,13 @@
-import { CheckIcon, XIcon } from "lucide-react";
-import type { CSSProperties } from "react";
+import { CheckIcon, ShieldCheckIcon, XIcon } from "lucide-react";
+import { useState, type CSSProperties } from "react";
 
 import { colorOf, modelName, sweepOf } from "./brands";
-import type { Orb, Progress } from "./cast";
+import { standing, type Orb } from "./cast";
+import type { Progress } from "./milestones";
 import { useStill } from "./motion";
+import { Peek } from "./Peek";
 import { AiLogo, Mark, Ring, Total } from "./ui";
 
-const STATE: Record<Orb["state"], string> = {
-  ghost: "not started",
-  working: "working",
-  retrying: "trying again",
-  done: "done",
-  failed: "failed",
-};
 const busy = (o: Orb) => o.state === "working" || o.state === "retrying";
 
 /** Sparks in the AI's own colour, flying from its logo into the ring. */
@@ -44,6 +39,9 @@ export function Stage(props: {
   const { orbs, value, mood, onPick } = props;
   const still = useStill();
   const crowded = orbs.length > 12;
+  const counted = mood !== "idle" && value.total !== null;
+  const [over, setOver] = useState<string | null>(null);
+  const peek = orbs.find((o) => o.key === over && o.name);
   return (
     <div className="m-stage" data-mood={mood}>
       <svg viewBox="0 0 100 100" aria-hidden>
@@ -52,8 +50,8 @@ export function Stage(props: {
         ))}
         <g className="m-rings">
           <Ring value={value} />
-          <Mark on={mood === "idle"} />
-          {mood === "idle" ? null : <Total value={value} />}
+          <Mark on={!counted} />
+          {counted ? <Total value={value} /> : null}
         </g>
         {mood === "done" ? <circle className="m-ripple" cx={50} cy={50} r={17} /> : null}
       </svg>
@@ -79,18 +77,28 @@ export function Stage(props: {
               className="m-orb"
               data-state={o.state}
               style={style}
-              onClick={() => onPick(o.key)}
-              aria-label={`${o.name ? `${o.name}, ` : ""}${modelName(o.model)}, ${o.name ? STATE[o.state] : "ready"}`}
-              title={o.name ? `${o.name}, ${modelName(o.model)}` : modelName(o.model)}
+              onClick={() => {
+                setOver(null);
+                onPick(o.key);
+              }}
+              onPointerEnter={(e) => {
+                if (e.pointerType === "mouse") setOver(o.key);
+              }}
+              onPointerLeave={() => setOver(null)}
+              onFocus={(e) => {
+                if (e.currentTarget.matches(":focus-visible")) setOver(o.key);
+              }}
+              onBlur={() => setOver(null)}
+              aria-label={`${o.name ? `${o.name}, ` : ""}${modelName(o.model)}, ${o.name ? standing(o) : "Ready"}`}
             >
               <span className="m-float">
                 <AiLogo model={o.model} size={size} />
-                {o.state === "done" && o.name ? (
-                  <span className="m-badge" style={{ background: "var(--m-green)" }}>
-                    <CheckIcon />
+                {o.state === "done" && o.name && o.verdict !== "wrong" ? (
+                  <span className="m-badge" style={{ background: o.verdict ? "var(--m-green)" : "var(--m-dim)" }}>
+                    {o.verdict ? <ShieldCheckIcon /> : <CheckIcon />}
                   </span>
                 ) : null}
-                {o.state === "failed" ? (
+                {o.state === "failed" || o.verdict === "wrong" ? (
                   <span className="m-badge" style={{ background: "var(--m-red)" }}>
                     <XIcon />
                   </span>
@@ -104,6 +112,7 @@ export function Stage(props: {
           );
         })}
       </div>
+      {peek ? <Peek key={peek.key} orb={peek} /> : null}
     </div>
   );
 }

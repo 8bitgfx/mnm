@@ -1,0 +1,86 @@
+// How far a run is, counted in things that really happened. Nothing here guesses how long something takes. Pure.
+import type { RunState } from "./reducer";
+
+export interface Milestone {
+  readonly part: "plan" | "build" | "check";
+  readonly label: string;
+  readonly state: "todo" | "now" | "done" | "failed";
+}
+
+const BUILD = ["questions", "plan", "build", "join", "test", "review"];
+
+export function milestones(run: RunState): Milestone[] {
+  if (!run.startedAt) return [];
+  const answered = (who: string) => run.said.some((s) => s.who === who && s.ok !== false);
+  const busy = (who: string) => run.thinking.some((t) => t.who === who);
+  const step = (part: Milestone["part"], label: string, done: boolean, now: boolean): Milestone => ({
+    part,
+    label,
+    state: done ? "done" : now && !run.endedAt ? "now" : "todo",
+  });
+  const by = (part: Milestone["part"], label: string, who: string) => step(part, label, answered(who), busy(who));
+  if (run.mode === "plan") {
+    return [
+      by("plan", "Question examined", "Questioner"),
+      ...(answered("Scout") || busy("Scout") ? [by("plan", "Existing work looked up", "Scout")] : []),
+      by("plan", "Answer written", "Lead"),
+      by("check", "Tested by another AI", "Referee"),
+      step("check", "Answer settled", run.finished, run.phase === "review" && answered("Referee")),
+    ];
+  }
+  const order = run.steps.length ? run.steps : BUILD;
+  const at = order.indexOf(run.stage ?? "");
+  const stage = (part: Milestone["part"], label: string, name: string) => {
+    const i = order.indexOf(name);
+    return i < 0 ? [] : [step(part, label, run.finished || at > i, at === i)];
+  };
+  const work = run.lanes.flatMap((lane) => {
+    const left = new Set(run.jobs.filter((j) => j.lane === lane.id));
+    const planned = (lane.tasks ?? []).map((t) => {
+      const label = t.title ?? t.id ?? "A task";
+      const job = [...left].find((j) => j.label === label || j.id === t.id);
+      if (job) left.delete(job);
+      return { label, job };
+    });
+    return [...planned, ...[...left].map((job) => ({ label: job.label, job }))].map(
+      ({ label, job }): Milestone => ({
+        part: "build",
+        label,
+        state: !job ? "todo" : job.status === "done" ? "done" : job.status === "failed" ? "failed" : run.endedAt ? "todo" : "now",
+      }),
+    );
+  });
+  return [
+    ...stage("plan", "Goal questioned", "questions"),
+    step("plan", "Plan made", run.lanes.length > 0, run.phase === "plan"),
+    ...work,
+    ...stage("check", "Parts joined", "join"),
+    ...stage("check", "All checks run on the whole", "test"),
+    ...stage("check", "Reviewed by someone else", "review"),
+  ];
+}
+
+/** Share of each part that is done. `build` is null when nothing gets built. */
+export interface Progress {
+  readonly plan: number;
+  readonly build: number | null;
+  readonly check: number;
+  readonly done: number;
+  /** Null while the work has no plan yet, so nobody can know how much there is. */
+  readonly total: number | null;
+}
+export function progress(run: RunState): Progress {
+  const all = milestones(run);
+  const share = (part: Milestone["part"]) => {
+    const mine = all.filter((m) => m.part === part);
+    return mine.length ? mine.filter((m) => m.state === "done").length / mine.length : 0;
+  };
+  const known = run.mode === "plan" || run.lanes.length > 0;
+  return {
+    plan: share("plan"),
+    build: run.mode === "plan" ? null : share("build"),
+    check: share("check"),
+    done: all.filter((m) => m.state === "done").length,
+    total: known && all.length ? all.length : null,
+  };
+}
