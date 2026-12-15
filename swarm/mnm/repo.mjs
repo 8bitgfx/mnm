@@ -23,7 +23,8 @@ function locked(key, fn) {
 
 export const rootOf = (project) => git(project, "rev-parse", "--show-toplevel");
 
-export async function open(project, run) {
+/** `asIs` starts from the files as they are now, unsaved changes included. Only for work that is never merged back. */
+export async function open(project, run, { asIs = false } = {}) {
   if (!fs.existsSync(project)) throw new Error(`No folder at ${project}`);
   const root = await rootOf(project).catch(() => {
     throw new Error(`${project} is not a git repository. Run "git init" and make a first commit.`);
@@ -32,7 +33,9 @@ export async function open(project, run) {
     throw new Error(`${project} has no commits yet. Make a first commit, so there is something to branch from.`);
   });
   const dirty = lines(await git(root, "status", "--porcelain")).length;
-  return { root, base, dirty, trees: await copies(root), state: await state(root), main: await branch(root, run, "main", base) };
+  // `stash create` makes a commit of the changes and leaves the folder, the index and the stash list alone.
+  const now = asIs && dirty ? await git(root, ...ME, "stash", "create").catch(() => "") : "";
+  return { root, base, dirty, trees: await copies(root), state: await state(root), main: await branch(root, run, "main", now || base) };
 }
 
 export function branch(root, run, name, from) {
@@ -65,16 +68,22 @@ async function commitStaged(dir, message) {
 }
 
 /**
- * Commits what an agent left in its own copy. Refuses a folder that isn't a copy of this project, one that was
+ * The agent's own copy, from the folder it reported. Refuses a folder that isn't a copy of this project, one that was
  * there before the run (`mine`, which may hold the user's own work) and the copies this code merges in.
  */
-export async function collect(root, worktree, base, message, mine = []) {
+export async function ownCopy(root, worktree, mine = []) {
   const dir = (await copies(root)).find((t) => same(t, worktree));
   if (!dir) throw new Error(`The agent reported ${worktree}, which is not a copy of this project.`);
   if (same(dir, root)) throw new Error("The agent worked in your own folder instead of its copy.");
   const ours = path.relative(path.join(home(), "trees"), path.resolve(dir));
   const merged = !ours.startsWith("..") && !path.isAbsolute(ours);
   if (mine.some((t) => same(t, dir)) || merged) throw new Error(`The agent worked in ${worktree}, which is not its own copy.`);
+  return dir;
+}
+
+/** Commits what an agent left in its own copy. */
+export async function collect(root, worktree, base, message, mine) {
+  const dir = await ownCopy(root, worktree, mine);
   await git(dir, "add", "-A", "--", ".", ":(exclude).mnm", ":(exclude).drip");
   await commitStaged(dir, message);
   const head = await git(dir, "rev-parse", "HEAD");
@@ -153,5 +162,8 @@ export async function close(root, run) {
   // Best effort: a program an agent left running can hold a folder open, and that must not fail a finished run.
   await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 }
+
+/** Removes the branch of a run that had nothing to deliver. */
+export const drop = (root, branch) => git(root, "branch", "-D", branch).catch(() => {});
 
 export const stat = (dir, base) => git(dir, "diff", "--shortstat", `${base}..HEAD`);

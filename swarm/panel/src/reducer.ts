@@ -4,6 +4,7 @@ import type {
   EndEvent,
   GateResult,
   JobEvent,
+  Mode,
   PlanLane,
   SaidEvent,
   SwarmEvent,
@@ -46,6 +47,7 @@ export interface Gate {
 }
 
 export interface RunState {
+  readonly mode: Mode;
   readonly goal: string | null;
   readonly project: string | null;
   readonly branch: string | null;
@@ -63,12 +65,15 @@ export interface RunState {
   /** AIs at work that have not reported yet. */
   readonly thinking: ReadonlyArray<ThinkingEvent>;
   readonly debates: ReadonlyArray<DebateEvent>;
+  /** What was said to one of them (`who`, or "all") and what they answered. */
+  readonly talk: ReadonlyArray<{ readonly who: string; readonly from: string; readonly text: string; readonly mine: boolean }>;
   readonly gates: ReadonlyArray<Gate>;
   readonly end: EndEvent | null;
   readonly lastAt: string | null;
 }
 
 export const emptyRun: RunState = {
+  mode: "build",
   goal: null,
   project: null,
   branch: null,
@@ -85,6 +90,7 @@ export const emptyRun: RunState = {
   said: [],
   thinking: [],
   debates: [],
+  talk: [],
   gates: [],
   end: null,
   lastAt: null,
@@ -125,6 +131,7 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
     case "start":
       return {
         ...base,
+        mode: e.mode === "plan" ? "plan" : "build",
         goal: str(e.goal) ?? s.goal,
         project: str(e.project) ?? s.project,
         branch: str(e.branch) ?? s.branch,
@@ -144,6 +151,10 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
       return { ...base, thinking: [...s.thinking.filter((t) => t.who !== e.who), e] };
     case "debate":
       return { ...base, debates: [...s.debates, e] };
+    case "steer":
+      return { ...base, talk: [...s.talk, { who: e.to, from: e.from, text: e.text, mine: true }] };
+    case "reply":
+      return { ...base, talk: [...s.talk, { who: e.who, from: e.who, text: e.text, mine: false }] };
     case "question": {
       if (typeof e.id !== "string") return base;
       const questions = upsert(

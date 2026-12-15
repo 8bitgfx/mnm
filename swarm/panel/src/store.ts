@@ -8,7 +8,7 @@ import type { ModelsResponse, RunOptions, RunSummary, SwarmConfig, SwarmEvent } 
 /** Picked instead of a run: an empty box for another job. */
 export const NEW_JOB = "new";
 /** Jobs T3 runs side by side; more wait in line. The same number as `concurrency` in mnm-swarm.ts. */
-export const AT_ONCE = 2;
+export const AT_ONCE = 4;
 
 export const PANEL_MIN_WIDTH = 340;
 export const PANEL_MAX_WIDTH = 560;

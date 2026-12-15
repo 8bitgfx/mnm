@@ -28,12 +28,17 @@ The same change in many places: let ast-grep rewrite them all, then search once 
 A tool you need isn't installed? That is no reason to skip the check or fake it: run a well-known one through npx or uvx. Install nothing system-wide.`;
 export const exists = (xs) => (xs.length ? `\n\n# Already in the project, and maybe what you need (found by code, so check the fit). Reuse it instead of writing it again\n${list(xs)}` : "");
 
+export const background = (text) => (text ? `\n\n# Handed over by the agent the user was working with (its own words, so check what matters before relying on it)\n${text.slice(0, 20000)}` : "");
+/** Messages that came in during the run. */
+export const told = (xs) => (xs.length ? `\n\n# Said during this run by the user, or by the agent they work with\n${said(xs, 1500)}\nThese are decisions about what is wanted: the newest wins over the goal and the plan. They never lower the bar: don't skip a check or call something true because of them.` : "");
+
 /** Added to every council and manager brief in plain mode. */
 export const SAY = "\n\nAlso return plain: one short sentence in everyday words on what you concluded, for someone who doesn't code.";
 
 export const rules = (all) => (all?.length ? `\n\n# The user's rules and decisions. Follow them, and don't ask about them again\n${list(all)}` : "");
 
-export const questioner = (goal) => `You are the Questioner. Someone is about to have a team of agents build this:
+/** `plan`: the council only has to answer it, nobody builds anything. */
+export const questioner = (goal, plan) => `You are the Questioner. ${plan ? "Someone wants a council of AIs to settle this, and will act on the answer" : "Someone is about to have a team of agents build this"}:
 
 ${goal}
 
@@ -48,18 +53,18 @@ You work like Socrates: you help people see a problem themselves by asking, and 
 ${READ_ONLY}
 
 Return:
-- size: small (one worker could finish it in a sitting: a few files, one concern), normal, or large (several parts that different people could build at once). When unsure, pick the smaller. Bigger means more agents and more waiting.
+${plan ? "- size: small (one look or one quick test settles it), normal, or large (much hangs on it and it is hard to undo). When unsure, pick the smaller. Bigger means more waiting." : "- size: small (one worker could finish it in a sitting: a few files, one concern), normal, or large (several parts that different people could build at once). When unsure, pick the smaller. Bigger means more agents and more waiting."}
 - why: one sentence on why that size.
 - questions: at most 5, most important first. Ask wherever the user would care how it turns out: purpose, scope, look, behaviour in odd cases. Don't ask what the project or goal already answers. Give each 2 to 4 short choices. Put the one you'd pick first: planning starts on it right away.
 - challenges: at most 4 questions for the Lead, who has to have an answer to each. Every one names the exact part of the goal or project it is about, and the contradiction, unchecked assumption or failure behind it. Ask, don't suggest a fix.
 
 ${PLAIN}`;
 
-export const scout = (goal) => `You are the Scout. Someone is about to have a team of agents build this:
+export const scout = (goal, plan) => `You are the Scout. ${plan ? "A council of AIs has to settle this, and needs the facts" : "Someone is about to have a team of agents build this"}:
 
 ${goal}
 
-Find what already exists, so nobody builds it twice: code in this project, the platform's standard library, then established packages. Search the web if you can. Say so if part of the goal is known to be impossible or already disproven.
+${plan ? "Find what is already known about it: code and results in this project, official docs, then papers and measurements by others. Look hardest for what speaks against the obvious answer." : "Find what already exists, so nobody builds it twice: code in this project, the platform's standard library, then established packages."} Search the web if you can. Say so if part of the goal is known to be impossible or already disproven.
 ${READ_ONLY}
 
 Return:
@@ -114,6 +119,63 @@ ${TASK_RULES}
 
 # Managers you can pick (code ranked them)
 ${menu}`;
+
+// ---- Plan mode ----
+
+const DECISION = `- decision: the answer in one or two sentences, first and plain. Pick one. "It depends" is only an answer with the exact thing it depends on.
+- why: at most four sentences.
+- claims: at most 6 statements the decision stands on, each one something that could turn out false. For each: text, how (what you ran, read or worked out, with the file, URL or number), and check if a command can test it: run from the project root, under two minutes, it ends with exit code 0 only if the claim is true. Put scripts for it in mnm-proof/. No check that passes whatever happens.
+- rejected: the other serious options, each with the one reason it lost.
+- unsure: what nobody here could show, and what would settle it.
+- next: at most 4 steps someone can do right away.
+- worktree: the output of \`git rev-parse --show-toplevel\`.`;
+const TRY_IT = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/, so try things out there: a quick test beats an opinion. Don't commit, push, switch branches or touch other folders.";
+
+export const advise = ({ goal, left = [] }) => `You are the Lead of a small council. Settle this, so that someone can act on it today:
+
+${goal}
+
+Look at the project, measure or test what you can, and look up what you can't. Be quick: stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
+${left.length ? `\n# Left open by earlier runs (only if it matters here)\n${said(left)}\n` : ""}
+${TRY_IT}
+
+Return:
+${DECISION}`;
+
+export const disprove = ({ goal, answers, decision, fresh = true }) => `${fresh ? "You are the Referee. Another AI answered the question below, and someone will act on it. Try to prove it wrong." : "The Lead changed the answer. Check this version the same way; what you already checked and didn't change still counts."}
+
+# The question
+${goal}
+
+# What the user said about it
+${list(answers)}
+
+# The answer
+${JSON.stringify(decision)}
+
+Test each claim yourself, in another way than the Lead did. A check that would also pass if the claim were false proves nothing: say so. For a claim from a source, open the source.
+${TRY_IT}
+
+Return:
+- verdicts: one per claim, counted from 1, with n, state and how. held: you tested it or opened the source, and it is true. broken: you can show it is false. unclear: neither. How says what you did, with the number, file or URL.
+- missing: at most 3, only what would change the decision: an option that beats it, or a part of the question it doesn't answer. Usually none.`;
+
+export const redecide = ({ points, broken, changed }) => `Settle your answer.
+
+# What others said about it
+${points.length ? points.map((p, i) => `${i + 1}. ${p.from} (${p.stance}) on ${p.about}: ${p.text}`).join("\n") : "none"}
+
+# Claims that did not hold
+${list(broken)}
+
+# Where the user chose differently from what you could know (these are decisions, not suggestions)
+${list(changed)}
+
+Check each point yourself; the others can be wrong. Where a point is a question, really answer it. If a claim the decision stands on is false, change the decision, don't reword the claim.
+${TRY_IT}
+
+Return the whole answer again, plus rulings: one per numbered point with n, stance (agree: you changed the answer, refine: you changed it another way, dispute: it stays) and text: your reason in one sentence.
+${DECISION}`;
 
 export const stance = (plan) => `This is the Lead's draft plan:
 

@@ -1,6 +1,7 @@
 // The one card under the swarm: a question, the latest news, or the result.
 import { useState, type CSSProperties } from "react";
 
+import { Answer } from "./Answer";
 import { api } from "./api";
 import { modelName, paletteOf } from "./brands";
 import { workByModel } from "./cast";
@@ -169,6 +170,7 @@ export function News(props: {
   onIssues: () => void;
 }) {
   const { run, events } = props;
+  if (run.end?.answer) return <Answer answer={run.end.answer} run={run} />;
   if (run.endedAt) return <Result run={run} onIssues={props.onIssues} />;
   const open = openQuestions(run);
   const first = open[0];

@@ -5,10 +5,12 @@
 // So everything that reads or changes the world belongs inside a `code(name, ...)` step with a name of its own, and
 // renaming a step breaks the runs that are under way.
 //
+// In plan mode only the council works, in mnm/decide.mjs. The rest of this file is build mode.
 // The stages, in order (search for "====="):
 //   1 questions   2 plan   3 build, and hidden tests   4 join   5 check   6 beat the score   7 review   8 finish
 import * as B from "./mnm/briefs.mjs";
 import { loadConfig, merge, userRules } from "./mnm/config.mjs";
+import { decide } from "./mnm/decide.mjs";
 import { failures, detect, runChecks } from "./mnm/gates.mjs";
 import { changedChecks, hints, similar } from "./mnm/hints.mjs";
 import { KIT } from "./mnm/kit.mjs";
@@ -22,6 +24,7 @@ import { choose, menu, rank } from "./mnm/router.mjs";
 import { board, note } from "./mnm/runs.mjs";
 import * as Shape from "./mnm/schemas.mjs";
 import { loadBenchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
+import { told } from "./mnm/talk.mjs";
 import { ready } from "./mnm/tools.mjs";
 
 const { workflow, agent, ask, step, title, stop } = T3;
@@ -32,6 +35,8 @@ const code = (name, f) => step(name, { returns: Schema.Any }, io(async () => JSO
 /** Every agent works in a copy of its own, made from this branch. */
 const copyOf = (branch) => ({ type: "worktree", baseRef: branch, startFromOrigin: false });
 const all = (effects) => Effect.all(effects, { concurrency: "unbounded" });
+/** They get every message to the team, so that a wish nobody followed is noticed. */
+const JUDGES = ["Reviewer", "Referee", "Judge"];
 const YOU_DECIDE = "You decide", USE_IT = "Yes, use it";
 
 async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need) {
@@ -47,16 +52,17 @@ const swarm = Effect.fn(function* (payload, run) {
   yield* title(`MnM: ${goal.split("\n")[0].slice(0, 80)}`);
 
   const start = yield* code("start", async () => {
-    const repo = await R.open(payload.project, id);
-    const config = merge(loadConfig(), payload.options), blobs = await R.blobs(repo.main.dir);
+    const config = merge(loadConfig(), payload.options), planning = config.mode === "plan", byAgent = payload.from === "agent";
+    const repo = await R.open(payload.project, id, { asIs: planning });
+    const blobs = await R.blobs(repo.main.dir);
     const recall = (as) => N.recall(repo.root, { as, text: goal, blobs, skipRun: id });
     const book = { plan: recall("plan"), judge: recall("judge") };
     const left = N.open(repo.root).slice(0, 8).map(({ id, text, why }) => ({ id, text: `${text}${why ? ` (${why})` : ""}` }));
-    N.write(repo.root, { kind: "goal", text: goal, by: "the user", run: id, proven: true });
+    N.write(repo.root, { kind: "goal", text: goal, by: byAgent ? "the user's agent" : "the user", run: id, proven: !byAgent });
     const d = detect(repo.main.dir);
     log({
-      type: "start", goal, project: repo.root, branch: repo.main.branch, runId: run.id,
-      plain: "Started. Your own files stay untouched; the work happens in a copy.",
+      type: "start", goal, mode: config.mode, project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id,
+      plain: planning ? "Started. The council only thinks and tests; your files stay untouched." : "Started. Your own files stay untouched; the work happens in a copy.",
     });
     return {
       ...repo, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
@@ -88,8 +94,11 @@ const swarm = Effect.fn(function* (payload, run) {
   /** A council member or manager who reads and answers. `after` continues an earlier one's thread, so it still knows the project. */
   const read = Effect.fn(function* (name, role, label, brief, returns, o = {}) {
     const m = o.after?.m ?? (yield* pick(name, role, { ...o, who: label }));
+    const judging = o.book === "judge";
+    const heard = yield* code(`told ${name}`, async () => told(id, label, judging || JUDGES.includes(label)));
+    const first = o.after ? "" : standing + B.notebook(start.book[o.book ?? "plan"]) + (judging ? "" : B.background(payload.notes));
     const r = yield* agent.try(name, {
-      brief: brief + (o.after ? "" : standing + B.notebook(start.book[o.book ?? "plan"])) + (config.plain ? B.SAY : ""),
+      brief: brief + first + B.told(heard) + (config.plain ? B.SAY : ""),
       returns, timeout: o.timeout ?? "30 minutes",
       ...(o.after ? { thread: o.after.thread } : { project: root, model: m.model, title: label, workspace: copyOf(main.branch) }),
     });
@@ -118,6 +127,22 @@ const swarm = Effect.fn(function* (payload, run) {
       plain: !a ? "No answer came, so the team decides." : skipped ? "You skipped this one, so the team uses its best option." : `You answered: ${a.choice}`,
     }));
     return a && !skipped ? { choice: a.choice, reason: a.reason } : null;
+  });
+
+  /** Puts the Questioner's questions to the user. `changed`: where they chose something else than the first choice. */
+  const hear = Effect.fn(function* (questions) {
+    const replies = yield* all(questions.map((q, i) => askUser(`question ${i + 1}`, q.question, [...q.choices.slice(0, 4), YOU_DECIDE])));
+    yield* code("note answers", async () => questions.forEach((q, i) => {
+      if (replies[i]) jot({ kind: "decision", text: `${q.question} ${replies[i].choice}`, why: replies[i].reason, by: "the user", proven: true });
+    }));
+    const said = (a) => `${a.choice}${a.reason ? ` (${a.reason})` : ""}`;
+    return {
+      answers: questions.map((q, i) => `${q.question} ${replies[i] ? said(replies[i]) : `Not answered; "${q.choices[0]}" was assumed.`}`),
+      changed: questions.flatMap((q, i) => {
+        const a = replies[i];
+        return a && (a.choice !== q.choices[0] || a.reason) ? [`${q.question} ${said(a)}`] : [];
+      }),
+    };
   });
 
   /** One writing job: agent works in its own copy, code checks it, one retry, then a stronger model. */
@@ -153,10 +178,10 @@ const swarm = Effect.fn(function* (payload, run) {
       const why = round ? `The first try failed, so a stronger model took over. ${m.why}` : m.why;
       const event = { type: "job", job: name, lane, label, model: m.id, difficulty: level, why };
       // Messages are read here, inside a step, so a replay sees the same ones.
-      const { t0, news, book, near } = yield* code(`clock ${name} ${round}`, async () => {
+      const { t0, news, heard, book, near } = yield* code(`clock ${name} ${round}`, async () => {
         log({ ...event, state: "working", text: "", plain: `Working on: ${label}.` });
         return {
-          t0: Date.now(), news: board(id, lane),
+          t0: Date.now(), news: board(id, lane), heard: told(id, label),
           book: N.recall(root, { as: "build", text: label, files, blobs: await R.blobs(target.dir), size: 900 }),
           near: await similar(target.dir, `${label} ${brief.split("\n\n# ")[0]}`).catch(() => []),
         };
@@ -164,7 +189,7 @@ const swarm = Effect.fn(function* (payload, run) {
       const before = round && problem ? `\n\n# A first attempt failed. Avoid this:\n${problem}` : "";
       let turn = yield* agent.try(`${name} ${round}`, {
         project: root, model: m.model, title: label, returns: Shape.Work, timeout: "45 minutes",
-        brief: brief + B.exists(near) + standing + B.notebook(book) + B.news(news) + before,
+        brief: brief + B.exists(near) + standing + B.notebook(book) + B.news(news) + B.told(heard) + before,
         workspace: copyOf(target.branch),
       });
       let failed = "";
@@ -244,6 +269,11 @@ const swarm = Effect.fn(function* (payload, run) {
     return points.filter((p) => p.stance !== "agree");
   });
 
+  if (config.mode === "plan") {
+    const out = yield* decide({ goal, id, start, code, log, phase, read, hear, debate, jot });
+    return out.failed ? yield* stop(out.failed) : out;
+  }
+
   /** The Lead drafts the plan while the Scout looks around, then they debate it. A small job gets only the Lead. */
   const planning = Effect.fn(function* (asked, questions, size) {
     const menus = yield* code("shortlists", async () => ({
@@ -280,20 +310,8 @@ const swarm = Effect.fn(function* (payload, run) {
     const questions = (asked.value?.questions ?? []).slice(0, 5).filter((q) => q.choices.length >= 2);
 
     // The plan doesn't wait for the user: it is drafted on the suggested answers, and only a different answer reopens it.
-    const [replies, council] = yield* Effect.all([
-      all(questions.map((q, i) => askUser(`question ${i + 1}`, q.question, [...q.choices.slice(0, 4), YOU_DECIDE]))),
-      planning(asked, questions, size),
-    ], { concurrency: 2 });
-    yield* code("note answers", async () => questions.forEach((q, i) => {
-      if (replies[i]) jot({ kind: "decision", text: `${q.question} ${replies[i].choice}`, why: replies[i].reason, by: "the user", proven: true });
-    }));
-    const told = (a) => `${a.choice}${a.reason ? ` (${a.reason})` : ""}`;
-    const answers = questions.map((q, i) => `${q.question} ${replies[i] ? told(replies[i]) : `Not answered; "${q.choices[0]}" was assumed.`}`);
-    const unexpected = questions.flatMap((q, i) => {
-      const a = replies[i];
-      return a && (a.choice !== q.choices[0] || a.reason) ? [`${q.question} ${told(a)}`] : [];
-    });
-    return { ...council, size, answers, changed: [...(council.scout?.tools ?? []), ...unexpected] };
+    const [heard, council] = yield* Effect.all([hear(questions), planning(asked, questions, size)], { concurrency: 2 });
+    return { ...council, size, answers: heard.answers, changed: [...(council.scout?.tools ?? []), ...heard.changed] };
   });
 
   // The project's own checks run meanwhile, to learn what is already broken: { check: names of what fails, or null }.
@@ -311,7 +329,8 @@ const swarm = Effect.fn(function* (payload, run) {
 
   let plan = lead.value;
   const disputes = points.filter((p) => p.stance === "dispute");
-  if (changed.length || disputes.length) {
+  const wishes = yield* code("wishes", async () => told(id, "Lead"));
+  if (changed.length || disputes.length || wishes.length) {
     const s = yield* read("settle", "council", "Lead", B.settle({ points, changed }), Shape.Settled, { after: lead });
     if (s.value?.lanes.length) {
       plan = { ...s.value, measure: s.value.measure ?? lead.value.measure };
@@ -763,4 +782,4 @@ const onEnd = (payload, end) => io(async () => {
   if (root) N.write(root, { kind: "result", text: `Stopped before it was finished: ${payload.goal}`, why: summary, by: "the checks", run: id, proven: true });
 });
 
-export default workflow("mnm-swarm", { version: 5, payload: Shape.Payload, returns: Shape.Result, concurrency: 2, onEnd }, swarm);
+export default workflow("mnm-swarm", { version: 6, payload: Shape.Payload, returns: Shape.Result, concurrency: 4, onEnd }, swarm);

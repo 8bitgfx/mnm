@@ -45,8 +45,10 @@ export const api = {
   config: (base: string) => call<SwarmConfig>(base, "/api/config"),
   saveConfig: (base: string, partial: unknown) =>
     call<SwarmConfig>(base, "/api/config", { method: "PUT", ...json(partial) }),
-  start: (base: string, project: string, goal: string, options?: RunOptions) =>
-    call<unknown>(base, "/api/runs", { method: "POST", ...json({ project, goal, options }) }),
+  start: (base: string, project: string, goal: string, options?: RunOptions, notes?: string) =>
+    call<unknown>(base, "/api/runs", { method: "POST", ...json({ project, goal, options, notes }) }),
+  tell: (base: string, id: string, to: string, text: string) =>
+    call<unknown>(base, `/api/runs/${enc(id)}/tell`, { method: "POST", ...json({ to, text }) }),
   pickFolder: (base: string, from: string | null) =>
     call<{ path: string | null }>(base, "/api/pick-folder", { method: "POST", ...json({ from }) }),
   cancel: (base: string, id: string) =>

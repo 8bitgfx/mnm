@@ -1,14 +1,15 @@
-import { ArrowUpIcon, ChevronsUpDownIcon, FolderIcon, PlusIcon, SlidersHorizontalIcon, SquareIcon } from "lucide-react";
+import { ChevronsUpDownIcon, FolderIcon, PlusIcon, SlidersHorizontalIcon, SquareIcon } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "./api";
 import { folderName, useHost } from "./host";
 import { refreshRuns, showRun } from "./live";
 import { isRunning } from "./reducer";
-import { changesLabel } from "./options";
+import { Segment } from "./Choices";
+import { change, changesLabel, modeOf, MODES } from "./options";
 import { AT_ONCE, NEW_JOB, useInspectorData, useInspectorUi } from "./store";
 
-/** One box: type what you want, or stop what is running. Same height either way, so nothing jumps. */
+/** Starts a job, or stops the one on screen. Not a chat: that is T3's own box, and a tap on an AI talks to that AI. */
 export function Compose(props: { runId: string | null; onChooseProject: () => void; onSettings: () => void }) {
   const { runId, onChooseProject } = props;
   const options = useInspectorUi((s) => s.options);
@@ -18,6 +19,7 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
   const up = useInspectorData((s) => s.server === "up");
   const run = useInspectorData((s) => s.run);
   const going = useInspectorData((s) => s.runs.filter((r) => !r.endedAt).length);
+  const mode = modeOf(options, useInspectorData((s) => s.config));
   const host = useHost();
   const [goal, setGoal] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,7 +49,7 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
     if (!up || busy || !goal.trim()) return;
     if (!project) return onChooseProject();
     const ok = await attempt(
-      () => api.start(base, project, goal.trim(), Object.keys(options).length ? options : undefined),
+      () => api.start(base, project, goal.trim(), { ...options, mode }),
       "Couldn't start. Is this folder a git project?",
     );
     if (!ok) return;
@@ -76,6 +78,12 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
           {error}
         </p>
       ) : null}
+      {running ? null : (
+        <div className="m-new">
+          <span>New job</span>
+          <Segment label="Kind of job" choices={MODES.map(({ name, value }) => ({ name, value }))} at={MODES.findIndex((m) => m.value === mode)} onPick={(m) => setOptions(change(options, { mode: m }))} />
+        </div>
+      )}
       <div className="m-tools">
       <button type="button" className="m-folder" disabled={running} onClick={onChooseProject}>
         <FolderIcon aria-hidden />
@@ -104,8 +112,8 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
         ) : (
           <textarea
             rows={1}
-            aria-label="What should we work out?"
-            placeholder="What should we work out?"
+            aria-label={mode === "plan" ? "What should they decide or find out?" : "What should they build?"}
+            placeholder={mode === "plan" ? "What should they find out?" : "What should they build?"}
             value={goal}
             onChange={(e) => {
               setGoal(e.target.value);
@@ -125,11 +133,11 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
         ) : null}
         <button
           type="submit"
-          className={running ? "m-send stop" : "m-send"}
+          className={running ? "m-send stop" : "m-send word"}
           aria-label={running ? (sure ? "Yes, stop" : "Stop") : "Start"}
           disabled={busy || (!running && (!up || !goal.trim()))}
         >
-          {running ? <SquareIcon fill="currentColor" style={{ width: 13 }} /> : <ArrowUpIcon />}
+          {running ? <SquareIcon fill="currentColor" style={{ width: 13 }} /> : mode === "plan" ? "Ask" : "Build"}
         </button>
       </div>
     </form>

@@ -4,10 +4,10 @@ import { Fragment, useState } from "react";
 
 import { api } from "./api";
 import { modelName } from "./brands";
-import { Group, Name, Reasoning, Steps } from "./Choices";
+import { Group, Name, Reasoning, Segment, Steps } from "./Choices";
 import { useHost } from "./host";
 import { refreshModels } from "./live";
-import { isOff, matches, providerOf, slug, switchModel, toggleModel, type Info } from "./options";
+import { isOff, matches, MODE_INFO, modeOf, MODES, providerOf, slug, switchModel, toggleModel, type Info } from "./options";
 import { useInspectorData, useInspectorUi } from "./store";
 import type { ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
@@ -87,6 +87,9 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
           That change wasn't saved. Try again.
         </p>
       ) : null}
+      <Group name="Default mode" info={MODE_INFO} />
+      <Segment label="Default mode" choices={MODES} at={MODES.findIndex((m) => m.value === modeOf({}, config))} onPick={(mode) => save({ mode })} />
+
       <Reasoning effort={config.effort} onPick={(effort) => save({ effort })} />
 
       <Group name="Providers" info={PROVIDERS_INFO} />

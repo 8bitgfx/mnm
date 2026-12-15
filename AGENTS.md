@@ -4,8 +4,9 @@ MnM ("Make No Mistake") is two tools. Pick by what the user wants.
 
 | The user wants | Use |
 | :--- | :--- |
-| Something built: features, fixes, refactors | The **swarm** in T3 Code |
-| Something proved, measured, researched or reviewed | The **research skill** |
+| A decision or an answer, tested by another AI | The **swarm**, plan mode |
+| Something big built, mostly from scratch | The **swarm**, build mode |
+| Research done by you, step by step: proofs, benchmarks, reviews | The **research skill** |
 
 ## Install the swarm
 
@@ -19,11 +20,12 @@ Run it again after a T3 Code update.
 
 ## Use the swarm
 
-- Start a job: `npx -y github:8bitgfx/mnm swarm start "<goal>" --project <folder>`. The user can also type it in the panel. It spends the user's AI quota, so start one only when they ask.
+- Ask: `npx -y github:8bitgfx/mnm swarm ask "<question>" --project <folder>`. Build: `swarm build "<goal>"`. Add `--notes <file>` with what you know; the team can't see your chat. The user can also type it in the panel. It spends the user's AI quota, so start one only when they ask.
+- While it runs: `swarm wait <run>` (in the background), `status`, `tell <run> [--to <name>] "<message>"`, `stop`. Setup installs the `mnm-swarm` skill, which explains this in full: [SKILL.md](swarm/SKILL.md).
 - Limits for one run: `--models a,b`, `--without c`, `--off questions,debate,tests,checks,score,review,free`, `--size small|normal|large`.
 - What earlier runs learned about a project: `npx -y github:8bitgfx/mnm swarm notes <folder>`.
 - Questions for the user show up in the panel. Don't answer them yourself.
-- Work lands on the branch `mnm/<run>/main`. Nothing is merged or pushed; that is the user's call.
+- A build lands on the branch `mnm/<run>/main`. Nothing is merged or pushed; that is the user's call.
 - The panel starts MnM by itself when T3 Code opens. If it stays asleep: `npx -y github:8bitgfx/mnm swarm ui --background`, and `~/.mnm/server.log` says why it stopped.
 - A helper tool is missing or broken: `npx -y github:8bitgfx/mnm swarm tools` downloads them again.
 - Which models it would pick, and why: `npx -y github:8bitgfx/mnm swarm models`.

@@ -40,6 +40,7 @@ swarm/
 ├── setup.mjs         Everything an agent can install by itself
 ├── server.mjs        Local server for the panel
 ├── mnm-swarm.ts      The workflow: eight stages, top to bottom
+├── SKILL.md          What other agents are told about handing work to the swarm; setup installs it
 ├── mnm/              Helpers, one job each
 ├── panel/src/        The panel (React)
 ├── panel/t3/         Puts the panel inside T3 Code
@@ -49,7 +50,7 @@ swarm/
 
 | `swarm/mnm/` | |
 | :--- | :--- |
-| The run | `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook) |
+| The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook) |
 | Checking | `gates` (the project's checks), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
 | Models | `router` (picks), `providers` (what is usable, quota), `scores` and `benchmarks` (how good) |
 | For the agents | `kit` (the commands), `code` (search), `cite` (papers), `docs` and `packages` (libraries), `web`, `squeeze` (short output), `tools` (downloads) |

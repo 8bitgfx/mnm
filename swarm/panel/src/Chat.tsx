@@ -61,6 +61,14 @@ export function Chat(props: {
             {plainLine(e)}
           </Them>
         );
+      case "steer":
+        return <Me key={key}>{`To ${e.to === "all" ? "everyone" : e.to}: ${e.text}`}</Me>;
+      case "reply":
+        return (
+          <Them key={key} who={e.who} model={e.model ?? null}>
+            {e.text}
+          </Them>
+        );
       case "debate":
         return (
           <Them key={key} who={e.from} model={modelOf(e.from)}>

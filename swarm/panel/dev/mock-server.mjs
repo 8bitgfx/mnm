@@ -1,5 +1,5 @@
 // Development fixture: speaks the SWARM-API.md contract on 127.0.0.1:47821 with canned data.
-// Run: PORT=47822 SCENE=ask node swarm/panel/dev/mock-server.mjs   (SCENE: idle, plan, build, ask, done)
+// Run: PORT=47822 SCENE=ask node swarm/panel/dev/mock-server.mjs   (SCENE: idle, plan, build, ask, done, deciding, decided)
 import fs from "node:fs";
 import http from "node:http";
 import { DEFAULTS, merge } from "../../mnm/config.mjs";
@@ -49,9 +49,29 @@ const script = [
   ["done", { at: t(160), type: "gate", name: "final", ok: true, results: ["types", "lint", "tests", "harsh tests"].map((name) => ({ name, ok: true })) }],
   ["done", { at: t(312), type: "end", ok: true, branch: "mnm/email-login", summary: "Done", unfinished: [], openFindings: [], plain: "All done." }],
 ];
+const said = (at, who, role, model, plain) => ({ at: t(at), type: "said", who, role, model, ok: true, plain });
+const planMode = [
+  { at: t(0), type: "start", mode: "plan", goal: "Which cache should the trainer use, and is it really faster?", project: "C:\\code\\trainer", runId: "wf_8f3a" },
+  { at: t(1), type: "phase", phase: "questions" }, { at: t(2), type: "phase", phase: "plan" },
+  said(8, "Questioner", "council", G, "What would show that the cache, and not the disk, is the slow part?"),
+  said(20, "Scout", "manager", A, "The loader already keeps the last file open."),
+  said(60, "Lead", "council", O, "Keep whole batches in memory. I timed it."),
+  { at: t(62), type: "phase", phase: "review" },
+  { at: t(63), type: "steer", from: "Main agent", to: "Referee", text: "Memory is capped at 8 GB on the training box." },
+  { at: t(64), type: "thinking", who: "Referee", model: A },
+];
+const decided = [
+  said(90, "Referee", "council", A, "One of the three claims did not hold."),
+  { at: t(91), type: "reply", who: "Referee", model: A, text: "Then the big cache is out. I'll test the small one at 8 GB." },
+  { at: t(120), type: "end", ok: true, branch: null, summary: "Decided", plain: "Decided.", unproven: ["Speed on the real training box"], answer: {
+    decision: "Keep the last 64 batches in memory, and drop the disk cache.", why: "Reading from disk was three quarters of each step. Keeping batches in memory removes it.",
+    claims: [{ text: "64 batches fit in 8 GB", state: "checked", how: "Measured: 5.1 GB at the peak" }, { text: "Steps take 4 times less time", state: "checked", how: "Timed 20 runs of each" }, { text: "It also helps on the real box", state: "unsure", how: "Nobody could run it there" }],
+    rejected: [{ option: "a bigger disk cache", why: "It was no faster than no cache at all" }], unsure: ["Speed on the real training box"], next: ["Add the 64-batch cache to the loader", "Time one epoch on the training box"],
+  } },
+];
 const SCENES = ["idle", "plan", "ask", "build", "done"];
 const scene = SCENES.indexOf(process.env.SCENE ?? "build");
-const events = script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
+const events = process.env.SCENE === "deciding" ? planMode : process.env.SCENE === "decided" ? [...planMode, ...decided] : script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
 // The real defaults, with lists that fit the models above.
 let config = merge(DEFAULTS, {
   roles: { council: ["claude-opus-*", "gemini-*"], manager: ["claude-sonnet-*", "gemini-*"], worker: ["*deepseek*", "*kimi*", "claude-sonnet-*", "gpt-*"] },
@@ -95,6 +115,7 @@ http.createServer((req, res) => {
     if (p === "/api/stream") { res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }); res.write(": hello\n\n"); clients.add(res); res.on("close", () => clients.delete(res)); return; }
     if (p === `/api/runs/${RUN}/answer`) { push({ at: new Date().toISOString(), type: "question", id: data.wait.replace("ask-", ""), wait: data.wait, title: ask.title, state: "answered", choice: data.choice }); return json({ ok: true }); }
     if (p === `/api/runs/${RUN}/cancel`) { push({ at: new Date().toISOString(), type: "end", ok: false, branch: "mnm/email-login", summary: "Cancelled from the Swarm Inspector", unfinished: ["Reset route"], droppedTests: [], openFindings: [] }); return json({ ok: true }); }
+    if (p === `/api/runs/${RUN}/tell`) { push({ at: new Date().toISOString(), type: "steer", from: "The user", to: data.to, text: data.text }); setTimeout(() => push({ at: new Date().toISOString(), type: "reply", who: data.to, text: "Got it. I'll work that in." }), 1500); return json({ ok: true }, 202); }
     if (p === "/api/runs" && req.method === "POST") return json({ ok: true }, 202);
     json({ error: "Not found" }, 404);
   });

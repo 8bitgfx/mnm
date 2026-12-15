@@ -8,8 +8,12 @@ interface Base {
   readonly plain?: string;
 }
 
+/** plan: the council answers a question. build: the whole team makes something. */
+export type Mode = "plan" | "build";
+
 export interface StartEvent extends Base {
   readonly type: "start";
+  readonly mode?: Mode;
   readonly goal?: string;
   readonly project?: string;
   readonly branch?: string;
@@ -104,6 +108,30 @@ export interface EndEvent extends Base {
   /** Checks that should have happened and didn't. */
   readonly unproven?: unknown;
   readonly notes?: unknown;
+  /** Only in plan mode. */
+  readonly answer?: Answer;
+}
+export interface Answer {
+  readonly decision: string;
+  readonly why: string;
+  readonly claims: ReadonlyArray<{ readonly text: string; readonly state: "checked" | "wrong" | "unsure"; readonly how: string }>;
+  readonly rejected: ReadonlyArray<{ readonly option: string; readonly why: string }>;
+  readonly unsure: ReadonlyArray<string>;
+  readonly next: ReadonlyArray<string>;
+}
+/** The user, or their agent, told the team something. `to` is a name or "all". */
+export interface SteerEvent extends Base {
+  readonly type: "steer";
+  readonly from: string;
+  readonly to: string;
+  readonly text: string;
+}
+/** An AI's answer to that. */
+export interface ReplyEvent extends Base {
+  readonly type: "reply";
+  readonly who: string;
+  readonly model?: string;
+  readonly text: string;
 }
 
 export type SwarmEvent =
@@ -116,6 +144,8 @@ export type SwarmEvent =
   | PlanEvent
   | JobEvent
   | GateEvent
+  | SteerEvent
+  | ReplyEvent
   | EndEvent;
 
 export interface RunSummary {
@@ -161,6 +191,7 @@ export interface ModelsResponse {
 }
 
 export interface SwarmConfig {
+  readonly mode?: Mode;
   readonly roles: { council: string[]; manager: string[]; worker: string[] };
   readonly effort: {
     council: string;
@@ -184,6 +215,7 @@ export interface SwarmConfig {
 
 /** Settings for the next run only. What is left out follows the settings for every run. */
 export interface RunOptions {
+  readonly mode?: Mode;
   readonly only?: ReadonlyArray<string>;
   readonly effort?: SwarmConfig["effort"];
   readonly size?: "small" | "normal" | "large";

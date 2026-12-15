@@ -81,7 +81,7 @@ export function Stage(props: {
               style={style}
               onClick={() => onPick(o.key)}
               aria-label={`${o.name ? `${o.name}, ` : ""}${modelName(o.model)}, ${o.name ? STATE[o.state] : "ready"}`}
-              title={o.name || modelName(o.model)}
+              title={o.name ? `${o.name}, ${modelName(o.model)}` : modelName(o.model)}
             >
               <span className="m-float">
                 <AiLogo model={o.model} size={size} />
@@ -95,7 +95,10 @@ export function Stage(props: {
                     <XIcon />
                   </span>
                 ) : null}
-                {o.name && o.big && !crowded ? <span className="m-tag">{o.name}</span> : null}
+                <span className={o.big && !crowded ? "m-tag" : "m-tag small"}>
+                  {o.name && o.big && !crowded ? <b>{o.name}</b> : null}
+                  {modelName(o.model)}
+                </span>
               </span>
             </button>
           );

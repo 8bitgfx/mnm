@@ -23,6 +23,7 @@
     "hooks",
     "swarm/cli.mjs",
     "swarm/mnm-swarm.ts",
+    "swarm/SKILL.md",
     "swarm/server.mjs",
     "swarm/setup.mjs",
     "swarm/panel/src",

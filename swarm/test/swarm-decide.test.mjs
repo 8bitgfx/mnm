@@ -1,0 +1,75 @@
+// Plan mode: the council answers, somebody else tests the answer, and code says what held.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { told } from "../mnm/talk.mjs";
+import { note } from "../mnm/runs.mjs";
+import { git, project, sized, swarm, write } from "./fake-swarm.mjs";
+
+const claim = (text, check) => ({ text, how: "ran it", ...(check && { check }) });
+const answer = (claims, o = {}) => ({ decision: "Use A.", why: "It is faster.", claims, rejected: [{ option: "B", why: "slow" }], unsure: [], next: ["Switch to A"], ...o });
+const held = (...states) => () => ({ verdicts: states.map((state, i) => ({ n: i + 1, state, how: "tried it" })), missing: [] });
+const plan = { config: { mode: "plan" } };
+
+test("a quick question: the Lead answers, the Referee tests it, nobody builds and nothing is left behind", async () => {
+  const { out, t3, names, events, dir } = await swarm({
+    lead: ({ dir }) => { write(dir, "mnm-proof/a.mjs", "process.exit(0)"); return answer([claim("A is faster", "node mnm-proof/a.mjs")], { worktree: dir }); },
+    referee: held("held"),
+  }, { "Round?": "No" }, plan);
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.deepEqual(out.unproven, []);
+  assert.deepEqual(out.answer.claims.map((c) => c.state), ["checked"]);
+  assert.ok(fs.existsSync(path.join(out.answer.proof, "a.mjs")));
+  assert.deepEqual([...names].sort(), ["lead", "questioner", "referee", "scout"]);
+  const of = (name) => t3.seen.find((s) => s.name === name);
+  assert.notEqual(of("lead").model.instanceId, of("referee").model.instanceId);
+  assert.match(of("questioner").brief, /You work like Socrates/);
+  assert.equal(git(dir, "branch", "--list", "mnm/*"), "");
+  assert.deepEqual(events.filter((e) => e.type === "phase").map((e) => e.phase), ["questions", "plan", "review", "done"]);
+  assert.ok(events.every((e) => e.plain), JSON.stringify(events.find((e) => !e.plain)));
+});
+
+test("a claim that fails its own test goes back to the Lead, and only the last answer counts", async () => {
+  const { out, names } = await swarm({
+    lead: ({ dir }) => answer([claim("A is faster", "node -e \"process.exit(1)\"")], { worktree: dir }),
+    settle: ({ dir, brief }) => { assert.match(brief, /A is faster \(Its own check failed/); return { ...answer([claim("B is smaller")], { worktree: dir, decision: "Use B." }), rulings: [] }; },
+    referee: held("held"),
+  }, {}, plan);
+  assert.ok(names.includes("referee again"));
+  assert.equal(out.ok, true); assert.equal(out.answer.decision, "Use B.");
+});
+
+test("what nobody else could show is said out loud, and a false claim that stays is not an ok answer", async () => {
+  const unsure = await swarm({ lead: ({ dir }) => answer([claim("A", "node -e 0"), claim("B")], { worktree: dir }), referee: held("unclear", "held") }, {}, plan);
+  assert.deepEqual([unsure.out.ok, unsure.out.unproven], [true, ["Not shown: A"]]);
+  const lead = ({ dir }) => answer([claim("A")], { worktree: dir });
+  const wrong = await swarm({ lead, settle: (c) => ({ ...lead(c), rulings: [] }), referee: held("broken") }, {}, plan);
+  assert.equal(wrong.out.ok, false); assert.equal(wrong.out.openFindings.length, 1);
+});
+
+test("an unanswered Questioner reopens the answer, and unsaved changes are part of the question", async () => {
+  const dir = project();
+  fs.writeFileSync(path.join(dir, "src/a.js"), "export const a = 2;\n");
+  let saw = "";
+  const { out, names } = await swarm({
+    questioner: sized("normal"), lead: ({ dir }) => { saw = fs.readFileSync(path.join(dir, "src/a.js"), "utf8"); return answer([], { worktree: dir }); },
+    stance: ({ name }) => ({ stances: name.includes("Questioner") ? [{ about: "speed", stance: "dispute", text: "Faster at what?" }] : [] }),
+    settle: ({ dir, brief }) => { assert.match(brief, /Faster at what\?/); return { ...answer([], { worktree: dir }), rulings: [{ n: 1, stance: "dispute", text: "At reading." }] }; },
+    referee: held(),
+  }, {}, { ...plan, dir });
+  assert.match(saw, /a = 2/); assert.ok(names.includes("settle")); assert.equal(out.ok, true);
+  assert.equal(fs.readFileSync(path.join(dir, "src/a.js"), "utf8"), "export const a = 2;\n");
+  assert.equal(git(dir, "stash", "list"), "");
+});
+
+test("what is said during a run reaches those it concerns, and the handover never reaches those who judge", async () => {
+  const id = "talk-test";
+  note(id, { type: "steer", from: "The user", to: "Lead", text: "Use Postgres" });
+  note(id, { type: "steer", from: "The user", to: "Core manager", text: "Keep it small" });
+  assert.equal(told(id, "Core manager").length, 2); assert.equal(told(id, "Other manager").length, 1); assert.equal(told(id, "Referee", true).length, 2);
+  const { t3 } = await swarm({ lead: ({ dir }) => answer([], { worktree: dir }), referee: held() }, {}, { ...plan, payload: { notes: "I am sure A wins", from: "agent" } });
+  const brief = (n) => t3.seen.find((s) => s.name === n).brief;
+  assert.match(brief("lead"), /I am sure A wins/); assert.match(brief("questioner"), /I am sure A wins/);
+  assert.doesNotMatch(brief("referee"), /I am sure A wins/);
+});

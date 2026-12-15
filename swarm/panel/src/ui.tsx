@@ -27,30 +27,35 @@ export const STEPS = [
   { key: "check", label: "Check", color: "var(--m-orange)" },
 ] as const;
 
+/** The steps of this kind of run: in plan mode nothing is built. */
+export const stepsOf = (value: Progress) => STEPS.filter((s) => value[s.key] !== null);
+
 const R = 14.5;
 const point = (deg: number) => {
   const a = ((deg - 90) * Math.PI) / 180;
   return `${50 + R * Math.cos(a)} ${50 + R * Math.sin(a)}`;
 };
 
-/** One ring in three parts: plan, build, check, parted by the mark's 30 degree cut. Drawn in a 100 by 100 box. */
+/** One ring with a part for each step, parted by the mark's 30 degree cut. Drawn in a 100 by 100 box. */
 export function Ring({ value, width = 3.6 }: { value: Progress; width?: number }) {
   const cut = useId();
+  const steps = stepsOf(value), turn = 360 / steps.length;
   return (
     <>
       <mask id={cut} maskUnits="userSpaceOnUse" x={30} y={30} width={40} height={40}>
         <rect x={30} y={30} width={40} height={40} fill="#fff" />
-        {STEPS.map(({ key }, i) => (
-          <path key={key} d={`M50 ${50 - R}m-4 -6.93l8 13.86`} transform={`rotate(${i * 120} 50 50)`} stroke="#000" strokeWidth={width * 0.54} />
+        {steps.map(({ key }, i) => (
+          <path key={key} d={`M50 ${50 - R}m-4 -6.93l8 13.86`} transform={`rotate(${i * turn} 50 50)`} stroke="#000" strokeWidth={width * 0.54} />
         ))}
       </mask>
       <g mask={`url(#${cut})`} strokeWidth={width}>
-        {STEPS.map(({ key, color }, i) => {
-          const d = `M${point(i * 120)}A${R} ${R} 0 0 1 ${point(i * 120 + 120)}`;
+        {steps.map(({ key, color }, i) => {
+          const d = `M${point(i * turn)}A${R} ${R} 0 0 1 ${point((i + 1) * turn)}`;
+          const part = value[key] ?? 0;
           return (
             <g key={key} stroke={color}>
               <path className="m-arc off" d={d} />
-              <path className="m-arc" d={d} pathLength={1} strokeDasharray="1 2" strokeDashoffset={1 - value[key]} opacity={value[key] > 0 ? 1 : 0} />
+              <path className="m-arc" d={d} pathLength={1} strokeDasharray="1 2" strokeDashoffset={1 - part} opacity={part > 0 ? 1 : 0} />
             </g>
           );
         })}
@@ -73,7 +78,8 @@ export function Mark({ on }: { on: boolean }) {
 
 /** The whole job as one number in the middle, counting to its new value. */
 export function Total({ value }: { value: Progress }) {
-  const shown = Math.round(useGlide(((value.plan + value.build + value.check) / 3) * 100));
+  const steps = stepsOf(value);
+  const shown = Math.round(useGlide((steps.reduce((n, s) => n + (value[s.key] ?? 0), 0) / steps.length) * 100));
   return (
     <text className="m-total" x={50} y={53}>
       {shown}%
