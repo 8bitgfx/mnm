@@ -19,7 +19,7 @@ const OLDEST = [0, 1, 16]; // the first T3 Code with View > Use Custom Frontend
 const LAYOUT = "apps/web/src/components/AppSidebarLayout.tsx";
 /** What the panel needs to start the server later, when the folder this runs from may be gone. Folders are copied whole. */
 const APP = [
-  "package.json", "swarm/cli.mjs", "swarm/server.mjs", "swarm/setup.mjs", "swarm/update.mjs", "swarm/frontend.mjs", "swarm/doctor.mjs", "swarm/mnm-swarm.ts", "swarm/SKILL.md", "swarm/panel.html", "swarm/mnm",
+  "package.json", "swarm/cli.mjs", "swarm/server.mjs", "swarm/setup.mjs", "swarm/update.mjs", "swarm/improve.mjs", "swarm/frontend.mjs", "swarm/doctor.mjs", "swarm/mnm-swarm.ts", "swarm/SKILL.md", "swarm/panel.html", "swarm/mnm",
   "swarm/panel/src", "swarm/panel/t3", "swarm/panel/package.json", "swarm/panel/package-lock.json", // to build the full panel later
   "skills/mnm/scripts/vault.py",
 ];

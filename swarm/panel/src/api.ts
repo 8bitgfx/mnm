@@ -1,4 +1,4 @@
-import type { FirstRun, ModelsResponse, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent } from "./types";
+import type { FirstRun, ModelsResponse, Report, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent } from "./types";
 
 export const DEFAULT_BASE = "http://127.0.0.1:47821";
 
@@ -46,6 +46,13 @@ export const api = {
   config: (base: string) => call<SwarmConfig>(base, "/api/config"),
   saveConfig: (base: string, partial: unknown) =>
     call<SwarmConfig>(base, "/api/config", { method: "PUT", ...json(partial) }),
+  reports: (base: string) => call<{ items: Report[] }>(base, "/api/improve"),
+  feedback: (base: string, text: string, wish: boolean, project: string | null) =>
+    call<{ items: Report[] }>(base, "/api/improve", { method: "POST", ...json({ text, wish, project }) }),
+  sendReport: (base: string, id: string, print: string) =>
+    call<{ items: Report[] }>(base, "/api/improve/send", { method: "POST", ...json({ id, print }) }),
+  dropReport: (base: string, id: string) =>
+    call<{ items: Report[] }>(base, "/api/improve/drop", { method: "POST", ...json({ id }) }),
   sharing: (base: string, project: string) => call<Sharing>(base, `/api/share?project=${enc(project)}`),
   setSharing: (base: string, project: string, on: boolean) => call<Sharing>(base, "/api/share", { method: "PUT", ...json({ project, on }) }),
   firstRun: (base: string) => call<FirstRun>(base, "/api/setup"),

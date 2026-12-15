@@ -8,6 +8,21 @@ interface Base {
   readonly plain?: string;
 }
 
+export type Contribute = "off" | "ask" | "auto";
+/** Something noted about MnM itself. With `print` it is ready, and title, body and diff are exactly what would be sent. */
+export interface Report {
+  readonly id: string;
+  readonly state: string;
+  readonly text: string;
+  readonly url: string | null;
+  readonly why: ReadonlyArray<string>;
+  readonly stopped: boolean;
+  readonly title?: string;
+  readonly body?: string;
+  readonly diff?: string | null;
+  readonly print?: string;
+}
+
 /** plan: the council answers a question. build: the whole team makes something. */
 export type Mode = "plan" | "build";
 
@@ -281,7 +296,7 @@ export interface SwarmConfig {
   readonly ask?: boolean;
   readonly autoUpdate?: boolean;
   /** Whether agents may fix MnM itself and offer the fix to everyone. Older versions don't have it. */
-  readonly contribute?: "off" | "ask" | "auto";
+  readonly contribute?: Contribute;
 }
 
 /** What is still to set up, for the first-run screen. */

@@ -128,6 +128,7 @@ http.createServer((req, res) => {
     if (p === "/api/runs" && req.method === "GET") return json(events.length ? [summary()] : []);
     if (p === `/api/runs/${RUN}`) return json({ id: RUN, events });
     if (p === "/api/models") return json(models());
+    if (p.startsWith("/api/improve")) return json({ items: [{ id: "r1", state: "ready", text: "kit find crashed on a folder with very deep nesting", url: null, why: [], stopped: false, title: "[from MnM] kit find crashed", body: "**What happened:** kit find crashed on a folder with very deep nesting", diff: "+export const one = 2;", print: "x" }] });
     if (p === "/api/config" && req.method === "GET") return json(config);
     if (p === "/api/config") {
       for (const k of [...Object.keys(data), ...Object.keys(data.roles ?? {}).map((r) => `roles.${r}`)]) set.add(k);

@@ -6,7 +6,7 @@ import { cite } from "./cite.mjs";
 import * as C from "./code.mjs";
 import { home } from "./config.mjs";
 import { docs } from "./docs.mjs";
-import { sweep } from "./files.mjs";
+import { jsonLines, readText, sweep } from "./files.mjs";
 import { note, runFile } from "./runs.mjs";
 import { git, sh } from "./shell.mjs";
 import { matches, outline, seek, squeeze } from "./squeeze.mjs";
@@ -20,7 +20,8 @@ kit tests [base]           test files that reach what changed, nearest first
 kit run -- <command>       runs it and shows only what failed; the full output is kept
 kit log <id> [words]       that output again: the lines that fit these words best, or all of it
 kit docs <package> <question>  how the installed version of a library works
-kit cite <paper>           does it exist, and was it retracted (title, DOI or arXiv id)`;
+kit cite <paper>           does it exist, and was it retracted (title, DOI or arXiv id)
+kit mnm "<what happened>"   notes a problem with MnM itself: [--did "<...>"] [--expected "<...>"] [--wish]`;
 
 const outDir = () => path.join(home(), "out");
 const root = () => git(process.cwd(), "rev-parse", "--show-toplevel");
@@ -95,6 +96,11 @@ const COMMANDS = {
 
   docs: async ([pkg, ...question]) => console.log(await docs(process.cwd(), pkg, question.join(" "))),
   cite: async (words) => console.log(await cite(words.join(" "))),
+
+  async mnm(words) {
+    const I = await import("./improve.mjs"), start = run && jsonLines(readText(runFile(run))).find((e) => e.type === "start");
+    console.log(I.noted(await I.note({ ...I.parse(words), by: "agent", project: start?.project ?? (await root().catch(() => null)) })));
+  },
 };
 
 /** One of the downloaded programs, such as rg. */

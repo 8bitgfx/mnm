@@ -268,6 +268,12 @@ html.wco:has(.m-dock) {
 .m-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.45s var(--m-ease); }
 .m-fold[data-open] { grid-template-rows: 1fr; }
 .m-fold > div { overflow: hidden; min-height: 0; }
+.m-tell { margin: 10px 0; }
+.m-tell .m-box { margin-top: 8px; }
+.m-report { display: grid; gap: 10px; padding: 10px 16px 14px; font-size: 14px; }
+.m-report p { margin: 0 !important; }
+.m-report pre { max-height: 320px; margin: 0; padding: 8px 10px; overflow: auto; border-radius: var(--m-r-in); background: var(--m-fill); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.m-report-do { display: flex; justify-content: flex-end; gap: 8px; }
 .m-fold .m-row { padding-left: 28px; }
 .m-fold .m-row::before { content: ""; position: absolute; top: 0; right: 0; left: 28px; height: 1px; background: var(--m-line); }
 .m-step { display: flex; align-items: center; border-radius: var(--m-r-in); background: var(--m-fill); }
