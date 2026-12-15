@@ -10,6 +10,10 @@ export interface Orb {
   readonly to: string | null;
   readonly model: string | null;
   readonly state: OrbState;
+  /** Being finished is not being right: whether what it made passed a check by something or someone else. */
+  readonly verdict: "passed" | "wrong" | null;
+  /** Its T3 thread, to see what it is doing. */
+  readonly thread: string | null;
   readonly big: boolean;
   readonly doing: string;
   readonly said: string | null;
@@ -43,6 +47,32 @@ const shortName = (who: string) =>
 const isManager = (who: string) => /\smanager$/i.test(who);
 const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
+const makes = (who: string) => who === "Lead" || isManager(who);
+/**
+ * The Lead's and the managers' work counts as checked once the whole passed. The others ask or judge, so there is
+ * nothing of theirs to check.
+ */
+function verdictOf(who: string, run: RunState): Orb["verdict"] {
+  if (!makes(who) || !run.finished) return null;
+  if (run.mode === "build") {
+    const last = run.gates.at(-1);
+    return run.ok && last?.ok && last.results.length ? "passed" : null;
+  }
+  const claims = run.end?.answer?.claims ?? [];
+  if (claims.some((c) => c.state === "wrong")) return "wrong";
+  return claims.length && claims.every((c) => c.state === "checked") ? "passed" : null;
+}
+
+/** Where somebody's work stands, in words. */
+export function standing(o: Orb): string {
+  if (o.state === "working") return "Working";
+  if (o.state === "retrying") return "Fixing what the checks found";
+  if (o.state === "failed") return "Could not finish";
+  if (o.verdict === "passed") return "Finished, and its work passed the checks";
+  if (o.verdict === "wrong") return "Finished, but part of its work didn't hold";
+  return !o.big || makes(o.key) ? "Finished. Its work isn't confirmed" : "Finished";
+}
+
 /** Everyone who has spoken or is thinking, newest word each. */
 function speakers(run: RunState): Draft[] {
   const all = new Map<string, Draft>();
@@ -54,6 +84,8 @@ function speakers(run: RunState): Draft[] {
       model: s.model ?? null,
       big: true,
       state: s.ok === false ? "failed" : "done",
+      verdict: s.ok === false ? null : verdictOf(s.who, run),
+      thread: s.thread ?? null,
       doing: roleOf(s.who),
       said: text(s.plain),
       why: null,
@@ -69,6 +101,8 @@ function speakers(run: RunState): Draft[] {
       model: t.model ?? old?.model ?? null,
       big: true,
       state: "working",
+      verdict: null,
+      thread: t.thread ?? (t.step ? run.threads[t.step] : undefined) ?? null,
       doing: roleOf(t.who),
       said: old?.said ?? null,
       why: null,
@@ -88,7 +122,7 @@ export function cast(run: RunState, models: ModelsResponse | null): Orb[] {
 
   const outer: Draft[] = run.jobs
     .filter((j) => building || (!run.endedAt && (j.status === "working" || j.status === "retrying")))
-    .map((j) => ({
+    .map((j): Draft => ({
       key: j.id,
       lane: j.lane,
       name: j.label,
@@ -96,6 +130,8 @@ export function cast(run: RunState, models: ModelsResponse | null): Orb[] {
       model: j.model,
       big: false,
       state: j.status,
+      verdict: j.status === "done" && j.passed ? "passed" : null,
+      thread: j.thread ?? (j.step ? run.threads[j.step] : undefined) ?? null,
       doing: j.label,
       said: text(j.plain),
       why: j.why,
@@ -115,6 +151,8 @@ export function cast(run: RunState, models: ModelsResponse | null): Orb[] {
           model: null,
           big: false,
           state: "ghost",
+          verdict: null,
+          thread: null,
           doing: title,
           said: null,
           why: null,
@@ -159,6 +197,8 @@ function team(models: ModelsResponse | null): Orb[] {
         model: id,
         big: true,
         state: "done",
+        verdict: null,
+        thread: null,
         doing: "Ready to work",
         said: null,
         why: null,
@@ -168,39 +208,6 @@ function team(models: ModelsResponse | null): Orb[] {
       36,
     ),
   );
-}
-
-export interface Progress {
-  readonly plan: number;
-  /** Null when nothing gets built: plan mode. */
-  readonly build: number | null;
-  readonly check: number;
-}
-export function progress(run: RunState): Progress {
-  if (run.mode === "plan") {
-    if (run.endedAt) return { plan: 1, build: null, check: 1 };
-    const [plan, check] = { questions: [0.3, 0], plan: [0.7, 0], review: [1, 0.5] }[run.phase ?? ""] ?? [0, 0];
-    return { plan: plan!, build: null, check: check! };
-  }
-  if (run.endedAt && run.ok) return { plan: 1, build: 1, check: 1 };
-  const { done, total } = jobCounts(run);
-  const built = total ? Math.min(1, done / total) : 0;
-  switch (run.phase) {
-    case "questions":
-      return { plan: 0.3, build: 0, check: 0 };
-    case "plan":
-      return { plan: 0.7, build: 0, check: 0 };
-    case "build":
-      return { plan: 1, build: built, check: 0 };
-    case "join":
-      return { plan: 1, build: built, check: 0.1 };
-    case "test":
-      return { plan: 1, build: built, check: 0.4 };
-    case "review":
-      return { plan: 1, build: built, check: 0.75 };
-    default:
-      return { plan: run.lanes.length ? 1 : 0, build: built, check: 0 };
-  }
 }
 
 const TITLE: Record<string, string> = {

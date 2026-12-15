@@ -24,6 +24,7 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | the checks work has to pass | `swarm/mnm/gates.mjs` |
 | a helper command for agents | `swarm/mnm/kit.mjs` |
 | a downloaded tool or its version | `swarm/mnm/tools.mjs` |
+| what the panel counts as progress | `swarm/panel/src/milestones.ts`; the proof behind a result is `record.ts` |
 | the swarm's panel | `swarm/panel/src/`. `PanelBody.tsx` is the whole screen |
 | what a research reviewer checks | `skills/mnm/agents/<role>.md` |
 | the rules for a field | `skills/mnm/domains/<field>/DOMAIN.md` |
@@ -82,6 +83,7 @@ skills/mnm/
 | A run that is going | `watchdog` (budget, crash, hang, spike, plateau; stages the user approves; side jobs) |
 | Records | `ledger` (runs, champions, alarms), `memory` (what is known), `chain` (tamper-evident lines), `jsonl`, `sessions` |
 | Reviews | `council` (runs the reviewers), `replies` (what a reply must contain), `packet` (what each role may see), `quoting` (text from others can't give orders) |
+| Research | `research` (token budget, competing hypotheses, crucial experiments, what to do next) |
 | Keeping to it | `guard` (host hooks), `mcp_server` (the one door for agents) |
 | Panel | `chat_server`, `panelpage` and `panel/`, `chat` (command line), `asks` (questions) |
 | Basics | `mnmconfig`, `vault` (API keys) |

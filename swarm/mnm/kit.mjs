@@ -7,6 +7,7 @@ import * as C from "./code.mjs";
 import { home } from "./config.mjs";
 import { docs } from "./docs.mjs";
 import { sweep } from "./files.mjs";
+import { note, runFile } from "./runs.mjs";
 import { git, sh } from "./shell.mjs";
 import { matches, outline, seek, squeeze } from "./squeeze.mjs";
 import { ready, use } from "./tools.mjs";
@@ -32,6 +33,14 @@ function keep(text) {
   const id = Date.now().toString(36) + process.pid.toString(36);
   fs.writeFileSync(path.join(outDir(), `${id}.log`), text);
   return id;
+}
+
+/** The run this is for, from `--run <id>`. Only one that exists: a log is never started here. */
+let run = "";
+/** Tells the run's log how much shorter the output became. Never worth failing over. */
+function saved(what, from, to) {
+  if (!run || to >= from) return;
+  try { note(run, { type: "saved", what: what.slice(0, 80), from, to }); } catch {}
 }
 
 /** One function per command, called with the words after it. */
@@ -72,6 +81,7 @@ const COMMANDS = {
     const id = keep(json ? JSON.stringify(JSON.parse(r.out), null, 1) : r.out); // one endless line can't be searched
     const short = json ?? (r.ok ? squeeze(r.out, 900) : squeeze(r.out));
     console.log(`${short.trim()}\n[exit ${r.code}${short.length < r.out.length ? `; full output: kit log ${id} <words>` : ""}]`);
+    saved(command, r.out.length, short.length);
     process.exitCode = r.ok ? 0 : 1;
   },
 
@@ -91,12 +101,18 @@ const COMMANDS = {
 async function tool(name, args) {
   const r = await use(name, args, process.cwd());
   const short = matches(r.out);
+  saved(name, r.out.length, short.length);
   const nothing = name === "rg" && r.code === 1 ? "No match." : "(nothing)";
   console.log((short || nothing) + (short.startsWith("[TOO LONG") ? `\n[everything: kit log ${keep(r.out)} <words>]` : ""));
   process.exitCode = r.ok ? 0 : 1;
 }
 
-async function main([cmd = "", ...rest]) {
+async function main(args) {
+  if (args[0] === "--run") {
+    const id = args.splice(0, 2)[1] ?? "";
+    if (/^[a-z0-9-]{1,64}$/.test(id) && fs.existsSync(runFile(id))) run = id;
+  }
+  const [cmd = "", ...rest] = args;
   if (Object.hasOwn(COMMANDS, cmd)) return COMMANDS[cmd](rest);
   if (ready().some((t) => t.name === cmd)) return tool(cmd, rest);
   console.log([HELP, ...ready().map((t) => `kit ${t.use}`)].join("\n"));

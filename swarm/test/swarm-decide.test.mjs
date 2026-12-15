@@ -27,6 +27,10 @@ test("a quick question: the Lead answers, the Referee tests it, nobody builds an
   assert.match(of("questioner").brief, /You work like Socrates/);
   assert.equal(git(dir, "branch", "--list", "mnm/*"), "");
   assert.deepEqual(events.filter((e) => e.type === "phase").map((e) => e.phase), ["questions", "plan", "review", "done"]);
+  // What the panel counts and shows as proof.
+  assert.deepEqual(events[0].steps, ["questions", "plan", "review"]);
+  assert.ok(events.filter((e) => e.type === "thinking").every((e) => e.step));
+  assert.equal(events.find((e) => e.type === "gate").results[0].cmd, "node mnm-proof/a.mjs");
   assert.ok(events.every((e) => e.plain), JSON.stringify(events.find((e) => !e.plain)));
 });
 

@@ -14,6 +14,9 @@ Read when no models are set, before the first council. `mnm_start` handles most 
 | `models.cheap` | model names, or `[]` | `[]` | Cheaper models the user allows for bulk, low-risk work. Empty means frontier everywhere. |
 | `cheap_roles` | `["scout"]` or `[]` | `[]` | Council roles that run on the first installed cheap model. Only the Scout may; the Reviewer, Socratic Questioner and Referee always run on frontier models. |
 | `routing` | `cross-family`, `same` | `cross-family` | Reviewer and Socratic Questioner model family relative to the Builder. |
+| `models.commands` | `{"name": {"argv": [...], "family": "..."}}` | none | Models run by your own command (prompt on stdin, reply on stdout), named `cmd:<name>` in the lists above: a router, a local server, a quota guard. MnM can't force such a command to be read-only, as it does with the other CLIs: name only one you trust with your files. Only the user edits this key; no MnM tool writes it. |
+| `council_mode` | `full`, `lazy` | `full` | `lazy`: at `gate` and `claim` the Reviewer and the Socratic Questioner run first; the Scout and the Referee join only if one of them finds something, or in a random audit. |
+| `audit_rate` | 0 to 1 | 0.15 | How often a clean lazy council runs the full team anyway, to measure what the shortcut misses. |
 
 ## If the config is missing, or `models.frontier` is empty
 
