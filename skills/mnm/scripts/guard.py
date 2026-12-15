@@ -89,7 +89,7 @@ def find_state(cwd: str) -> Optional[Path]:
 
 def _load(path: Path, default):
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return jsonl.read_json(path, tries=10)
     except Exception:
         return default
 

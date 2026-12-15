@@ -51,7 +51,7 @@ import memory  # noqa: E402
 import packet  # noqa: E402
 import research  # noqa: E402
 from audit import write_receipt  # noqa: E402
-from jsonl import now  # noqa: E402
+from jsonl import now, read_json  # noqa: E402
 from quoting import STANDING, clip, fence  # noqa: E402
 from replies import (  # noqa: E402,F401  (the contracts and checks; some are here only so `council.X` keeps working)
     ANSWERS_NOTE, AS_VERDICT, CHART_NOTE, CONTRACTS, DEBATE_CONTRACT, DEBATE_VERDICT, GARBAGE, REFEREE_DEBATE_VERDICT,
@@ -86,12 +86,7 @@ def job_path(state_dir: Path, job: str) -> Path:
 
 
 def read_job(state_dir: Path, job: str) -> dict:
-    for _ in range(20):  # the worker may be mid-replace (Windows) or mid-write
-        try:
-            return json.loads(job_path(state_dir, job).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            time.sleep(0.1)
-    return json.loads(job_path(state_dir, job).read_text(encoding="utf-8"))
+    return read_json(job_path(state_dir, job))
 
 
 def write_job(state_dir: Path, rec: dict) -> None:
@@ -884,7 +879,7 @@ def pending_jobs(state_dir: Path) -> List[dict]:
     out = []
     for p in sorted((state_dir / "council").glob("c_*.json")):
         try:
-            rec = json.loads(p.read_text(encoding="utf-8"))
+            rec = read_json(p)
         except Exception:
             continue
         if rec.get("status") == "running":

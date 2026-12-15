@@ -228,7 +228,7 @@ def council_post_ok(state_dir: Path, who: str, evidence: Optional[str]) -> bool:
     if not m:
         return False
     try:
-        rec = json.loads((state_dir / "council" / f"{m.group(1)}.json").read_text(encoding="utf-8"))
+        rec = jsonl.read_json(state_dir / "council" / f"{m.group(1)}.json")
     except Exception:
         return False
     return rec.get("status") == "running" and who in (rec.get("roles") or {})
