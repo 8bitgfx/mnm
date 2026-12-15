@@ -73,6 +73,8 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 
 `--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `tests` (hidden tests), `checks` (managers checking their part), `score` (beating a number), `review` and `free` (free models).
 
+Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it. The research skill uses it too, unless you named models for that skill.
+
 To switch a model off for good, open Settings, tap its company and flip its switch (`off` in `swarm.json`).
 
 ## Updates
