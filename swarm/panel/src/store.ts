@@ -71,6 +71,8 @@ interface DataState {
   /** The server was asked to start and has not answered yet. */
   waking: boolean;
   version: string | null;
+  /** What there is to say about updates, if anything. */
+  news: string | null;
   runs: RunSummary[];
   /** Events of the run on screen, in order. */
   events: SwarmEvent[];
@@ -80,7 +82,7 @@ interface DataState {
   config: SwarmConfig | null;
   setServer: (s: ServerStatus) => void;
   setWaking: (w: boolean) => void;
-  setVersion: (v: string) => void;
+  setVersion: (version: string | null, news: string | null) => void;
   setRuns: (runs: RunSummary[]) => void;
   /** Replace the events of a run (initial load and reconnect). */
   loadRun: (id: string, events: SwarmEvent[]) => void;
@@ -98,6 +100,7 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   server: "unknown",
   waking: false,
   version: null,
+  news: null,
   runs: [],
   events: [],
   eventsRun: null,
@@ -106,7 +109,7 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   config: null,
   setServer: (server) => set(server === "up" ? { server, waking: false } : { server }),
   setWaking: (waking) => set({ waking }),
-  setVersion: (version) => set({ version }),
+  setVersion: (version, news) => set({ version, news }),
   setRuns: (runs) => set({ runs }),
   loadRun: (id, raw) => {
     const events = raw.filter(isSwarmEvent);

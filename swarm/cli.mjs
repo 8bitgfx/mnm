@@ -1,4 +1,4 @@
-// mnm swarm setup | install | uninstall | models | start, ask, build | status, wait, result, tell, stop | notes | ui
+// mnm swarm setup | update | install | uninstall | models | start, ask, build | status, wait, result, tell, stop | notes | ui
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -16,7 +16,7 @@ import { people, tell } from "./mnm/talk.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
-const HELP = `mnm swarm setup [--t3code <folder>] [--t3-version <version>] | install | uninstall | models | tools\
+const HELP = `mnm swarm setup [--t3code <folder>] [--t3-version <version>] | update [--check] | install | uninstall | models | tools\
  | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--wait]\
  | status [<run>] | wait [<run>] | result [<run>] | tell <run> [--to <name>] "<message>" | stop <run>\
  | notes [<folder>] [--forget <id>] | ui [--port <n>] [--background]`;
@@ -137,7 +137,13 @@ async function ui(args) {
     const args = [path.join(SRC, "server.mjs"), "--port", String(port)];
     spawn(process.execPath, args, { cwd: home(), detached: true, stdio: ["ignore", log, log], windowsHide: true }).unref();
     for (let i = 0; i < 30; i++) {
-      if (await healthy(port)) return console.log(`MNM SWARM PANEL SERVER STARTED (${url})`);
+      if (await healthy(port)) {
+        console.log(`MNM SWARM PANEL SERVER STARTED (${url})`);
+        // T3 Code has only just opened, so this is the moment for a panel that an update left ready.
+        const U = await import("./update.mjs");
+        if (!U.updating()) U.showPanel();
+        return;
+      }
       await new Promise((r) => setTimeout(r, 100));
     }
     throw new Error(`The server did not come up on ${url}. Run "mnm swarm ui" to see why.`);
@@ -153,7 +159,8 @@ async function tools() {
 }
 
 const COMMANDS = {
-  setup: async (args) => (await import("./setup.mjs")).setup(args, { install, ui }),
+  setup: async (args) => (await import("./setup.mjs")).setup(args, { install }),
+  update: async (args) => (await import("./update.mjs")).update(args),
   install() {
     install();
     console.log("Turn on Settings > Labs > Workflows in T3 Code. After an update, restart T3 Code to load the new helpers.");
