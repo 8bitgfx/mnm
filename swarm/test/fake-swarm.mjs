@@ -8,11 +8,12 @@ import { install } from "./fake-t3.mjs";
 export const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-e2e-"));
 process.env.MNM_HOME = path.join(tmp, "home");
 process.env.MNM_T3_CACHES = path.join(tmp, "caches");
+process.env.MNM_T3 = path.join(import.meta.dirname, "fake-cli.mjs"); // so that no test ever reaches the real T3 Code
 fs.mkdirSync(process.env.MNM_T3_CACHES, { recursive: true });
 /** For a test that talks to its own server on this computer. */
 export const localFetch = globalThis.fetch;
 globalThis.fetch = async () => { throw new Error("no network in tests"); };
-const provider = (id, models) => fs.writeFileSync(path.join(process.env.MNM_T3_CACHES, `${id}.json`), JSON.stringify({ enabled: true, status: "ready", instanceId: id, models: models.map((slug) => ({ slug, capabilities: { optionDescriptors: [{ id: "effort", type: "select", options: ["low", "medium", "high", "max"].map((id) => ({ id })) }] } })) }));
+export const provider = (id, models, more = {}) => fs.writeFileSync(path.join(process.env.MNM_T3_CACHES, `${id}.json`), JSON.stringify({ enabled: true, status: "ready", instanceId: id, ...more, models: models.map((slug) => ({ slug, capabilities: { optionDescriptors: [{ id: "effort", type: "select", options: ["low", "medium", "high", "max"].map((id) => ({ id })) }] } })) }));
 provider("claude", ["claude-opus-5-5", "claude-sonnet-5-5"]);
 provider("google", ["gemini-4-neon"]);
 provider("open", ["deepseek-flash-free"]);
@@ -58,7 +59,7 @@ export const lastRun = () =>
 export async function swarm(over, answers, o = {}) {
   fs.mkdirSync(process.env.MNM_HOME, { recursive: true });
   fs.writeFileSync(path.join(process.env.MNM_HOME, "swarm.json"), JSON.stringify({ mode: "build", ...o.config }));
-  const t3 = install({ agents: script(over), answers, replay: o.replay });
+  const t3 = install({ agents: script(over), answers, replay: o.replay, onSleep: o.onSleep });
   await import(`../mnm-swarm.ts?${++n}`);
   const dir = o.dir ?? project();
   const out = await t3.run({ project: dir, goal: "Add numbers", ...(o.options ? { options: o.options } : {}), ...o.payload }, `run-${n}`);

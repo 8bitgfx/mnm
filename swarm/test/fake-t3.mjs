@@ -8,10 +8,11 @@ import { Duration, Effect, Fiber, Option, Schedule, Schema } from "effect";
 /**
  * Results are stored by step name, as T3 does. With `replay`, the body is also cut off and run again from the top
  * every time an agent or a question finishes, which is what T3 does on every wait.
+ * A sleep takes no time; `onSleep(name, ms)` can change the world meanwhile.
  * An answer is a choice, `{ choice, reason }`, or a function that resolves to one.
  */
-export function install({ agents, answers = {}, replay = false }) {
-  const seen = [], names = new Set(), threads = new Map(), journal = new Map();
+export function install({ agents, answers = {}, replay = false, onSleep = () => {} }) {
+  const seen = [], slept = [], names = new Set(), threads = new Map(), journal = new Map();
   let flow, active = 0, peak = 0, wake = () => {}, replays = 0;
   const decode = (schema, v) => Schema.decodeUnknownPromise(schema)(v);
   const stored = (name, run, waits) => Effect.suspend(() => {
@@ -56,11 +57,12 @@ export function install({ agents, answers = {}, replay = false }) {
       if (typeof a === "function") a = await a();
       return a ? Option.some(typeof a === "string" ? { choice: a } : a) : Option.none();
     }, true),
+    sleep: (name, ms) => stored(`sleep ${name}`, async () => { slept.push({ name, ms }); await onSleep(name, ms); }, true),
     title: () => Effect.void,
     stop: (reason) => Effect.fail(new Error(`stopped: ${reason}`)),
   };
   return {
-    seen, peak: () => peak, replays: () => replays,
+    seen, slept, peak: () => peak, replays: () => replays,
     run: async (payload, id) => {
       try {
         for (;;) {
