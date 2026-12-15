@@ -23,7 +23,7 @@ class TestInstaller(ProjectTestCase):
         self.assertEqual(sum("guard.py" in c for c in cmds), len(cfg["hooks"]), "one guard hook per event")
         self.assertEqual(set(cfg["hooks"]) - {"SessionStart"}, {"PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"})
         doc = subprocess.run(node + ["doctor"], capture_output=True, text=True, env=env, timeout=120).stdout
-        self.assertNotIn("=failed", doc.stdout, "every script the skill needs can start")
+        self.assertNotIn("=failed", doc, "every script the skill needs can start")
         self.assertIn("Claude Code enforcement: guard hooks on", doc)
         subprocess.run(node + ["uninstall", "--agent", "claude-code"], capture_output=True, text=True, env=env, timeout=120)
         cfg = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
