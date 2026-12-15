@@ -13,6 +13,7 @@ import { rank } from "./mnm/router.mjs";
 import { runFile, runsDir } from "./mnm/runs.mjs";
 import { loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3Async } from "./mnm/t3.mjs";
+import { tell } from "./mnm/talk.mjs";
 
 export const PORT = 47821;
 /** What T3 Code's window calls itself. */
@@ -74,7 +75,7 @@ function summary(id, events, mtime) {
   const asked = new Map(events.filter((e) => e.type === "question").map((e) => [e.id, e.state])); // the last state of each
   const waiting = end ? 0 : [...asked.values()].filter((s) => s === "open").length;
   const phase = events.findLast((e) => e.type === "phase")?.phase;
-  return { id, runId: start?.runId ?? null, goal: start?.goal ?? "", project: start?.project ?? "", startedAt: start?.at ?? mtime,
+  return { id, runId: start?.runId ?? null, goal: start?.goal ?? "", mode: start?.mode ?? "build", project: start?.project ?? "", startedAt: start?.at ?? mtime,
     endedAt: end?.at ?? null, phase: end ? "done" : phase ?? null, ok: end ? end.ok : null, waiting };
 }
 
@@ -257,10 +258,11 @@ export function createServer({ t3 = t3Async, pollMs = 500 } = {}) {
   }
 
   async function startRun(req, res) {
-    const { project, goal, options } = await body(req);
+    const { project, goal, options, notes } = await body(req);
     if (typeof goal !== "string" || !goal.trim() || goal.length > 50000) fail(400, "goal must be a non-empty string");
+    if (notes != null && (typeof notes !== "string" || notes.length > 50000)) fail(400, "notes must be a string");
     if (!isFolder(project)) fail(400, "project must be an existing folder");
-    const input = JSON.stringify({ project: path.resolve(project), goal, options: runOptions(options) });
+    const input = JSON.stringify({ project: path.resolve(project), goal, options: runOptions(options), from: "user", ...(notes && { notes }) });
     const out = await t3(["workflow", "start", "mnm-swarm", "--key", `mnm-${Date.now()}`, "--input", input]);
     send(res, 202, { ok: true, output: out.trim() });
   }
@@ -275,6 +277,19 @@ export function createServer({ t3 = t3Async, pollMs = 500 } = {}) {
     const signal = JSON.stringify({ choice, ...(reason ? { reason } : {}) });
     const out = await t3(["workflow", "signal", signal, "--run", runId, "--wait", wait]);
     send(res, 200, { ok: true, output: out.trim() });
+  }
+
+  /** Says at once that the message was passed on. Their answer, if any, comes through the stream. */
+  async function message(req, res, id) {
+    const { to, text } = await body(req);
+    if (typeof text !== "string" || !text.trim() || text.length > 5000) fail(400, "text must be a non-empty string");
+    if (typeof to !== "string" || !to || to.length > 200) fail(400, "to must be a name, or all");
+    readEvents(id); // 404 when there is no such run
+    const answer = tell(id, { to, text: text.trim() }, t3);
+    answer.catch(() => {});
+    // Long enough to hear that nobody has that name.
+    await Promise.race([answer, new Promise((r) => setTimeout(r, 100))]);
+    send(res, 202, { ok: true });
   }
 
   const ROUTES = {
@@ -302,10 +317,11 @@ export function createServer({ t3 = t3Async, pollMs = 500 } = {}) {
       send(res, 200, { ok: true, output: out.trim() });
     },
     "POST /api/runs/:id/answer": answer,
+    "POST /api/runs/:id/tell": message,
   };
 
   async function route(req, res, url) {
-    const p = url.pathname.replace(/\/+$/, "") || "/", run = /^\/api\/runs\/([^/]+)(\/cancel|\/answer)?$/.exec(p);
+    const p = url.pathname.replace(/\/+$/, "") || "/", run = /^\/api\/runs\/([^/]+)(\/cancel|\/answer|\/tell)?$/.exec(p);
     let id;
     if (run) try { id = decodeURIComponent(run[1]); } catch { fail(400, "Bad run id"); }
     const name = `${req.method} ${run ? `/api/runs/:id${run[2] ?? ""}` : p}`;

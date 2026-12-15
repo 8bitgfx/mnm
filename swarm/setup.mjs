@@ -2,6 +2,7 @@
 import { execSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { home, t3Home } from "./mnm/config.mjs";
@@ -15,7 +16,7 @@ const OLDEST = [0, 1, 16]; // the first T3 Code with View > Use Custom Frontend
 const LAYOUT = "apps/web/src/components/AppSidebarLayout.tsx";
 /** What the panel needs to start the server later, when the folder this runs from may be gone. Folders are copied whole. */
 const APP = [
-  "package.json", "swarm/cli.mjs", "swarm/server.mjs", "swarm/setup.mjs", "swarm/mnm-swarm.ts", "swarm/panel.html", "swarm/mnm",
+  "package.json", "swarm/cli.mjs", "swarm/server.mjs", "swarm/setup.mjs", "swarm/mnm-swarm.ts", "swarm/SKILL.md", "swarm/panel.html", "swarm/mnm",
   "skills/mnm/scripts/vault.py",
 ];
 
@@ -34,6 +35,21 @@ export function checkVersion(text) {
 /** Changes in the checkout that are not the panel's own. */
 export const foreignChanges = (status) => status.split("\n").map((l) => l.slice(3).trim())
   .filter((f) => f && f !== LAYOUT && !f.startsWith("apps/web/src/mnm/") && f !== "apps/web/vite.mnm.config.ts");
+
+/** Where the agents on this computer look for skills. Only those that are installed. */
+const AGENTS = [".claude", ".codex", ".gemini/config", ".gemini", ".cursor", ".config/opencode"];
+/** Tells every agent how to hand work to MnM, with the command as it is on this computer. */
+export function teach(user = os.homedir(), app = path.join(home(), "app")) {
+  const command = `node "${path.join(app, "swarm/cli.mjs").replace(/\\/g, "/")}"`;
+  const text = readText(path.join(SRC, "SKILL.md")).replace("{{MNM}}", command);
+  const found = AGENTS.filter((a) => fs.existsSync(path.join(user, a)));
+  for (const a of found) {
+    const to = path.join(user, a, "skills/mnm-swarm");
+    fs.mkdirSync(to, { recursive: true });
+    fs.writeFileSync(path.join(to, "SKILL.md"), text);
+  }
+  return found;
+}
 
 function fingerprint(dir) {
   const hash = crypto.createHash("sha256");
@@ -81,6 +97,9 @@ export async function setup(args, { install, ui }) {
     fs.rmSync(app, { recursive: true, force: true });
     for (const f of APP) fs.cpSync(path.join(top, f), path.join(app, f), { recursive: true });
   }
+
+  const taught = teach();
+  if (taught.length) console.log(`  Agents that now know how to use MnM: ${taught.map((a) => a.split("/")[0] === ".config" ? "opencode" : a.slice(1)).join(", ")}`);
 
   if (old?.version === version && old.print === print && old.t3code === t3code && fs.existsSync(path.join(dist, "index.html"))) {
     console.log(`2/5 and 3/5 The panel for T3 Code ${version} is already built`);

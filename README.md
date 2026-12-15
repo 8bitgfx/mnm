@@ -60,7 +60,9 @@ Any model can write a login page. Use MnM when you can't tell by looking whether
 </picture>
 </p>
 
-The answer, and the code behind it, wait on their own branch. Nothing is merged or pushed. [More about the swarm](docs/SWARM.md)
+That is **Build**, for big things. **Plan** is the default: the council answers your question, another AI tries to prove it wrong, and you get the decision with what it stands on. Tap any AI to talk to it, or let your own agent hand work over with "ask MnM".
+
+What gets built waits on its own branch. Nothing is merged or pushed. [More about the swarm](docs/SWARM.md)
 
 ### It asks what would convince you
 

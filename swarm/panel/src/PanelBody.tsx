@@ -1,48 +1,20 @@
 import { MessageCircleIcon, PanelRightCloseIcon, SettingsIcon } from "lucide-react";
 import { useState } from "react";
 
-import { colorOf, modelName } from "./brands";
 import { gapsOf, issuesOf, News } from "./Cards";
 import { cast, headline, progress, type Orb } from "./cast";
 import { Chat } from "./Chat";
 import { Compose } from "./Compose";
 import { useHost } from "./host";
 import { Jobs } from "./Jobs";
-import { formatDuration } from "./plain";
+import { Person } from "./Person";
 import { Projects } from "./Projects";
 import { isRunning, openQuestions } from "./reducer";
 import { Settings } from "./Settings";
 import { Sheet } from "./Sheet";
 import { Stage } from "./Stage";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
-import { AiLogo, Ring, STEPS } from "./ui";
-
-function Person({ orb, onClose }: { orb: Orb; onClose: () => void }) {
-  const why = orb.why?.split(":")[0];
-  const rows = [
-    orb.seconds ? (["Time", formatDuration(orb.seconds)] as const) : null,
-    why ? (["Why", why] as const) : null,
-  ].filter((r) => r !== null);
-  return (
-    <Sheet title={modelName(orb.model)} tint={colorOf(orb.model)} onClose={onClose}>
-      <div className="m-person">
-        <AiLogo model={orb.model} size={84} />
-        <p className="m-q">{orb.doing}</p>
-        {orb.said ? <p className="m-sub">{orb.said}</p> : null}
-      </div>
-      {rows.length ? (
-        <div className="m-list">
-          {rows.map(([name, value]) => (
-            <div key={name} className="m-row">
-              <span className="grow">{name}</span>
-              <span style={{ color: "var(--m-dim)" }}>{value}</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </Sheet>
-  );
-}
+import { Ring, stepsOf } from "./ui";
 
 type Open = "chat" | "settings" | "issues" | "project" | "next" | Orb | null;
 
@@ -89,7 +61,7 @@ export function PanelBody() {
       <div className="m-scroll m-main">
         <Stage orbs={orbs} value={value} mood={down ? "rest" : mood} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} />
         <p className="m-legend" data-on={run.startedAt ? "" : undefined} aria-hidden={!run.startedAt}>
-          {STEPS.map((s) => (
+          {stepsOf(value).map((s) => (
             <span key={s.key}>
               <i style={{ background: s.color }} />
               {s.label}
@@ -138,7 +110,7 @@ export function PanelBody() {
           </div>
         </Sheet>
       ) : null}
-      {person ? <Person orb={person} onClose={close} /> : null}
+      {person ? <Person orb={person} run={run} runId={runId} onClose={close} /> : null}
     </div>
   );
 }

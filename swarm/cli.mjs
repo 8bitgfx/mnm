@@ -1,19 +1,24 @@
-// mnm swarm setup | install | uninstall | models | start | notes | ui
+// mnm swarm setup | install | uninstall | models | start, ask, build | status, wait, result, tell, stop | notes | ui
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { home, loadConfig, t3Home } from "./mnm/config.mjs";
+import * as F from "./mnm/follow.mjs";
 import * as N from "./mnm/notes.mjs";
+import { runName } from "./mnm/plan.mjs";
 import { readModels } from "./mnm/providers.mjs";
 import { menu, rank } from "./mnm/router.mjs";
+import { runFile } from "./mnm/runs.mjs";
 import { credits, loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3 } from "./mnm/t3.mjs";
+import { people, tell } from "./mnm/talk.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `mnm swarm setup [--t3code <folder>] [--t3-version <version>] | install | uninstall | models | tools\
- | start "<goal>" [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small]\
+ | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--wait]\
+ | status [<run>] | wait [<run>] | result [<run>] | tell <run> [--to <name>] "<message>" | stop <run>\
  | notes [<folder>] [--forget <id>] | ui [--port <n>] [--background]`;
 
 function install() {
@@ -55,19 +60,52 @@ function take(args, name) {
 }
 const commas = (text) => text.split(",").map((x) => x.trim());
 
-async function start(args) {
+/** `mode`: plan has the council answer a question, build has the team make something. */
+async function start(args, mode) {
+  const waits = args.includes("--wait");
+  if (waits) args.splice(args.indexOf("--wait"), 1);
+  const file = take(args, "--notes"), notes = file && fs.readFileSync(file, "utf8").trim();
   const project = path.resolve(take(args, "--project") ?? ".");
   const only = take(args, "--models"), without = take(args, "--without"), size = take(args, "--size");
   const turnOff = take(args, "--off"), off = turnOff ? commas(turnOff) : [];
   const odd = off.find((x) => !PARTS[x]);
   if (odd) throw new Error(`--off doesn't know "${odd}". It takes ${Object.keys(PARTS).join(", ")}`);
-  const picked = Object.assign({}, ...off.map((x) => PARTS[x]), only && { only: commas(only) }, size && { size },
+  const picked = Object.assign({}, mode && { mode }, ...off.map((x) => PARTS[x]), only && { only: commas(only) }, size && { size },
     without && { off: [...loadConfig().off, ...commas(without)] });
   const options = Object.keys(picked).length ? (await import("./server.mjs")).runOptions(picked) : undefined;
   const goal = args.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
-  if (!goal) throw new Error('Say what to build: mnm swarm start "<goal>" [--project <folder>] | ui [--port <n>] [--background]');
-  process.stdout.write(t3(["workflow", "start", "mnm-swarm", "--key", `mnm-${Date.now()}`, "--input", JSON.stringify({ project, goal, options })]));
-  console.log("Follow it in T3 Code: command palette > Open workflows.");
+  if (!goal) throw new Error('Say what you want: mnm swarm ask "<question>" | build "<goal>" [--project <folder>]');
+  // Only a person types in a terminal of their own.
+  const input = JSON.stringify({ project, goal, options, from: process.stdout.isTTY ? "user" : "agent", ...(notes && { notes }) });
+  const out = t3(["workflow", "start", "mnm-swarm", "--json", "--key", `mnm-${Date.now()}`, "--input", input]);
+  const id = /"(?:runId|id)"\s*:\s*"([^"]+)"/.exec(out)?.[1];
+  if (!id) throw new Error(`T3 Code did not say which run it started: ${out.trim().slice(0, 300)}`);
+  const run = runName(id);
+  console.log(`MNM RUN ${run} STARTED. The user can follow it in the MnM panel. The outcome: mnm swarm wait ${run}`);
+  if (waits) await wait([run]);
+}
+
+async function wait([id]) {
+  // A run that was just started may not have written anything yet.
+  for (let i = 0; i < 60 && id && !fs.existsSync(runFile(id)); i++) await new Promise((r) => setTimeout(r, 1000));
+  const run = F.findRun(id);
+  process.exitCode = (await F.wait(run)) ? 0 : 1;
+  console.log(F.result(run));
+}
+
+async function say(args) {
+  const to = take(args, "--to") ?? "all", [id, ...words] = args, run = F.findRun(id);
+  const text = words.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
+  if (!text) throw new Error(`mnm swarm tell ${run} [--to <name>] "<message>". In this run: ${["all", ...people(run).map((p) => p.who)].join(", ")}`);
+  const reply = await tell(run, { from: process.stdout.isTTY ? "The user" : "The user's agent", to, text });
+  console.log(reply ?? "PASSED ON. They read it at the start of their next step.");
+}
+
+function halt([id]) {
+  const run = F.findRun(id), t3Id = F.look(run).start?.runId;
+  if (!id || !t3Id) throw new Error("mnm swarm stop <run>");
+  t3(["workflow", "cancel", t3Id, "--reason", "Stopped from the command line"]);
+  console.log(`STOPPED ${run}`);
 }
 
 /** What earlier runs noted about a project. */
@@ -121,7 +159,10 @@ const COMMANDS = {
     console.log("Turn on Settings > Labs > Workflows in T3 Code. After an update, restart T3 Code to load the new helpers.");
     console.log("The panel: mnm swarm setup puts it inside T3 Code, mnm swarm ui --background serves it on http://127.0.0.1:47821");
   },
-  uninstall, tools, models, start, notes, ui,
+  uninstall, tools, models, notes, ui, wait, tell: say, stop: halt,
+  start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"),
+  status: ([id]) => console.log(F.status(F.findRun(id))),
+  result: ([id]) => console.log(F.result(F.findRun(id))),
 };
 
 const [cmd = "", ...rest] = process.argv.slice(2).filter((a, i) => !(i === 0 && a === "swarm"));

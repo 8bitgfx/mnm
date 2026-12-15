@@ -15,9 +15,42 @@ By hand:
 1. `mnm swarm install`, then turn on Settings > Labs > Workflows in T3 Code.
 2. `mnm swarm ui --background` starts the local server. Inside T3 Code the panel does that by itself, and `~/.mnm/server.log` says why it stopped. The panel is also a page: http://127.0.0.1:47821.
 3. To put the panel inside T3 Code, install the dependencies of a T3 Code checkout, run `npm install` in `swarm/panel`, then `node swarm/panel/t3/build.mjs <checkout>`. Choose View > Use Custom Frontend (tap Alt for the menu on Windows) and give it `<checkout>/apps/web/dist`.
-4. Start a run from the panel, or with `mnm swarm start "<goal>" --project <folder>`.
+4. Start a run from the panel, or with `mnm swarm ask "<question>" --project <folder>`.
 
-Two jobs can run side by side: tap **Another job**. More wait in line. Each works on its own branch, so two in one project are merged by you afterwards. They share your AI limits and your computer, so don't time code in one while the other works it hard.
+Four jobs can run side by side: tap **Another job**. More wait in line. Each build works on its own branch, so two in one project are merged by you afterwards. They share your AI limits and your computer, so don't time code in one while the other works it hard.
+
+## Plan or Build
+
+| | Plan (the default) | Build |
+| :--- | :--- | :--- |
+| For | Decisions, research, "is this true?" | Big things, mostly made from scratch |
+| Who | The council and the Scout | The whole team |
+| You get | An answer, and what it stands on | A branch with the work |
+| Command | `mnm swarm ask` | `mnm swarm build` |
+
+In plan mode the Lead answers while the Questioner and the Scout look at the question from their side. Code runs the test that belongs to each claim, and a Referee from another AI family tries to prove the answer wrong. The Lead then settles what didn't hold, and the last version is tested again. Every claim ends up as held, wrong or not shown. Your project isn't changed; the test scripts are kept in `~/.mnm/proofs/<run>`. **Build this** hands the answer to the whole team.
+
+Settings > Every run > Default mode picks which of the two a new job starts as. `mnm swarm start` follows it, `ask` and `build` don't.
+
+## Talk to the team
+
+Tap an AI in the panel to see which model it is and what it did, and to message it. Someone who is busy reads it at their next step; someone who isn't answers right away. You can steer the work, not the verdict: those who judge it hear that you want something, and stay just as strict.
+
+T3 Code's own chat box still talks to your own agent. The box in the MnM panel only starts jobs.
+
+## From your own agent
+
+Setup teaches the agents on your computer a skill called `mnm-swarm`, so you can say "ask MnM which of these is right" or "let MnM build this while you go on". The agent hands over what it knows, works on, and collects the outcome.
+
+| Command | Does |
+| :--- | :--- |
+| `mnm swarm ask "<question>"`, `build "<goal>"` | Starts. `--notes <file>` hands over what is known, `--wait` waits for the outcome |
+| `mnm swarm status [<run>]` | Who is at work and what is open |
+| `mnm swarm tell <run> [--to <name>] "<message>"` | Messages everyone, or one of them |
+| `mnm swarm wait <run>`, `result <run>` | The outcome, when it is there or right now |
+| `mnm swarm stop <run>` | Ends it |
+
+## What a build does
 
 Small jobs skip managers, the Scout and the debate. Finished work stays on its own branch, `mnm/<run>/main`; nothing is merged or pushed.
 
@@ -28,7 +61,7 @@ One screen with two tabs. **Every run** holds your usual settings (`swarm.json`)
 On the command line, flags do the same for one run:
 
 ```
-mnm swarm start "<goal>" --models claude-opus-5-5,*deepseek* --off questions,debate --size small
+mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,debate --size small
 ```
 
 `--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `tests` (hidden tests), `checks` (managers checking their part), `score` (beating a number), `review` and `free` (free models).

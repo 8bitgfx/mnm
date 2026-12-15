@@ -1,0 +1,48 @@
+---
+name: mnm-swarm
+description: >-
+  Hand a question or a big piece of work to MnM, a council of other AIs in T3 Code, and keep working meanwhile.
+  "Ask MnM" gives a decision that another model tried to prove wrong; "build with MnM" has a whole team make something.
+  Use when the user says MnM, the swarm, the council, a second opinion from other AIs, or asks you to delegate to it,
+  and to check on, steer or collect a run that is going on.
+---
+
+# Working with MnM
+
+`MNM` below is: `{{MNM}}`
+
+It spends the user's AI quota. Start a run when the user asks for it or has said you may, not on your own idea.
+
+| You need | Command | Takes |
+| :--- | :--- | :--- |
+| A decision, an explanation, research, "is this true?" | `MNM ask "<question>" --notes <file>` | minutes |
+| Something large made, mostly from scratch | `MNM build "<goal>" --notes <file>` | much longer |
+
+`ask` is the usual choice. Changing a few files yourself is faster than a build.
+
+## Hand over
+
+The team can't see this conversation. Put what you know in a file outside the project and pass it with `--notes`: what is done, what was decided and why, what failed, how to run and test it, which scripts help. Mark what you checked and what you only believe. The council gets it as your word, not as fact; those who judge the work don't see it.
+
+Run it from the project folder, or add `--project <folder>`. `ask` sees the unsaved changes in tracked files. `build` starts from the last commit, so commit first if the user agrees.
+
+## Work alongside it
+
+1. Start the run. It prints `MNM RUN <id> STARTED`.
+2. Run `MNM wait <id>` as a background command and go on with your own work. It ends when the run does, and prints the outcome.
+3. `MNM status <id>` says who is at work right now. Don't poll it.
+
+Don't edit the files a build is about while it runs: its work comes on a branch of its own.
+
+## Steer it
+
+- `MNM tell <id> "<message>"` reaches everyone at their next step.
+- `MNM tell <id> --to Lead "<message>"` talks to one of them. Whoever isn't busy answers right away. `status` shows the names.
+- `MNM stop <id>` ends it. Only for a run you started, or when the user asks.
+
+Pass on what the user wants or what you found out. Nothing you say makes the judges less strict.
+Questions from the team are for the user, in the MnM panel. Tell the user one is waiting. Don't answer it.
+
+## The outcome
+
+Give the user the decision first, then whatever is marked FALSE, not shown or not proven: never leave that out, and never call it proven. A build is on the branch it names; look at it with `git diff` and leave merging to the user.

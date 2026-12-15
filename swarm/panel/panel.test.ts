@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { cast } from "./src/cast";
+import { asText } from "./src/Answer";
+import { cast, headline, progress } from "./src/cast";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
 import { change, changesLabel, switchModel, toggleModel } from "./src/options";
 import { NEW_JOB, resolveRunId } from "./src/store";
@@ -106,5 +107,36 @@ describe("which run is on screen", () => {
     assert.equal(resolveRunId("old-one", runs), "old-one");
     assert.equal(resolveRunId("gone", runs), "new-one");
     assert.equal(resolveRunId(NEW_JOB, runs), null);
+  });
+});
+
+describe("plan mode", () => {
+  const answer = {
+    decision: "Use SQLite", why: "One file", claims: [{ text: "It is fast enough", state: "checked" as const, how: "Timed it" }],
+    rejected: [], unsure: ["Ten users at once"], next: ["Add it"],
+  };
+  const asked: SwarmEvent[] = [
+    { at: t(0), type: "start", mode: "plan", goal: "Which database?", project: "/p", runId: "r2" },
+    { at: t(1), type: "phase", phase: "plan" },
+    { at: t(2), type: "said", who: "Lead", role: "council", model: "m1", ok: true, plain: "SQLite." },
+    { at: t(3), type: "steer", from: "Main agent", to: "Lead", text: "No servers." },
+    { at: t(4), type: "reply", who: "Lead", model: "m1", text: "SQLite needs none." },
+  ];
+
+  it("has no build step, and says what was decided", () => {
+    assert.equal(progress(reduceEvents(asked)).build, null);
+    const done = reduceEvents([...asked, { at: t(5), type: "end", ok: true, branch: "", summary: "Decided", unproven: ["Ten users at once"], answer }]);
+    assert.deepEqual(headline(done, false), { title: "Decided", sub: "Not all of it could be shown." });
+    assert.match(asText(answer), /^Use SQLite[^]*held when tested: Timed it[^]*Not shown:\n- Ten users/);
+  });
+
+  it("keeps what was said to an AI and what it answered", () => {
+    const run = reduceEvents(asked);
+    assert.deepEqual(run.talk.map((x) => [x.who, x.from, x.mine]), [["Lead", "Main agent", true], ["Lead", "Lead", false]]);
+    assert.equal(cast(run, null).find((o) => o.name === "Lead")?.to, "Lead");
+  });
+
+  it("does not count the kind of job as a changed setting", () => {
+    assert.equal(changesLabel({ mode: "build" }), changesLabel({}));
   });
 });

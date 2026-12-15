@@ -1,5 +1,5 @@
 // What can be chosen in Settings, for every run and for the next one, and what a tap does to the saved lists. No components here.
-import type { RunOptions, SwarmConfig } from "./types";
+import type { Mode, RunOptions, SwarmConfig } from "./types";
 
 /** What an info button shows: a sentence, then what each choice means. */
 export type Info = { text: string; choices?: ReadonlyArray<readonly [string, string]> };
@@ -43,6 +43,19 @@ export const LEVEL_INFO: Info = {
 /** The place of the level that these settings amount to, or -1. */
 export const levelOf = (effort: Effort) => LEVELS.findIndex((l) => l.effort.council === effort.council);
 
+/** Answer a question, or make something. */
+export const MODES: ReadonlyArray<{ name: string; value: Mode }> = [
+  { name: "Plan", value: "plan" },
+  { name: "Build", value: "build" },
+];
+export const MODE_INFO: Info = {
+  text: "What a new job starts as. You can change it for each job, next to the box where you type it.",
+  choices: [
+    ["Plan", "The council answers, and a model from another company tries to prove it wrong. Takes minutes. Nothing is built."],
+    ["Build", "The whole team makes it. For big things, mostly from scratch. Takes much longer."],
+  ],
+};
+export const modeOf = (o: RunOptions, c: SwarmConfig | null): Mode => o.mode ?? c?.mode ?? "plan";
 /** How much team a job gets. */
 export const SIZES: ReadonlyArray<{ name: string; size: RunOptions["size"] }> = [
   { name: "Auto", size: undefined },
@@ -109,7 +122,7 @@ export function change(old: RunOptions, next: RunOptions): RunOptions {
 }
 
 /** What is different about the next run, in a few words. */
-export function changesLabel(o: RunOptions): string {
+export function changesLabel({ mode: _shown, ...o }: RunOptions): string {
   const level = o.effort && LEVELS[levelOf(o.effort)]?.name;
   const off = PARTS.filter((p) => p.get(o) === false).length;
   const said = [

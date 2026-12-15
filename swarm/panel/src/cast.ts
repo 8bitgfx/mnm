@@ -6,6 +6,8 @@ export type OrbState = "ghost" | JobStatus;
 export interface Orb {
   readonly key: string;
   readonly name: string;
+  /** What to call them in a message. Null when there is nobody to talk to. */
+  readonly to: string | null;
   readonly model: string | null;
   readonly state: OrbState;
   readonly big: boolean;
@@ -26,11 +28,11 @@ const at = (d: Draft, turn: number, r: number): Orb => ({
 });
 
 const ROLE: Record<string, string> = {
-  Questioner: "Asks if this is the right thing to build",
+  Questioner: "Asks if this is the right question",
   Scout: "Looks for things that already exist",
-  Lead: "Makes the plan",
+  Lead: "Makes the plan and settles it",
   Reviewer: "Looks for bugs",
-  Referee: "Checks the team did what you asked",
+  Referee: "Tries to prove the result wrong",
   Judge: "Decides whether the code or the test is wrong",
   "Harsh test writer": "Writes tough tests to catch mistakes",
 };
@@ -47,6 +49,7 @@ function speakers(run: RunState): Draft[] {
     all.set(s.who, {
       key: s.who,
       name: shortName(s.who),
+      to: s.who,
       model: s.model ?? null,
       big: true,
       state: s.ok === false ? "failed" : "done",
@@ -61,6 +64,7 @@ function speakers(run: RunState): Draft[] {
     all.set(t.who, {
       key: t.who,
       name: shortName(t.who),
+      to: t.who,
       model: t.model ?? old?.model ?? null,
       big: true,
       state: "working",
@@ -87,6 +91,7 @@ export function cast(run: RunState, models: ModelsResponse | null): Orb[] {
       key: j.id,
       lane: j.lane,
       name: j.label,
+      to: j.label,
       model: j.model,
       big: false,
       state: j.status,
@@ -105,6 +110,7 @@ export function cast(run: RunState, models: ModelsResponse | null): Orb[] {
           key: `${lane.id} ${title}`,
           lane: lane.id,
           name: title,
+          to: null,
           model: null,
           big: false,
           state: "ghost",
@@ -148,6 +154,7 @@ function team(models: ModelsResponse | null): Orb[] {
       {
         key: id,
         name: "",
+        to: null,
         model: id,
         big: true,
         state: "done",
@@ -164,10 +171,16 @@ function team(models: ModelsResponse | null): Orb[] {
 
 export interface Progress {
   readonly plan: number;
-  readonly build: number;
+  /** Null when nothing gets built: plan mode. */
+  readonly build: number | null;
   readonly check: number;
 }
 export function progress(run: RunState): Progress {
+  if (run.mode === "plan") {
+    if (run.endedAt) return { plan: 1, build: null, check: 1 };
+    const [plan, check] = { questions: [0.3, 0], plan: [0.7, 0], review: [1, 0.5] }[run.phase ?? ""] ?? [0, 0];
+    return { plan: plan!, build: null, check: check! };
+  }
   if (run.endedAt && run.ok) return { plan: 1, build: 1, check: 1 };
   const { done, total } = jobCounts(run);
   const built = total ? Math.min(1, done / total) : 0;
@@ -198,13 +211,21 @@ const TITLE: Record<string, string> = {
   review: "Checking",
 };
 
+const DECIDING: Record<string, string> = { questions: "Thinking", plan: "Working it out", review: "Testing the answer" };
+
 export function headline(run: RunState, down: boolean, waking = false): { title: string; sub: string } {
   if (down && waking) return { title: "Waking up", sub: "MnM is starting." };
   if (down) return { title: "Asleep", sub: "MnM isn't running." };
   if (!run.startedAt) return { title: "Ready", sub: "Your team is waiting." };
+  const gaps = Array.isArray(run.end?.unproven) && run.end.unproven.length > 0;
+  if (run.endedAt && run.mode === "plan") {
+    if (!run.end?.answer) return { title: "Stopped", sub: "There is no answer." };
+    if (!run.ok) return { title: "Be careful", sub: "Part of the answer didn't hold." };
+    return { title: "Decided", sub: gaps ? "Not all of it could be shown." : "It held when others tested it." };
+  }
   if (run.endedAt) {
     return run.ok
-      ? { title: "Done", sub: Array.isArray(run.end?.unproven) && run.end.unproven.length ? "Not everything could be checked." : "Everything passed." }
+      ? { title: "Done", sub: gaps ? "Not everything could be checked." : "Everything passed." }
       : { title: "Needs a look", sub: "Some things didn't work." };
   }
   const open = openQuestions(run).length;
@@ -213,7 +234,7 @@ export function headline(run: RunState, down: boolean, waking = false): { title:
   }
   const n = run.thinking.length + jobCounts(run).working;
   return {
-    title: TITLE[run.phase ?? ""] ?? "Starting",
+    title: (run.mode === "plan" ? DECIDING : TITLE)[run.phase ?? ""] ?? "Starting",
     sub: n ? `${n} ${n === 1 ? "AI" : "AIs"} working` : "One moment.",
   };
 }

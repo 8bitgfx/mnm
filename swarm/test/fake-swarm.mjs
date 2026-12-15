@@ -53,10 +53,10 @@ export const lastRun = () =>
 /** One run on a new project (or `o.dir`), with these agents and answers. */
 export async function swarm(over, answers, o = {}) {
   fs.mkdirSync(process.env.MNM_HOME, { recursive: true });
-  fs.writeFileSync(path.join(process.env.MNM_HOME, "swarm.json"), JSON.stringify(o.config ?? {}));
+  fs.writeFileSync(path.join(process.env.MNM_HOME, "swarm.json"), JSON.stringify({ mode: "build", ...o.config }));
   const t3 = install({ agents: script(over), answers, replay: o.replay });
   await import(`../mnm-swarm.ts?${++n}`);
   const dir = o.dir ?? project();
-  const out = await t3.run({ project: dir, goal: "Add numbers", ...(o.options ? { options: o.options } : {}) }, `run-${n}`);
+  const out = await t3.run({ project: dir, goal: "Add numbers", ...(o.options ? { options: o.options } : {}), ...o.payload }, `run-${n}`);
   return { out, t3, dir, events: lastRun(), names: t3.seen.map((s) => s.name), show: (f) => git(dir, "show", `${out.branch}:${f}`) };
 }

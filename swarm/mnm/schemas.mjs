@@ -32,6 +32,23 @@ export const Plan = talk(planned);
 export const Stances = talk({ stances: list(S.Struct({ about: Text, stance: Stance, text: Text })) });
 export const Settled = talk({ ...planned, rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })) });
 
+// ---- Plan mode: an answer instead of a build ----
+
+const Claim = S.Struct({ text: Text, how: Text, check: maybe(Text) });
+const decided = {
+  decision: Text, why: Text, claims: list(Claim), rejected: list(S.Struct({ option: Text, why: Text })),
+  unsure: list(Text), next: list(Text), worktree: Text,
+};
+export const Decision = talk(decided);
+export const Final = talk({ ...decided, rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })) });
+export const Tested = talk({
+  verdicts: list(S.Struct({ n: S.Number, state: S.Literals(["held", "broken", "unclear"]), how: Text })), missing: list(Text),
+});
+export const Answer = S.Struct({
+  decision: Text, why: Text, claims: list(S.Struct({ text: Text, state: S.Literals(["checked", "wrong", "unsure"]), how: Text, check: maybe(Text) })),
+  rejected: list(S.Struct({ option: Text, why: Text })), unsure: list(Text), next: list(Text), proof: maybe(Text),
+});
+
 // ---- Managers and builders ----
 
 const posts = maybe(list(S.Struct({ to: Text, text: Text })));
@@ -55,9 +72,13 @@ export const Verdicts = talk({ verdicts: list(S.Struct({ n: S.Number, real: S.Bo
 
 // ---- The run itself ----
 
-export const Payload = S.Struct({ project: Text, goal: Text, options: maybe(S.Any) });
+export const Payload = S.Struct({
+  project: Text, goal: Text, options: maybe(S.Any),
+  notes: maybe(Text), // what the agent that hands the work over already knows
+  from: maybe(S.Literals(["user", "agent"])),
+});
 export const Result = S.Struct({
   branch: Text, ok: S.Boolean, summary: Text, size: Text, checks: list(Text), unfinished: list(Text),
   droppedTests: list(Text), openFindings: list(Text), notes: list(Text), unproven: list(Text),
-  score: maybe(S.Struct({ before: S.NullOr(S.Number), after: S.NullOr(S.Number), tries: S.Number })),
+  score: maybe(S.Struct({ before: S.NullOr(S.Number), after: S.NullOr(S.Number), tries: S.Number })), answer: maybe(Answer),
 });
