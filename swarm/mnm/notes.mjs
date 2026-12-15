@@ -5,18 +5,25 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { home } from "./config.mjs";
+import { jsonLines, readText } from "./files.mjs";
 
 const hash = (s, n = 10) => crypto.createHash("sha256").update(s).digest("hex").slice(0, n);
 /** One line, no control characters, no tags that could close the fence around it. */
-export const flat = (s, n) => { const t = String(s ?? "").replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/[<>]/g, (c) => (c === "<" ? "‹" : "›")).replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+export function flat(s, n) {
+  const t = String(s ?? "").replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ")
+    .replace(/[<>]/g, (c) => (c === "<" ? "‹" : "›")).replace(/\s+/g, " ").trim();
+  return t.length > n ? t.slice(0, n - 1) + "…" : t;
+}
 const norm = (f) => String(f).replace(/\\/g, "/").replace(/^\.\//, "");
 
 export const bookFile = (root) => {
   // One folder can have several names: a link, or a short one on Windows (RUNNER~1). They all mean the same book.
   let real = path.resolve(root); try { real = fs.realpathSync.native(real); } catch {}
-  const at = real.replace(/\\/g, "/");
-  return path.join(home(), "projects", `${path.basename(at).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30)}-${hash(at.toLowerCase(), 8)}`, "notes.jsonl");
+  const at = real.replace(/\\/g, "/"), name = path.basename(at).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30);
+  return path.join(home(), "projects", `${name}-${hash(at.toLowerCase(), 8)}`, "notes.jsonl");
 };
+const append = (root, entry) => fs.appendFileSync(bookFile(root), JSON.stringify(entry) + "\n");
+const now = () => new Date().toISOString();
 
 export const KINDS = {
   goal: "what the user wanted", decision: "decided", deadend: "tried, did not work", gotcha: "watch out", result: "how a run ended", open: "left open",
@@ -32,28 +39,26 @@ export function write(root, n, blobs = {}) {
   if (!text) return null;
   const files = [...new Set((n.files ?? []).map(norm))].slice(0, 8);
   const id = `n_${hash(`${n.kind}|${text.toLowerCase()}`)}`;
-  const file = bookFile(root);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.appendFileSync(file, JSON.stringify({
-    id, at: new Date().toISOString(), kind: n.kind, text, why: flat(n.why, 300) || undefined, files, by: n.by, run: n.run, proven: !!n.proven,
+  fs.mkdirSync(path.dirname(bookFile(root)), { recursive: true });
+  append(root, {
+    id, at: now(), kind: n.kind, text, why: flat(n.why, 300) || undefined, files, by: n.by, run: n.run, proven: !!n.proven,
     blobs: Object.fromEntries(files.filter((f) => blobs[f]).map((f) => [f, blobs[f]])),
-  }) + "\n");
+  });
   return id;
 }
 
-export const forget = (root, id, why) => fs.appendFileSync(bookFile(root), JSON.stringify({ op: "forget", id, why: flat(why, 200), at: new Date().toISOString() }) + "\n");
+export const forget = (root, id, why) => append(root, { op: "forget", id, why: flat(why, 200), at: now() });
 
 /** An agent found out that a note is wrong. It stays, marked, until someone settles it: the agent may be the one who is wrong. */
-export const dispute = (root, id, why, by) => fs.appendFileSync(bookFile(root), JSON.stringify({ op: "dispute", id, why: flat(why, 200), by, at: new Date().toISOString() }) + "\n");
+export const dispute = (root, id, why, by) => append(root, { op: "dispute", id, why: flat(why, 200), by, at: now() });
+
 /** What earlier runs left unfinished, newest first. */
 export const open = (root) => all(root).filter((n) => n.kind === "open").reverse();
 
+/** Every note that still stands, oldest first. */
 export function all(root) {
-  let text = "";
-  try { text = fs.readFileSync(bookFile(root), "utf8"); } catch {}
   const book = new Map();
-  for (const line of text.split("\n")) {
-    let n; try { n = JSON.parse(line); } catch { continue; } // a torn last line must not lose the rest
+  for (const n of jsonLines(readText(bookFile(root)))) {
     if (n.op === "forget") { book.delete(n.id); continue; }
     if (n.op === "dispute") { if (book.has(n.id)) book.get(n.id).disputed = `${n.why} (${n.by})`; continue; }
     if (!KINDS[n.kind]) continue;
@@ -66,7 +71,8 @@ export function all(root) {
   return [...book.values()];
 }
 
-const STOP = new Set("about after also been before being could does each every from have into just made make more must only other should some such than that their them then there these they this those user users very want what when where which while will with work would your".split(" "));
+const STOP = new Set(`about after also been before being could does each every from have into just made make more must only other should some
+such than that their them then there these they this those user users very want what when where which while will with work would your`.split(/\s/));
 const words = (s) => new Set((String(s).toLowerCase().match(/[\p{L}\p{N}_]{4,}/gu) ?? []).filter((w) => !STOP.has(w)));
 
 /**
@@ -103,10 +109,18 @@ export function recall(root, { as, text = "", files = [], blobs = null, size = 1
   const out = [];
   let left = size;
   for (const { n, changed } of scored) {
-    const line = `- [${KINDS[n.kind]}${n.seen > 1 ? `, ${n.seen} runs` : ""}${n.proven ? "" : ", unchecked"}${as === "build" ? `, ${n.id}` : ""}] ${n.text}${n.why ? ` Why: ${n.why}` : ""}${n.disputed ? ` BUT someone found this wrong: ${n.disputed}` : ""}${n.files.length ? ` (${n.files.slice(0, 3).join(", ")}${changed ? "; changed since, check first" : ""})` : ""} ${n.at.slice(0, 10)}`;
+    const line = asLine(n, changed, as === "build");
     if (line.length + 1 > left) continue;
     left -= line.length + 1;
     out.push(line);
   }
   return out.join("\n");
+}
+
+/** A builder also gets the note's id, to say which one is wrong. */
+function asLine(n, changed, withId) {
+  const tags = [KINDS[n.kind], n.seen > 1 && `${n.seen} runs`, !n.proven && "unchecked", withId && n.id].filter(Boolean).join(", ");
+  const why = n.why ? ` Why: ${n.why}` : "", wrong = n.disputed ? ` BUT someone found this wrong: ${n.disputed}` : "";
+  const files = n.files.length ? ` (${n.files.slice(0, 3).join(", ")}${changed ? "; changed since, check first" : ""})` : "";
+  return `- [${tags}] ${n.text}${why}${wrong}${files} ${n.at.slice(0, 10)}`;
 }

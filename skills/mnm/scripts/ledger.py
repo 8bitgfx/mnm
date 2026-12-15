@@ -223,25 +223,22 @@ def verify_audit_log(audit_log_path: Optional[str], audit_id: Optional[str] = No
     return "MISSING", None
 
 
+def best_at_scale(rows: List[dict], scale: str, goal: str) -> Optional[dict]:
+    """The best valid KEEP/BASELINE row of one scale."""
+    valid = [r for r in rows if r.get("decision") in VALID_CHAMPION_DECISIONS and (r.get("scale") or "full") == scale]
+    if not valid:
+        return None
+    return (min if goal == "min" else max)(valid, key=lambda r: float(r["metric_val"]))
+
+
 def select_champions(rows: List[dict], goal: str) -> Tuple[Dict[str, dict], Optional[dict]]:
     """Return (best_by_scale, headline_champion) strictly from valid KEEP/BASELINE rows.
 
     Never lets a `tiny` or `mid` proxy steal the headline crown from a verified `full` run,
     and never crowns BLOCKED / PROVISIONAL / INFO_GAIN / REVERT rows.
     """
-    by_scale: Dict[str, dict] = {}
-    for scale in ("tiny", "mid", "full"):
-        valid = [
-            r
-            for r in rows
-            if r.get("decision") in VALID_CHAMPION_DECISIONS and (r.get("scale") or "full") == scale
-        ]
-        if valid:
-            by_scale[scale] = (
-                min(valid, key=lambda r: float(r["metric_val"]))
-                if goal == "min"
-                else max(valid, key=lambda r: float(r["metric_val"]))
-            )
+    best = {scale: best_at_scale(rows, scale, goal) for scale in ("tiny", "mid", "full")}
+    by_scale = {scale: row for scale, row in best.items() if row}
     headline = by_scale.get("full") or by_scale.get("mid") or by_scale.get("tiny")
     return by_scale, headline
 
@@ -322,69 +319,34 @@ def read_rows(tsv_path: str) -> List[dict]:
     return rows
 
 
-def cmd_log(args: argparse.Namespace) -> None:
-    meta, rows = load_meta_and_rows(args.file)
-    goal = meta["goal"]
-    min_delta = float(meta["min_delta"])
-    budget_s = float(meta["budget_s"])
-    stall_limit = int(meta["stall_limit"])
-    dummy_val = meta.get("dummy_val")
-    max_gap = meta.get("max_gap")
-    sec_goal = meta.get("secondary_goal") or "max"
-    sec_metric_name = meta.get("secondary_metric") or "secondary"
+INFO_KINDS = ("ablation", "falsification", "diagnostic")  # runs that teach something; they never compete for the crown
 
-    # Scale-scoped valid baselines/champions ONLY (never compare tiny vs full)
-    same_scale_valid = [
-        r
-        for r in rows
-        if r.get("decision") in VALID_CHAMPION_DECISIONS and (r.get("scale") or "full") == args.scale
-    ]
-    eff_threshold = max(min_delta, 1.5 * args.std) if args.std is not None else min_delta
 
-    best_row_before = None
-    if same_scale_valid:
-        best_row_before = (
-            min(same_scale_valid, key=lambda r: float(r["metric_val"]))
-            if goal == "min"
-            else max(same_scale_valid, key=lambda r: float(r["metric_val"]))
-        )
+def raw_decision(args: argparse.Namespace, best: Optional[dict], goal: str, threshold: float) -> Tuple[str, float]:
+    """(decision, gain) from the metric alone, before any alarm. `best` is the champion of the same scale."""
+    if best is None:
+        return ("INFO_GAIN" if args.kind in INFO_KINDS else "BASELINE"), 0.0
+    best_val = float(best["metric_val"])
+    gain = signed_gain(args.metric_val, best_val, goal)
+    if args.kind in INFO_KINDS:
+        return "INFO_GAIN", gain
+    if is_better(args.metric_val, best_val, goal, min_delta=threshold):
+        return "KEEP", gain
+    if is_better(args.metric_val, best_val, goal, min_delta=0.0):
+        return "NOISE_REVERT", gain
+    return "REVERT", gain
 
-    is_info_kind = args.kind in ("ablation", "falsification", "diagnostic")
-    if best_row_before is None:
-        delta = 0.0
-        raw_decision = "INFO_GAIN" if is_info_kind else "BASELINE"
-    else:
-        best_before = float(best_row_before["metric_val"])
-        delta = signed_gain(args.metric_val, best_before, goal)
-        if is_info_kind:
-            raw_decision = "INFO_GAIN"
-        elif is_better(args.metric_val, best_before, goal, min_delta=eff_threshold):
-            raw_decision = "KEEP"
-        elif is_better(args.metric_val, best_before, goal, min_delta=0.0):
-            raw_decision = "NOISE_REVERT"
-        else:
-            raw_decision = "REVERT"
 
-    audit_log_path = args.audit_log or meta.get("audit_log")
-    audit_status, audit_detail = verify_audit_log(audit_log_path, args.audit_id)
-    if audit_status == "VERIFIED":
-        leak_field = f"verified:{audit_detail}"
-    elif audit_status == "KILL":
-        leak_field = f"kill:{audit_detail}"
-    elif args.leak_checked:
-        leak_field = "unverified_flag"
-    else:
-        leak_field = "no"
-
-    sec_val = parse_secondary_val(args.secondary_val, args.secondary or "")
-
+def run_alarms(args: argparse.Namespace, meta: dict, decision: str, audit_status: str, audit_detail: Optional[str]) -> List[str]:
+    """What is wrong with this run on its own: slow, fake, overfit, unaudited, not significant."""
     alarms = []
-    if args.wall_s > budget_s:
-        alarms.append(f"SLOW({args.wall_s:.2f}s>{budget_s:.1f}s)")
-    if raw_decision in ("KEEP", "BASELINE") and args.wall_s < 0.001 and not is_info_kind:
+    goal, dummy_val, max_gap = meta["goal"], meta.get("dummy_val"), meta.get("max_gap")
+    if args.wall_s > float(meta["budget_s"]):
+        alarms.append(f"SLOW({args.wall_s:.2f}s>{float(meta['budget_s']):.1f}s)")
+    if decision in ("KEEP", "BASELINE") and args.wall_s < 0.001 and args.kind not in INFO_KINDS:
         alarms.append("ZERO_WALL_CHEAT")
     if (
-        raw_decision not in ("BASELINE", "INFO_GAIN")
+        decision not in ("BASELINE", "INFO_GAIN")
         and dummy_val is not None
         and not is_better(args.metric_val, float(dummy_val), goal, 0.0)
     ):
@@ -395,50 +357,46 @@ def cmd_log(args: argparse.Namespace) -> None:
             alarms.append(f"OVERFIT_GAP({overfit_gap:.4f}>{float(max_gap):.4f})")
     if audit_status == "KILL":
         alarms.append(f"AUDIT_KILL_PRESENT({audit_detail})")
-    if raw_decision == "KEEP" and args.scale == "full" and args.n_seeds < 2:
+    if decision == "KEEP" and args.scale == "full" and args.n_seeds < 2:
         alarms.append(f"SINGLE_SEED_FULL(n_seeds={args.n_seeds})")
-    if raw_decision == "KEEP" and args.scale == "full":
+    if decision == "KEEP" and args.scale == "full":
         if audit_status == "MISSING" and args.leak_checked:
             alarms.append("UNVERIFIED_LEAK_FLAG")
         elif audit_status == "MISSING":
             alarms.append("UNAUDITED_FULL")
-    if raw_decision == "KEEP" and args.p_value is not None and args.p_value >= 0.05:
+    if decision == "KEEP" and args.p_value is not None and args.p_value >= 0.05:
         alarms.append(f"NOT_SIGNIFICANT(p={args.p_value:.4f}>=0.05)")
+    return alarms
 
-    # Deterministic CALIBRATION_ONLY check (supports named ranking keys OR explicit --secondary-val)
-    if raw_decision == "KEEP" and best_row_before is not None:
-        cal_flagged = False
-        new_map = parse_secondary_map(args.secondary or "")
-        prev_map = parse_secondary_map(best_row_before.get("secondary") or "")
-        for k in sorted(RANKING_KEYS & new_map.keys() & prev_map.keys()):
-            if new_map[k] <= prev_map[k] + 1e-9:
-                alarms.append(f"CALIBRATION_ONLY({k} {new_map[k]:.4f}<={prev_map[k]:.4f})")
-                cal_flagged = True
-                break
-        if not cal_flagged and sec_val is not None:
-            prev_sec = parse_secondary_val(
-                float(best_row_before["secondary_val"]) if best_row_before.get("secondary_val") else None,
-                best_row_before.get("secondary") or "",
-            )
-            if prev_sec is not None:
-                sec_gain = signed_gain(sec_val, prev_sec, sec_goal)
-                if sec_gain <= 1e-6:
-                    alarms.append(f"CALIBRATION_ONLY({sec_metric_name} {sec_gain:+.4f})")
 
-    if raw_decision == "NOISE_REVERT":
-        alarms.append(f"UNDER_NOISE_FLOOR(+{delta:.4f}<{eff_threshold:.4f})")
+def calibration_alarm(args: argparse.Namespace, meta: dict, best: dict, sec_val: Optional[float]) -> Optional[str]:
+    """Deterministic CALIBRATION_ONLY check (supports named ranking keys OR explicit --secondary-val)"""
+    new_map = parse_secondary_map(args.secondary or "")
+    prev_map = parse_secondary_map(best.get("secondary") or "")
+    for k in sorted(RANKING_KEYS & new_map.keys() & prev_map.keys()):
+        if new_map[k] <= prev_map[k] + 1e-9:
+            return f"CALIBRATION_ONLY({k} {new_map[k]:.4f}<={prev_map[k]:.4f})"
+    if sec_val is None:
+        return None
+    prev_sec = parse_secondary_val(float(best["secondary_val"]) if best.get("secondary_val") else None, best.get("secondary") or "")
+    if prev_sec is None:
+        return None
+    sec_gain = signed_gain(sec_val, prev_sec, meta.get("secondary_goal") or "max")
+    return f"CALIBRATION_ONLY({meta.get('secondary_metric') or 'secondary'} {sec_gain:+.4f})" if sec_gain <= 1e-6 else None
 
-    # Enforce integrity gates on final decision (invalid runs NEVER become KEEP champion)
-    decision = raw_decision
-    if decision in ("KEEP", "BASELINE") and not args.force_decision:
-        if any(a.startswith(HARD_BLOCK_ALARMS) for a in alarms):
-            decision = "BLOCKED"
-        elif decision == "KEEP" and any(a.startswith(PROVISIONAL_ALARMS) for a in alarms):
-            decision = "PROVISIONAL"
 
-    if args.force_decision:
-        decision = args.force_decision
+def gated_decision(decision: str, alarms: List[str]) -> str:
+    """Enforce integrity gates on final decision (invalid runs NEVER become KEEP champion)"""
+    if decision in ("KEEP", "BASELINE") and any(a.startswith(HARD_BLOCK_ALARMS) for a in alarms):
+        return "BLOCKED"
+    if decision == "KEEP" and any(a.startswith(PROVISIONAL_ALARMS) for a in alarms):
+        return "PROVISIONAL"
+    return decision
 
+
+def streak_alarms(rows: List[dict], decision: str, stall_limit: int) -> List[str]:
+    """Too many runs in a row without a KEEP, or that only diagnose."""
+    alarms = []
     # Compute STALL streak ONLY over optimizing runs (INFO_GAIN doesn't penalize STALL)
     opt_stall_streak = 0
     if decision not in ("KEEP", "BASELINE", "INFO_GAIN"):
@@ -463,9 +421,42 @@ def cmd_log(args: argparse.Namespace) -> None:
                 break
         if diag_streak >= 4:
             alarms.append(f"DIAGNOSTIC_DRIFT({diag_streak}_INFO_RUNS)")
+    return alarms
+
+
+def cmd_log(args: argparse.Namespace) -> None:
+    meta, rows = load_meta_and_rows(args.file)
+    goal = meta["goal"]
+    min_delta = float(meta["min_delta"])
+    threshold = max(min_delta, 1.5 * args.std) if args.std is not None else min_delta
+
+    # Scale-scoped valid baselines/champions ONLY (never compare tiny vs full)
+    best = best_at_scale(rows, args.scale, goal)
+    raw, delta = raw_decision(args, best, goal, threshold)
+
+    audit_status, audit_detail = verify_audit_log(args.audit_log or meta.get("audit_log"), args.audit_id)
+    if audit_status == "VERIFIED":
+        leak_field = f"verified:{audit_detail}"
+    elif audit_status == "KILL":
+        leak_field = f"kill:{audit_detail}"
+    elif args.leak_checked:
+        leak_field = "unverified_flag"
+    else:
+        leak_field = "no"
+
+    sec_val = parse_secondary_val(args.secondary_val, args.secondary or "")
+    alarms = run_alarms(args, meta, raw, audit_status, audit_detail)
+    calibration = calibration_alarm(args, meta, best, sec_val) if raw == "KEEP" and best is not None else None
+    if calibration:
+        alarms.append(calibration)
+    if raw == "NOISE_REVERT":
+        alarms.append(f"UNDER_NOISE_FLOOR(+{delta:.4f}<{threshold:.4f})")
+
+    decision = args.force_decision or gated_decision(raw, alarms)
+    alarms += streak_alarms(rows, decision, int(meta["stall_limit"]))
 
     alarm_str = "; ".join(alarms) if alarms else "OK"
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ts = jsonl.now()
     git_sha = args.git_sha or detect_git_sha()
     std_str = f"{args.std:.6f}" if args.std is not None else ""
     tr_str = f"{args.train_val:.6f}" if args.train_val is not None else ""
@@ -511,11 +502,17 @@ def cmd_log(args: argparse.Namespace) -> None:
         post_watchdog(args.chat_dir, args.exp, decision, alarms)
 
 
+def overview(rows: List[dict], goal: str) -> Tuple[Optional[dict], List[Tuple[str, dict]], float]:
+    """(headline champion, the best run of every other scale, total compute in seconds)"""
+    by_scale, headline = select_champions(rows, goal)
+    others = [(sc, by_scale[sc]) for sc in ("full", "mid", "tiny") if sc in by_scale and by_scale[sc] is not headline]
+    return headline, others, sum(float(r.get("wall_s") or 0.0) for r in rows)
+
+
 def cmd_status(args: argparse.Namespace) -> None:
     meta, rows = load_meta_and_rows(args.file)
     goal = meta["goal"]
-    by_scale, headline = select_champions(rows, goal)
-    total_wall = sum(float(r.get("wall_s") or 0.0) for r in rows)
+    headline, others, total_wall = overview(rows, goal)
     print(
         f"Metric: {meta['metric']} ({goal}, split={meta.get('split_type', 'unspecified')}) | "
         f"Runs: {len(rows)} | Total compute: {total_wall:.2f}s | Budget/run: {meta['budget_s']}s"
@@ -526,10 +523,8 @@ def cmd_status(args: argparse.Namespace) -> None:
             f"Champion ({headline.get('scale', 'full')}): "
             f"{headline['exp_id']} = {float(headline['metric_val']):.4f}{sec} ({headline['hypothesis']})"
         )
-    for sc in ("full", "mid", "tiny"):
-        if sc in by_scale and by_scale[sc] is not headline:
-            b = by_scale[sc]
-            print(f"Best ({sc}): {b['exp_id']} = {float(b['metric_val']):.4f} ({b['hypothesis']})")
+    for sc, b in others:
+        print(f"Best ({sc}): {b['exp_id']} = {float(b['metric_val']):.4f} ({b['hypothesis']})")
 
     print("\nRecent runs:")
     for r in rows[-args.tail:]:
@@ -546,8 +541,7 @@ def cmd_status(args: argparse.Namespace) -> None:
 def cmd_report(args: argparse.Namespace) -> None:
     meta, rows = load_meta_and_rows(args.file)
     goal = meta["goal"]
-    by_scale, headline = select_champions(rows, goal)
-    total_wall = sum(float(r.get("wall_s") or 0.0) for r in rows)
+    headline, others, total_wall = overview(rows, goal)
     print(f"### MnM ML Ledger (`{meta['metric']}`, `{goal}`, split `{meta.get('split_type', 'unspecified')}`)")
     if headline:
         sec = f", {headline['secondary']}" if headline.get("secondary") else ""
@@ -555,10 +549,8 @@ def cmd_report(args: argparse.Namespace) -> None:
             f"- **Verified Champion (`{headline.get('scale', 'full')}`):** `{headline['exp_id']}` = "
             f"`{float(headline['metric_val']):.4f}`{sec} ({headline['hypothesis']}, git `{headline.get('git_sha', '?')}`)"
         )
-    for sc in ("full", "mid", "tiny"):
-        if sc in by_scale and by_scale[sc] is not headline:
-            b = by_scale[sc]
-            print(f"- **Best (`{sc}`):** `{b['exp_id']}` = `{float(b['metric_val']):.4f}` ({b['hypothesis']})")
+    for sc, b in others:
+        print(f"- **Best (`{sc}`):** `{b['exp_id']}` = `{float(b['metric_val']):.4f}` ({b['hypothesis']})")
     print(f"- **Runs:** {len(rows)} | **Total compute:** {total_wall:.2f}s | **Budget/run:** {meta['budget_s']}s\n")
     print("| Exp | Scale | Kind | Seeds | Val (±std) | Train | Secondary | p-val | Gain | Wall(s) | Decision | Alarm | Hypothesis |")
     print("| :--- | :--- | :--- | ---: | ---: | ---: | :--- | ---: | ---: | ---: | :--- | :--- | :--- |")

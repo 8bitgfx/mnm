@@ -12,6 +12,7 @@ import shutil
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+
 def config_path() -> Path:
     """Read on every use, so a process that sets MNM_CONFIG after importing this module still gets it."""
     return Path(os.environ.get("MNM_CONFIG") or Path.home() / ".mnm" / "config.json")
@@ -21,6 +22,7 @@ def __getattr__(name: str):  # mnmconfig.CONFIG_PATH stays available, but is nev
     if name == "CONFIG_PATH":
         return config_path()
     raise AttributeError(name)
+
 
 # Which family a model belongs to, and the CLI that runs it non-interactively.
 FAMILIES = (
@@ -155,8 +157,3 @@ def pick_role(role: str, builder_family: Optional[str], cfg: Optional[dict] = No
         if cheap:
             return dict(cheap[0], cross_family="n/a (cheap bulk role)", tier="cheap")
     return frontier
-
-
-def pick_scout(builder_family: Optional[str], cfg: Optional[dict] = None) -> Dict[str, str]:
-    """Scout runs on a frontier model, or on the first cheap one if the user allowed cheap_roles: ["scout"]."""
-    return pick_role("scout", builder_family, cfg)

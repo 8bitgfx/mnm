@@ -24,12 +24,13 @@ import re
 import sys
 import zlib
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from jsonl import now  # noqa: E402
 
 DATE_RE = re.compile(
     r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T\s]\d{1,2}:\d{2}(?::\d{2})?)?"
@@ -68,7 +69,7 @@ def write_receipt(audit_log: Optional[str], out: dict, input_files: Optional[Dic
         return
     p = Path(audit_log)
     p.parent.mkdir(parents=True, exist_ok=True)
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ts = now()
     hashes = {}
     for k, fpath in (input_files or {}).items():
         if fpath and Path(fpath).exists():
@@ -87,6 +88,14 @@ def write_receipt(audit_log: Optional[str], out: dict, input_files: Optional[Dic
 
     chain.append(p, [rec])
     out["audit_id"] = aid
+
+
+def finish(args: argparse.Namespace, out: dict, files: Optional[Dict[str, str]] = None, fail_on: Sequence[str] = ()) -> None:
+    """Every check ends here: save the receipt, print the result, and with --strict exit 2 on a verdict in `fail_on`."""
+    write_receipt(args.audit_log, out, files)
+    print(json.dumps(out, indent=2))
+    if out["verdict"] in fail_on and args.strict:
+        sys.exit(2)
 
 
 def pearson(xs: Sequence[float], ys: Sequence[float]) -> float:
@@ -214,31 +223,22 @@ def _betacf(a: float, b: float, x: float) -> float:
     qab = a + b
     qap = a + 1.0
     qam = a - 1.0
+
+    def nonzero(v: float) -> float:
+        return fpmin if abs(v) < fpmin else v
+
     c = 1.0
-    d = 1.0 - qab * x / qap
-    if abs(d) < fpmin:
-        d = fpmin
-    d = 1.0 / d
+    d = 1.0 / nonzero(1.0 - qab * x / qap)
     h = d
     for m in range(1, max_iter + 1):
         m2 = 2 * m
         aa = m * (b - m) * x / ((qam + m2) * (a + m2))
-        d = 1.0 + aa * d
-        if abs(d) < fpmin:
-            d = fpmin
-        c = 1.0 + aa / c
-        if abs(c) < fpmin:
-            c = fpmin
-        d = 1.0 / d
+        d = 1.0 / nonzero(1.0 + aa * d)
+        c = nonzero(1.0 + aa / c)
         h *= d * c
         aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
-        d = 1.0 + aa * d
-        if abs(d) < fpmin:
-            d = fpmin
-        c = 1.0 + aa / c
-        if abs(c) < fpmin:
-            c = fpmin
-        d = 1.0 / d
+        d = 1.0 / nonzero(1.0 + aa * d)
+        c = nonzero(1.0 + aa / c)
         delta = d * c
         h *= delta
         if abs(delta - 1.0) < eps:
@@ -269,15 +269,14 @@ def student_t_sf_two_sided(t_stat: float, df: int) -> float:
 def cmd_duplicates(args: argparse.Namespace) -> None:
     drop = {c.strip() for c in (args.drop_cols or "").split(",") if c.strip()}
 
-    with open(args.train, "r", encoding="utf-8", newline="") as f:
-        tr_reader = csv.DictReader(f)
-        tr_fields = [c for c in (tr_reader.fieldnames or []) if c not in drop]
-        tr_rows = list(tr_reader)
+    def load(path: str) -> Tuple[List[str], List[dict]]:
+        with open(path, "r", encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            fields = [c for c in (reader.fieldnames or []) if c not in drop]
+            return fields, list(reader)
 
-    with open(args.val, "r", encoding="utf-8", newline="") as f:
-        va_reader = csv.DictReader(f)
-        va_fields = [c for c in (va_reader.fieldnames or []) if c not in drop]
-        va_rows = list(va_reader)
+    tr_fields, tr_rows = load(args.train)
+    va_fields, va_rows = load(args.val)
 
     common_cols = sorted(set(tr_fields) & set(va_fields))
     schema_mismatch = sorted(set(tr_fields) ^ set(va_fields))
@@ -292,10 +291,7 @@ def cmd_duplicates(args: argparse.Namespace) -> None:
             "verdict": "INCONCLUSIVE",
             "reason": "Empty split or zero common columns after --drop-cols",
         }
-        write_receipt(args.audit_log, out, {"train": args.train, "val": args.val})
-        print(json.dumps(out, indent=2))
-        if args.strict:
-            sys.exit(2)
+        finish(args, out, {"train": args.train, "val": args.val}, fail_on=("INCONCLUSIVE",))
         return
 
     def hash_rows(rows: List[dict]) -> List[str]:
@@ -330,10 +326,7 @@ def cmd_duplicates(args: argparse.Namespace) -> None:
         "internal_val_duplicate_rows": internal_va_dups,
         "verdict": verdict,
     }
-    write_receipt(args.audit_log, out, {"train": args.train, "val": args.val})
-    print(json.dumps(out, indent=2))
-    if verdict == "KILL" and args.strict:
-        sys.exit(2)
+    finish(args, out, {"train": args.train, "val": args.val}, fail_on=("KILL",))
 
 
 def cmd_groups(args: argparse.Namespace) -> None:
@@ -364,10 +357,7 @@ def cmd_groups(args: argparse.Namespace) -> None:
             "verdict": "INCONCLUSIVE",
             "reason": "No non-empty group values found",
         }
-        write_receipt(args.audit_log, out, {"train": args.train, "val": args.val})
-        print(json.dumps(out, indent=2))
-        if args.strict:
-            sys.exit(2)
+        finish(args, out, {"train": args.train, "val": args.val}, fail_on=("INCONCLUSIVE",))
         return
 
     tr_set = set(tr_nonempty)
@@ -387,18 +377,20 @@ def cmd_groups(args: argparse.Namespace) -> None:
         "val_overlap_pct": round(pct, 4),
         "verdict": verdict,
     }
-    write_receipt(args.audit_log, out, {"train": args.train, "val": args.val})
-    print(json.dumps(out, indent=2))
-    if verdict == "KILL" and args.strict:
-        sys.exit(2)
+    finish(args, out, {"train": args.train, "val": args.val}, fail_on=("KILL",))
 
 
-def cmd_leak_scan(args: argparse.Namespace) -> None:
+def load_rows_with_target(args: argparse.Namespace) -> List[dict]:
     with open(args.csv, "r", encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
     if not rows or args.target not in rows[0]:
         print(f"ERROR: target column '{args.target}' not found in {args.csv}", file=sys.stderr)
         sys.exit(1)
+    return rows
+
+
+def cmd_leak_scan(args: argparse.Namespace) -> None:
+    rows = load_rows_with_target(args)
 
     raw_targets = [(r.get(args.target) or "").strip() for r in rows]
     valid_idx = [i for i, v in enumerate(raw_targets) if v and v.lower() not in ("nan", "na", "null", "none")]
@@ -411,10 +403,7 @@ def cmd_leak_scan(args: argparse.Namespace) -> None:
             "verdict": "INCONCLUSIVE",
             "reason": "Fewer than 10 valid target rows",
         }
-        write_receipt(args.audit_log, out, {"csv": args.csv})
-        print(json.dumps(out, indent=2))
-        if args.strict:
-            sys.exit(2)
+        finish(args, out, {"csv": args.csv}, fail_on=("INCONCLUSIVE",))
         return
 
     y_parsed = [parse_float(raw_targets[i]) for i in valid_idx]
@@ -432,10 +421,7 @@ def cmd_leak_scan(args: argparse.Namespace) -> None:
             "verdict": "INCONCLUSIVE",
             "reason": "Target column is constant",
         }
-        write_receipt(args.audit_log, out, {"csv": args.csv})
-        print(json.dumps(out, indent=2))
-        if args.strict:
-            sys.exit(2)
+        finish(args, out, {"csv": args.csv}, fail_on=("INCONCLUSIVE",))
         return
 
     if len(uniq_str) == 2:
@@ -540,10 +526,7 @@ def cmd_leak_scan(args: argparse.Namespace) -> None:
         "flagged": flagged,
         "verdict": verdict,
     }
-    write_receipt(args.audit_log, out, {"csv": args.csv})
-    print(json.dumps(out, indent=2))
-    if verdict in ("KILL", "INCONCLUSIVE") and args.strict:
-        sys.exit(2)
+    finish(args, out, {"csv": args.csv}, fail_on=("KILL", "INCONCLUSIVE"))
 
 
 def _categorical_lag1_stickiness(vals: Sequence[str]) -> Optional[float]:
@@ -559,11 +542,7 @@ def _categorical_lag1_stickiness(vals: Sequence[str]) -> Optional[float]:
 
 
 def cmd_temporal(args: argparse.Namespace) -> None:
-    with open(args.csv, "r", encoding="utf-8", newline="") as f:
-        rows = list(csv.DictReader(f))
-    if not rows or args.target not in rows[0]:
-        print(f"ERROR: target column '{args.target}' not found in {args.csv}", file=sys.stderr)
-        sys.exit(1)
+    rows = load_rows_with_target(args)
 
     n_rows = len(rows)
     y_raw = [(r.get(args.target) or "").strip() for r in rows]
@@ -624,8 +603,7 @@ def cmd_temporal(args: argparse.Namespace) -> None:
             "verdict": "INCONCLUSIVE",
             "reason": "Too few rows (<20) or insufficient scannable target/features to rule out temporal structure",
         }
-        write_receipt(args.audit_log, out, {"csv": args.csv})
-        print(json.dumps(out, indent=2))
+        finish(args, out, {"csv": args.csv})
         return
 
     sequential = (y_checked and y_ac1 >= args.threshold) or (max_feat_ac1 >= max(args.threshold, 0.70))
@@ -652,8 +630,7 @@ def cmd_temporal(args: argparse.Namespace) -> None:
         "recommended_split": rec_split,
         "verdict": verdict,
     }
-    write_receipt(args.audit_log, out, {"csv": args.csv})
-    print(json.dumps(out, indent=2))
+    finish(args, out, {"csv": args.csv})
 
 
 def cmd_calibration(args: argparse.Namespace) -> None:
@@ -718,8 +695,7 @@ def cmd_calibration(args: argparse.Namespace) -> None:
         "top_5pct_bias": round(hi_bias, 6),
         "verdict": "OK",
     }
-    write_receipt(args.audit_log, out, {"y_true": args.y_true, "y_prob": args.y_prob})
-    print(json.dumps(out, indent=2))
+    finish(args, out, {"y_true": args.y_true, "y_prob": args.y_prob})
 
 
 def cmd_significance(args: argparse.Namespace) -> None:
@@ -766,8 +742,7 @@ def cmd_significance(args: argparse.Namespace) -> None:
             "note": "ZERO_VARIANCE_DIFF",
             "verdict": verdict,
         }
-        write_receipt(args.audit_log, out, {"base": args.base, "cand": args.cand})
-        print(json.dumps(out, indent=2))
+        finish(args, out, {"base": args.base, "cand": args.cand})
         return
 
     se = math.sqrt(var_hat / n)
@@ -791,8 +766,7 @@ def cmd_significance(args: argparse.Namespace) -> None:
         "two_sided_p": round(p_val, 6),
         "verdict": "SIGNIFICANT_WIN" if (mean_d > 0 and p_val < 0.05) else ("SIGNIFICANT_LOSS" if (mean_d < 0 and p_val < 0.05) else "NOT_SIGNIFICANT"),
     }
-    write_receipt(args.audit_log, out, {"base": args.base, "cand": args.cand})
-    print(json.dumps(out, indent=2))
+    finish(args, out, {"base": args.base, "cand": args.cand})
 
 
 def cmd_suite_check(args: argparse.Namespace) -> None:
@@ -851,8 +825,7 @@ def cmd_suite_check(args: argparse.Namespace) -> None:
         "flags": flags,
         "verdict": "UNIVERSAL_CLAIM_OK" if not flags else "QUALIFY_CLAIM",
     }
-    write_receipt(args.audit_log, out)
-    print(json.dumps(out, indent=2))
+    finish(args, out)
 
 
 # ---------------------------------------------------------------------------
@@ -900,12 +873,10 @@ def cmd_near_dup(args: argparse.Namespace) -> None:
     tr = load_items(args.train, args.field)
     va = load_items(args.val, args.field)
     files = {"train": args.train, "val": args.val}
+    hashed = files if all(Path(f).is_file() for f in files.values()) else None  # a folder has no single hash
     if not tr or not va:
         out = {"check": "near_dup", "train_items": len(tr), "val_items": len(va), "verdict": "INCONCLUSIVE", "reason": "Empty split or missing --field"}
-        write_receipt(args.audit_log, out, files if all(Path(f).is_file() for f in files.values()) else None)
-        print(json.dumps(out, indent=2))
-        if args.strict:
-            sys.exit(2)
+        finish(args, out, hashed, fail_on=("INCONCLUSIVE",))
         return
 
     tr_norm = [_normalize(t) for _, t in tr]
@@ -960,10 +931,7 @@ def cmd_near_dup(args: argparse.Namespace) -> None:
         "examples": examples,
         "verdict": verdict,
     }
-    write_receipt(args.audit_log, out, files if all(Path(f).is_file() for f in files.values()) else None)
-    print(json.dumps(out, indent=2))
-    if verdict == "KILL" and args.strict:
-        sys.exit(2)
+    finish(args, out, hashed, fail_on=("KILL",))
 
 
 def _ranks(xs: Sequence[float]) -> List[float]:
@@ -1049,8 +1017,7 @@ def cmd_judge_agreement(args: argparse.Namespace) -> None:
         verdict, reason = "INCONCLUSIVE", f"Only {n} items; label at least 30 (50-100 recommended)"
     out["verdict"] = verdict
     out["reason"] = reason
-    write_receipt(args.audit_log, out, files)
-    print(json.dumps(out, indent=2))
+    finish(args, out, files)
 
 
 def main() -> None:

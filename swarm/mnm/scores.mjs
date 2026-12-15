@@ -3,12 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { mergeRows, parseAA, parseArena, parseOpenRouter, parseVectara } from "./benchmarks.mjs";
 import { home } from "./config.mjs";
-import { benchmarksFor, mergeRows, parseAA, parseArena, parseOpenRouter, parseVectara } from "./benchmarks.mjs";
-
-export { benchmarksFor, parseAA };
-/** Old name, same data: the row for one model with `quality`, `speed` and `costPerTask` plus every other measure in `m`. */
-export const aaFor = benchmarksFor;
+import { jsonLines, readJson, readText } from "./files.mjs";
 
 const DAY = 86400000, HOUR = 3600000;
 const benchFile = () => path.join(home(), "benchmarks.json");
@@ -18,7 +15,7 @@ const HF = "https://datasets-server.huggingface.co/filter?dataset=lmarena-ai%2Fl
 const ARENA = [["text", "coding"], ["text", "instruction_following"], ["text", "hard_prompts"], ["webdev", "overall"], ["agent", "overall"]];
 
 /** Where the numbers come from. Data credit is shown wherever the numbers are. */
-export const SOURCES = [
+const SOURCES = [
   {
     id: "aa", key: "AA_API_KEY", credit: "Artificial Analysis, https://artificialanalysis.ai (free API, attribution required)",
     async load({ get, key }) {
@@ -58,7 +55,8 @@ export const SOURCES = [
     },
   },
   {
-    id: "openrouter", key: "OPENROUTER_API_KEY", credit: "OpenRouter benchmarks, https://openrouter.ai/docs/api/api-reference/benchmarks/list-benchmarks (needs an OpenRouter key)",
+    id: "openrouter", key: "OPENROUTER_API_KEY",
+    credit: "OpenRouter benchmarks, https://openrouter.ai/docs/api/api-reference/benchmarks/list-benchmarks (needs an OpenRouter key)",
     async load({ get, key }) {
       return parseOpenRouter(await get("https://openrouter.ai/api/v1/benchmarks?source=openrouter", { authorization: `Bearer ${key}` }));
     },
@@ -66,7 +64,7 @@ export const SOURCES = [
 ];
 
 /** A key from the environment, or from MnM's vault (encrypted by the operating system). */
-export function vaultKey(name) {
+function vaultKey(name) {
   if (process.env[name]) return process.env[name];
   if (!fs.existsSync(path.join(home(), "vault", "index.json"))) return null;
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -75,25 +73,23 @@ export function vaultKey(name) {
     return execFileSync("python", [vault, "get", name], { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
   } catch { return null; }
 }
-export const aaKey = () => vaultKey("AA_API_KEY");
+
+/** The last good copy of each source: { id: { at, rows, tried? } }. */
+const cached = () => readJson(benchFile())?.sources ?? {};
 
 /**
  * Merged benchmark rows from every source that answers. Never throws: a source that fails keeps its last good copy,
  * and with nothing at all the swarm still runs on its own record. Each source is fetched at most once a day.
  */
 export async function loadBenchmarks({ key, keys = {}, fetcher = fetch, now = Date.now(), sources = SOURCES } = {}) {
-  let cache = {};
-  try { cache = JSON.parse(fs.readFileSync(benchFile(), "utf8")).sources ?? {}; } catch {}
-  const get = async (url, headers) => {
+  const cache = cached();
+  const load = async (url, headers) => {
     const r = await fetcher(url, { headers, signal: AbortSignal.timeout(20000) });
     if (!r.ok) throw new Error(`${url}: ${r.status}`);
-    return r.json();
+    return r;
   };
-  const text = async (url) => {
-    const r = await fetcher(url, { signal: AbortSignal.timeout(20000) });
-    if (!r.ok) throw new Error(`${url}: ${r.status}`);
-    return r.text();
-  };
+  const get = async (url, headers) => (await load(url, headers)).json();
+  const text = async (url) => (await load(url)).text();
   let changed = false;
   await Promise.all(sources.map(async (s) => {
     const c = cache[s.id];
@@ -121,29 +117,27 @@ export async function loadBenchmarks({ key, keys = {}, fetcher = fetch, now = Da
   return merged;
 }
 
-/** Same merged data under the old name, so callers need not change. */
-export const loadAA = loadBenchmarks;
-
 /** Credit lines for the sources that have data right now. */
 export function credits() {
-  let cache = {};
-  try { cache = JSON.parse(fs.readFileSync(benchFile(), "utf8")).sources ?? {}; } catch {}
+  const cache = cached();
   return SOURCES.filter((s) => Object.keys(cache[s.id]?.rows ?? {}).length).map((s) => s.credit);
 }
+
+// ---- Our own record: one line for each job a model did ----
 
 export function recordJob(job) {
   fs.mkdirSync(home(), { recursive: true });
   fs.appendFileSync(recordFile(), JSON.stringify({ at: new Date().toISOString(), ...job }) + "\n");
 }
 
+/** The last 2000 jobs, counted: { "model id|difficulty": { n, passed, seconds } }. */
 export function readRecord() {
-  let text = "";
-  try { text = fs.readFileSync(recordFile(), "utf8"); } catch {}
-  const out = {};
-  for (const line of text.split("\n").filter(Boolean).slice(-2000)) {
-    let j; try { j = JSON.parse(line); } catch { continue; }
+  const out = {}, last = readText(recordFile()).split("\n").filter(Boolean).slice(-2000);
+  for (const j of jsonLines(last.join("\n"))) {
     const r = (out[`${j.model}|${j.difficulty}`] ??= { n: 0, passed: 0, seconds: [] });
-    r.n++; if (j.ok) r.passed++; if (j.seconds > 0) r.seconds.push(j.seconds);
+    r.n++;
+    if (j.ok) r.passed++;
+    if (j.seconds > 0) r.seconds.push(j.seconds);
   }
   return out;
 }

@@ -5,8 +5,9 @@ import { api } from "./api";
 import { modelName } from "./brands";
 import { useHost } from "./host";
 import { loadActiveRun, refreshModels } from "./live";
+import { isOff, matches, PARTS, POWER, providerOf, sameEffort, slug, switchModel, toggleModel } from "./options";
 import { useInspectorData, useInspectorUi } from "./store";
-import type { RunOptions, SwarmConfig } from "./types";
+import type { SwarmConfig } from "./types";
 import { Sheet } from "./Sheet";
 import { AiLogo, Gauge, Switch } from "./ui";
 
@@ -15,55 +16,6 @@ const ROLES = [
   { id: "manager", name: "Managers", about: "Split the work up" },
   { id: "worker", name: "Builders", about: "Write the code" },
 ] as const;
-
-// One choice instead of five reasoning settings.
-type Effort = SwarmConfig["effort"];
-export const POWER: ReadonlyArray<readonly [string, Effort]> = [
-  ["Fast", { council: "medium", manager: "low", worker: { easy: "low", medium: "low", hard: "medium" } }],
-  ["Balanced", { council: "high", manager: "medium", worker: { easy: "low", medium: "medium", hard: "high" } }],
-  ["Best", { council: "max", manager: "high", worker: { easy: "low", medium: "medium", hard: "high" } }],
-];
-export const sameEffort = (a: Effort, b: Effort) =>
-  a.council === b.council &&
-  a.manager === b.manager &&
-  a.worker.easy === b.worker.easy &&
-  a.worker.medium === b.worker.medium &&
-  a.worker.hard === b.worker.hard;
-
-export const slug = (id: string) => id.slice(id.indexOf(":") + 1);
-export const matches = (pattern: string, model: string) =>
-  new RegExp(
-    `^${pattern
-      .split("*")
-      .map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-      .join(".*")}$`,
-    "i",
-  ).test(model);
-
-export const isOff = (config: SwarmConfig, id: string) =>
-  (config.off ?? []).some((p) => matches(p, id) || matches(p, slug(id)));
-
-/** The off list after switching one model of one provider. `ids` are all the models there are. */
-export function switchModel(off: ReadonlyArray<string>, ids: ReadonlyArray<string>, id: string, on: boolean): string[] {
-  if (!on) return [...new Set([...off, id])];
-  const hit = (p: string, m: string) => matches(p, m) || matches(p, slug(m));
-  // A pattern that covers more than this model keeps covering the others.
-  return [...new Set(off.flatMap((p) => (hit(p, id) ? ids.filter((m) => m !== id && hit(p, m)) : [p])))];
-}
-
-/** The role's list after switching one model. Patterns for models that aren't here now are kept. */
-export function toggleModel(
-  list: ReadonlyArray<string>,
-  models: ReadonlyArray<string>,
-  model: string,
-): string[] {
-  if (!list.some((p) => matches(p, model))) return [...list, model];
-  const next = list.flatMap((p) => {
-    const hits = models.filter((m) => matches(p, m));
-    return hits.includes(model) ? hits.filter((m) => m !== model) : [p];
-  });
-  return [...new Set(next)];
-}
 
 // Saves go out one at a time, so a slow one can't overwrite a newer one.
 let queue: Promise<unknown> = Promise.resolve();
@@ -76,19 +28,6 @@ function mergeConfig<T>(old: T, change: DeepPartial<T>): T {
   for (const [k, v] of Object.entries(change)) out[k] = mergeConfig(out[k], v as never);
   return out as T;
 }
-
-type Part = { name: string; about: string; get: (c: RunOptions | SwarmConfig) => boolean | undefined; set: (on: boolean) => RunOptions };
-/** What the team does. Here for every job, and under Setup for one. */
-export const PARTS: ReadonlyArray<Part> = [
-  { name: "Ask me questions", about: "Off: the team decides for you", get: (c) => c.ask, set: (ask) => ({ ask }) },
-  { name: "Debate the plan", about: "Others try to find holes in it", get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
-  { name: "Hidden tests", about: "Catch work that only looks done", get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
-  { name: "Managers check their part", about: "And order one round of fixes", get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
-  { name: "Beat the score", about: "When the goal is a number", get: (c) => c.improve, set: (improve) => ({ improve }) },
-  { name: "Final review", about: "Fresh eyes look for mistakes", get: (c) => c.review, set: (review) => ({ review }) },
-];
-
-export const providerOf = (m: { id: string; provider?: string }) => m.provider ?? m.id.split(":")[0] ?? "";
 
 export function Settings({ onClose }: { onClose: () => void }) {
   const base = useInspectorUi((s) => s.baseUrl);

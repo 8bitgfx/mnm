@@ -1,11 +1,17 @@
 // Which models are usable right now and how much quota is left. Read from T3 Code's status cache: no AI, no network.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { home } from "./config.mjs";
+import { home, t3Home } from "./config.mjs";
+import { readJson } from "./files.mjs";
 
 const EFFORT_IDS = ["effort", "reasoningEffort", "thought_level", "variant"];
-export const cacheDir = () => process.env.MNM_T3_CACHES || path.join(process.env.T3CODE_HOME || path.join(os.homedir(), ".t3"), "caches");
+const cacheDir = () => process.env.MNM_T3_CACHES || path.join(t3Home(), "caches");
+
+/** What T3 Code last saw of each provider, with its instanceId. Throws when T3 has no cache. */
+export const statuses = (dir = cacheDir()) => fs.readdirSync(dir).filter((f) => f.endsWith(".json")).flatMap((f) => {
+  const p = readJson(path.join(dir, f));
+  return p ? [{ ...p, instanceId: p.instanceId ?? f.slice(0, -5) }] : [];
+});
 
 const FAMILIES = [
   [/claude|fable|opus|sonnet|haiku/i, "anthropic"],
@@ -40,14 +46,16 @@ export function quotaFor(limits, model, now = Date.now()) {
   return worst;
 }
 
-const LIMIT = /usage[ _-]?limit|rate[ _-]?limit|quota (exceeded|reached|exhausted)|exceeded your .*quota|too many requests|\b429\b|insufficient (credits|balance|quota)|out of credits/i;
-export const isLimit = (reason) => LIMIT.test(String(reason ?? ""));
+const LIMIT = [
+  /usage[ _-]?limit|rate[ _-]?limit|too many requests|\b429\b/i,
+  /quota (exceeded|reached|exhausted)|exceeded your .*quota|insufficient (credits|balance|quota)|out of credits/i,
+];
+export const isLimit = (reason) => LIMIT.some((re) => re.test(String(reason ?? "")));
 
 const pauseFile = () => path.join(home(), "paused.json");
 /** Providers that said "limit reached" lately, as { instanceId: until (ms) }. */
-export function paused(now = Date.now()) {
-  try { return Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(pauseFile(), "utf8"))).filter(([, until]) => until > now)); } catch { return {}; }
-}
+export const paused = (now = Date.now()) =>
+  Object.fromEntries(Object.entries(readJson(pauseFile()) ?? {}).filter(([, until]) => until > now));
 /** Skip a provider for an hour after it hits a limit. Works for providers that never report how much is left. */
 export function pause(modelId, now = Date.now()) {
   fs.mkdirSync(home(), { recursive: true });
@@ -68,11 +76,9 @@ export function usageNote(p, now = Date.now()) {
 export function readModels(dir = cacheDir(), now = Date.now()) {
   if (!fs.existsSync(dir)) throw new Error(`T3 Code's provider cache is missing: ${dir}`);
   const out = [], off = paused(now);
-  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".json"))) {
-    let p;
-    try { p = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); } catch { continue; }
+  for (const p of statuses(dir)) {
+    const { instanceId } = p;
     if (!p.enabled || p.status === "disabled" || p.status === "error" || p.auth?.status === "unauthenticated") continue;
-    const instanceId = p.instanceId ?? f.slice(0, -5);
     if (off[instanceId]) continue;
     for (const m of p.models ?? []) {
       const opt = (m.capabilities?.optionDescriptors ?? []).find((o) => EFFORT_IDS.includes(o.id) && o.type === "select");

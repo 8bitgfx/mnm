@@ -50,7 +50,13 @@ import mnmconfig  # noqa: E402
 import memory  # noqa: E402
 import packet  # noqa: E402
 from audit import write_receipt  # noqa: E402
+from jsonl import now  # noqa: E402
 from quoting import STANDING, clip, fence  # noqa: E402
+from replies import (  # noqa: E402,F401  (the contracts and checks; some are here only so `council.X` keeps working)
+    ANSWERS_NOTE, AS_VERDICT, CHART_NOTE, CONTRACTS, DEBATE_CONTRACT, DEBATE_VERDICT, GARBAGE, REFEREE_DEBATE_VERDICT,
+    SEVERITY_ORDER, _answered_ids, _asked, _chat_errs, _ev, _goals, _quote_ok, _validate_chart, _validate_referee,
+    chat_contract, mark_evidence, parse_contract, validate, validate_chat, validate_debate,
+)
 
 # Windows: a process without a console makes every console child (python, claude, codex) open a
 # visible window. CREATE_NO_WINDOW gives children a hidden console instead.
@@ -70,102 +76,6 @@ PROVIDER_NAME = {"anthropic": "Anthropic", "openai": "OpenAI", "google": "Google
                  "qwen": "Qwen", "zhipu": "Zhipu", "moonshot": "Moonshot", "minimax": "MiniMax", "mistral": "Mistral",
                  "meta": "Meta", "xai": "xAI"}
 ROLE_TIMEOUT_S = int(os.environ.get("MNM_ROLE_TIMEOUT_S", "1500"))
-
-CONTRACTS = {
-    "reviewer": """End your reply with one fenced ```json block:
-{"verdict": "KILL" | "FIX_FIRST" | "PASS" | "INCONCLUSIVE",
- "missing": "INCONCLUSIVE only: the evidence you would need to decide",
- "findings": [{"issue": "...", "evidence": "path/file.py:123 | aud_xxxx | mem_xxxx | derivation: <the steps>",
-               "severity": "critical" | "major" | "minor", "falsification_test": "..."}],
- (evidence may also be "ran: <read-only command> -> <the output that matters>")
- "verified": ["mem_... ids of derivations you checked and found correct"],
- "chat": ["1 to 3 short messages for the user, exact numbers and references"]}
-Every finding needs evidence that exists: a real file:line in this project, a receipt id from the
-packet, a memory id, or a written derivation. No evidence, no finding. PASS with no findings is fine. When the evidence to decide is missing, say
-INCONCLUSIVE: never guess a PASS or a KILL.""",
-    "questioner": """End your reply with one fenced ```json block:
-{"examined": [{"id": "mem_... of an answer under ANSWERS TO EXAMINE", "action": "follow_up" | "settled",
-               "why": "what the answer established, or what it left open"}],
- "questions": [{"q": "a question ending with ?", "targets": "the claim, exp_id, theorem or plan section",
-                "level": "approach" | "cost" | "feasibility" | "detail",
-                "parent": "mem_... id of the question this continues, or null"}],
- "disagreements": ["contradictions between claims and evidence, as statements"],
- "chat": ["1 to 3 of the questions, verbatim"]}
-Questions only: never suggest a method, fix or next step. Examine every answer you were given: either ask
-about the answer itself (a question whose parent is that id: the assumption it rests on, what it implies,
-the test that would tell) or settle it when more questions would not change the next decision. Then go
-deep where the answers exposed the most. 1 to 4 questions, ranked by how much the answer could change.
-Outside a followup, at least one zooms out (level approach, cost or feasibility): why this approach and not
-the obvious other one; where the time or compute goes and what the floor is (a step took 129 s: what
-dominates it, could it be 10x less?); whether the target is possible at all (what bound or proof says so).""",
-    "referee": """End your reply with one fenced ```json block:
-{"verdict": "ACCEPT" | "MAJOR_REVISION" | "REJECT" | "INCONCLUSIVE",
- "missing": "INCONCLUSIVE only: the evidence you would need to decide",
- "shown": "one plain sentence: what the evidence actually shows, no adjectives",
- "checked": [{"kind": "goal_swap", "status": "ok" | "problem" | "n/a", "how": "what you looked at"}, ...one per checklist item],
- "weaknesses": [{"kind": "a checklist item", "issue": "...", "severity": "fatal" | "major" | "minor",
-                 "evidence": "path/file.py:123 | aud_xxxx | mem_xxxx | derivation: <steps> | ran: <command> -> <output> | quote: \"exact words from the claim, goal or a file under review\"",
-                 "needed": "what would settle it"}],
- "would_change_mind": "the evidence that would flip your verdict",
- "chat": ["1 to 3 short messages for the user, blunt, with exact numbers"]}
-`checked` covers all ten checklist items. Every "problem" has a weakness of that kind with evidence that
-exists. REJECT needs a fatal weakness, MAJOR_REVISION a major or fatal one; ACCEPT has neither.
-INCONCLUSIVE is for evidence that is missing, not for a flaw you found.""",
-    "scout": """End your reply with one fenced ```json block:
-{"findings": [{"title": "...", "url": "https://...", "mechanism": "why it works / what it states",
-               "status": "EXISTS" | "PARTIAL" | "UNEXPLORED", "limits": "where it breaks here"}],
- "best_known": "the current best known result or tool for this problem, with its source",
- "chat": ["1 to 3 short messages"]}
-Only cite sources you actually found and read. No URL, no finding.""",
-}
-
-DEBATE_CONTRACT = """# Debate round
-The other roles answered the same subject; their replies are below, after yours. Answer only points that
-change the verdict. Don't repeat round 1. Restating another role's point is fine when you add evidence or a
-number; otherwise agree with it in one response. Agreeing is fine when it is earned; do not invent disputes.
-If nothing you could say changes the verdict, return {"responses": [], "chat": []} and stay silent.
-End your reply with one fenced ```json block:
-{"responses": [{"to": "%(others)s", "about": "the point you answer, quoted briefly",
-                "stance": "agree" | "dispute" | "refine", "point": "your answer",
-                "evidence": "file:line | aud_/mem_ id | https://source | derivation: <steps>"}],
- %(verdict)s"chat": ["1 to 3 short messages for the user: where you agree, where you don't, and why"]}
-A dispute or refine needs evidence that exists. Each chat message is one or two sentences.%(extra)s"""
-CHAT_CONTRACT = """# The user wrote to you in the MnM chat panel (their message is above)
-
-# Recent conversation (oldest first)
-%(history)s
-
-Answer the user directly, as the %(Role)s, from what you can read and check. Cite file:line, memory or
-receipt ids, or URLs for any factual claim; say plainly what you don't know.%(extra)s
-End your reply with one fenced ```json block:
-{"chat": ["1 to 3 short messages to the user"]}"""
-
-ANSWERS_NOTE = """
-
-# The Socratic Questioner's questions
-Answer the ones you can settle with evidence, so the team discusses instead of collecting questions: add
-"answers": [{"q": <question number>, "answer": "...", "evidence": "https://source | file:line | aud_/mem_ id |
-ran: <command> -> <output> | derivation: <steps>"}] to the json block. Skip any you can't settle; the Builder
-answers the rest."""
-
-DEBATE_VERDICT = '"verdict": "KILL" | "FIX_FIRST" | "PASS" | "INCONCLUSIVE" (after reading the others; may be unchanged),\n '
-REFEREE_DEBATE_VERDICT = '"verdict": "ACCEPT" | "MAJOR_REVISION" | "REJECT" | "INCONCLUSIVE" (after reading the others; may be unchanged),\n '
-STANCES = ("agree", "dispute", "refine")
-
-GARBAGE = ("goal_swap", "weak_baseline", "unfair_comparison", "cherry_picking", "success_theater",
-           "noise", "clear_error", "not_useful", "overclaim", "slop")
-REVIEWER_VERDICTS = ("KILL", "FIX_FIRST", "PASS", "INCONCLUSIVE")
-REFEREE_VERDICTS = ("ACCEPT", "MAJOR_REVISION", "REJECT", "INCONCLUSIVE")
-AS_VERDICT = {"ACCEPT": "PASS", "MAJOR_REVISION": "FIX_FIRST", "REJECT": "KILL", "INCONCLUSIVE": "INCONCLUSIVE"}
-# The worst stands. INCONCLUSIVE: a reviewer lacked evidence. INCOMPLETE: a reviewer gave no valid reply.
-SEVERITY_ORDER = {"PASS": 0, "DONE": 0, "INCONCLUSIVE": 1, "INCOMPLETE": 2, "FIX_FIRST": 3, "KILL": 4}
-
-LEVELS = ("approach", "cost", "feasibility", "detail")
-SUGGESTION_RE = re.compile(r"^\s*(try|use|switch|add|replace|consider|you should|we should|i suggest|i recommend|recommend|instead)\b", re.I)
-
-
-def now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def job_path(state_dir: Path, job: str) -> Path:
@@ -218,17 +128,6 @@ def _packet(state_dir: Path, role: str, rec: dict) -> str:
     if r.returncode != 0 or not r.stdout.strip():
         raise RuntimeError(f"the {role}'s context packet failed (exit {r.returncode}): {(r.stderr or 'empty output').strip()[-400:]}")
     return r.stdout
-
-
-def _goals(state_dir: Path, rec: Optional[dict] = None) -> str:
-    if rec and rec.get("goals"):  # the session's own goal, fixed when the council started
-        return "\n".join(f"{i}. {g}" for i, g in enumerate(rec["goals"], 1))
-    try:
-        meta = json.loads((state_dir / "project.json").read_text(encoding="utf-8"))
-    except Exception:
-        return "(no goal recorded)"
-    goals = meta.get("goals") or ([meta["title"]] if meta.get("title") else [])
-    return "\n".join(f"{i}. {g}" for i, g in enumerate(goals, 1)) or "(no goal recorded)"
 
 
 INLINE_TOTAL, INLINE_FILE = 80_000, 40_000  # characters of files put in a checker's prompt; the rest it reads itself
@@ -364,339 +263,6 @@ def call_model(cli: str, model: str, prompt: str, project: Path, checks: bool = 
             pass
 
 
-def parse_contract(text: str) -> Optional[dict]:
-    blocks = re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
-    for b in reversed(blocks):
-        try:
-            return json.loads(b)
-        except Exception:
-            continue
-    return None
-
-
-def _evidence_ok(ev: str, project: Path, state_dir: Path) -> bool:
-    ev = (ev or "").strip()
-    if not ev:
-        return False
-    if ev.lower().startswith("derivation:"):
-        return len(ev) > 40
-    known = ""
-    for f in ("audits.jsonl", "memory.jsonl"):
-        p = state_dir / f
-        if p.exists():
-            known += p.read_text(encoding="utf-8", errors="replace")
-    for ref in re.findall(r"\b(?:aud|mem)_[0-9a-f]{6,}\b", ev):
-        if ref in known:
-            return True
-    for path, line in re.findall(r"([\w./\\-]+\.\w+):(\d+)", ev):
-        p = (project / path)
-        if p.is_file():
-            try:
-                n = sum(1 for _ in p.open(encoding="utf-8", errors="replace"))
-            except OSError:
-                continue
-            if 1 <= int(line) <= n:
-                return True
-    return False
-
-
-def _norm(t: str) -> str:
-    return re.sub(r"\s+", " ", t or "").strip().lower()
-
-
-def _ran_ok(ev: str) -> bool:
-    m = re.match(r"\s*ran:\s*(.+?)\s*(?:->|=>|\u2192)\s*(.+)$", ev or "", re.S | re.I)
-    return bool(m and len(m.group(1).strip()) >= 3 and len(m.group(2).strip()) >= 3)
-
-
-def _ran_status(ev: str, state_dir: Path) -> str:
-    """'' unless `ev` says a command was run. MnM can't see inside a reviewer's session, so only a receipt of the
-    same command with the same output proves it; anything else stands as the reviewer's word."""
-    if not _ran_ok(ev):
-        return ""
-    cmd, out = (_norm(x) for x in re.match(r"\s*ran:\s*(.+?)\s*(?:->|=>|\u2192)\s*(.+)$", ev, re.S | re.I).groups())
-    for r in memory._read_jsonl(state_dir / "audits.jsonl"):
-        res = r.get("result") or {}
-        if cmd and cmd.strip("`") == _norm(res.get("cmd")) and out.strip("`") in _norm(json.dumps(res, ensure_ascii=False)):
-            return f"matches receipt {r.get('audit_id')}"
-    return "unproven: the role says it ran this, MnM has no receipt of it"
-
-
-def mark_evidence(data: Optional[dict], state_dir: Path) -> None:
-    """Write next to every `ran:` evidence whether MnM can show it."""
-    data = data if isinstance(data, dict) else {}
-    chart = data.get("chart") if isinstance(data.get("chart"), dict) else {}
-    for items in (data.get("findings"), data.get("weaknesses"), data.get("answers"), data.get("responses"), chart.get("points")):
-        for x in items if isinstance(items, list) else []:
-            status = _ran_status(str(x.get("evidence", "")), state_dir) if isinstance(x, dict) else ""
-            if status:
-                x["evidence_status"] = status
-
-
-def _ev(x: dict) -> str:
-    """Evidence as memory keeps it, with its status when it is only the role's word."""
-    return str(x.get("evidence", "")) + (f" [{x['evidence_status']}]" if x.get("evidence_status") else "")
-
-
-def _missing_errs(data: dict) -> List[str]:
-    if data.get("verdict") == "INCONCLUSIVE" and len(str(data.get("missing", "")).strip()) < 10:
-        return ["INCONCLUSIVE needs `missing`: the evidence you would need to decide, and where it could come from."]
-    return []
-
-
-def _quote_ok(ev: str, rec: Optional[dict], state_dir: Path) -> bool:
-    m = re.match(r"\s*quote:\s*[\"'\u201c]?(.+?)[\"'\u201d]?\s*$", ev or "", re.S | re.I)
-    if not m or len(m.group(1).strip()) < 8:
-        return False
-    q = _norm(m.group(1))
-    if q in _norm((rec or {}).get("subject", "")) + " " + _norm(_goals(state_dir, rec)):
-        return True
-    for f in (rec or {}).get("files") or []:  # the files under review: a reviewer may quote the evidence itself
-        try:
-            if q in _norm((state_dir.parent / f).read_text(encoding="utf-8", errors="replace")[:2_000_000]):
-                return True
-        except OSError:
-            continue
-    return False
-
-
-def _validate_referee(data: dict, project: Path, state_dir: Path, rec: Optional[dict] = None) -> List[str]:
-    errs = []
-    verdict = data.get("verdict")
-    if verdict not in REFEREE_VERDICTS:
-        errs.append("`verdict` must be ACCEPT, MAJOR_REVISION, REJECT or INCONCLUSIVE.")
-    errs += _missing_errs(data)
-    if len(str(data.get("shown", "")).strip()) < 15:
-        errs.append("`shown` must say in one plain sentence what the evidence actually shows.")
-    checked = {str(c.get("kind")): c for c in (data.get("checked") or []) if isinstance(c, dict)}
-    missing = [k for k in GARBAGE if k not in checked]
-    if missing:
-        errs.append("`checked` skips " + ", ".join(missing) + ": look at every checklist item and say what you looked at.")
-    for k, c in checked.items():
-        need = 10 if c.get("status") == "problem" else 3  # a passed check needs only a short note
-        if k in GARBAGE and (c.get("status") not in ("ok", "problem", "n/a") or len(str(c.get("how", "")).strip()) < need):
-            errs.append(f"checked {k}: status must be ok, problem or n/a, and `how` must say what you looked at.")
-    weak = [w for w in (data.get("weaknesses") or []) if isinstance(w, dict)]
-    kinds = {str(w.get("kind")) for w in weak}
-    for k, c in checked.items():
-        if c.get("status") == "problem" and k not in kinds:
-            errs.append(f"checked {k} is a problem but no weakness of that kind says what and where.")
-    for i, w in enumerate(weak):
-        ev = str(w.get("evidence", ""))
-        if w.get("kind") not in GARBAGE:
-            errs.append(f"weakness {i + 1}: kind must be one of {', '.join(GARBAGE)}.")
-        if w.get("severity") not in ("fatal", "major", "minor"):
-            errs.append(f"weakness {i + 1}: severity must be fatal, major or minor.")
-        if not (_evidence_ok(ev, project, state_dir) or _quote_ok(ev, rec, state_dir) or _ran_ok(ev)):
-            errs.append(f"weakness {i + 1} ('{str(w.get('issue', ''))[:60]}') has no checkable evidence: cite an existing "
-                        "file:line, a receipt or memory id, 'derivation: <steps>', 'ran: <command> -> <output>', or quote: \"exact words from the claim, goal or a file under review\".")
-    sev = {w.get("severity") for w in weak}
-    if verdict == "REJECT" and "fatal" not in sev:
-        errs.append("REJECT needs a fatal weakness with evidence.")
-    if verdict == "MAJOR_REVISION" and not sev & {"fatal", "major"}:
-        errs.append("MAJOR_REVISION needs a major or fatal weakness with evidence.")
-    if verdict == "ACCEPT" and sev & {"fatal", "major"}:
-        errs.append("ACCEPT with a fatal or major weakness is a contradiction: change the verdict or the severity.")
-    if verdict == "INCONCLUSIVE" and "fatal" in sev:
-        errs.append("INCONCLUSIVE with a fatal weakness is a contradiction: a fatal flaw you can show is a REJECT.")
-    if verdict in ("REJECT", "MAJOR_REVISION") and len(str(data.get("would_change_mind", "")).strip()) < 10:
-        errs.append("`would_change_mind` must name the evidence that would flip the verdict.")
-    return errs
-
-
-CHAT_MAX = 600  # characters of prose per chat message; numbers, references and links don't count
-
-
-def _prose_len(text: str) -> int:
-    """Length without the substance: links, `code`, file:line refs, ids and numbers are free."""
-    t = re.sub(r"https?://\S+|`[^`]*`|[\w./\-]+\.\w+:\d+|\b(?:aud|mem|exp|c)_\w+|[-+]?\d[\d.,:%x×eE^/±-]*", "", text)
-    return len(re.sub(r"\s+", " ", t).strip())
-
-
-def _chat_errs(role: str, chat, allow_empty: bool = False) -> List[str]:
-    if allow_empty and chat == []:
-        return []
-    if not isinstance(chat, list) or not chat or not all(isinstance(c, str) and c.strip() for c in chat):
-        return ["`chat` must be a list of 1 to 3 non-empty strings."]
-    errs = []
-    if len(chat) > 3:
-        errs.append("`chat` has more than 3 messages.")
-    for i, c in enumerate(chat[:3]):
-        if _prose_len(c) > CHAT_MAX:
-            errs.append(f"chat message {i + 1} has {_prose_len(c)} characters of prose; keep it under {CHAT_MAX} (numbers, links and references don't count). Details belong in the JSON fields.")
-        if role == "questioner" and not c.strip().endswith("?"):
-            errs.append(f"chat message {i + 1} is not a question: '{c[:60]}'. The Socratic Questioner only asks.")
-    return errs
-
-
-CHART_NOTE = """Optional: when numbers compare better as a picture, add
- "chart": {"title": "...", "type": "bar" | "line", "unit": "ms | % | ...",
-           "points": [{"label": "...", "value": 1.23, "evidence": "file:line | aud_/mem_ id | ran: <cmd> -> <out> | https://..."}]}
-2 to 12 points, one unit, every value traced to its evidence. The panel draws it."""
-
-
-def _validate_chart(chart, project: Path, state_dir: Path, rec: Optional[dict]) -> List[str]:
-    if chart is None:
-        return []
-    if not isinstance(chart, dict) or chart.get("type") not in ("bar", "line") or not str(chart.get("title", "")).strip():
-        return ["`chart` needs a title and type bar or line (or leave it out)."]
-    pts = chart.get("points")
-    if not isinstance(pts, list) or not 2 <= len(pts) <= 12:
-        return ["`chart.points` needs 2 to 12 points."]
-    errs = []
-    for i, pt in enumerate(pts):
-        if not isinstance(pt, dict) or not str(pt.get("label", "")).strip() or not isinstance(pt.get("value"), (int, float)) \
-                or isinstance(pt.get("value"), bool):
-            errs.append(f"chart point {i + 1} needs a label and a numeric value.")
-            continue
-        ev = str(pt.get("evidence", ""))
-        if not (ev.startswith(("http://", "https://")) or _evidence_ok(ev, project, state_dir) or _ran_ok(ev) or _quote_ok(ev, rec, state_dir)):
-            errs.append(f"chart point {i + 1} ('{pt.get('label')}') has no checkable evidence: a chart only shows traced numbers.")
-    return errs
-
-
-def validate(role: str, data: Optional[dict], project: Path, state_dir: Path, rec: Optional[dict] = None) -> List[str]:
-    if not isinstance(data, dict):
-        return ["No parsable ```json block at the end of the reply."]
-    errs = _chat_errs(role, data.get("chat"))
-    if role in ("reviewer", "referee", "scout"):
-        errs += _validate_chart(data.get("chart"), project, state_dir, rec)
-    if role == "reviewer":
-        if data.get("verdict") not in REVIEWER_VERDICTS:
-            errs.append("`verdict` must be KILL, FIX_FIRST, PASS or INCONCLUSIVE.")
-        errs += _missing_errs(data)
-        for i, f in enumerate(data.get("findings") or []):
-            if not (_evidence_ok(str(f.get("evidence", "")), project, state_dir) or _ran_ok(str(f.get("evidence", "")))):
-                errs.append(f"finding {i + 1} ('{str(f.get('issue', ''))[:60]}') has no checkable evidence: "
-                            "cite an existing file:line, a receipt or memory id from the packet, or 'derivation: <steps>'.")
-        if data.get("verdict") in ("KILL", "FIX_FIRST") and not data.get("findings"):
-            errs.append("A KILL or FIX_FIRST verdict needs at least one finding with evidence.")
-    elif role == "questioner":
-        qs = data.get("questions") or []
-        # The answers its prompt showed, not ones the Builder added while it was thinking.
-        to_examine = (rec or {}).get("to_examine") if (rec or {}).get("to_examine") is not None else _answered_ids(state_dir)
-        examined = {str(x.get("id")): x for x in (data.get("examined") or []) if isinstance(x, dict)}
-        parents = {str(q.get("parent")) for q in qs if isinstance(q, dict) and q.get("parent")}
-        for mid in to_examine:
-            x = examined.get(mid)
-            if not x:
-                errs.append(f"answer {mid} was not examined: follow it up or settle it.")
-            elif x.get("action") == "follow_up" and mid not in parents:
-                errs.append(f"answer {mid} is marked follow_up but no question has parent {mid}.")
-            elif x.get("action") == "settled" and not str(x.get("why", "")).strip():
-                errs.append(f"answer {mid} is settled without saying why.")
-            elif x.get("action") not in ("follow_up", "settled"):
-                errs.append(f"answer {mid}: action must be follow_up or settled.")
-        if len(qs) > 4:
-            errs.append(f"{len(qs)} questions: keep the 1 to 4 that would change a decision. Nobody answers a long batch.")
-        if not qs and not (to_examine and all((examined.get(m) or {}).get("action") == "settled" for m in to_examine)):
-            errs.append("No questions.")
-        for i, q in enumerate(qs):
-            text = str(q.get("q", "")).strip() if isinstance(q, dict) else str(q)
-            if not text.endswith("?"):
-                errs.append(f"question {i + 1} is not a question: '{text[:80]}'")
-            elif SUGGESTION_RE.search(text):
-                errs.append(f"question {i + 1} is a suggestion in disguise: '{text[:80]}'")
-            if isinstance(q, dict) and q.get("level", "detail") not in LEVELS:
-                errs.append(f"question {i + 1}: level must be one of {', '.join(LEVELS)}.")
-        stage = (rec or {}).get("stage")
-        if qs and stage not in ("followup", None) and all(isinstance(q, dict) and q.get("level", "detail") == "detail" for q in qs):
-            errs.append("Every question is a detail. Zoom out in at least one: approach (why this way and not the obvious "
-                        "other one?), cost (where does the time go, what is the floor, could it be 10x less?) or "
-                        "feasibility (is the target possible at all, and what bound or proof says so?).")
-        if stage == "followup":  # a followup only narrows: each round can shrink the pile, never grow it
-            follow = {m for m, x in examined.items() if x.get("action") == "follow_up" and m in to_examine}
-            depth = _chain_depth(state_dir)
-            for i, q in enumerate(qs):
-                par = str(q.get("parent") or "") if isinstance(q, dict) else ""
-                if par not in follow:
-                    errs.append(f"question {i + 1} starts a new line of questioning. In a followup every question continues "
-                                "an answer you marked follow_up (parent = its id); new lines wait for the next gate or claim.")
-                elif depth(par) >= MAX_CHAIN:
-                    errs.append(f"question {i + 1} would be the {depth(par) + 1}th question in one chain. Settle {par}: "
-                                "say what is still unknown and what the Builder should do about it.")
-            if len(qs) > max(1, len(follow)):
-                errs.append(f"{len(qs)} questions for {len(follow)} followed-up answer(s): one question per answer.")
-    elif role == "referee":
-        errs += _validate_referee(data, project, state_dir, rec)
-    elif role == "scout":
-        for i, f in enumerate(data.get("findings") or []):
-            if not str(f.get("url", "")).startswith(("http://", "https://")):
-                errs.append(f"finding {i + 1} ('{str(f.get('title', ''))[:60]}') has no URL.")
-            if f.get("status") not in ("EXISTS", "PARTIAL", "UNEXPLORED"):
-                errs.append(f"finding {i + 1} needs status EXISTS, PARTIAL or UNEXPLORED.")
-    return errs
-
-
-def chat_contract(state_dir: Path, rec: dict, role: str) -> str:
-    hist = []
-    try:
-        lines = (state_dir / "messages.jsonl").read_text(encoding="utf-8").splitlines()[-24:]
-        for ln in lines:
-            m = json.loads(ln)
-            if m.get("id") != rec.get("reply_to"):
-                hist.append(f"{m.get('who')}: {str(m.get('text', ''))[:600]}")
-    except (OSError, ValueError):
-        pass
-    extra = (" As the Socratic Questioner, answer what they asked, then ask the one question that matters most."
-             if role == "questioner" else "")
-    return CHAT_CONTRACT % {"history": fence("\n".join(hist[-20:]) or "(none)", "the panel's chat log"),
-                            "Role": role.capitalize(), "extra": extra}
-
-
-def validate_chat(data: Optional[dict]) -> List[str]:
-    if not isinstance(data, dict):
-        return ["No parsable ```json block at the end of the reply."]
-    chat = data.get("chat")
-    if not isinstance(chat, list) or not chat or not all(isinstance(c, str) and c.strip() for c in chat):
-        return ["`chat` must be a list of 1 to 3 non-empty strings."]
-    return []
-
-
-def validate_debate(role: str, data: Optional[dict], others: List[str], project: Path, state_dir: Path, rec: Optional[dict] = None) -> List[str]:
-    if not isinstance(data, dict):
-        return ["No parsable ```json block at the end of the reply."]
-    resp_in = data.get("responses")
-    errs = _chat_errs(role, data.get("chat"), allow_empty=resp_in == [])
-    resp = data.get("responses")
-    if not isinstance(resp, list):
-        errs.append("`responses` must be a list.")
-        resp = []
-    for i, r in enumerate(resp):
-        if not isinstance(r, dict):
-            errs.append(f"response {i + 1} is not an object.")
-            continue
-        if r.get("to") not in others:
-            errs.append(f"response {i + 1}: `to` must be one of {', '.join(others)}.")
-        if r.get("stance") not in STANCES:
-            errs.append(f"response {i + 1}: `stance` must be agree, dispute or refine.")
-        point = str(r.get("point", "")).strip()
-        if not point:
-            errs.append(f"response {i + 1} has no point.")
-        elif role == "questioner" and not point.endswith("?"):
-            errs.append(f"response {i + 1} is not a question: '{point[:80]}'")
-        ev = str(r.get("evidence", "")).strip()
-        if r.get("stance") in ("dispute", "refine") and not (
-                ev.startswith(("http://", "https://")) or _evidence_ok(ev, project, state_dir) or _quote_ok(ev, rec, state_dir)):
-            errs.append(f"response {i + 1} ({r.get('stance')} to {r.get('to')}) has no checkable evidence.")
-    asked = _asked(rec) if rec else []
-    for i, a in enumerate(data.get("answers") or []):
-        n = a.get("q") if isinstance(a, dict) else None
-        if role == "questioner" or not isinstance(n, int) or not 1 <= n <= len(asked):
-            errs.append(f"answer {i + 1}: `q` must be the number of one of the Socratic Questioner's questions (1 to {len(asked)}).")
-            continue
-        ev = str(a.get("evidence", "")).strip()
-        if not str(a.get("answer", "")).strip():
-            errs.append(f"answer {i + 1} is empty.")
-        elif not (ev.startswith(("http://", "https://")) or _evidence_ok(ev, project, state_dir) or _ran_ok(ev)):
-            errs.append(f"answer {i + 1} (to question {n}) has no checkable evidence.")
-    if role == "reviewer" and "verdict" in data and data["verdict"] not in REVIEWER_VERDICTS:
-        errs.append("`verdict` must be KILL, FIX_FIRST, PASS or INCONCLUSIVE.")
-    if role == "referee" and "verdict" in data and data["verdict"] not in REFEREE_VERDICTS:
-        errs.append("`verdict` must be ACCEPT, MAJOR_REVISION, REJECT or INCONCLUSIVE.")
-    return errs
-
-
 def _set(state_dir: Path, rec: dict, lock: threading.Lock, slot: dict, **kv) -> None:
     with lock:
         slot.update(kv)
@@ -751,43 +317,6 @@ def _post(state_dir: Path, who: str, model: str, text: str, evidence: str, reply
         return None
 
 
-def _problem(attempts: list) -> str:
-    last = (attempts or [{}])[-1]
-    return "; ".join(last.get("errors") or [str(last.get("error", ""))])[:600]
-
-
-def _answered_ids(state_dir: Path) -> List[str]:
-    """Questions the Builder answered that nobody has examined yet (newest 8, as in the packet)."""
-    try:
-        sys.path.insert(0, str(SCRIPTS_DIR))
-        import memory
-        return [e["id"] for e in memory.session_questions(memory.load_entries(state_dir), "answered")][-8:]
-    except Exception:
-        return []
-
-
-MAX_CHAIN = 3  # a question, its follow-up, and one more: then the Questioner settles it
-
-
-def _chain_depth(state_dir: Path):
-    """id -> how many questions deep its chain is (a root question is 1)."""
-    try:
-        sys.path.insert(0, str(SCRIPTS_DIR))
-        import memory
-        parent = {e["id"]: e.get("parent") for e in memory.load_entries(state_dir) if e.get("kind") == "question"}
-    except Exception:
-        parent = {}
-
-    def depth(mid: str) -> int:
-        n, seen = 0, set()
-        while mid and mid in parent and mid not in seen:
-            seen.add(mid)
-            n += 1
-            mid = parent[mid]
-        return n
-    return depth
-
-
 def topic_name(t: Optional[str]) -> str:
     """A short slug: "Speed / latency" -> "speed-latency". Empty means the chat's main line of work."""
     t = re.sub(r"[^a-z0-9]+", "-", str(t or "").lower()).strip("-")[:24]
@@ -798,14 +327,6 @@ def open_questions(state_dir: Path, sid: Optional[str] = None, topic: Optional[s
     """The Socratic Questioner's questions in this session (and topic) that nobody has answered yet.
     Raises when memory can't be read: "no questions" would let a claim pass over his head."""
     return [e for e in memory.session_questions(memory.load_entries(state_dir), "open", sid, topic) if e.get("who") == "questioner"]
-
-
-def _asked(rec: dict) -> List[str]:
-    """The Socratic Questioner's round-1 questions, in order (the debate numbers them from 1)."""
-    q = (rec.get("roles") or {}).get("questioner") or {}
-    if q.get("status") != "OK":
-        return []
-    return [str(x.get("q", "")) if isinstance(x, dict) else str(x) for x in (q.get("parsed") or {}).get("questions") or []]
 
 
 def conflict(rec: dict) -> Optional[str]:
@@ -860,7 +381,7 @@ def run_role(state_dir: Path, rec: dict, role: str, lock: threading.Lock) -> Non
         sep = "\n\n" if rec["stage"] == "chat" else " || "  # a reply to the user stays one message
         text = sep.join(str(c) for c in (data.get("chat") or [])[:3])
     else:
-        text = (f"My reply broke MnM's evidence rules twice, so it is not recorded. What was wrong is under Details."
+        text = ("My reply broke MnM's evidence rules twice, so it is not recorded. What was wrong is under Details."
                 if status == "REJECTED" else f"I could not review this: {clip(attempts[-1].get('error'), 300)}")
     mid = _post(state_dir, role, slot["model"], text, tag, rec.get("reply_to"))
     _set(state_dir, rec, lock, slot, msg_id=mid)
@@ -909,88 +430,93 @@ def _py(script: str, *args: str, cwd: Path) -> str:
     return r.stdout or ""
 
 
-def record(state_dir: Path, rec: dict) -> None:
-    """Write the round to memory in process: the command line can't record as a council role, this can."""
-    tag = f"council:{rec['job']}"
-    problems: List[str] = []
+class _Recorder:
+    """Writes one council's replies to memory. One entry that fails is noted in `problems`; the rest still go in."""
 
-    def add(kind: str, who: str, text: str, tags: str = tag, **kw) -> Optional[str]:
+    def __init__(self, state_dir: Path, rec: dict):
+        self.state_dir = state_dir
+        self.tag = f"council:{rec['job']}"
+        self.topic = topic_name(rec.get("topic"))
+        self.problems: List[str] = []
+        self.qids: List[Optional[str]] = []  # memory ids of this round's questions, so the others' answers attach to them
+        self.by: Dict[int, str] = {}  # question number -> the role that answered it in the debate
+
+    def add(self, kind: str, who: str, text: str, tags: str = "", **kw) -> Optional[str]:
         try:
-            return memory.add_entry(state_dir, kind, who, text, tags=tags, **kw)["id"]
+            return memory.add_entry(self.state_dir, kind, who, text, tags=tags or self.tag, **kw)["id"]
         except Exception as e:
-            problems.append(f"{kind}: {e}")
+            self.problems.append(f"{kind}: {e}")
             return None
 
-    def op(fn, *args) -> None:
+    def op(self, fn, *args) -> None:
         try:
-            fn(state_dir, *args)
+            fn(self.state_dir, *args)
         except Exception as e:  # e.g. an id the model misread; kept in the job file
-            problems.append(str(e))
+            self.problems.append(str(e))
 
-    qids: List[Optional[str]] = []  # memory ids of this round's questions, so the others' answers attach to them
-    by: Dict[int, str] = {}  # question number -> the role that answered it in the debate
-    for role, slot in sorted(rec["roles"].items(), key=lambda kv: kv[0] != "questioner"):
-        data = slot.get("parsed") or {}
-        if slot["status"] != "OK":
-            continue
-        if role == "questioner":
-            for x in data.get("examined") or []:
-                if not isinstance(x, dict) or not x.get("id"):
-                    continue
-                outcome = ("settled by the Socratic Questioner: " if x.get("action") == "settled" else "followed up: ") + str(x.get("why", ""))
-                op(memory.append_op, {"op": "resolve", "id": str(x["id"]), "by_exp": "", "outcome": outcome[:500], "by": "questioner"})
-            for q in data.get("questions") or []:
-                q = q if isinstance(q, dict) else {"q": str(q)}
-                qids.append(add("question", "questioner", str(q.get("q", "")), parent=q.get("parent"),
-                                tags=f"{tag},level:{q.get('level') or 'detail'},topic:{topic_name(rec.get('topic'))}"))
-            for dis in data.get("disagreements") or []:
-                add("disagreement", "questioner", str(dis))
-        elif role == "scout":
-            for f in data.get("findings") or []:
-                add("source", "scout", f"{f.get('title', '')} [{f.get('status', '')}]: {f.get('mechanism', '')} Limits: {f.get('limits', '')}",
-                    url=f.get("url"))
-        elif role == "reviewer":
-            for f in data.get("findings") or []:
-                add("disagreement", "reviewer", f"[{f.get('severity', '')}] {f.get('issue', '')} Evidence: {_ev(f)}. "
-                                                f"Test: {f.get('falsification_test', '')}")
-            for mid in data.get("verified") or []:
-                op(memory.check_entry, str(mid), "reviewer", tag)
-        elif role == "referee":
-            for w in data.get("weaknesses") or []:
-                add("disagreement", "referee", f"[{w.get('severity', '')}/{w.get('kind', '')}] {w.get('issue', '')} Evidence: {_ev(w)}. "
-                                               f"Needed: {w.get('needed', '')}")
-        deb = slot.get("debate") or {}
-        if deb.get("status") == "OK":
-            for r in (deb.get("parsed") or {}).get("responses") or []:
-                if r.get("stance") == "dispute":
-                    add("disagreement", role, f"{role} disputes {r.get('to')}: {r.get('about', '')} -> {r.get('point', '')} Evidence: {_ev(r)}")
-            for x in (deb.get("parsed") or {}).get("answers") or []:  # a peer settled one of the Questioner's questions
-                n = x.get("q") if isinstance(x, dict) else None
-                if isinstance(n, int) and 1 <= n <= len(qids) and qids[n - 1] and n not in by:
-                    op(memory.append_op, {"op": "answer", "id": qids[n - 1], "text": str(x.get("answer", "")).strip(), "evidence": _ev(x), "by": role})
-                    by[n] = role
-    if problems:
-        rec["record_problems"] = problems
-    asked = _asked(rec)
-    rec["questions"] = [{"id": i, "q": asked[n - 1] if n <= len(asked) else "", "answered_by": by.get(n)}
-                        for n, i in enumerate(qids, 1) if i]
+    def questioner(self, data: dict) -> None:
+        for x in data.get("examined") or []:
+            if not isinstance(x, dict) or not x.get("id"):
+                continue
+            outcome = ("settled by the Socratic Questioner: " if x.get("action") == "settled" else "followed up: ") + str(x.get("why", ""))
+            self.op(memory.append_op, {"op": "resolve", "id": str(x["id"]), "by_exp": "", "outcome": outcome[:500], "by": "questioner"})
+        for q in data.get("questions") or []:
+            q = q if isinstance(q, dict) else {"q": str(q)}
+            self.qids.append(self.add("question", "questioner", str(q.get("q", "")), parent=q.get("parent"),
+                                      tags=f"{self.tag},level:{q.get('level') or 'detail'},topic:{self.topic}"))
+        for dis in data.get("disagreements") or []:
+            self.add("disagreement", "questioner", str(dis))
 
-    statuses = {r: s["status"] for r, s in rec["roles"].items()}
-    rev = rec["roles"].get("reviewer")
+    def scout(self, data: dict) -> None:
+        for f in data.get("findings") or []:
+            self.add("source", "scout", f"{f.get('title', '')} [{f.get('status', '')}]: {f.get('mechanism', '')} Limits: {f.get('limits', '')}",
+                     url=f.get("url"))
+
+    def reviewer(self, data: dict) -> None:
+        for f in data.get("findings") or []:
+            self.add("disagreement", "reviewer", f"[{f.get('severity', '')}] {f.get('issue', '')} Evidence: {_ev(f)}. "
+                                                 f"Test: {f.get('falsification_test', '')}")
+        for mid in data.get("verified") or []:
+            self.op(memory.check_entry, str(mid), "reviewer", self.tag)
+
+    def referee(self, data: dict) -> None:
+        for w in data.get("weaknesses") or []:
+            self.add("disagreement", "referee", f"[{w.get('severity', '')}/{w.get('kind', '')}] {w.get('issue', '')} Evidence: {_ev(w)}. "
+                                                f"Needed: {w.get('needed', '')}")
+
+    def debate(self, role: str, data: dict) -> None:
+        for r in data.get("responses") or []:
+            if r.get("stance") == "dispute":
+                self.add("disagreement", role, f"{role} disputes {r.get('to')}: {r.get('about', '')} -> {r.get('point', '')} Evidence: {_ev(r)}")
+        for x in data.get("answers") or []:  # a peer settled one of the Questioner's questions
+            n = x.get("q") if isinstance(x, dict) else None
+            if isinstance(n, int) and 1 <= n <= len(self.qids) and self.qids[n - 1] and n not in self.by:
+                self.op(memory.append_op, {"op": "answer", "id": self.qids[n - 1], "text": str(x.get("answer", "")).strip(),
+                                           "evidence": _ev(x), "by": role})
+                self.by[n] = role
+
+
+def _debated_verdict(slot: dict) -> tuple:
+    """(round-1 verdict, verdict after a valid debate reply or None) of one role that answered."""
+    deb = slot.get("debate") or {}
+    after = (deb.get("parsed") or {}).get("verdict") if deb.get("status") == "OK" else None
+    return (slot.get("parsed") or {}).get("verdict"), after
+
+
+def set_verdict(rec: dict) -> None:
+    """The council's verdict: the Reviewer's, or the Referee's when that is worse. A changed mind keeps its first verdict too."""
+    rev, ref = rec["roles"].get("reviewer"), rec["roles"].get("referee")
     if rev:
-        verdict = (rev.get("parsed") or {}).get("verdict") if rev["status"] == "OK" else "INCOMPLETE"
-        rd = rev.get("debate") or {}
-        after = (rd.get("parsed") or {}).get("verdict") if rd.get("status") == "OK" else None
-        if rev["status"] == "OK" and after and after != verdict:
-            rec["verdict_round1"] = verdict
-            verdict = after
+        verdict = "INCOMPLETE"
+        if rev["status"] == "OK":
+            verdict, after = _debated_verdict(rev)
+            if after and after != verdict:
+                rec["verdict_round1"] = verdict
+                verdict = after
     else:
-        verdict = "DONE" if all(s == "OK" for s in statuses.values()) else "INCOMPLETE"
-    ref = rec["roles"].get("referee")
+        verdict = "DONE" if all(s["status"] == "OK" for s in rec["roles"].values()) else "INCOMPLETE"
     if ref:
-        rv = (ref.get("parsed") or {}).get("verdict") if ref["status"] == "OK" else None
-        rd = ref.get("debate") or {}
-        after = (rd.get("parsed") or {}).get("verdict") if rd.get("status") == "OK" else None
+        rv, after = _debated_verdict(ref) if ref["status"] == "OK" else (None, None)
         if rv and after and after != rv:
             rec["referee_round1"] = rv
             rv = after
@@ -999,7 +525,26 @@ def record(state_dir: Path, rec: dict) -> None:
         if SEVERITY_ORDER[mapped] > SEVERITY_ORDER[verdict] or verdict == "DONE":
             verdict = mapped  # the worse of the Reviewer and the Referee stands
     rec["verdict"] = verdict
-    out = {"check": "council", "stage": rec["stage"], "job": rec["job"], "verdict": verdict,
+
+
+def record(state_dir: Path, rec: dict) -> None:
+    """Write the round to memory in process: the command line can't record as a council role, this can."""
+    to = _Recorder(state_dir, rec)
+    write = {"questioner": to.questioner, "scout": to.scout, "reviewer": to.reviewer, "referee": to.referee}
+    for role, slot in sorted(rec["roles"].items(), key=lambda kv: kv[0] != "questioner"):  # his questions first: answers need their ids
+        if slot["status"] != "OK":
+            continue
+        write[role](slot.get("parsed") or {})
+        deb = slot.get("debate") or {}
+        if deb.get("status") == "OK":
+            to.debate(role, deb.get("parsed") or {})
+    if to.problems:
+        rec["record_problems"] = to.problems
+    asked = _asked(rec)
+    rec["questions"] = [{"id": i, "q": asked[n - 1] if n <= len(asked) else "", "answered_by": to.by.get(n)}
+                        for n, i in enumerate(to.qids, 1) if i]
+    set_verdict(rec)
+    out = {"check": "council", "stage": rec["stage"], "job": rec["job"], "verdict": rec["verdict"],
            "roles": {r: {"status": s["status"], "model": s["model"], "cli": s["cli"],
                          "debate": (s.get("debate") or {}).get("status")} for r, s in rec["roles"].items()},
            "referee": rec.get("referee"), "subject": rec["subject"][:300]}

@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { after, test } from "node:test";
+import { ciFile, detect, dodges, failing, problems, runChecks } from "../mnm/gates.mjs";
+import { folder } from "./helpers.mjs";
+import { put, repo, tmp } from "./repos.mjs";
+
+process.env.MNM_HOME = path.join(tmp, "home");
+after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
+
+test("project checks are found, gaps are listed, and CI runs the same commands", () => {
+  const d = folder({ "package.json": { scripts: { test: "node --test", lint: "eslint ." }, devDependencies: { eslint: "1" } }, "package-lock.json": "{}" });
+  const r = detect(d);
+  assert.deepEqual(r.checks.map((c) => c.name), ["lint", "test"]);
+  assert.deepEqual(r.missing, ["ci"]);
+  assert.match(ciFile(d), /npm ci[\s\S]*npm run lint[\s\S]*npm run test/);
+  assert.deepEqual(detect(folder({ "a.txt": "" })).missing, ["test", "ci"]);
+  assert.equal(ciFile(folder({ "a.txt": "" })), null);
+});
+
+test("dodging the checks is caught, honest work is not", () => {
+  const diff = (file, line) => `+++ b/${file}\n+${line}`;
+  for (const [f, l] of [["a.test.js", "it.skip('x', () => {})"], ["t.py", "@pytest.mark.skip"], ["a.ts", "// @ts-ignore"], ["a.js", "/* eslint-disable */"], ["package.json", '"test": "node --test || true"']])
+    assert.equal(dodges(diff(f, l), "").length, 1, l);
+  assert.equal(dodges("", "D\ttests/a.test.js").length, 1);
+  assert.equal(dodges(diff("a.js", "const skip = list.skip(2);"), "M\ta.js\nD\tsrc/old.js").length, 0);
+});
+
+test("names of failed tests are read from the usual runners", () => {
+  assert.deepEqual(failing("✖ adds (1.2ms)\nnot ok 3 - takes 2\nFAILED tests/test_a.py::test_x - boom\n✖ failing tests:\n--- FAIL: TestGo (0.00s)"), ["adds", "takes 2", "tests/test_a.py::test_x", "TestGo"]);
+});
+
+test("lint and type problems are told apart, so a new one is not excused by an old one", () => {
+  const eslint = "/w/src/a.js\n  3:5   error    'x' is not defined  no-undef\n  9:5   error    'x' is not defined  no-undef\n  9:9   warning  odd  no-odd\n\n✖ 3 problems (2 errors, 1 warning)\n";
+  assert.deepEqual(problems(eslint, "/w"), ["src/a.js: error 'x' is not defined no-undef", "src/a.js: error 'x' is not defined no-undef (2)"]);
+  assert.deepEqual(problems("src/a.ts(3,5): error TS2322: Type 'a'.\nsrc/b.ts:9:1 - error TS1005: ';' expected.\n"), ["src/a.ts: error TS2322: Type 'a'.", "src/b.ts: error TS1005: ';' expected."]);
+  assert.deepEqual(problems("error: unused variable: `x`\n  --> src/main.rs:3:5\nwarning: meh\n  --> src/main.rs:4:5\n"), ["src/main.rs: error: unused variable: `x`"]);
+  assert.deepEqual(problems("F401 [*] `os` imported but unused\n --> a.py:1:8\n"), ["a.py: F401 [*] `os` imported but unused"]);
+  assert.deepEqual(problems("everything is broken"), []);
+});
+
+test("a check that passed on these files isn't run again, a failure and a changed file are", async () => {
+  const d = repo({ "x.txt": "1" }), log = path.join(tmp, "ran");
+  const go = (cmd) => runChecks(d, { extra: [{ name: "c", cmd }] }).then((r) => r.ok);
+  const count = () => fs.readFileSync(log, "utf8").length;
+  const pass = `node -e "fs.appendFileSync('${log.replace(/\\/g, "/")}','x')"`, fail = pass.replace(/"$/, `;process.exit(1)"`);
+  assert.ok(await go(pass)); assert.ok(await go(pass)); assert.equal(count(), 1);
+  assert.ok(!(await go(fail))); assert.ok(!(await go(fail))); assert.equal(count(), 3);
+  put(d, { "x.txt": "2" }); assert.ok(await go(pass)); assert.equal(count(), 4);
+});
+
+test("a lint that already failed excuses its old problems, not new ones", async () => {
+  const d = repo({ "package.json": JSON.stringify({ scripts: { lint: "node lint.js", test: "node -e 0" } }), "lint.js": "console.log(require('fs').readFileSync('found.txt', 'utf8')); process.exit(1);", "found.txt": "a.js:1:1: bad name" });
+  const before = await runChecks(d), known = Object.fromEntries(before.results.filter((r) => !r.ok).map((r) => [r.name, r.failing]));
+  assert.deepEqual(known, { lint: ["a.js: bad name"] });
+  put(d, { "found.txt": "a.js:7:1: bad name" }); assert.ok((await runChecks(d, { known })).ok);
+  put(d, { "found.txt": "a.js:7:1: bad name\na.js:9:1: bad name" }); assert.ok(!(await runChecks(d, { known })).ok);
+});
+
+test("a check that fails now and then never becomes a pass that sticks, and the finished work is checked for real", async () => {
+  const d = repo({ "x.txt": "flaky" }), log = path.join(tmp, "flaky"), at = log.replace(/\\/g, "/");
+  fs.writeFileSync(log, "");
+  const cmd = `node -e "fs.appendFileSync('${at}','x');process.exit(fs.readFileSync('${at}','utf8').length%2)"`;
+  const go = (o) => runChecks(d, { extra: [{ name: "c", cmd }], ...o }).then((r) => r.ok);
+  assert.deepEqual([await go(), await go(), await go(), await go()], [false, true, false, true]);
+  const e = repo({ "y.txt": "fine" }), ran = path.join(tmp, "real"), ok = { extra: [{ name: "c", cmd: `node -e "fs.appendFileSync('${ran.replace(/\\/g, "/")}','x')"` }] };
+  await runChecks(e, ok); await runChecks(e, ok); await runChecks(e, { ...ok, real: true });
+  assert.equal(fs.readFileSync(ran, "utf8"), "xx");
+});

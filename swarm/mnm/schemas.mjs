@@ -1,0 +1,63 @@
+// The shape of every answer an agent gives, and of the run's result. T3 checks them, so code can rely on the fields.
+// `Schema` is a global that T3 sets before it loads the workflow and its helpers, so only the workflow can import this.
+const S = Schema;
+const Text = S.String;
+const list = (x) => S.Array(x);
+const maybe = (x) => S.optional(x);
+/** What a council member or manager returns: its own fields, plus a sentence for plain mode. */
+const talk = (fields) => S.Struct({ ...fields, plain: maybe(Text) });
+
+// ---- The council ----
+
+const Stance = S.Literals(["agree", "dispute", "refine"]);
+export const Questions = talk({
+  size: S.Literals(["small", "normal", "large"]), why: Text,
+  questions: list(S.Struct({ question: Text, choices: list(Text) })), challenges: list(Text),
+});
+export const Found = talk({
+  found: list(S.Struct({ what: Text, where: Text, effect: Text })), dealbreaker: maybe(Text),
+  tools: maybe(list(S.Struct({ name: Text, url: Text, install: Text, why: Text }))),
+});
+
+const Task = S.Struct({
+  id: Text, title: Text, instructions: Text, files: list(Text), needs: list(Text),
+  difficulty: S.Literals(["easy", "medium", "hard"]), model: Text,
+});
+const planned = {
+  summary: Text, contract: Text, acceptance: list(Text),
+  lanes: list(S.Struct({ id: Text, title: Text, goal: Text, manager: Text, tasks: list(Task) })),
+  measure: maybe(S.Struct({ command: Text, better: S.Literals(["higher", "lower"]), files: list(Text), target: maybe(S.Number) })),
+};
+export const Plan = talk(planned);
+export const Stances = talk({ stances: list(S.Struct({ about: Text, stance: Stance, text: Text })) });
+export const Settled = talk({ ...planned, rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })) });
+
+// ---- Managers and builders ----
+
+const posts = maybe(list(S.Struct({ to: Text, text: Text })));
+export const Split = talk({ tasks: list(Task), posts });
+export const Checked = talk({ fixes: list(Task), posts });
+export const Work = S.Struct({
+  worktree: Text, summary: Text, tell: maybe(Text), learned: maybe(Text),
+  wrong: maybe(list(S.Struct({ note: Text, proof: Text }))), blocked: maybe(Text),
+});
+
+// ---- Tests and review ----
+
+export const Evil = S.Struct({ worktree: Text, summary: Text, command: Text, blocked: maybe(Text) });
+export const Ruling = talk({ wrongTests: list(S.Struct({ file: Text, reason: Text })), fix: Text });
+export const Review = talk({
+  verdict: S.Literals(["PASS", "FIX"]),
+  findings: list(S.Struct({ file: Text, line: S.Number, problem: Text, proof: Text, missing: maybe(S.Boolean) })),
+  closed: maybe(list(S.Struct({ note: Text, proof: Text }))),
+});
+export const Verdicts = talk({ verdicts: list(S.Struct({ n: S.Number, real: S.Boolean, reason: Text })) });
+
+// ---- The run itself ----
+
+export const Payload = S.Struct({ project: Text, goal: Text, options: maybe(S.Any) });
+export const Result = S.Struct({
+  branch: Text, ok: S.Boolean, summary: Text, size: Text, checks: list(Text), unfinished: list(Text),
+  droppedTests: list(Text), openFindings: list(Text), notes: list(Text), unproven: list(Text),
+  score: maybe(S.Struct({ before: S.NullOr(S.Number), after: S.NullOr(S.Number), tries: S.Number })),
+});

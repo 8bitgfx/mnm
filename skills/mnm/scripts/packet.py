@@ -17,6 +17,7 @@ import subprocess
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+import jsonl
 import memory
 from ledger import load_meta_and_rows, select_champions
 from quoting import clip, fence
@@ -174,10 +175,41 @@ def _run_line(r: dict, full: bool = True) -> str:
 
 def _receipts(state_dir: Path, audit_log: Optional[str]) -> Dict[str, dict]:
     latest: Dict[str, dict] = {}
-    for a in memory._read_jsonl(Path(audit_log or state_dir / "audits.jsonl")):
+    for a in jsonl.read(Path(audit_log or state_dir / "audits.jsonl")):
         if a.get("check"):
             latest[a["check"]] = a
     return latest
+
+
+def _ledger_section(p: Packet, meta: dict, rows: List[dict], since_exp: Optional[str], tail: int) -> None:
+    """The metric, the champions and the recent runs (everything after `since_exp`, else the last `tail`)."""
+    by_scale, headline = select_champions(rows, meta["goal"])
+    wall = sum(float(r.get("wall_s") or 0.0) for r in rows)
+    p.lines.append("\n## RUN LEDGER (NUMBERS AS LOGGED BY THE BUILDER, GATED BY LEDGER.PY)")
+    p.lines.append(f"Metric: {meta['metric']} ({meta['goal']}) | Secondary: {meta.get('secondary_metric') or 'none'} "
+                   f"| Split: {meta.get('split_type', 'unspecified')} | Budget/run: {meta['budget_s']}s "
+                   f"| Runs: {len(rows)} | Total compute: {wall:.2f}s")
+    if headline:
+        p.lines.append(f"Champion ({headline.get('scale', 'full')}): {headline['exp_id']} = {float(headline['metric_val']):.4f} "
+                       f"[{headline.get('secondary', '')}] ({headline['hypothesis']})")
+    for sc in ("full", "mid", "tiny"):
+        if sc in by_scale and by_scale[sc] is not headline:
+            b = by_scale[sc]
+            p.lines.append(f"Best ({sc}): {b['exp_id']} = {float(b['metric_val']):.4f} ({b['hypothesis']})")
+    at = max((i for i, r in enumerate(rows) if since_exp and r["exp_id"] == since_exp), default=-1)
+    recent = rows[at + 1:] if at >= 0 else rows[-tail:]
+    if recent:
+        p.lines += ["Recent Runs:"] + [clip(_run_line(r), 500) for r in recent]
+
+
+def _receipts_section(p: Packet, latest: Dict[str, dict], files: str) -> None:
+    """What the deterministic checks said, and what changed in the code since the last commit."""
+    p.lines.append("\n## AUDIT RECEIPTS (DETERMINISTIC)")
+    p.lines += [f"- {c}: verdict={r.get('verdict')} (id={r.get('audit_id')}, ts={r.get('timestamp_utc')})" for c, r in sorted(latest.items())] \
+        or ["- NONE (no audit.py / checks.py receipts yet)"]
+    p.lines += ["\n## CODE REVISION & DIFF STAT", clip(_git(p.project, "diff", "--stat", "HEAD") or "(no uncommitted change, or no git)", 3000)]
+    if files:
+        p.lines.append(f"Files to inspect: {files}")
 
 
 def build(state_dir: Path, role: str, ledger: Optional[str] = None, audit_log: Optional[str] = None, since_exp: Optional[str] = None,
@@ -210,32 +242,9 @@ def build(state_dir: Path, role: str, ledger: Optional[str] = None, audit_log: O
     p.section("USER DECISIONS (CHECK THE WORK FOLLOWS THEM; DON'T ASK CONFIRMED ONES AGAIN)", decisions, 4000, p.user_line)
 
     if meta:
-        by_scale, headline = select_champions(rows, meta["goal"])
-        wall = sum(float(r.get("wall_s") or 0.0) for r in rows)
-        p.lines.append("\n## RUN LEDGER (NUMBERS AS LOGGED BY THE BUILDER, GATED BY LEDGER.PY)")
-        p.lines.append(f"Metric: {meta['metric']} ({meta['goal']}) | Secondary: {meta.get('secondary_metric') or 'none'} "
-                       f"| Split: {meta.get('split_type', 'unspecified')} | Budget/run: {meta['budget_s']}s "
-                       f"| Runs: {len(rows)} | Total compute: {wall:.2f}s")
-        if headline:
-            p.lines.append(f"Champion ({headline.get('scale', 'full')}): {headline['exp_id']} = {float(headline['metric_val']):.4f} "
-                           f"[{headline.get('secondary', '')}] ({headline['hypothesis']})")
-        for sc in ("full", "mid", "tiny"):
-            if sc in by_scale and by_scale[sc] is not headline:
-                b = by_scale[sc]
-                p.lines.append(f"Best ({sc}): {b['exp_id']} = {float(b['metric_val']):.4f} ({b['hypothesis']})")
-        at = max((i for i, r in enumerate(rows) if since_exp and r["exp_id"] == since_exp), default=-1)
-        recent = rows[at + 1:] if at >= 0 else rows[-tail:]
-        if recent:
-            p.lines += ["Recent Runs:"] + [clip(_run_line(r), 500) for r in recent]
-
+        _ledger_section(p, meta, rows, since_exp, tail)
     if role in ("reviewer", "referee"):
-        latest = _receipts(state_dir, audit_log or meta.get("audit_log"))
-        p.lines.append("\n## AUDIT RECEIPTS (DETERMINISTIC)")
-        p.lines += [f"- {c}: verdict={r.get('verdict')} (id={r.get('audit_id')}, ts={r.get('timestamp_utc')})" for c, r in sorted(latest.items())] \
-            or ["- NONE (no audit.py / checks.py receipts yet)"]
-        p.lines += ["\n## CODE REVISION & DIFF STAT", clip(_git(state_dir.parent, "diff", "--stat", "HEAD") or "(no uncommitted change, or no git)", 3000)]
-        if files:
-            p.lines.append(f"Files to inspect: {files}")
+        _receipts_section(p, _receipts(state_dir, audit_log or meta.get("audit_log")), files)
     if role == "referee":
         return "\n".join(p.lines)
 

@@ -1,0 +1,64 @@
+// What can be chosen in Settings and under Setup, and what a tap does to the saved lists. No components here.
+import type { RunOptions, SwarmConfig } from "./types";
+
+type Part = { name: string; about: string; get: (c: RunOptions | SwarmConfig) => boolean | undefined; set: (on: boolean) => RunOptions };
+/** What the team does. Here for every job, and under Setup for one. */
+export const PARTS: ReadonlyArray<Part> = [
+  { name: "Ask me questions", about: "Off: the team decides for you", get: (c) => c.ask, set: (ask) => ({ ask }) },
+  { name: "Debate the plan", about: "Others try to find holes in it", get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
+  { name: "Hidden tests", about: "Catch work that only looks done", get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
+  { name: "Managers check their part", about: "And order one round of fixes", get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
+  { name: "Beat the score", about: "When the goal is a number", get: (c) => c.improve, set: (improve) => ({ improve }) },
+  { name: "Final review", about: "Fresh eyes look for mistakes", get: (c) => c.review, set: (review) => ({ review }) },
+];
+
+// One choice instead of five reasoning settings.
+type Effort = SwarmConfig["effort"];
+export const POWER: ReadonlyArray<readonly [string, Effort]> = [
+  ["Fast", { council: "medium", manager: "low", worker: { easy: "low", medium: "low", hard: "medium" } }],
+  ["Balanced", { council: "high", manager: "medium", worker: { easy: "low", medium: "medium", hard: "high" } }],
+  ["Best", { council: "max", manager: "high", worker: { easy: "low", medium: "medium", hard: "high" } }],
+];
+export const sameEffort = (a: Effort, b: Effort) =>
+  a.council === b.council &&
+  a.manager === b.manager &&
+  a.worker.easy === b.worker.easy &&
+  a.worker.medium === b.worker.medium &&
+  a.worker.hard === b.worker.hard;
+
+export const slug = (id: string) => id.slice(id.indexOf(":") + 1);
+export const matches = (pattern: string, model: string) =>
+  new RegExp(
+    `^${pattern
+      .split("*")
+      .map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+      .join(".*")}$`,
+    "i",
+  ).test(model);
+
+export const isOff = (config: SwarmConfig, id: string) =>
+  (config.off ?? []).some((p) => matches(p, id) || matches(p, slug(id)));
+
+/** The off list after switching one model of one provider. `ids` are all the models there are. */
+export function switchModel(off: ReadonlyArray<string>, ids: ReadonlyArray<string>, id: string, on: boolean): string[] {
+  if (!on) return [...new Set([...off, id])];
+  const hit = (p: string, m: string) => matches(p, m) || matches(p, slug(m));
+  // A pattern that covers more than this model keeps covering the others.
+  return [...new Set(off.flatMap((p) => (hit(p, id) ? ids.filter((m) => m !== id && hit(p, m)) : [p])))];
+}
+
+/** The role's list after switching one model. Patterns for models that aren't here now are kept. */
+export function toggleModel(
+  list: ReadonlyArray<string>,
+  models: ReadonlyArray<string>,
+  model: string,
+): string[] {
+  if (!list.some((p) => matches(p, model))) return [...list, model];
+  const next = list.flatMap((p) => {
+    const hits = models.filter((m) => matches(p, m));
+    return hits.includes(model) ? hits.filter((m) => m !== model) : [p];
+  });
+  return [...new Set(next)];
+}
+
+export const providerOf = (m: { id: string; provider?: string }) => m.provider ?? m.id.split(":")[0] ?? "";

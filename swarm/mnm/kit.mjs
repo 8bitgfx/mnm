@@ -2,12 +2,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cite } from "./cite.mjs";
 import * as C from "./code.mjs";
 import { home } from "./config.mjs";
+import { docs } from "./docs.mjs";
+import { sweep } from "./files.mjs";
 import { git, sh } from "./shell.mjs";
 import { matches, outline, seek, squeeze } from "./squeeze.mjs";
 import { ready, use } from "./tools.mjs";
-import { cite, docs } from "./web.mjs";
 
 export const KIT = fileURLToPath(import.meta.url).replace(/\\/g, "/");
 const HELP = `kit find <words>           functions and types that fit, with file and line
@@ -21,31 +23,49 @@ kit cite <paper>           does it exist, and was it retracted (title, DOI or ar
 
 const outDir = () => path.join(home(), "out");
 const root = () => git(process.cwd(), "rev-parse", "--show-toplevel");
+const say = (xs, none) => console.log(xs.length ? xs.join("\n") : none);
+
 /** Keeps a full output for a day and returns its id. */
 function keep(text) {
   fs.mkdirSync(outDir(), { recursive: true });
-  for (const f of fs.readdirSync(outDir())) if (Date.now() - fs.statSync(path.join(outDir(), f)).mtimeMs > 86400000) fs.rmSync(path.join(outDir(), f), { force: true });
+  sweep(outDir(), 86400000);
   const id = Date.now().toString(36) + process.pid.toString(36);
   fs.writeFileSync(path.join(outDir(), `${id}.log`), text);
   return id;
 }
 
-async function main([cmd, ...rest]) {
-  const say = (xs, none) => console.log(xs.length ? xs.join("\n") : none);
-  if (cmd === "find") return say(C.search(await C.index(await root()), rest.join(" "), 10).map((s) => C.line(s) + (s.doc ? `  // ${s.doc.slice(0, 100)}` : "")), "Nothing like that here.");
-  if (cmd === "map") {
-    const by = new Map(), under = (rest[0] ?? "").replace(/\\/g, "/").replace(/^\.\/?|\/$/g, "");
-    for (const s of await C.index(await root())) if (!under || s.file === under || s.file.startsWith(`${under}/`)) by.set(s.file, [...(by.get(s.file) ?? []), `  ${s.line} ${s.sig.slice(0, 110)}`]);
+/** One function per command, called with the words after it. */
+const COMMANDS = {
+  async find(words) {
+    const found = C.search(await C.index(await root()), words.join(" "), 10);
+    say(found.map((s) => C.line(s) + (s.doc ? `  // ${s.doc.slice(0, 100)}` : "")), "Nothing like that here.");
+  },
+
+  async map([folder = ""]) {
+    const by = new Map(), under = folder.replace(/\\/g, "/").replace(/^\.\/?|\/$/g, "");
+    for (const s of await C.index(await root())) {
+      if (under && s.file !== under && !s.file.startsWith(`${under}/`)) continue;
+      by.set(s.file, [...(by.get(s.file) ?? []), `  ${s.line} ${s.sig.slice(0, 110)}`]);
+    }
     const lines = [...by].flatMap(([f, xs]) => [f, ...xs]);
-    return say(lines.length > 250 ? [...[...by].map(([f, xs]) => `${f} (${xs.length})`).slice(0, 250), "Big project: give a folder or file to see more."] : lines, "No code found there.");
-  }
-  if (cmd === "same") return say((await C.doubles(await root(), rest[0] ?? "HEAD", 10)).map((t) => `${Math.round(t.score * 100)}% ${C.line(t.a)}\n     ${C.line(t.b)}`), "No doubles found.");
-  if (cmd === "tests") {
-    const dir = await root(), changed = [...new Set(`${await git(dir, "diff", "--name-only", rest[0] ?? "HEAD")}\n${await git(dir, "ls-files", "-o", "--exclude-standard")}`.split("\n").filter(Boolean))];
-    return say(await C.reach(dir, changed), "No test imports what changed (or the language isn't supported). Run them all.");
-  }
-  if (cmd === "run") {
-    const command = (rest[0] === "--" ? rest.slice(1) : rest).join(" ");
+    const short = [...by].map(([f, xs]) => `${f} (${xs.length})`).slice(0, 250);
+    say(lines.length > 250 ? [...short, "Big project: give a folder or file to see more."] : lines, "No code found there.");
+  },
+
+  async same([base = "HEAD"]) {
+    const twins = await C.doubles(await root(), base, 10);
+    say(twins.map((t) => `${Math.round(t.score * 100)}% ${C.line(t.a)}\n     ${C.line(t.b)}`), "No doubles found.");
+  },
+
+  async tests([base = "HEAD"]) {
+    const dir = await root();
+    const changed = `${await git(dir, "diff", "--name-only", base)}\n${await git(dir, "ls-files", "-o", "--exclude-standard")}`;
+    const reached = await C.reach(dir, [...new Set(changed.split("\n").filter(Boolean))]);
+    say(reached, "No test imports what changed (or the language isn't supported). Run them all.");
+  },
+
+  async run(words) {
+    const command = (words[0] === "--" ? words.slice(1) : words).join(" ");
     if (!command) throw new Error("Say what to run: kit run -- npm test");
     const r = await sh(command, process.cwd(), { timeout: 1800000 });
     const json = r.out.length > 3500 ? outline(r.out) : null;
@@ -53,24 +73,35 @@ async function main([cmd, ...rest]) {
     const short = json ?? (r.ok ? squeeze(r.out, 900) : squeeze(r.out));
     console.log(`${short.trim()}\n[exit ${r.code}${short.length < r.out.length ? `; full output: kit log ${id} <words>` : ""}]`);
     process.exitCode = r.ok ? 0 : 1;
-    return;
-  }
-  if (cmd === "log") {
-    if (!/^[a-z0-9]+$/.test(rest[0] ?? "")) throw new Error("kit log <id> [words]");
-    const text = fs.readFileSync(path.join(outDir(), `${rest[0]}.log`), "utf8"), lines = text.split("\n");
-    if (rest.length > 1) return console.log(seek(text, rest.slice(1)));
-    return say([...lines.slice(0, 200), ...(lines.length > 200 ? [`[lines 1 to 200 of ${lines.length}: add words to search the rest]`] : [])], "(empty)");
-  }
-  if (cmd === "docs") return console.log(await docs(process.cwd(), rest[0], rest.slice(1).join(" ")));
-  if (cmd === "cite") return console.log(await cite(rest.join(" ")));
-  if (ready().some((t) => t.name === cmd)) {
-    const r = await use(cmd, rest, process.cwd());
-    const short = matches(r.out);
-    console.log((short || (cmd === "rg" && r.code === 1 ? "No match." : "(nothing)")) + (short.startsWith("[TOO LONG") ? `\n[everything: kit log ${keep(r.out)} <words>]` : ""));
-    process.exitCode = r.ok ? 0 : 1;
-    return;
-  }
+  },
+
+  async log([id = "", ...words]) {
+    if (!/^[a-z0-9]+$/.test(id)) throw new Error("kit log <id> [words]");
+    const text = fs.readFileSync(path.join(outDir(), `${id}.log`), "utf8"), lines = text.split("\n");
+    if (words.length) return console.log(seek(text, words));
+    const more = lines.length > 200 ? [`[lines 1 to 200 of ${lines.length}: add words to search the rest]`] : [];
+    say([...lines.slice(0, 200), ...more], "(empty)");
+  },
+
+  docs: async ([pkg, ...question]) => console.log(await docs(process.cwd(), pkg, question.join(" "))),
+  cite: async (words) => console.log(await cite(words.join(" "))),
+};
+
+/** One of the downloaded programs, such as rg. */
+async function tool(name, args) {
+  const r = await use(name, args, process.cwd());
+  const short = matches(r.out);
+  const nothing = name === "rg" && r.code === 1 ? "No match." : "(nothing)";
+  console.log((short || nothing) + (short.startsWith("[TOO LONG") ? `\n[everything: kit log ${keep(r.out)} <words>]` : ""));
+  process.exitCode = r.ok ? 0 : 1;
+}
+
+async function main([cmd = "", ...rest]) {
+  if (Object.hasOwn(COMMANDS, cmd)) return COMMANDS[cmd](rest);
+  if (ready().some((t) => t.name === cmd)) return tool(cmd, rest);
   console.log([HELP, ...ready().map((t) => `kit ${t.use}`)].join("\n"));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exitCode = 1; });
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exitCode = 1; });
+}

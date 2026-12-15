@@ -4,21 +4,27 @@ import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { home } from "./config.mjs";
+import { readJson } from "./files.mjs";
 import { sh } from "./shell.mjs";
 
-export const TOOLS = [
+const TOOLS = [
   { name: "rg", npm: "@vscode/ripgrep@1.18.0", file: "rg", use: "rg <pattern>: fast text search that skips ignored files" },
-  { name: "ast-grep", npm: "@ast-grep/cli@0.51.4", file: "ast-grep", use: "ast-grep run -p \"foo($A)\" -l ts [-r \"bar($A)\"]: finds code by its shape. With -r and -U it changes every place at once: much cheaper than editing many files by hand" },
+  { name: "ast-grep", npm: "@ast-grep/cli@0.51.4", file: "ast-grep",
+    use: "ast-grep run -p \"foo($A)\" -l ts [-r \"bar($A)\"]: finds code by its shape. With -r and -U it changes every place at once: much cheaper than editing many files by hand" },
   { name: "oxlint", npm: "oxlint@1.98.0", js: "oxlint/bin/oxlint", use: "oxlint <files>: finds real mistakes in JavaScript and TypeScript, no setup needed" },
   { name: "ruff", pip: "ruff==0.17.7", file: "ruff", use: "ruff check <files>: the same for Python" },
-  { name: "jscpd", npm: "jscpd@5.4.3", js: "jscpd/run-jscpd.js", use: "jscpd --ignore-identifiers --reporters ai --no-tips <folder>: copied code, in any language" },
-  { name: "secretlint", npm: "secretlint@14.1.0", js: "secretlint/bin/secretlint.js", args: (at) => ["--maskSecrets", "--secretlintrc", path.join(at, "secrets.json")], use: "secretlint <files>: passwords and keys left in files" },
+  { name: "jscpd", npm: "jscpd@5.4.3", js: "jscpd/run-jscpd.js",
+    use: "jscpd --ignore-identifiers --reporters ai --no-tips <folder>: copied code, in any language" },
+  { name: "secretlint", npm: "secretlint@14.1.0",
+    js: "secretlint/bin/secretlint.js",
+    args: (at) => ["--maskSecrets", "--secretlintrc", path.join(at, "secrets.json")],
+    use: "secretlint <files>: passwords and keys left in files" },
 ];
 
 const dir = () => path.join(home(), "tools");
 const listFile = () => path.join(dir(), "ready.json");
 /** [{ name, use, run: [program, ...first arguments] }] for the tools that ran here. */
-export function ready() { try { return JSON.parse(fs.readFileSync(listFile(), "utf8")).tools; } catch { return []; } }
+export const ready = () => readJson(listFile())?.tools ?? [];
 
 /** Runs one without a shell, so `$A` and quotes arrive as typed. */
 export function use(name, args, cwd, { timeout = 120000 } = {}) {
@@ -32,18 +38,25 @@ export function use(name, args, cwd, { timeout = 120000 } = {}) {
     const add = (to) => (b) => { if ((size += b.length) < 1 << 26) to.push(b); };
     p.stdout.on("data", add(out)); p.stderr.on("data", add(err));
     p.on("error", (e) => done({ ok: false, code: -1, out: e.message }));
-    p.on("close", (code) => done({ ok: code === 0, code: code ?? -1, out: Buffer.concat([...out, ...err]).toString() + (code === null ? `\n[stopped after ${timeout / 1000}s]` : "") }));
+    p.on("close", (code) => {
+      const late = code === null ? `\n[stopped after ${timeout / 1000}s]` : "";
+      done({ ok: code === 0, code: code ?? -1, out: Buffer.concat([...out, ...err]).toString() + late });
+    });
   });
 }
 
 function find(at, name) {
   const want = process.platform === "win32" ? `${name}.exe` : name;
-  let found = [];
-  try { found = fs.readdirSync(at, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name === want).map((e) => path.join(e.parentPath, e.name)); } catch {}
+  let all = [];
+  try { all = fs.readdirSync(at, { recursive: true, withFileTypes: true }); } catch {}
+  const found = all.filter((e) => e.isFile() && e.name === want).map((e) => path.join(e.parentPath, e.name));
   return found.find((f) => !/[\\/]\.bin[\\/]/.test(f));
 }
 
-/** Safe to repeat: does nothing when these versions are already here. npm can skip a tool's program without an error, so what doesn't run gets a second, clean download. */
+/**
+ * Safe to repeat: does nothing when these versions are already here. npm can skip a tool's program without an error,
+ * so what doesn't run gets a second, clean download.
+ */
 export async function getTools() {
   const first = await download();
   if (!TOOLS.some((t) => t.npm && first.missing.includes(t.name))) return first;
@@ -53,14 +66,18 @@ export async function getTools() {
 
 async function download() {
   const print = TOOLS.map((t) => t.npm ?? t.pip).join(" ");
-  try { const old = JSON.parse(fs.readFileSync(listFile(), "utf8")); if (old.print === print && !old.missing.length) return old; } catch {}
+  const old = readJson(listFile());
+  if (old?.print === print && !old.missing.length) return old;
   fs.mkdirSync(dir(), { recursive: true });
   if (!fs.existsSync(path.join(dir(), "package.json"))) fs.writeFileSync(path.join(dir(), "package.json"), '{ "private": true }\n');
   const opts = { timeout: 600000 }, py = path.join(dir(), "py");
   // --ignore-scripts: these packages carry the finished program, so nothing of theirs runs while installing.
   await sh(`npm install --save-exact --ignore-scripts --no-audit --no-fund ${TOOLS.flatMap((t) => t.npm ?? []).join(" ")}`, dir(), opts);
   for (const p of TOOLS.flatMap((t) => t.pip ?? [])) {
-    for (const cmd of [`uv pip install --target "${py}" --no-deps --only-binary :all: ${p}`, `python -m pip install --quiet --upgrade --target "${py}" --no-deps --only-binary :all: ${p}`, `python3 -m pip install --quiet --upgrade --target "${py}" --no-deps --only-binary :all: ${p}`]) if ((await sh(cmd, dir(), opts)).ok) break;
+    const into = `--target "${py}" --no-deps --only-binary :all: ${p}`;
+    for (const pip of ["uv pip install", "python -m pip install --quiet --upgrade", "python3 -m pip install --quiet --upgrade"]) {
+      if ((await sh(`${pip} ${into}`, dir(), opts)).ok) break;
+    }
   }
   fs.writeFileSync(path.join(dir(), "secrets.json"), JSON.stringify({ rules: [{ id: "@secretlint/secretlint-rule-preset-recommend" }] }));
   const tools = [], missing = [];

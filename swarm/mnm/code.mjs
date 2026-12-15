@@ -4,11 +4,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { git } from "./shell.mjs";
 import { isTest } from "./gates.mjs";
+import { rarity, stems } from "./words.mjs";
 
-const LANG = { js: "js", mjs: "js", cjs: "js", jsx: "js", ts: "js", mts: "js", cts: "js", tsx: "js", py: "py", go: "go", rs: "rs", lua: "lua", luau: "lua" };
+const LANG = {
+  js: "js", mjs: "js", cjs: "js", jsx: "js", ts: "js", mts: "js", cts: "js", tsx: "js", py: "py", go: "go", rs: "rs", lua: "lua", luau: "lua",
+};
 const langOf = (f) => LANG[f.split(".").pop().toLowerCase()];
 const SKIP = /(^|\/)(node_modules|vendor|dist|build|out|\.next|coverage|__pycache__)\/|\.min\.|\.d\.ts$|\.generated\./;
 
+// ---- finding functions
+
+/** How a function starts, per language. The first group is its name. */
 const HEADS = {
   js: [/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([\w$]+)\s*(?:<[^(]*>)?\(/,
     /^\s*(?:export\s+)?(?:const|let|var)\s+([\w$]+)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*(?::\s*[^=]+)?=>|[\w$]+\s*=>|<[^(]*>\s*\()/,
@@ -18,17 +24,26 @@ const HEADS = {
   rs: [/^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+|async\s+|unsafe\s+)*fn\s+(\w+)/],
   lua: [/^\s*(?:local\s+)?function\s+([\w.:]+)\s*\(/, /^\s*(?:local\s+)?([\w.]+)\s*=\s*function\s*\(/],
 };
-const TYPES = { js: /^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:class|interface|type|enum)\s+([\w$]+)/, py: /^class\s+(\w+)/, go: /^type\s+(\w+)/, rs: /^\s*(?:pub\s+)?(?:struct|enum|trait)\s+(\w+)/, lua: /$^/ };
+const TYPES = {
+  js: /^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:class|interface|type|enum)\s+([\w$]+)/,
+  py: /^class\s+(\w+)/, go: /^type\s+(\w+)/, rs: /^\s*(?:pub\s+)?(?:struct|enum|trait)\s+(\w+)/, lua: /$^/,
+};
 const NOT_NAMES = new Set("if for while switch catch return function else do with elseif match loop super constructor".split(" "));
 
+/** Strings and comments, per language. Go reads like JavaScript here. */
+const QUOTED = {
+  py: /"""[\s\S]*?"""|'''[\s\S]*?'''|#[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
+  lua: /--\[\[[\s\S]*?\]\]|--[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
+  rs: /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"/g, // 'a is a lifetime in Rust, not a string
+  js: /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/g,
+};
+const isComment = { py: (s) => s[0] === "#" || /^("""|''')/.test(s), lua: (s) => s.startsWith("--") };
 /** Strings and comments blanked, same length, so braces and words can be counted safely. */
 function blank(text, lang) {
   const hide = (s) => s.replace(/[^\n]/g, " ");
   const str = (s) => s[0] + hide(s.slice(1, -1)) + s.at(-1);
-  if (lang === "py") return text.replace(/"""[\s\S]*?"""|'''[\s\S]*?'''|#[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, (s) => (s[0] === "#" || /^("""|''')/.test(s) ? hide(s) : str(s)));
-  if (lang === "lua") return text.replace(/--\[\[[\s\S]*?\]\]|--[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, (s) => (s.startsWith("--") ? hide(s) : str(s)));
-  const quotes = lang === "rs" ? /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"/g : /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/g;
-  return text.replace(quotes, (s) => (s[0] === "/" ? hide(s) : str(s)));
+  const comment = isComment[lang] ?? ((s) => s[0] === "/");
+  return text.replace(QUOTED[lang] ?? QUOTED.js, (s) => (comment(s) ? hide(s) : str(s)));
 }
 
 /** Last line of the body that starts at line `i`. */
@@ -49,13 +64,22 @@ function endOf(lines, i, lang) {
     for (const c of lines[j]) {
       if (c === "(" || c === "[") round++;
       else if (c === ")" || c === "]") round--;
-      else if (c === "{") { curly++; if (round <= 0) seen = true; } else if (c === "}") curly--;
+      else if (c === "{") { curly++; if (round <= 0) seen = true; }
+      else if (c === "}") curly--;
     }
     if (seen && curly <= 0 && round <= 0) return j;
     if (!seen && round <= 0 && curly <= 0 && /[;,]\s*$/.test(lines[j])) return j; // an arrow without braces
     if (!seen && round <= 0 && curly <= 0 && j > i && !lines[j].trim()) return j - 1;
   }
   return i;
+}
+
+/** The comment above line `i`, and in Python the first line of the docstring below it. */
+function docOf(raw, i, lang) {
+  let d = i - 1;
+  while (d >= 0 && /^\s*(\/\/|\/?\*|#|--|@)/.test(raw[d])) d--;
+  const below = lang === "py" ? ` ${/^\s*("""|''')(.*)/.exec(raw[i + 1] ?? "")?.[2] ?? ""}` : "";
+  return (raw.slice(d + 1, i).join(" ") + below).replace(/[/*#\s"'-]+/g, " ").trim().slice(0, 300);
 }
 
 /** Every function and type in one file: { file, line, end, name, sig, kind, doc, body }. */
@@ -65,48 +89,57 @@ export function symbols(file, text) {
   const raw = text.split("\n"), lines = blank(text, lang).split("\n"), out = [];
   for (let i = 0; i < lines.length; i++) {
     // An arrow function may list its parameters over several lines.
-    const head = lang === "js" && /=\s*(?:async\s*)?(?:<[^>]*>)?\([^)]*$/.test(lines[i]) ? lines.slice(i, i + 25).join(" ") : lines[i];
+    const open = lang === "js" && /=\s*(?:async\s*)?(?:<[^>]*>)?\([^)]*$/.test(lines[i]);
+    const head = open ? lines.slice(i, i + 25).join(" ") : lines[i];
     const name = HEADS[lang].map((re) => re.exec(head)?.[1]).find(Boolean), type = name ? null : TYPES[lang].exec(lines[i])?.[1];
     if ((!name && !type) || NOT_NAMES.has(name)) continue;
     const end = name ? endOf(lines, i, lang) : i;
-    let d = i - 1; while (d >= 0 && /^\s*(\/\/|\/?\*|#|--|@)/.test(raw[d])) d--;
-    const doc = raw.slice(d + 1, i).join(" ") + (lang === "py" ? ` ${/^\s*("""|''')(.*)/.exec(raw[i + 1] ?? "")?.[2] ?? ""}` : "");
-    out.push({ file, line: i + 1, end: end + 1, name: name ?? type, kind: name ? "function" : "type", sig: raw[i].trim().replace(/\s*\{\s*$/, "").slice(0, 160), doc: doc.replace(/[/*#\s"'-]+/g, " ").trim().slice(0, 300), body: lines.slice(i, end + 1).join("\n") });
+    out.push({
+      file, line: i + 1, end: end + 1, name: name ?? type, kind: name ? "function" : "type",
+      sig: raw[i].trim().replace(/\s*\{\s*$/, "").slice(0, 160), doc: docOf(raw, i, lang), body: lines.slice(i, end + 1).join("\n"),
+    });
   }
   return out;
 }
 
 export async function sources(dir) {
-  const files = (await git(dir, "ls-files", "-co", "--exclude-standard")).split("\n").filter((f) => langOf(f) && !SKIP.test(f)).slice(0, 6000);
-  return files.flatMap((f) => { try { return [[f, fs.readFileSync(path.join(dir, f), "utf8")]]; } catch { return []; } });
+  const all = (await git(dir, "ls-files", "-co", "--exclude-standard")).split("\n");
+  return all.filter((f) => langOf(f) && !SKIP.test(f)).slice(0, 6000).flatMap((f) => {
+    try { return [[f, fs.readFileSync(path.join(dir, f), "utf8")]]; } catch { return []; } // listed by git, but deleted
+  });
 }
 export const index = async (dir) => (await sources(dir)).flatMap(([f, t]) => symbols(f, t));
 
 // ---- search
 
-const split = (s) => (s.replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase().match(/[a-z]{2,}|\d+/g) ?? []).map((w) => (w.length > 4 ? w.replace(/(ies)$/, "y").replace(/(ing|ed|es|s)$/, "") : w));
-const DULL = new Set("the and for with that this from into write make add use new function return file src test should must when then each have not are will can its it an of to in is as or on by be at if so".split(" ").flatMap(split));
+const DULL = new Set(("the and for with that this from into write make add use new function return file src test should must when then each have " +
+  "not are will can its it an of to in is as or on by be at if so").split(" ").flatMap(stems));
 
 /** Functions and types that fit the words, best first. Names count most, then comments and signatures, then the body. */
 export function search(all, text, n = 8) {
-  const want = [...new Set(split(text))].filter((w) => !DULL.has(w));
+  const want = [...new Set(stems(text))].filter((w) => !DULL.has(w));
   if (!want.length || !all.length) return [];
   const bags = all.map((s) => {
-    const bag = new Map(), add = (t, w) => { for (const x of split(t)) bag.set(x, (bag.get(x) ?? 0) + w); };
+    const bag = new Map(), add = (t, w) => { for (const x of stems(t)) bag.set(x, (bag.get(x) ?? 0) + w); };
     add(s.name, 5); add(`${s.doc} ${s.sig}`, 2); add(path.basename(s.file), 2); add(s.body.slice(0, 3000), 0.4);
     return bag;
   });
-  const idf = new Map(want.map((w) => { const df = bags.filter((b) => b.has(w)).length; return [w, Math.log(1 + (all.length - df + 0.5) / (df + 0.5))]; }));
-  return all.map((s, i) => ({ s, score: want.reduce((sum, w) => { const tf = bags[i].get(w) ?? 0; return sum + (tf ? idf.get(w) * (tf * 2.2) / (tf + 1.2) : 0); }, 0) * (isTest(s.file) ? 0.4 : 1) }))
-    .filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, n).map((x) => ({ ...x.s, score: x.score, named: split(`${x.s.name} ${x.s.doc}`).some((w) => want.includes(w)) }));
+  const worth = rarity(want, bags);
+  const score = (bag) => want.reduce((sum, w) => {
+    const n = bag.get(w) ?? 0;
+    return sum + (n ? worth.get(w) * (n * 2.2) / (n + 1.2) : 0);
+  }, 0);
+  return all.map((s, i) => ({ ...s, score: score(bags[i]) * (isTest(s.file) ? 0.4 : 1) }))
+    .filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, n)
+    .map((x) => ({ ...x, named: stems(`${x.name} ${x.doc}`).some((w) => want.includes(w)) }));
 }
 export const line = (s) => `${s.file}:${s.line} ${s.sig}`;
 
 // ---- the same job done twice
 
 const WORD = /[A-Za-z_$][\w$]*|\d[\w.]*|"|'|`|=>|===?|!==?|<=|>=|&&|\|\||[-+*/%<>=!?:[\](){}.,;]/g;
-const KEEP = new Set("if else elif elseif for while return throw raise try catch except finally await async yield new in of not and or switch case break continue null none nil true false typeof instanceof len range print lambda match".split(" "));
-
+const KEEP = new Set(("if else elif elseif for while return throw raise try catch except finally await async yield new in of not and or " +
+  "switch case break continue null none nil true false typeof instanceof len range print lambda match").split(" "));
 /** Names every program has its own of. */
 const EXPECTED = new Set("main setup teardown init __init__ render toString setUp tearDown".split(" "));
 
@@ -118,13 +151,14 @@ function shape(s) {
     if (/^[A-Za-z_$]/.test(w)) {
       const low = w.toLowerCase(), used = t[i + 1] === "(" || t[i - 1] === ".";
       if (KEEP.has(low)) seq.push(low);
-      else if (used) { seq.push(low); calls.add(low.replace(/_/g, "")); } else if (seq.at(-1) !== "v") seq.push("v");
+      else if (used) { seq.push(low); calls.add(low.replace(/_/g, "")); }
+      else if (seq.at(-1) !== "v") seq.push("v");
     } else if (/^\d/.test(w)) seq.push("0");
     else if (!";,".includes(w)) seq.push(w === "'" || w === "`" ? '"' : w);
   }
   const grams = new Set();
   for (let i = 0; i + 3 < seq.length; i++) grams.add(seq.slice(i, i + 4).join(" "));
-  return { size: seq.length, grams, calls, words: new Set(split(s.name)) };
+  return { size: seq.length, grams, calls, words: new Set(stems(s.name)) };
 }
 const overlap = (a, b, weigh = () => 1) => {
   let both = 0, any = 0;
@@ -133,12 +167,15 @@ const overlap = (a, b, weigh = () => 1) => {
   return any ? both / any : 0;
 };
 
+const within = (a, b) => a.file === b.file && b.line <= a.line && b.end >= a.end;
+
 /**
  * Pairs that look like one job written twice. `fresh(symbol)` limits one side, so only new work is reported.
  * Shape catches copies with other names; shared rare calls plus a like name catch rewrites. A hint, not a verdict.
  */
 export function twins(all, { fresh = () => true, n = 8, least = 0.5 } = {}) {
-  const f = all.filter((s) => s.kind === "function" && !isTest(s.file)).map((s) => ({ s, ...shape(s) })).filter((x) => x.size >= 18 && x.size < 4000 && !EXPECTED.has(x.s.name));
+  const f = all.filter((s) => s.kind === "function" && !isTest(s.file)).map((s) => ({ s, ...shape(s) }))
+    .filter((x) => x.size >= 18 && x.size < 4000 && !EXPECTED.has(x.s.name));
   const df = new Map();
   for (const x of f) for (const c of x.calls) df.set(c, (df.get(c) ?? 0) + 1);
   const rare = (c) => Math.log(1 + f.length / (df.get(c) ?? 1));
@@ -147,8 +184,9 @@ export function twins(all, { fresh = () => true, n = 8, least = 0.5 } = {}) {
     if (!fresh(f[i].s)) continue;
     for (let j = 0; j < f.length; j++) {
       const a = f[i], b = f[j];
-      if (i === j || (fresh(b.s) && j < i) || langOf(a.s.file) !== langOf(b.s.file) || a.size > b.size * 3 || b.size > a.size * 3) continue;
-      if (a.s.file === b.s.file && ((a.s.line <= b.s.line && a.s.end >= b.s.end) || (b.s.line <= a.s.line && b.s.end >= a.s.end))) continue; // one inside the other
+      if (i === j || (fresh(b.s) && j < i)) continue; // itself, or a pair already seen from the other side
+      if (langOf(a.s.file) !== langOf(b.s.file) || a.size > b.size * 3 || b.size > a.size * 3) continue;
+      if (within(a.s, b.s) || within(b.s, a.s)) continue;
       const form = overlap(a.grams, b.grams), calls = overlap(a.calls, b.calls, rare), name = overlap(a.words, b.words);
       const few = Math.min(a.calls.size, b.calls.size) < 2;
       const score = Math.max(form, few ? 0.75 * form + 0.35 * name : 0.4 * form + 0.35 * calls + 0.35 * name);
@@ -181,31 +219,45 @@ export async function doubles(dir, base, n) {
 
 // ---- which tests reach a change
 
-const IMPORTS = { js: /(?:from\s*|import\s*\(?\s*|require\s*\(\s*)["']([^"'\n]+)["']/g, py: /^\s*(?:from\s+([.\w]+)\s+import\s+([^\n#]+)|import\s+([^\n#]+))/gm };
+const IMPORTS = {
+  js: /(?:from\s*|import\s*\(?\s*|require\s*\(\s*)["']([^"'\n]+)["']/g,
+  py: /^\s*(?:from\s+([.\w]+)\s+import\s+([^\n#]+)|import\s+([^\n#]+))/gm,
+};
+
+/** Every file a JavaScript or TypeScript import may mean. The extension can be missing, or name the built file. */
+function jsTargets(here, text) {
+  return [...text.matchAll(IMPORTS.js)].filter(([, to]) => to.startsWith(".")).flatMap(([, to]) => {
+    const at = path.posix.join(here, to), bare = at.replace(/\.[cm]?jsx?$/, "");
+    return [at, ...["ts", "tsx", "js", "jsx", "mjs", "mts"].flatMap((e) => [`${bare}.${e}`, `${at}.${e}`, `${at}/index.${e}`])];
+  });
+}
+
+/** The same for Python, where "from a import b" can mean a/b.py or something inside a.py. */
+function pyTargets(here, text) {
+  const first = (s) => s.trim().split(/\s+/)[0];
+  return [...text.matchAll(IMPORTS.py)].flatMap(([, from, names, plain]) => {
+    const up = /^\.+/.exec(from ?? "")?.[0].length ?? 0;
+    const bases = up ? [path.posix.join(here, ...Array(up - 1).fill(".."))] : ["", "src", here];
+    const mods = plain ? plain.split(",").map(first)
+      : [from.slice(up), ...names.replace(/[()]/g, "").split(",").map((x) => [from.slice(up), first(x)].filter(Boolean).join("."))];
+    return mods.map((m) => m.replace(/\./g, "/")).flatMap((m) => bases.flatMap((b) => [`${m}.py`, `${m}/__init__.py`].map((x) => path.posix.join(b, x))));
+  });
+}
 
 /** Test files that import a changed file, directly or through others, nearest first. Only for JavaScript, TypeScript and Python. */
 export async function reach(dir, changed) {
   const files = new Map(await sources(dir)), users = new Map();
   const use = (from, to) => { if (files.has(to) && to !== from) users.set(to, [...(users.get(to) ?? []), from]); };
   for (const [f, text] of files) {
-    const lang = langOf(f), here = path.posix.dirname(f);
-    if (lang === "js") for (const [, to] of text.matchAll(IMPORTS.js)) {
-      if (!to.startsWith(".")) continue;
-      const at = path.posix.join(here, to), bare = at.replace(/\.[cm]?jsx?$/, "");
-      for (const x of [at, ...["ts", "tsx", "js", "jsx", "mjs", "mts"].flatMap((e) => [`${bare}.${e}`, `${at}.${e}`, `${at}/index.${e}`])]) use(f, x);
-    }
-    if (lang === "py") for (const [, from, names, plain] of text.matchAll(IMPORTS.py)) {
-      const up = /^\.+/.exec(from ?? "")?.[0].length ?? 0;
-      const root = up ? path.posix.join(here, ...Array(up - 1).fill("..")) : "";
-      const mods = plain ? plain.split(",").map((m) => m.trim().split(/\s+/)[0]) : [from.slice(up), ...names.replace(/[()]/g, "").split(",").map((x) => [from.slice(up), x.trim().split(/\s+/)[0]].filter(Boolean).join("."))];
-      for (const m of mods) {
-        const rel = m.replace(/\./g, "/");
-        for (const base of up ? [root] : ["", "src", here]) for (const x of [`${rel}.py`, `${rel}/__init__.py`]) use(f, path.posix.join(base, x));
-      }
-    }
+    const targets = { js: jsTargets, py: pyTargets }[langOf(f)];
+    for (const to of targets?.(path.posix.dirname(f), text) ?? []) use(f, to);
   }
   // pytest hands a conftest.py to every test beside or below it, without an import.
-  for (const f of files.keys()) if (/(^|\/)conftest\.py$/.test(f)) for (const t of files.keys()) if (isTest(t) && t.startsWith(f.slice(0, -"conftest.py".length))) use(t, f);
+  for (const f of files.keys()) {
+    if (!/(^|\/)conftest\.py$/.test(f)) continue;
+    const folder = f.slice(0, -"conftest.py".length);
+    for (const t of files.keys()) if (isTest(t) && t.startsWith(folder)) use(t, f);
+  }
   const seen = new Set(changed), queue = [...changed];
   for (const f of queue) for (const u of users.get(f) ?? []) if (!seen.has(u)) { seen.add(u); queue.push(u); }
   return queue.filter((f) => isTest(f) && files.has(f));

@@ -1,0 +1,3 @@
+# The same line endings everywhere, so a diff shows only real changes.
+* text=auto eol=lf
+swarm/panel.html linguist-generated -diff

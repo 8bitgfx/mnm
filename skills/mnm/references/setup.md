@@ -32,7 +32,7 @@ Re-read the config before continuing.
 
 ## The swarm in T3 Code
 
-When the user wants the swarm or its panel, run `npx -y github:8bitgfx/mnm swarm setup` yourself, in the background or with a 15-minute timeout. It is safe to repeat. Fix what it reports, then give the user, word for word, the steps it lists as theirs: they are T3 Code's own trust and Labs switches, so don't edit its settings files to skip them. Missing panel after a restart: `npx -y github:8bitgfx/mnm swarm ui --background`.
+When the user wants the swarm or its panel, run `npx -y github:8bitgfx/mnm swarm setup` yourself, in the background or with a 15-minute timeout. It is safe to repeat. Fix what it reports, then give the user, word for word, the steps it lists as theirs: they are T3 Code's own trust and Labs switches, so don't edit its settings files to skip them. The panel starts MnM when T3 Code opens; if it stays asleep: `npx -y github:8bitgfx/mnm swarm ui --background`.
 
 ## Viewer
 

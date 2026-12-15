@@ -41,7 +41,10 @@
     "url": "https://github.com/8bitgfx/mnm.git"
   },
   "scripts": {
-    "test": "python -m unittest discover -s tests -v",
+    "test": "npm run test:skill && npm run test:swarm",
+    "test:skill": "python -m unittest discover -s tests",
+    "test:swarm": "npm --prefix swarm test",
+    "build:panel": "npm --prefix swarm/panel run build",
     "doctor": "node bin/mnm.mjs doctor"
   }
 }

@@ -1,0 +1,62 @@
+// What the swarm tests share: scripted agents, real git projects and a home of their own.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { install } from "./fake-t3.mjs";
+
+export const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-e2e-"));
+process.env.MNM_HOME = path.join(tmp, "home");
+process.env.MNM_T3_CACHES = path.join(tmp, "caches");
+fs.mkdirSync(process.env.MNM_T3_CACHES, { recursive: true });
+globalThis.fetch = async () => { throw new Error("no network in tests"); };
+const provider = (id, models) => fs.writeFileSync(path.join(process.env.MNM_T3_CACHES, `${id}.json`), JSON.stringify({ enabled: true, status: "ready", instanceId: id, models: models.map((slug) => ({ slug })) }));
+provider("claude", ["claude-opus-5-5", "claude-sonnet-5-5"]);
+provider("google", ["gemini-4-neon"]);
+provider("open", ["deepseek-flash-free"]);
+
+export const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
+let n = 0;
+export function project() {
+  const d = path.join(tmp, `p${++n}`);
+  fs.mkdirSync(d);
+  fs.writeFileSync(path.join(d, "package.json"), JSON.stringify({ type: "module", scripts: { test: "node --test", lint: "node --check src/a.js" } }));
+  fs.mkdirSync(path.join(d, "src")); fs.writeFileSync(path.join(d, "src/a.js"), "export const a = 1;\n");
+  fs.mkdirSync(path.join(d, "test")); fs.writeFileSync(path.join(d, "test/a.test.js"), "import test from 'node:test'; test('a', () => {});\n");
+  git(d, "init", "-q", "-b", "main"); git(d, "config", "core.autocrlf", "false"); git(d, "add", "-A");
+  git(d, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first");
+  return d;
+}
+export const task = (id, o = {}) => ({ id, title: id, instructions: `write ${id}`, files: [`src/${id}.js`], needs: [], difficulty: "easy", model: "", ...o });
+export const write = (dir, f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
+export const evilTest = (body) => `import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import { add } from '../../src/add.js';\n${body}\n`;
+
+/** The agents of a small job that goes well, with some of them replaced. */
+export function script(over = {}) {
+  const base = {
+    questioner: () => ({ size: "small", why: "One file.", questions: [{ question: "Round?", choices: ["No", "Yes"] }], challenges: [] }),
+    scout: () => ({ found: [] }),
+    lead: () => ({ summary: "Adds numbers.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes: [{ id: "core", title: "Core", goal: "add", manager: "", tasks: [task("add")] }] }),
+    breaker: ({ dir }) => { write(dir, "tests/evil/add.test.js", evilTest("test('adds', () => assert.equal(add(2, 3), 5)); test('big', () => assert.equal(add(40, 2), 42));")); return { worktree: dir, summary: "tests", command: "node --test tests/evil/add.test.js" }; },
+    stance: () => ({ stances: [] }), lane: () => ({ fixes: [] }), cross: () => ({ verdicts: [] }), confirm: () => ({ verdicts: [] }),
+    judge: () => ({ wrongTests: [], fix: "make add work" }),
+    reviewer: () => ({ verdict: "PASS", findings: [] }), referee: () => ({ verdict: "PASS", findings: [] }),
+    work: ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: "add works" }; },
+    ...over,
+  };
+  return (c) => (base[c.name] ?? base[c.name.split(" ")[0]] ?? base.work)(c);
+}
+export const sized = (size, questions = []) => () => ({ size, why: "Because.", questions, challenges: [] });
+/** The events of the latest run. */
+export const lastRun = () =>
+  fs.readFileSync(path.join(process.env.MNM_HOME, "runs", `run-${n}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+/** One run on a new project (or `o.dir`), with these agents and answers. */
+export async function swarm(over, answers, o = {}) {
+  fs.mkdirSync(process.env.MNM_HOME, { recursive: true });
+  fs.writeFileSync(path.join(process.env.MNM_HOME, "swarm.json"), JSON.stringify(o.config ?? {}));
+  const t3 = install({ agents: script(over), answers, replay: o.replay });
+  await import(`../mnm-swarm.ts?${++n}`);
+  const dir = o.dir ?? project();
+  const out = await t3.run({ project: dir, goal: "Add numbers", ...(o.options ? { options: o.options } : {}) }, `run-${n}`);
+  return { out, t3, dir, events: lastRun(), names: t3.seen.map((s) => s.name), show: (f) => git(dir, "show", `${out.branch}:${f}`) };
+}

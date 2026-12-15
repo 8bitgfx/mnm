@@ -1,14 +1,17 @@
-// Local server for the Swarm Inspector panel. Node built-ins only, 127.0.0.1 only. See docs/SWARM.md.
+// Local server for the Swarm Inspector panel. Node built-ins only, 127.0.0.1 only. See docs/SWARM-API.md.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { home, loadConfig, merge } from "./mnm/config.mjs";
-import { cacheDir, paused, readModels, usageNote } from "./mnm/providers.mjs";
+import { benchmarksFor } from "./mnm/benchmarks.mjs";
+import { checkSettings, configFile, home, loadConfig, merge } from "./mnm/config.mjs";
+import { jsonLines } from "./mnm/files.mjs";
+import { paused, readModels, statuses, usageNote } from "./mnm/providers.mjs";
 import { rank } from "./mnm/router.mjs";
-import * as scores from "./mnm/scores.mjs";
+import { runFile, runsDir } from "./mnm/runs.mjs";
+import { loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3Async } from "./mnm/t3.mjs";
 
 export const PORT = 47821;
@@ -19,7 +22,8 @@ const SAFE_ARG = /^[A-Za-z0-9][\w.:-]{0,127}$/; // never starts with "-", so it 
 const MAX_BODY = 1024 * 1024;
 
 /** Changes when this code does, so an update can tell that the running server is an old one. */
-const BUILD = [new URL(import.meta.url), ...fs.readdirSync(new URL("./mnm/", import.meta.url)).sort().map((f) => new URL(`./mnm/${f}`, import.meta.url))]
+const HELPERS = fs.readdirSync(new URL("./mnm/", import.meta.url)).sort().map((f) => new URL(`./mnm/${f}`, import.meta.url));
+const BUILD = [new URL(import.meta.url), ...HELPERS]
   .reduce((h, f) => h.update(fs.readFileSync(f)), crypto.createHash("sha256")).digest("hex").slice(0, 12);
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -27,38 +31,13 @@ const fail = (status, message) => { throw new HttpError(status, message); };
 
 // ---- settings: only the user's overrides go to swarm.json
 
-const str = (max = 200) => (v) => typeof v === "string" && v.length > 0 && v.length <= max;
-const list = (v) => Array.isArray(v) && v.length <= 100 && v.every(str());
-const bool = (v) => typeof v === "boolean";
-const pct = (v) => typeof v === "number" && v >= 0 && v <= 100;
-const SCHEMA = {
-  roles: { council: list, manager: list, worker: list },
-  effort: { council: str(20), manager: str(20), worker: { easy: str(20), medium: str(20), hard: str(20) } },
-  quotaFloor: { council: pct, manager: pct, worker: pct },
-  providers: (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && typeof x === "boolean"),
-  freeModels: bool, harshTests: bool, laneReview: bool, improve: bool, review: bool, ask: bool, council: { debate: bool },
-  size: (v) => ["auto", "small", "normal", "large"].includes(v),
-  only: list,
-  off: (v) => Array.isArray(v) && v.length <= 2000 && v.every(str()),
-  workers: (v) => Number.isInteger(v) && v >= 1 && v <= 32,
-  askTimeout: str(50),
-};
-
-function check(body, schema, at = "") {
-  if (!body || typeof body !== "object" || Array.isArray(body)) fail(400, `${at || "body"} must be an object`);
-  for (const [k, v] of Object.entries(body)) {
-    const s = Object.hasOwn(schema, k) ? schema[k] : null;
-    if (!s) fail(400, `Unknown setting: ${at}${k}`);
-    if (typeof s === "function") { if (!s(v)) fail(400, `Wrong value for ${at}${k}`); }
-    else check(v, s, `${at}${k}.`);
-  }
-}
-
 function saveConfig(body) {
-  check(body, SCHEMA);
-  const file = path.join(home(), "swarm.json");
+  checkSettings(body);
+  const file = configFile();
   let mine = {};
-  try { mine = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { if (e.code !== "ENOENT") fail(500, `${file} is not valid JSON`); }
+  try { mine = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) {
+    if (e.code !== "ENOENT") fail(500, `${file} is not valid JSON`);
+  }
   fs.mkdirSync(home(), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(merge(mine, body), null, 2) + "\n");
@@ -69,20 +48,23 @@ function saveConfig(body) {
 /** Settings for one run. Says so now, not minutes into the run, when nobody is left to do the work. */
 export function runOptions(options) {
   if (options == null) return undefined;
-  check(options, SCHEMA);
-  const config = merge(loadConfig(), options);
-  if (!rank({ role: "council", config, models: readModels() }).length) fail(400, "None of the AIs picked for this run can be used right now");
+  checkSettings(options);
+  const usable = rank({ role: "council", config: merge(loadConfig(), options), models: readModels() });
+  if (!usable.length) fail(400, "None of the AIs picked for this run can be used right now");
   return options;
 }
 
 // ---- runs
 
-const runsDir = () => path.join(home(), "runs");
-const runFile = (id) => { if (!RUN_ID.test(id)) fail(400, "Bad run id"); return path.join(runsDir(), `${id}.jsonl`); };
-const parseLines = (text) => text.split("\n").flatMap((l) => { try { return l.trim() ? [JSON.parse(l)] : []; } catch { return []; } });
+/** The ids of every run that has a log. Throws when there is no folder yet. */
+const runIds = () => fs.readdirSync(runsDir()).filter((f) => f.endsWith(".jsonl")).map((f) => f.slice(0, -6)).filter((id) => RUN_ID.test(id));
 
 function readEvents(id) {
-  try { return parseLines(fs.readFileSync(runFile(id), "utf8")); } catch (e) { if (e.code === "ENOENT") fail(404, "No such run"); throw e; }
+  if (!RUN_ID.test(id)) fail(400, "Bad run id");
+  try { return jsonLines(fs.readFileSync(runFile(id), "utf8")); } catch (e) {
+    if (e.code === "ENOENT") fail(404, "No such run");
+    throw e;
+  }
 }
 
 function summary(id, events, mtime) {
@@ -93,13 +75,10 @@ function summary(id, events, mtime) {
 }
 
 function listRuns() {
-  let files = [];
-  try { files = fs.readdirSync(runsDir()).filter((f) => RUN_ID.test(f.slice(0, -6)) && f.endsWith(".jsonl")); } catch {}
-  return files.flatMap((f) => {
-    try {
-      const p = path.join(runsDir(), f);
-      return [summary(f.slice(0, -6), parseLines(fs.readFileSync(p, "utf8")), fs.statSync(p).mtime.toISOString())];
-    } catch { return []; }
+  let ids = [];
+  try { ids = runIds(); } catch {}
+  return ids.flatMap((id) => {
+    try { return [summary(id, readEvents(id), fs.statSync(runFile(id)).mtime.toISOString())]; } catch { return []; }
   }).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
 }
 
@@ -112,36 +91,48 @@ function t3Run(id) {
 
 // ---- stream: tail every runs/*.jsonl
 
+/** What was added to a run's log since `st.offset`, as events. */
+function readNew(id, st) {
+  const fd = fs.openSync(runFile(id), "r");
+  try {
+    const size = fs.fstatSync(fd).size;
+    if (size < st.offset) st.offset = 0; // truncated or replaced
+    if (size === st.offset) return null;
+    const buf = Buffer.alloc(size - st.offset);
+    fs.readSync(fd, buf, 0, buf.length, st.offset);
+    const end = buf.lastIndexOf(10) + 1; // only whole lines; the rest waits for its newline
+    st.offset += end;
+    return jsonLines(buf.subarray(0, end).toString("utf8"));
+  } finally { fs.closeSync(fd); }
+}
+
 function tailer(emit, pollMs) {
-  const seen = new Map(); // file -> { offset, quiet }
+  const seen = new Map(); // run id -> { offset, quiet }; quiet: what was there before anyone listened is not news
   let watcher = null, timer = null, busy = false, first = true;
   const scan = () => {
-    if (busy) return; busy = true;
+    if (busy) return;
+    busy = true;
     try {
-      let files = [];
-      try { files = fs.readdirSync(runsDir()).filter((f) => f.endsWith(".jsonl") && RUN_ID.test(f.slice(0, -6))); } catch { watch(); }
-      for (const f of files) {
-        const st = seen.get(f) ?? seen.set(f, { offset: 0, quiet: first }).get(f);
-        let fd;
+      let ids = [];
+      try { ids = runIds(); } catch { watch(); }
+      for (const id of ids) {
+        const st = seen.get(id) ?? seen.set(id, { offset: 0, quiet: first }).get(id);
         try {
-          fd = fs.openSync(path.join(runsDir(), f), "r");
-          const size = fs.fstatSync(fd).size;
-          if (size < st.offset) st.offset = 0; // truncated or replaced
-          if (size === st.offset) continue;
-          const buf = Buffer.alloc(size - st.offset);
-          fs.readSync(fd, buf, 0, buf.length, st.offset);
-          const end = buf.lastIndexOf(10) + 1; // only whole lines; the rest waits for its newline
-          st.offset += end;
-          for (const event of parseLines(buf.subarray(0, end).toString("utf8"))) if (!st.quiet) emit({ run: f.slice(0, -6), event });
+          const events = readNew(id, st);
+          if (!events) continue;
+          if (!st.quiet) for (const event of events) emit({ run: id, event });
           st.quiet = false;
-        } catch {} finally { if (fd != null) fs.closeSync(fd); }
+        } catch {}
       }
     } finally { busy = false; first = false; }
   };
   // fs.watch is unreliable on Windows, so it only nudges; the poll is what guarantees it.
   const watch = () => {
     if (watcher) return;
-    try { watcher = fs.watch(runsDir(), () => scan()); watcher.on("error", () => { watcher?.close(); watcher = null; }); } catch {}
+    try {
+      watcher = fs.watch(runsDir(), () => scan());
+      watcher.on("error", () => { watcher?.close(); watcher = null; });
+    } catch {}
   };
   scan(); watch();
   timer = setInterval(() => { watch(); scan(); }, pollMs);
@@ -150,34 +141,45 @@ function tailer(emit, pollMs) {
 
 // ---- models
 
+/** The window with the least left, or the pause after a limit was hit. Null when the provider reports nothing. */
+function quotaOf(p) {
+  const until = paused()[p.instanceId];
+  if (until) return { left: 0, resetsAt: new Date(until).toISOString(), label: "Limit reached" };
+  const windows = (p.usageLimits?.windows ?? []).map((x) => ({ left: 100 - x.usedPercent, resetsAt: x.resetsAt ?? null, label: x.label ?? x.id }));
+  return windows.sort((a, b) => a.left - b.left)[0] ?? null;
+}
+
 function providers(config) {
-  const out = [];
   try {
-    for (const f of fs.readdirSync(cacheDir()).filter((x) => x.endsWith(".json"))) {
-      let p; try { p = JSON.parse(fs.readFileSync(path.join(cacheDir(), f), "utf8")); } catch { continue; }
-      const id = p.instanceId ?? f.slice(0, -5);
-      const w = (p.usageLimits?.windows ?? []).map((x) => ({ left: 100 - x.usedPercent, resetsAt: x.resetsAt ?? null, label: x.label ?? x.id })).sort((a, b) => a.left - b.left)[0];
-      out.push({ id, name: p.displayName ?? p.name ?? id, enabled: !!p.enabled && p.status !== "disabled" && config.providers[id] !== false, quota: paused()[id] ? { left: 0, resetsAt: new Date(paused()[id]).toISOString(), label: "Limit reached" } : w ?? null, note: usageNote({ ...p, instanceId: id }) });
-    }
-  } catch {}
-  return out;
+    return statuses().map((p) => ({
+      id: p.instanceId, name: p.displayName ?? p.name ?? p.instanceId,
+      enabled: !!p.enabled && p.status !== "disabled" && config.providers[p.instanceId] !== false,
+      quota: quotaOf(p), note: usageNote(p),
+    }));
+  } catch { return []; }
 }
 
 async function models() {
   const config = loadConfig();
   let all = [];
   try { all = readModels(); } catch {}
-  // New benchmark loaders when scores.mjs has them, the old ones otherwise.
-  const bench = scores.loadBenchmarks ? await scores.loadBenchmarks() : await scores.loadAA();
-  const benchFor = scores.benchmarksFor ?? scores.aaFor;
-  const record = scores.readRecord();
-  const own = (m) => Object.entries(record).filter(([k]) => k.startsWith(`${m.id}|`)).reduce((a, [, r]) => ({ n: a.n + r.n, passed: a.passed + r.passed }), { n: 0, passed: 0 });
+  const bench = await loadBenchmarks(), record = readRecord();
+  const own = (m) => {
+    const rows = Object.entries(record).filter(([k]) => k.startsWith(`${m.id}|`)).map(([, r]) => r);
+    return rows.length ? { n: rows.reduce((n, r) => n + r.n, 0), passed: rows.reduce((n, r) => n + r.passed, 0) } : null;
+  };
   const pick = (role, difficulty) => rank({ role, difficulty, config, models: all, aa: bench, record }).slice(0, 4)
     .map((r) => ({ id: r.id, score: Math.round(r.score * 1000) / 1000, effort: r.effort, why: r.why }));
   return {
     providers: providers(config),
-    models: all.map((m) => ({ id: m.id, name: m.name, provider: m.instanceId, family: m.family, free: m.free, efforts: m.efforts, quota: m.quota, benchmarks: benchFor(bench, m.model) ?? null, record: own(m).n ? own(m) : null })),
-    picks: { council: pick("council"), manager: pick("manager"), easy: pick("worker", "easy"), medium: pick("worker", "medium"), hard: pick("worker", "hard") },
+    models: all.map((m) => ({
+      id: m.id, name: m.name, provider: m.instanceId, family: m.family, free: m.free, efforts: m.efforts, quota: m.quota,
+      benchmarks: benchmarksFor(bench, m.model), record: own(m),
+    })),
+    picks: {
+      council: pick("council"), manager: pick("manager"),
+      easy: pick("worker", "easy"), medium: pick("worker", "medium"), hard: pick("worker", "hard"),
+    },
   };
 }
 
@@ -207,7 +209,12 @@ function body(req) {
   return new Promise((resolve, reject) => {
     if (Number(req.headers["content-length"]) > MAX_BODY) return reject(new HttpError(413, "Body over 1 MB"));
     const parts = []; let size = 0;
-    req.on("data", (c) => { size += c.length; if (size > MAX_BODY) { reject(new HttpError(413, "Body over 1 MB")); req.destroy(); } else parts.push(c); });
+    req.on("data", (c) => {
+      size += c.length;
+      if (size <= MAX_BODY) return parts.push(c);
+      reject(new HttpError(413, "Body over 1 MB"));
+      req.destroy();
+    });
     req.on("end", () => {
       const text = Buffer.concat(parts).toString("utf8");
       if (!text.trim()) return resolve({});
@@ -217,65 +224,89 @@ function body(req) {
   });
 }
 
+const version = () => JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+const isFolder = (p) => typeof p === "string" && p !== "" && fs.existsSync(p) && fs.statSync(p).isDirectory();
+
 export function createServer({ t3 = t3Async, pollMs = 500 } = {}) {
   const clients = new Set();
   let stop = null;
   const send = (res, status, data) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
 
-  async function route(req, res, url) {
-    const m = req.method, p = url.pathname.replace(/\/+$/, "") || "/";
-    let r;
-    if (m === "GET" && p === "/") {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", "Content-Security-Policy": "frame-ancestors 'none'" });
-      return res.end(fs.readFileSync(new URL("./panel.html", import.meta.url)));
-    }
-    if (m === "GET" && p === "/api/health") return send(res, 200, { ok: true, build: BUILD, version: JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version });
+  function page(req, res) {
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", "Content-Security-Policy": "frame-ancestors 'none'",
+    });
+    res.end(fs.readFileSync(new URL("./panel.html", import.meta.url)));
+  }
+
+  function stream(req, res) {
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+    res.write(": hello\n\n");
+    const beat = setInterval(() => res.write(": ping\n\n"), 15000);
+    clients.add(res);
+    stop ??= tailer((e) => { for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`); }, pollMs);
+    res.on("close", () => {
+      clearInterval(beat);
+      clients.delete(res);
+      if (!clients.size) { stop?.(); stop = null; }
+    });
+  }
+
+  async function startRun(req, res) {
+    const { project, goal, options } = await body(req);
+    if (typeof goal !== "string" || !goal.trim() || goal.length > 50000) fail(400, "goal must be a non-empty string");
+    if (!isFolder(project)) fail(400, "project must be an existing folder");
+    const input = JSON.stringify({ project: path.resolve(project), goal, options: runOptions(options) });
+    const out = await t3(["workflow", "start", "mnm-swarm", "--key", `mnm-${Date.now()}`, "--input", input]);
+    send(res, 202, { ok: true, output: out.trim() });
+  }
+
+  async function answer(req, res, id) {
+    const { wait, choice, reason } = await body(req);
+    if (typeof wait !== "string" || !SAFE_ARG.test(wait)) fail(400, "wait must be the question's wait name");
+    if (typeof choice !== "string" || !choice || choice.length > 500) fail(400, "choice must be a non-empty string");
+    if (reason != null && (typeof reason !== "string" || reason.length > 2000)) fail(400, "reason must be a string");
+    const runId = t3Run(id);
+    if (!readEvents(id).some((e) => e.type === "question" && e.wait === wait)) fail(404, "No such question in this run");
+    const signal = JSON.stringify({ choice, ...(reason ? { reason } : {}) });
+    const out = await t3(["workflow", "signal", signal, "--run", runId, "--wait", wait]);
+    send(res, 200, { ok: true, output: out.trim() });
+  }
+
+  const ROUTES = {
+    "GET /": page,
+    "GET /api/health": (req, res) => send(res, 200, { ok: true, build: BUILD, version: version() }),
     // Runs live in T3 Code, so nothing is lost when this server makes way for a newer one.
-    if (m === "POST" && p === "/api/quit") { send(res, 200, { ok: true }); setTimeout(() => { server.close(); server.closeAllConnections(); }, 50); return; }
-    if (m === "GET" && p === "/api/runs") return send(res, 200, listRuns());
-    if (m === "GET" && p === "/api/models") return send(res, 200, await models());
-    if (m === "GET" && p === "/api/config") return send(res, 200, loadConfig());
-    if (m === "PUT" && p === "/api/config") return send(res, 200, saveConfig(await body(req)));
-    if (m === "GET" && p === "/api/stream") {
-      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
-      res.write(": hello\n\n");
-      const beat = setInterval(() => res.write(": ping\n\n"), 15000);
-      clients.add(res);
-      stop ??= tailer((e) => { for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`); }, pollMs);
-      res.on("close", () => { clearInterval(beat); clients.delete(res); if (!clients.size) { stop?.(); stop = null; } });
-      return;
-    }
-    if (m === "POST" && p === "/api/pick-folder") {
+    "POST /api/quit": (req, res) => {
+      send(res, 200, { ok: true });
+      setTimeout(() => { server.close(); server.closeAllConnections(); }, 50);
+    },
+    "GET /api/models": async (req, res) => send(res, 200, await models()),
+    "GET /api/config": (req, res) => send(res, 200, loadConfig()),
+    "PUT /api/config": async (req, res) => send(res, 200, saveConfig(await body(req))),
+    "GET /api/stream": stream,
+    "POST /api/pick-folder": async (req, res) => {
       const { from } = await body(req);
       picking ??= pickFolder(typeof from === "string" ? from : null).finally(() => { picking = null; }); // one window at a time
-      return send(res, 200, { path: await picking });
-    }
-    if (m === "POST" && p === "/api/runs") {
-      const { project, goal, options } = await body(req);
-      if (typeof goal !== "string" || !goal.trim() || goal.length > 50000) fail(400, "goal must be a non-empty string");
-      if (typeof project !== "string" || !project || !fs.existsSync(project) || !fs.statSync(project).isDirectory()) fail(400, "project must be an existing folder");
-      const out = await t3(["workflow", "start", "mnm-swarm", "--key", `mnm-${Date.now()}`, "--input", JSON.stringify({ project: path.resolve(project), goal, options: runOptions(options) })]);
-      return send(res, 202, { ok: true, output: out.trim() });
-    }
-    if ((r = /^\/api\/runs\/([^/]+)(?:\/(cancel|answer))?$/.exec(p))) {
-      let id; try { id = decodeURIComponent(r[1]); } catch { fail(400, "Bad run id"); }
-      if (m === "GET" && !r[2]) { runFile(id); return send(res, 200, { id, events: readEvents(id) }); }
-      if (m === "POST" && r[2] === "cancel") {
-        const out = await t3(["workflow", "cancel", t3Run(id), "--reason", "Cancelled from the Swarm Inspector"]);
-        return send(res, 200, { ok: true, output: out.trim() });
-      }
-      if (m === "POST" && r[2] === "answer") {
-        const { wait, choice, reason } = await body(req);
-        if (typeof wait !== "string" || !SAFE_ARG.test(wait)) fail(400, "wait must be the question's wait name");
-        if (typeof choice !== "string" || !choice || choice.length > 500) fail(400, "choice must be a non-empty string");
-        if (reason != null && (typeof reason !== "string" || reason.length > 2000)) fail(400, "reason must be a string");
-        const runId = t3Run(id);
-        if (!readEvents(id).some((e) => e.type === "question" && e.wait === wait)) fail(404, "No such question in this run");
-        const out = await t3(["workflow", "signal", JSON.stringify({ choice, ...(reason ? { reason } : {}) }), "--run", runId, "--wait", wait]);
-        return send(res, 200, { ok: true, output: out.trim() });
-      }
-    }
-    fail(404, "Not found");
+      send(res, 200, { path: await picking });
+    },
+    "GET /api/runs": (req, res) => send(res, 200, listRuns()),
+    "POST /api/runs": startRun,
+    "GET /api/runs/:id": (req, res, id) => send(res, 200, { id, events: readEvents(id) }),
+    "POST /api/runs/:id/cancel": async (req, res, id) => {
+      const out = await t3(["workflow", "cancel", t3Run(id), "--reason", "Cancelled from the Swarm Inspector"]);
+      send(res, 200, { ok: true, output: out.trim() });
+    },
+    "POST /api/runs/:id/answer": answer,
+  };
+
+  async function route(req, res, url) {
+    const p = url.pathname.replace(/\/+$/, "") || "/", run = /^\/api\/runs\/([^/]+)(\/cancel|\/answer)?$/.exec(p);
+    let id;
+    if (run) try { id = decodeURIComponent(run[1]); } catch { fail(400, "Bad run id"); }
+    const name = `${req.method} ${run ? `/api/runs/:id${run[2] ?? ""}` : p}`;
+    if (!Object.hasOwn(ROUTES, name)) fail(404, "Not found");
+    await ROUTES[name](req, res, id);
   }
 
   const server = http.createServer(async (req, res) => {
@@ -286,7 +317,9 @@ export function createServer({ t3 = t3Async, pollMs = 500 } = {}) {
       if (origin !== undefined && !ORIGIN.test(origin)) fail(403, "Origin not allowed");
       if (origin) { res.setHeader("Access-Control-Allow-Origin", origin); res.setHeader("Vary", "Origin"); }
       if (req.method === "OPTIONS") {
-        res.writeHead(204, { "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-MnM", "Access-Control-Max-Age": "600" });
+        res.writeHead(204, {
+          "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-MnM", "Access-Control-Max-Age": "600",
+        });
         return res.end();
       }
       if (req.method !== "GET" && req.headers["x-mnm"] !== "1") fail(403, "Missing X-MnM header");
@@ -315,7 +348,10 @@ export async function retire(port = PORT) {
   const now = await fetch(`${url}/health`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json()).catch(() => null);
   if (!now?.ok || now.build === BUILD) return true;
   await fetch(`${url}/quit`, { method: "POST", headers: { "X-MnM": "1" } }).catch(() => {});
-  for (let i = 0; i < 20; i++) { if (!(await healthy(port))) return true; await new Promise((r) => setTimeout(r, 100)); }
+  for (let i = 0; i < 20; i++) {
+    if (!(await healthy(port))) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
   return false;
 }
 

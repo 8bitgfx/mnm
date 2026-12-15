@@ -11,11 +11,10 @@ import { terminalEnvironment } from "~/state/terminal";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { COMMAND } from "./command";
 import { HostContext, type Host } from "./host";
-import { loadActiveRun, refreshModels, startLive } from "./live";
 import { useMediaQuery } from "./media";
 import { PanelBody, Rail } from "./PanelBody";
-import { clampWidth, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, useActiveRunId, useInspectorData, useInspectorUi } from "./store";
-import { useMountEffect } from "./useMountEffect";
+import { clampWidth, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, useInspectorData, useInspectorUi } from "./store";
+import { useLive } from "./useLive";
 import "./mnm.css";
 
 const RAIL_WIDTH = 50;
@@ -98,22 +97,10 @@ export function SwarmInspectorMount() {
   const open = useInspectorUi((s) => s.open);
   const width = useInspectorUi((s) => s.width);
   const setOpen = useInspectorUi((s) => s.setOpen);
-  const up = useInspectorData((s) => s.server === "up");
-  const shown = useInspectorData((s) => s.eventsRun);
-  const hasModels = useInspectorData((s) => s.models !== null);
-  const active = useActiveRunId();
   // In a small window it floats over the chat instead of squeezing it.
   const narrow = useMediaQuery("(max-width: 1099px)");
-  useMountEffect(() => startLive());
+  useLive();
   const wake = useWake();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the run the panel should show
-  useEffect(() => {
-    if (up && active !== null && active !== shown) void loadActiveRun().catch(() => {});
-  }, [up, active, shown]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the model list once the server is up
-  useEffect(() => {
-    if (up && !hasModels) void refreshModels().catch(() => {});
-  }, [up, hasModels]);
 
   const taken = open && !narrow ? width : RAIL_WIDTH;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells T3's window-pinned buttons how much room the dock takes

@@ -2,7 +2,7 @@
 import { useState, type CSSProperties } from "react";
 
 import { modelName } from "./brands";
-import { isOff, matches, PARTS, POWER, providerOf, sameEffort, slug } from "./Settings";
+import { isOff, matches, PARTS, POWER, providerOf, sameEffort, slug } from "./options";
 import { Sheet } from "./Sheet";
 import { useInspectorData, useInspectorUi } from "./store";
 import type { RunOptions, SwarmConfig } from "./types";

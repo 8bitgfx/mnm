@@ -23,26 +23,6 @@ const STATE_LABEL: Record<string, string> = {
 };
 export const stateLabel = (state: string): string => STATE_LABEL[state] ?? state;
 
-export function textOf(value: unknown, max = 4000): string {
-  let out = "";
-  if (typeof value === "string") out = value;
-  else if (value == null) out = "";
-  else if (typeof value === "object") {
-    const o = value as Record<string, unknown>;
-    const pick = o.text ?? o.summary ?? o.message ?? o.result;
-    out = typeof pick === "string" ? pick : safeJson(value);
-  } else out = String(value);
-  return out.length > max ? `${out.slice(0, max)}...` : out;
-}
-
-export function safeJson(value: unknown): string {
-  try {
-    return JSON.stringify(value, null, 2) ?? "";
-  } catch {
-    return "";
-  }
-}
-
 const STANCE_VERB: Record<string, string> = {
   agree: "agrees with",
   dispute: "disagrees with",

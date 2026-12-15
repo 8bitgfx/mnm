@@ -1,7 +1,8 @@
-// Development fixture: speaks the SWARM.md contract on 127.0.0.1:47821 with canned data.
+// Development fixture: speaks the SWARM-API.md contract on 127.0.0.1:47821 with canned data.
 // Run: PORT=47822 SCENE=ask node swarm/panel/dev/mock-server.mjs   (SCENE: idle, plan, build, ask, done)
 import fs from "node:fs";
 import http from "node:http";
+import { DEFAULTS, merge } from "../../mnm/config.mjs";
 
 const PORT = Number(process.env.PORT ?? 47821);
 const RUN = "2026-12-15T09-00-00-login";
@@ -51,11 +52,11 @@ const script = [
 const SCENES = ["idle", "plan", "ask", "build", "done"];
 const scene = SCENES.indexOf(process.env.SCENE ?? "build");
 const events = script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
-const config = {
+// The real defaults, with lists that fit the models above.
+let config = merge(DEFAULTS, {
   roles: { council: ["claude-opus-*", "gemini-*"], manager: ["claude-sonnet-*", "gemini-*"], worker: ["*deepseek*", "*kimi*", "claude-sonnet-*", "gpt-*"] },
-  effort: { council: "max", manager: "high", worker: { easy: "low", medium: "medium", hard: "high" } },
-  quotaFloor: { council: 30, manager: 20, worker: 5 }, providers: { codex: true }, freeModels: true, workers: 4, askTimeout: "30 minutes",
-};
+  providers: { codex: true },
+});
 const row = (id, free = false) => ({ id, provider: id.split(":")[0], free });
 const pick = (id) => ({ id, score: 0.8, why: "Best score" });
 const models = () => ({
@@ -90,7 +91,7 @@ http.createServer((req, res) => {
     if (p === `/api/runs/${RUN}`) return json({ id: RUN, events });
     if (p === "/api/models") return json(models());
     if (p === "/api/config" && req.method === "GET") return json(config);
-    if (p === "/api/config") { for (const [k, v] of Object.entries(data)) config[k] = v && typeof v === "object" && !Array.isArray(v) ? { ...config[k], ...v } : v; return json(config); }
+    if (p === "/api/config") return json((config = merge(config, data)));
     if (p === "/api/stream") { res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }); res.write(": hello\n\n"); clients.add(res); res.on("close", () => clients.delete(res)); return; }
     if (p === `/api/runs/${RUN}/answer`) { push({ at: new Date().toISOString(), type: "question", id: data.wait.replace("ask-", ""), wait: data.wait, title: ask.title, state: "answered", choice: data.choice }); return json({ ok: true }); }
     if (p === `/api/runs/${RUN}/cancel`) { push({ at: new Date().toISOString(), type: "end", ok: false, branch: "mnm/email-login", summary: "Cancelled from the Swarm Inspector", unfinished: ["Reset route"], droppedTests: [], openFindings: [] }); return json({ ok: true }); }

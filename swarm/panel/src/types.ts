@@ -1,6 +1,5 @@
-// Data contract of the MnM swarm server (mnm repo, docs/SWARM.md).
+// Data contract of the MnM swarm server (mnm repo, docs/SWARM-API.md).
 
-export type SwarmPhase = "questions" | "plan" | "build" | "join" | "test" | "review" | "done";
 export type JobState = "working" | "retrying" | "done" | "failed";
 export type Stance = "agree" | "dispute" | "refine";
 
@@ -105,10 +104,6 @@ export interface EndEvent extends Base {
   /** Checks that should have happened and didn't. */
   readonly unproven?: unknown;
   readonly notes?: unknown;
-}
-export interface UnknownEvent extends Base {
-  readonly type: string;
-  readonly [key: string]: unknown;
 }
 
 export type SwarmEvent =

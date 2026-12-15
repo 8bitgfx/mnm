@@ -21,16 +21,17 @@ import os
 import re
 import shlex
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import jsonl  # noqa: E402
 import mnmconfig  # noqa: E402
+from jsonl import now  # noqa: E402
 
 # Windows: a process without a console makes every console child (python, claude, codex) open a
 # visible window. CREATE_NO_WINDOW gives children a hidden console instead.
@@ -62,10 +63,6 @@ RULES = """MnM is active in this project. Rules enforced by hooks:
 - Save as you go, so a long thread keeps its memory: decisions with --why, `deadend` and `gotcha` with --files and --reopen-if, and `--kind state --text "where it stands" --next "next step"` before long work.
 - Save the user's corrections with `--kind rule --who user` in their own words, or with --from and the id of their message.
 - You can't end your turn while a council is running, work since the last council is unreviewed, a KILL is unreported, or the Socratic Questioner's questions are unanswered. Answer them with `mnm_memory answer`, then `mnm_council` stage `followup`."""
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def find_state(cwd: str) -> Optional[Path]:
@@ -119,17 +116,6 @@ def _is_protected(target: Path, prot: List[Path]) -> bool:
 
 # ---------------------------------------------------------------- gate state (shared with mcp_server)
 
-def _jsonl(path: Path) -> List[dict]:
-    out = []
-    if path.exists():
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            try:
-                out.append(json.loads(line))
-            except Exception:
-                pass
-    return out
-
-
 def _mem_entries(state: Path) -> List[dict]:
     try:
         import memory
@@ -164,9 +150,9 @@ def gate_state(state: Path, since: Optional[str] = None, mnm_session: Optional[s
     # Only a council with a Reviewer reviews work; consult and followup only ask questions.
     last_council = max((j.get("finished", "") for j in done
                         if "reviewer" in (j.get("roles") or {}) and j.get("stage") != "chat"), default="")
-    receipts = [r for r in _jsonl(state / "audits.jsonl") if r.get("check") != "council"]
+    receipts = [r for r in jsonl.read(state / "audits.jsonl") if r.get("check") != "council"]
     # Notes about the work (goal, state, the user's wishes, traps) are not results that need a review.
-    builder_mem = [m for m in _jsonl(state / "memory.jsonl") if m.get("op", "add") == "add" and m.get("who") == "builder"
+    builder_mem = [m for m in jsonl.read(state / "memory.jsonl") if m.get("op", "add") == "add" and m.get("who") == "builder"
                    and m.get("kind") not in ("goal", "state", "decision", "rule", "gotcha")]
     work_times = [r.get("timestamp_utc", "") for r in receipts] + [m.get("timestamp_utc", "") for m in builder_mem]
     meta = _load(state / "project.json", {})
@@ -226,6 +212,13 @@ def last_assistant_text(payload: dict) -> str:
 
 # ---------------------------------------------------------------- events
 
+def _mark_briefed(state: Path, session: dict, sid: str) -> None:
+    """This host session now has MnM's rules and the resume packet in its context."""
+    session.setdefault("sessions", {}).setdefault(sid, now())
+    session.setdefault("briefed", {})[sid] = now()
+    _save(state / "session.json", session)
+
+
 def on_prompt(payload: dict, state: Optional[Path]) -> Optional[str]:
     prompt = str(payload.get("prompt") or payload.get("user_prompt") or "")
     if not state and not re.search(r"\bmnm\b|make no mistake", prompt, re.I):
@@ -247,9 +240,7 @@ def on_prompt(payload: dict, state: Optional[Path]) -> Optional[str]:
         ctx = REMINDER + ctx[len(RULES):]  # the rules are already in this context
     elif sid not in (session.get("briefed") or {}):  # a host without the SessionStart hook: brief it here
         ctx += "\n\n" + resume_packet(state, session, sid)
-    session.setdefault("sessions", {}).setdefault(sid, now_iso())
-    session.setdefault("briefed", {})[sid] = now_iso()
-    _save(state / "session.json", session)
+    _mark_briefed(state, session, sid)
     return ctx
 
 
@@ -260,9 +251,7 @@ def on_session(payload: dict, state: Optional[Path]) -> Optional[str]:
     session = _load(state / "session.json", {})
     sid = payload.get("session_id") or "unknown"
     text = RULES + "\n\n" + resume_packet(state, session, sid)
-    session.setdefault("sessions", {}).setdefault(sid, now_iso())
-    session.setdefault("briefed", {})[sid] = now_iso()
-    _save(state / "session.json", session)
+    _mark_briefed(state, session, sid)
     return text
 
 
@@ -281,7 +270,7 @@ def prompt_record(prompt: str, sid: str) -> Optional[dict]:
     text = SECRETS.sub("[removed]", prompt.strip())[:4000]
     if not text:
         return None
-    ts = now_iso()
+    ts = now()
     rid = "p_" + hashlib.blake2b(f"{ts}|{sid}|{text}".encode("utf-8", "replace"), digest_size=5).hexdigest()
     return {"id": rid, "timestamp_utc": ts, "host_session": sid, "text": text,
             **({"by": "agent"} if AGENT_PROMPT.match(prompt) else {})}
@@ -418,7 +407,7 @@ def on_pretool(payload: dict, state: Optional[Path]) -> Optional[str]:
 
 def builder_mail(state: Path, mark: bool = True) -> Optional[str]:
     """Panel messages for the Builder (no mention, or @builder) it hasn't been shown yet."""
-    inbox = _jsonl(state / "user_inbox.jsonl")
+    inbox = jsonl.read(state / "user_inbox.jsonl")
     g = _load(state / "guard.json", {})
     seen = set(g.get("delivered") or [])
     new = [m for m in inbox if m.get("id") and m["id"] not in seen and not m.get("answers")
@@ -489,7 +478,7 @@ def on_stop(payload: dict, state: Optional[Path]) -> Optional[str]:
         return None
     entry = guard.get(sid, {})
     count = entry.get("count", 0) + 1 if entry.get("key") == key else 1
-    guard[sid] = {"key": key, "count": count, "at": now_iso()}
+    guard[sid] = {"key": key, "count": count, "at": now()}
     _save(state / "guard.json", guard)
     if count > MAX_BLOCKS:
         _tell_user(state, "The agent ended its turn with MnM gates unmet: " + " ".join(reasons))
@@ -556,7 +545,7 @@ def main() -> int:
         return 0
     if event == "stop" and not msg and state:  # the turn really ends: the panel chimes
         try:
-            _save(state / "turn_end.json", {"at": now_iso()})
+            _save(state / "turn_end.json", {"at": now()})
         except Exception:
             pass
     return emit(event, host, msg)
