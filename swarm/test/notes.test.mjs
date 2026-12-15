@@ -53,3 +53,9 @@ test("repeats merge, replays don't count twice, changed files are flagged, forgo
   forget(p, id, "fixed");
   assert.equal(all(p).length, 0);
 });
+
+test("a folder reached by another name has the same notebook", () => {
+  const real = path.join(dir, "the real folder"), link = path.join(dir, "link");
+  fs.mkdirSync(real); fs.symlinkSync(real, link, "junction");
+  assert.equal(bookFile(link), bookFile(real));
+});

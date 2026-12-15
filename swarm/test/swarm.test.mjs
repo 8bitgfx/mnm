@@ -144,7 +144,7 @@ test("review findings that point at nothing are ignored, real ones are fixed", a
 
 test("parts are built at the same time, and conflicting parts get joined", async () => {
   const lane = (id) => ({ id, title: id, goal: id, manager: "", tasks: [] });
-  const slow = (f) => async (c) => { await new Promise((r) => setTimeout(r, 2500)); return f(c); };
+  const slow = (f) => async (c) => { await new Promise((r) => setTimeout(r, process.env.GITHUB_ACTIONS ? 9000 : 2500)); return f(c); };
   const over = {
     questioner: sized("normal"), lead: () => ({ summary: "Two parts.", contract: "c", acceptance: [], lanes: [lane("x"), lane("y")] }),
     manager: ({ name }) => ({ tasks: name.endsWith("x") ? [task("add"), task("more")] : [task("same")] }),

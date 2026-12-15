@@ -12,7 +12,9 @@ export const flat = (s, n) => { const t = String(s ?? "").replace(/[\u0000-\u001
 const norm = (f) => String(f).replace(/\\/g, "/").replace(/^\.\//, "");
 
 export const bookFile = (root) => {
-  const at = path.resolve(root).replace(/\\/g, "/");
+  // One folder can have several names: a link, or a short one on Windows (RUNNER~1). They all mean the same book.
+  let real = path.resolve(root); try { real = fs.realpathSync.native(real); } catch {}
+  const at = real.replace(/\\/g, "/");
   return path.join(home(), "projects", `${path.basename(at).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30)}-${hash(at.toLowerCase(), 8)}`, "notes.jsonl");
 };
 
