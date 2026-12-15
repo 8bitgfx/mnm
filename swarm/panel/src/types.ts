@@ -234,7 +234,7 @@ export interface ModelsResponse {
 
 export interface SwarmConfig {
   readonly mode?: Mode;
-  readonly roles: { council: string[]; manager: string[]; worker: string[] };
+  readonly roles: { council: string[]; reviewer?: string[]; manager: string[]; worker: string[] };
   readonly effort: {
     council: string;
     manager: string;

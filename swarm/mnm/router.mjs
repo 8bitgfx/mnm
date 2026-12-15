@@ -30,6 +30,7 @@ export function pickEffort(available, wanted, stepDown = 0) {
  */
 export function rank({ role, difficulty = "medium", need, models, config, aa = {}, record = {}, avoidFamilies = [], exclude = [] }) {
   const allow = config.roles[role].map(glob);
+  if (role === "reviewer") role = "council"; // a list of its own, but the same kind of work
   const floor = config.quotaFloor[role];
   const w = WEIGHTS[needOf(role, difficulty)];
   need ??= needOf(role, difficulty);

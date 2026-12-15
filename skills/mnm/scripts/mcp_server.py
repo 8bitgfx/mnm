@@ -433,7 +433,7 @@ class Server:
         if not st.exists():
             return "MnM has not started in this project. Call mnm_start."
         gs = guard.gate_state(st, None, self.session)
-        lines = [f"Models: {', '.join((mnmconfig.load().get('models') or {}).get('frontier') or []) or 'NOT SET'}"]
+        lines = [f"Models: {', '.join(mnmconfig.frontier_models()) or 'NOT SET'}"]
         if gs["latest_council"]:
             lc = gs["latest_council"]
             lines.append(f"Latest council: {lc['job']} stage={lc['stage']} verdict={lc.get('verdict')}")
