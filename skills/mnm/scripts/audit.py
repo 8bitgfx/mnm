@@ -6,6 +6,7 @@ Zero required external packages (pure Python 3.9+ stdlib).
 Subcommands:
   audit.py duplicates   --train train.csv --val val.csv [--drop-cols id,target] [--strict] [--audit-log .mnm/audits.jsonl]
   audit.py groups       --train train.csv|.jsonl --val val.csv|.jsonl --group-col user_id [--strict] [--audit-log .mnm/audits.jsonl]
+  audit.py tuned-on     --tuned tuned.txt|.jsonl|.csv|dir/ --eval eval.txt [--field id] [--strict] [--audit-log .mnm/audits.jsonl]
   audit.py leak-scan    --csv data.csv --target y [--threshold 0.92] [--mi-threshold 0.85] [--strict] [--audit-log .mnm/audits.jsonl]
   audit.py temporal     --csv data.csv --target y [--threshold 0.35] [--audit-log .mnm/audits.jsonl]
   audit.py calibration  --y-true y.txt --y-prob p.txt [--bins 10] [--audit-log .mnm/audits.jsonl]
@@ -378,6 +379,32 @@ def cmd_groups(args: argparse.Namespace) -> None:
         "verdict": verdict,
     }
     finish(args, out, {"train": args.train, "val": args.val}, fail_on=("KILL",))
+
+
+def cmd_tuned_on(args: argparse.Namespace) -> None:
+    """Were any of the items behind a reported result also used to tune it?"""
+    def items(path: str) -> set:
+        if path.lower().endswith(".csv"):
+            with open(path, "r", encoding="utf-8-sig", newline="") as f:
+                reader = csv.DictReader(f)
+                if args.field not in (reader.fieldnames or []):
+                    print(f"ERROR: {path} needs --field with one of its columns: {', '.join(reader.fieldnames or [])}", file=sys.stderr)
+                    sys.exit(1)
+                return {(r[args.field] or "").strip() for r in reader} - {""}
+        return {text.strip() for _, text in load_items(path, args.field)} - {""}
+
+    tuned, evaluated = items(args.tuned), items(args.eval)
+    both = sorted(tuned & evaluated)
+    out = {"check": "tuning_overlap", "n_tuned": len(tuned), "n_eval": len(evaluated), "n_both": len(both),
+           "examples": [x[:80] for x in both[:5]]}
+    if not tuned or not evaluated:
+        out.update(verdict="INCONCLUSIVE", reason="One of the lists is empty")
+    elif both:
+        out.update(verdict="KILL", reason="The result is reported on items it was tuned on. Score it on items nobody tuned on")
+    else:
+        out.update(verdict="PASS", reason="No item was used for both")
+    finish(args, out, {k: v for k, v in (("tuned", args.tuned), ("eval", args.eval)) if Path(v).is_file()},
+           fail_on=("KILL", "INCONCLUSIVE"))
 
 
 def load_rows_with_target(args: argparse.Namespace) -> List[dict]:
@@ -1039,6 +1066,14 @@ def main() -> None:
     pg.add_argument("--strict", action="store_true")
     pg.add_argument("--audit-log", default=None)
     pg.set_defaults(func=cmd_groups)
+
+    pu = sub.add_parser("tuned-on", help="Is a result reported on items that were used for tuning? Compares two lists of ids, hashes or items")
+    pu.add_argument("--tuned", required=True, help="Items used to tune prompts, settings or thresholds, or to pick the winner")
+    pu.add_argument("--eval", required=True, help="Items the reported number comes from")
+    pu.add_argument("--field", default=None, help="Id column (.csv) or field (.jsonl)")
+    pu.add_argument("--strict", action="store_true")
+    pu.add_argument("--audit-log", default=None)
+    pu.set_defaults(func=cmd_tuned_on)
 
     pl = sub.add_parser("leak-scan", help="Univariate & nonlinear/categorical single-feature target leakage scan")
     pl.add_argument("--csv", required=True)

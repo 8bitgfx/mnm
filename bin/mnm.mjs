@@ -151,7 +151,11 @@ function runQuiet(bin, args) {
   return spawnSync(bin, args, { encoding: "utf8", shell: process.platform === "win32" });
 }
 
-function installEnforcement(id, skillDir, py, dryRun) {
+// --scoped-hooks: the guard runs only inside an MnM project (the files guard.py's find_state looks for, here or above). Elsewhere the hook is
+// a few shell builtins, so other agents on the machine pay nothing. POSIX shells only.
+const SCOPE_GATE = `sh -c 'd=$PWD; while :; do for f in project.json audits.jsonl memory.jsonl; do [ -f "$d/.mnm/$f" ] && exec "$0" "$@"; done; [ -z "$d" ] || [ "$d" = / ] && exit 0; d=\${d%/*}; done'`;
+
+function installEnforcement(id, skillDir, py, dryRun, scoped = false) {
   const e = ENFORCE[id];
   if (!e) return `${HOSTS[id].label}: skill only (this host has no hook support MnM can use; nothing is enforced)`;
   const guard = path.join(skillDir, "scripts", "guard.py");
@@ -162,7 +166,8 @@ function installEnforcement(id, skillDir, py, dryRun) {
   obj.hooks = obj.hooks || {};
   stripMnmHooks(obj);
   for (const [ev, [kind, matcher]] of Object.entries(e.events)) {
-    const group = { hooks: [{ type: "command", command: `"${py}" "${guard}" ${kind} --host ${e.host}`, timeout: 60 }] };
+    const run = `"${py}" "${guard}" ${kind} --host ${e.host}`;
+    const group = { hooks: [{ type: "command", command: scoped && process.platform !== "win32" ? `${SCOPE_GATE} ${run}` : run, timeout: 60 }] };
     if (matcher) group.matcher = matcher;
     obj.hooks[ev] = [...(obj.hooks[ev] || []), group];
   }
@@ -228,6 +233,7 @@ function parseArgs(argv) {
     else if (a === "--dry-run") o.dryRun = true;
     else if (a === "--yes" || a === "-y") o.yes = true;
     else if (a === "--no-hooks") o.noHooks = true;
+    else if (a === "--scoped-hooks") o.scopedHooks = true;
   }
   return o;
 }
@@ -265,7 +271,7 @@ function checkPython() {
 }
 
 function smokeCheckScripts(pyBin) {
-  const scripts = ["audit.py", "checks.py", "ledger.py", "memory.py", "chat.py", "council.py", "asks.py", "vault.py", "jsonl.py", "sessions.py", "replies.py", "panelpage.py"];
+  const scripts = ["audit.py", "checks.py", "ledger.py", "memory.py", "chat.py", "council.py", "asks.py", "vault.py", "jsonl.py", "sessions.py", "replies.py", "panelpage.py", "watchdog.py"];
   const results = [];
   for (const name of scripts) {
     const full = path.join(SKILL_SRC, "scripts", name);
@@ -279,7 +285,7 @@ function smokeCheckScripts(pyBin) {
   return results;
 }
 
-function cmdInstall(agentFlag, dryRun, noHooks) {
+function cmdInstall(agentFlag, dryRun, noHooks, scoped = false) {
   if (!fs.existsSync(SKILL_SRC)) {
     console.error(`ERROR: Skill source not found at ${SKILL_SRC}`);
     process.exit(1);
@@ -306,8 +312,9 @@ function cmdInstall(agentFlag, dryRun, noHooks) {
   if (!noHooks && pyInfo) {
     const pyPath = (spawnSync(pyInfo.bin, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout || pyInfo.bin).trim();
     for (const id of installed) {
-      console.log(`[ok] ${installEnforcement(id, HOSTS[id].targets()[0], pyPath, dryRun)}`);
+      console.log(`[ok] ${installEnforcement(id, HOSTS[id].targets()[0], pyPath, dryRun, scoped)}`);
     }
+    if (scoped && process.platform === "win32") console.log("[info] --scoped-hooks needs a POSIX shell: on Windows the hooks run everywhere.");
   } else if (noHooks) {
     console.log("[info] --no-hooks: MnM is installed as a skill only; nothing is enforced.");
   }
@@ -543,7 +550,7 @@ ${b("Next")}`);
 const HELP = `MnM: Make No Mistake. Rigorous research: math, ML, software performance, science.
 
 Commands:
-  install   [--agent <name|all>] [--dry-run] [--no-hooks]
+  install   [--agent <name|all>] [--dry-run] [--no-hooks] [--scoped-hooks]
                                                Copy the skill, register the mnm MCP server and the
                                                guard hooks that enforce it (--no-hooks: skill only)
   setup     [--yes] [--hosts a,b] [--viewer side|browser|off]
@@ -582,7 +589,7 @@ function runPython(script, args) {
 if (known === "swarm") await import("../swarm/cli.mjs");
 else if (o.cmd === "guard") runPython("guard.py", process.argv.slice(3));
 else if (o.cmd === "mcp") runPython("mcp_server.py", []);
-else if (o.cmd === "install") cmdInstall(o.agent, o.dryRun, o.noHooks);
+else if (o.cmd === "install") cmdInstall(o.agent, o.dryRun, o.noHooks, o.scopedHooks || process.env.MNM_SCOPED_HOOKS === "1");
 else if (o.cmd === "uninstall") cmdUninstall(o.agent, o.dryRun);
 else if (o.cmd === "doctor") cmdDoctor();
 else if (o.cmd === "setup") await cmdSetup(o);

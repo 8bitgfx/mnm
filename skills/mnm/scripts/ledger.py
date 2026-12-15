@@ -62,11 +62,13 @@ PROVISIONAL_ALARMS = (
     "UNVERIFIED_LEAK_FLAG",
     "AUDIT_KILL_PRESENT",
     "NOT_SIGNIFICANT",
+    "NO_WORST_LOOK",
 )
 
 RANKING_KEYS = {"roc", "auc", "roc_auc", "pr", "pr_auc", "ap", "f1", "acc", "accuracy"}
 
 ALARM_ACTIONS = {
+    "SURPRISE": "the result is outside the range you predicted before the run: run mnm_council gate before building on it",
     "STALL": "@scout check prior art and pivot, or ship current champion",
     "DIAGNOSTIC_DRIFT": "too many non-optimizing runs; turn findings into a concrete experiment or pivot",
     "SLOW": "profile the bottleneck or drop back to tiny/mid scale before more runs",
@@ -78,6 +80,7 @@ ALARM_ACTIONS = {
     "UNVERIFIED_LEAK_FLAG": "pass --audit-log from audit.py instead of bare --leak-checked",
     "AUDIT_KILL_PRESENT": "fix the failing audit.py KILL check before trusting results",
     "NOT_SIGNIFICANT": "treat as noise until a paired significance test passes (p < 0.05)",
+    "NO_WORST_LOOK": "look at the worst cases, save them as one file and pass it with --worst-look",
     "UNDER_NOISE_FLOOR": "treat as noise; do not stack on it",
     "CALIBRATION_ONLY": "ranking did not improve; compare against base + Platt/temperature scaling",
 }
@@ -207,7 +210,7 @@ def verify_audit_log(audit_log_path: Optional[str], audit_id: Optional[str] = No
     gate_checks = ["duplicates", "group_overlap", "leak_scan", "near_dup", "equivalence", "lean_check"]
     gate_checks += sorted(c for c in latest_by_check if c.startswith("custom_"))
     # A KILL on the judge means the metric itself can't be trusted.
-    for chk in gate_checks + ["judge_agreement", "council"]:
+    for chk in gate_checks + ["judge_agreement", "tuning_overlap", "council"]:
         rec = latest_by_check.get(chk)
         if rec and rec.get("verdict") == "KILL":
             return "KILL", chk
@@ -288,6 +291,7 @@ def cmd_init(args: argparse.Namespace) -> None:
         "secondary_metric": args.secondary_metric,
         "secondary_goal": args.secondary_goal,
         "audit_log": args.audit_log,
+        "looked_at": args.looked_at,
     }
     mp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
     with open(tsv, "w", encoding="utf-8", newline="") as f:
@@ -364,8 +368,18 @@ def run_alarms(args: argparse.Namespace, meta: dict, decision: str, audit_status
             alarms.append("UNVERIFIED_LEAK_FLAG")
         elif audit_status == "MISSING":
             alarms.append("UNAUDITED_FULL")
+    if getattr(args, "predict", None):  # written before the run; a council is worth its tokens when this misses
+        lo, _, hi = args.predict.partition(":")
+        try:
+            lo_f, hi_f = float(lo), float(hi)
+            if not (min(lo_f, hi_f) <= args.metric_val <= max(lo_f, hi_f)):
+                alarms.append(f"SURPRISE({args.metric_val:.4f} outside {args.predict})")
+        except ValueError:
+            alarms.append(f"SURPRISE(bad --predict '{args.predict}', want lo:hi)")
     if decision == "KEEP" and args.p_value is not None and args.p_value >= 0.05:
         alarms.append(f"NOT_SIGNIFICANT(p={args.p_value:.4f}>=0.05)")
+    if decision == "KEEP" and meta.get("looked_at") and not (args.worst_look and Path(args.worst_look).is_file()):
+        alarms.append("NO_WORST_LOOK")
     return alarms
 
 
@@ -484,7 +498,7 @@ def cmd_log(args: argparse.Namespace) -> None:
         leak_field,
         (args.credited_to or "").replace("\t", " "),
         (args.artifact or "").replace("\t", " "),
-        (args.extra or "").replace("\t", " "),
+        " ".join(filter(None, [args.extra, args.worst_look and f"worst={args.worst_look}"])).replace("\t", " "),
     ]
     with open(args.file, "a", encoding="utf-8", newline="") as f:
         csv.writer(f, delimiter="\t").writerow(row)
@@ -584,6 +598,7 @@ def main() -> None:
     pi.add_argument("--secondary-metric", default=None, help="e.g. roc_auc, pr_auc, ece")
     pi.add_argument("--secondary-goal", choices=["min", "max"], default="max")
     pi.add_argument("--audit-log", default=None, help="Default path to audit.py JSONL receipt log")
+    pi.add_argument("--looked-at", action="store_true", help="People look at the results (pictures, 3D, UI, text): a win needs --worst-look")
     pi.add_argument("--resume", action="store_true", help="Resume an existing ledger without overwriting")
     pi.add_argument("--force", action="store_true", help="Archive existing ledger and reinitialize")
     pi.set_defaults(func=cmd_init)
@@ -602,6 +617,7 @@ def main() -> None:
     pl.add_argument("--secondary", default="", help="Secondary ranking/calibration metric, e.g. roc=0.954")
     pl.add_argument("--secondary-val", type=float, default=None, help="Numeric secondary metric value for CALIBRATION_ONLY checks")
     pl.add_argument("--p-value", type=float, default=None, help="Paired significance test p-value vs baseline")
+    pl.add_argument("--predict", default=None, help="lo:hi range you expected BEFORE the run; outside it = SURPRISE alarm")
     pl.add_argument("--audit-log", default=None, help="Path to audit.py JSONL receipts for verified leak-check")
     pl.add_argument("--audit-id", default=None, help="Specific audit_id receipt to verify")
     pl.add_argument("--leak-checked", action="store_true", help="Legacy flag (triggers UNVERIFIED_LEAK_FLAG unless --audit-log verifies)")
@@ -609,6 +625,7 @@ def main() -> None:
     pl.add_argument("--artifact", default="")
     pl.add_argument("--hypothesis", required=True)
     pl.add_argument("--extra", default="")
+    pl.add_argument("--worst-look", default=None, help="File with the worst cases you looked at (a win needs it after init --looked-at)")
     pl.add_argument("--chat-dir", default=None, help="MnM chat state dir (e.g. .mnm): post tripped alarms as the Watchdog (0 tokens)")
     pl.add_argument(
         "--force-decision",

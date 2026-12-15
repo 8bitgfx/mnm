@@ -76,8 +76,21 @@ def save(cfg: dict) -> None:
 
 def installed_clis() -> List[str]:
     if os.environ.get("MNM_COUNCIL_FAKE"):  # tests: a script plays every model, so every CLI counts as installed
-        return list(CLIS)
-    return [c for c in CLIS if shutil.which(c)]
+        return list(CLIS) + ["cmd"]
+    have = [c for c in CLIS if shutil.which(c)]
+    return have + (["cmd"] if (load().get("models") or {}).get("commands") else [])
+
+
+def command(name: str) -> dict:
+    """A model run by a command the user configured: models.commands.<name> = {"argv": [...], "family": "..."}.
+    The command reads the prompt on stdin and prints the reply. Lets any router or local server act as a model.
+    MnM can't make it read-only, so only the user may write this setting: no MnM tool does."""
+    cmds = (load().get("models") or {}).get("commands")
+    spec = cmds.get(name) if isinstance(cmds, dict) else None
+    argv = spec.get("argv") if isinstance(spec, dict) else None
+    if not isinstance(argv, list) or not argv or not all(isinstance(x, str) for x in argv):
+        raise ValueError(f"No command '{name}' with an argv list of strings in models.commands of {config_path()}.")
+    return spec
 
 
 def models_chosen(cfg: Optional[dict] = None) -> bool:
@@ -100,6 +113,9 @@ def parse_model(spec: str) -> Tuple[str, str, str]:
     """'codex:gpt-6-luna' or 'gpt-6-luna' -> (family, cli, model). model 'default' = CLI default.
     'opencode:<provider>/<model>' runs through the OpenCode CLI; its family comes from the model name."""
     spec = spec.strip()
+    if spec.startswith("cmd:"):
+        name = spec.split(":", 1)[1]
+        return command(name).get("family") or model_family(name), "cmd", name
     if spec.startswith("opencode:"):
         model = spec.split(":", 1)[1]
         if "/" not in model:

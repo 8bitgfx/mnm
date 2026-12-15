@@ -70,19 +70,20 @@ TOOLS = [
          "routing": {"type": "string", "enum": ["cross-family", "same"]},
          "user_said": {"type": "string", "description": "The user's words, quoted"}},
          "required": ["frontier", "user_said"]}},
-    {"name": "mnm_council", "description": "Run the review team for a stage, in parallel, on the user's models. Every stage has the Socratic Questioner; all but followup have the Scout; gate, claim and appraise add the Reviewer; consult, stall, claim and appraise add the Referee. Returns a job id; then call mnm_wait.",
+    {"name": "mnm_council", "description": "Run the review team for a stage, in parallel, on the user's models. Every stage has the Socratic Questioner, except rivals, where a Scout argues each hypothesis in the matrix; all but followup have the Scout; gate, claim and appraise add the Reviewer; consult, stall, claim and appraise add the Referee. Returns a job id; then call mnm_wait.",
      "inputSchema": {"type": "object", "properties": {
          "stage": {"type": "string", "enum": list(council.STAGES)},
          "subject": {"type": "string", "description": "What to review: the claim, plan, result or diff, with exact numbers, exp ids and receipt ids"},
          "files": _arr("Project-relative files the reviewers should read"),
          "topic": {"type": "string", "description": "A separate line of work in this chat, e.g. 'speed' or 'optimization'. "
                    "Councils on different topics run in parallel, each with its own questions and followups; one "
-                   "council runs per topic. Omit for the chat's main line of work."}},
+                   "council runs per topic. Omit for the chat's main line of work."},
+         "stakes": {"type": "string", "enum": ["normal", "high"], "description": "high: the full team even when the config makes councils lazy"}},
          "required": ["stage", "subject"]}},
     {"name": "mnm_wait", "description": "Wait for a council job (default: the latest running) and return every role's findings, questions, sources and verdict.",
      "inputSchema": {"type": "object", "properties": {
          "job": {"type": "string"}, "timeout_s": {"type": "integer", "minimum": 5, "maximum": 600}}}},
-    {"name": "mnm_check", "description": "Run a deterministic check and record its receipt. tool=audit (ML data: duplicates, groups, leak-scan, temporal, near-dup, judge-agreement, calibration, significance, suite-check) or checks (lean-check, bench-compare, equivalence, power, multitest, neff, dsr, referee-anchor, custom, tools = the project's own checks). args = the subcommand and its flags.",
+    {"name": "mnm_check", "description": "Run a deterministic check and record its receipt. tool=audit (ML data: duplicates, groups, tuned-on, leak-scan, temporal, near-dup, judge-agreement, calibration, significance, suite-check) or checks (lean-check, bench-compare, equivalence, power, multitest, cluster-ci, neff, dsr, referee-anchor, custom, tools = the project's own checks). args = the subcommand and its flags.",
      "inputSchema": {"type": "object", "properties": {
          "tool": {"type": "string", "enum": ["audit", "checks"]}, "args": _arr("e.g. ['bench-compare','--base','a.json','--cand','b.json']")},
          "required": ["tool", "args"]}},
@@ -100,6 +101,8 @@ TOOLS = [
          "wait_s": {"type": "integer", "minimum": 0, "maximum": 600}}}},
     {"name": "mnm_reply", "description": "Answer the user in the MnM chat panel as the Builder (when they wrote to you there, reply_to their message id).",
      "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}, "reply_to": {"type": "string"}}, "required": ["text"]}},
+    {"name": "mnm_research", "description": "The research engine (research.py): token budget and usage, competing hypotheses (ACH matrix, standing nulls, crucial experiments, forecasts, results) and the value-of-information queue. args = the subcommand and its flags, e.g. ['next'], ['hyp','--text','...'], ['pick'], ['tokens'].",
+     "inputSchema": {"type": "object", "properties": {"args": _arr("e.g. ['matrix']")}, "required": ["args"]}},
     {"name": "mnm_status", "description": "What MnM still requires before you can finish: models, running councils, unreviewed work, the latest verdict.",
      "inputSchema": {"type": "object", "properties": {}}},
 ]
@@ -162,7 +165,15 @@ class Server:
             args += ["--ledger", meta["ledger"]]
         return self.run_script("chat.py", args, timeout=30)
 
+    def is_config(self, arg: str) -> bool:
+        try:
+            return (self.project() / Path(arg.rpartition("=")[2]).expanduser()).resolve() == mnmconfig.config_path().resolve()
+        except (OSError, ValueError, RuntimeError):  # free text, not a path
+            return False
+
     def run_script(self, script: str, args: list, timeout: int = 1800) -> str:
+        if any(self.is_config(str(a)) for a in args):  # e.g. --audit-log; the config names commands MnM runs
+            raise RuntimeError("MnM's config is the user's: no tool writes it. Ask the user to change it.")
         proc = subprocess.run([sys.executable, str(SCRIPTS_DIR / script)] + [str(a) for a in args], **NO_WINDOW,
                               capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
                               cwd=str(self.project()), timeout=timeout)
@@ -318,7 +329,7 @@ class Server:
         meta = guard._load(self.state() / "project.json", {})
         rec = council.start_job(self.state(), a["stage"], a["subject"], a.get("files") or [], meta.get("domains") or [],
                                 self.builder_family(), meta.get("ledger"),
-                                extra={"topic": a["topic"]} if a.get("topic") else None)
+                                extra={k: a[k] for k in ("topic", "stakes") if a.get(k)} or None)
         roles = ", ".join(f"{r} ({s['cli']}:{s['model']})" for r, s in rec["roles"].items())
         on = f" on topic {rec['topic']}" if rec.get("topic", "main") != "main" else ""
         return f"Council {rec['job']} started for stage {a['stage']}{on}: {roles}. Call mnm_wait with job {rec['job']}."
@@ -377,6 +388,10 @@ class Server:
 
     def t_check(self, a: dict) -> str:
         args = list(a["args"])
+        for x in args:  # `custom --cmd` runs a shell command: the guard's rules for the shell hold here too
+            why = guard.on_pretool({"tool_name": "mnm_check", "tool_input": {"command": str(x)}, "cwd": str(self.project())}, self.state())
+            if why:
+                raise RuntimeError(why)
         if "--audit-log" not in args:
             args += ["--audit-log", str(self.state() / "audits.jsonl")]
         return self.run_script("audit.py" if a["tool"] == "audit" else "checks.py", args)
@@ -407,6 +422,12 @@ class Server:
             args += ["--ledger", str(self.project() / led)] if led else []
         return self.run_script("memory.py", args)
 
+    def t_research(self, a: dict) -> str:
+        args = list(a["args"])
+        if "--dir" not in args and args:
+            args[1:1] = ["--dir", str(self.state())]
+        return self.run_script("research.py", args)
+
     def t_status(self, a: dict) -> str:
         st = self.state()
         if not st.exists():
@@ -416,6 +437,14 @@ class Server:
         if gs["latest_council"]:
             lc = gs["latest_council"]
             lines.append(f"Latest council: {lc['job']} stage={lc['stage']} verdict={lc.get('verdict')}")
+        try:
+            import research
+            ts = research.token_summary(st)
+            if ts["calls"]:
+                lines.append(f"Tokens: {ts['spent']} spent" + (f" of {ts['budget']} ({ts['left']} left, verification only)" if ts.get("verification_only")
+                             else f" of {ts['budget']} ({ts['left']} left)" if ts["budget"] else "") + (f"; {ts['alarm']}" if ts.get("alarm") else ""))
+        except Exception:
+            pass
         lines += [f"BLOCKING: {m}" for _, m in gs["problems"]] or ["Nothing blocking."]
         return "\n".join(lines)
 
