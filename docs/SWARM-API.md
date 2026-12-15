@@ -36,4 +36,4 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `GET /api/models` | `{ providers: [{ id, name, enabled, quota: { left, resetsAt, label } \| null }], models: [{ id, name, provider, family, free, efforts, quota, benchmarks, record }], picks: { council, manager, easy, medium, hard } }`. Each pick list is the ranked shortlist: `[{ id, score, effort, why }]` |
 | `GET /api/config`, `PUT /api/config` | Settings from `swarm.json` merged over the defaults; `PUT` takes a partial object and returns the merged result |
 
-Only these origins may call it: `t3code://app`, `http://localhost:*`, `http://127.0.0.1:*`. Requests that change something must send the header `X-MnM: 1`. The `Host` header must be `127.0.0.1` or `localhost`.
+Only these origins may call it: `t3code://app`, `http://localhost:*`, `http://127.0.0.1:*`. T3 Code strips its own `Origin`, so a request without one is answered as `t3code://app`. Requests that change something must send the header `X-MnM: 1`. The `Host` header must be `127.0.0.1` or `localhost`.

@@ -30,6 +30,14 @@ test("wrong Origin or Host is refused, a missing X-MnM is refused, a good Origin
   assert.equal((await call("OPTIONS", "/api/config", { headers: { Origin: "https://evil.example" } })).status, 403);
 });
 
+test("T3 Code's window can read every answer, though it takes its own Origin off the request", async () => {
+  for (const url of ["/api/stream", "/api/health", "/api/runs"]) {
+    const res = await fetch(`http://127.0.0.1:${port}${url}`);
+    assert.equal(res.headers.get("access-control-allow-origin"), "t3code://app", url);
+    await res.body.cancel();
+  }
+});
+
 test("config: unknown keys and wrong types are rejected, only overrides are stored", async () => {
   for (const bad of [{ nope: 1 }, { workers: "4" }, { quotaFloor: { council: 101 } }, { roles: { council: "x" } }, { effort: { worker: { easy: 1 } } }, [1]])
     assert.equal((await call("PUT", "/api/config", { body: bad })).status, 400, JSON.stringify(bad));

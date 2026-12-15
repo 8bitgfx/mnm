@@ -15,6 +15,8 @@ import { loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3Async } from "./mnm/t3.mjs";
 
 export const PORT = 47821;
+/** What T3 Code's window calls itself. */
+const APP = "t3code://app";
 const ORIGIN = /^(t3code:\/\/app|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
 const HOST = /^(127\.0\.0\.1|localhost)(:\d+)?$/i;
 const RUN_ID = /^[a-z0-9-]{1,64}$/;
@@ -315,7 +317,8 @@ export function createServer({ t3 = t3Async, pollMs = 500 } = {}) {
       // Host first (blocks DNS rebinding), then Origin, then the header a browser can't add cross-site without a preflight.
       if (!HOST.test(req.headers.host ?? "")) fail(403, "Bad Host header");
       if (origin !== undefined && !ORIGIN.test(origin)) fail(403, "Origin not allowed");
-      if (origin) { res.setHeader("Access-Control-Allow-Origin", origin); res.setHeader("Vary", "Origin"); }
+      // T3 Code's app takes its own Origin off every request, and then refuses an answer that doesn't name it.
+      res.setHeader("Access-Control-Allow-Origin", origin ?? APP); res.setHeader("Vary", "Origin");
       if (req.method === "OPTIONS") {
         res.writeHead(204, {
           "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-MnM", "Access-Control-Max-Age": "600",
