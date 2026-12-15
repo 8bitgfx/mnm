@@ -1,40 +1,112 @@
-# MnM
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo-on-dark.svg">
+    <img alt="MnM" src="brand/logo-on-light.svg" width="210">
+  </picture>
+</p>
 
-**MnM: Make No Mistake.** Rigorous research: math, ML, software performance, science, quant.
+<h3 align="center">Make No Mistake. A team of AIs that plans, builds and checks your code.</h3>
 
-[![CI](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg)](https://github.com/8bitgfx/mnm/actions/workflows/ci.yml) ![v3.2.0](https://img.shields.io/badge/version-3.2.0-111216) [![MIT](https://img.shields.io/badge/licence-MIT-1f6fe5)](LICENSE)
+<p align="center">
+  <a href="https://github.com/8bitgfx/mnm/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="package.json"><img alt="Version 3.2.0" src="https://img.shields.io/badge/version-3.2.0-121415"></a>
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-3E5FBF"></a>
+</p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.gif">
+    <img alt="The MnM panel from start to finish: a goal is typed in, the team plans, asks one question, builds in parallel, checks the work and ends with a result." src="docs/readme/hero-light.gif" width="808">
+  </picture>
+  <br>
+  <sub>The real panel, playing sample data.</sub>
+</p>
+
+## Set it up
+
+You need [T3 Code](https://github.com/pingdotgg/t3code) 0.1.16 or newer, git and Node 22 or newer. Paste this into your agent:
+
+```text
+Set up the MnM swarm for me. Run this in the background, it can take 10 minutes:
+npx -y github:8bitgfx/mnm swarm setup
+Fix anything it complains about.
+Then tell me the steps it says only I can do.
+```
+
+Or run it yourself:
+
+```bash
+npx -y github:8bitgfx/mnm swarm setup
+```
+
+It ends with the one or two clicks only you can make. Run it again after a T3 Code update. Agents: read [AGENTS.md](AGENTS.md).
+
+## How it works
+
+<p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/panel-dark.png">
-  <img alt="The MnM chat panel: the Referee rejects a churn-model claim, the Socratic Questioner asks, the Scout agrees; on the right every run, with the rejected run flagged." src="docs/readme/panel-light.png" width="860">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/how-dark.svg">
+  <img alt="Four steps. 1, the council asks what it needs to know, then plans the work. 2, managers split the plan into small, clear jobs. 3, builders, which are cheap and fast models, write the code. 4, plain code and fresh eyes look for mistakes." src="docs/readme/how-light.svg" width="808">
 </picture>
+</p>
 
-Your agent tells you the new version is 30% faster. It is, because it skips half the work and the outputs changed. It proves a lemma, but the proof has a `sorry` in it, or proves a weaker statement than the one you asked for. It finds a significant effect, after twenty tests and no correction. The validation loss drops 9% because the scaler saw the validation rows.
+Finished work waits on its own branch. Nothing is merged or pushed. [More about the swarm](docs/SWARM.md)
 
-MnM is a skill you install into your agent. It doesn't tell the agent how to think. It makes it much harder for the agent to fool you, or itself, about what it found.
+### It asks before it builds
 
-## What it adds
+Tap an answer, or let the team decide. The chat shows who said what.
 
-- **Checks that don't need a model.** Each one leaves a receipt, and a `KILL` blocks the result.
-  - **Math:** kernel-checks Lean 4 proofs (`lean-check`) and rejects `sorry`, new axioms and disabled kernel checks.
-  - **Performance:** rejects a speed-up whose outputs changed (`equivalence`), and a "win" inside the noise (`bench-compare`).
-  - **ML:** catches data leaks, group/temporal leaks, near-duplicates across splits and model judges that disagree with people (`audit.py`).
-  - **Science:** catches underpowered studies (`power`) and uncorrected multiple tests (`multitest`).
-  - **Quant:** deflates a backtest winner by the number of trials (`dsr`) and measures effective sample size when series overlap or correlate (`neff`).
-- **Enforced, not suggested.** `install` adds an MnM tool server and guard hooks to Claude Code, Codex and Gemini CLI (Cursor, Antigravity and OpenCode get the skill without hooks). Each stage runs its review roles in parallel on the models you chose, and separate `topic`s can run parallel lines of work. The agent can't pick one reviewer, write a verdict itself, edit the records, or end its turn with unreviewed work, unanswered panel messages, or a hidden `KILL`. On first use, MnM asks which models to use and opens the chat panel in your browser.
-- **Reviews that have to show their work.** A finding without a real `file:line`, receipt or derivation, a Scout source without a URL, or a Socratic Questioner "question" that is really a suggestion is sent back. If it still fails, it is marked rejected instead of recorded.
-- **A Referee against success theater.** Models optimize for looking successful. The Referee is a hostile peer reviewer that sees the user's original goal, runs read-only checks itself, judges novelty against the Scout's findings, and goes through ten checks (swapped goal, weak baseline, unfair comparison, cherry-picking, success theater, noise, clear errors, not useful, overclaim, slop), saying what it looked at for each. It can't rubber-stamp: an `ACCEPT` that skips a check or hides a problem is sent back. Its `REJECT` counts as a `KILL` the agent must report. Referee models can be calibrated against known-answer anchors (`checks.py referee-anchor --batch`).
-- **Questions that go somewhere.** Each round names the one open decision and caps at six testable, one-claim questions. Answer the Socratic Questioner (`mnm_memory answer`) and stage `followup` examines each answer: it asks a narrower question under it, or settles it with a reason. Debates between roles run only when they conflict (a `KILL`, a contradiction, prior work found) — where peers also answer open questions with evidence — and can be switched off with `"debate": false`.
-- **A small team.** Four review roles, each fed a bias-separated packet (`memory.py packet`): the **Scout** finds what is already known, the **Reviewer** checks proofs, code and numbers, the **Referee** hunts for success theater, and the **Socratic Questioner** keeps asking what the result actually shows, as long as the questions keep changing decisions. Reviews can come from another model family, so they don't share your agent's blind spots.
-- **A panel you can talk to.** Watch the live runs chart, Referee checklist, question tree, council cards, inline traced charts and per-session history, or step in directly: `@scout`, `@reviewer`, `@referee` or `@questioner` in the panel gets a reply from that role; anything else reaches the Builder before its turn ends. Includes cards for choosing models, confirming a plan or saving an API key to the OS vault (DPAPI, Keychain, Secret Service), and chimes when it needs you.
-- **Memory that can change its mind.** Every claim is labelled measured, proved or untested. A proof counts only once it is checked. New contradicting evidence reopens a settled finding.
-- **It asks before it guesses, and remembers what you said.** Consult opens with a short grill: 2 to 4 quick questions about the decisions that change the work (pick one, pick several, or yes/no in the panel), the agent's recommendation first. Your answers are saved as decisions, and corrections ("always X", "never Y") as standing rules, per project or for every project. Every reviewer sees them, so work that breaks one is flagged and nobody asks twice.
-- **Any model OpenCode can run, free ones included.** Name models as `opencode:<provider>/<model>`. List cheap or free models and allow the Scout to use them (`--cheap-roles scout`) to save frontier tokens on searching; the Reviewer, Socratic Questioner and Referee always stay on your frontier models.
-- **Room to grow.** Agents can write their own checks in `.mnm/tools/`. A new check is trusted only after it catches a planted error and passes a clean case (`checks.py custom --validate`).
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/ask-dark.gif">
+  <img alt="The panel asks how people should log in. Someone picks a link by email, and the Lead plans it that way." src="docs/readme/ask-light.gif" width="402">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/chat-dark.png">
+  <img alt="The team's chat: the Scout found a user table to reuse, the Questioner asked one question, and the Lead split the work into three parts." src="docs/readme/chat-light.png" width="402">
+</picture>
+</p>
 
-Works with Claude Code, Codex, Gemini CLI, Cursor, Antigravity and OpenCode. Needs Python 3.9+ and Node 18+.
+### Your models, your limits
 
-## Try it
+Pick the AIs for each job. See how much of each plan is left, and switch a company off when you want to save it.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/models-dark.gif">
+  <img alt="Setup for one job: two models are tapped off, and power is set to Best." src="docs/readme/models-light.gif" width="402">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/usage-dark.gif">
+  <img alt="Settings: each AI company with the percentage left and a switch. Codex is low, so it is switched off." src="docs/readme/usage-light.gif" width="402">
+</picture>
+</p>
+
+### It doesn't trust its own work
+
+Done means the checks passed. Anything that could not be checked is listed.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/check-dark.gif">
+  <img alt="The last steps of a job: tests run, then a Reviewer and a Referee check the work, and the panel says Done." src="docs/readme/check-light.gif" width="402">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/trust-dark.svg">
+  <img alt="How work is checked. 1, another AI writes hidden tests. 2, plain code runs them with your own tests, lint and types. 3, if something fails, a judge decides whether the code or the test is wrong. 4, reviewers must prove every problem they find." src="docs/readme/trust-light.svg" width="402">
+</picture>
+</p>
+
+## Also here: the research skill
+
+For proofs, benchmarks, experiments and studies, where a wrong answer is expensive. Your agent does the work. Reviewers and plain scripts try to prove it wrong.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/research-dark.png">
+  <img alt="The research panel: the Referee rejects a claim that a churn model got better and says what is missing. The Scout agrees, and the user asks if anything is worth keeping." src="docs/readme/research-light.png" width="808">
+</picture>
+</p>
 
 ```bash
 npx -y github:8bitgfx/mnm install
@@ -42,106 +114,107 @@ npx -y github:8bitgfx/mnm setup
 npx -y github:8bitgfx/mnm doctor
 ```
 
-In Claude Code you can install it as a plugin instead (use one or the other, not both):
+Then tell your agent: `Use mnm. Make this parser faster without changing its output.`
 
-```text
-/plugin install mnm --marketplace 8bitgfx/mnm
-```
+Works with Claude Code, Codex, Gemini CLI, Cursor, Antigravity and OpenCode. Needs Python 3.9+ and Node 18+.
 
-`setup` asks five things:
+<details>
+<summary><b>What it catches</b></summary>
+<br>
 
-1. Which agents you use.
-2. Where the chat panel should open.
-3. Your best models, best first (say `claude-opus-5-5, Neon 4`).
-4. Any cheaper models it may use for searching, or `none`.
-5. Whether reviews should come from a different model family.
+These checks are plain Python. They use no AI and no tokens. A `KILL` blocks the result.
 
-The answers are saved in `~/.mnm/config.json`. Run `setup` again any time to change them.
+| Field | Caught |
+| :--- | :--- |
+| **Math** | Lean 4 proofs with `sorry`, new axioms or kernel checks turned off |
+| **Performance** | Speed-ups that changed the output, and wins that are only noise |
+| **ML** | Leaked data, near-duplicates across splits, AI judges that disagree with people |
+| **Science** | Studies too small to show the effect, and many tests with no correction |
+| **Quant** | Backtests picked from many tries, and samples that overlap |
 
-Then open your project and tell your agent one of these:
+Four reviewers do the rest, on models you choose: the **Scout** looks for what is already known, the **Reviewer** checks proofs, code and numbers, the **Referee** looks for success that isn't real, and the **Socratic Questioner** asks what the result really shows. A finding without a line, receipt or source is sent back.
 
-> Use mnm. Is this inequality true, and can we prove it in Lean?
->
-> Use mnm. Make this parser faster without changing its output.
->
-> Use mnm. Audit my data and plan the first experiment.
->
-> Use mnm. Audit this trading strategy backtest for lookahead, selection bias and real sample size.
->
-> Use mnm. Explain what this repo does, how it was measured and who should care.
+</details>
 
-## The swarm, inside T3 Code
-
-A council plans and checks, managers split the work, cheap fast models build it, and you watch it all in a panel next to your chats. You need [T3 Code](https://github.com/pingdotgg/t3code) 0.1.16 or newer, git and Node 22.
-
-Let your agent set it up. Paste this into any agent:
-
-> Set up the MnM swarm for me. Run `npx -y github:8bitgfx/mnm swarm setup` (it can take 10 minutes, so run it in the background), fix anything it complains about, then tell me the steps it says only I can do.
-
-It is safe to run again, for example after a T3 Code update. How it works: [docs/SWARM.md](docs/SWARM.md).
-
-## Modes and domains
+<details>
+<summary><b>Modes and fields</b></summary>
+<br>
 
 | Mode | For |
 | :--- | :--- |
 | **Consult** | A question or plan, nothing run yet |
 | **Investigate** | Proving, measuring or testing something |
-| **Appraise** | Explaining someone else's paper, repo or result: what it does, what it proves, the state of the art and who should care |
-
-Each domain pack brings its own checks, the mistakes that field commonly makes, and the community tools it already trusts:
+| **Appraise** | Explaining someone else's paper, repo or result |
 
 | Pack | Tools it uses |
 | :--- | :--- |
-| **Math** | Lean 4 + Mathlib, [lean-lsp-mcp](https://pypi.org/project/lean-lsp-mcp/), [lean4-skills](https://github.com/cameronfreer/lean4-skills), Kimina Lean Server, lean4checker and [nanoda](https://github.com/ammkrn/nanoda_lib) for independent rechecks, SymPy, Z3 |
-| **Performance** | hyperfine, pyperf, criterion, samply, py-spy |
-| **ML** | MnM's own leakage, near-duplicate and judge-agreement audits |
-| **Science** | statsmodels, pingouin, PyMC, DoWhy, pint |
-| **Quant** | MnM's own deflated-Sharpe and effective-sample checks; matched-risk baselines, point-in-time data |
+| [**Math**](skills/mnm/domains/math/DOMAIN.md) | Lean 4 + Mathlib, [lean-lsp-mcp](https://pypi.org/project/lean-lsp-mcp/), [lean4-skills](https://github.com/cameronfreer/lean4-skills), Kimina Lean Server, lean4checker, [nanoda](https://github.com/ammkrn/nanoda_lib), SymPy, Z3 |
+| [**Performance**](skills/mnm/domains/perf/DOMAIN.md) | hyperfine, pyperf, criterion, samply, py-spy |
+| [**ML**](skills/mnm/domains/ml/DOMAIN.md) | MnM's own leak, near-duplicate and judge checks |
+| [**Science**](skills/mnm/domains/science/DOMAIN.md) | statsmodels, pingouin, PyMC, DoWhy, pint |
+| [**Quant**](skills/mnm/domains/quant/DOMAIN.md) | MnM's own deflated-Sharpe and effective-sample checks |
 
-Anything else uses the core alone: questioning, prior-art search, memory and review.
+Anything else uses the core alone: questions, prior work, memory and review.
 
-## How it works
+</details>
 
-1. **Understand first.** The agent states the problem, what "right" means and what would prove it wrong.
-2. **Frame it more than one way.** For hard problems, 2 or 3 drafts are written without seeing each other. The Socratic Questioner asks where they disagree before the agent picks one.
-3. **Pick the cheapest decisive method.** Derive it, look it up, simulate it or run it, whichever settles the question for the least cost.
-4. **Check claims, not thinking.** Gates apply to what gets claimed. A result is only marked best once its receipts pass. The Watchdog (`ledger.py`, no model, no tokens) flags noise, overfitting and missing checks on every run.
+<details>
+<summary><b>Other ways to install and use it</b></summary>
+<br>
+
+As a Claude Code plugin, instead of `install` (use one, not both):
+
+```text
+/plugin install mnm --marketplace 8bitgfx/mnm
+```
+
+The checks also work alone. Each has `--help`:
+
+```bash
+python skills/mnm/scripts/checks.py bench-compare --base old.json --cand new.json
+python skills/mnm/scripts/audit.py leak-scan --csv data.csv --target y
+```
+
+More: [each agent, doctor and uninstall](docs/HOSTS.md) and [every setting](skills/mnm/references/setup.md).
+
+</details>
 
 ## Questions
 
-**Is it expensive?** The checks, the ledger and memory are plain Python and cost nothing. Reviews do use model calls, but only at checkpoints, and you pick the models.
+<details>
+<summary><b>Does my code go anywhere?</b></summary>
+<br>
 
-**Can the agent skip it?** Not quietly. The hooks block the common shortcuts, and receipts and memory are hash-chained, so hand edits show up. An agent that deliberately deletes the hooks could still get around it; `doctor` reports missing hooks. Hosts without hooks (Cursor, OpenCode, Antigravity) get the skill only.
+MnM has no server of its own. Both panels run on your computer. The AIs you pick see the work you give them, as they always do, and some free models may learn from it; you can switch free models off. The swarm downloads public model scores, and the research panel loads fonts and a math renderer from a CDN.
 
-**Do I need Lean?** Only to formally prove things. Without it, `lean-check` says `INCONCLUSIVE` and the Reviewer checks derivations by hand.
+</details>
 
-**Does my data go anywhere?** MnM sends nothing anywhere. The chat panel is served from your own machine; it only fetches fonts and the math renderer from a CDN.
+<details>
+<summary><b>What does it cost?</b></summary>
+<br>
 
-**Can I use the scripts on their own?** Yes:
+MnM is free. The AIs use the plans and keys you already have. Checks, records and memory are plain code and cost nothing.
 
-```bash
-python skills/mnm/scripts/checks.py lean-check --project . --file Main.lean --theorems main_thm
-python skills/mnm/scripts/checks.py bench-compare --base old.json --cand new.json
-python skills/mnm/scripts/audit.py leak-scan --csv data.csv --target y
-python skills/mnm/scripts/memory.py list --dir .mnm --status open
-```
+</details>
 
-Each one has `--help`.
+<details>
+<summary><b>Can my agent skip the research checks?</b></summary>
+<br>
 
-## For AI agents installing MnM
+Not quietly. In Claude Code, Codex and Gemini CLI, hooks block the common shortcuts, and hand edits to the records show up. An agent that deletes the hooks on purpose could still get around them; `doctor` reports missing hooks. Cursor, Antigravity and OpenCode get the skill without hooks.
 
-1. Ask the user which models MnM's reviewers should use, best first (for example `codex:gpt-6-luna, claude:claude-opus-5-5`). Never pick for them.
-2. Run exactly:
+</details>
 
-```bash
-npx -y github:8bitgfx/mnm install
-npx -y github:8bitgfx/mnm setup --yes --frontier "<the user's answer>"
-```
+<details>
+<summary><b>Do I need Lean?</b></summary>
+<br>
 
-3. Quote the `MNM INSTALLED` and `MNM SETUP OK` lines back to the user. If setup prints `MNM_NEEDS_USER`, you skipped step 1.
+Only for formal proofs. Without it, `lean-check` says `INCONCLUSIVE` and the Reviewer checks by hand.
 
-## More
+</details>
 
-[The protocol the agent follows](skills/mnm/SKILL.md) · [How the repo is laid out](docs/ARCHITECTURE.md) · [Hosts, doctor and uninstall](docs/HOSTS.md)
+---
 
-Made by [8bitgfx](https://github.com/8bitgfx) and [aviadr1](https://github.com/aviadr1). MIT licence.
+[The swarm](docs/SWARM.md) · [The research skill](skills/mnm/SKILL.md) · [How the repo is laid out](docs/ARCHITECTURE.md) · [Brand](brand/BRAND.md)
+
+Made by [8bitgfx](https://github.com/8bitgfx) and [aviadr1](https://github.com/aviadr1). [MIT licence](LICENSE).
