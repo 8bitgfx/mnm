@@ -198,6 +198,23 @@ describe("finished is not verified", () => {
   });
 });
 
+describe("a run that stands still", () => {
+  const start: SwarmEvent = { at: t(0), type: "start", goal: "g" };
+  const wait = (o: object): SwarmEvent => ({ at: t(1), type: "wait", state: "waiting", plain: "Waiting for Claude's limit, continues at 14:00.", ...o }) as SwarmEvent;
+  const said: SwarmEvent = { at: t(2), type: "said", who: "Scout" };
+  const title = (...more: SwarmEvent[]) => headline(reduceEvents([start, ...more]), false).title;
+
+  it("says so until it goes on, and other work doesn't hide that it waits for a limit", () => {
+    assert.equal(title(wait({ why: "limit" })), "Waiting");
+    assert.equal(headline(reduceEvents([start, wait({ why: "limit" })]), false).sub, "Waiting for Claude's limit, continues at 14:00.");
+    assert.equal(title(wait({ why: "limit" }), said), "Waiting");
+    assert.equal(title(wait({ why: "limit" }), wait({ state: "over" })), "Starting");
+    assert.equal(title(wait({ why: "paused" }), said), "Starting");
+    assert.equal(title(wait({ state: "gave up" })), "Standing still");
+    assert.equal(title(wait({ state: "gave up" }), { at: t(2), type: "resumed" }), "Starting");
+  });
+});
+
 describe("what stands behind a result", () => {
   it("ties an answer to the objection it answers, and keeps failures and receipts", () => {
     const events: SwarmEvent[] = [

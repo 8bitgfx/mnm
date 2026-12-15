@@ -41,7 +41,7 @@ export function quotaFor(limits, model, now = Date.now()) {
     // Percent of the window still to come, so "10% left, resets in an hour" isn't treated as a crisis.
     const ahead = resetsAt && w.windowDurationMins
       ? Math.min(100, Math.max(0, ((resetsAt - now) / (w.windowDurationMins * 60000)) * 100)) : null;
-    if (!worst || left < worst.left) worst = { left, ahead, label: w.label };
+    if (!worst || left < worst.left) worst = { left, ahead, label: w.label, ...(resetsAt > now && { resetsAt }) };
   }
   return worst;
 }
@@ -56,16 +56,33 @@ const pauseFile = () => path.join(home(), "paused.json");
 /** Providers that said "limit reached" lately, as { instanceId: until (ms) }. */
 export const paused = (now = Date.now()) =>
   Object.fromEntries(Object.entries(readJson(pauseFile()) ?? {}).filter(([, until]) => until > now));
-/** Skip a provider for an hour after it hits a limit. Works for providers that never report how much is left. */
-export function pause(modelId, now = Date.now()) {
+/** When a limit ends, when the message says so in numbers: a Unix time or a full date. In ms, or null. */
+export function resetIn(text, now = Date.now()) {
+  const unix = /\b(1[5-9]\d{8}|2\d{9})\b/.exec(text), date = /\b20\d\d-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:?\d\d)/.exec(text);
+  const at = unix ? Number(unix[1]) * 1000 : date ? Date.parse(date[0]) : NaN;
+  return at > now && at < now + 35 * 86400000 ? at : null;
+}
+/** The end of the window that is used up, as T3 Code last saw it. */
+const resetOf = (modelId) => {
+  try {
+    const q = readModels({ used: true }).find((m) => m.id === modelId)?.quota;
+    return q && q.left <= 3 ? q.resetsAt ?? null : null;
+  } catch { return null; }
+};
+/**
+ * Skip a provider after it hits a limit: until the limit ends when that is known, otherwise for an hour, or a quarter of
+ * one when it was only too many requests at once. Works for providers that never report how much is left.
+ */
+export function pause(modelId, { now = Date.now(), until = null, reason = "" } = {}) {
+  const guess = now + (isLimit(reason) && /rate[ _-]?limit|too many requests|\b429\b/i.test(reason) ? 900000 : 3600000);
   fs.mkdirSync(home(), { recursive: true });
-  fs.writeFileSync(pauseFile(), JSON.stringify({ ...paused(now), [modelId.split(":")[0]]: now + 3600000 }));
+  fs.writeFileSync(pauseFile(), JSON.stringify({ ...paused(now), [modelId.split(":")[0]]: until ?? resetOf(modelId) ?? guess }));
 }
 
 /** Why a provider shows no number, in plain words. */
 export function usageNote(p, now = Date.now()) {
   const u = p.usageLimits, id = p.instanceId;
-  if (paused(now)[id]) return "Hit its limit. Trying again within the hour";
+  if (paused(now)[id]) return "Hit its limit. Others take over, or the run waits";
   if (u?.windows?.length) return null;
   if (u?.needsUsageAccess) return "Allow Usage access in T3's settings to see what's left";
   if (u?.unavailable?.reason === "probeFailed") return "T3 couldn't check what's left";
@@ -73,19 +90,20 @@ export function usageNote(p, now = Date.now()) {
   return u ? "No limit reported" : "Your T3 version can't read this one yet";
 }
 
-export function readModels(dir = cacheDir(), now = Date.now()) {
+/** Every model that can be used now. `used` adds those of providers at their limit, with when that ends as `until`. */
+export function readModels({ dir = cacheDir(), now = Date.now(), used = false } = {}) {
   if (!fs.existsSync(dir)) throw new Error(`T3 Code's provider cache is missing: ${dir}`);
   const out = [], off = paused(now);
   for (const p of statuses(dir)) {
     const { instanceId } = p;
     if (!p.enabled || p.status === "disabled" || p.status === "error" || p.auth?.status === "unauthenticated") continue;
-    if (off[instanceId]) continue;
+    if (off[instanceId] && !used) continue;
     for (const m of p.models ?? []) {
       const opt = (m.capabilities?.optionDescriptors ?? []).find((o) => EFFORT_IDS.includes(o.id) && o.type === "select");
       out.push({
-        id: `${instanceId}:${m.slug}`, instanceId, model: m.slug, name: m.name ?? m.slug, family: familyOf(m.slug),
+        id: `${instanceId}:${m.slug}`, instanceId, provider: p.displayName ?? p.name ?? instanceId, model: m.slug, name: m.name ?? m.slug, family: familyOf(m.slug),
         effortId: opt?.id ?? null, efforts: (opt?.options ?? []).map((o) => o.id),
-        quota: quotaFor(p.usageLimits, m.slug, now), free: /-free$/.test(m.slug),
+        quota: quotaFor(p.usageLimits, m.slug, now), free: /-free$/.test(m.slug), ...(off[instanceId] && { until: off[instanceId] }),
       });
     }
   }

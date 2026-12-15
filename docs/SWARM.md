@@ -58,6 +58,25 @@ Tap an AI in the panel to see which model it is and what it did, and to message 
 
 T3 Code's own chat box still talks to your own agent. The box in the MnM panel only starts jobs.
 
+## Say it once
+
+A rule is something you want in every run of a project, such as "Always ask before you add a package". Every AI gets your rules, in your own words.
+
+- Switch on **Always** when you message an AI, or add it under Settings > Every run > **Your rules**. There you can also remove one.
+- A sentence that starts with "always", "never" or "from now on" is kept by itself, in a message or in an answer you type. The chat says so.
+- In a terminal: `mnm swarm rules [<folder>]` lists them, `--add "<rule>"` and `--remove <id>` change them, and `mnm swarm tell <run> --always "<message>"` does both at once.
+
+Only you can make or remove rules, never an agent or a file. A project holds 15 of them, 240 characters each. A rule never makes a check easier, and the Questioner may still question it.
+
+## It keeps going
+
+- **A limit is reached.** Another AI you allow takes over, with everything the first one knew. When there is none, the run waits and says until when: "Waiting for Claude's limit, continues at 14:00". When nobody reports when a limit ends, it looks again after growing waits.
+- **T3 Code restarts or the computer sleeps.** Whoever was cut off goes on in its own thread.
+- **T3 Code paused the run.** T3 Code tries again by itself first. After that MnM does, while T3 Code is open: after 10 minutes, 1 hour and 3 hours. If that doesn't help, the panel says why it stands still, with a **Try now** button.
+- **Something doesn't work.** A failed job gets one more try once the parts are joined. Failing checks are repaired 2, 3 or 4 times for a small, normal or large job, each time another way and knowing what was tried. Two repairs in a row that change nothing end it. An answer with something false in it is decided again in the same way.
+
+What still isn't done then is named in the result. A check is never made easier to finish. What you stop stays stopped.
+
 ## From your own agent
 
 Setup teaches the agents on your computer a skill called `mnm-swarm`, so you can say "ask MnM which of these is right" or "let MnM build this while you go on". The agent hands over what it knows, works on, and collects the outcome.
