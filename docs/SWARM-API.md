@@ -11,7 +11,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `start` | `mode` (`plan`, `build`), `goal, project, branch, runId` (T3 workflow run id) |
 | `phase` | `phase`: `questions`, `plan`, `build`, `join`, `test`, `review`, `done`. The `plan` phase adds `size` (`small`, `normal`, `large`) and `why` |
 | `thinking` | `who, model`. Someone started work; their `said` follows |
-| `said` | `who` (Questioner, Scout, Lead, Reviewer, Referee, Judge, Harsh test writer, "<part> manager"), `role` (`council` or `manager`), `model, ok, text` (string or object), `thread?` |
+| `said` | `who` (Questioner, Dispatcher, Scout, Lead, Reviewer, Referee, Judge, Harsh test writer, "<part> manager"), `role` (`council` or `manager`), `model, ok, text` (string or object), `thread?` |
 | `debate` | `from, to, stance` (`agree`, `dispute`, `refine`), `about, text` |
 | `steer` | `from, to` (a name or `all`), `text`. The user or their agent told the team something |
 | `reply` | `who, model, text`. An AI's answer to that |

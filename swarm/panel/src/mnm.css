@@ -210,18 +210,20 @@ html.wco:has(.m-dock) {
 .m-sheet h2 { grid-column: 2; font-size: 17px; font-weight: 600; }
 .m-done { justify-self: end; border: 0; background: var(--m-fill); font-weight: 550; font-size: 14px !important; padding: 5px 13px; border-radius: var(--m-r-in); }
 .m-group { margin: 24px 0 8px 2px !important; font-size: 14px; font-weight: 600; }
-/* A setting's name, and what its info button unfolds */
+/* A setting's name, and the window its info button opens */
 .m-name { display: flex; align-items: center; gap: 4px; }
 .m-info { position: relative; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--m-r-in); background: none; color: var(--m-dim) !important; opacity: 0.7; transition: opacity 0.2s, background 0.2s; }
 .m-info::before { content: ""; position: absolute; inset: -9px -8px; }
-.m-info:hover, .m-info[aria-expanded="true"] { opacity: 1; }
-.m-info[aria-expanded="true"] { background: var(--m-fill); }
+.m-info:hover, .m-info:has(+ :popover-open) { opacity: 1; }
+.m-info:has(+ :popover-open) { background: var(--m-fill); }
 .m-info svg { width: 14px; height: 14px; }
-.m-about { font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--m-dim); }
-.m-about p { margin: 0 !important; padding: 4px 0 2px !important; }
-.m-about dl { display: grid; gap: 4px; margin: 4px 0 2px; }
-.m-about dl > div { display: grid; grid-template-columns: 70px 1fr; }
-.m-about dt { color: var(--m-text); font-weight: 500; }
+.m-about { position: fixed; inset: auto; margin: 0; padding: 12px 14px; border: 1px solid var(--m-line); border-radius: var(--m-r); background: var(--m-bg); color: var(--m-dim); box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); font-size: 13px; font-weight: 400; line-height: 1.45; text-align: left; opacity: 0; translate: 0 4px; transition: opacity 0.15s, translate 0.15s var(--m-ease), display 0.15s allow-discrete, overlay 0.15s allow-discrete; }
+.m-about:popover-open { opacity: 1; translate: 0 0; }
+@starting-style { .m-about:popover-open { opacity: 0; translate: 0 4px; } }
+.m-about b, .m-about dt { color: var(--m-text); font-weight: 600; }
+.m-about p { margin: 2px 0 0 !important; }
+.m-about dl { display: grid; gap: 6px; margin: 10px 0 0; }
+.m-about dl > div { display: grid; grid-template-columns: 72px 1fr; }
 .m-about dd { margin: 0; }
 .m-changed { margin-left: 4px; padding: 2px 6px; border-radius: var(--m-r-in); background: var(--m-on); font-size: 11px; font-style: normal; font-weight: 500; vertical-align: 1px; }
 .m-list { border-radius: var(--m-r); overflow: hidden; background: var(--m-card); }

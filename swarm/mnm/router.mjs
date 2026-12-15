@@ -1,4 +1,5 @@
 // Picks models. Code ranks every allowed model; an AI may then choose, but only from the shortlist.
+import { withLevel } from "./config.mjs";
 import { LADDER, METRICS, SPEED, benchmarksFor, costUnit, evidence, groupUnit } from "./benchmarks.mjs";
 
 const WEIGHTS = {
@@ -32,7 +33,8 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   const floor = config.quotaFloor[role];
   const w = WEIGHTS[needOf(role, difficulty)];
   need ??= needOf(role, difficulty);
-  const wanted = role === "worker" ? config.effort.worker[difficulty] : config.effort[role];
+  const { effort } = withLevel(config, "high"); // nobody has picked a level yet
+  const wanted = role === "worker" ? effort.worker[difficulty] : effort[role];
   // Models the user picked by hand for this run. They win over the role lists: one that no role lists may do any job,
   // and a role left with none may use them all.
   const only = (config.only ?? []).map(glob), off = (config.off ?? []).map(glob);

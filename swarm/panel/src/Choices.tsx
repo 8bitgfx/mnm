@@ -1,6 +1,6 @@
 // The parts of Settings that look the same for every run and for the next one.
 import { InfoIcon } from "lucide-react";
-import { useId, useState, type CSSProperties } from "react";
+import { useId, useRef, type CSSProperties } from "react";
 
 import { LEVEL_INFO, LEVELS, levelOf, PARTS, type Info } from "./options";
 import type { RunOptions, SwarmConfig } from "./types";
@@ -19,38 +19,66 @@ export function Segment<T>(props: { label: string; choices: ReadonlyArray<{ name
   );
 }
 
-/** The name of a setting, and a button that unfolds what it does. `changed` marks what is different for the next run. */
+/** The name of a setting, and a button that says what it does in a small window. `changed` marks what is different for the next run. */
 export function Name({ name, info, changed }: { name: string; info?: Info; changed?: boolean }) {
-  const [open, setOpen] = useState(false);
+  return (
+    <span className="m-name">
+      {name}
+      {info ? <InfoButton name={name} info={info} /> : null}
+      {changed ? <i className="m-changed">Changed</i> : null}
+    </span>
+  );
+}
+
+/** The browser's own popover: it lies on top of everything, and closes on a click elsewhere or Escape. */
+function InfoButton({ name, info }: { name: string; info: Info }) {
   const id = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const place = () => {
+    const el = box.current;
+    const at = button.current?.getBoundingClientRect();
+    if (!el || !at) return;
+    const width = Math.min(300, innerWidth - 24);
+    const below = at.bottom < innerHeight * 0.6;
+    Object.assign(el.style, {
+      width: `${width}px`,
+      left: `${Math.max(12, Math.min(at.left - 24, innerWidth - width - 12))}px`,
+      top: below ? `${at.bottom + 6}px` : "auto",
+      bottom: below ? "auto" : `${innerHeight - at.top + 6}px`,
+    });
+    // It would stay behind when its button scrolls away.
+    addEventListener("scroll", () => el.hidePopover(), { capture: true, once: true });
+  };
   return (
     <>
-      <span className="m-name">
-        {name}
-        {info ? (
-          <button type="button" className="m-info" aria-label={`About ${name}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-            <InfoIcon />
-          </button>
+      <button
+        ref={button}
+        type="button"
+        className="m-info"
+        aria-label={`About ${name}`}
+        popoverTarget={id}
+        onKeyDown={(e) => {
+          // Escape closes this window, not the sheet under it.
+          if (e.key === "Escape" && box.current?.matches(":popover-open")) e.stopPropagation();
+        }}
+      >
+        <InfoIcon />
+      </button>
+      <div ref={box} id={id} popover="auto" className="m-about" onBeforeToggle={(e) => e.newState === "open" && place()}>
+        <b>{name}</b>
+        <p>{info.text}</p>
+        {info.choices ? (
+          <dl>
+            {info.choices.map(([choice, means]) => (
+              <div key={choice}>
+                <dt>{choice}</dt>
+                <dd>{means}</dd>
+              </div>
+            ))}
+          </dl>
         ) : null}
-        {changed ? <i className="m-changed">Changed</i> : null}
-      </span>
-      {info ? (
-        <div id={id} className="m-fold" data-open={open || undefined} inert={!open}>
-          <div className="m-about">
-            <p>{info.text}</p>
-            {info.choices ? (
-              <dl>
-                {info.choices.map(([choice, means]) => (
-                  <div key={choice}>
-                    <dt>{choice}</dt>
-                    <dd>{means}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+      </div>
     </>
   );
 }

@@ -32,7 +32,7 @@ test("parts are built at the same time, and conflicting parts get joined", async
   const lane = (id) => ({ id, title: id, goal: id, manager: "", tasks: [] });
   const slow = (f) => async (c) => { await new Promise((r) => setTimeout(r, process.env.GITHUB_ACTIONS ? 9000 : 2500)); return f(c); };
   const over = {
-    questioner: sized("normal"), lead: () => ({ summary: "Two parts.", contract: "c", acceptance: [], lanes: [lane("x"), lane("y")] }),
+    ...sized("normal"), lead: () => ({ summary: "Two parts.", contract: "c", acceptance: [], lanes: [lane("x"), lane("y")] }),
     manager: ({ name }) => ({ tasks: name.endsWith("x") ? [task("add"), task("more")] : [task("same")] }),
     "1-x": slow(({ name, dir }) => { const add = name.includes("add"); write(dir, add ? "src/add.js" : "src/more.js", "export const add = (a, b) => a + b;\n"); if (add) write(dir, "src/a.js", "export const a = 2;\n"); return { worktree: dir, summary: "ok" }; }),
     "2-y": slow(({ dir }) => { write(dir, "src/a.js", "export const a = 3;\n"); return { worktree: dir, summary: "ok" }; }),
@@ -55,7 +55,7 @@ test("a message reaches the other part before its next job, and a job starts as 
   const file = (dir, f) => { write(dir, `src/${f}.js`, "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: `${f} works` }; };
   const lane = (id, tasks) => ({ id, title: id, goal: id, manager: "", tasks });
   const { out, t3, events } = await swarm({
-    questioner: sized("normal"),
+    ...sized("normal"),
     lead: () => ({ summary: "Two.", contract: "c", acceptance: [], lanes: [lane("x", []), lane("y", [task("first"), task("slow"), task("next", { needs: ["first"] })])] }),
     manager: () => ({ tasks: [task("add")], posts: [{ to: "2-y", text: "add now takes three numbers" }] }),
     "1-x": ({ dir }) => { posted(); return file(dir, "add"); },

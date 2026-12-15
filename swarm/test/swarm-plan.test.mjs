@@ -5,11 +5,11 @@ import { git, project, script, sized, swarm, write } from "./fake-swarm.mjs";
 
 test("open questions don't block planning, and only a different answer costs a second plan", async () => {
   let drafted; const draft = new Promise((r) => (drafted = r));
-  const questioner = sized("small", [{ question: "Round?", choices: ["No", "Yes"] }, { question: "Big?", choices: ["No", "Yes"] }]);
+  const asks = sized("small", [{ question: "Round?", choices: ["No", "Yes"] }, { question: "Big?", choices: ["No", "Yes"] }]);
   const lead = () => { drafted(); return script()({ name: "lead" }); };
   const settle = () => ({ ...script()({ name: "lead" }), rulings: [] });
   // This answer only comes once the plan is drafted. The other question is never answered.
-  const { out, t3 } = await swarm({ questioner, lead, settle }, { "Round?": async () => { await draft; return "Yes"; } }, { replay: true });
+  const { out, t3 } = await swarm({ ...asks, lead, settle }, { "Round?": async () => { await draft; return "Yes"; } }, { replay: true });
   assert.equal(out.ok, true, JSON.stringify(out));
   const s = t3.seen.find((x) => x.name === "settle");
   assert.equal(s.thread, "lead");
@@ -19,7 +19,7 @@ test("open questions don't block planning, and only a different answer costs a s
 test("a dispute is settled by the Lead with a reason, and the settled plan is what gets built", async () => {
   const plan = script()({ name: "lead" });
   const over = {
-    questioner: sized("normal"),
+    ...sized("normal"),
     "stance Scout": () => ({ stances: [{ about: "add", stance: "dispute", text: "it must take strings" }, { about: "file", stance: "agree", text: "fine" }] }),
     settle: () => ({ ...plan, contract: "SETTLED", rulings: [{ n: 1, stance: "agree", text: "true, changed" }] }),
   };
@@ -40,7 +40,7 @@ test("a dispute is settled by the Lead with a reason, and the settled plan is wh
 test("the Scout's find is downloaded only when the user says yes, and builders are told what already exists", async () => {
   const tool = (name) => ({ name, url: `https://example.com/${name}`, install: `npm i ${name}@1.0.0`, why: "It saves days." });
   const ask = (name) => `${name} would really help here. It saves days. Can we download and use it? https://example.com/${name}`;
-  const over = { questioner: sized("normal"), scout: () => ({ found: [], tools: [tool("good"), tool("other")] }), settle: () => { const p = script()({ name: "lead" }); p.lanes[0].tasks[0].instructions = "write the sum of two numbers"; return { ...p, rulings: [] }; } };
+  const over = { ...sized("normal"), scout: () => ({ found: [], tools: [tool("good"), tool("other")] }), settle: () => { const p = script()({ name: "lead" }); p.lanes[0].tasks[0].instructions = "write the sum of two numbers"; return { ...p, rulings: [] }; } };
   const dir = project();
   write(dir, "src/sum.js", "// Adds a list of numbers\nexport function sumList(xs) {\n  return xs.reduce((a, b) => a + b, 0);\n}\n");
   git(dir, "add", "-A"); git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "sum");

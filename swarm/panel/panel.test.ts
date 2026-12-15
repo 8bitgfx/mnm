@@ -4,7 +4,9 @@ import { describe, it } from "node:test";
 import { asText } from "./src/Answer";
 import { cast, headline, progress } from "./src/cast";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
-import { change, changesLabel, switchModel, toggleModel } from "./src/options";
+// @ts-expect-error plain JavaScript, without types
+import { LEVELS as SWARM_LEVELS } from "../mnm/config.mjs";
+import { change, changesLabel, LEVELS, switchModel, toggleModel } from "./src/options";
 import { NEW_JOB, resolveRunId } from "./src/store";
 import type { SwarmEvent } from "./src/types";
 
@@ -89,6 +91,14 @@ describe("switching single models off", () => {
     assert.deepEqual(switchModel([], ids, "a:x-1", false), ["a:x-1"]);
     assert.deepEqual(switchModel(["a:x-1"], ids, "a:x-1", true), []);
     assert.deepEqual(switchModel(["x-*"], ids, "a:x-1", true), ["a:x-2", "b:x-1"]);
+  });
+});
+
+describe("reasoning levels", () => {
+  it("mean the same in the panel as in the swarm", () => {
+    const { auto, ...levels } = Object.fromEntries(LEVELS.map((l) => [l.name.toLowerCase(), l.effort]));
+    assert.equal(auto?.council, "auto");
+    assert.deepEqual(levels, SWARM_LEVELS);
   });
 });
 
