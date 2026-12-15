@@ -57,7 +57,7 @@ NEEDS_USER = (
     "MNM_NEEDS_USER: MnM does not know which models to use. Ask the user, in one message: "
     "\"Which models should MnM's reviewers use, best first? Installed CLIs: {clis}.\" "
     "Then call mnm_setup (or run `npx -y github:8bitgfx/mnm setup --frontier \"<their answer>\"`) "
-    "with their exact answer. Do not choose for them. If they are away, work on without councils: run the checks, "
+    "with their exact answer. They can also pick them in the swarm's panel: Settings, Models per role, Reviewers. Do not choose for them. If they are away, work on without councils: run the checks, "
     "call every result UNREVIEWED in your reply, and ask again when they are back."
 )
 
@@ -94,9 +94,22 @@ def command(name: str) -> dict:
     return spec
 
 
-def models_chosen(cfg: Optional[dict] = None) -> bool:
+def frontier_models(cfg: Optional[dict] = None) -> List[str]:
+    """The user's reviewer models, best first: named for this skill, or else picked as Reviewers in the swarm's
+    Settings. Only a pick the user made counts, never the swarm's defaults. Patterns (*astra*) name no model."""
     cfg = load() if cfg is None else cfg
-    return bool((cfg.get("models") or {}).get("frontier"))
+    own = (cfg.get("models") or {}).get("frontier")
+    if own:
+        return list(own)
+    try:
+        picked = json.loads((config_path().parent / "swarm.json").read_text(encoding="utf-8"))["roles"]["reviewer"]
+    except Exception:
+        return []
+    return [m for m in picked if isinstance(m, str) and m and "*" not in m] if isinstance(picked, list) else []
+
+
+def models_chosen(cfg: Optional[dict] = None) -> bool:
+    return bool(frontier_models(cfg))
 
 
 def needs_user_message() -> str:
@@ -149,7 +162,7 @@ def pick_reviewer(builder_family: Optional[str], cfg: Optional[dict] = None) -> 
     """The model for the Reviewer and Socratic Questioner: the user's first frontier model whose CLI is
     installed, from another family than the Builder when routing is cross-family."""
     cfg = load() if cfg is None else cfg
-    frontier = (cfg.get("models") or {}).get("frontier") or []
+    frontier = frontier_models(cfg)
     if not frontier:
         raise LookupError(needs_user_message())
     usable = _usable(frontier)
