@@ -111,7 +111,7 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 
 `--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `tests` (hidden tests), `checks` (managers checking their part), `score` (beating a number), `review` and `free` (free models).
 
-Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it. The research skill uses it too, unless you named models for that skill.
+Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it. The research skill uses it too once you have picked them (or tapped **Use these for research too**), unless you named models for that skill.
 
 To switch a model off for good, open Settings > Every run > Providers, tap the provider and flip the model's switch (`off` in `swarm.json`).
 
@@ -124,13 +124,13 @@ MnM updates itself. While T3 Code is open it looks on GitHub every hour, and ins
 - A copy installed from your own checkout is only updated when it had no changes of its own and main is ahead of it. It never goes backwards.
 - GitHub is only asked for public information. Nothing about you or your projects is sent.
 
-Turn it off with Settings > Every run > **Update MnM by itself** (`autoUpdate` in `swarm.json`). `mnm swarm update` looks and installs right away, `--check` only looks. `~/.mnm/update.log` says what the last update did.
+Turn it off with Settings > Every run > **Update MnM by itself** (`autoUpdate` in `swarm.json`). `mnm swarm update` looks and installs right away, `--check` only looks. Settings shows which version you have, with **Check now** and **Update now**. `~/.mnm/update.log` says what the last update did.
 
 A version from before this was added has to be updated by hand once: run setup again.
 
 ## Let agents improve MnM
 
-Agents notice when MnM itself gets in their way, and you may have ideas too. Both are noted in `~/.mnm/improve.jsonl`. That always works, and stays on your computer. Settings > Every run > **Let agents improve MnM** (`contribute` in `swarm.json`) says what happens next:
+Agents notice when MnM itself gets in their way, and you may have ideas too. Both are noted in `~/.mnm/improve.jsonl`. That always works, and stays on your computer. Settings > Every run > **Let agents improve MnM** (`contribute` in `swarm.json`) says what happens next. Sending uses GitHub's own tool `gh`, signed in as you:
 
 | | |
 | :--- | :--- |
