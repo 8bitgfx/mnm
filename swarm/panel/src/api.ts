@@ -54,9 +54,9 @@ export const api = {
     call<{ path: string | null }>(base, "/api/pick-folder", { method: "POST", ...json({ from }) }),
   cancel: (base: string, id: string) =>
     call<unknown>(base, `/api/runs/${enc(id)}/cancel`, { method: "POST", ...json({}) }),
-  answer: (base: string, id: string, wait: string, choice: string) =>
+  answer: (base: string, id: string, wait: string, choice: string, reason?: string) =>
     call<unknown>(base, `/api/runs/${enc(id)}/answer`, {
       method: "POST",
-      ...json({ wait, choice }),
+      ...json({ wait, choice, reason }),
     }),
 };

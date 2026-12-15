@@ -37,7 +37,9 @@ const copyOf = (branch) => ({ type: "worktree", baseRef: branch, startFromOrigin
 const all = (effects) => Effect.all(effects, { concurrency: "unbounded" });
 /** They get every message to the team, so that a wish nobody followed is noticed. */
 const JUDGES = ["Reviewer", "Referee", "Judge"];
-const YOU_DECIDE = "You decide", USE_IT = "Yes, use it";
+const YOU_DECIDE = "You decide", OWN_WORDS = "In my own words", USE_IT = "Yes, use it";
+/** How many questions the Questioner may ask each of them. He usually stops earlier. */
+const TURNS = { user: 5, lead: 4 };
 
 async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need) {
   const config = effort ? { ...base, effort: { ...base.effort, [role]: effort } } : base;
@@ -80,7 +82,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const { root, main } = start;
   let { config } = start; // the Dispatcher fills in a reasoning level that was left to MnM
   // What the result tells the user, filled in along the way.
-  const notes = [], unproven = [], unfinished = [], dropped = [];
+  const notes = [], unproven = [], unfinished = [], dropped = [], overruled = [];
 
   // ===== Shared by the stages: picking a model, asking an agent, asking the user, giving out a job =====
 
@@ -99,7 +101,10 @@ const swarm = Effect.fn(function* (payload, run) {
     return { ...c, why: `${c.honoured ? "The planner chose it" : "Best score for this kind of job"}: ${facts}` };
   });
 
-  /** A council member or manager who reads and answers. `after` continues an earlier one's thread, so it still knows the project. */
+  /**
+   * A council member or manager who reads and answers. `after` continues an earlier one's thread, so it still knows the project.
+   * `say`: in a conversation, the words themselves are what the user gets to read.
+   */
   const read = Effect.fn(function* (name, role, label, brief, returns, o = {}) {
     const m = o.after?.m ?? (yield* pick(name, role, { ...o, who: label }));
     const judging = o.book === "judge";
@@ -109,7 +114,7 @@ const swarm = Effect.fn(function* (payload, run) {
     });
     const first = o.after ? "" : standing + B.notebook(start.book[o.book ?? "plan"]) + (judging ? "" : B.background(payload.notes));
     const r = yield* agent.try(name, {
-      brief: brief + first + B.told(heard) + (config.plain ? B.SAY : ""),
+      brief: brief + first + B.told(heard) + (config.plain && !o.say ? B.SAY : ""),
       returns, timeout: o.timeout ?? "30 minutes",
       ...(o.after ? { thread: o.after.thread } : { project: root, model: m.model, title: label, workspace: copyOf(main.branch) }),
     });
@@ -119,7 +124,8 @@ const swarm = Effect.fn(function* (payload, run) {
       log({
         type: "said", who: label, role: label.endsWith(" manager") ? "manager" : "council", model: m.id, ok,
         text: ok ? r.value : r.reason, thread: r.thread?.threadId,
-        plain: ok ? r.value.plain ?? `The ${label} is done.` : `The ${label} could not finish.`,
+        ...(ok && o.quiet?.(r.value) && { quiet: true }),
+        plain: ok ? o.say?.(r.value) ?? r.value.plain ?? `The ${label} is done.` : `The ${label} could not finish.`,
       });
     });
     return { m, label, thread: r.thread, value: ok ? r.value : null, reason: r.reason };
@@ -132,28 +138,57 @@ const swarm = Effect.fn(function* (payload, run) {
     const e = { type: "question", id: slug(wait), wait, title: question, choices };
     yield* code(`open ${wait}`, async () => log({ ...e, state: "open", plain: `Question for you: ${question}` }));
     const a = Option.getOrNull(yield* ask(wait, { title: question, choices, timeout: config.askTimeout }));
-    const skipped = a?.choice === YOU_DECIDE;
+    const words = a?.choice === OWN_WORDS ? a.reason?.trim() : a?.choice;
+    const skipped = !words || words === YOU_DECIDE;
     yield* code(`answered ${wait}`, async () => log({
-      ...e, state: "answered", choice: a?.choice ?? YOU_DECIDE,
-      plain: !a ? "No answer came, so the team decides." : skipped ? "You skipped this one, so the team uses its best option." : `You answered: ${a.choice}`,
+      ...e, state: "answered", choice: skipped ? YOU_DECIDE : words,
+      plain: !a ? "No answer came, so the team decides." : skipped ? "You left this one to the team." : `You answered: ${words}`,
     }));
-    return a && !skipped ? { choice: a.choice, reason: a.reason } : null;
+    return skipped ? null : { choice: words, reason: a.choice === OWN_WORDS ? undefined : a.reason };
   });
 
-  /** Puts the Questioner's questions to the user. `changed`: where they chose something else than the first choice. */
-  const hear = Effect.fn(function* (questions) {
-    const replies = yield* all(questions.map((q, i) => askUser(`question ${i + 1}`, q.question, [...q.choices.slice(0, 4), YOU_DECIDE])));
-    yield* code("note answers", async () => questions.forEach((q, i) => {
-      if (replies[i]) jot({ kind: "decision", text: `${q.question} ${replies[i].choice}`, why: replies[i].reason, by: "the user", proven: true });
-    }));
-    const said = (a) => `${a.choice}${a.reason ? ` (${a.reason})` : ""}`;
+  const asking = { effort: config.council.effort.quick, timeout: "10 minutes", say: (v) => v.question ?? v.weak ?? "I have no more questions." };
+  const laidOpen = (about, weak) => (weak ? [{ from: "Questioner", stance: "dispute", about, text: weak }] : []);
+
+  /** The Questioner talks with the user: a question, their answer, why about that answer. Ends when they stop, or he does. */
+  const talk = Effect.gen(function* () {
+    const said = [];
+    // The question has its own card and line in the chat, so it isn't repeated there.
+    const o = { ...asking, quiet: (v) => Boolean(v.question) };
+    let turn = config.ask ? yield* read("questioner", "manager", "Questioner", B.questioner(goal, config.mode === "plan"), Shape.Ask, o) : null;
+    for (let n = 1; n <= TURNS.user && turn?.value?.question; n++) {
+      const { question, choices = [] } = turn.value;
+      const a = yield* askUser(`question ${n}`, question, [...choices.slice(0, 3), OWN_WORDS, YOU_DECIDE]);
+      const answer = a && `${a.choice}${a.reason ? ` (${a.reason})` : ""}`;
+      said.push({ question, answer });
+      if (!a) break;
+      yield* code(`note answer ${n}`, async () => jot({ kind: "decision", text: `${question} ${a.choice}`, why: a.reason, by: "the user", proven: true }));
+      const next = yield* read(`questioner ${n + 1}`, "manager", "Questioner", B.why({ answer, last: n === TURNS.user, taps: true }), Shape.Ask, { ...o, after: turn });
+      if (!next.value) break;
+      turn = next;
+    }
+    const heard = said.filter((x) => x.answer);
     return {
-      answers: questions.map((q, i) => `${q.question} ${replies[i] ? said(replies[i]) : `Not answered; "${q.choices[0]}" was assumed.`}`),
-      changed: questions.flatMap((q, i) => {
-        const a = replies[i];
-        return a && (a.choice !== q.choices[0] || a.reason) ? [`${q.question} ${said(a)}`] : [];
-      }),
+      turn: turn?.value ? turn : null, open: heard.length < said.length,
+      answers: said.map((x) => `${x.question} ${x.answer ?? "Not answered: the team decides."}`),
+      changed: heard.map((x) => `${x.question} ${x.answer}`),
+      points: laidOpen("what the goal rests on", heard.length ? turn.value.weak : ""),
     };
+  });
+
+  /** Then he questions the Lead about the draft in the same way. What that lays open is for the Lead to settle. */
+  const examine = Effect.fn(function* (lead, draft, talked) {
+    const brief = B.examine({ goal, draft, plan: config.mode === "plan", fresh: !talked.turn, open: talked.open });
+    let turn = yield* read("examine 1", "manager", "Questioner", brief, Shape.Ask, { ...asking, ...(talked.turn && { after: talked.turn }) });
+    for (let n = 1; n <= TURNS.lead && turn.value?.question; n++) {
+      const { question } = turn.value;
+      const a = yield* read(`answer ${n}`, "council", "Lead", B.answerHim(question), Shape.Reply, { after: lead, timeout: "10 minutes", say: (v) => v.answer });
+      if (!a.value) return laidOpen("a question nobody answered", question);
+      const next = yield* read(`examine ${n + 1}`, "manager", "Questioner", B.why({ answer: a.value.answer, last: n === TURNS.lead }), Shape.Ask, { ...asking, after: turn });
+      if (!next.value) break;
+      turn = next;
+    }
+    return laidOpen("what it rests on", turn.value?.weak);
   });
 
   /** One writing job: agent works in its own copy, code checks it, one retry, then a stronger model. */
@@ -262,20 +297,17 @@ const swarm = Effect.fn(function* (payload, run) {
     return { ...s, tools, stop: a?.choice === "Stop" ? no : "" };
   });
 
-  /** The Questioner and the Scout say what they think of the plan, for the Lead to settle. */
-  const debate = Effect.fn(function* (plan, sides) {
-    const said = yield* Effect.all(sides.filter((x) => x.value && x.thread).map((x) => {
-      const brief = x.label === "Questioner" ? B.probe : B.stance;
-      return read(`stance ${x.label}`, "manager", x.label, brief(plan), Shape.Stances, { after: x, timeout: "10 minutes" });
-    }), { concurrency: 2 });
-    // The Questioner's questions are for the Lead, never orders to builders.
-    const stance = (x, p) => (x.label === "Questioner" && p.stance === "refine" ? "dispute" : p.stance);
-    const points = said.flatMap((x) => (x.value?.stances ?? []).slice(0, 4).map((p) => ({ from: x.label, ...p, stance: stance(x, p) })));
+  /** The draft is questioned by the Questioner and held against the facts by the Scout, for the Lead to settle. */
+  const challenge = Effect.fn(function* (lead, draft, scout, talked) {
+    const checking = scout?.value && scout.thread
+      ? read("stance Scout", "manager", "Scout", B.stance(draft), Shape.Stances, { after: scout, timeout: "10 minutes" }) : Effect.succeed(null);
+    const [facts, weak] = yield* Effect.all([checking, examine(lead, draft, talked)], { concurrency: 2 });
+    const points = [...(facts?.value?.stances ?? []).slice(0, 4).map((p) => ({ from: "Scout", ...p })), ...weak];
     const verb = { agree: "agrees with", dispute: "disagrees with", refine: "wants to improve" };
-    yield* code("log debate", async () => points.forEach((p) => {
-      const does = p.from === "Questioner" && p.stance === "dispute" ? "questions" : verb[p.stance];
-      log({ type: "debate", to: "Lead", ...p, plain: `The ${p.from} ${does} the plan on ${p.about}.` });
-    }));
+    yield* code("log debate", async () => points.forEach((p) => log({
+      type: "debate", to: "Lead", ...p,
+      plain: p.from === "Scout" ? `The Scout ${verb[p.stance]} the plan on ${p.about}.` : `The Questioner found a weak point: ${p.text}`,
+    })));
     return points.filter((p) => p.stance !== "agree");
   });
 
@@ -292,46 +324,45 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   if (config.mode === "plan") {
-    const out = yield* decide({ goal, id, start, code, log, phase, read, hear, debate, jot, dispatch });
+    const out = yield* decide({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch });
     return out.failed ? yield* stop(out.failed) : out;
   }
 
-  /** The Lead drafts the plan while the Scout looks around, then they debate it. A small job gets only the Lead. */
-  const planning = Effect.fn(function* (asked, questions, size) {
+  /** The Lead drafts the plan while the Scout looks around. A small job gets only the Lead. */
+  const planning = Effect.fn(function* (size) {
     const menus = yield* code("shortlists", async () => ({
       manager: menu(await ranked(config, "manager")), easy: menu(await ranked(config, "worker", "easy")),
       medium: menu(await ranked(config, "worker", "medium")), hard: menu(await ranked(config, "worker", "hard")),
     }));
     const draft = (found) => read("lead", "council", "Lead", B.lead({
-      goal, size, answers: questions.map((q) => `${q.question} Assume "${q.choices[0]}".`), challenges: asked.value?.challenges ?? [],
-      left: start.left.map((x) => x.text), found: found.map((f) => `${f.what} (${f.where}): ${f.effect}`),
+      goal, size, left: start.left.map((x) => x.text), found: found?.map((f) => `${f.what} (${f.where}): ${f.effect}`),
       checks: start.checks, missing: start.missing, menu: menus.manager,
     }) + B.workerMenus(menus), Shape.Plan);
 
-    if (size === "small") return { menus, lead: yield* draft([]), points: [] };
-    // With a debate, the Scout's finds reach the plan as stances. Without one, the Lead has to wait for them.
+    if (size === "small") return { menus, lead: yield* draft([]) };
+    // With a debate, the Scout holds the draft against the facts. Without one, the Lead has to wait for them.
     if (!modes.debate) {
       const scout = yield* scouting;
-      return { menus, scout, lead: yield* draft(scout.value?.found ?? []), points: [] };
+      return { menus, scout, lead: yield* draft(scout.value?.found ?? []) };
     }
-    const [lead, scout] = yield* Effect.all([draft([]), scouting], { concurrency: 2 });
-    if (!lead.value || scout.stop) return { menus, scout, lead, points: [] };
-    const { plain, ...plan } = lead.value;
-    return { menus, scout, lead, points: yield* debate(plan, [asked, scout]) };
+    const [lead, scout] = yield* Effect.all([draft(null), scouting], { concurrency: 2 });
+    return { menus, scout, lead };
   });
 
   const opening = Effect.gen(function* () {
     yield* phase("questions", "Looking at your project and working out what to ask you.");
-    const [asked, { size, why }] = yield* Effect.all([
-      read("questioner", "manager", "Questioner", B.questioner(goal), Shape.Questions, { effort: modes.effort.quick, timeout: "10 minutes" }),
-      dispatch,
-    ], { concurrency: 2 });
-    yield* phase("plan", `This looks like a ${size} job. ${why}`, { size, why });
-    const questions = (asked.value?.questions ?? []).slice(0, 5).filter((q) => q.choices.length >= 2);
-
-    // The plan doesn't wait for the user: it is drafted on the suggested answers, and only a different answer reopens it.
-    const [heard, council] = yield* Effect.all([hear(questions), planning(asked, questions, size)], { concurrency: 2 });
-    return { ...council, size, answers: heard.answers, changed: [...(council.scout?.tools ?? []), ...heard.changed] };
+    // The draft doesn't wait for the talk with the user. What they said reaches the Lead when both are done.
+    const [talked, council] = yield* Effect.all([talk, Effect.gen(function* () {
+      const { size, why } = yield* dispatch;
+      yield* phase("plan", `This looks like a ${size} job. ${why}`, { size, why });
+      return { ...(yield* planning(size)), size };
+    })], { concurrency: 2 });
+    const { size, lead, scout } = council, points = [...talked.points];
+    if (size !== "small" && modes.debate && lead.value && !scout.stop) {
+      const { plain, ...draft } = lead.value;
+      points.push(...(yield* challenge(lead, draft, scout, talked)));
+    }
+    return { ...council, points, answers: talked.answers, changed: [...(scout?.tools ?? []), ...talked.changed] };
   });
 
   // The project's own checks run meanwhile, to learn what is already broken: { check: names of what fails, or null }.
@@ -354,6 +385,11 @@ const swarm = Effect.fn(function* (payload, run) {
     const s = yield* read("settle", "council", "Lead", B.settle({ points, changed }), Shape.Settled, { after: lead });
     if (s.value?.lanes.length) {
       plan = { ...s.value, measure: s.value.measure ?? lead.value.measure };
+      // Outside the step below, because a replay skips what happens inside one.
+      for (const r of s.value.rulings) {
+        const p = points[r.n - 1];
+        if (p && r.stance === "dispute") overruled.push(`The Lead kept the plan on ${p.about}, although the ${p.from} said: ${clip(p.text, 200)} The Lead's reason: ${clip(r.text, 200)}`);
+      }
       yield* code("log rulings", async () => s.value.rulings.forEach((r) => {
         const p = points[r.n - 1], kept = r.stance === "dispute";
         if (!p) return;
@@ -554,9 +590,10 @@ const swarm = Effect.fn(function* (payload, run) {
       dropped.push(...wrong);
       yield* code(`note judge ${name}${n}`, async () =>
         wrong.forEach((w) => jot({ kind: "decision", text: `Dropped the hidden test ${w.file}`, why: w.reason, by: "the Judge" })));
-      if (j.value.fix) {
+      const { broken } = j.value;
+      if (broken.length) {
         yield* job(`repair ${name}${n}`, {
-          label: "Fix failing checks", difficulty: "hard", target: main, brief: B.fixer({ contract, what: j.value.fix }),
+          label: "Fix failing checks", difficulty: "hard", target: main, brief: B.fixer({ contract, what: `${broken.map((x) => `- ${x}`).join("\n")}\n\n# What the checks printed\n${g.problem}` }),
           checks: { known: { ...known, test: null } },
         });
       }
@@ -662,6 +699,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const weak = g.ok && g.tested ? await survivors(main.dir, start.base, g.left ? extra : []).catch(() => []) : [];
     const uncovered = g.covered.length ? acceptance.filter((_, i) => !g.covered.includes(i + 1)) : [];
     return [
+      ...overruled,
       ...await hints(main.dir, start.base).catch(() => []),
       ...start.left.map((x) => `An earlier run left this open [${x.id}]. If it is settled now, return it in closed with your proof: ${x.text}`),
       ...edited.map((x) => `An earlier check was changed; make sure it still checks as much: ${x}`),
