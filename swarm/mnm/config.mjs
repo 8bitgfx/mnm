@@ -34,6 +34,7 @@ export const DEFAULTS = {
   review: true, // reviewers read the finished work
   ask: true, // may ask the user questions; off means the team decides
   size: "auto", // or small, normal, large
+  autoUpdate: true, // MnM installs new versions by itself, between runs
   only: [], // when not empty, the only models a run may use, for every role
 };
 
@@ -74,6 +75,7 @@ const ALLOWED = {
   review: bool,
   ask: bool,
   size: (v) => ["auto", "small", "normal", "large"].includes(v),
+  autoUpdate: bool,
   only: list,
 };
 

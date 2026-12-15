@@ -75,6 +75,19 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 
 To switch a model off for good, open Settings, tap its company and flip its switch (`off` in `swarm.json`).
 
+## Updates
+
+MnM updates itself. While T3 Code is open it looks on GitHub every hour, and installs the newest version once that version has passed its tests and no run is going on. Your settings, runs and notebooks stay.
+
+- The panel says **New version ready. Restart T3 Code.** when there is a new panel to show. Nothing else needs a restart.
+- If an update fails, the version you had keeps working. After three failed tries MnM waits for the next version, and the panel says what to do.
+- A copy installed from your own checkout is only updated when it had no changes of its own and main is ahead of it. It never goes backwards.
+- GitHub is only asked for public information. Nothing about you or your projects is sent.
+
+Turn it off with Settings > Every run > **Update MnM by itself** (`autoUpdate` in `swarm.json`). `mnm swarm update` looks and installs right away, `--check` only looks. `~/.mnm/update.log` says what the last update did.
+
+A version from before this was added has to be updated by hand once: run setup again.
+
 ## What "done" means
 
 Plain code decides, not an agent's word.
