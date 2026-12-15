@@ -1,0 +1,136 @@
+// Runs that keep going: limits, restarts, and what happens to a run that T3 Code paused.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { after, beforeEach, test } from "node:test";
+import { AGAIN, cause, clock, decideRun, freeAgain } from "../mnm/persist.mjs";
+import { DEFAULTS } from "../mnm/config.mjs";
+import { pause, paused, readModels, resetIn } from "../mnm/providers.mjs";
+import { look } from "../mnm/watch.mjs";
+import { jsonLines, readText } from "../mnm/files.mjs";
+import { note, runFile } from "../mnm/runs.mjs";
+import { provider, sized, swarm, tmp } from "./fake-swarm.mjs";
+
+const HOUR = 3600000, NOW = Date.parse("2026-12-15T12:00:00Z");
+const home = () => process.env.MNM_HOME;
+const threadError = (errors) => { fs.mkdirSync(home(), { recursive: true }); fs.writeFileSync(path.join(home(), "thread-errors.json"), JSON.stringify(errors)); };
+const everyone = () => {
+  provider("claude", ["claude-opus-5-5", "claude-sonnet-5-5"]);
+  provider("google", ["gemini-4-neon"]);
+  provider("open", ["deepseek-flash-free"]);
+};
+beforeEach(() => { fs.rmSync(path.join(home(), "paused.json"), { force: true }); threadError({}); everyone(); });
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+test("why an agent stopped: a limit, a restart or a sleeping computer, never somebody the user stopped", () => {
+  const cut = "the agent's turn was cut short: failed", late = "the agent's turn was stopped: it was not done after 30 minutes";
+  assert.equal(cause({ reason: cut, error: "Claude usage limit reached" }), "limit");
+  assert.equal(cause({ reason: cut, error: "The model crashed" }), "");
+  assert.equal(cause({ reason: "the agent's turn was stopped: cancelled" }), "cut");
+  assert.equal(cause({ reason: "the agent's turn was stopped: interrupted", error: "usage limit reached" }), "");
+  assert.equal(cause({ reason: late, took: 31 * 60000, allowed: 30 * 60000 }), ""); // it was just slow
+  assert.equal(cause({ reason: late, took: 5 * HOUR, allowed: 30 * 60000 }), "cut");
+  assert.equal(cause({ reason: late, left: 0, took: 31 * 60000, allowed: 30 * 60000 }), "limit"); // it sat out its limit
+});
+
+test("a provider's pause lasts until its limit really ends, when anybody knows", () => {
+  const ends = Date.now() + 5 * HOUR;
+  provider("claude", ["claude-opus-5-5"], { usageLimits: { windows: [{ id: "five_hour", label: "5 hours", usedPercent: 100, resetsAt: new Date(ends).toISOString() }] } });
+  pause("claude:claude-opus-5-5"); pause("google:gemini-4-neon"); pause("open:x", { reason: "429 too many requests" });
+  const p = paused();
+  assert.equal(p.claude, ends);
+  assert.ok(Math.abs(p.google - Date.now() - HOUR) < 5000); assert.ok(Math.abs(p.open - Date.now() - HOUR / 4) < 5000);
+  assert.equal(resetIn(`usage limit reached|${Math.floor(NOW / 1000) + 7200}`, NOW), NOW + 2 * HOUR);
+  assert.equal(resetIn("usage limit reached at line 1234567890", NOW), null);
+});
+
+test("who is free first, and no waiting for an AI that this run may not use", () => {
+  const m = (instanceId, model, o) => ({ id: `${instanceId}:${model}`, instanceId, provider: instanceId.toUpperCase(), model, efforts: [], family: instanceId, ...o });
+  const models = [m("claude", "claude-opus-5-5", { until: NOW + 3 * HOUR }), m("google", "gemini-4-neon", { quota: { left: 1, resetsAt: NOW + HOUR } })];
+  const ask = (config = {}, only = models, role = "council") => freeAgain({ role, config: { ...DEFAULTS, ...config }, models: only }, NOW);
+  assert.deepEqual(ask(), { provider: "GOOGLE", until: NOW + HOUR });
+  assert.deepEqual(ask({}, models, "reviewer"), { provider: "GOOGLE", until: NOW + HOUR }, "reviewers wait like the council");
+  assert.deepEqual(ask({ providers: { google: false } }), { provider: "CLAUDE", until: NOW + 3 * HOUR });
+  assert.equal(ask({ off: ["*"] }), null);
+  assert.deepEqual(ask({}, [m("google", "gemini-4-neon", { quota: { left: 1 } })]), { provider: "GOOGLE", until: null });
+});
+
+test("a paused run: T3 tries first, then we do, with growing waits and a limited number of times", () => {
+  const row = { status: "paused", detail: "Step broke", updatedAt: new Date(NOW).toISOString(), resumesAt: null }, start = { type: "start" };
+  const at = (now, o = {}) => decideRun({ row: { ...row, ...o.row }, events: [start, ...(o.events ?? [])], reset: o.reset ?? null }, now);
+  for (const status of ["cancelled", "stopped", "completed", "running", "waiting"]) assert.equal(at(NOW + 99 * HOUR, { row: { status } }).act, "leave", status);
+  assert.equal(at(NOW + 99 * HOUR, { events: [{ type: "end" }] }).act, "leave");
+  assert.equal(at(NOW, { row: { resumesAt: new Date(NOW + 60000).toISOString() } }).until, NOW + 60000);
+
+  const again = (n) => Array(n).fill({ type: "resumed" });
+  for (const [n, ms] of AGAIN.entries()) {
+    assert.equal(at(NOW + ms - 1000, { events: again(n) }).act, "wait"); assert.equal(at(NOW + ms, { events: again(n) }).act, "resume");
+  }
+  assert.match(at(NOW + 99 * HOUR, { events: again(3) }).plain, /3 times.*Step broke/);
+  assert.equal(at(NOW + 99 * HOUR, { events: [...again(3), { type: "said" }] }).act, "resume"); // it got somewhere, so it counts anew
+
+  const limit = { row: { detail: "Claude usage limit reached" }, reset: NOW + 2 * HOUR };
+  assert.equal(at(NOW + HOUR, limit).act, "wait"); assert.ok(at(NOW + HOUR, limit).plain.includes(clock(NOW + 2 * HOUR + 60000, NOW)));
+  assert.equal(at(NOW + 2 * HOUR + 60000, { ...limit, reset: null }).act, "resume");
+});
+
+/** Fails the first `times` turns of this step the way T3 reports it. */
+const failing = (reason, then, times = 1) => { let n = 0; return (c) => { if (n++ < times) throw new Error(reason); return then(c); }; };
+const plan = { summary: "Adds numbers.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"],
+  lanes: [{ id: "core", title: "Core", goal: "add", manager: "", tasks: [{ id: "add", title: "add", instructions: "write add", files: ["src/add.js"], needs: [], difficulty: "easy", model: "" }] }] };
+
+test("at a limit another AI takes over with everything the first one knew, and the run still finishes", async () => {
+  threadError({ lead: "Claude usage limit reached" });
+  const { out, t3, events } = await swarm({ lead: failing("the agent's turn was cut short: failed", () => plan) }, {}, { replay: true });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  const first = t3.seen.find((s) => s.name === "lead"), next = t3.seen.find((s) => s.name === "lead go on 1");
+  assert.notEqual(next.model.instanceId, first.model.instanceId); assert.equal(next.brief, first.brief);
+  assert.ok(events.some((e) => /reached its limit, so .* takes over/.test(e.plain)));
+  assert.equal(events.find((e) => e.type === "said" && e.who === "Lead").model, `${next.model.instanceId}:${next.model.model}`);
+});
+
+test("with nobody left it waits for the limit to end, and then goes on in the same thread", async () => {
+  const ends = Date.now() + 3 * HOUR;
+  for (const p of ["google", "open"]) fs.rmSync(path.join(process.env.MNM_T3_CACHES, `${p}.json`));
+  threadError({ lead: "Claude usage limit reached" });
+  const full = () => provider("claude", ["claude-opus-5-5"], { usageLimits: { windows: [{ id: "five_hour", label: "5 hours", usedPercent: 100, resetsAt: new Date(ends).toISOString() }] } });
+  const onSleep = () => { everyone(); fs.rmSync(path.join(home(), "paused.json"), { force: true }); };
+  const { out, t3, events } = await swarm({ lead: failing("the agent's turn was cut short: failed", () => plan), questioner: ({ brief }) => { full(); return sized().questioner({ brief }); } }, {},
+    { replay: true, onSleep, config: { ask: false, only: ["claude-opus-5-5"] } });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.ok(t3.slept.length >= 1);
+  const waits = events.filter((e) => e.type === "wait");
+  assert.match(waits[0].plain, /Waiting for claude's limit, continues at \d\d:\d\d/); assert.equal(waits.at(-1).state, "over");
+  assert.equal(t3.seen.find((s) => s.name === "lead go on 1").thread, "lead");
+});
+
+test("cut off by a restart, a worker goes on in its own thread; stopped by the user, it does not", async () => {
+  const cut = await swarm({ "1-core add 0": failing("the agent's turn was stopped: cancelled") });
+  assert.equal(cut.out.ok, true, JSON.stringify(cut.out));
+  const on = cut.t3.seen.find((s) => s.name === "1-core add 0 go on 1");
+  assert.equal(on.thread, "1-core add 0"); assert.match(on.brief, /You were cut off/);
+
+  const { names } = await swarm({ "1-core add 0": failing("the agent's turn was stopped: interrupted") });
+  assert.ok(!names.some((n) => /go on/.test(n)), names.join());
+});
+
+test("the server sets a paused run going again, says when, gives up honestly, and never touches one the user stopped", async () => {
+  const log = (id) => jsonLines(readText(runFile(id))), asked = [];
+  const row = (runId, o) => ({ runId, workflow: "mnm-swarm", status: "paused", detail: "Step broke", updatedAt: new Date(NOW).toISOString(), resumesAt: null, ...o });
+  let rows = [row("aaa"), row("bbb"), row("ccc", { workflow: "other" }), row("ddd", { status: "cancelled" })];
+  for (const id of ["aaa", "bbb", "ccc", "ddd"]) note(id, { type: "start", goal: "g", runId: id });
+  note("bbb", { type: "end", ok: false }); // the user stopped it
+  const t3 = async (a) => { asked.push(a); return JSON.stringify(a[1] === "list" ? rows : {}); };
+  const resumed = () => asked.filter((a) => a[1] === "resume").map((a) => a[2]);
+
+  await look(t3, NOW + 60000); await look(t3, NOW + 120000);
+  assert.deepEqual(resumed(), []);
+  assert.deepEqual(log("aaa").filter((e) => e.type === "wait").map((e) => e.plain), [`Something went wrong, continues at ${clock(NOW + AGAIN[0], NOW)}.`]); // said once
+  let now = NOW;
+  for (const ms of AGAIN) { now += ms; rows = [row("aaa", { updatedAt: new Date(now - ms).toISOString() })]; await look(t3, now); }
+  assert.deepEqual(resumed(), ["aaa", "aaa", "aaa"]);
+  for (let i = 0; i < 3; i++) await look(t3, now + 99 * HOUR);
+  assert.equal(resumed().length, 3);
+  assert.deepEqual(log("aaa").filter((e) => e.state === "gave up").map((e) => /Step broke/.test(e.plain)), [true]);
+  for (const id of ["bbb", "ccc", "ddd"]) assert.ok(!log(id).some((e) => ["wait", "resumed"].includes(e.type)), id);
+});

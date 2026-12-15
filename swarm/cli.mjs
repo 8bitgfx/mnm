@@ -9,6 +9,7 @@ import * as N from "./mnm/notes.mjs";
 import { runName } from "./mnm/plan.mjs";
 import { readModels } from "./mnm/providers.mjs";
 import { menu, rank } from "./mnm/router.mjs";
+import { addRule, removeRule, rules as standing, USER } from "./mnm/rules.mjs";
 import { runFile } from "./mnm/runs.mjs";
 import { credits, loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3 } from "./mnm/t3.mjs";
@@ -18,8 +19,8 @@ const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `mnm swarm setup [--t3code <folder>] [--t3-version <version>] | update [--check] | install | uninstall | models | tools\
  | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--wait]\
- | status [<run>] | wait [<run>] | result [<run>] | tell <run> [--to <name>] "<message>" | stop <run>\
- | notes [<folder>] [--forget <id>] | ui [--port <n>] [--background]`;
+ | status [<run>] | wait [<run>] | result [<run>] | tell <run> [--to <name>] [--always] "<message>" | stop <run>\
+ | notes [<folder>] [--forget <id>] | rules [<folder>] [--add "<rule>"] [--remove <id>] | ui [--port <n>] [--background]`;
 
 function install() {
   fs.mkdirSync(path.join(DIR, "mnm"), { recursive: true });
@@ -58,12 +59,19 @@ function take(args, name) {
   if (!v) throw new Error(`${name} needs a value`);
   return v;
 }
+/** Takes a switch out of the arguments. True when it was there. */
+function flag(args, name) {
+  const i = args.indexOf(name);
+  if (i >= 0) args.splice(i, 1);
+  return i >= 0;
+}
+/** Only a person types in a terminal of their own. */
+const byUser = () => !!process.stdout.isTTY;
 const commas = (text) => text.split(",").map((x) => x.trim());
 
 /** `mode`: plan has the council answer a question, build has the team make something. */
 async function start(args, mode) {
-  const waits = args.includes("--wait");
-  if (waits) args.splice(args.indexOf("--wait"), 1);
+  const waits = flag(args, "--wait");
   const file = take(args, "--notes"), notes = file && fs.readFileSync(file, "utf8").trim();
   const project = path.resolve(take(args, "--project") ?? ".");
   const only = take(args, "--models"), without = take(args, "--without"), size = take(args, "--size");
@@ -75,8 +83,7 @@ async function start(args, mode) {
   const options = Object.keys(picked).length ? (await import("./server.mjs")).runOptions(picked) : undefined;
   const goal = args.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
   if (!goal) throw new Error('Say what you want: mnm swarm ask "<question>" | build "<goal>" [--project <folder>]');
-  // Only a person types in a terminal of their own.
-  const input = JSON.stringify({ project, goal, options, from: process.stdout.isTTY ? "user" : "agent", ...(notes && { notes }) });
+  const input = JSON.stringify({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }) });
   const out = t3(["workflow", "start", "mnm-swarm", "--json", "--key", `mnm-${Date.now()}`, "--input", input]);
   const id = /"(?:runId|id)"\s*:\s*"([^"]+)"/.exec(out)?.[1];
   if (!id) throw new Error(`T3 Code did not say which run it started: ${out.trim().slice(0, 300)}`);
@@ -94,10 +101,10 @@ async function wait([id]) {
 }
 
 async function say(args) {
-  const to = take(args, "--to") ?? "all", [id, ...words] = args, run = F.findRun(id);
+  const to = take(args, "--to") ?? "all", always = flag(args, "--always"), [id, ...words] = args, run = F.findRun(id);
   const text = words.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
   if (!text) throw new Error(`mnm swarm tell ${run} [--to <name>] "<message>". In this run: ${["all", ...people(run).map((p) => p.who)].join(", ")}`);
-  const reply = await tell(run, { from: process.stdout.isTTY ? "The user" : "The user's agent", to, text });
+  const reply = await tell(run, { from: byUser() ? USER : "The user's agent", to, text, always });
   console.log(reply ?? "PASSED ON. They read it at the start of their next step.");
 }
 
@@ -108,13 +115,25 @@ function halt([id]) {
   console.log(`STOPPED ${run}`);
 }
 
+const rootOf = (folder = ".") => path.resolve(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: folder, encoding: "utf8" }).trim());
+
+/** What the user wants kept in every run of a project. Anyone may read them, only the user changes them. */
+function rules(args) {
+  const add = take(args, "--add"), gone = take(args, "--remove"), root = rootOf(args[0]);
+  if ((add || gone) && !byUser()) throw new Error("Only the user changes the rules: in the MnM panel under Settings, or in a terminal of their own");
+  if (add) return console.log(`RULE ${addRule(root, add).id} ADDED`);
+  if (gone) { removeRule(root, gone); return console.log(`RULE ${gone} REMOVED`); }
+  for (const r of standing(root)) console.log(`${r.id}  ${r.text}`);
+  if (!standing(root).length) console.log('No rules yet. Add one with: mnm swarm rules [<folder>] --add "<rule>"');
+}
+
 /** What earlier runs noted about a project. */
 function notes(args) {
-  const i = args.indexOf("--forget"), id = i >= 0 ? args.splice(i, 2)[1] : null;
-  const root = path.resolve(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: args[0] ?? ".", encoding: "utf8" }).trim());
+  const id = take(args, "--forget"), root = rootOf(args[0]);
   const book = N.all(root);
   if (id) {
     if (!book.some((n) => n.id === id)) throw new Error(`No note ${id}`);
+    if (standing(root).some((r) => r.id === id)) return rules([root, "--remove", id]);
     N.forget(root, id, "the user removed it");
     return console.log(`FORGOTTEN ${id}`);
   }
@@ -166,7 +185,7 @@ const COMMANDS = {
     console.log("Turn on Settings > Labs > Workflows in T3 Code. After an update, restart T3 Code to load the new helpers.");
     console.log("The panel: mnm swarm setup puts it inside T3 Code, mnm swarm ui --background serves it on http://127.0.0.1:47821");
   },
-  uninstall, tools, models, notes, ui, wait, tell: say, stop: halt,
+  uninstall, tools, models, notes, rules, ui, wait, tell: say, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"),
   status: ([id]) => console.log(F.status(F.findRun(id))),
   result: ([id]) => console.log(F.result(F.findRun(id))),
