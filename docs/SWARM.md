@@ -51,6 +51,33 @@ Plain code decides, not an agent's word.
 
 Agents run with T3 Code's own permissions, so "read only" and "stay in your copy" are instructions, not a sandbox. Code refuses work from any folder but an agent's own copy, and tells you if your folder changed during a run.
 
+## The Questioner
+
+He works like Socrates: he asks, and never hands out a fix. He goes first, with a few questions for you that can change what gets built. Then he questions the Lead's plan, and the Lead has to answer each question or change the plan before anyone builds. You can read that exchange in the panel.
+
+## Tools the agents get
+
+Setup downloads these into `~/.mnm/tools` at fixed versions, and tries each one. Nothing is installed globally.
+
+| | For |
+| :--- | :--- |
+| ripgrep, ast-grep | Finding text, and finding or rewriting code by its shape |
+| oxlint, ruff | Likely mistakes in projects that have no linter of their own |
+| jscpd | Blocks this work copied, in any language |
+| secretlint | Passwords and keys left in the code |
+
+The rest is our own plain code in `swarm/mnm/`, for JavaScript, TypeScript, Python, Go, Rust and Lua/Luau. The ideas come from [dry-lint](https://github.com/gigaverse-app/dry-lint), [CI-esta](https://github.com/gigaverse-app/ci-esta), [pytest-selective](https://github.com/gigaverse-app/pytest-selective) and [context-mode](https://github.com/mksglu/context-mode).
+
+- **No second version.** Each builder is told which existing functions fit its job. Afterwards, new functions that look like existing ones are shown to the reviewers.
+- **No excuses.** If lint or types already failed before a run, only those old problems are excused. A new one still has to be fixed.
+- **No check twice.** A check that passed on exactly the same files isn't run again. After a failure, the one that failed goes first.
+- **No walls of text.** Agents see what failed and the end of the output. The full text is kept for a day.
+- **The right tests first.** Finds the tests that reach a change, also through other files (JavaScript, TypeScript, Python). Every check still runs before work is accepted.
+
+Try it: `node swarm/mnm/kit.mjs` in any project. `mnm swarm tools` downloads the tools again.
+
+When the Scout finds a project that would really help, you get a question with its link. It is only downloaded if you say yes. That needs questions turned on, and small jobs have no Scout.
+
 ## Notebook
 
 Each project has one. Code writes down your goal and answers, the Lead's rulings, failed attempts, dropped tests, false alarms and how each run ended. A builder may add one trap it hit, which stays marked as unchecked. Nobody gets the whole book: planners and builders get the few notes that fit their job. Those who judge the work only see what you said, so a builder can't talk them round.
