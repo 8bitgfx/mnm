@@ -39,12 +39,12 @@ NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
 MAX_BLOCKS = 3
 RECORD_FILES = ("audits.jsonl", "memory.jsonl", "guard.json", "session.json", "project.json", "asks.json",
-                "prompts.jsonl", "user_inbox.jsonl", "sessions.json")
+                "prompts.jsonl", "user_inbox.jsonl", "sessions.json", "research.jsonl", "tokens.jsonl")
 WRITE_HINT = re.compile(
     r"(>>?|\bsed\s+-i|\brm\b|\bdel\b|\bmv\b|\bcp\b|\btee\b|\btruncate\b|Set-Content|Add-Content|Out-File|"
     r"Remove-Item|Move-Item|Copy-Item|New-Item|\bopen\(|write_text|writeFile|\becho\b|\bprintf\b|\bpython[\d.]*\s+-c|\bnode\s+-e|"
     r"\bperl\b|\bawk\b|\bdd\b|\bgit\s+(checkout|restore|reset|clean)\b)", re.I)
-OUR_SCRIPTS = ("audit.py", "checks.py", "ledger.py", "memory.py", "chat.py", "council.py", "asks.py")
+OUR_SCRIPTS = ("audit.py", "checks.py", "ledger.py", "memory.py", "chat.py", "council.py", "asks.py", "research.py")
 PYTHON = re.compile(r"^(python[\d.]*|py)(\.exe)?$", re.I)
 # Speaking for the user or a reviewer: the hook's own entry point, the panel's answer door, a scripted reviewer.
 FORGERY = re.compile(r"guard\.py[\"']?\s+(prompt|session)\b|\bmnm(\.mjs)?[\"']?\s+guard\b|MNM_(COUNCIL_FAKE|REVIEWER)\s*=|"

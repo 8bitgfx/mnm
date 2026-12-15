@@ -1,6 +1,10 @@
 """bin/mnm.mjs: install, doctor and uninstall."""
 import json
+import os
+import re
+import shutil
 import subprocess
+import unittest
 
 from helpers import REPO_ROOT, ProjectTestCase
 
@@ -29,3 +33,19 @@ class TestInstaller(ProjectTestCase):
         cfg = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
         cmds = [h["command"] for ev in cfg["hooks"].values() for g in ev for h in g["hooks"]]
         self.assertEqual(cmds, ["echo mine"])
+
+    @unittest.skipUnless(shutil.which("sh"), "needs a POSIX shell")
+    def test_scoped_hook_runs_only_inside_an_mnm_project(self):
+        src = (REPO_ROOT / "bin" / "mnm.mjs").read_text(encoding="utf-8")
+        gate = re.search(r"const SCOPE_GATE = `(.*)`;", src).group(1).replace("\\$", "$")
+        script = self.root / "hook.sh"
+        script.write_text(gate + ' "echo" "guard ran"\n', encoding="utf-8", newline="\n")
+        deep, other = self.proj / "a" / "b", self.root / "other"
+        for d in (deep, other):
+            d.mkdir(parents=True)
+        run = lambda cwd: subprocess.run([shutil.which("sh"), script.as_posix()], capture_output=True, text=True, cwd=str(cwd), timeout=60)
+        self.assertEqual(run(deep).stdout.strip(), "guard ran")
+        os.rename(self.state / "project.json", self.state / "memory.jsonl")  # the guard counts this as a project too
+        self.assertEqual(run(deep).stdout.strip(), "guard ran")
+        out = run(other)
+        self.assertEqual((out.returncode, out.stdout), (0, ""))

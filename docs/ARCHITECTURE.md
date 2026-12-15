@@ -81,6 +81,7 @@ skills/mnm/
 | Checks | `audit` (ML data), `checks` (proofs, speed, statistics, counterexamples) |
 | Records | `ledger` (runs, champions, alarms), `memory` (what is known), `chain` (tamper-evident lines), `jsonl`, `sessions` |
 | Reviews | `council` (runs the reviewers), `replies` (what a reply must contain), `packet` (what each role may see), `quoting` (text from others can't give orders) |
+| Research | `research` (token budget, competing hypotheses, crucial experiments, what to do next) |
 | Keeping to it | `guard` (host hooks), `mcp_server` (the one door for agents) |
 | Panel | `chat_server`, `panelpage` and `panel/`, `chat` (command line), `asks` (questions) |
 | Basics | `mnmconfig`, `vault` (API keys) |
