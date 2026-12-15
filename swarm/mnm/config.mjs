@@ -15,6 +15,7 @@ export const DEFAULTS = {
     manager: ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon", "gemini-4-carbon", "*astra*"],
     worker: ["*deepseek*", "claude-sonnet-5-5", "claude-haiku-5-5", "*sol*"],
   },
+  // How hard each role thinks, whatever the size of the job. The panel calls it Thinking power.
   effort: { council: "max", manager: "high", worker: { easy: "low", medium: "medium", hard: "high" } },
   // Least quota (percent left) a provider needs before a role may use it.
   quotaFloor: { council: 30, manager: 20, worker: 5 },
@@ -25,7 +26,7 @@ export const DEFAULTS = {
   askTimeout: "10 minutes", // planning goes on meanwhile; an unanswered question becomes "You decide"
   plain: true, // ask agents for an everyday-words sentence about what they did
   // Each of these buys safety with time and quota. Small jobs skip the debate and the lane review anyway.
-  council: { debate: true, effort: { quick: "medium", small: "medium", normal: "high" } }, // quick: Questioner and Scout; large jobs use effort.council
+  council: { debate: true, effort: { quick: "medium" } }, // quick: Questioner and Scout, who shouldn't keep the rest waiting
   harshTests: true, // hidden tests by another model family
   laneReview: true, // each manager checks its finished part
   improve: true, // when the goal is a number, let several agents try to beat the score
