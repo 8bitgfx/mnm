@@ -189,6 +189,14 @@ test("models picked for one run win over the role lists, and nobody else is used
   assert.deepEqual(ids("council", ["nobody"], all), []);
 });
 
+test("a model switched off is never used, on one provider or on all", () => {
+  const models = [model("a:claude-opus-5-5"), model("b:claude-opus-5-5"), model("a:gemini-4-neon")];
+  const ids = (off, only = []) => rank({ role: "council", models, config: { ...DEFAULTS, off, only } }).map((r) => r.id).sort();
+  assert.deepEqual(ids(["claude-opus-5-5"]), ["a:gemini-4-neon"]);
+  assert.deepEqual(ids(["a:claude-opus-5-5"]), ["a:gemini-4-neon", "b:claude-opus-5-5"]);
+  assert.deepEqual(ids(["claude-opus-5-5"], ["claude-opus-5-5"]), []);
+});
+
 test("names of failed tests are read from the usual runners, and a flip never touches strings, comments or tests", () => {
   assert.deepEqual(failing("✖ adds (1.2ms)\nnot ok 3 - takes 2\nFAILED tests/test_a.py::test_x - boom\n✖ failing tests:\n--- FAIL: TestGo (0.00s)"), ["adds", "takes 2", "tests/test_a.py::test_x", "TestGo"]);
   const diff = (f, l) => `+++ b/${f}\n@@ -0,0 +7,1 @@\n+${l}`;

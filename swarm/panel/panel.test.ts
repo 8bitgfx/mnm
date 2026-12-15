@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import { cast } from "./src/cast";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
-import { toggleModel } from "./src/Settings";
+import { switchModel, toggleModel } from "./src/Settings";
 import { change, setupLabel } from "./src/Setup";
 import type { SwarmEvent } from "./src/types";
 
@@ -79,6 +79,15 @@ describe("the stage and settings", () => {
     const models = ["claude-opus-5", "claude-opus-6", "gemini-4"];
     assert.deepEqual(toggleModel(["claude-*", "gpt-*"], models, "claude-opus-5"), ["claude-opus-6", "gpt-*"]);
     assert.deepEqual(toggleModel(["claude-*"], models, "gemini-4"), ["claude-*", "gemini-4"]);
+  });
+});
+
+describe("switching single models off", () => {
+  it("touches only that model, even when a pattern covered it", () => {
+    const ids = ["a:x-1", "a:x-2", "b:x-1"];
+    assert.deepEqual(switchModel([], ids, "a:x-1", false), ["a:x-1"]);
+    assert.deepEqual(switchModel(["a:x-1"], ids, "a:x-1", true), []);
+    assert.deepEqual(switchModel(["x-*"], ids, "a:x-1", true), ["a:x-2", "b:x-1"]);
   });
 });
 

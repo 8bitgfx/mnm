@@ -44,10 +44,11 @@ const PARTS = { questions: { ask: false }, debate: { council: { debate: false } 
 async function start(args) {
   const flag = (name) => { const i = args.indexOf(name); if (i < 0) return null; const [, v] = args.splice(i, 2); if (!v) throw new Error(`${name} needs a value`); return v; };
   const project = path.resolve(flag("--project") ?? ".");
-  const only = flag("--models"), size = flag("--size"), off = flag("--off")?.split(",").map((x) => x.trim()) ?? [];
+  const only = flag("--models"), without = flag("--without"), size = flag("--size"), off = flag("--off")?.split(",").map((x) => x.trim()) ?? [];
   const odd = off.find((x) => !PARTS[x]);
   if (odd) throw new Error(`--off doesn't know "${odd}". It takes ${Object.keys(PARTS).join(", ")}`);
-  const picked = Object.assign({}, ...off.map((x) => PARTS[x]), only && { only: only.split(",").map((x) => x.trim()) }, size && { size });
+  const picked = Object.assign({}, ...off.map((x) => PARTS[x]), only && { only: only.split(",").map((x) => x.trim()) }, size && { size },
+    without && { off: [...loadConfig().off, ...without.split(",").map((x) => x.trim())] });
   const options = Object.keys(picked).length ? (await import("./server.mjs")).runOptions(picked) : undefined;
   const goal = args.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
   if (!goal) throw new Error('Say what to build: mnm swarm start "<goal>" [--project <folder>] | ui [--port <n>] [--background]');
@@ -96,5 +97,5 @@ try {
   else if (cmd === "start") await start(rest);
   else if (cmd === "notes") notes(rest);
   else if (cmd === "ui") await ui(rest);
-  else { console.log('mnm swarm setup [--t3code <folder>] [--t3-version <version>] | install | uninstall | models | start "<goal>" [--project <folder>] [--models a,b] [--off tests,debate] [--size small] | notes [<folder>] [--forget <id>] | ui [--port <n>] [--background]'); process.exitCode = cmd ? 2 : 0; }
+  else { console.log('mnm swarm setup [--t3code <folder>] [--t3-version <version>] | install | uninstall | models | start "<goal>" [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] | notes [<folder>] [--forget <id>] | ui [--port <n>] [--background]'); process.exitCode = cmd ? 2 : 0; }
 } catch (e) { console.error(`mnm swarm: ${(e.stderr || e.message).toString().trim()}`); process.exit(1); }

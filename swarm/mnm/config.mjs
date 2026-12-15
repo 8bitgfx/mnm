@@ -16,6 +16,7 @@ export const DEFAULTS = {
   // Least quota (percent left) a provider needs before a role may use it.
   quotaFloor: { council: 30, manager: 20, worker: 5 },
   providers: {}, // { "codex": false } turns one off for the swarm only
+  off: [], // models never to use, such as "claude-haiku-5-5", or "codex:gpt-5.6-sol" for one provider only
   freeModels: true, // models whose id ends in "-free"; turn off for private code
   workers: 4, // workers running at once, per manager
   askTimeout: "10 minutes", // planning goes on meanwhile; an unanswered question becomes "You decide"

@@ -34,9 +34,9 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   need ??= needOf(role, difficulty);
   const wanted = role === "worker" ? config.effort.worker[difficulty] : config.effort[role];
   // Models the user picked by hand for this run. They win over the role lists: one that no role lists may do any job, and a role left with none may use them all.
-  const only = (config.only ?? []).map(glob), on = (res, m) => res.findIndex((re) => re.test(m.model) || re.test(m.id));
+  const only = (config.only ?? []).map(glob), off = (config.off ?? []).map(glob), on = (res, m) => res.findIndex((re) => re.test(m.model) || re.test(m.id));
   const usable = models
-    .filter((m) => config.providers[m.instanceId] !== false && (config.freeModels || !m.free || only.length))
+    .filter((m) => config.providers[m.instanceId] !== false && (config.freeModels || !m.free || only.length) && on(off, m) < 0)
     .filter((m) => !only.length || on(only, m) >= 0).map((m) => {
       const order = on(allow, m), anywhere = only.length && !Object.values(config.roles).some((r) => on(r.map(glob), m) >= 0);
       return { ...m, order: order < 0 && anywhere ? allow.length : order };

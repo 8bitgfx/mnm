@@ -173,6 +173,8 @@ export interface SwarmConfig {
   readonly quotaFloor: { council: number; manager: number; worker: number };
   readonly providers: Record<string, boolean>;
   readonly freeModels: boolean;
+  /** Models never to use. */
+  readonly off?: ReadonlyArray<string>;
   readonly workers: number;
   readonly askTimeout?: string;
   readonly council?: { readonly debate?: boolean };

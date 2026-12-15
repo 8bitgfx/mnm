@@ -35,7 +35,9 @@ Small jobs skip managers, the Scout and the debate. Finished work stays on its o
 mnm swarm start "<goal>" --models claude-opus-5-5,*deepseek* --off questions,debate --size small
 ```
 
-`--models` is the only list a run may use, for every role. `--off` takes `questions`, `debate`, `tests` (hidden tests), `checks` (managers checking their part), `review` and `free` (free models).
+`--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `tests` (hidden tests), `checks` (managers checking their part), `review` and `free` (free models).
+
+To switch a model off for good, open Settings, tap its company and flip its switch (`off` in `swarm.json`).
 
 ## What "done" means
 
