@@ -23,6 +23,7 @@ import * as R from "./mnm/repo.mjs";
 import { choose, menu, rank } from "./mnm/router.mjs";
 import { board, note } from "./mnm/runs.mjs";
 import * as Shape from "./mnm/schemas.mjs";
+import { FOLDER, isOn, share } from "./mnm/share.mjs";
 import { loadBenchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
 import { told } from "./mnm/talk.mjs";
 import { ready } from "./mnm/tools.mjs";
@@ -71,7 +72,7 @@ const swarm = Effect.fn(function* (payload, run) {
       type: "start", goal, mode: config.mode, project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id,
       // The stages this run will go through, so that progress counts real ones.
       steps: planning ? ["questions", "plan", "review"] : ["questions", "plan", "build", "join", "test", ...(config.review ? ["review"] : [])],
-      plain: planning ? "Started. The council only thinks and tests; your files stay untouched." : "Started. Your own files stay untouched; the work happens in a copy.",
+      plain: planning ? `Started. The council only thinks and tests; your files stay untouched${isOn(repo.root) ? `, apart from its notes in ${FOLDER}` : ""}.` : "Started. Your own files stay untouched; the work happens in a copy.",
     });
     recalled("The council", book.plan);
     return {
@@ -819,6 +820,9 @@ const swarm = Effect.fn(function* (payload, run) {
     jot({ kind: "result", text: `${how}: ${plan.summary}`, why: clip([...left, ...unproven].join("; ")), by: "the checks", proven: true });
     const where = `on the branch ${main.branch}, ${new Date().toISOString().slice(0, 10)}`;
     for (const text of left.slice(0, 8)) jot({ kind: "open", text, why: where, by: "the checks", proven: true });
+
+    // Last of all: these are notes about the work, not part of it.
+    try { if (share(root, main.dir, id)) await R.commitNotes(main.dir); } catch (e) { out.notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
 
     const done = unproven.length ? "Done, but it could not be fully checked." : "Done, and it passed every check.";
     log({ type: "end", ...out, plain: ok ? `${done} ${plan.summary}` : "Finished, but not everything works. See what is left below." });

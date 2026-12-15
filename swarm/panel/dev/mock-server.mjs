@@ -98,6 +98,7 @@ const models = () => ({
   picks: { council: [pick(O), pick(G)], manager: [pick(S5), pick(G)], easy: [pick(D), pick(K)], medium: [pick(D)], hard: [pick(S5), pick(A)] },
 });
 
+let sharing = { on: false, there: 3 };
 const clients = new Set();
 const push = (event) => { events.push(event); for (const c of clients) c.write(`data: ${JSON.stringify({ run: RUN, event })}\n\n`); };
 const summary = () => ({ id: RUN, runId: "wf_8f3a", goal: events[0].goal, project: events[0].project, startedAt: events[0].at, endedAt: events.find((e) => e.type === "end")?.at ?? null, phase: [...events].reverse().find((e) => e.type === "phase")?.phase ?? null, ok: events.find((e) => e.type === "end")?.ok ?? null });
@@ -113,6 +114,7 @@ http.createServer((req, res) => {
   req.on("end", () => {
     const data = body ? JSON.parse(body) : {};
     if (p === "/") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(fs.readFileSync(new URL("../../panel.html", import.meta.url))); }
+    if (p === "/api/share") return json(req.method === "PUT" ? (sharing = { ...sharing, on: data.on }) : sharing);
     if (p === "/api/pick-folder") return json({ path: "C:\\code\\picked" });
     if (p === "/api/health") return json({ ok: true, version: "fixture", news: process.env.MNM_NEWS ?? null });
     if (p === "/api/runs" && req.method === "GET") return json(events.length ? [summary()] : []);

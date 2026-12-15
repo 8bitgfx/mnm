@@ -10,6 +10,7 @@ import { runName } from "./mnm/plan.mjs";
 import { readModels } from "./mnm/providers.mjs";
 import { menu, rank } from "./mnm/router.mjs";
 import { runFile } from "./mnm/runs.mjs";
+import { FOLDER, setSharing, share, sharing } from "./mnm/share.mjs";
 import { credits, loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3 } from "./mnm/t3.mjs";
 import { people, tell } from "./mnm/talk.mjs";
@@ -19,7 +20,7 @@ const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `mnm swarm setup [--t3code <folder>] [--t3-version <version>] | update [--check] | install | uninstall | models | tools\
  | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--wait]\
  | status [<run>] | wait [<run>] | result [<run>] | tell <run> [--to <name>] "<message>" | stop <run>\
- | notes [<folder>] [--forget <id>] | ui [--port <n>] [--background]`;
+ | notes [<folder>] [--forget <id>] [--share on|off] | ui [--port <n>] [--background]`;
 
 function install() {
   fs.mkdirSync(path.join(DIR, "mnm"), { recursive: true });
@@ -109,17 +110,26 @@ function halt([id]) {
 }
 
 /** What earlier runs noted about a project. */
-function notes(args) {
-  const i = args.indexOf("--forget"), id = i >= 0 ? args.splice(i, 2)[1] : null;
+async function notes(args) {
+  const turn = take(args, "--share"), i = args.indexOf("--forget"), id = i >= 0 ? args.splice(i, 2)[1] : null;
   const root = path.resolve(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: args[0] ?? ".", encoding: "utf8" }).trim());
+  if (turn) {
+    if (!["on", "off"].includes(turn)) throw new Error("--share takes on or off");
+    await setSharing(root, turn === "on");
+    return console.log(turn === "on"
+      ? `SHARING NOTES IN THIS REPO, in ${FOLDER}/. They travel with your commits. Everyone who can open the repo can read them: your goals, what was decided and what failed.`
+      : `NOT SHARING NOTES ANY MORE. What is in ${FOLDER}/ stays until you delete it.`);
+  }
   const book = N.all(root);
   if (id) {
     if (!book.some((n) => n.id === id)) throw new Error(`No note ${id}`);
     N.forget(root, id, "the user removed it");
+    share(root);
     return console.log(`FORGOTTEN ${id}`);
   }
-  for (const n of book) console.log(`${n.id}  ${N.KINDS[n.kind]}${n.proven ? "" : " (unchecked)"}: ${n.text}${n.why ? ` Why: ${n.why}` : ""}`);
+  for (const n of book) console.log(`${n.id}  ${N.KINDS[n.kind]}${n.shared ? " (from the repo, unchecked)" : n.proven ? "" : " (unchecked)"}: ${n.text}${n.why ? ` Why: ${n.why}` : ""}`);
   console.log(book.length ? `\n${N.bookFile(root)}` : "No notes yet. Runs write them.");
+  if (sharing(root).on) console.log(`Shared in this repo, in ${FOLDER}/`);
 }
 
 /** The panel's server. Says so and stops when one is already running. */
