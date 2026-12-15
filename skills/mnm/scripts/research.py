@@ -94,16 +94,20 @@ def _rid(prefix: str, *parts) -> str:
     return prefix + hashlib.blake2b("|".join(map(str, parts + (time.time(),))).encode(), digest_size=5).hexdigest()
 
 
-def _read(path: Path) -> List[dict]:
-    if not path.exists():
-        return []
-    out = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        try:
-            out.append(json.loads(line))
-        except ValueError:
-            continue
-    return out
+def _home_append(name: str, rec: dict) -> None:
+    """One line in a cross-project file. These are statistics: a full disk or a busy lock must not break the work."""
+    try:
+        home().mkdir(parents=True, exist_ok=True)
+        jsonl.append(home() / name, [dict(rec, ts=now())])
+    except OSError:
+        pass
+
+
+def _cost(x) -> float:
+    x = float(x)
+    if not 0 < x < float("inf"):
+        raise ValueError("the cost must be a positive number of tokens")
+    return x
 
 
 def _append(state_dir: Path, rec: dict) -> dict:
@@ -131,8 +135,21 @@ def _meta(state_dir: Path) -> dict:
         return {}
 
 
+def set_budget(state_dir: Path, budget: int, reserve: float = 0.2) -> dict:
+    if budget < 0 or not 0 <= reserve < 1:
+        raise ValueError("the budget is 0 (none) or more tokens, the reserve a share from 0 up to 1")
+    f = state_dir / "project.json"
+    meta = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}  # unreadable: stop, never overwrite it
+    meta.update(token_budget=budget, token_reserve=reserve)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f"project.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    os.replace(tmp, f)
+    return budget_state(state_dir)
+
+
 def spent(state_dir: Path) -> int:
-    return sum(int(r.get("in", 0)) + int(r.get("out", 0)) for r in _read(tfile(state_dir)))
+    return sum(int(r.get("in", 0)) + int(r.get("out", 0)) for r in jsonl.read(tfile(state_dir)))
 
 
 def budget_state(state_dir: Path) -> dict:
@@ -163,8 +180,8 @@ def budget_block(state_dir: Path, stage: str) -> Optional[str]:
 
 
 def drift(state_dir: Path, window: int = 3) -> Optional[str]:
-    """TOKEN_DRIFT: the last `window` finished councils added no information (no discovery, falsification, checked
-    proof, resolved item or experiment result) while spending tokens."""
+    """TOKEN_DRIFT: the last `window` finished councils spent tokens, and neither they nor the work up to the next
+    council added information (a discovery, falsification, checked proof, resolved item or experiment result)."""
     jobs = []
     for p in sorted((state_dir / "council").glob("c_*.json")):
         try:
@@ -177,11 +194,11 @@ def drift(state_dir: Path, window: int = 3) -> Optional[str]:
     if len(jobs) < window:
         return None
     entries = memory.load_entries(state_dir)
-    results = [r for r in _read(rfile(state_dir)) if r.get("op") == "result"]
-    toks = _read(tfile(state_dir))
+    results = [r for r in jsonl.read(rfile(state_dir)) if r.get("op") == "result"]
+    toks = jsonl.read(tfile(state_dir))
     dry = 0
-    for j in jobs[-window:]:
-        t0, t1 = j.get("started", ""), j.get("finished", "") or "9"
+    for j, nxt in zip(jobs[-window:], jobs[-window:][1:] + [{}]):
+        t0, t1 = j.get("started", ""), nxt.get("started") or "9"
         gained = [e for e in entries if t0 <= e.get("timestamp_utc", "") <= t1 + "~" and (
             e.get("kind") in INFO_KINDS or e.get("status") in ("resolved", "checked"))]
         gained += [r for r in results if t0 <= r.get("ts", "") <= t1 + "~"]
@@ -195,7 +212,7 @@ def drift(state_dir: Path, window: int = 3) -> Optional[str]:
 
 
 def token_summary(state_dir: Path) -> dict:
-    rows = _read(tfile(state_dir))
+    rows = jsonl.read(tfile(state_dir))
     by: Dict[str, int] = {}
     for r in rows:
         k = f"{r.get('stage', '?')}/{r.get('role', '?')}"
@@ -211,7 +228,7 @@ def token_summary(state_dir: Path) -> dict:
 # ---------------------------------------------------------------- ACH matrix
 
 def _hyps(state_dir: Path) -> List[dict]:
-    ids = {r["hyp"]: r for r in _read(rfile(state_dir)) if r.get("op") == "hyp"}
+    ids = {r["hyp"]: r for r in jsonl.read(rfile(state_dir)) if r.get("op") == "hyp"}
     out = []
     for e in memory.load_entries(state_dir):
         if e["id"] in ids:
@@ -233,7 +250,7 @@ def add_nulls(state_dir: Path, domain: str) -> List[str]:
 def _cells(state_dir: Path) -> Dict[str, Dict[str, str]]:
     """hyp -> evidence id -> '+', '-' or '0'."""
     out: Dict[str, Dict[str, str]] = {}
-    for r in _read(rfile(state_dir)):
+    for r in jsonl.read(rfile(state_dir)):
         if r.get("op") == "evidence":
             for h, v in (r.get("cells") or {}).items():
                 out.setdefault(h, {})[r["id"]] = v
@@ -264,7 +281,7 @@ def add_evidence(state_dir: Path, text: str, cells: Dict[str, str], ref: str = "
 def matrix(state_dir: Path) -> dict:
     hyps = [h for h in _hyps(state_dir) if h.get("status") not in ("resolved", "retired")]
     cells = _cells(state_dir)
-    ev = [r for r in _read(rfile(state_dir)) if r.get("op") == "evidence"]
+    ev = [r for r in jsonl.read(rfile(state_dir)) if r.get("op") == "evidence"]
     rows = []
     for h in hyps:
         c = cells.get(h["id"], {})
@@ -294,7 +311,7 @@ def claim_check(state_dir: Path) -> List[str]:
 
 def _experiments(state_dir: Path) -> Dict[str, dict]:
     ex: Dict[str, dict] = {}
-    for r in _read(rfile(state_dir)):
+    for r in jsonl.read(rfile(state_dir)):
         if r.get("op") == "propose":
             ex[r["exp"]] = {"exp": r["exp"], "text": r.get("text", ""), "cost": float(r.get("cost") or DEFAULT_EST["cost"]),
                             "predict": dict(r.get("predict") or {}), "forecasts": [], "result": None}
@@ -307,8 +324,25 @@ def _experiments(state_dir: Path) -> Dict[str, dict]:
     return ex
 
 
+def _check_open(state_dir: Path, exp: str, predict: Dict[str, str]) -> None:
+    """Predictions come before the result, and only for rows that exist: a wrong id would fail when the result is rated."""
+    if (_experiments(state_dir).get(exp) or {}).get("result") is not None:
+        raise ValueError(f"{exp} already has a result; give a new run a new name")
+    unknown = sorted(set(predict) - {h["id"] for h in _hyps(state_dir)})
+    if unknown:
+        raise LookupError(f"not hypotheses in the matrix: {', '.join(unknown)} (add them with research.py hyp)")
+
+
 def propose(state_dir: Path, exp: str, text: str, cost: float, predict: Dict[str, str]) -> dict:
-    return _append(state_dir, {"op": "propose", "exp": exp, "text": text, "cost": cost, "predict": predict})
+    _check_open(state_dir, exp, predict)
+    return _append(state_dir, {"op": "propose", "exp": exp, "text": text, "cost": _cost(cost), "predict": predict})
+
+
+def predict(state_dir: Path, exp: str, hyp: str, outcome: str) -> dict:
+    if exp not in _experiments(state_dir):
+        raise LookupError(f"no proposed experiment {exp}")
+    _check_open(state_dir, exp, {hyp: outcome})
+    return _append(state_dir, {"op": "predict", "exp": exp, "hyp": hyp, "outcome": outcome})
 
 
 def disagreement(preds: Dict[str, str], rivals: List[str]) -> float:
@@ -346,6 +380,8 @@ def result(state_dir: Path, exp: str, outcome: str, ref: str = "") -> dict:
     if exp not in ex:
         raise LookupError(f"no proposed experiment {exp}")
     e = ex[exp]
+    if e["result"] is not None:  # rated twice, one run would count as two pieces of evidence
+        raise ValueError(f"{exp} already has a result ({e['result']}); give a repeat run a new name")
     leader = matrix(state_dir)["leader"]
     _append(state_dir, {"op": "result", "exp": exp, "outcome": outcome, "ref": ref})
     cells = {h: ("+" if o == outcome else "-") for h, o in e["predict"].items()}
@@ -356,7 +392,7 @@ def result(state_dir: Path, exp: str, outcome: str, ref: str = "") -> dict:
     for f in e["forecasts"]:
         b = (f["p"] - (1.0 if f["outcome"] == outcome else 0.0)) ** 2
         briers.append({"who": f["who"], "brier": round(b, 4)})
-        jsonl.append(home() / "calibration.jsonl", [{"ts": now(), "who": f["who"], "brier": b, "kind": "forecast"}])
+        _home_append("calibration.jsonl", {"who": f["who"], "brier": b, "kind": "forecast"})
     out["brier"] = briers
     if leader and cells.get(leader) == "-":  # the run went against the favourite: say so loudly
         out["leader_contradicted"] = leader
@@ -367,19 +403,19 @@ def result(state_dir: Path, exp: str, outcome: str, ref: str = "") -> dict:
 # ---------------------------------------------------------------- VOI queue
 
 def _estimates(state_dir: Path) -> Dict[str, dict]:
-    return {r["id"]: r for r in _read(rfile(state_dir)) if r.get("op") == "estimate"}
+    return {r["id"]: r for r in jsonl.read(rfile(state_dir)) if r.get("op") == "estimate"}
 
 
 def estimate(state_dir: Path, item: str, p_change: float, stakes: float, cost: float, who: str = "builder") -> dict:
     return _append(state_dir, {"op": "estimate", "id": item, "p_change": max(0.0, min(1.0, p_change)),
-                               "stakes": max(1.0, min(3.0, stakes)), "cost": max(100.0, cost), "who": who,
+                               "stakes": max(1.0, min(3.0, stakes)), "cost": max(100.0, _cost(cost)), "who": who,
                                "spent_at": spent(state_dir)})
 
 
 def calibration(who: Optional[str] = None) -> dict:
     """Per estimator: how often its 'changes the decision' came true vs what it predicted, and real vs estimated
     cost. The factors correct its future estimates (clamped to 0.25..4)."""
-    rows = [r for r in _read(home() / "calibration.jsonl") if r.get("kind") == "voi" and (who is None or r.get("who") == who)]
+    rows = [r for r in jsonl.read(home() / "calibration.jsonl") if r.get("kind") == "voi" and (who is None or r.get("who") == who)]
     by: Dict[str, dict] = {}
     for r in rows:
         b = by.setdefault(r["who"], {"n": 0, "p": 0.0, "hit": 0, "est_cost": 0.0, "real_cost": 0.0})
@@ -393,7 +429,7 @@ def calibration(who: Optional[str] = None) -> dict:
         clamp = lambda x: max(0.25, min(4.0, x))
         out[w] = {"n": b["n"], "p_factor": clamp((b["hit"] + 1) / (b["p"] + 1)) if b["n"] >= 3 else 1.0,
                   "cost_factor": clamp((b["real_cost"] + 1) / (b["est_cost"] + 1)) if b["n"] >= 3 else 1.0}
-    fc = [r for r in _read(home() / "calibration.jsonl") if r.get("kind") == "forecast" and (who is None or r.get("who") == who)]
+    fc = [r for r in jsonl.read(home() / "calibration.jsonl") if r.get("kind") == "forecast" and (who is None or r.get("who") == who)]
     for r in fc:
         o = out.setdefault(r["who"], {"n": 0, "p_factor": 1.0, "cost_factor": 1.0})
         o.setdefault("brier_n", 0)
@@ -410,7 +446,7 @@ def queue(state_dir: Path, n: int = 5, rng: Optional[random.Random] = None) -> L
              if e.get("kind") in memory.OPEN_KINDS and e.get("status") == "open"]
     items += [{"id": f"exp:{x['exp']}", "kind": "experiment", "text": x["text"], "cost": x["cost"],
                "disagreement": x["disagreement"]} for x in pick(state_dir)]
-    done = {r["id"] for r in _read(rfile(state_dir)) if r.get("op") == "done"}
+    done = {r["id"] for r in jsonl.read(rfile(state_dir)) if r.get("op") == "done"}
     out = []
     for it in items:
         if it["id"] in done:
@@ -435,24 +471,20 @@ def done(state_dir: Path, item: str, changed: bool) -> dict:
     real = spent(state_dir) - int(e["spent_at"]) if e else 0
     rec = _append(state_dir, {"op": "done", "id": item, "changed": changed, "real_cost": real})
     if e:
-        jsonl.append(home() / "calibration.jsonl", [{"ts": now(), "kind": "voi", "who": e["who"], "p_change": e["p_change"],
-                                                     "changed": changed, "est_cost": e["cost"], "real_cost": real}])
+        _home_append("calibration.jsonl", {"kind": "voi", "who": e["who"], "p_change": e["p_change"],
+                                           "changed": changed, "est_cost": e["cost"], "real_cost": real})
     return rec
 
 
 # ---------------------------------------------------------------- cross-project memory
 
 def check_value_record(role: str, domains: List[str], material: bool, tokens: int) -> None:
-    try:
-        jsonl.append(home() / "check_value.jsonl", [{"ts": now(), "role": role, "domains": domains or ["core"],
-                                                      "material": material, "tokens": tokens}])
-    except OSError:
-        pass
+    _home_append("check_value.jsonl", {"role": role, "domains": domains or ["core"], "material": material, "tokens": tokens})
 
 
 def check_value(domain: Optional[str] = None) -> Dict[str, dict]:
     by: Dict[str, dict] = {}
-    for r in _read(home() / "check_value.jsonl"):
+    for r in jsonl.read(home() / "check_value.jsonl"):
         if domain and domain not in (r.get("domains") or []):
             continue
         b = by.setdefault(r["role"], {"n": 0, "material": 0, "tokens": 0})
@@ -466,16 +498,13 @@ def check_value(domain: Optional[str] = None) -> Dict[str, dict]:
 
 
 def deadend_record(project: str, kind: str, text: str, why: str = "") -> None:
-    try:
-        jsonl.append(home() / "deadends.jsonl", [{"ts": now(), "project": project, "kind": kind, "text": text[:1000], "why": why[:500]}])
-    except OSError:
-        pass
+    _home_append("deadends.jsonl", {"project": project, "kind": kind, "text": text[:1000], "why": why[:500]})
 
 
 def deadends(query: str, limit: int = 10) -> List[dict]:
     q = memory.words(query)
     scored = []
-    for r in _read(home() / "deadends.jsonl"):
+    for r in jsonl.read(home() / "deadends.jsonl"):
         s = len(q & memory.words(r.get("text", "") + " " + r.get("why", "")))
         if s:
             scored.append((s, r))
@@ -543,7 +572,7 @@ def main() -> None:
             pred = {k: v for k, v in (x.split("=", 1) for x in a.predict.split(",") if "=" in x)}
             out = propose(st, a.exp, a.text, a.cost, {k.strip(): v.strip() for k, v in pred.items()})
         elif a.cmd == "predict":
-            out = _append(st, {"op": "predict", "exp": a.exp, "hyp": a.hyp, "outcome": a.outcome})
+            out = predict(st, a.exp, a.hyp, a.outcome)
         elif a.cmd == "forecast":
             out = forecast(st, a.exp, a.who, a.outcome, a.p)
         elif a.cmd == "result":
@@ -568,11 +597,7 @@ def main() -> None:
         elif a.cmd == "done":
             out = done(st, a.id, a.changed == "yes")
         elif a.cmd == "budget":
-            meta = _meta(st)
-            meta.update(token_budget=a.set, token_reserve=a.reserve)
-            st.mkdir(parents=True, exist_ok=True)
-            (st / "project.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-            out = budget_state(st)
+            out = set_budget(st, a.set, a.reserve)
         else:
             out = deadends(a.query, a.limit)
     except (LookupError, ValueError) as e:

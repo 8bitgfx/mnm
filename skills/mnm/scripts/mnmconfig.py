@@ -83,10 +83,13 @@ def installed_clis() -> List[str]:
 
 def command(name: str) -> dict:
     """A model run by a command the user configured: models.commands.<name> = {"argv": [...], "family": "..."}.
-    The command reads the prompt on stdin and prints the reply. Lets any router or local server act as a model."""
-    spec = ((load().get("models") or {}).get("commands") or {}).get(name)
-    if not spec or not spec.get("argv"):
-        raise ValueError(f"No command '{name}' in models.commands of {config_path()}.")
+    The command reads the prompt on stdin and prints the reply. Lets any router or local server act as a model.
+    MnM can't make it read-only, so only the user may write this setting: no MnM tool does."""
+    cmds = (load().get("models") or {}).get("commands")
+    spec = cmds.get(name) if isinstance(cmds, dict) else None
+    argv = spec.get("argv") if isinstance(spec, dict) else None
+    if not isinstance(argv, list) or not argv or not all(isinstance(x, str) for x in argv):
+        raise ValueError(f"No command '{name}' with an argv list of strings in models.commands of {config_path()}.")
     return spec
 
 

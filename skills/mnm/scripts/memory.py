@@ -88,16 +88,6 @@ def user_rules(state_dir: Path) -> List[dict]:
     for e in load_entries(state_dir, global_rules_file()) + load_entries(state_dir):
         if e.get("kind") == "rule" and e.get("status") == "active":
             out.append(e)
-    # Read-only imports: other tools can drop rules in rules.d/*.jsonl ({"id", "text"} per line) next to the config.
-    here = str(Path(state_dir).resolve().parent)
-    for f in sorted((global_rules_file().parent / "rules.d").glob("*.jsonl")):
-        for r in jsonl.read(f):
-            scoped = r.get("paths") or []  # optional: only for projects under one of these folders
-            if scoped and not any(here == p.rstrip("/") or here.startswith(p.rstrip("/") + os.sep) for p in map(str, scoped)):
-                continue
-            if r.get("text") and r.get("status", "active") == "active":
-                out.append({"id": str(r.get("id") or f"imp_{f.stem}"), "kind": "rule", "status": "active", "who": "user",
-                            "text": str(r["text"])[:600], "imported_from": f.name})
     return out
 
 
