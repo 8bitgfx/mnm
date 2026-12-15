@@ -95,7 +95,7 @@ describe("settings for the next run", () => {
   it("drops what was put back and says what is different", () => {
     assert.deepEqual(change({ size: "small", review: false }, { review: undefined }), { size: "small" });
     assert.equal(changesLabel({}), "Usual settings");
-    assert.equal(changesLabel({ only: ["a", "b"], size: "large", review: false, council: { debate: false } }), "2 AIs, Big, 2 off");
+    assert.equal(changesLabel({ only: ["a", "b"], size: "large", review: false, council: { debate: false } }), "2 models, Large, 2 off");
   });
 });
 

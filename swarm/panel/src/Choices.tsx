@@ -1,79 +1,92 @@
 // The parts of Settings that look the same for every run and for the next one.
-import type { CSSProperties } from "react";
+import { InfoIcon } from "lucide-react";
+import { useId, useState, type CSSProperties } from "react";
 
-import { PARTS, POWER, sameEffort } from "./options";
+import { LEVEL_INFO, LEVELS, levelOf, PARTS, type Info } from "./options";
 import type { RunOptions, SwarmConfig } from "./types";
 import { Switch } from "./ui";
 
-/** A few choices in one bar, with a line under it about the one that is picked. */
-export function Segment<T>(props: {
-  label: string;
-  choices: ReadonlyArray<{ name: string; about?: string; value: T }>;
-  at: number;
-  onPick: (value: T) => void;
-}) {
-  const about = props.choices[props.at]?.about;
+/** A few choices in one bar. */
+export function Segment<T>(props: { label: string; choices: ReadonlyArray<{ name: string; value: T }>; at: number; onPick: (value: T) => void }) {
+  return (
+    <div className="m-seg" role="radiogroup" aria-label={props.label} style={{ "--n": props.choices.length, "--at": props.at } as CSSProperties}>
+      {props.choices.map((c, i) => (
+        <button key={c.name} type="button" role="radio" aria-checked={i === props.at} onClick={() => props.onPick(c.value)}>
+          {c.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The name of a setting, and a button that unfolds what it does. `changed` marks what is different for the next run. */
+export function Name({ name, info, changed }: { name: string; info?: Info; changed?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
   return (
     <>
-      <div className="m-seg" role="radiogroup" aria-label={props.label} style={{ "--n": props.choices.length, "--at": props.at } as CSSProperties}>
-        {props.choices.map((c, i) => (
-          <button key={c.name} type="button" role="radio" aria-checked={i === props.at} onClick={() => props.onPick(c.value)}>
-            {c.name}
+      <span className="m-name">
+        {name}
+        {info ? (
+          <button type="button" className="m-info" aria-label={`About ${name}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+            <InfoIcon />
           </button>
-        ))}
-      </div>
-      {about ? (
-        <p className="m-about" aria-live="polite">
-          {about}
-        </p>
+        ) : null}
+        {changed ? <i className="m-changed">Changed</i> : null}
+      </span>
+      {info ? (
+        <div id={id} className="m-fold" data-open={open || undefined} inert={!open}>
+          <div className="m-about">
+            <p>{info.text}</p>
+            {info.choices ? (
+              <dl>
+                {info.choices.map(([choice, means]) => (
+                  <div key={choice}>
+                    <dt>{choice}</dt>
+                    <dd>{means}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+          </div>
+        </div>
       ) : null}
     </>
   );
 }
 
-/** The name of a group of settings. `changed` marks what is different for the next run. */
-export function Group({ name, changed }: { name: string; changed?: boolean }) {
-  return (
-    <h3 className="m-group">
-      {name}
-      {changed ? <Changed /> : null}
-    </h3>
-  );
-}
-
-const Changed = () => <i className="m-changed">Changed</i>;
+/** The heading of a group of settings. */
+export const Group = (props: { name: string; info?: Info; changed?: boolean }) => (
+  <div className="m-group" role="heading" aria-level={3} aria-label={props.name}>
+    <Name {...props} />
+  </div>
+);
 
 type Effort = SwarmConfig["effort"];
-export function Power({ effort, changed, onPick }: { effort: Effort; changed?: boolean; onPick: (effort: Effort) => void }) {
+export function Reasoning({ effort, changed = false, onPick }: { effort: Effort; changed?: boolean; onPick: (effort: Effort) => void }) {
   return (
     <>
-      <Group name="Thinking power" {...(changed && { changed })} />
-      <Segment
-        label="Thinking power"
-        choices={POWER.map((p) => ({ name: p.name, about: p.about, value: p.effort }))}
-        at={POWER.findIndex((p) => sameEffort(effort, p.effort))}
-        onPick={onPick}
-      />
+      <Group name="Reasoning level" info={LEVEL_INFO} changed={changed} />
+      <Segment label="Reasoning level" choices={LEVELS.map((l) => ({ name: l.name, value: l.effort }))} at={levelOf(effort)} onPick={onPick} />
     </>
   );
 }
 
-/** The switches for what the team does. With `options`, they show and change the next run only. */
-export function Team({ config, options, onChange }: { config: SwarmConfig; options?: RunOptions; onChange: (next: RunOptions, usual: boolean) => void }) {
+/** The steps that can be switched off. With `options`, they show and change the next run only. */
+export function Steps({ config, options, onChange }: { config: SwarmConfig; options?: RunOptions; onChange: (next: RunOptions, usual: boolean) => void }) {
   return (
     <>
-      <Group name="What the team does" />
+      <Group name="Steps" />
       <div className="m-list">
         {PARTS.map((p) => {
           const usually = p.get(config) ?? true;
           const own = options && p.get(options);
           return (
             <div key={p.name} className="m-row">
-              <span className="grow">
-                {p.name}
-                {own === undefined ? null : <Changed />}
-                <small>{options?.size === "small" && p.notSmall ? "Skipped on small jobs" : p.about}</small>
-              </span>
+              <div className="grow">
+                <Name name={p.name} info={p.info} changed={own !== undefined} />
+                {options?.size === "small" && p.notSmall ? <small>Skipped on small jobs</small> : null}
+              </div>
               <Switch on={own ?? usually} label={p.name} onChange={(v) => onChange(p.set(v), v === usually)} />
             </div>
           );
