@@ -1,6 +1,6 @@
 # Setup
 
-Read once per project, before startup step 1 in [SKILL.md](../SKILL.md#startup).
+Read when no models are set, before the first council. `mnm_start` handles most of this for you.
 
 ## Config
 
@@ -36,7 +36,7 @@ When the user wants the swarm or its panel, run `npx -y github:8bitgfx/mnm swarm
 
 ## Viewer
 
-Startup step 2 in SKILL.md starts the panel and prints its URL (default `http://127.0.0.1:8765`).
+`mnm_start` (or `chat.py start --dir .mnm`) starts the panel and prints its URL (default `http://127.0.0.1:8765`).
 
 - `side`: open the URL in the harness's built-in browser or preview pane. If there is none, use the system browser.
 - `browser`: open it in the system browser.

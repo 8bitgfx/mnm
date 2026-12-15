@@ -28,7 +28,9 @@ if str(SCRIPTS_DIR) not in sys.path:
 import asks  # noqa: E402
 import council  # noqa: E402
 import guard  # noqa: E402
+import memory  # noqa: E402
 import mnmconfig  # noqa: E402
+import packet  # noqa: E402
 import sessions  # noqa: E402
 
 # Windows: a process without a console makes every console child (python, claude, codex) open a
@@ -49,9 +51,10 @@ def _arr(desc: str) -> dict:
 
 
 TOOLS = [
-    {"name": "mnm_start", "description": "Start or resume MnM in this project. Asks the user for models if none are set, creates .mnm/, opens the chat panel in the user's browser, and returns the rules and the domain packs to read.",
+    {"name": "mnm_start", "description": "Start or resume MnM in this project. Asks the user for models if none are set, creates .mnm/, opens the chat panel in the user's browser, and returns the resume packet (goal, state, decisions, dead ends, next step), the rules and the domain packs to read.",
      "inputSchema": {"type": "object", "properties": {
-         "goal": {"type": "string", "description": "The question or task, in one sentence"},
+         "goal": {"type": "string", "description": "The question or task, in one sentence, in the user's words where you can"},
+         "why": {"type": "string", "description": "Why the user wants it, only if they said so"},
          "mode": {"type": "string", "enum": ["consult", "investigate", "appraise"]},
          "domains": {"type": "array", "items": {"type": "string", "enum": ["ml", "math", "perf", "science", "quant"]}},
          "ledger": {"type": "string", "description": "Ledger file for measured runs, e.g. experiments.tsv"},
@@ -67,7 +70,7 @@ TOOLS = [
          "routing": {"type": "string", "enum": ["cross-family", "same"]},
          "user_said": {"type": "string", "description": "The user's words, quoted"}},
          "required": ["frontier", "user_said"]}},
-    {"name": "mnm_council", "description": "Run the review team for a stage, in parallel, on the user's models. consult/framing/stall: Scout + Socratic Questioner. gate/claim/appraise: Scout + Reviewer + Socratic Questioner. Returns a job id; then call mnm_wait.",
+    {"name": "mnm_council", "description": "Run the review team for a stage, in parallel, on the user's models. Every stage has the Socratic Questioner; all but followup have the Scout; gate, claim and appraise add the Reviewer; consult, stall, claim and appraise add the Referee. Returns a job id; then call mnm_wait.",
      "inputSchema": {"type": "object", "properties": {
          "stage": {"type": "string", "enum": list(council.STAGES)},
          "subject": {"type": "string", "description": "What to review: the claim, plan, result or diff, with exact numbers, exp ids and receipt ids"},
@@ -79,14 +82,14 @@ TOOLS = [
     {"name": "mnm_wait", "description": "Wait for a council job (default: the latest running) and return every role's findings, questions, sources and verdict.",
      "inputSchema": {"type": "object", "properties": {
          "job": {"type": "string"}, "timeout_s": {"type": "integer", "minimum": 5, "maximum": 600}}}},
-    {"name": "mnm_check", "description": "Run a deterministic check and record its receipt. tool=audit (ML data: duplicates, groups, leak-scan, temporal, near-dup, judge-agreement, calibration, significance, suite-check) or checks (lean-check, bench-compare, equivalence, power, multitest, neff, dsr, referee-anchor, custom). args = the subcommand and its flags.",
+    {"name": "mnm_check", "description": "Run a deterministic check and record its receipt. tool=audit (ML data: duplicates, groups, leak-scan, temporal, near-dup, judge-agreement, calibration, significance, suite-check) or checks (lean-check, bench-compare, equivalence, power, multitest, neff, dsr, referee-anchor, custom, tools = the project's own checks). args = the subcommand and its flags.",
      "inputSchema": {"type": "object", "properties": {
          "tool": {"type": "string", "enum": ["audit", "checks"]}, "args": _arr("e.g. ['bench-compare','--base','a.json','--cand','b.json']")},
          "required": ["tool", "args"]}},
     {"name": "mnm_ledger", "description": "Run ledger.py (init, log, report, ...). The audit log and chat dir are added for you.",
      "inputSchema": {"type": "object", "properties": {"args": _arr("e.g. ['log','--exp','e3','--metric-val','0.41',...]")}, "required": ["args"]}},
-    {"name": "mnm_memory", "description": "Run memory.py (add, resolve, check, reopen, list, search, packet). --dir .mnm is added for you.",
-     "inputSchema": {"type": "object", "properties": {"args": _arr("e.g. ['add','--kind','proof','--who','builder','--text','...']")}, "required": ["args"]}},
+    {"name": "mnm_memory", "description": "Run memory.py (add, answer, resolve, check, reopen, retire, list, search, packet). --dir .mnm is added for you. You record as the Builder; --who user needs the user's own words, or --from with the id of their prompt, message or mnm_ask answer. After losing context: ['packet','--role','builder'].",
+     "inputSchema": {"type": "object", "properties": {"args": _arr("e.g. ['add','--kind','deadend','--text','...','--files','a.py','--reopen-if','...']")}, "required": ["args"]}},
     {"name": "mnm_ask", "description": "Ask the user in the MnM chat panel (it chimes) and wait for the answer. kind: confirm (yes/no, e.g. 'Does this look good?'), choice (pick one of the options), multi (pick any of the options), text, secret (an API key: saved to the OS vault, never shown to you; use it in commands as $(python <scripts>/vault.py get NAME)), models (which reviewer models). Prefer this to asking in the terminal. If it returns 'waiting', call again with ask_id.",
      "inputSchema": {"type": "object", "properties": {
          "kind": {"type": "string", "enum": ["confirm", "choice", "multi", "text", "secret", "models"]},
@@ -265,6 +268,8 @@ class Server:
         if a.get("ledger"):
             meta["ledger"] = a["ledger"]
         (st / "project.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        guard.adopt_pending(st)
+        self.save_goal(st, goal, str(a.get("why") or ""))
         panel = self.open_panel()
         msg = self.ensure_models()
         if msg:
@@ -284,7 +289,18 @@ class Server:
             "Tell the user the panel link above in your reply.",
             f"Reviewers run on {pick['cli']}:{pick['model']} (cross-family: {pick['cross_family']}).",
             f"Read now: {SKILL_DIR / 'SKILL.md'}, {SKILL_DIR / mode_file}" + (", " + ", ".join(packs) if packs else ""),
-            "", guard.RULES])
+            "", guard.RULES, "", self.resume(goal)])
+
+    def save_goal(self, st: Path, goal: str, why: str) -> None:
+        """Keep the goal with the user's own words when the prompt hook heard them; the Builder only summarises."""
+        had = [e for e in memory.load_entries(st) if e.get("kind") == "goal" and e.get("session") == self.session]
+        if goal and not any(e["text"] == goal and (why or "") in (e.get("why") or "") for e in had):
+            src = memory.closest_prompt(st, goal)
+            memory.add_entry(st, "goal", "user" if src else "builder", goal, source=src, claims_who="" if src else "user", why=why)
+
+    def resume(self, task: str) -> str:
+        led = guard._load(self.state() / "project.json", {}).get("ledger")
+        return packet.build(self.state(), "builder", ledger=str(self.project() / led) if led else None, task=task, session=self.session)
 
     def t_setup(self, a: dict) -> str:
         cfg = self.save_models(a["frontier"], a.get("routing"), None, a.get("cheap"), a.get("cheap_roles"))
@@ -350,8 +366,8 @@ class Server:
         if rec["kind"] == "models":
             return f"The user chose reviewers: {', '.join(ans.get('frontier') or [])} ({ans.get('routing')})."
         if rec["kind"] == "multi":
-            return json.dumps({"picked": ans.get("values") or [], "own_answer": ans.get("note") or None})
-        return json.dumps({"answer": ans.get("value"), "note": ans.get("note") or None})
+            return json.dumps({"picked": ans.get("values") or [], "own_answer": ans.get("note") or None, "from": rec["id"]})
+        return json.dumps({"answer": ans.get("value"), "note": ans.get("note") or None, "from": rec["id"]})
 
     def t_reply(self, a: dict) -> str:
         args = ["post", "--dir", str(self.state()), "--who", "builder", "--text", a["text"]]
@@ -383,6 +399,12 @@ class Server:
         args = list(a["args"])
         if "--dir" not in args and args:
             args[1:1] = ["--dir", str(self.state())]
+        if args and args[0] == "add":  # the caller is the Builder, whatever it writes; argparse takes the last --who
+            named = [str(v).strip().lower() for f, v in zip(args, args[1:]) if f == "--who"] + [str(x)[6:].lower() for x in args if str(x).startswith("--who=")]
+            args += ["--who", "user" if named[-1:] == ["user"] else "builder"]
+        if args and args[0] == "packet" and "--ledger" not in args:
+            led = guard._load(self.state() / "project.json", {}).get("ledger")
+            args += ["--ledger", str(self.project() / led)] if led else []
         return self.run_script("memory.py", args)
 
     def t_status(self, a: dict) -> str:

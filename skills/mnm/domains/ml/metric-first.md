@@ -19,4 +19,4 @@ Use this when output quality is judged rather than computed: generated code, tex
 6. **Check for leaks in any modality.** Run `audit.py near-dup` between training and eval prompts and between training and eval outputs, and also against any few-shot examples in the prompt. Character overlap misses paraphrases ("red fire truck" vs "toy fire engine"), so also hold out whole categories and check them with `audit.py groups`. To check images or 3D models, export a text form first (captions, perceptual hashes, source code). A base model's pretraining data can't be audited, so prefer eval items made after its cutoff.
 7. **Re-check the judge as the model improves.** A model trained against a judge learns to fool it. Re-run `judge-agreement` on fresh outputs from the current champion before pre-ship, and whenever gains look too easy.
 
-Then run the Experiment startup in SKILL.md with the step 5 metric.
+Then start the ledger (`ledger.py init`) with the step 5 metric.

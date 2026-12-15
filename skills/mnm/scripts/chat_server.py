@@ -1464,7 +1464,7 @@ function agentView(id) {
   return { title: esc(p.name), body: parts.join("") };
 }
 const SEV = { critical: "bad", major: "warn", minor: "" };
-const VERDICT = { PASS: "good", FIX_FIRST: "warn", KILL: "bad", DONE: "good", INCOMPLETE: "", ACCEPT: "good", MAJOR_REVISION: "warn", REJECT: "bad" };
+const VERDICT = { PASS: "good", FIX_FIRST: "warn", KILL: "bad", DONE: "good", INCOMPLETE: "", INCONCLUSIVE: "warn", ACCEPT: "good", MAJOR_REVISION: "warn", REJECT: "bad" };
 const SEV2 = { fatal: "bad", major: "warn", minor: "" };
 const STANCE = { agree: ["good", "Agrees with"], dispute: ["bad", "Disputes"], refine: ["info", "Refines"] };
 function loadCouncil(job) {

@@ -4,7 +4,7 @@ For proofs, derivations, bounds, identities, conjectures and the correctness of 
 
 ## Method, cheapest first
 
-1. **Is it known?** Wake the Scout before proving anything substantial. Search Mathlib with LeanSearch, Loogle or LeanExplore, then arXiv, MathOverflow, OEIS (for sequences) and zbMATH.
+1. **Is it known?** Run `mnm_council` stage `consult` (the Scout looks it up) before proving anything substantial. Search Mathlib with LeanSearch, Loogle or LeanExplore, then arXiv, MathOverflow, OEIS (for sequences) and zbMATH.
 2. **Try to break it.** Compute small cases and search for counterexamples before believing a claim: plain Python, SymPy for algebra and series, Hypothesis for random and edge inputs, Z3 or cvc5 for finite or arithmetic claims, SageMath or PARI/GP for number theory. One counterexample settles it. Record checked ranges as `discovery`.
 3. **Prove it informally.** Record it with `memory.py add --kind proof --reopen-if "<what would break it>"`. It stays `claimed` until checked.
 4. **Formalise what matters.** Results that other work will build on, or that the user will publish, go to Lean 4 + Mathlib and must pass the kernel check below. Smaller derivations can be checked by the Reviewer instead.

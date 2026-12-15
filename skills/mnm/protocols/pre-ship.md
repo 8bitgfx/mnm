@@ -36,6 +36,6 @@ State in writing:
 ## 6. Sign-off
 
 1. Run any quarantined one-shot test **once**.
-2. Wake the **Reviewer** with a fresh `memory.py packet --role reviewer` for an explicit `PASS`.
+2. Run `mnm_council` stage `claim` on the written claim and report its verdict as given. `INCONCLUSIVE` means get the missing evidence or narrow the claim; it is not a pass.
 3. Print `ledger.py report --file experiments.tsv` if a ledger exists.
 4. Leave the chat panel running while the user reads, or stop it with `python "<skill_dir>/scripts/chat.py" stop --dir .mnm`.

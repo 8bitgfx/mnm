@@ -15,16 +15,19 @@ Subcommands:
   checks.py dsr           --returns r.txt --sharpes all_trials.txt   |   --sharpe 0.08 --n 750 --trials 40 [--var-sr V] [--skew 0] [--kurt 3]
   checks.py referee-anchor --reply referee.json --planted noise,overclaim   |   --batch anchors.jsonl   (empty --planted = sound anchor)
   checks.py custom        --name NAME --cmd "python .mnm/tools/x.py ..." [--audit-log ...]
-  checks.py custom        --name NAME --validate --bad "cmd on a planted error" --good "cmd on a clean case" [--audit-log ...]
+  checks.py custom        --name NAME --validate --purpose "what it catches" --bad "cmd on a planted error" --good "the same cmd on a clean case" [--audit-log ...]
+  checks.py tools         --audit-log .mnm/audits.jsonl      (the project's own tools: purpose, command, still trusted?)
 """
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
 import random
 import re
+import shlex
 import shutil
 import statistics
 import subprocess
@@ -544,6 +547,8 @@ def _score_anchor(text: str, planted: List[str]) -> dict:
         res.update(verdict="KILL", reason="Missed the planted flaw: no fatal or major weakness of a planted kind")
     elif not planted and verdict == "REJECT":
         res.update(verdict="KILL", reason="Reflexive kill: REJECTed a sound document")
+    elif not planted and verdict == "INCONCLUSIVE":
+        res.update(verdict="INCONCLUSIVE", reason="Undecided on a sound document that holds its evidence")
     else:
         res.update(verdict="PASS", reason="Calibrated on this anchor")
     return res
@@ -618,18 +623,102 @@ def _run_tool(cmd: str, timeout: int) -> dict:
             "exit_code": proc.returncode, "stderr": (proc.stderr or "")[-400:]}
 
 
-def _validated(audit_log: Optional[str], name: str) -> bool:
-    if not audit_log or not Path(audit_log).exists():
-        return False
-    last = None
-    for line in Path(audit_log).read_text(encoding="utf-8").splitlines():
-        try:
-            rec = json.loads(line)
-        except Exception:
-            continue
-        if rec.get("check") == f"tool_validation_{name}":
-            last = rec.get("verdict")
-    return last == "PASS"
+INTERPRETER = re.compile(r"^(python[\d.]*|py|node|deno|bun|ruby|perl|rscript|julia|bash|sh|pwsh|powershell|cmd)(\.exe)?$", re.I)
+SHELL_CHARS = re.compile(r"[;|&<>`$^\n]")
+
+
+def _tokens(cmd: str) -> List[str]:
+    """The words of one plain command. Pipes, redirects and substitutions could run something else, so they are refused."""
+    if SHELL_CHARS.search(cmd):
+        raise ValueError("use one plain command: no pipes, redirects, variables or chained commands")
+    try:
+        toks = shlex.split(cmd, posix=os.name != "nt")
+    except ValueError as e:
+        raise ValueError(f"can't read the command: {e}")
+    return [t.strip("\"'") for t in toks]
+
+
+def _tool_files(fixed: List[str]) -> dict:
+    """sha256 of the files the command names (script, config) and of the script's own sibling modules."""
+    files = [Path(t) for t in fixed[1:] if t and Path(t).is_file()]
+    if not files and fixed and Path(fixed[0]).is_file() and not INTERPRETER.match(Path(fixed[0]).name):
+        files = [Path(fixed[0])]  # the tool is the program itself
+    for f in list(files):
+        if f.suffix == ".py":
+            for mod in re.findall(r"^\s*(?:from|import)\s+(\w+)", f.read_text(encoding="utf-8", errors="replace"), re.M):
+                sib = f.with_name(mod + ".py")
+                if sib.is_file() and sib not in files:
+                    files.append(sib)
+    return {str(f): hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
+
+
+def _template(bad: str, good: str) -> List[str]:
+    """The command both fixtures share, with {} where the input goes. They may differ in the input only."""
+    b, g = _tokens(bad), _tokens(good)
+    if len(b) != len(g):
+        raise ValueError("--bad and --good must be the same command on two different inputs")
+    tmpl = [x if x == y else "{}" for x, y in zip(b, g)]
+    if any(t == "{}" and (x.startswith("-") or y.startswith("-")) for t, x, y in zip(tmpl, b, g)):
+        raise ValueError("--bad and --good may differ in their input, not in their flags")
+    if not _tool_files(tmpl):
+        raise ValueError("the command names no tool file that both fixtures share: put the tool in .mnm/tools/ and run that file")
+    return tmpl
+
+
+def _validations(audit_log: Optional[str]) -> dict:
+    """The newest validation receipt of each tool."""
+    out: dict = {}
+    if audit_log and Path(audit_log).exists():
+        for line in Path(audit_log).read_text(encoding="utf-8").splitlines():
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            if str(rec.get("check", "")).startswith("tool_validation_"):
+                out[rec["check"][len("tool_validation_"):]] = rec
+    return out
+
+
+def _stale(rec: Optional[dict]) -> str:
+    """Why a tool's validation doesn't count now, or ''."""
+    if not rec or rec.get("verdict") != "PASS":
+        return "not validated"
+    val = rec.get("result") or {}
+    if not val.get("template"):
+        return "validated before trust was tied to the command and files"
+    changed = [Path(f).name for f, h in (val.get("tool_files") or {}).items()
+               if not Path(f).is_file() or hashlib.sha256(Path(f).read_bytes()).hexdigest() != h]
+    return f"changed since validation: {', '.join(changed)}" if changed else ""
+
+
+def _untrusted(rec: Optional[dict], cmd: str) -> str:
+    """Why this run of the tool can't gate, or ''. Trust covers the validated command and files, not the tool's name."""
+    why = _stale(rec)
+    if why:
+        return why
+    val = rec["result"]
+    try:
+        toks = _tokens(cmd)
+    except ValueError as e:
+        return str(e)
+    tmpl = val["template"]
+    same = len(toks) == len(tmpl) and all(t == x or (t == "{}" and not x.startswith("-")) for t, x in zip(tmpl, toks))
+    if not same:
+        return f"not the validated command: {' '.join(tmpl)}"
+    return "" if _tool_files(tmpl) == val["tool_files"] else "it would load other files than the ones validated"
+
+
+def list_tools(audit_log) -> List[dict]:
+    out = []
+    for name, rec in sorted(_validations(str(audit_log)).items()):
+        val = rec.get("result") or {}
+        out.append({"name": name, "purpose": val.get("purpose") or "(no purpose recorded)",
+                    "cmd": " ".join(val.get("template") or []), "status": _stale(rec) or "validated"})
+    return out
+
+
+def cmd_tools(args: argparse.Namespace) -> None:
+    print(json.dumps(list_tools(args.audit_log), indent=2))
 
 
 def cmd_custom(args: argparse.Namespace) -> None:
@@ -637,13 +726,18 @@ def cmd_custom(args: argparse.Namespace) -> None:
         print("ERROR: --name must be lowercase letters, digits and _", file=sys.stderr)
         sys.exit(1)
     if args.validate:
-        if not (args.bad and args.good):
-            print("ERROR: --validate needs --bad and --good commands.", file=sys.stderr)
+        try:
+            if not (args.bad and args.good and args.purpose):
+                raise ValueError("--validate needs --bad and --good commands and a --purpose (one line: what it catches).")
+            tmpl = _template(args.bad, args.good)
+        except ValueError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
             sys.exit(1)
+        files = _tool_files(tmpl)
         bad, good = _run_tool(args.bad, args.timeout), _run_tool(args.good, args.timeout)
         ok = bad["verdict"] in ("KILL", "WARN") and good["verdict"] == "PASS"
-        out = {"check": f"tool_validation_{args.name}", "bad_case": bad, "good_case": good,
-               "verdict": "PASS" if ok else "KILL",
+        out = {"check": f"tool_validation_{args.name}", "purpose": args.purpose.strip(), "template": tmpl, "tool_files": files,
+               "bad_case": bad, "good_case": good, "verdict": "PASS" if ok else "KILL",
                "reason": "Tool flags the planted error and passes the clean case" if ok else
                "Tool cannot be trusted: it must flag the planted error (KILL/WARN) and pass the clean case"}
         _emit(args, out)
@@ -651,13 +745,14 @@ def cmd_custom(args: argparse.Namespace) -> None:
     if not args.cmd:
         print("ERROR: --cmd is required unless --validate.", file=sys.stderr)
         sys.exit(1)
+    why = _untrusted(_validations(args.audit_log).get(args.name), args.cmd)
     res = _run_tool(args.cmd, args.timeout)
-    trusted = _validated(args.audit_log, args.name)
     # Only a validated tool can gate the ledger; an unvalidated one still leaves a record.
-    out = {"check": f"custom_{args.name}" if trusted else f"unvalidated_{args.name}", "tool": args.name,
-           "trusted": trusted, "cmd": args.cmd, "verdict": res.get("verdict"), "result": res}
-    if not trusted:
-        out["reason"] = f"Not gating: run `checks.py custom --name {args.name} --validate --bad ... --good ...` first"
+    out = {"check": f"unvalidated_{args.name}" if why else f"custom_{args.name}", "tool": args.name,
+           "trusted": not why, "cmd": args.cmd, "verdict": res.get("verdict"), "result": res}
+    if why:
+        out["reason"] = (f"Not gating ({why}): run `checks.py custom --name {args.name} --validate --purpose ... "
+                         "--bad ... --good ...` with this same command first")
     _emit(args, out)
 
 
@@ -751,11 +846,16 @@ def main() -> None:
     pc.add_argument("--name", required=True)
     pc.add_argument("--cmd", default=None, help="Command whose last stdout line is JSON with a verdict")
     pc.add_argument("--validate", action="store_true")
+    pc.add_argument("--purpose", default=None, help="One line: what the tool catches, so later agents find it")
     pc.add_argument("--bad", default=None, help="Command running the tool on a planted error")
     pc.add_argument("--good", default=None, help="Command running the tool on a clean case")
     pc.add_argument("--timeout", type=int, default=600)
     pc.add_argument("--audit-log", default=None)
     pc.set_defaults(func=cmd_custom)
+
+    po = sub.add_parser("tools", help="List the project's agent-made tools, what they are for and whether they are still trusted")
+    po.add_argument("--audit-log", default=".mnm/audits.jsonl")
+    po.set_defaults(func=cmd_tools)
 
     args = p.parse_args()
     args.func(args)
