@@ -353,6 +353,22 @@ In summary, say the idea and why it works or failed, in one sentence someone can
 
 ${COPY}`;
 
+export const failed = (problem) => `\n\n# A first attempt failed. Avoid this:\n${problem}`;
+
+/** For an agent that was cut off, in its own thread. */
+export const goOn = (why) => `${why === "limit" ? "Your limit stopped you, and it is over now." : "You were cut off: the computer slept or the app restarted."} Nothing else changed. Look at what you already have, go on where you left off, and return the same fields as asked.`;
+
+/** For a model that takes over from one at its limit: what the other was told, what it answered, and what is asked now. */
+export const takeOver = (earlier, answer, now) => `You take over from another AI that can't go on. What it was told:
+
+${earlier}
+
+# What it answered (yours now, so check it before you build on it)
+${JSON.stringify(answer)}
+
+# What is asked now
+${now}`;
+
 export const retry = (problem) => `The automatic checks rejected that. Fix the cause in the same copy, then return the same fields again.
 
 ${problem}`;
