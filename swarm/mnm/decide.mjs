@@ -116,6 +116,19 @@ export const decide = ({ goal, id, start, code, log, phase, read, hear, debate, 
       claims = weigh(d.claims, ran.ran, checker.value?.verdicts ?? []);
     } else unproven.push(`The Lead did not answer the objections: ${clip(points.map((p) => p.text).join("; "))}`);
   }
+  // Still something false in it? The Lead decides again with what was just found, as long as that changes what is false.
+  const falseNow = () => claims.filter((c) => c.state === "wrong");
+  const names = (cs) => cs.map((c) => c.text).join();
+  for (let n = 2, before = "", now = falseNow(); now.length && names(now) !== before && n <= (size === "large" ? 3 : 2) && d !== lead.value; n++) {
+    const s = yield* read(`settle ${n}`, "council", "Lead", B.redecide({ points: [], broken: now.map((c) => `${c.text} (${c.how})`), changed: [] }), Shape.Final, { after: lead });
+    if (!s.value) break;
+    d = s.value;
+    [ran, checker] = yield* Effect.all([
+      test(`last ${n}`, d), referee(`referee again ${n}`, d, checker.thread ? checker : undefined),
+    ], { concurrency: 2 });
+    claims = weigh(d.claims, ran.ran, checker.value?.verdicts ?? []);
+    before = names(now); now = falseNow();
+  }
 
   if (!checker.value) unproven.push(`Nobody could test the answer: ${clip(checker.reason, 120)}`);
   if (ran.problem) notes.push(`The claims' own tests could not run: ${ran.problem}`);
