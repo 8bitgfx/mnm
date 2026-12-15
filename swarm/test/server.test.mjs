@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { startServer } from "../server.mjs";
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-srv-"));
+process.env.MNM_HOME = dir;
+let server, port;
+before(async () => { server = await startServer(0, { pollMs: 20 }); port = server.address().port; });
+after(() => { server.closeAllConnections(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+const call = (method, url, { headers = {}, body } = {}) => new Promise((resolve, reject) => {
+  const req = http.request({ host: "127.0.0.1", port, method, path: url, headers: { "X-MnM": "1", ...headers } }, (res) => {
+    let text = ""; res.on("data", (c) => (text += c)); res.on("end", () => resolve({ status: res.statusCode, json: text ? JSON.parse(text) : null }));
+  });
+  req.on("error", reject); req.end(body === undefined ? undefined : JSON.stringify(body));
+});
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("wrong Origin or Host is refused, a missing X-MnM is refused, a good Origin works", async () => {
+  assert.equal((await call("GET", "/api/health", { headers: { Origin: "https://evil.example" } })).status, 403);
+  assert.equal((await call("GET", "/api/health", { headers: { Origin: "http://localhost.evil.example" } })).status, 403);
+  assert.equal((await call("GET", "/api/health", { headers: { Host: "evil.example" } })).status, 403);
+  assert.equal((await call("PUT", "/api/config", { headers: { "X-MnM": "0" }, body: {} })).status, 403);
+  assert.equal((await call("GET", "/api/health", { headers: { Origin: "t3code://app" } })).status, 200);
+  assert.equal((await call("OPTIONS", "/api/config", { headers: { Origin: "http://localhost:5173" } })).status, 204);
+  assert.equal((await call("OPTIONS", "/api/config", { headers: { Origin: "https://evil.example" } })).status, 403);
+});
+
+test("config: unknown keys and wrong types are rejected, only overrides are stored", async () => {
+  for (const bad of [{ nope: 1 }, { workers: "4" }, { quotaFloor: { council: 101 } }, { roles: { council: "x" } }, { effort: { worker: { easy: 1 } } }, [1]])
+    assert.equal((await call("PUT", "/api/config", { body: bad })).status, 400, JSON.stringify(bad));
+  const r = await call("PUT", "/api/config", { body: { workers: 2, roles: { worker: ["*deepseek*"] } } });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.workers, 2);
+  assert.deepEqual(r.json.roles.worker, ["*deepseek*"]);
+  assert.ok(r.json.roles.council.length > 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "swarm.json"), "utf8")), { workers: 2, roles: { worker: ["*deepseek*"] } });
+});
+
+test("a run id cannot leave the runs folder", async () => {
+  fs.writeFileSync(path.join(dir, "secret.jsonl"), '{"type":"start"}\n');
+  for (const id of ["..%2Fsecret", "%2e%2e%2fsecret", "a.b", "A", "x".repeat(65), "%ZZ"])
+    assert.equal((await call("GET", `/api/runs/${id}`)).status, 400, id);
+  assert.equal((await call("GET", "/api/runs/nothing-here")).status, 404);
+});
+
+test("the stream waits for half-written lines and picks up new files and a missing folder", async () => {
+  const got = [];
+  const req = http.get({ host: "127.0.0.1", port, path: "/api/stream" }, (res) => {
+    res.on("data", (c) => got.push(...[...c.toString().matchAll(/^data: (.*)$/gm)].map((m) => JSON.parse(m[1]))));
+  });
+  await wait(100);
+  fs.mkdirSync(path.join(dir, "runs"));
+  const f = path.join(dir, "runs", "r1.jsonl");
+  fs.writeFileSync(f, '{"type":"phase","phase":"plan"}\n{"type":"ph');
+  await wait(150);
+  assert.deepEqual(got.map((g) => g.event.phase), ["plan"]);
+  fs.appendFileSync(f, 'ase","phase":"build"}\n');
+  await wait(150);
+  req.destroy();
+  assert.deepEqual(got.map((g) => [g.run, g.event.phase]), [["r1", "plan"], ["r1", "build"]]);
+  assert.equal((await call("GET", "/api/runs/r1")).json.events.length, 2);
+});

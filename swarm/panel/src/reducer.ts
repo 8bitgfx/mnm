@@ -1,0 +1,252 @@
+// Turns a run's event list into display state. Pure: no store, no network.
+import type {
+  DebateEvent,
+  EndEvent,
+  GateResult,
+  JobEvent,
+  PlanLane,
+  SaidEvent,
+  SwarmEvent,
+  ThinkingEvent,
+} from "./types";
+
+export type JobStatus = "working" | "retrying" | "done" | "failed";
+
+export interface Question {
+  readonly id: string;
+  readonly wait: string | null;
+  readonly title: string;
+  readonly choices: ReadonlyArray<{ readonly value: string; readonly label: string }>;
+  readonly open: boolean;
+  readonly choice: string | null;
+  readonly at: string;
+}
+
+export interface Job {
+  readonly id: string;
+  readonly lane: string;
+  readonly label: string;
+  readonly model: string | null;
+  readonly difficulty: string | null;
+  readonly status: JobStatus;
+  readonly text: unknown;
+  readonly seconds: number | null;
+  readonly thread: string | null;
+  readonly why: string | null;
+  readonly plain: string | null;
+  readonly firstAt: string;
+  readonly lastAt: string;
+}
+
+export interface Gate {
+  readonly name: string;
+  readonly ok: boolean;
+  readonly results: ReadonlyArray<GateResult>;
+  readonly at: string;
+}
+
+export interface RunState {
+  readonly goal: string | null;
+  readonly project: string | null;
+  readonly branch: string | null;
+  readonly t3RunId: string | null;
+  readonly startedAt: string | null;
+  readonly endedAt: string | null;
+  readonly phase: string | null;
+  readonly ok: boolean | null;
+  readonly questions: ReadonlyArray<Question>;
+  readonly planSummary: string | null;
+  readonly lanes: ReadonlyArray<PlanLane>;
+  readonly plannedTasks: number;
+  readonly jobs: ReadonlyArray<Job>;
+  readonly said: ReadonlyArray<SaidEvent>;
+  /** AIs at work that have not reported yet. */
+  readonly thinking: ReadonlyArray<ThinkingEvent>;
+  readonly debates: ReadonlyArray<DebateEvent>;
+  readonly gates: ReadonlyArray<Gate>;
+  readonly end: EndEvent | null;
+  readonly lastAt: string | null;
+}
+
+export const emptyRun: RunState = {
+  goal: null,
+  project: null,
+  branch: null,
+  t3RunId: null,
+  startedAt: null,
+  endedAt: null,
+  phase: null,
+  ok: null,
+  questions: [],
+  planSummary: null,
+  lanes: [],
+  plannedTasks: 0,
+  jobs: [],
+  said: [],
+  thinking: [],
+  debates: [],
+  gates: [],
+  end: null,
+  lastAt: null,
+};
+
+const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
+
+function normalizeChoices(raw: ReadonlyArray<unknown> | undefined): Question["choices"] {
+  const out: { value: string; label: string }[] = [];
+  for (const c of raw ?? []) {
+    if (typeof c === "string") out.push({ value: c, label: c });
+    else if (c && typeof c === "object") {
+      const o = c as Record<string, unknown>;
+      const value = str(o.value) ?? str(o.id) ?? str(o.choice) ?? str(o.label);
+      const label = str(o.label) ?? str(o.title) ?? value;
+      if (value && label) out.push({ value, label });
+    }
+  }
+  return out;
+}
+
+function jobStatus(state: unknown): JobStatus {
+  return state === "done" || state === "failed" || state === "retrying" ? state : "working";
+}
+
+function upsert<T>(list: ReadonlyArray<T>, match: (item: T) => boolean, make: (old: T | null) => T) {
+  const i = list.findIndex(match);
+  if (i < 0) return [...list, make(null)];
+  const next = list.slice();
+  next[i] = make(list[i] as T);
+  return next;
+}
+
+export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
+  const at = typeof e.at === "string" ? e.at : "";
+  const base = { ...s, lastAt: at || s.lastAt };
+  switch (e.type) {
+    case "start":
+      return {
+        ...base,
+        goal: str(e.goal) ?? s.goal,
+        project: str(e.project) ?? s.project,
+        branch: str(e.branch) ?? s.branch,
+        t3RunId: str(e.runId) ?? s.t3RunId,
+        startedAt: s.startedAt ?? at,
+      };
+    case "phase":
+      return { ...base, phase: str(e.phase) ?? s.phase, startedAt: s.startedAt ?? at };
+    case "said":
+      return {
+        ...base,
+        said: [...s.said, e],
+        thinking: s.thinking.filter((t) => t.who !== e.who),
+        startedAt: s.startedAt ?? at,
+      };
+    case "thinking":
+      return { ...base, thinking: [...s.thinking.filter((t) => t.who !== e.who), e] };
+    case "debate":
+      return { ...base, debates: [...s.debates, e] };
+    case "question": {
+      if (typeof e.id !== "string") return base;
+      const questions = upsert(
+        s.questions,
+        (q) => q.id === e.id,
+        (old) => {
+          const choices = normalizeChoices(e.choices);
+          const answered = e.state === "answered" || (e.state == null && e.choice != null);
+          return {
+            id: e.id,
+            wait: str(e.wait) ?? old?.wait ?? null,
+            title: str(e.title) ?? old?.title ?? "A question",
+            choices: choices.length > 0 ? choices : (old?.choices ?? []),
+            open: !answered,
+            choice: str(e.choice) ?? old?.choice ?? null,
+            at: old?.at ?? at,
+          };
+        },
+      );
+      return { ...base, questions };
+    }
+    case "plan": {
+      const lanes = Array.isArray(e.lanes) ? e.lanes : s.lanes;
+      const plannedTasks = lanes.reduce((n, l) => n + (l.tasks?.length ?? 0), 0);
+      return { ...base, planSummary: str(e.summary) ?? s.planSummary, lanes, plannedTasks };
+    }
+    case "job": {
+      const j: JobEvent = e;
+      if (typeof j.job !== "string") return base;
+      const jobs = upsert(
+        s.jobs,
+        (x) => x.id === j.job,
+        (old) => ({
+          id: j.job,
+          lane: str(j.lane) ?? old?.lane ?? "council",
+          label: str(j.label) ?? old?.label ?? j.job,
+          model: str(j.model) ?? old?.model ?? null,
+          difficulty: str(j.difficulty) ?? old?.difficulty ?? null,
+          status: jobStatus(j.state),
+          text: j.text ?? old?.text ?? null,
+          seconds: typeof j.seconds === "number" ? j.seconds : (old?.seconds ?? null),
+          thread: str(j.thread) ?? old?.thread ?? null,
+          why: str(j.why) ?? old?.why ?? null,
+          plain: str(j.plain) ?? old?.plain ?? null,
+          firstAt: old?.firstAt ?? at,
+          lastAt: at,
+        }),
+      );
+      return { ...base, jobs, startedAt: s.startedAt ?? at };
+    }
+    case "gate": {
+      if (typeof e.name !== "string") return base;
+      const gates = upsert(
+        s.gates,
+        (g) => g.name === e.name,
+        () => ({ name: e.name, ok: e.ok === true, results: e.results ?? [], at }),
+      );
+      return { ...base, gates };
+    }
+    case "end":
+      return {
+        ...base,
+        end: e,
+        thinking: [],
+        endedAt: at || s.endedAt,
+        ok: e.ok === true,
+        phase: "done",
+        branch: str(e.branch) ?? s.branch,
+      };
+    default:
+      return base;
+  }
+}
+
+export function reduceEvents(events: ReadonlyArray<SwarmEvent>): RunState {
+  let s = emptyRun;
+  for (const e of events) s = reduceEvent(s, e);
+  return s;
+}
+
+export function isSwarmEvent(v: unknown): v is SwarmEvent {
+  return !!v && typeof v === "object" && typeof (v as { type?: unknown }).type === "string";
+}
+
+export function jobCounts(s: RunState) {
+  const total = Math.max(s.jobs.length, s.plannedTasks);
+  const done = s.jobs.filter((j) => j.status === "done").length;
+  const failed = s.jobs.filter((j) => j.status === "failed").length;
+  const working = s.jobs.filter((j) => j.status === "working" || j.status === "retrying").length;
+  return { total, done, failed, working };
+}
+
+export function openQuestions(s: RunState): ReadonlyArray<Question> {
+  return s.questions.filter((q) => q.open);
+}
+
+export function isRunning(s: RunState): boolean {
+  return s.startedAt !== null && s.endedAt === null;
+}
+
+export function elapsedSeconds(s: RunState, nowMs: number): number {
+  if (!s.startedAt) return 0;
+  const start = Date.parse(s.startedAt);
+  const end = s.endedAt ? Date.parse(s.endedAt) : nowMs;
+  return Number.isFinite(start) && Number.isFinite(end) ? Math.max(0, (end - start) / 1000) : 0;
+}

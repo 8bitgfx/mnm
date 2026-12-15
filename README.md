@@ -28,6 +28,8 @@ MnM is a skill you install into your agent. It doesn't tell the agent how to thi
 - **A small team.** Four review roles, each fed a bias-separated packet (`memory.py packet`): the **Scout** finds what is already known, the **Reviewer** checks proofs, code and numbers, the **Referee** hunts for success theater, and the **Socratic Questioner** keeps asking what the result actually shows, as long as the questions keep changing decisions. Reviews can come from another model family, so they don't share your agent's blind spots.
 - **A panel you can talk to.** Watch the live runs chart, Referee checklist, question tree, council cards, inline traced charts and per-session history, or step in directly: `@scout`, `@reviewer`, `@referee` or `@questioner` in the panel gets a reply from that role; anything else reaches the Builder before its turn ends. Includes cards for choosing models, confirming a plan or saving an API key to the OS vault (DPAPI, Keychain, Secret Service), and chimes when it needs you.
 - **Memory that can change its mind.** Every claim is labelled measured, proved or untested. A proof counts only once it is checked. New contradicting evidence reopens a settled finding.
+- **It asks before it guesses, and remembers what you said.** Consult opens with a short grill: 2 to 4 quick questions about the decisions that change the work (pick one, pick several, or yes/no in the panel), the agent's recommendation first. Your answers are saved as decisions, and corrections ("always X", "never Y") as standing rules, per project or for every project. Every reviewer sees them, so work that breaks one is flagged and nobody asks twice.
+- **Any model OpenCode can run, free ones included.** Name models as `opencode:<provider>/<model>`. List cheap or free models and allow the Scout to use them (`--cheap-roles scout`) to save frontier tokens on searching; the Reviewer, Socratic Questioner and Referee always stay on your frontier models.
 - **Room to grow.** Agents can write their own checks in `.mnm/tools/`. A new check is trusted only after it catches a planted error and passes a clean case (`checks.py custom --validate`).
 
 Works with Claude Code, Codex, Gemini CLI, Cursor, Antigravity and OpenCode. Needs Python 3.9+ and Node 18+.
@@ -67,6 +69,16 @@ Then open your project and tell your agent one of these:
 > Use mnm. Audit this trading strategy backtest for lookahead, selection bias and real sample size.
 >
 > Use mnm. Explain what this repo does, how it was measured and who should care.
+
+## The swarm, inside T3 Code
+
+A council plans and checks, managers split the work, cheap fast models build it, and you watch it all in a panel next to your chats. You need [T3 Code](https://github.com/pingdotgg/t3code) 0.1.16 or newer, git and Node 22.
+
+Let your agent set it up. Paste this into any agent:
+
+> Set up the MnM swarm for me. Run `npx -y github:8bitgfx/mnm swarm setup` (it can take 10 minutes, so run it in the background), fix anything it complains about, then tell me the steps it says only I can do.
+
+It is safe to run again, for example after a T3 Code update. How it works: [docs/SWARM.md](docs/SWARM.md).
 
 ## Modes and domains
 

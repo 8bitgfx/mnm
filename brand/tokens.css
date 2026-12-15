@@ -1,0 +1,61 @@
+/* MnM brand tokens. Light by default; dark with .dark on a parent. Same values as tokens.json. */
+:root {
+  --mnm-neutral-50: #f7f8f8;
+  --mnm-neutral-100: #edefef;
+  --mnm-neutral-200: #dadedf;
+  --mnm-neutral-300: #bfc5c7;
+  --mnm-neutral-400: #a3aaad;
+  --mnm-neutral-500: #7a8185;
+  --mnm-neutral-600: #5d6467;
+  --mnm-neutral-700: #434a4d;
+  --mnm-neutral-800: #343a3c;
+  --mnm-neutral-900: #1e2123;
+  --mnm-neutral-950: #121415;
+
+  --mnm-bg: #f7f8f8;
+  --mnm-surface: #edefef;
+  --mnm-line: #dadedf;
+  --mnm-muted: #5d6467;
+  --mnm-text: #121415;
+  --mnm-plan: #3e5fbf;
+  --mnm-build: #14855f;
+  --mnm-check: #bd7a0e;
+  --mnm-success: #117453;
+  --mnm-warning: #875405;
+  --mnm-error: #c0362b;
+
+  --mnm-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mnm-size-small: 14px;
+  --mnm-size-body: 15px;
+  --mnm-size-lead: 18px;
+  --mnm-size-title: 22px;
+  --mnm-size-figure: 24px;
+  --mnm-size-display: 48px;
+
+  --mnm-radius-small: 4px;
+  --mnm-radius-control: 6px;
+  --mnm-radius-card: 8px;
+  --mnm-radius-sheet: 10px;
+  --mnm-cut: 14px 8px; /* the 30 degree corner: 14 across, 8 down, with corner-shape: bevel */
+
+  --mnm-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --mnm-time-press: 150ms;
+  --mnm-time-move: 400ms;
+  --mnm-time-progress: 1200ms;
+}
+.dark {
+  --mnm-bg: #121415;
+  --mnm-surface: #1e2123;
+  --mnm-line: #343a3c;
+  --mnm-muted: #a3aaad;
+  --mnm-text: #f1f3f3;
+  --mnm-plan: #8ca5f2;
+  --mnm-build: #3fbf95;
+  --mnm-check: #e8ae4c;
+  --mnm-success: #3fbf95;
+  --mnm-warning: #e8ae4c;
+  --mnm-error: #f0796c;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --mnm-time-press: 0ms; --mnm-time-move: 0ms; --mnm-time-progress: 0ms; }
+}

@@ -1,0 +1,22 @@
+import { createContext, useContext } from "react";
+
+export interface Project {
+  readonly name: string;
+  readonly path: string;
+}
+
+/** What the place the panel lives in can do: T3 Code itself, or a plain browser page. */
+export interface Host {
+  readonly projects: ReadonlyArray<Project>;
+  /** The project the user is looking at. */
+  readonly current: string | null;
+  /** Opens the computer's own folder window. Null when the user cancels. */
+  readonly pickFolder: (from: string | null) => Promise<string | null>;
+  readonly hide?: () => void;
+}
+
+const None: Host = { projects: [], current: null, pickFolder: async () => null };
+export const HostContext = createContext<Host>(None);
+export const useHost = () => useContext(HostContext);
+
+export const folderName = (p: string) => p.split(/[\\/]/).findLast(Boolean) ?? p;

@@ -1,0 +1,29 @@
+// Runs the T3 CLI, without a shell.
+import { execFile, execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+/** On Windows it skips cmd.exe, which would mangle quotes and line breaks in the goal. */
+function launch(args) {
+  const launcher = path.join(os.homedir(), ".t3", "bin", "t3.cmd");
+  if (process.platform === "win32" && fs.existsSync(launcher)) {
+    const line = fs.readFileSync(launcher, "utf8").split(/\r?\n/).find((l) => /^"[^"]+\.exe" "/i.test(l));
+    if (!line) throw new Error(`Could not read ${launcher}. Open T3 Code once to update it.`);
+    const [exe, script] = [...line.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    return { exe, args: [script, ...args], env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", T3CODE_DESKTOP_CLI_LAUNCHER: "1" } };
+  }
+  return { exe: "t3", args, env: process.env };
+}
+
+export function t3(args) {
+  const l = launch(args);
+  return execFileSync(l.exe, l.args, { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: l.env });
+}
+
+export function t3Async(args) {
+  const l = launch(args);
+  return new Promise((resolve, reject) =>
+    execFile(l.exe, l.args, { encoding: "utf8", windowsHide: true, timeout: 60000, env: l.env }, (e, stdout, stderr) =>
+      e ? reject(new Error((stderr || e.message).trim())) : resolve(stdout)));
+}

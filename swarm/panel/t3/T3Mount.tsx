@@ -1,0 +1,106 @@
+// The only file that touches T3 Code's own state. `node swarm/panel/t3/add.mjs <t3code checkout>` copies it in.
+import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+
+import { useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
+import { useProjects } from "~/state/entities";
+import { HostContext, type Host } from "./host";
+import { loadActiveRun, refreshModels, startLive } from "./live";
+import { useMediaQuery } from "./media";
+import { PanelBody, Rail } from "./PanelBody";
+import { clampWidth, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, useActiveRunId, useInspectorData, useInspectorUi } from "./store";
+import { useMountEffect } from "./useMountEffect";
+import "./mnm.css";
+
+const RAIL_WIDTH = 50;
+
+function Resizer() {
+  const width = useInspectorUi((s) => s.width);
+  const setWidth = useInspectorUi((s) => s.setWidth);
+  const drag = useRef<{ x: number; width: number } | null>(null);
+  const end = () => {
+    drag.current = null;
+  };
+  const onKey = (e: KeyboardEvent) => {
+    const step = e.key === "ArrowLeft" ? 24 : e.key === "ArrowRight" ? -24 : 0;
+    if (!step) return;
+    e.preventDefault();
+    setWidth(width + step);
+  };
+  return (
+    <div
+      className="m-resize"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize"
+      aria-valuemin={PANEL_MIN_WIDTH}
+      aria-valuemax={PANEL_MAX_WIDTH}
+      aria-valuenow={width}
+      tabIndex={0}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { x: e.clientX, width };
+      }}
+      onPointerMove={(e) => {
+        if (drag.current) setWidth(drag.current.width + drag.current.x - e.clientX);
+      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onKeyDown={onKey}
+    />
+  );
+}
+
+/** The swarm panel, docked on the right of T3 Code's window next to every chat. */
+export function SwarmInspectorMount() {
+  const target = useActiveProjectTarget();
+  const all = useProjects();
+  const open = useInspectorUi((s) => s.open);
+  const width = useInspectorUi((s) => s.width);
+  const setOpen = useInspectorUi((s) => s.setOpen);
+  const up = useInspectorData((s) => s.server === "up");
+  const shown = useInspectorData((s) => s.eventsRun);
+  const hasModels = useInspectorData((s) => s.models !== null);
+  const active = useActiveRunId();
+  // In a small window it floats over the chat instead of squeezing it.
+  const narrow = useMediaQuery("(max-width: 1099px)");
+  useMountEffect(() => startLive());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the run the panel should show
+  useEffect(() => {
+    if (up && active !== null && active !== shown) void loadActiveRun().catch(() => {});
+  }, [up, active, shown]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the model list once the server is up
+  useEffect(() => {
+    if (up && !hasModels) void refreshModels().catch(() => {});
+  }, [up, hasModels]);
+
+  const taken = open && !narrow ? width : RAIL_WIDTH;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells T3's window-pinned buttons how much room the dock takes
+  useEffect(() => {
+    document.documentElement.style.setProperty("--mnm-dock", `${taken}px`);
+  }, [taken]);
+
+  const current = target?.cwd ?? null;
+  const host = useMemo<Host>(
+    () => ({
+      projects: [...new Map(all.map((p) => [p.workspaceRoot, { name: p.title, path: p.workspaceRoot }])).values()],
+      current,
+      pickFolder: async (from) =>
+        (await window.desktopBridge?.pickFolder(from ? { initialPath: from } : undefined)) ?? null,
+      hide: () => setOpen(false),
+    }),
+    [all, current, setOpen],
+  );
+  return (
+    <HostContext value={host}>
+      <aside aria-label="Swarm" data-mnm="" className="m-dock" data-open={open || undefined} data-narrow={narrow || undefined} style={{ width: taken }}>
+        <div className="m-dock-rail" inert={open}>
+          <Rail />
+        </div>
+        <div className="m-dock-body" inert={!open} style={{ width: clampWidth(width) }}>
+          {narrow ? null : <Resizer />}
+          <PanelBody />
+        </div>
+      </aside>
+    </HostContext>
+  );
+}

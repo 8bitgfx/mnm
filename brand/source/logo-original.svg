@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <g id="background">
+    <path fill="#121415" d="M4 0H1020V1024H4Z"/>
+  </g>
+  <g id="upper-return">
+    <path fill="#fff" d="M505 210 592 160 796 280V650L710 700 624 650 710 600V328Z"/>
+  </g>
+  <g id="left-angular-link">
+    <path fill="#fff" d="M251 480 571 328 657 381V483L571 432 335 570V800L251 757Z"/>
+  </g>
+  <g id="lower-return">
+    <path fill="#fff" d="M408 576 503 536V640L732 771 934 670V757L730 872 408 686Z"/>
+  </g>
+  <g id="detached-terminal-facets">
+    <path fill="#fff" d="M393 274 455 238 541 288 393 377Z"/>
+    <path fill="#fff" d="M847 472 934 521V620L847 670Z"/>
+    <path fill="#fff" d="M387 734 541 821 453 872 387 833Z"/>
+  </g>
+</svg>

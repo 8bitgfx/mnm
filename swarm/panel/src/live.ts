@@ -1,0 +1,103 @@
+// Keeps the data store in step with the server: runs list, selected run, stream.
+import { api } from "./api";
+import { resolveRunId, useInspectorData, useInspectorUi } from "./store";
+import type { SwarmEvent } from "./types";
+
+const MAX_DELAY = 15000;
+
+function data() {
+  return useInspectorData.getState();
+}
+function base() {
+  return useInspectorUi.getState().baseUrl;
+}
+
+export async function refreshRuns(): Promise<void> {
+  const runs = await api.runs(base());
+  data().setRuns(runs);
+}
+
+export async function loadActiveRun(): Promise<void> {
+  const id = resolveRunId(useInspectorUi.getState().selectedRun, data().runs);
+  if (!id) {
+    data().loadRun("", []);
+    return;
+  }
+  const res = await api.run(base(), id);
+  // The user may have switched run while this was loading.
+  const current = resolveRunId(useInspectorUi.getState().selectedRun, data().runs);
+  if (current === id) data().loadRun(id, res.events);
+}
+
+export async function refreshModels(): Promise<void> {
+  const [models, config] = await Promise.all([api.models(base()), api.config(base())]);
+  data().setModels(models);
+  data().setConfig(config);
+}
+
+/** Starts the stream. Returns a stop function. */
+export function startLive(): () => void {
+  let source: EventSource | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let delay = 1000;
+  let stopped = false;
+  let runsTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const scheduleRunsRefresh = () => {
+    if (runsTimer) return;
+    runsTimer = setTimeout(() => {
+      runsTimer = null;
+      void refreshRuns()
+        .then(loadActiveRun)
+        .catch(() => {});
+    }, 300);
+  };
+
+  const connect = () => {
+    if (stopped) return;
+    const url = `${base()}/api/stream`;
+    const es = new EventSource(url);
+    source = es;
+    es.onopen = () => {
+      delay = 1000;
+      data().setServer("up");
+      // Anything could have happened while we were away.
+      void refreshRuns()
+        .then(loadActiveRun)
+        .catch(() => {});
+    };
+    es.onmessage = (msg) => {
+      let payload: unknown;
+      try {
+        payload = JSON.parse(msg.data);
+      } catch {
+        return;
+      }
+      if (!payload || typeof payload !== "object") return;
+      const { run, event } = payload as { run?: unknown; event?: unknown };
+      if (typeof run !== "string" || !event) return;
+      const known = data().runs.some((r) => r.id === run);
+      const shown = data().push(run, event as SwarmEvent);
+      // A new run or a status change shows up in the picker.
+      const type = (event as { type?: unknown }).type;
+      if (!known || type === "start" || type === "phase" || type === "end") scheduleRunsRefresh();
+      if (!shown && !known) scheduleRunsRefresh();
+    };
+    es.onerror = () => {
+      es.close();
+      if (source === es) source = null;
+      data().setServer("down");
+      if (stopped) return;
+      timer = setTimeout(connect, delay);
+      delay = Math.min(MAX_DELAY, delay * 2);
+    };
+  };
+
+  connect();
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    if (runsTimer) clearTimeout(runsTimer);
+    source?.close();
+  };
+}

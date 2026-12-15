@@ -1,0 +1,128 @@
+// Branches, commits and merges. Agents write files; only this code commits and merges.
+import fs from "node:fs";
+import path from "node:path";
+import { home } from "./config.mjs";
+import { git } from "./shell.mjs";
+import { ciFile, detect, dodges, runChecks } from "./gates.mjs";
+
+const ME = ["-c", "user.name=MnM", "-c", "user.email=mnm@localhost", "-c", "commit.gpgsign=false"];
+export const EVIL = "tests/evil";
+const treeDir = (run, name) => path.join(home(), "trees", run, name);
+const same = (a, b) => { const n = (p) => fs.realpathSync.native(p).replace(/\\/g, "/").toLowerCase(); try { return n(a) === n(b); } catch { return false; } };
+
+const queues = new Map();
+/** One git change at a time per repository: parallel merges would trip over each other's locks. */
+function locked(key, fn) {
+  const p = (queues.get(key) ?? Promise.resolve()).then(fn, fn);
+  queues.set(key, p.catch(() => {}));
+  return p;
+}
+
+export async function open(project, run) {
+  if (!fs.existsSync(project)) throw new Error(`No folder at ${project}`);
+  const root = await git(project, "rev-parse", "--show-toplevel").catch(() => { throw new Error(`${project} is not a git repository. Run "git init" and make a first commit.`); });
+  const base = await git(root, "rev-parse", "HEAD").catch(() => { throw new Error(`${project} has no commits yet. Make a first commit, so there is something to branch from.`); });
+  const dirty = (await git(root, "status", "--porcelain")).split("\n").filter(Boolean).length;
+  return { root, base, dirty, main: await branch(root, run, "main", base) };
+}
+
+export function branch(root, run, name, from) {
+  return locked(root, async () => {
+    const dir = treeDir(run, name), br = `mnm/${run}/${name}`;
+    if (!fs.existsSync(dir)) {
+      await git(root, "worktree", "prune");
+      const exists = await git(root, "rev-parse", "--verify", "-q", `refs/heads/${br}`).then(() => true, () => false);
+      await git(root, "worktree", "add", "-q", ...(exists ? [dir, br] : ["-b", br, dir, from]));
+    }
+    return { dir, branch: br };
+  });
+}
+
+/** Commits what an agent left in its own copy. Refuses a folder that isn't a copy of this project. */
+export async function collect(root, worktree, base, message) {
+  const trees = (await git(root, "worktree", "list", "--porcelain")).split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
+  const dir = trees.find((t) => same(t, worktree));
+  if (!dir) throw new Error(`The agent reported ${worktree}, which is not a copy of this project.`);
+  if (same(dir, root)) throw new Error("The agent worked in your own folder instead of its copy.");
+  await git(dir, "add", "-A", "--", ".", ":(exclude).mnm", ":(exclude).drip");
+  if (await git(dir, "status", "--porcelain", "--untracked-files=no")) await git(dir, ...ME, "commit", "-q", "-m", message);
+  const head = await git(dir, "rev-parse", "HEAD");
+  const from = await git(dir, "merge-base", head, base);
+  return { dir, head, from, changed: (await git(dir, "diff", "--name-only", `${from}..${head}`)).split("\n").filter(Boolean) };
+}
+
+/** Commit, look for dodged checks, then run the real ones. */
+export async function inspect(root, worktree, base, message, opts) {
+  const c = await collect(root, worktree, base, message);
+  if (!c.changed.length) return { ...c, ok: false, problem: "Nothing was changed." };
+  const bad = dodges(await git(c.dir, "diff", `${c.from}..${c.head}`), await git(c.dir, "diff", "--name-status", `${c.from}..${c.head}`));
+  if (bad.length) return { ...c, ok: false, problem: `These changes dodge the checks. Fix the cause instead:\n${bad.join("\n")}` };
+  const g = await runChecks(c.dir, opts);
+  return { ...c, ok: g.ok, problem: g.ok ? "" : g.results.filter((r) => !r.ok && !r.known).map((r) => `### ${r.name} failed\n${r.log}`).join("\n\n") };
+}
+
+export function mergeInto(target, commit, message) {
+  return locked(target, async () => {
+    try {
+      await git(target, ...ME, "merge", "--no-ff", "-q", "-m", message, commit);
+      return { ok: true, problem: "" };
+    } catch (e) {
+      const files = await git(target, "diff", "--name-only", "--diff-filter=U").catch(() => "");
+      await git(target, "merge", "--abort").catch(() => {});
+      return { ok: false, problem: files ? `It conflicts with newer work in: ${files.replace(/\n/g, ", ")}` : e.message };
+    }
+  });
+}
+
+/** Puts the hidden tests, exactly as their author wrote them, onto a branch. */
+export async function plantEvil(dir, commit, drop = []) {
+  await git(dir, "rm", "-rqf", "--ignore-unmatch", EVIL);
+  await git(dir, "checkout", commit, "--", EVIL);
+  for (const f of drop) if (f.startsWith(EVIL + "/")) await git(dir, "rm", "-qf", "--ignore-unmatch", "--", f);
+  if (await git(dir, "status", "--porcelain", "--untracked-files=no")) await git(dir, ...ME, "commit", "-q", "-m", "Add harsh tests");
+  return fs.existsSync(path.join(dir, EVIL)) ? fs.readdirSync(path.join(dir, EVIL)).length : 0;
+}
+
+export async function addCi(dir) {
+  if (!detect(dir).missing.includes("ci")) return false;
+  const text = ciFile(dir);
+  if (!text) return false;
+  fs.mkdirSync(path.join(dir, ".github/workflows"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".github/workflows/ci.yml"), text);
+  await git(dir, "add", ".github/workflows/ci.yml");
+  await git(dir, ...ME, "commit", "-q", "-m", "Add CI");
+  return true;
+}
+
+/** Drops findings that point at nothing: a wrong file, or a line past its end. */
+export function realFindings(dir, findings) {
+  return findings.filter((f) => {
+    const p = path.resolve(dir, f.file);
+    if (!p.startsWith(path.resolve(dir)) || !fs.existsSync(p) || !fs.statSync(p).isFile()) return false;
+    return f.line >= 1 && f.line <= fs.readFileSync(p, "utf8").split("\n").length;
+  });
+}
+
+export async function close(root, run) {
+  const dir = path.join(home(), "trees", run);
+  if (!fs.existsSync(dir)) return;
+  for (const d of fs.readdirSync(dir)) await git(root, "worktree", "remove", "--force", path.join(dir, d)).catch(() => {});
+  // Best effort: a program an agent left running can hold a folder open, and that must not fail a finished run.
+  await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+}
+
+export const stat = (dir, base) => git(dir, "diff", "--shortstat", `${base}..HEAD`);
+
+/** Messages between parts, oldest first: for one lane, or all of them. They live in the event log, so the panel shows them too. */
+export function board(run, lane) {
+  let text = "";
+  try { text = fs.readFileSync(path.join(home(), "runs", `${run}.jsonl`), "utf8"); } catch {}
+  const all = text.split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+  return [...new Set(all.filter((e) => e.type === "debate" && e.lanes && (!lane || e.lanes.includes(lane))).map((e) => `${e.from}: ${e.text}`))];
+}
+
+/** One line per event. The board reads this file. */
+export function note(run, event) {
+  const dir = path.join(home(), "runs"); fs.mkdirSync(dir, { recursive: true });
+  fs.appendFileSync(path.join(dir, `${run}.jsonl`), JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n");
+}

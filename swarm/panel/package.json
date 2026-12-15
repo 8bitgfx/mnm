@@ -1,0 +1,24 @@
+{
+  "name": "mnm-swarm-panel",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "test": "node --test test.mjs"
+  },
+  "overrides": {
+    "rolldown": "1.2.19"
+  },
+  "devDependencies": {
+    "@babel/core": "7.29.20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "babel-plugin-react-compiler": "0.0.0-experimental-a1856f3-20260507",
+    "lucide-react": "^0.564.0",
+    "react": "^19",
+    "react-dom": "^19",
+    "typescript": "^5.9",
+    "vite": "8.3.8",
+    "zustand": "^5"
+  }
+}

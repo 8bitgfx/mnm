@@ -1,0 +1,120 @@
+// The panel's small building blocks.
+import { useId } from "react";
+
+import { brandOf } from "./brands";
+import type { Progress } from "./cast";
+import { useGlide } from "./motion";
+
+/** The company's real logo on its own app icon colour. */
+export function AiLogo({ model, size = 32 }: { model: string | null; size?: number }) {
+  const b = brandOf(model);
+  return (
+    <span className="m-logo" style={{ width: size, height: size, background: b?.tile ?? "#8e8e93" }} role="img" aria-label={b?.name ?? "AI"}>
+      {b ? (
+        <img src={b.art} alt="" draggable={false} />
+      ) : (
+        <span style={{ fontSize: size * 0.45 }} aria-hidden>
+          {(model?.split(/[:/]/).pop() ?? "?").charAt(0).toUpperCase()}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export const STEPS = [
+  { key: "plan", label: "Plan", color: "var(--m-plan)" },
+  { key: "build", label: "Build", color: "var(--m-green)" },
+  { key: "check", label: "Check", color: "var(--m-orange)" },
+] as const;
+
+const R = 14.5;
+const point = (deg: number) => {
+  const a = ((deg - 90) * Math.PI) / 180;
+  return `${50 + R * Math.cos(a)} ${50 + R * Math.sin(a)}`;
+};
+
+/** One ring in three parts: plan, build, check, parted by the mark's 30 degree cut. Drawn in a 100 by 100 box. */
+export function Ring({ value, width = 3.6 }: { value: Progress; width?: number }) {
+  const cut = useId();
+  return (
+    <>
+      <mask id={cut} maskUnits="userSpaceOnUse" x={30} y={30} width={40} height={40}>
+        <rect x={30} y={30} width={40} height={40} fill="#fff" />
+        {STEPS.map(({ key }, i) => (
+          <path key={key} d={`M50 ${50 - R}m-4 -6.93l8 13.86`} transform={`rotate(${i * 120} 50 50)`} stroke="#000" strokeWidth={width * 0.54} />
+        ))}
+      </mask>
+      <g mask={`url(#${cut})`} strokeWidth={width}>
+        {STEPS.map(({ key, color }, i) => {
+          const d = `M${point(i * 120)}A${R} ${R} 0 0 1 ${point(i * 120 + 120)}`;
+          return (
+            <g key={key} stroke={color}>
+              <path className="m-arc off" d={d} />
+              <path className="m-arc" d={d} pathLength={1} strokeDasharray="1 2" strokeDashoffset={1 - value[key]} opacity={value[key] > 0 ? 1 : 0} />
+            </g>
+          );
+        })}
+      </g>
+    </>
+  );
+}
+
+/** The MnM mark (brand/mark.svg) in the middle of the ring while nothing runs. */
+export function Mark({ on }: { on: boolean }) {
+  return (
+    <path
+      className="m-mark"
+      data-on={on || undefined}
+      transform="translate(50 50) scale(0.02) translate(-380 -388)"
+      d="M292.5 50L379.5 0L583.5 120L583.5 490L497.5 540L411.5 490L497.5 440L497.5 168ZM38.5 320L358.5 168L444.5 221L444.5 323L358.5 272L122.5 410L122.5 640L38.5 597ZM195.5 416L290.5 376L290.5 480L519.5 611L721.5 510L721.5 597L517.5 712L195.5 526ZM180.5 114L242.5 78L328.5 128L180.5 217ZM634.5 312L721.5 361L721.5 460L634.5 510ZM174.5 574L328.5 661L240.5 712L174.5 673Z"
+    />
+  );
+}
+
+/** The whole job as one number in the middle, counting to its new value. */
+export function Total({ value }: { value: Progress }) {
+  const shown = Math.round(useGlide(((value.plan + value.build + value.check) / 3) * 100));
+  return (
+    <text className="m-total" x={50} y={53}>
+      {shown}%
+    </text>
+  );
+}
+
+/** A small ring for one number, such as quota left. */
+export function Gauge({ percent }: { percent: number }) {
+  const length = 2 * Math.PI * 12;
+  const color =
+    percent >= 40 ? "var(--m-green)" : percent >= 15 ? "var(--m-orange)" : "var(--m-red)";
+  return (
+    <svg width={36} height={36} viewBox="0 0 32 32" role="img" aria-label={`${percent}% left`}>
+      <g stroke={color} strokeWidth={3}>
+        <circle className="m-ring m-track" cx={16} cy={16} r={12} />
+        <circle
+          className="m-ring"
+          cx={16}
+          cy={16}
+          r={12}
+          strokeDasharray={length}
+          strokeDashoffset={length * (1 - percent / 100)}
+        />
+      </g>
+      <text x={16} y={19.4} textAnchor="middle" fontSize={9.5} fontWeight={600} fill="currentColor">
+        {percent}
+      </text>
+    </svg>
+  );
+}
+
+export function Switch(props: { on: boolean; label: string; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={props.on}
+      aria-label={props.label}
+      className="m-switch"
+      onClick={() => props.onChange(!props.on)}
+    />
+  );
+}
