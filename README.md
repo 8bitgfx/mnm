@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h3 align="center">Make No Mistake. A team of AIs that plans, builds and checks your code.</h3>
+<h3 align="center">Make No Mistake. For hard research and logic, where wrong answers look right.</h3>
 
 <p align="center">
   <a href="https://github.com/8bitgfx/mnm/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg"></a>
@@ -16,10 +16,10 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.gif">
-    <img alt="The MnM panel from start to finish: a goal is typed in, the team plans, asks one question, builds in parallel, checks the work and ends with a result." src="docs/readme/hero-light.gif" width="808">
+    <img alt="The MnM panel from start to finish: someone asks where Pólya's conjecture breaks. The team plans, asks what would count as proof, works on it in two separate ways, tries to break the answer, and finishes: it breaks at 906,150,257." src="docs/readme/hero-light.gif" width="808">
   </picture>
   <br>
-  <sub>The real panel, playing sample data.</sub>
+  <sub>The real panel in T3 Code, playing sample data. The maths is true: every limit up to 10 million looks fine.</sub>
 </p>
 
 ## Set it up
@@ -41,29 +41,41 @@ npx -y github:8bitgfx/mnm swarm setup
 
 It ends with the one or two clicks only you can make. Run it again after a T3 Code update. Agents: read [AGENTS.md](AGENTS.md).
 
+## What to ask it
+
+Any model can write a login page. Use MnM when you can't tell by looking whether the answer is right.
+
+| For | Ask |
+| :--- | :--- |
+| **Maths** | "Is this true for every case, or just the ones I tried?" |
+| **Logic** | "Write a solver for our shift plan, and show that no better plan exists." |
+| **Experiments** | "Did the new model really win, or did the test set leak?" |
+| **Data** | "Does this trading idea work, or did I just try 200 of them?" |
+| **Speed** | "Make this 10 times faster, with exactly the same output." |
+
 ## How it works
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/how-dark.svg">
-  <img alt="Four steps. 1, the council asks what it needs to know, then plans the work. 2, managers split the plan into small, clear jobs. 3, builders, which are cheap and fast models, write the code. 4, plain code and fresh eyes look for mistakes." src="docs/readme/how-light.svg" width="808">
+  <img alt="Four steps. 1, the council asks what would count as proof, then plans. 2, managers split the problem into parts that stand alone. 3, builders, which are fast models, do the work and run it. 4, plain code and fresh eyes try to break the answer." src="docs/readme/how-light.svg" width="808">
 </picture>
 </p>
 
-Finished work waits on its own branch. Nothing is merged or pushed. [More about the swarm](docs/SWARM.md)
+The answer, and the code behind it, wait on their own branch. Nothing is merged or pushed. [More about the swarm](docs/SWARM.md)
 
-### It asks before it builds
+### It asks what would convince you
 
 Tap an answer, or let the team decide. The chat shows who said what.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/ask-dark.gif">
-  <img alt="The panel asks how people should log in. Someone picks a link by email, and the Lead plans it that way." src="docs/readme/ask-light.gif" width="402">
+  <img alt="The panel asks what should count as proof. Someone picks two methods that agree, and the Lead plans it that way." src="docs/readme/ask-light.gif" width="402">
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/chat-dark.png">
-  <img alt="The team's chat: the Scout found a user table to reuse, the Questioner asked one question, and the Lead split the work into three parts." src="docs/readme/chat-light.png" width="402">
+  <img alt="The team's chat: the Scout warns that a quick test gets it wrong, the Questioner says the two methods must not share code, and the Lead splits the work into three parts." src="docs/readme/chat-light.png" width="402">
 </picture>
 </p>
 
@@ -82,7 +94,7 @@ Pick the AIs for each job. See how much of each plan is left, and switch a compa
 </picture>
 </p>
 
-### It doesn't trust its own work
+### It tries to prove itself wrong
 
 Done means the checks passed. Anything that could not be checked is listed.
 
@@ -93,13 +105,13 @@ Done means the checks passed. Anything that could not be checked is listed.
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/trust-dark.svg">
-  <img alt="How work is checked. 1, another AI writes hidden tests. 2, plain code runs them with your own tests, lint and types. 3, if something fails, a judge decides whether the code or the test is wrong. 4, reviewers must prove every problem they find." src="docs/readme/trust-light.svg" width="402">
+  <img alt="How work is checked. 1, another AI writes hidden tests. 2, plain code runs them with your own tests, lint and types. 3, if something fails, a judge decides whether the work or the test is wrong. 4, reviewers must prove every problem they find." src="docs/readme/trust-light.svg" width="402">
 </picture>
 </p>
 
-## Also here: the research skill
+## No T3 Code? Use the research skill
 
-For proofs, benchmarks, experiments and studies, where a wrong answer is expensive. Your agent does the work. Reviewers and plain scripts try to prove it wrong.
+It gives the agent you already use four reviewers and a set of plain scripts that try to prove it wrong. It has its own panel, which opens in your browser.
 
 <p>
 <picture>
@@ -114,7 +126,7 @@ npx -y github:8bitgfx/mnm setup
 npx -y github:8bitgfx/mnm doctor
 ```
 
-Then tell your agent: `Use mnm. Make this parser faster without changing its output.`
+Then tell your agent: `Use mnm. Is our new churn model really better than the old one?`
 
 Works with Claude Code, Codex, Gemini CLI, Cursor, Antigravity and OpenCode. Needs Python 3.9+ and Node 18+.
 
