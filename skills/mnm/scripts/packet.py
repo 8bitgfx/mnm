@@ -39,7 +39,7 @@ def _jobs(state_dir: Path) -> List[dict]:
     out = []
     for p in (state_dir / "council").glob("c_*.json"):
         try:
-            rec = json.loads(p.read_text(encoding="utf-8"))
+            rec = jsonl.read_json(p)
         except (OSError, ValueError):
             continue
         if rec.get("stage") != "chat":

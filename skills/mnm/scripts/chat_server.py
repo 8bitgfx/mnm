@@ -50,7 +50,7 @@ def council_live(state_dir: Path, sid: Optional[str] = "*") -> list:
     recs = []
     for f in sorted(d.glob("c_*.json"), key=lambda x: x.stat().st_mtime):
         try:
-            rec = json.loads(f.read_text(encoding="utf-8"))
+            rec = jsonl.read_json(f, tries=10)
         except Exception:
             continue
         if sid == "*" or sessions.belongs(rec, sid):
@@ -142,7 +142,7 @@ def council_detail(state_dir: Path, job: str) -> Optional[dict]:
     if not JOB_RE.match(job or ""):
         return None
     try:
-        rec = json.loads((state_dir / "council" / f"{job}.json").read_text(encoding="utf-8"))
+        rec = jsonl.read_json(state_dir / "council" / f"{job}.json")
     except Exception:
         return None
     for sl in (rec.get("roles") or {}).values():
@@ -194,7 +194,7 @@ def _tag_council_posts(state_dir: Path, msgs: list) -> None:
     said = {}
     for f in (state_dir / "council").glob("c_*.json"):
         try:
-            rec = json.loads(f.read_text(encoding="utf-8"))
+            rec = jsonl.read_json(f, tries=10)
         except Exception:
             continue
         for role, slot in (rec.get("roles") or {}).items():

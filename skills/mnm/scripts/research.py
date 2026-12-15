@@ -185,7 +185,7 @@ def drift(state_dir: Path, window: int = 3) -> Optional[str]:
     jobs = []
     for p in sorted((state_dir / "council").glob("c_*.json")):
         try:
-            j = json.loads(p.read_text(encoding="utf-8"))
+            j = jsonl.read_json(p)
         except (OSError, ValueError):
             continue
         if j.get("status") == "done" and j.get("stage") != "chat":

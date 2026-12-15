@@ -3,10 +3,12 @@ import json
 import re
 import subprocess
 import sys
+import threading
 import time
 
 from helpers import SCRIPTS_DIR, ProjectTestCase, read_jsonl
 
+import chat
 import council
 import sessions
 
@@ -96,6 +98,18 @@ class TestRunningACouncil(ProjectTestCase):
             final = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(final["status"], "done")
             self.assertEqual({r["status"] for r in final["roles"].values()}, {"OK"}, final["roles"].keys())
+
+    def test_a_job_file_that_is_being_saved_still_counts(self):
+        """Reading it in that moment lost a role's message, and let a second council start."""
+        p = self.state / "council" / "c_ab12.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        whole = json.dumps({"job": "c_ab12", "status": "running", "roles": {"scout": {}}})
+        for seen in (lambda: chat.council_post_ok(self.state, "scout", "council:c_ab12"), lambda: council.pending_jobs(self.state)):
+            p.write_text(whole[:20], encoding="utf-8")
+            saved = threading.Timer(0.3, p.write_text, [whole], {"encoding": "utf-8"})
+            saved.start()
+            self.assertTrue(seen())
+            saved.join()
 
 
 class TestDebate(ProjectTestCase):
@@ -235,7 +249,7 @@ class TestQuestions(ProjectTestCase):
         self.assertTrue(any("Settle" in e for e in council.validate("questioner", deep, self.proj, st, {"stage": "followup", "to_examine": [ids[2]]})))
 
         # One council at a time per chat: a second one started in parallel is refused, not run twice.
-        slow = dict(env, MNM_FAKE_SLEEP="3")
+        slow = dict(env, MNM_FAKE_SLEEP="6")  # longer than a busy computer takes to start the second
         first = json.loads(self.start_council("followup", "a", env=slow).stdout)
         r = self.start_council("followup", "a", env=slow, check=False)
         self.assertEqual(r.returncode, 3)

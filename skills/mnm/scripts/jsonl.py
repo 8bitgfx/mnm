@@ -68,6 +68,20 @@ def read(path: Path) -> List[dict]:
     return out
 
 
+def read_json(path, tries: int = 40):
+    """One JSON file that another process may be saving right now. Windows refuses to open it for that moment, and
+    taking that for "there is none" lost messages and let two councils run at once. Raises when it stays unreadable."""
+    for left in range(tries - 1, -1, -1):
+        try:
+            return json.loads(Path(path).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise
+        except (OSError, ValueError):
+            if not left:
+                raise
+            time.sleep(0.05)
+
+
 def append(path, records: Iterable[dict]) -> None:
     path = Path(path)
     sid = os.environ.get("MNM_SESSION")

@@ -289,7 +289,7 @@ def check_proof(state_dir: Path, mid: str, by: str, evidence: str) -> str:
     job = re.search(r"\bc_[0-9a-f]{6,}\b", evidence)
     if re.search(r"\breviewer\b", by, re.I):
         try:
-            rec = json.loads((state_dir / "council" / f"{job.group(0)}.json").read_text(encoding="utf-8")) if job else {}
+            rec = jsonl.read_json(state_dir / "council" / f"{job.group(0)}.json") if job else {}
         except (OSError, ValueError):
             rec = {}
         slot = (rec.get("roles") or {}).get("reviewer") or {}
