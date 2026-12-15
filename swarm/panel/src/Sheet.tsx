@@ -13,6 +13,8 @@ export function Sheet(props: {
   full?: boolean;
   tint?: string;
   onClose: () => void;
+  /** Stays in sight at the bottom. */
+  foot?: ReactNode;
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -97,6 +99,7 @@ export function Sheet(props: {
           </button>
         </header>
         <div className="m-scroll m-inner">{props.children}</div>
+        {props.foot ? <footer>{props.foot}</footer> : null}
       </div>
     </div>
   );

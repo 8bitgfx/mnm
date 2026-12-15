@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 
 import { modelName } from "./brands";
-import { phaseLabel, plainLine } from "./plain";
-import type { RunState } from "./reducer";
+import { noAnswer, phaseLabel, plainLine } from "./plain";
+import { isRunning, type RunState } from "./reducer";
+import { Say } from "./Say";
 import type { SwarmEvent } from "./types";
 import { Sheet } from "./Sheet";
 import { AiLogo } from "./ui";
@@ -28,9 +29,12 @@ function Me({ children }: { children: ReactNode }) {
   );
 }
 
+const toWhom = (to: string) => (to === "all" ? "everyone" : to);
+
 /** The team's conversation, as messages. */
 export function Chat(props: {
   run: RunState;
+  runId: string | null;
   events: ReadonlyArray<SwarmEvent>;
   onClose: () => void;
 }) {
@@ -46,7 +50,11 @@ export function Chat(props: {
       case "start":
         return e.goal ? <Me key={key}>{e.goal}</Me> : null;
       case "question":
-        return e.state === "answered" ? (
+        return noAnswer(e) ? (
+          <p key={key} className="m-when">
+            No answer came, so the team decides.
+          </p>
+        ) : e.state === "answered" ? (
           e.choice ? (
             <Me key={key}>{e.choice}</Me>
           ) : null
@@ -68,7 +76,11 @@ export function Chat(props: {
           </p>
         );
       case "steer":
-        return <Me key={key}>{`To ${e.to === "all" ? "everyone" : e.to}: ${e.text}`}</Me>;
+        return e.from === "The user" ? (
+          <Me key={key}>{`To ${toWhom(e.to)}: ${e.text}`}</Me>
+        ) : (
+          <Them key={key} who={e.from} model={null}>{`To ${toWhom(e.to)}: ${e.text}`}</Them>
+        );
       case "reply":
         return (
           <Them key={key} who={e.who} model={e.model ?? null}>
@@ -92,7 +104,12 @@ export function Chat(props: {
     }
   };
   return (
-    <Sheet title="Chat" full onClose={props.onClose}>
+    <Sheet
+      title="Chat"
+      full
+      onClose={props.onClose}
+      foot={props.runId && isRunning(props.run) ? <Say to="all" name="everyone" runId={props.runId} note="They read it at their next step, and don't answer." /> : null}
+    >
       {props.events.length || props.run.thinking.length ? (
         <>
           {props.events.map((e, i) => row(e, `${e.at}-${i}`))}

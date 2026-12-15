@@ -1,12 +1,15 @@
-import type { FirstRun, ModelsResponse, Report, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent } from "./types";
+import type { FirstRun, ModelsResponse, Report, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
 
 export const DEFAULT_BASE = "http://127.0.0.1:47821";
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** The message already says what the user can do. */
+  readonly advice: boolean;
+  constructor(status: number, message: string, advice = false) {
     super(message);
     this.status = status;
+    this.advice = advice;
   }
 }
 
@@ -28,7 +31,7 @@ async function call<T>(base: string, path: string, init?: RequestInit): Promise<
       data && typeof data === "object" && typeof (data as { error?: unknown }).error === "string"
         ? (data as { error: string }).error
         : `Request failed (${res.status})`;
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, !!data && (data as { advice?: unknown }).advice === true);
   }
   return data as T;
 }
@@ -46,6 +49,9 @@ export const api = {
   config: (base: string) => call<SwarmConfig>(base, "/api/config"),
   saveConfig: (base: string, partial: unknown) =>
     call<SwarmConfig>(base, "/api/config", { method: "PUT", ...json(partial) }),
+  update: (base: string) => call<UpdateState>(base, "/api/update"),
+  checkUpdate: (base: string) => call<UpdateState>(base, "/api/update/check", { method: "POST", ...json({}) }),
+  updateNow: (base: string) => call<UpdateState>(base, "/api/update", { method: "POST", ...json({}) }),
   reports: (base: string) => call<{ items: Report[] }>(base, "/api/improve"),
   feedback: (base: string, text: string, wish: boolean, project: string | null) =>
     call<{ items: Report[] }>(base, "/api/improve", { method: "POST", ...json({ text, wish, project }) }),

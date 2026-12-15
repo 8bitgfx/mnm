@@ -6,9 +6,10 @@ import { Answer } from "./Answer";
 import { api } from "./api";
 import { modelName, paletteOf } from "./brands";
 import { workByModel } from "./cast";
+import { endedEarly } from "./ended";
 import { formatDuration, plainLine } from "./plain";
 import { elapsedSeconds, jobCounts, openQuestions, type Question, type RunState } from "./reducer";
-import { useInspectorUi } from "./store";
+import { useInspectorData, useInspectorUi } from "./store";
 import type { SwarmEvent } from "./types";
 import { AiLogo } from "./ui";
 
@@ -19,6 +20,7 @@ const OWN_WORDS = "In my own words";
 
 function Ask({ q, runId }: { q: Question; runId: string }) {
   const base = useInspectorUi((s) => s.baseUrl);
+  const usual = useInspectorData((s) => s.config?.askTimeout);
   const [words, setWords] = useState("");
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +41,7 @@ function Ask({ q, runId }: { q: Question; runId: string }) {
   return (
     <section className="m-card m-ask m-rise" aria-label="Question for you">
       <p className="m-q">{q.title}</p>
+      <p className="m-sub" style={{ marginTop: 6 }}>No answer in {q.timeout ?? usual ?? "time"}? Then the team decides.</p>
       <div className="m-stackv">
         {q.choices.filter((c) => c.value !== SKIP && c.value !== OWN_WORDS).map((c, i) => (
           <button
@@ -191,6 +194,18 @@ export function News(props: {
 }) {
   const { run, events } = props;
   if (run.end?.answer) return <Answer answer={run.end.answer} run={run} />;
+  const early = endedEarly(run);
+  if (early) {
+    return (
+      <>
+        <section className="m-card m-rise" aria-label={early.title}>
+          <p style={{ fontWeight: 600 }}>{early.title}</p>
+          <p className="m-sub" style={{ overflowWrap: "anywhere" }}>{early.text}</p>
+        </section>
+        {run.jobs.length ? <Result run={run} onIssues={props.onIssues} /> : null}
+      </>
+    );
+  }
   if (run.endedAt) return <Result run={run} onIssues={props.onIssues} />;
   const first = openQuestions(run)[0];
   if (first) return <Ask key={first.id} q={first} runId={props.runId} />;

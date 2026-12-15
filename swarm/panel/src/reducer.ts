@@ -21,6 +21,8 @@ export interface Question {
   readonly choices: ReadonlyArray<{ readonly value: string; readonly label: string }>;
   readonly open: boolean;
   readonly choice: string | null;
+  /** How long it waits for an answer. */
+  readonly timeout: string | null;
   readonly at: string;
 }
 
@@ -204,6 +206,7 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
             choices: choices.length > 0 ? choices : (old?.choices ?? []),
             open: !answered,
             choice: str(e.choice) ?? old?.choice ?? null,
+            timeout: str(e.timeout) ?? old?.timeout ?? null,
             at: old?.at ?? at,
           };
         },

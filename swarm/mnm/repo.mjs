@@ -27,6 +27,16 @@ const unsaved = (root) => git(root, "status", "--porcelain", ...(folder(root) ==
 
 export const rootOf = (project) => git(project, "rev-parse", "--show-toplevel");
 
+/** Throws a sentence for the user when a job can't start in this folder. */
+export async function startable(project) {
+  await rootOf(project).catch((e) => {
+    throw new Error(/ENOENT/.test(e.message) ? "MnM needs git, and it isn't on this computer. Install it from https://git-scm.com/downloads."
+      : /safe\.directory/.test(e.message) ? "Git doesn't trust this folder, because it belongs to another user of this computer. Choose another one."
+        : "This folder isn't a git project. Choose another one.");
+  });
+  await git(project, "rev-parse", "--verify", "-q", "HEAD").catch(() => { throw new Error("This project has no commits yet. Make a first commit, then start again."); });
+}
+
 /** `asIs` starts from the files as they are now, unsaved changes included. Only for work that is never merged back. */
 export async function open(project, run, { asIs = false } = {}) {
   if (!fs.existsSync(project)) throw new Error(`No folder at ${project}`);

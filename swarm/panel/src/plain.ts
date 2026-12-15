@@ -35,6 +35,10 @@ const oneLine = (v: string, max = 140) => {
   return t.length > max ? `${t.slice(0, max - 1)}...` : t;
 };
 
+const NO_ANSWER = "No answer came, so the team decides.";
+/** The time was up, so "You decide" is not what the user said. Older logs only have the sentence. */
+export const noAnswer = (e: SwarmEvent) => e.type === "question" && (e.unanswered === true || e.plain === NO_ANSWER);
+
 /** Short label used when the server sent no `plain` text. */
 export function fallbackLabel(e: SwarmEvent): string {
   switch (e.type) {
