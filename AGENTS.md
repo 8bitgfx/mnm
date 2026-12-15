@@ -8,15 +8,14 @@ MnM ("Make No Mistake") is two tools. Pick by what the user wants.
 | Something big built, mostly from scratch | The **swarm**, build mode |
 | Research done by you, step by step: proofs, benchmarks, reviews | The **research skill** |
 
-## Install the swarm
+## Install
 
-Needs T3 Code 0.1.16+, git and Node 22+.
+1. Run `npx -y github:8bitgfx/mnm`. In a checkout: `node bin/mnm.mjs`. It takes about a minute, asks you nothing, sets up both tools as far as they fit this computer, and is safe to repeat.
+2. Under "Still missing" it gives one command or page for each program. Install one only when the user says yes, then run it again.
+3. Pass on word for word what it says only the user can do. Those are T3 Code's own trust switches: don't edit its settings files to skip them. `npx -y github:8bitgfx/mnm swarm steps --wait` (in the background) ends when they are done.
 
-1. Run `npx -y github:8bitgfx/mnm swarm setup`. Use the background or a 15-minute timeout. In a checkout: `node bin/mnm.mjs swarm setup`.
-2. If it stops, fix what it names and run it again. It is safe to repeat and skips what is done.
-3. It ends with `MNM SWARM READY` and the steps only the user can do. Pass those on word for word. They are T3 Code's own trust switches: don't edit its settings files to skip them.
-
-Run it again after a T3 Code update.
+Ready or not, and which commit: `npx -y github:8bitgfx/mnm swarm doctor`. Both tools: `npx -y github:8bitgfx/mnm doctor`.
+The full panel is built in the background for about 10 minutes; the quick one works meanwhile. Only the swarm: `swarm setup`.
 
 ## Use the swarm
 
@@ -31,11 +30,12 @@ Run it again after a T3 Code update.
 - Which models it would pick, and why: `npx -y github:8bitgfx/mnm swarm models`.
 - How it works and every option: [docs/SWARM.md](docs/SWARM.md). Events and the server: [docs/SWARM-API.md](docs/SWARM-API.md).
 
-## Install and use the research skill
+## Use the research skill
 
-1. `npx -y github:8bitgfx/mnm install`, then `npx -y github:8bitgfx/mnm doctor`.
-2. Ask the user which models may review, best first. Never choose for them. Save the answer as [setup.md](skills/mnm/references/setup.md) shows.
-3. Follow [skills/mnm/SKILL.md](skills/mnm/SKILL.md).
+1. At first use, ask the user which models may review, best first. Never choose for them. Save the answer as [setup.md](skills/mnm/references/setup.md) shows.
+2. Follow [skills/mnm/SKILL.md](skills/mnm/SKILL.md).
+
+Only the skill, without the swarm: `npx -y github:8bitgfx/mnm install`.
 
 ## Changing this repo
 
