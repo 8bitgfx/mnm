@@ -4,19 +4,28 @@ import { Fragment, useState } from "react";
 
 import { api } from "./api";
 import { modelName } from "./brands";
-import { Group, Power, Team } from "./Choices";
+import { Group, Name, Reasoning, Steps } from "./Choices";
 import { useHost } from "./host";
 import { refreshModels } from "./live";
-import { isOff, matches, providerOf, slug, switchModel, toggleModel } from "./options";
+import { isOff, matches, providerOf, slug, switchModel, toggleModel, type Info } from "./options";
 import { useInspectorData, useInspectorUi } from "./store";
 import type { ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
 
 const ROLES = [
-  { id: "council", name: "Thinkers", about: "Plan and review" },
-  { id: "manager", name: "Managers", about: "Split up the work" },
-  { id: "worker", name: "Builders", about: "Do the work" },
+  { id: "council", name: "Council" },
+  { id: "manager", name: "Managers" },
+  { id: "worker", name: "Workers" },
 ] as const;
+const PROVIDERS_INFO: Info = { text: "What you have connected in T3 Code. The ring is the % of your limit that is left. Switch a provider off and MnM never uses it, or open it to switch off single models." };
+const ROLES_INFO: Info = {
+  text: "Which models may do which job. For each task MnM picks the best one by benchmarks, price, speed and what you have left.",
+  choices: [
+    ["Council", "Plans the work, settles failed checks and reviews the result."],
+    ["Managers", "Split a part into tasks and check it. They also ask the questions and write the hidden tests."],
+    ["Workers", "Do the tasks."],
+  ],
+};
 
 // Saves go out one at a time, so a slow one can't overwrite a newer one.
 let queue: Promise<unknown> = Promise.resolve();
@@ -78,9 +87,9 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
           That change wasn't saved. Try again.
         </p>
       ) : null}
-      <Power effort={config.effort} onPick={(effort) => save({ effort })} />
+      <Reasoning effort={config.effort} onPick={(effort) => save({ effort })} />
 
-      <Group name="Your AIs, and the % you have left" />
+      <Group name="Providers" info={PROVIDERS_INFO} />
       <div className="m-list">
         {listed.map((p) => {
           const theirs = models.models.filter((m) => providerOf(m) === p.id);
@@ -153,7 +162,7 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
         ) : null}
       </div>
 
-      <Group name="Who does what" />
+      <Group name="Models per role" info={ROLES_INFO} />
       <div className="m-list">
         {ROLES.map((r) => {
           const list = config.roles[r.id];
@@ -171,7 +180,6 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
               >
                 <span className="grow">
                   {r.name}
-                  <small>{r.about}</small>
                 </span>
                 <span className="m-stack">
                   {allowed.slice(0, 4).map((m) => (
@@ -212,20 +220,19 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
         })}
       </div>
 
-      <Team config={config} onChange={(next) => save(next as DeepPartial<SwarmConfig>)} />
+      <Steps config={config} onChange={(next) => save(next as DeepPartial<SwarmConfig>)} />
 
       <Group name="More" />
       <div className="m-list">
         <div className="m-row">
-          <span className="grow">
-            Builders at once
-            <small>Per manager</small>
-          </span>
+          <div className="grow">
+            <Name name="Parallel workers" info={{ text: "How many workers each manager runs at once. More is faster, and uses up your limits sooner." }} />
+          </div>
           <b style={{ fontWeight: 600 }}>{config.workers}</b>
           <span className="m-step">
             <button
               type="button"
-              aria-label="Fewer builders"
+              aria-label="Fewer workers"
               disabled={config.workers <= 1}
               onClick={() => save({ workers: config.workers - 1 })}
             >
@@ -233,7 +240,7 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
             </button>
             <button
               type="button"
-              aria-label="More builders"
+              aria-label="More workers"
               disabled={config.workers >= 12}
               onClick={() => save({ workers: config.workers + 1 })}
             >
@@ -242,10 +249,10 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
           </span>
         </div>
         <div className="m-row">
-          <span className="grow">
-            Free models
-            <small>Some may learn from your code</small>
-          </span>
+          <div className="grow">
+            <Name name="Free models" info={{ text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." }} />
+            <small>May train on your code</small>
+          </div>
           <Switch
             on={config.freeModels}
             label="Free models"

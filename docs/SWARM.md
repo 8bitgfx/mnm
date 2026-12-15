@@ -23,7 +23,7 @@ Small jobs skip managers, the Scout and the debate. Finished work stays on its o
 
 ## Settings
 
-One screen with two tabs. **Every run** holds your usual settings (`swarm.json`). **Next run only** changes something for one run, and goes back to the usual settings once that run starts. The button beside the chat bar opens that tab and says what is different.
+One screen with two tabs. **Every run** holds your usual settings (`swarm.json`). **Next run only** changes something for one run, and goes back to the usual settings once that run starts. The (i) beside a setting says what it does. The button beside the chat bar opens that tab and says what is different.
 
 On the command line, flags do the same for one run:
 

@@ -1,38 +1,64 @@
 // What can be chosen in Settings, for every run and for the next one, and what a tap does to the saved lists. No components here.
 import type { RunOptions, SwarmConfig } from "./types";
 
+/** What an info button shows: a sentence, then what each choice means. */
+export type Info = { text: string; choices?: ReadonlyArray<readonly [string, string]> };
+
 type Part = {
   name: string;
-  about: string;
+  info: Info;
   /** Small jobs leave this out, whatever the switch says. */
   notSmall?: boolean;
   get: (c: RunOptions | SwarmConfig) => boolean | undefined;
   set: (on: boolean) => RunOptions;
 };
-/** What the team does. */
+/** The steps of a run that can be switched off. */
 export const PARTS: ReadonlyArray<Part> = [
-  { name: "Ask me questions", about: "Off: the team decides", get: (c) => c.ask, set: (ask) => ({ ask }) },
-  { name: "Debate the plan", about: "Finds holes before work starts", notSmall: true, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
-  { name: "Hidden tests", about: "Catch work that only looks done", get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
-  { name: "Managers check the work", about: "With one round of fixes", notSmall: true, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
-  { name: "Beat the score", about: "Only for goals with a number", get: (c) => c.improve, set: (improve) => ({ improve }) },
-  { name: "Final review", about: "Fresh eyes look for mistakes", get: (c) => c.review, set: (review) => ({ review }) },
+  { name: "Ask questions", info: { text: "Before planning, the Questioner asks you up to five questions that could change the result. Off: the council picks the answers." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
+  { name: "Plan debate", info: { text: "Other models challenge the Lead's plan before any work starts. The Lead has to answer them or change the plan." }, notSmall: true, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
+  { name: "Hidden tests", info: { text: "A model from another company writes tests the workers never see, then runs them on the finished work. Catches work that only looks done." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
+  { name: "Manager checks", info: { text: "Each manager reads what its workers made and can order one round of fixes." }, notSmall: true, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
+  { name: "Optimize score", info: { text: "When your goal is a number, like the fastest or the shortest, several models compete to beat the best score. Does nothing for other goals." }, get: (c) => c.improve, set: (improve) => ({ improve }) },
+  { name: "Final review", info: { text: "Models that didn't write the plan read the finished work and report mistakes, which then get fixed. One reviewer on small jobs, two on others." }, get: (c) => c.review, set: (review) => ({ review }) },
 ];
 
-// One choice instead of five reasoning settings.
+// One choice instead of five reasoning settings. The level is the council's; workers go by how hard their task is.
 type Effort = SwarmConfig["effort"];
-export const POWER: ReadonlyArray<{ name: string; about: string; effort: Effort }> = [
-  { name: "Fast", about: "Quickest, uses the least", effort: { council: "medium", manager: "low", worker: { easy: "low", medium: "low", hard: "medium" } } },
-  { name: "Balanced", about: "Good for most work", effort: { council: "high", manager: "medium", worker: { easy: "low", medium: "medium", hard: "high" } } },
-  { name: "Best", about: "Smartest, but slowest and uses the most", effort: { council: "max", manager: "high", worker: { easy: "low", medium: "medium", hard: "high" } } },
+const worker = { easy: "low", medium: "medium", hard: "high" };
+export const LEVELS: ReadonlyArray<{ name: string; effort: Effort }> = [
+  { name: "Low", effort: { council: "low", manager: "low", worker: { easy: "low", medium: "low", hard: "medium" } } },
+  { name: "Medium", effort: { council: "medium", manager: "medium", worker } },
+  { name: "High", effort: { council: "high", manager: "high", worker } },
+  { name: "Max", effort: { council: "max", manager: "high", worker } },
 ];
+export const LEVEL_INFO: Info = {
+  text: "How long models think before they answer. Higher is smarter, but slower and uses more of your limits.",
+  choices: [
+    ["Low", "Council and managers low. Workers low, or medium for hard tasks."],
+    ["Medium", "Council and managers medium. Workers low to high, by how hard the task is."],
+    ["High", "Council and managers high. Workers low to high."],
+    ["Max", "Council max, managers high. Workers low to high."],
+  ],
+};
+/** The place of the level that these settings amount to, or -1. */
+export const levelOf = (effort: Effort) => LEVELS.findIndex((l) => l.effort.council === effort.council);
+
 /** How much team a job gets. */
-export const SIZES: ReadonlyArray<{ name: string; about: string; size: RunOptions["size"] }> = [
-  { name: "Auto", about: "MnM decides", size: undefined },
-  { name: "Small", about: "Often one builder, one review", size: "small" },
-  { name: "Normal", about: "Managers, builders, two reviews", size: "normal" },
-  { name: "Big", about: "Split between more managers", size: "large" },
+export const SIZES: ReadonlyArray<{ name: string; size: RunOptions["size"] }> = [
+  { name: "Auto", size: undefined },
+  { name: "Small", size: "small" },
+  { name: "Normal", size: "normal" },
+  { name: "Large", size: "large" },
 ];
+export const SIZE_INFO: Info = {
+  text: "How many agents work on it.",
+  choices: [
+    ["Auto", "The Questioner reads your goal and project, and picks one."],
+    ["Small", "The Lead plans alone, often for a single worker. One reviewer. No debate, no manager checks."],
+    ["Normal", "Debate, managers with their own workers, and two reviewers."],
+    ["Large", "Like Normal, but split into more parts, and managers plan their own tasks."],
+  ],
+};
 export const sameEffort = (a: Effort, b: Effort) =>
   a.council === b.council &&
   a.manager === b.manager &&
@@ -84,11 +110,11 @@ export function change(old: RunOptions, next: RunOptions): RunOptions {
 
 /** What is different about the next run, in a few words. */
 export function changesLabel(o: RunOptions): string {
-  const power = o.effort && POWER.find((p) => o.effort && sameEffort(o.effort, p.effort))?.name;
+  const level = o.effort && LEVELS[levelOf(o.effort)]?.name;
   const off = PARTS.filter((p) => p.get(o) === false).length;
   const said = [
-    o.only ? `${o.only.length} ${o.only.length === 1 ? "AI" : "AIs"}` : null,
-    power,
+    o.only ? `${o.only.length} ${o.only.length === 1 ? "model" : "models"}` : null,
+    level && `${level} reasoning`,
     o.size ? SIZES.find((s) => s.size === o.size)?.name : null,
     off ? `${off} off` : null,
   ].filter(Boolean);

@@ -2,8 +2,8 @@
 import { useState } from "react";
 
 import { modelName } from "./brands";
-import { Group, Power, Segment, Team } from "./Choices";
-import { change, isOff, matches, providerOf, sameEffort, SIZES, slug } from "./options";
+import { Group, Reasoning, Segment, Steps } from "./Choices";
+import { change, isOff, matches, providerOf, sameEffort, SIZE_INFO, SIZES, slug } from "./options";
 import { useInspectorUi } from "./store";
 import type { ModelsResponse, RunOptions, SwarmConfig } from "./types";
 import { AiLogo } from "./ui";
@@ -36,21 +36,21 @@ export function NextRun({ models, config }: { models: ModelsResponse; config: Sw
         </button>
       ) : null}
 
-      <Group name="Size of the job" changed={options.size !== undefined} />
+      <Group name="Job size" info={SIZE_INFO} changed={options.size !== undefined} />
       <Segment
-        label="Size of the job"
-        choices={SIZES.map((s) => ({ name: s.name, about: s.about, value: s.size }))}
+        label="Job size"
+        choices={SIZES.map((s) => ({ name: s.name, value: s.size }))}
         at={SIZES.findIndex((s) => s.size === options.size)}
         onPick={(size) => update({ size })}
       />
 
-      <Power
+      <Reasoning
         effort={options.effort ?? config.effort}
         changed={options.effort !== undefined}
         onPick={(effort) => update({ effort: sameEffort(effort, config.effort) ? undefined : effort })}
       />
 
-      <Group name="AIs it may use" changed={options.only !== undefined} />
+      <Group name="Models" info={{ text: "Only the lit ones may work on this run. MnM picks the best of them for each task." }} changed={options.only !== undefined} />
       <div className="m-picks">
         {shown.map((m) => (
           <button key={m} type="button" role="checkbox" aria-checked={on.has(m)} className="m-pick" disabled={on.size === 1 && on.has(m)} onClick={() => tap(m)}>
@@ -65,7 +65,7 @@ export function NextRun({ models, config }: { models: ModelsResponse; config: Sw
         </button>
       ) : null}
 
-      <Team
+      <Steps
         config={config}
         options={options}
         onChange={(next, usual) => update(usual ? Object.fromEntries(Object.keys(next).map((k) => [k, undefined])) : next)}
