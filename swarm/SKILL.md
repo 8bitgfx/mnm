@@ -47,6 +47,10 @@ Don't edit the files a build is about while it runs: its work comes on a branch 
 Pass on what the user wants or what you found out. Nothing you say makes the judges less strict.
 Questions from the team are for the user, in the MnM panel. Tell the user one is waiting. Don't answer it.
 
+## Something wrong with MnM itself?
+
+Note it: `MNM improve note "<what happened>" --did "<...>" --expected "<...>"`. For an idea add `--wish`, for what the user said about MnM add `--user`. Only about MnM, never about the user's project. It stays on this computer unless the user lets MnM send it.
+
 ## The outcome
 
 Give the user the decision first, then whatever is marked FALSE, not shown or not proven: never leave that out, and never call it proven. A build is on the branch it names; look at it with `git diff` and leave merging to the user.

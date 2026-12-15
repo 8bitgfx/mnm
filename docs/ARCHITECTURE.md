@@ -24,6 +24,7 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | what counts as a rule of the user's | `swarm/mnm/rules.mjs` |
 | a swarm setting | `DEFAULTS` and `ALLOWED` in `swarm/mnm/config.mjs`, then `PARTS` in `swarm/panel/src/options.ts` |
 | the checks work has to pass | `swarm/mnm/gates.mjs` |
+| what may be sent to GitHub, and what a fix may touch | `check`, `checkDiff` and `HANDS_OFF` in `swarm/mnm/privacy.mjs` |
 | a helper command for agents | `swarm/mnm/kit.mjs` |
 | a downloaded tool or its version | `swarm/mnm/tools.mjs` |
 | what the panel counts as progress | `swarm/panel/src/milestones.ts`; the proof behind a result is `record.ts` |
@@ -47,6 +48,7 @@ swarm/
 ├── frontend.mjs      Finds T3 Code; makes the quick panel from the installed app; reads what the user switched on
 ├── doctor.mjs        Ready or not, which commit, and what to do about what is wrong
 ├── update.mjs        MnM updates itself: is there a newer commit, and how it gets in safely
+├── improve.mjs       Agents improve MnM: proves a fix, and sends it or a suggestion to GitHub when the user allows that
 ├── server.mjs        Local server for the panel
 ├── mnm-swarm.ts      The workflow: eight stages, top to bottom
 ├── SKILL.md          What other agents are told about handing work to the swarm; setup installs it
@@ -62,6 +64,7 @@ swarm/
 | The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook), `share` (notes in the project's own repo), `rules` (the user's standing rules, kept in the notebook), `persist` (why something stopped and what to do), `watch` (sets paused runs going again) |
 | Checking | `gates` (the project's checks), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
 | Models | `router` (picks), `providers` (what is usable, quota), `scores` and `benchmarks` (how good) |
+| Improving MnM | `improve` (the list of problems and wishes), `privacy` (the gate before anything becomes public), `scrub` (keys and folders out of a text) |
 | For the agents | `kit` (the commands), `code` (search), `cite` (papers), `docs` and `packages` (libraries), `web`, `squeeze` (short output), `tools` (downloads) |
 | Basics | `config`, `firstrun` (what is still to set up), `files`, `words`, `scrub` (takes keys and folders out of text that leaves), `shell`, `t3` |
 

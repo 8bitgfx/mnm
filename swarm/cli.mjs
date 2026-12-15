@@ -1,4 +1,4 @@
-// mnm swarm setup | steps | doctor | update | install | uninstall | models | start, ask, build | status, wait, result, tell, stop | notes | ui
+// mnm swarm setup | steps | doctor | update | install | uninstall | models | start, ask, build | status, wait, result, tell, stop | notes | improve | ui
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -21,7 +21,7 @@ const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `mnm swarm setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
  | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--wait]\
  | status [<run>] | wait [<run>] | result [<run>] | tell <run> [--to <name>] [--always] "<message>" | stop <run>\
- | notes [<folder>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | ui [--port <n>] [--background]`;
+ | notes [<folder>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
 
 function install() {
   fs.mkdirSync(path.join(DIR, "mnm"), { recursive: true });
@@ -207,6 +207,7 @@ const COMMANDS = {
     // T3 Code has just opened, maybe as a newer version.
     if (args.includes("--background")) try { (await import("./setup.mjs")).catchUp(); } catch {}
   },
+  improve: async (args) => (await import("./improve.mjs")).improve(args, { save: (await import("./server.mjs")).saveConfig }),
   uninstall, tools, models, notes, rules, wait, tell: say, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"),
   status: ([id]) => console.log(F.status(F.findRun(id))),

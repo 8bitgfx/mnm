@@ -13,12 +13,14 @@ import { paused, readModels, statuses, usageNote } from "./mnm/providers.mjs";
 import { rootOf } from "./mnm/repo.mjs";
 import { rank } from "./mnm/router.mjs";
 import { addRule, removeRule, rules, USER } from "./mnm/rules.mjs";
+import { note as noteMnm } from "./mnm/improve.mjs";
 import { note, runFile, runsDir } from "./mnm/runs.mjs";
 import { loadBenchmarks, readRecord, saveScoresKey } from "./mnm/scores.mjs";
 import { setSharing, sharing } from "./mnm/share.mjs";
 import { t3Async, workflowsOn } from "./mnm/t3.mjs";
 import { keep, tell } from "./mnm/talk.mjs";
 import { resume, watchRuns } from "./mnm/watch.mjs";
+import { drop, send as sendReport, view, watchForImprovements } from "./improve.mjs";
 import { news, showPanel, watchForUpdates } from "./update.mjs";
 
 export const PORT = 47821;
@@ -32,7 +34,7 @@ const MAX_BODY = 1024 * 1024;
 
 /** Changes when this code does, so an update can tell that the running server is an old one. */
 const HELPERS = fs.readdirSync(new URL("./mnm/", import.meta.url)).sort().map((f) => new URL(`./mnm/${f}`, import.meta.url));
-const BUILD = [new URL(import.meta.url), new URL("./update.mjs", import.meta.url), ...HELPERS]
+const BUILD = [new URL(import.meta.url), new URL("./update.mjs", import.meta.url), new URL("./improve.mjs", import.meta.url), ...HELPERS]
   .reduce((h, f) => h.update(fs.readFileSync(f)), crypto.createHash("sha256")).digest("hex").slice(0, 12);
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -40,7 +42,7 @@ const fail = (status, message) => { throw new HttpError(status, message); };
 
 // ---- settings: only the user's overrides go to swarm.json
 
-function saveConfig(body) {
+export function saveConfig(body) {
   checkSettings(body);
   const file = configFile();
   let mine = {};
@@ -356,6 +358,22 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     sendRules(res, root);
   };
 
+  /** What the user says about MnM itself. Kept on this computer. */
+  async function feedback(req, res) {
+    const { text, wish, project } = await body(req);
+    if (typeof text !== "string" || !text.trim() || text.length > 5000) fail(400, "text must be a non-empty string");
+    await noteMnm({ kind: wish ? "wish" : "problem", text, by: "user", project: isFolder(project) ? project : null });
+    send(res, 200, view());
+  }
+
+  /** "Send it" and "Don't send it". `print` says which version the user had in front of them. */
+  async function settle(req, res, yes) {
+    const { id, print } = await body(req);
+    if (typeof id !== "string" || !SAFE_ARG.test(id) || (yes && (typeof print !== "string" || !print))) fail(400, "id and print must be those of a report");
+    try { if (yes) await sendReport(id, print); else drop(id); } catch (e) { fail(409, e.message); }
+    send(res, 200, view());
+  }
+
   const ROUTES = {
     "GET /": page,
     "GET /api/health": (req, res) => send(res, 200, { ok: true, build: BUILD, version: version(), news: news(), workflows: workflowsOn() }),
@@ -369,6 +387,10 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     "PUT /api/config": async (req, res) => send(res, 200, saveConfig(await body(req))),
     "GET /api/setup": (req, res) => send(res, 200, firstRun()),
     "POST /api/setup/scores-key": scoresKey,
+    "GET /api/improve": (req, res) => send(res, 200, view()),
+    "POST /api/improve": feedback,
+    "POST /api/improve/send": (req, res) => settle(req, res, true),
+    "POST /api/improve/drop": (req, res) => settle(req, res, false),
     "GET /api/stream": stream,
     "GET /api/share": async (req, res) => send(res, 200, sharing(await bookOf(new URL(req.url, "http://x").searchParams.get("project")))),
     "PUT /api/share": async (req, res) => {
@@ -470,5 +492,5 @@ export async function healthy(port = PORT) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const at = process.argv.indexOf("--port");
-  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then(() => { watchForUpdates(); watchRuns(); }).catch((e) => { console.error(`mnm swarm: ${e.message}`); process.exit(1); });
+  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then(() => { watchForUpdates(); watchRuns(); watchForImprovements(); }).catch((e) => { console.error(`mnm swarm: ${e.message}`); process.exit(1); });
 }

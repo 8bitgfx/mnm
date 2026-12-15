@@ -6,6 +6,7 @@ import { modelName } from "./brands";
 import { Group, Name, Reasoning, Segment, Steps } from "./Choices";
 import { useHost } from "./host";
 import { FREE_INFO, isOff, matches, MODE_INFO, modeOf, MODES, providerOf, PROVIDERS_INFO, REVIEWERS_INFO, slug, switchModel, toggleModel, UPDATE_INFO, type Info } from "./options";
+import { Improve } from "./Improve";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";
 import { useInspectorUi } from "./store";
@@ -244,6 +245,8 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
         </div>
         {project ? <Share key={project} project={project} /> : null}
       </div>
+
+      <Improve mode={config.contribute ?? "off"} onMode={(contribute) => save({ contribute })} />
     </>
   );
 }

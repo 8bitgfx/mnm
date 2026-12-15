@@ -1,5 +1,5 @@
 // What can be chosen in Settings, for every run and for the next one, and what a tap does to the saved lists. No components here.
-import type { Mode, RunOptions, SwarmConfig } from "./types";
+import type { Contribute, Mode, RunOptions, SwarmConfig } from "./types";
 
 /** What an info button shows: a sentence, then what each choice means. */
 export type Info = { text: string; choices?: ReadonlyArray<readonly [string, string]> };
@@ -77,6 +77,20 @@ export const SIZE_INFO: Info = {
     ["Small", "The Lead plans alone, often for a single worker. One reviewer. No debate, no manager checks."],
     ["Normal", "Debate, managers with their own workers, and two reviewers."],
     ["Large", "Like Normal, but split into more parts, and managers plan their own tasks."],
+  ],
+};
+/** May agents improve MnM itself. */
+export const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute }> = [
+  { name: "Off", value: "off" },
+  { name: "Ask me", value: "ask" },
+  { name: "Auto", value: "auto" },
+];
+export const CONTRIBUTE_INFO: Info = {
+  text: "Agents can report problems with MnM, and fix them in a copy of MnM. What is sent: a few sentences about MnM, its version, your kind of computer, and the change to MnM's own code. It goes to MnM's page on GitHub, where everybody can read it, under your own GitHub name. A check keeps the names, files and code of your projects out. A fix uses some of your AI limits.",
+  choices: [
+    ["Off", "Nothing is sent. Problems are only noted on this computer."],
+    ["Ask me", "You read the finished text and change first. It is sent when you say yes."],
+    ["Auto", "Sent by itself, at most two a day. When MnM isn't sure that nothing private is in it, it waits for you."],
   ],
 };
 export const SHARE_INFO: Info = {

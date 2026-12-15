@@ -8,20 +8,13 @@ import { modelName } from "./brands";
 import { Group, Name, Reasoning, Segment } from "./Choices";
 import { openProviders, useHost } from "./host";
 import { refreshFirstRun, refreshModels } from "./live";
-import { change, FREE_INFO, MODE_INFO, MODES, modeOf, PARTS, providerOf, PROVIDERS_INFO, REVIEWERS_INFO, slug, UPDATE_INFO, type Info } from "./options";
+import { change, CONTRIBUTE, CONTRIBUTE_INFO, FREE_INFO, MODE_INFO, MODES, modeOf, PARTS, providerOf, PROVIDERS_INFO, REVIEWERS_INFO, slug, UPDATE_INFO, type Info } from "./options";
 import { type DeepPartial, mergeConfig, useSave } from "./save";
 import { useInspectorData, useInspectorUi } from "./store";
 import { companies, EXAMPLES, placeOf, reviewersNow, stepsFor, suggest, usableModels, type StepId } from "./tour";
 import type { FirstRun, ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
 
-type Contribute = NonNullable<SwarmConfig["contribute"]>;
-const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute }> = [
-  { name: "Off", value: "off" },
-  { name: "Ask me first", value: "ask" },
-  { name: "By itself", value: "auto" },
-];
-const CONTRIBUTE_INFO: Info = { text: "When an agent finds something wrong with MnM itself, another agent can build the fix and offer it to everyone who uses MnM." };
 const SCORES_INFO: Info = { text: "MnM picks models by public test scores. A free key from Artificial Analysis adds more of them. It is kept in MnM's vault on this computer, and only sent to Artificial Analysis." };
 const MEANS = { plan: "Finds an answer, and tests it", build: "Makes something, with the whole team" };
 const SAYS: Record<StepId, { title: string; text: string }> = {
