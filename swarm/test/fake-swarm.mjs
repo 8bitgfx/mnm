@@ -9,6 +9,8 @@ export const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-e2e-"));
 process.env.MNM_HOME = path.join(tmp, "home");
 process.env.MNM_T3_CACHES = path.join(tmp, "caches");
 fs.mkdirSync(process.env.MNM_T3_CACHES, { recursive: true });
+/** For a test that talks to its own server on this computer. */
+export const localFetch = globalThis.fetch;
 globalThis.fetch = async () => { throw new Error("no network in tests"); };
 const provider = (id, models) => fs.writeFileSync(path.join(process.env.MNM_T3_CACHES, `${id}.json`), JSON.stringify({ enabled: true, status: "ready", instanceId: id, models: models.map((slug) => ({ slug, capabilities: { optionDescriptors: [{ id: "effort", type: "select", options: ["low", "medium", "high", "max"].map((id) => ({ id })) }] } })) }));
 provider("claude", ["claude-opus-5-5", "claude-sonnet-5-5"]);
