@@ -4,7 +4,8 @@ import { useState } from "react";
 
 import { api } from "./api";
 import { colorOf, modelName } from "./brands";
-import type { Orb } from "./cast";
+import { standing, type Orb } from "./cast";
+import { Doing } from "./Doing";
 import { formatDuration } from "./plain";
 import type { RunState } from "./reducer";
 import { Sheet } from "./Sheet";
@@ -81,7 +82,7 @@ function Talk({ who, busy, runId, talk }: { who: string; busy: boolean; runId: s
 export function Person({ orb, run, runId, onClose }: { orb: Orb; run: RunState; runId: string | null; onClose: () => void }) {
   const why = orb.why?.split(":")[0];
   const rows = [
-    orb.name ? (["AI", modelName(orb.model)] as const) : null,
+    orb.name ? (["Model", modelName(orb.model)] as const) : null,
     orb.seconds ? (["Time", formatDuration(orb.seconds)] as const) : null,
     why ? (["Why this one", why] as const) : null,
   ].filter((r) => r !== null);
@@ -90,8 +91,9 @@ export function Person({ orb, run, runId, onClose }: { orb: Orb; run: RunState; 
       <div className="m-person">
         <AiLogo model={orb.model} size={84} />
         <p className="m-q">{orb.doing}</p>
-        {orb.said ? <p className="m-sub">{orb.said}</p> : null}
+        {orb.name ? <p className="m-sub">{standing(orb)}</p> : null}
       </div>
+      {orb.said ? <p>{orb.said}</p> : null}
       {rows.length ? (
         <div className="m-list">
           {rows.map(([name, value]) => (
@@ -102,6 +104,7 @@ export function Person({ orb, run, runId, onClose }: { orb: Orb; run: RunState; 
           ))}
         </div>
       ) : null}
+      {orb.name ? <Doing orb={orb} full /> : null}
       {orb.to && runId ? <Talk who={orb.to} busy={orb.state === "working" || orb.state === "retrying"} runId={runId} talk={run.talk} /> : null}
     </Sheet>
   );

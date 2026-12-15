@@ -14,6 +14,8 @@ export type Mode = "plan" | "build";
 export interface StartEvent extends Base {
   readonly type: "start";
   readonly mode?: Mode;
+  /** The stages this run goes through. */
+  readonly steps?: ReadonlyArray<string>;
   readonly goal?: string;
   readonly project?: string;
   readonly branch?: string;
@@ -37,6 +39,9 @@ export interface ThinkingEvent extends Base {
   readonly type: "thinking";
   readonly who: string;
   readonly model?: string;
+  /** The T3 step, which a `thread` event ties to a thread. */
+  readonly step?: string;
+  readonly thread?: string;
 }
 export interface DebateEvent extends Base {
   readonly type: "debate";
@@ -84,16 +89,48 @@ export interface JobEvent extends Base {
   readonly seconds?: number;
   readonly thread?: string;
   readonly why?: string;
+  readonly step?: string;
+  /** The checks that ran on this part. */
+  readonly checks?: ReadonlyArray<GateResult>;
 }
 export interface GateResult {
   readonly name: string;
   readonly ok: boolean;
+  /** Failed before this work too, so it isn't blamed on it. */
+  readonly known?: boolean;
+  /** Passed earlier on exactly the same files, so it didn't run again. */
+  readonly cached?: boolean;
+  readonly cmd?: string;
+  /** The end of what it printed. */
+  readonly said?: string;
+  readonly failing?: ReadonlyArray<string>;
 }
 export interface GateEvent extends Base {
   readonly type: "gate";
   readonly name: string;
   readonly ok: boolean;
   readonly results?: ReadonlyArray<GateResult>;
+  readonly problem?: string;
+}
+/** The T3 thread of a step, known as soon as its agent started. */
+export interface ThreadEvent extends Base {
+  readonly type: "thread";
+  readonly step: string;
+  readonly thread: string;
+}
+/** A long output was shortened for an agent, in characters. */
+export interface SavedEvent extends Base {
+  readonly type: "saved";
+  readonly what: string;
+  readonly from: number;
+  readonly to: number;
+}
+/** What somebody got from the project's notebook, and code that already exists. */
+export interface RecallEvent extends Base {
+  readonly type: "recall";
+  readonly who: string;
+  readonly notes?: ReadonlyArray<string>;
+  readonly found?: ReadonlyArray<string>;
 }
 export interface EndEvent extends Base {
   readonly type: "end";
@@ -144,6 +181,9 @@ export type SwarmEvent =
   | PlanEvent
   | JobEvent
   | GateEvent
+  | ThreadEvent
+  | SavedEvent
+  | RecallEvent
   | SteerEvent
   | ReplyEvent
   | EndEvent;

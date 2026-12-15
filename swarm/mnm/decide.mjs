@@ -9,6 +9,7 @@ import { clip, count } from "./plan.mjs";
 import * as R from "./repo.mjs";
 import * as Shape from "./schemas.mjs";
 import { sh } from "./shell.mjs";
+import { squeeze } from "./squeeze.mjs";
 import { told } from "./talk.mjs";
 
 /** Where the scripts that back an answer are kept, so that anyone can run them again. */
@@ -20,12 +21,16 @@ export async function prove(root, decision, mine, keep) {
   if (!decision.claims.some((c) => c.check)) return none;
   let dir;
   try { dir = await R.ownCopy(root, decision.worktree, mine); } catch (e) { return { ...none, problem: e.message }; }
-  const ran = [];
+  const ran = [], said = [];
   // One at a time, so that timings stay fair.
-  for (const c of decision.claims) ran.push(c.check ? (await sh(c.check, dir, { timeout: 180000 })).ok : null);
+  for (const c of decision.claims) {
+    const r = c.check ? await sh(c.check, dir, { timeout: 180000 }) : null;
+    ran.push(r ? r.ok : null);
+    said.push(r ? squeeze(r.out, 600).trim() : "");
+  }
   const from = path.join(dir, "mnm-proof");
   if (fs.existsSync(from)) fs.cpSync(from, keep, { recursive: true, force: true });
-  return { ran, problem: "", proof: fs.existsSync(from) ? keep : undefined };
+  return { ran, said, problem: "", proof: fs.existsSync(from) ? keep : undefined };
 }
 
 /** What is known about each claim. Its author's own check is not enough: somebody else has to agree that it holds. */
@@ -70,7 +75,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, hear, debate, 
     const p = await prove(root, d, start.trees, keep), n = p.ran.filter((x) => x !== null).length;
     if (n) {
       log({
-        type: "gate", name: `claims ${name}`, ok: !p.ran.includes(false), results: d.claims.flatMap((c, i) => (c.check ? [{ name: c.text, ok: p.ran[i] }] : [])),
+        type: "gate", name: `claims ${name}`, ok: !p.ran.includes(false), results: d.claims.flatMap((c, i) => (c.check ? [{ name: c.text, ok: p.ran[i], cmd: c.check, ...(p.said?.[i] && { said: p.said[i] }) }] : [])),
         plain: p.ran.includes(false) ? "A claim failed its own test." : `${count(n, "claim")} passed ${n === 1 ? "its" : "their"} own test.`,
       });
     }

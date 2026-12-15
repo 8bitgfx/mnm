@@ -2,8 +2,7 @@
 import { useId } from "react";
 
 import { brandOf } from "./brands";
-import type { Progress } from "./cast";
-import { useGlide } from "./motion";
+import type { Progress } from "./milestones";
 
 /** The company's real logo on its own app icon colour. */
 export function AiLogo({ model, size = 32 }: { model: string | null; size?: number }) {
@@ -76,13 +75,11 @@ export function Mark({ on }: { on: boolean }) {
   );
 }
 
-/** The whole job as one number in the middle, counting to its new value. */
+/** Steps that are done, of those that are known. No percentage: nobody knows how long research takes. */
 export function Total({ value }: { value: Progress }) {
-  const steps = stepsOf(value);
-  const shown = Math.round(useGlide((steps.reduce((n, s) => n + (value[s.key] ?? 0), 0) / steps.length) * 100));
   return (
     <text className="m-total" x={50} y={53}>
-      {shown}%
+      {value.done}/{value.total}
     </text>
   );
 }

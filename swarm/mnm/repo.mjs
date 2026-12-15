@@ -100,7 +100,8 @@ export async function inspect(root, worktree, base, message, opts) {
   if (bad.length) return { ...c, ok: false, problem: `These changes dodge the checks. Fix the cause instead:\n${bad.join("\n")}` };
   const g = await runChecks(c.dir, opts);
   const bust = g.results.filter((r) => !r.ok && !r.known);
-  return { ...c, ok: g.ok, failed: bust[0]?.name ?? "", problem: bust.map((r) => `### ${r.name} failed\n${r.log}`).join("\n\n") };
+  const checks = g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.cached && { cached: true }) }));
+  return { ...c, ok: g.ok, checks, failed: bust[0]?.name ?? "", problem: bust.map((r) => `### ${r.name} failed\n${r.log}`).join("\n\n") };
 }
 
 export function mergeInto(target, commit, message) {

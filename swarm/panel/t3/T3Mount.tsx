@@ -2,7 +2,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { ThreadId } from "@t3tools/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Atom } from "effect/reactivity";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 
 import { UsageAccessDialog, type UsageAccessPrompt } from "~/components/usage/UsageAccessDialog";
 import { useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
@@ -10,7 +11,9 @@ import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { terminalEnvironment } from "~/state/terminal";
+import { environmentThreadDetails } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { activityOf, type Activity } from "./activity";
 import { COMMAND } from "./command";
 import { HostContext, type Host } from "./host";
 import { refreshModels } from "./live";
@@ -57,6 +60,26 @@ function Resizer() {
       onKeyDown={onKey}
     />
   );
+}
+
+/** Reads T3's own live record of these agents' threads, for as long as it is on screen. */
+function Follow({ threads, children }: ComponentProps<NonNullable<Host["Follow"]>>) {
+  const environmentId = usePrimaryEnvironmentId();
+  const ids = threads.join("\n");
+  const atom = useMemo(
+    () =>
+      Atom.make((get) => {
+        const now = new Map<string, Activity>();
+        if (!environmentId) return now;
+        for (const id of ids.split("\n").filter(Boolean)) {
+          const thread = get(environmentThreadDetails.quietThreadAtom({ environmentId, threadId: ThreadId.make(id) }));
+          if (thread) now.set(id, activityOf(thread.projection));
+        }
+        return now;
+      }),
+    [environmentId, ids],
+  );
+  return children(useAtomValue(atom));
 }
 
 const TERMINAL = { threadId: ThreadId.make("mnm-server"), terminalId: "mnm-server" };
@@ -141,6 +164,7 @@ export function SwarmInspectorMount() {
       current,
       pickFolder: async (from) =>
         (await window.desktopBridge?.pickFolder(from ? { initialPath: from } : undefined)) ?? null,
+      Follow,
       hide: () => setOpen(false),
       ...(wake && { wake }),
       ...(usage && { usage }),

@@ -13,7 +13,9 @@ const lanes = [
   { id: "ui", title: "Screens", goal: "Login screens", tasks: [{ id: "u1", title: "Login form" }, { id: "u2", title: "Reset form" }] },
   { id: "mail", title: "Email", goal: "Reset email", tasks: [{ id: "m1", title: "Email text" }, { id: "m2", title: "Send email" }] },
 ];
-const job = (at, job, lane, label, model, state, plain, seconds) => ({ at: t(at), type: "job", job, lane, label, model, state, plain, seconds, why: "Best score for this kind of job: 74 coding, 74% quota left" });
+const job = (at, job, lane, label, model, state, plain, seconds) => ({
+  ...(state === "done" && { checks: [{ name: "types", ok: true }, { name: "test", ok: true, cached: at % 2 === 0 }] }), ...(state === "failed" && { text: "test failed: expected 1 mail, got 0" }),
+  step: `${job} 0`, at: t(at), type: "job", job, lane, label, model, state, plain, seconds, why: "Best score for this kind of job: 74 coding, 74% quota left" });
 const ask = { type: "question", id: "q1", wait: "ask-q1", title: "How should people log in?", choices: ["Email and password", "A link by email", "You decide"] };
 const script = [
   ["plan", { at: t(0), type: "start", goal: "Add email login with a reset flow", project: "C:\\code\\shop", branch: "mnm/email-login", runId: "wf_8f3a", plain: "Started." }],
@@ -47,22 +49,29 @@ const script = [
   ["done", { at: t(140), type: "said", who: "Reviewer", role: "council", model: O, ok: true, plain: "No real bugs found." }],
   ["done", { at: t(150), type: "said", who: "Referee", role: "council", model: G, ok: true, plain: "It does what you asked." }],
   ["done", { at: t(160), type: "gate", name: "final", ok: true, results: ["types", "lint", "tests", "harsh tests"].map((name) => ({ name, ok: true })) }],
+  ["done", { at: t(311), type: "phase", phase: "done" }],
   ["done", { at: t(312), type: "end", ok: true, branch: "mnm/email-login", summary: "Done", unfinished: [], openFindings: [], plain: "All done." }],
 ];
 const said = (at, who, role, model, plain) => ({ at: t(at), type: "said", who, role, model, ok: true, plain });
 const planMode = [
-  { at: t(0), type: "start", mode: "plan", goal: "Which cache should the trainer use, and is it really faster?", project: "C:\\code\\trainer", runId: "wf_8f3a" },
+  { at: t(0), type: "start", mode: "plan", steps: ["questions", "plan", "review"], goal: "Which cache should the trainer use, and is it really faster?", project: "C:\\code\\trainer", runId: "wf_8f3a" },
   { at: t(1), type: "phase", phase: "questions" }, { at: t(2), type: "phase", phase: "plan" },
   said(8, "Questioner", "council", G, "What would show that the cache, and not the disk, is the slow part?"),
   said(20, "Scout", "manager", A, "The loader already keeps the last file open."),
   said(60, "Lead", "council", O, "Keep whole batches in memory. I timed it."),
+  { at: t(61), type: "recall", who: "The council", notes: ["- [decision, 2 runs] The training box has 8 GB of memory 2026-12-01", "- [deadend] A bigger disk cache was no faster 2026-12-09"], found: ["src/loader.py:41 def last_file(path)"] },
+  { at: t(61), type: "saved", what: "pytest -q", from: 182000, to: 900 }, { at: t(61), type: "saved", what: "rg", from: 61000, to: 12000 },
   { at: t(62), type: "phase", phase: "review" },
+  { at: t(62), type: "gate", name: "claims first", ok: false, results: [{ name: "128 batches fit in 8 GB", ok: false, cmd: "python mnm-proof/memory.py 128", said: "peak 10.2 GB" }, { name: "Steps take 4 times less time", ok: true, cmd: "python mnm-proof/steps.py", said: "20 runs each: 0.41s, 0.10s" }], plain: "A claim failed its own test." },
+  { at: t(62), type: "debate", from: "Referee", to: "Lead", stance: "dispute", about: "memory", text: "128 batches take 10 GB. The box has 8." },
   { at: t(63), type: "steer", from: "Main agent", to: "Referee", text: "Memory is capped at 8 GB on the training box." },
   { at: t(64), type: "thinking", who: "Referee", model: A },
 ];
 const decided = [
+  { at: t(88), type: "debate", from: "Lead", to: "Referee", stance: "agree", about: "memory", text: "Right. 64 batches peak at 5.1 GB, so I changed it." },
   said(90, "Referee", "council", A, "One of the three claims did not hold."),
   { at: t(91), type: "reply", who: "Referee", model: A, text: "Then the big cache is out. I'll test the small one at 8 GB." },
+  { at: t(119), type: "phase", phase: "done" },
   { at: t(120), type: "end", ok: true, branch: null, summary: "Decided", plain: "Decided.", unproven: ["Speed on the real training box"], answer: {
     decision: "Keep the last 64 batches in memory, and drop the disk cache.", why: "Reading from disk was three quarters of each step. Keeping batches in memory removes it.",
     claims: [{ text: "64 batches fit in 8 GB", state: "checked", how: "Measured: 5.1 GB at the peak" }, { text: "Steps take 4 times less time", state: "checked", how: "Timed 20 runs of each" }, { text: "It also helps on the real box", state: "unsure", how: "Nobody could run it there" }],

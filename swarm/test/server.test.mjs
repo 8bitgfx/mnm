@@ -102,3 +102,27 @@ test("the stream waits for half-written lines and picks up new files and a missi
   assert.deepEqual(got.map((g) => [g.run, g.event.phase]), [["r1", "plan"], ["r1", "build"]]);
   assert.equal((await call("GET", "/api/runs/r1")).json.events.length, 2);
 });
+
+test("finds the thread of an agent that is still at work, once, and says so in the log", async () => {
+  const asked = [];
+  const t3 = async (args) => { asked.push(args.join(" ")); return JSON.stringify({ steps: [{ name: "lead", threadId: "workflow:abc" }, { name: "start", threadId: null }] }); };
+  const own = await startServer(0, { t3, pollMs: 20, waits: [5, 5] }), file = path.join(dir, "runs", "findthread.jsonl");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const write = (...events) => fs.appendFileSync(file, events.map((e) => JSON.stringify(e) + "\n").join(""));
+  const threads = () => fs.readFileSync(file, "utf8").split("\n").filter((l) => l.includes('"type":"thread"')).map((l) => JSON.parse(l));
+  const look = () => fetch(`http://127.0.0.1:${own.address().port}/api/runs/findthread`).then((r) => r.json());
+  try {
+    write({ type: "start", runId: "t3run" }, { type: "thinking", who: "Lead", step: "lead" });
+    await look();
+    for (let i = 0; i < 100 && !threads().length; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(threads().map((e) => [e.step, e.thread]), [["lead", "workflow:abc"]]);
+    assert.equal(asked[0], "workflow show t3run --json");
+    await look();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(threads().length, 1);
+    write({ type: "said", who: "Lead" }, { type: "end" });
+    await look();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(asked.length, 1);
+  } finally { own.closeAllConnections(); own.close(); }
+});
