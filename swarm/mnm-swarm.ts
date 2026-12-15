@@ -11,7 +11,7 @@
 import * as B from "./mnm/briefs.mjs";
 import { isAuto, loadConfig, merge, userRules, withLevel } from "./mnm/config.mjs";
 import { decide } from "./mnm/decide.mjs";
-import { failures, detect, runChecks } from "./mnm/gates.mjs";
+import { failures, detect, runChecks, sameAs } from "./mnm/gates.mjs";
 import { changedChecks, hints, similar } from "./mnm/hints.mjs";
 import { KIT } from "./mnm/kit.mjs";
 import { beats, reached, score, show } from "./mnm/measure.mjs";
@@ -441,6 +441,10 @@ const swarm = Effect.fn(function* (payload, run) {
   }));
   yield* logPlan("final", plan.summary);
 
+  /** How often failed checks or findings are repaired, for a job of this size. */
+  const ROUNDS = { small: 2, normal: 3, large: 4 }[size];
+  const fixesOf = {}; // what each manager had redone, by part
+
   // ===== 3. Build: every part at once, and meanwhile someone else writes hidden tests =====
 
   /** Passes messages to other parts' workers. Called inside steps only. */
@@ -512,6 +516,7 @@ const swarm = Effect.fn(function* (payload, run) {
     }), Shape.Checked, { after, wanted: l.manager });
     yield* code(`post check ${l.id}`, async () => post(l, c.value?.posts));
     const fixes = (c.value?.fixes ?? []).slice(0, 3);
+    fixesOf[l.id] = fixes;
     const fixed = fixes.length ? yield* team(l, target, fixes, "fix ") : [];
     return { target, results: [...results.filter((r) => !fixed.some((f) => f.id === r.id)), ...fixed] };
   });
@@ -564,7 +569,6 @@ const swarm = Effect.fn(function* (payload, run) {
   // ===== 4. Join: put the parts together, and say what is already known to be missing or unsure =====
 
   yield* phase("join", "Putting the parts together.");
-  unfinished.push(...built.flatMap((b) => b.results).filter((r) => !r.ok).map((r) => `${r.label}: ${clip(r.problem)}`));
   unfinished.push(...plan.lanes.slice(4).map((l) => `${l.title}: not started, one run takes at most 4 parts`));
 
   if (!settled && disputes.length) notes.push(`The Lead never settled these objections: ${disputes.map((p) => p.text).join("; ")}`);
@@ -590,6 +594,18 @@ const swarm = Effect.fn(function* (payload, run) {
     if (!f.ok) unfinished.push(`${l.title} could not be joined: ${clip(f.problem)}`);
   }
 
+  // What failed inside its part gets one more try on the joined work, by someone who knows what went wrong. Two who said
+  // it is impossible are believed.
+  const lost = built.flatMap((b, i) => b.results.filter((r) => !r.ok).map((r) => ({ ...r, l: lanes[i] })));
+  for (const [i, r] of lost.entries()) {
+    const task = fixesOf[r.l.id]?.find((t) => t.id === r.id) ?? split[r.l.id].find((t) => t.id === r.id);
+    const last = i < ROUNDS * 2 && !r.problem.startsWith("Blocked:") ? yield* job(`${r.l.id} finish ${slug(r.id ?? "part")}`, {
+      lane: r.l.id, label: r.label, files: task?.files ?? [], difficulty: "hard", target: main,
+      brief: B.worker({ goal, contract, task: task ?? { instructions: r.l.goal, files: ["what this part needs"] } }) + B.another([clip(r.problem, 1500)]),
+    }) : r;
+    if (!last.ok) unfinished.push(`${r.label}: ${clip(last.problem)}`);
+  }
+
   // ===== 5. Check: the project's checks plus the hidden tests. A judge decides whether the code or a test is wrong =====
 
   const extra = evil.ok ? [{ name: "harsh tests", cmd: evil.command }] : [];
@@ -604,16 +620,20 @@ const swarm = Effect.fn(function* (payload, run) {
       plain: g.ok ? "All automatic checks passed." : `Not passing yet: ${bad}.`,
     });
     return {
-      ok: g.ok, problem: failures(g), left, covered: left ? R.promises(main.dir) : [],
+      ok: g.ok, problem: failures(g), same: sameAs(g), left, covered: left ? R.promises(main.dir) : [],
       tested: g.results.some((r) => r.ok && (r.name === "test" || r.name === "harsh tests")),
       results: g.results.map((r) => `${r.name}: ${r.ok ? "passed" : r.known ? "was already failing" : "failed"}`),
     };
   });
-  /** Runs the checks and, while they fail, at most two rounds of judge and fixer. Returns the last gate. */
+  /**
+   * Runs the checks and, while they fail, has a judge and a fixer find another way, knowing what was tried. Stops when two
+   * repairs in a row changed nothing, or after enough rounds for a job of this size. Returns the last gate.
+   */
   const passing = Effect.fn(function* (name) {
-    let g = yield* gate(name);
-    for (let n = 1; !g.ok && n <= 2; n++) {
-      const brief = B.judge({ goal, contract, acceptance, log: g.problem });
+    let g = yield* gate(name), stuck = 0;
+    const tried = [];
+    for (let n = 1; !g.ok && n <= ROUNDS && stuck < 2; n++) {
+      const brief = B.judge({ goal, contract, acceptance, log: g.problem }) + B.another(tried);
       const j = yield* read(`judge ${name}${n}`, "council", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family] });
       if (!j.value) break;
       const wrong = j.value.wrongTests.filter((w) => w.file.startsWith(R.EVIL + "/"));
@@ -622,12 +642,16 @@ const swarm = Effect.fn(function* (payload, run) {
         wrong.forEach((w) => jot({ kind: "decision", text: `Dropped the hidden test ${w.file}`, why: w.reason, by: "the Judge" })));
       if (j.value.fix) {
         yield* job(`repair ${name}${n}`, {
-          label: "Fix failing checks", difficulty: "hard", target: main, brief: B.fixer({ goal, contract, what: j.value.fix }),
+          label: "Fix failing checks", difficulty: "hard", target: main, brief: B.fixer({ goal, contract, what: j.value.fix }) + B.another(tried),
           checks: { known: { ...known, test: null } },
         });
       }
+      const before = g;
       g = yield* gate(`${name}${n}`);
+      stuck = g.same === before.same ? stuck + 1 : 0;
+      tried.push(`${clip(j.value.fix, 500)} Afterwards ${stuck ? "the same things failed" : "this failed"}: ${g.results.filter((r) => r.endsWith(": failed")).join(", ")}`);
     }
+    if (!g.ok && tried.length) notes.push(`${count(tried.length, "repair")} didn't get the checks to pass${stuck > 1 ? ", and the last two changed nothing" : ""}.`);
     return g;
   });
   yield* title(`Testing: ${clip(plan.summary, 100)}`);
@@ -758,14 +782,14 @@ const swarm = Effect.fn(function* (payload, run) {
     return crossed.flat();
   });
 
-  /** Has the findings fixed, in at most two rounds. Whoever found a problem decides whether it is gone, not whoever fixed it. Returns what is left. */
+  /** Has the findings fixed, in as many rounds as the size allows, while something gets better. Whoever found a problem decides whether it is gone, not whoever fixed it. Returns what is left. */
   const fixFindings = Effect.fn(function* (panel, findings) {
-    let after = panel, found = findings;
-    for (let n = 1; found.length && n <= 2; n++) {
+    let after = panel, found = findings, stuck = 0;
+    for (let n = 1; found.length && n <= ROUNDS && stuck < 2; n++) {
       const tag = n > 1 ? ` ${n}` : "";
       const what = found.map((f, i) => `${i + 1}. ${place(f)}\n   Proof: ${f.proof}`).join("\n");
       const f = yield* job(`fix review${tag}`, {
-        label: "Fix review findings", files: found.map((x) => x.file), difficulty: "hard", target: main, brief: B.fixer({ goal, contract, what }),
+        label: "Fix review findings", files: found.map((x) => x.file), difficulty: "hard", target: main, brief: B.fixer({ goal, contract, what }) + (n > 1 ? B.another(["An earlier fix of exactly this. The proof above says what is still wrong."]) : ""),
       });
       if (!f.ok) break;
       g = yield* passing(`final${tag}`);
@@ -779,7 +803,9 @@ const swarm = Effect.fn(function* (payload, run) {
         return { r: c.thread ? c : r, still };
       })), { concurrency: 2 });
       after = looks.map((l) => l.r);
-      found = looks.flatMap((l) => l.still);
+      const still = looks.flatMap((l) => l.still);
+      stuck = still.length === found.length ? stuck + 1 : 0;
+      found = still;
     }
     return found.map(place);
   });

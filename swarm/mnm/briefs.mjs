@@ -355,6 +355,9 @@ ${COPY}`;
 
 export const failed = (problem) => `\n\n# A first attempt failed. Avoid this:\n${problem}`;
 
+/** What didn't work, for the next one who tries. The bar stays where it is. */
+export const another = (tried) => (tried.length ? `\n\n# Already tried, and it didn't work\n${said(tried, 1500)}\nFind another way; the same again will fail again. Never make a check easier to get there.` : "");
+
 /** For an agent that was cut off, in its own thread. */
 export const goOn = (why) => `${why === "limit" ? "Your limit stopped you, and it is over now." : "You were cut off: the computer slept or the app restarted."} Nothing else changed. Look at what you already have, go on where you left off, and return the same fields as asked.`;
 
