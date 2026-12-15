@@ -1,0 +1,82 @@
+// What stands behind a result: every check with its receipt, what failed, who disagreed, and what was looked up. Pure.
+import type { RunState } from "./reducer";
+import type { GateResult, SwarmEvent } from "./types";
+
+export interface Receipt extends GateResult {
+  readonly at: string;
+  /** What was checked: a builder's part, or the whole. */
+  readonly of: string;
+}
+export interface Failure {
+  readonly what: string;
+  readonly why: string;
+}
+export interface Dispute {
+  readonly about: string;
+  readonly from: string;
+  readonly text: string;
+  /** What the other side answered. Null when nobody did. */
+  readonly reply: { readonly from: string; readonly text: string; readonly agreed: boolean } | null;
+}
+export interface RunRecord {
+  readonly receipts: ReadonlyArray<Receipt>;
+  readonly failures: ReadonlyArray<Failure>;
+  readonly disputes: ReadonlyArray<Dispute>;
+  /** Long outputs that were shortened before an agent had to read them, in characters. */
+  readonly saved: { readonly times: number; readonly characters: number };
+  readonly knowledge: ReadonlyArray<{ readonly who: string; readonly notes: ReadonlyArray<string>; readonly found: ReadonlyArray<string> }>;
+  /** Checks that did not have to run again, because they had passed on exactly the same files. */
+  readonly cached: number;
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+export function recordOf(run: RunState, events: ReadonlyArray<SwarmEvent>): RunRecord {
+  const receipts: Receipt[] = [];
+  const failures: Failure[] = [];
+  const disputes: Dispute[] = [];
+  const knowledge: RunRecord["knowledge"][number][] = [];
+  let times = 0;
+  let characters = 0;
+  for (const e of events) {
+    switch (e.type) {
+      case "gate": {
+        const claims = e.name.startsWith("claims ");
+        receipts.push(...(e.results ?? []).map((r) => ({ ...r, at: e.at, of: claims ? "The answer" : "The whole work" })));
+        if (e.ok) break;
+        const bad = (e.results ?? []).filter((r) => !r.ok && !r.known).map((r) => r.name);
+        failures.push({ what: claims ? "A claim failed its own test" : "The whole work didn't pass", why: str(e.problem) || bad.join(", ") });
+        break;
+      }
+      case "job":
+        receipts.push(...(e.checks ?? []).map((r) => ({ ...r, at: e.at, of: e.label ?? e.job })));
+        if (e.state === "failed" || e.state === "retrying") failures.push({ what: e.label ?? e.job, why: str(e.text) || "No reason was given." });
+        break;
+      case "said":
+        if (e.ok === false) failures.push({ what: `${e.who} could not finish`, why: str(e.text) });
+        break;
+      case "debate": {
+        // An answer names the same point and goes back to whoever raised it.
+        const i = disputes.findIndex((d) => !d.reply && d.about === (e.about ?? "") && d.from === e.to);
+        if (i >= 0) disputes[i] = { ...disputes[i]!, reply: { from: e.from, text: str(e.text), agreed: e.stance !== "dispute" } };
+        else if (e.stance !== "agree") disputes.push({ about: e.about ?? "", from: e.from, text: str(e.text), reply: null });
+        break;
+      }
+      case "saved":
+        times++;
+        characters += Math.max(0, e.from - e.to);
+        break;
+      case "recall":
+        knowledge.push({ who: e.who, notes: list(e.notes), found: list(e.found) });
+        break;
+    }
+  }
+  const { answer, droppedTests } = run.end ?? {};
+  failures.push(
+    ...(answer?.claims ?? []).filter((c) => c.state === "wrong").map((c) => ({ what: c.text, why: c.how })),
+    ...(answer?.rejected ?? []).map((r) => ({ what: `Not chosen: ${r.option}`, why: r.why })),
+    ...list(droppedTests).map((why) => ({ what: "A hidden test was dropped", why })),
+  );
+  return { receipts, failures, disputes, knowledge, saved: { times, characters }, cached: receipts.filter((r) => r.cached).length };
+}

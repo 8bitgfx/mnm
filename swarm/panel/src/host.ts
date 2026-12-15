@@ -1,4 +1,6 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, type ComponentType, type ReactNode } from "react";
+
+import type { Activity } from "./activity";
 
 export interface Project {
   readonly name: string;
@@ -12,6 +14,8 @@ export interface Host {
   readonly current: string | null;
   /** Opens the computer's own folder window. Null when the user cancels. */
   readonly pickFolder: (from: string | null) => Promise<string | null>;
+  /** Follows T3 threads while it is on screen. Only there inside T3 Code. */
+  readonly Follow?: ComponentType<{ threads: ReadonlyArray<string>; children: (now: ReadonlyMap<string, Activity>) => ReactNode }>;
   readonly hide?: () => void;
   /** Starts MnM's server. Only T3 Code can do that; a browser page can't. */
   readonly wake?: () => void;

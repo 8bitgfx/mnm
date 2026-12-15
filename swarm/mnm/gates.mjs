@@ -181,9 +181,9 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
   const queue = [...checks, ...extra].sort((a, b) => (b.name === first) - (a.name === first));
   for (const c of queue) {
     const past = await proven(dir, c.cmd);
-    const r = past.hit && !real ? { ok: true, out: "" } : await sh(c.cmd, dir, { timeout });
+    const cached = past.hit && !real, r = cached ? { ok: true, out: "" } : await sh(c.cmd, dir, { timeout });
     if (!r.ok || !past.hit) past.keep(r.ok);
-    const result = { name: c.name, cmd: c.cmd, ok: r.ok, ...(r.ok ? { known: false, failing: null, log: "" } : blame(c.name, r.out, dir, known)) };
+    const result = { name: c.name, cmd: c.cmd, ok: r.ok, ...(cached && { cached }), ...(r.ok ? { known: false, failing: null, log: "" } : blame(c.name, r.out, dir, known)) };
     results.push(result);
     if (c.name === first && !r.ok && !result.known) break;
   }

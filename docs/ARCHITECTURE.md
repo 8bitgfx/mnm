@@ -24,6 +24,7 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | the checks work has to pass | `swarm/mnm/gates.mjs` |
 | a helper command for agents | `swarm/mnm/kit.mjs` |
 | a downloaded tool or its version | `swarm/mnm/tools.mjs` |
+| what the panel counts as progress | `swarm/panel/src/milestones.ts`; the proof behind a result is `record.ts` |
 | the swarm's panel | `swarm/panel/src/`. `PanelBody.tsx` is the whole screen |
 | what a research reviewer checks | `skills/mnm/agents/<role>.md` |
 | the rules for a field | `skills/mnm/domains/<field>/DOMAIN.md` |
