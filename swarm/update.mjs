@@ -1,0 +1,247 @@
+// MnM updates itself: when main on GitHub has a newer commit whose checks passed, it installs exactly that one.
+// The server looks every hour, `mnm swarm update` does it right away. `node update.mjs <commit>` does the installing.
+import { execFileSync, spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { home, loadConfig } from "./mnm/config.mjs";
+import { jsonLines, parseJson, readJson, readText } from "./mnm/files.mjs";
+import { runFile, runsDir } from "./mnm/runs.mjs";
+import { git } from "./mnm/shell.mjs";
+import { t3Async } from "./mnm/t3.mjs";
+
+const REPO = "8bitgfx/mnm";
+const SETUP = `npx -y github:${REPO} swarm setup`;
+const SHA = /^[0-9a-f]{40}$/;
+const MINUTE = 60000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+/** How often the same commit may fail before MnM waits for the next one. */
+const TRIES = 3;
+/** What setup exits with when a run started meanwhile. Nobody's fault, so it isn't counted. */
+export const BUSY = 75;
+/** Set while setup runs for an update: T3 Code is open then, and the user may be typing in it. */
+export const updating = () => !!process.env.MNM_UPDATE;
+
+const at = (...parts) => path.join(home(), ...parts);
+const failFile = () => at("update.json"), lockFile = () => at("update.lock");
+export const logFile = () => at("update.log");
+export const exists = (...parts) => fs.existsSync(path.join(...parts));
+
+/** Renames a folder. Windows refuses while a virus scanner still looks at it, so it tries again. */
+export async function move(from, to) {
+  for (let i = 0; ; i++) {
+    try { return fs.renameSync(from, to); } catch (e) { if (i >= 20) throw e; }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+// ---- which commit is installed. It is kept inside the app folder, so the two can't disagree.
+
+/** { commit, clean } of the folder MnM is being installed from. The commit is null when nobody can tell. */
+export async function sourceOf(top) {
+  if (exists(top, ".git")) {
+    try { return { commit: await git(top, "rev-parse", "HEAD"), clean: !(await git(top, "status", "--porcelain")) }; } catch {}
+  }
+  // npx leaves no .git, but npm writes down what it fetched.
+  const from = readJson(path.join(top, "../.package-lock.json"))?.packages?.[`node_modules/${path.basename(top)}`]?.resolved;
+  return { commit: new RegExp(`${REPO}(?:\\.git)?#([0-9a-f]{40})$`).exec(from ?? "")?.[1] ?? null, clean: true };
+}
+
+export const installed = () => readJson(at("app/installed.json"));
+
+// ---- is there something to install?
+
+const github = async (what) => {
+  const res = await fetch(`https://api.github.com/repos/${REPO}/${what}`, {
+    headers: { "User-Agent": "mnm-updater", Accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(15000),
+  }).catch(() => { throw new Error("GitHub can't be reached right now. Try again later."); });
+  if (!res.ok) throw Object.assign(new Error(`GitHub answered ${res.status}`), { status: res.status });
+  return res.json();
+};
+
+/** The decision. `sha` is there only when it should be installed; `why` is for people. Throws when GitHub can't be asked. */
+export async function check({ get = github, have = installed(), failed = readJson(failFile()), again = false } = {}) {
+  const no = (why) => ({ sha: null, why });
+  if (!SHA.test(have?.commit ?? "")) return no(`Nobody wrote down which version is installed. Run this once: ${SETUP}`);
+  if (!have.clean) return no("MnM was installed from a folder with changes of its own, so it is left alone.");
+  const sha = (await get("git/ref/heads/main")).object?.sha;
+  if (!SHA.test(sha ?? "")) return no("GitHub didn't say which version is the newest.");
+  if (sha === have.commit) return no("MnM is up to date.");
+  if (!again && failed?.sha === sha && failed.tries >= TRIES) return no("The newest version didn't install. Waiting for the next one.");
+  let status;
+  try { ({ status } = await get(`compare/${have.commit}...${sha}`)); } catch (e) { if (e.status !== 404) throw e; }
+  if (status !== "ahead") return no("The installed version isn't an earlier one of main, so it is left alone.");
+  const { check_runs: checks = [] } = await get(`commits/${sha}/check-runs?per_page=100`);
+  if (!checks.length || checks.some((c) => c.status !== "completed")) return no("A new version is still being checked. Try again later.");
+  const good = ["success", "neutral", "skipped"];
+  if (!checks.every((c) => good.includes(c.conclusion)) || !checks.some((c) => c.conclusion === "success")) return no("The newest version didn't pass its checks, so it is skipped.");
+  return { sha, why: "A new version is ready to install." };
+}
+
+/**
+ * Is a run going on? One whose log has no end may have died, so T3 Code is asked. A paused one can still go on.
+ * When T3 Code can't say, it counts for a week.
+ */
+export async function running(t3 = t3Async) {
+  let logs = [];
+  try { logs = fs.readdirSync(runsDir()).filter((f) => f.endsWith(".jsonl")).map((f) => f.slice(0, -6)); } catch {}
+  for (const id of logs) {
+    const events = jsonLines(readText(runFile(id)));
+    if (events.some((e) => e.type === "end") || Date.now() - fs.statSync(runFile(id)).mtimeMs > 7 * DAY) continue;
+    const runId = events.find((e) => e.type === "start")?.runId;
+    try {
+      const said = parseJson(await t3(["workflow", "show", String(runId), "--json"]));
+      if (["completed", "stopped", "skipped", "cancelled"].includes(said?.run?.status)) continue;
+    } catch {}
+    return true;
+  }
+  return false;
+}
+
+// ---- installing it
+
+/** Held by a process that is gone, or for a day (Windows hands out process ids again), it no longer counts. */
+export function locked() {
+  const held = readJson(lockFile());
+  if (!held || Date.now() - held.at > DAY) return false;
+  try { process.kill(held.pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
+}
+/** Keeps two updates, or an update and a setup by hand, from doing the same work at once. */
+export function lock() {
+  if (locked()) return false;
+  fs.mkdirSync(home(), { recursive: true });
+  fs.rmSync(lockFile(), { force: true });
+  try { fs.writeFileSync(lockFile(), JSON.stringify({ pid: process.pid, at: Date.now() }), { flag: "wx" }); return true; } catch { return false; }
+}
+
+export const unlock = () => fs.rmSync(lockFile(), { force: true });
+
+const runSetup = (src, sha) => new Promise((resolve) => {
+  const p = spawn(process.execPath, [path.join(src, "swarm/cli.mjs"), "setup"], {
+    cwd: src, env: { ...process.env, MNM_UPDATE: sha }, stdio: ["ignore", "inherit", "inherit"], windowsHide: true, timeout: HOUR,
+  });
+  p.on("error", (e) => { console.error(e.message); resolve(1); });
+  p.on("exit", (code) => resolve(code ?? 1));
+});
+
+/** Gets exactly this commit and runs its own setup, which keeps the old version until the new one works. Returns the exit code. */
+export async function install(sha, { from = `https://github.com/${REPO}.git`, setup = runSetup } = {}) {
+  if (!SHA.test(sha)) throw new Error("Not a commit");
+  if (!lock()) { console.log("Another update is under way."); return BUSY; }
+  const src = at("update"), clean = () => fs.rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  let code = 1;
+  try {
+    clean();
+    fs.mkdirSync(src, { recursive: true });
+    await git(src, "init", "--quiet");
+    await git(src, "-c", "core.longpaths=true", "fetch", "--quiet", "--depth", "1", from, sha);
+    await git(src, "-c", "core.longpaths=true", "-c", "core.autocrlf=false", "checkout", "--quiet", "--detach", sha);
+    code = await setup(src, sha);
+  } catch (e) { console.error(`mnm swarm: ${e.message}`); }
+  try {
+    if (code && code !== BUSY) {
+      const old = readJson(failFile());
+      fs.writeFileSync(failFile(), JSON.stringify({ sha, tries: old?.sha === sha ? old.tries + 1 : 1, at: new Date().toISOString() }));
+    }
+    clean();
+  } catch {} finally { unlock(); }
+  return code;
+}
+
+/** After a setup that worked, what failed before no longer matters. */
+export const settled = () => fs.rmSync(failFile(), { force: true });
+
+// ---- the panel inside T3 Code. T3 Code reloads its window as soon as its frontend changes, so an update keeps the new
+// ---- one aside until T3 Code is closed or has only just opened.
+
+export const aside = () => at("t3-next");
+const ready = () => exists(aside(), "index.html");
+/** Puts the new panel in T3 Code's frontend folder, if one is waiting. */
+export function showPanel() {
+  const t3code = readJson(at("t3-panel.json"))?.t3code;
+  if (!ready() || !t3code) return false;
+  const dist = path.join(t3code, "apps/web/dist"), index = path.join(aside(), "index.html");
+  // index.html last: T3 Code looks at that one, and by then the rest has to be there.
+  fs.cpSync(aside(), dist, { recursive: true, filter: (f) => f !== index });
+  fs.copyFileSync(index, path.join(dist, "index.html"));
+  for (const f of fs.readdirSync(dist, { recursive: true, withFileTypes: true })) {
+    const file = path.join(f.parentPath, f.name);
+    if (f.isFile() && !exists(aside(), path.relative(dist, file))) fs.rmSync(file, { force: true });
+  }
+  fs.rmSync(aside(), { recursive: true, force: true, maxRetries: 5 });
+  return true;
+}
+
+/** The one line the panel shows about updates, or null. */
+export function news() {
+  if (ready()) return "New version ready. Restart T3 Code.";
+  return readJson(failFile())?.tries >= TRIES ? `An update didn't install. Run this in a terminal: ${SETUP}` : null;
+}
+
+// ---- when
+
+/** For the server: looks soon after the start, then every hour, and every five minutes while a run is in the way. */
+export function watchForUpdates() {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  // Only the installed copy. Started from a checkout, the server is somebody's work in progress.
+  try { if (fs.realpathSync(here) !== fs.realpathSync(at("app/swarm"))) return; } catch { return; }
+  const later = (ms) => setTimeout(look, ms).unref();
+  async function look() {
+    let next = HOUR;
+    try {
+      if (loadConfig().autoUpdate && !locked()) {
+        const { sha } = await check();
+        if (sha && await running()) next = 5 * MINUTE;
+        else if (sha) {
+          const log = fs.openSync(logFile(), "w");
+          const p = spawn(process.execPath, [path.join(here, "update.mjs"), sha], { cwd: home(), detached: true, stdio: ["ignore", log, log], windowsHide: true });
+          fs.closeSync(log);
+          p.unref();
+          p.on("error", () => later(HOUR));
+          return p.on("exit", (code) => later(code === BUSY ? 5 * MINUTE : HOUR));
+        }
+      }
+    } catch {} // offline, or GitHub is busy: the next look is soon enough
+    later(next);
+  }
+  later(MINUTE / 4);
+}
+
+/** mnm swarm update [--check] */
+export async function update(args) {
+  const { sha, why } = await check({ again: true });
+  console.log(sha ? `${why} (${sha.slice(0, 7)})` : why);
+  if (!sha || args.includes("--check")) return;
+  const wait = () => { console.log("A run is going on, so nothing was changed. Run this again when it has ended."); process.exitCode = 1; };
+  if (locked()) return console.log("Another update is under way already.");
+  if (await running()) return wait();
+  const code = await install(sha);
+  if (code === BUSY) return wait();
+  if (code) throw new Error("The update didn't install. The version you had is still there.");
+  console.log(`MNM UPDATED TO ${sha.slice(0, 7)}. ${news() ?? ""}`.trim());
+}
+
+const oldCli = (app, ...args) => execFileSync(process.execPath, [path.join(app, "swarm/cli.mjs"), ...args], { cwd: home(), stdio: ["ignore", "inherit", "inherit"], windowsHide: true });
+
+/**
+ * Puts a new version in the place of the old one, and the old one back when anything goes wrong.
+ * The workflow goes first: cut off halfway, the app folder still names the old commit, so the next look tries again.
+ */
+export async function swap(app, { fill, workflow, run = oldCli }) {
+  const next = `${app}-next`, old = `${app}-old`, gone = (d) => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  if (!exists(app) && exists(old)) await move(old, app); // cut off right between the two moves
+  gone(next); gone(old);
+  fill(next);
+  const had = exists(app, "swarm/cli.mjs");
+  try {
+    workflow();
+    if (exists(app)) await move(app, old);
+    await move(next, app);
+    run(app, "ui", "--background"); // from its new home: the folder this runs from may be gone tomorrow
+  } catch (e) {
+    if (exists(old)) { gone(app); await move(old, app); }
+    if (had) for (const args of [["install"], ["ui", "--background"]]) try { run(app, ...args); } catch {}
+    throw e;
+  } finally { try { gone(next); gone(old); } catch {} }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = await install(process.argv[2] ?? "");

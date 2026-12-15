@@ -1,11 +1,11 @@
-// Adds the panel to a T3 Code checkout and builds it: node swarm/panel/t3/build.mjs <checkout>
+// Adds the panel to a T3 Code checkout and builds it: node swarm/panel/t3/build.mjs <checkout> [<folder for the result>]
 // Needs the checkout's dependencies. The result, apps/web/dist, is what View > Use Custom Frontend takes.
 import { execFileSync, execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const root = path.resolve(process.argv[2] ?? "");
+const root = path.resolve(process.argv[2] ?? ""), out = path.resolve(process.argv[3] ?? path.join(root, "apps/web/dist"));
 const here = fileURLToPath(new URL(".", import.meta.url));
 execFileSync(process.execPath, [path.join(here, "add.mjs"), root], { stdio: "inherit" });
 
@@ -18,8 +18,8 @@ if (ours === stock) { console.error("T3 Code's build changed: no react({ compile
 fs.writeFileSync(config, `import { mnmReactCompiler } from ${JSON.stringify(pathToFileURL(path.join(here, "compiler.mjs")).href)};\n${ours}`);
 const version = execSync("git describe --tags --abbrev=0", { cwd: root, encoding: "utf8" }).trim().replace(/^v/, "");
 try {
-  execSync("npx vp build --config vite.mnm.config.ts", { cwd: web, stdio: "inherit", env: { ...process.env, APP_VERSION: version, T3CODE_WEB_SOURCEMAP: "false" } });
+  execSync(`npx vp build --config vite.mnm.config.ts --outDir "${out}"`, { cwd: web, stdio: "inherit", env: { ...process.env, APP_VERSION: version, T3CODE_WEB_SOURCEMAP: "false" } });
 } finally {
   fs.rmSync(config, { force: true });
 }
-console.log(`MNM T3 FRONTEND BUILT: ${path.join(web, "dist")}`);
+console.log(`MNM T3 FRONTEND BUILT: ${out}`);
