@@ -5,8 +5,9 @@ import { fileURLToPath } from "node:url";
 import * as C from "./code.mjs";
 import { home } from "./config.mjs";
 import { git, sh } from "./shell.mjs";
-import { squeeze } from "./squeeze.mjs";
+import { matches, outline, seek, squeeze } from "./squeeze.mjs";
 import { ready, use } from "./tools.mjs";
+import { cite, docs } from "./web.mjs";
 
 export const KIT = fileURLToPath(import.meta.url).replace(/\\/g, "/");
 const HELP = `kit find <words>           functions and types that fit, with file and line
@@ -14,10 +15,20 @@ kit map [folder]           what each file defines
 kit same [base]            new functions that look like existing ones
 kit tests [base]           test files that reach what changed, nearest first
 kit run -- <command>       runs it and shows only what failed; the full output is kept
-kit log <id> [words]       that output again: the lines with these words, or all of it`;
+kit log <id> [words]       that output again: the lines that fit these words best, or all of it
+kit docs <package> <question>  how the installed version of a library works
+kit cite <paper>           does it exist, and was it retracted (title, DOI or arXiv id)`;
 
 const outDir = () => path.join(home(), "out");
 const root = () => git(process.cwd(), "rev-parse", "--show-toplevel");
+/** Keeps a full output for a day and returns its id. */
+function keep(text) {
+  fs.mkdirSync(outDir(), { recursive: true });
+  for (const f of fs.readdirSync(outDir())) if (Date.now() - fs.statSync(path.join(outDir(), f)).mtimeMs > 86400000) fs.rmSync(path.join(outDir(), f), { force: true });
+  const id = Date.now().toString(36) + process.pid.toString(36);
+  fs.writeFileSync(path.join(outDir(), `${id}.log`), text);
+  return id;
+}
 
 async function main([cmd, ...rest]) {
   const say = (xs, none) => console.log(xs.length ? xs.join("\n") : none);
@@ -37,24 +48,25 @@ async function main([cmd, ...rest]) {
     const command = (rest[0] === "--" ? rest.slice(1) : rest).join(" ");
     if (!command) throw new Error("Say what to run: kit run -- npm test");
     const r = await sh(command, process.cwd(), { timeout: 1800000 });
-    fs.mkdirSync(outDir(), { recursive: true });
-    for (const f of fs.readdirSync(outDir())) if (Date.now() - fs.statSync(path.join(outDir(), f)).mtimeMs > 86400000) fs.rmSync(path.join(outDir(), f), { force: true });
-    const id = Date.now().toString(36);
-    fs.writeFileSync(path.join(outDir(), `${id}.log`), r.out);
-    const short = r.ok ? squeeze(r.out, 900) : squeeze(r.out);
+    const json = r.out.length > 3500 ? outline(r.out) : null;
+    const id = keep(json ? JSON.stringify(JSON.parse(r.out), null, 1) : r.out); // one endless line can't be searched
+    const short = json ?? (r.ok ? squeeze(r.out, 900) : squeeze(r.out));
     console.log(`${short.trim()}\n[exit ${r.code}${short.length < r.out.length ? `; full output: kit log ${id} <words>` : ""}]`);
     process.exitCode = r.ok ? 0 : 1;
     return;
   }
   if (cmd === "log") {
     if (!/^[a-z0-9]+$/.test(rest[0] ?? "")) throw new Error("kit log <id> [words]");
-    const lines = fs.readFileSync(path.join(outDir(), `${rest[0]}.log`), "utf8").split("\n"), want = rest.slice(1).map((w) => w.toLowerCase());
-    const hit = want.length ? lines.flatMap((l, i) => (want.every((w) => l.toLowerCase().includes(w)) ? [`${i + 1}: ${l.slice(0, 400)}`] : [])) : lines;
-    return say(hit.slice(0, 200), "No line has all of those words.");
+    const text = fs.readFileSync(path.join(outDir(), `${rest[0]}.log`), "utf8"), lines = text.split("\n");
+    if (rest.length > 1) return console.log(seek(text, rest.slice(1)));
+    return say([...lines.slice(0, 200), ...(lines.length > 200 ? [`[lines 1 to 200 of ${lines.length}: add words to search the rest]`] : [])], "(empty)");
   }
+  if (cmd === "docs") return console.log(await docs(process.cwd(), rest[0], rest.slice(1).join(" ")));
+  if (cmd === "cite") return console.log(await cite(rest.join(" ")));
   if (ready().some((t) => t.name === cmd)) {
     const r = await use(cmd, rest, process.cwd());
-    console.log(squeeze(r.out, 12000).trim() || "(nothing)");
+    const short = matches(r.out);
+    console.log((short || (cmd === "rg" && r.code === 1 ? "No match." : "(nothing)")) + (short.startsWith("[TOO LONG") ? `\n[everything: kit log ${keep(r.out)} <words>]` : ""));
     process.exitCode = r.ok ? 0 : 1;
     return;
   }

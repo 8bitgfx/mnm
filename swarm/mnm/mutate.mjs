@@ -5,11 +5,11 @@ import { detect, isTest } from "./gates.mjs";
 import { git, sh } from "./shell.mjs";
 
 const FLIPS = [[/ >= /, " > "], [/ <= /, " < "], [/ > /, " >= "], [/ < /, " <= "], [/ === /, " !== "], [/ !== /, " === "], [/ == /, " != "], [/ != /, " == "],
-  [/ && /, " || "], [/ \|\| /, " && "], [/ and /, " or "], [/ or /, " and "], [/ \+ /, " - "], [/ - /, " + "], [/ \* /, " / "],
+  [/ && /, " || "], [/ \|\| /, " && "], [/ and /, " or "], [/ or /, " and "], [/ \+ /, " - "], [/ - /, " + "], [/ \* /, " / "], [/ \/ /, " * "], [/ \/\/ /, " / "],
   [/\btrue\b/, "false"], [/\bfalse\b/, "true"], [/\bTrue\b/, "False"], [/\bFalse\b/, "True"], [/\bif not /, "if "]];
 const blank = (s) => "\0".repeat(s.length);
 /** Hides strings and comments, so only code is flipped. */
-const mask = (l) => l.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, blank).replace(/(\/\/|#\s).*$/, blank);
+const mask = (l, py) => l.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, blank).replace(py ? /#.*$/ : /\/\/.*$/, blank); // in Python // divides
 
 export function flips(diff) {
   const out = [];
@@ -18,9 +18,11 @@ export function flips(diff) {
     if (l.startsWith("+++ ")) file = l.slice(6);
     else if (l.startsWith("@@")) n = Number(/\+(\d+)/.exec(l)[1]);
     else if (l.startsWith("+")) {
-      const line = l.slice(1), m = mask(line);
+      const line = l.slice(1), m = mask(line, file.endsWith(".py")), had = out.length;
       if (!isTest(file) && /\.([cm]?[jt]sx?|py|go|rs)$/.test(file) && !/^\s*(import\b|\*|\/\*|\/\/|#)/.test(line)) {
         for (const [re, to] of FLIPS) { const hit = re.exec(m); if (hit) out.push({ file, n, at: hit.index, from: hit[0], to }); }
+        const num = out.length === had && /[=([]|\breturn\b/.test(m) && /(?<![\w.$-])\d{1,9}(?![\w.])/.exec(m);
+        if (num) out.push({ file, n, at: num.index, from: num[0], to: String(Number(num[0]) + 1) });
       }
       n++;
     }
@@ -37,14 +39,17 @@ export async function survivors(dir, base, extra = [], { tries = 16, budget = 45
   const t0 = Date.now();
   const passes = async (timeout) => { for (const c of cmds) if (!(await sh(c, dir, { timeout })).ok) return false; return true; };
   if (!(await passes(budget / 4))) return [];
+  // Python and others reuse a compiled file when size and second look the same, so every write gets a time of its own.
+  let clock = 0;
+  const put = (p, text) => { fs.writeFileSync(p, text); clock = Math.max(clock + 2, Math.ceil(Date.now() / 1000)); fs.utimesSync(p, clock, clock); };
   const once = Date.now() - t0, every = Math.max(1, all.length / tries), alive = [];
   for (let i = 0; i < all.length && alive.length < 8 && Date.now() - t0 + once < budget; i += every) {
     const f = all[Math.floor(i)], p = path.join(dir, f.file), src = fs.readFileSync(p, "utf8"), lines = src.split("\n"), line = lines[f.n - 1];
     lines[f.n - 1] = line.slice(0, f.at) + f.to + line.slice(f.at + f.from.length);
     try {
-      fs.writeFileSync(p, lines.join("\n"));
+      put(p, lines.join("\n"));
       if (await passes(Math.max(5000, once * 4))) alive.push(`${f.file}:${f.n} (${f.from.trim()} to ${f.to.trim()}) ${line.trim().slice(0, 100)}`);
-    } finally { fs.writeFileSync(p, src); }
+    } finally { put(p, src); }
   }
   return alive;
 }

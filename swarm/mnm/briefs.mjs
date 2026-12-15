@@ -14,13 +14,17 @@ export const notebook = (text) => (text ? `\n\n# Notes from earlier work on this
 /** The helpers, for anyone who reads or runs code. */
 export const kit = (file, tools) => `
 
-# Helpers. Use them: they save you reading and waiting
-K = node "${file}"
-- K find <words>: functions and types that already do something like that. Look before you write a new helper.
-- K map [folder]: what each file defines. K tests: the test files that reach your changes, to run first.
-- K run -- <command>: runs it and shows only what failed. Use it for tests and builds.
+# Helpers. They save you reading and waiting
+Type the whole command, such as: node "${file}" find retry request
+What can follow node "${file}":
+- find <words>: functions and types that already do something like that. Look before you write a new helper.
+- map [folder]: what each file defines. tests: the test files that reach your changes, to run first.
+- run -- <command>: for a command that prints a lot. Shows what failed, keeps the rest.
+- docs <package> <question>: how a library works in the version installed here. Look instead of remembering: APIs change.
+- cite <title, DOI or arXiv id>: whether a paper exists and was retracted. Check every paper you name. It does not say what the paper proves: read that yourself.
 - A huge log or data file: write a few lines of script that print only the answer, don't read it all. A file you are about to edit: read the real thing, never a shortened one.
-${tools.map((t) => `- K ${t.use}`).join("\n")}
+${tools.map((t) => `- ${t.use}`).join("\n")}
+The same change in many places: let ast-grep rewrite them all, then search once more to see that none is left.
 A tool you need isn't installed? That is no reason to skip the check or fake it: run a well-known one through npx or uvx. Install nothing system-wide.`;
 export const exists = (xs) => (xs.length ? `\n\n# Already in the project, and maybe what you need (found by code, so check the fit). Reuse it instead of writing it again\n${list(xs)}` : "");
 
@@ -61,7 +65,7 @@ ${READ_ONLY}
 Return:
 - found: at most 6 items, each with what it is, where (a file path or URL you actually opened) and how it changes the work.
 - tools: at most 2 open source projects or packages that would clearly make this job better or faster than writing it ourselves, and that the project doesn't have yet. The user is asked before anything is downloaded. For each: name, url (you opened it), install (the exact command, with a version), and why in one everyday sentence. Only well-kept ones with a licence that allows this use. Usually none.
-  Known good ones, when the job fits: a web page to click through: @playwright/cli (npm). Parsers, maths or state: fast-check (npm) or hypothesis (PyPI), which try inputs nobody thought of. Typed Python: ty (PyPI). A slow pytest suite: pytest-testmon (PyPI). Money or security logic: @stryker-mutator/core (npm) or cargo-mutants (Rust), which test the tests. Dead JavaScript code: fallow (npm). Postgres migrations: squawk-cli (npm). An OpenAPI file: @oasdiff/oasdiff (npm). GitHub workflows: zizmor (PyPI).
+  Known good ones, when the job fits: a web page to click through: @playwright/cli (npm). Parsers, maths or state: fast-check (npm) or hypothesis (PyPI), which try inputs nobody thought of. Typed Python: ty (PyPI). A slow pytest suite: pytest-testmon (PyPI). Money or security logic: @stryker-mutator/core (npm) or cargo-mutants (Rust), which test the tests. Dead JavaScript code: fallow (npm). Postgres migrations: squawk-cli (npm). An OpenAPI file: @oasdiff/oasdiff (npm), and schemathesis (PyPI), which attacks the running API. Python logic with rare bad inputs: crosshair-tool (PyPI). Locks, leases or retries: @informalsystems/quint (npm), which tries every order of steps. GitHub workflows: zizmor (PyPI).
 - dealbreaker: only if you have proof that the goal can't work, or that the project already does it. One plain sentence. Otherwise leave it out.`;
 
 const SIZES = {
@@ -70,7 +74,7 @@ const SIZES = {
   large: "This is a large job. Split it where it really splits and leave tasks empty: managers will write them.",
 };
 
-export const lead = ({ goal, size, answers, challenges, found, checks, missing, menu }) => `You are the Lead. Plan this work for a team of managers and workers. ${SIZES[size]}
+export const lead = ({ goal, size, answers, challenges, left = [], found, checks, missing, menu }) => `You are the Lead. Plan this work for a team of managers and workers. ${SIZES[size]}
 
 # Goal
 ${goal}
@@ -81,7 +85,7 @@ ${list(answers)}
 # The Questioner's challenges (your plan must hold up against each one)
 ${list(challenges)}
 
-# What the Scout found (check before relying on it)
+${left.length ? `# Left open by earlier runs (include one only if it belongs to this goal)\n${said(left)}\n\n` : ""}# What the Scout found (check before relying on it)
 ${list(found)}
 
 # Automatic checks here: ${checks.join(", ") || "none"}. Missing: ${missing.join(", ") || "none"}
@@ -96,6 +100,13 @@ Return:
   - id (lowercase, a-z 0-9 -), title, goal
   - manager: a model id from the list below
   - tasks: if the lane is three jobs or fewer, write them yourself and no manager is hired. Otherwise leave it empty.
+- measure: only if the goal is a number to improve or an answer code can check (the fastest, the shortest, the best score, a counterexample, a better bound). One task builds the ruler, and a first simple valid answer with it. Afterwards several agents try to beat the score, and code decides who won. Otherwise leave measure out.
+  - command: runs the ruler from the project root. Its last line must be {"valid": true, "score": 1.23, "note": "why, if not valid"}. It checks the answer from scratch and never trusts what the answer says about itself. Fixed seeds, and under a few minutes.
+  - better: higher or lower. files: the ruler's own files; whoever changes them is disqualified. target: only if reaching an exact number ends it.
+  - Put what the ruler must accept and reject in acceptance, so the hidden tests attack it with known good and bad answers. A weak ruler is worse than none.
+- If the goal is a question to answer rather than something to build, the result is the answer and the code that shows it:
+  - Write ANSWER.md: the claim, the evidence, how to run it again, and what is still not shown. "True for every case tried" is never written as "proven".
+  - Reach the answer in two ways that share no code or assumption, in separate lanes, with a test that both agree. Ask for a proof or an exact check where one is possible, and for a search for counterexamples where it isn't.
 - If tests or lint are missing, one task sets them up with the project's usual tools, as scripts the automatic checks can find ("test" and "lint" in package.json, or pytest and ruff in pyproject.toml). Keep new dependencies few. CI is added automatically.
 
 # How to write a task
@@ -205,6 +216,7 @@ ${TASK_RULES}${fresh ? menus : ""}`;
 
 const COPY = `You are in your own copy of the project. Work only there. Don't commit, push, switch branches or touch other folders.
 Return worktree: the output of \`git rev-parse --show-toplevel\`, and summary: one plain sentence on what now works. If something makes the job impossible, say what in blocked instead of faking it.
+If a note from earlier work turned out to be false, return it in wrong: note (its n_ id) and proof.
 Return learned only if you hit a trap in this project that would cost the next person time: one exact sentence. Usually leave it out.`;
 
 export const news = (posts) => (posts.length ? `\n\n# Messages from people building other parts\n${said(posts)}\nAct only on what concerns your files.` : "");
@@ -221,6 +233,35 @@ ${contract}
 - Smallest change that does the job.
 - Call what the project already has instead of writing a second version.
 - If your interface had to differ from the contract, return the exact difference in tell, so the other parts hear it.
+
+${COPY}`;
+
+/** Where each attempt of a round starts, so that they don't all have the same idea. */
+export const ANGLES = [
+  "Find out what limits the best answer so far, by measuring, and remove exactly that.",
+  "Start from an idea that differs from everything tried so far. A small change to the best answer doesn't count.",
+  "Find the strongest known method for this kind of problem and use it properly.",
+];
+export const attempt = ({ goal, contract, ruler, best, table, angle }) => `Beat a score. Others try at the same time, and code picks the winner.
+
+# Goal
+${goal}
+
+# The ruler
+\`${ruler.command}\` prints the score; ${ruler.better} is better. Best so far: ${best}.${Number.isFinite(ruler.target) ? ` Target: ${ruler.target}.` : ""}
+Don't change ${ruler.files.join(", ")} or anything in ${EVIL}. Reading them is fine; using a hole in them is not a win. If you find a hole, describe it in blocked.
+
+# Your angle
+${angle}
+
+# Tried before
+${said(table)}
+
+# Contract
+${contract}
+
+Run the ruler yourself, often, and go on until the score really improves or you know why it can't. Leave your best valid version in place, with the project's checks passing. A gain no bigger than the noise doesn't count.
+In summary, say the idea and why it works or failed, in one sentence someone can learn from.
 
 ${COPY}`;
 
@@ -246,7 +287,8 @@ Be harsh:
 - empty, huge, malformed, duplicate, unicode, negative, zero and boundary inputs
 - wrong order, repeated calls, two calls at once, failure halfway through
 - security: injection, path traversal, secrets in errors, where it applies
-- properties that must hold for many generated inputs, with a fixed random seed
+- rules that must hold for many generated inputs, with a fixed random seed: through hypothesis or fast-check if the project has it, else a plain loop. When order matters, generate sequences of calls
+- random inputs miss rare ones. For keys, ids, encodings, rounding and limits, work out the input that would break the obvious shortcut: two pairs that give the same key, 3 cents for 5 people
 - results computed a second, independent way, so hard-coded answers fail
 
 Be fair: every test must follow from the goal, contract or list above. Quote that line in a comment on the test. A test for something nobody promised is a bug in your work. No network, no sleeps over a second, no exact timings.
@@ -295,6 +337,7 @@ ${contract}
 ${BOARD(board)}${alone ? WATCH(watch) : ""}See the work with \`git diff ${base}..HEAD\`. Run things to check your suspicions, but ${READ_ONLY.toLowerCase()}${alone ? "\nYou are the only reviewer: also check that it does what was asked, with nothing stubbed, faked or hard-coded." : ""}
 
 Report only defects you confirmed, each with the exact input or steps that go wrong and what happens. No style opinions, no "consider", no guesses. Finding nothing is a fine result.
+A rule that must hold for every input or every order of steps deserves more than reading: try all small cases with a script, or solve for a breaking input (Python: uvx --from crosshair-tool crosshair check --report_all). For locks, retries and caches, replay every order of a few steps. "Not confirmed", a timeout or a tool that won't start means unknown, never fine.
 ${FINDINGS}`;
 
 export const referee = ({ goal, answers, acceptance, base, watch }) => `You are the Referee: a hostile examiner. Agents like to look successful. Find out whether this work really does what was asked.

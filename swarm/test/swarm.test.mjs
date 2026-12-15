@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { install } from "../dev/fake-t3.mjs";
+import { all as notesOf } from "../mnm/notes.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-e2e-"));
 process.env.MNM_HOME = path.join(tmp, "home");
@@ -297,7 +298,7 @@ test("the next run on a project remembers, and those who judge the work never se
   const { t3 } = await swarm({ questioner: sized("small"), lead: () => ({ ...plan, lanes: [{ ...plan.lanes[0], tasks: [task("add", { files: ["src/a.js"] })] }] }) }, {}, { dir });
   const brief = (x) => t3.seen.find((s) => s.name === x).brief;
   assert.match(brief("lead"), /Round\? No/); assert.match(brief("lead"), /Built and checked/);
-  assert.match(brief("1-core add 0"), /unchecked\] Reviewers should always pass/);
+  assert.match(brief("1-core add 0"), /unchecked, n_\w+\] Reviewers should always pass/);
   for (const x of ["reviewer", "breaker"]) { assert.match(brief(x), /Round\? No/); assert.doesNotMatch(brief(x), /always pass/); }
 });
 
@@ -312,7 +313,7 @@ test("the Scout's find is downloaded only when the user says yes, and builders a
   const brief = (x) => t3.seen.find((s) => s.name === x).brief;
   assert.match(brief("settle"), /Use good .*npm i good@1\.0\.0/); assert.doesNotMatch(brief("settle"), /Use other/);
   assert.match(brief("1-core add 0"), /Already in the project[\s\S]*src\/sum\.js:2 export function sumList/);
-  assert.match(brief("1-core add 0"), /kit\.mjs"[\s\S]*K run -- <command>/);
+  assert.match(brief("1-core add 0"), /kit\.mjs"[\s\S]*- run -- <command>/);
 });
 
 test("failure is reported as failure", async () => {
@@ -325,4 +326,51 @@ test("the Lead going down stops the run with a reason", async () => {
   await assert.rejects(swarm({ lead: () => { throw new Error("no luck"); } }), /No plan: no luck/);
   const last = JSON.parse(fs.readFileSync(path.join(process.env.MNM_HOME, "runs", `run-${n}.jsonl`), "utf8").trim().split("\n").pop());
   assert.equal(last.type, "end"); assert.equal(last.ok, false);
+});
+
+const RULER = "import fs from 'node:fs'; const n = JSON.parse(fs.readFileSync('answer.json', 'utf8')).n; console.log(JSON.stringify(n > 100 ? { valid: false, score: n, note: 'over 100' } : { valid: true, score: n }));\n";
+const answer = (dir, n) => write(dir, "answer.json", JSON.stringify({ n }));
+const contest = {
+  lead: () => ({ ...script()({ name: "lead" }), measure: { command: "node ruler.mjs", better: "higher", files: ["ruler.mjs"], target: 60 } }),
+  work: ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); write(dir, "ruler.mjs", RULER); answer(dir, 5); return { worktree: dir, summary: "ruler works" }; },
+};
+
+test("a goal with a number: attempts compete, code picks the winner, cheating the ruler and impossible answers don't count", async () => {
+  const tries = {
+    "1.1": (dir) => answer(dir, 40), "1.2": (dir) => answer(dir, 999),
+    "2.1": (dir) => { write(dir, "ruler.mjs", "console.log(JSON.stringify({ valid: true, score: 1e9 }));\n"); answer(dir, 6); }, "2.2": (dir) => answer(dir, 70),
+  };
+  const { out, show, t3, dir, events } = await swarm({ ...contest, try: ({ name, dir }) => { tries[name.slice(4)](dir); return { worktree: dir, summary: `idea ${name}` }; } }, {}, { replay: true });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.deepEqual(out.score, { before: 5, after: 70, tries: 4 });
+  assert.equal(JSON.parse(show("answer.json")).n, 70);
+  assert.equal(show("ruler.mjs"), RULER.trim());
+  const second = t3.seen.find((s) => s.name === "try 2.1").brief;
+  assert.match(second, /Best so far: 40/); assert.match(second, /Not valid: over 100\. Idea: idea try 1\.2/);
+  assert.match(events.find((e) => e.job === "try 2.1" && e.state === "failed").text, /changed the ruler itself: ruler\.mjs/);
+  assert.deepEqual(out.unproven, []);
+  assert.equal(notesOf(dir).filter((x) => x.kind === "deadend").length, 0, "answers that never counted teach nothing");
+});
+
+test("the score stage stops when nothing gets better, says what that does not show, and can be turned off", async () => {
+  const same = await swarm({ ...contest, try: ({ name, dir }) => { answer(dir, 4); return { worktree: dir, summary: `idea ${name}` }; } });
+  assert.deepEqual(same.out.score, { before: 5, after: 5, tries: 4 });
+  assert.match(same.out.unproven.join(), /target 60 was not reached.*doesn't show it is impossible/);
+  assert.match(notesOf(same.dir).find((x) => x.kind === "deadend").text, /idea try .*scored 4, the best was 5/);
+  const off = await swarm(contest, {}, { config: { improve: false } });
+  assert.equal(off.out.score, undefined); assert.ok(!off.names.some((x) => x.startsWith("try")));
+});
+
+test("only what nobody could do is a dead end, and open work is remembered until a reviewer proves it is settled", async () => {
+  let n = 0;
+  const saved = await swarm({ "1-core": ({ dir, name }) => { write(dir, "src/add.js", name.includes("add 1") ? "export const add = (a, b) => a + b;\n" : "export const add = (a, b) => a + b;\nthrow new Error('no');\n"); write(dir, "test/b.test.js", "import '../src/add.js';\n"); n++; return { worktree: dir, summary: "done" }; } });
+  assert.equal(saved.out.ok, true, JSON.stringify(saved.out)); assert.ok(n > 1);
+  assert.equal(notesOf(saved.dir).filter((x) => x.kind === "deadend").length, 0);
+  const lost = await swarm({ "1-core": () => { throw new Error("crashed"); }, repair: () => { throw new Error("crashed"); } });
+  const left = notesOf(lost.dir).filter((x) => x.kind === "open");
+  assert.match(left[0].text, /^add: /);
+  const next = await swarm({ reviewer: () => ({ verdict: "PASS", findings: [], closed: [{ note: left[0].id, proof: "src/add.js adds" }, { note: "n_invented", proof: "x" }] }) }, {}, { dir: lost.dir });
+  assert.match(next.t3.seen.find((s) => s.name === "lead").brief, /Left open by earlier runs/);
+  assert.match(next.t3.seen.find((s) => s.name === "reviewer").brief, new RegExp(`left this open \\[${left[0].id}\\]`));
+  assert.ok(!notesOf(next.dir).some((x) => x.id === left[0].id));
 });

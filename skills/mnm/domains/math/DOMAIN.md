@@ -5,7 +5,7 @@ For proofs, derivations, bounds, identities, conjectures and the correctness of 
 ## Method, cheapest first
 
 1. **Is it known?** Run `mnm_council` stage `consult` (the Scout looks it up) before proving anything substantial. Search Mathlib with LeanSearch, Loogle or LeanExplore, then arXiv, MathOverflow, OEIS (for sequences) and zbMATH.
-2. **Try to break it.** Compute small cases and search for counterexamples before believing a claim: plain Python, SymPy for algebra and series, Hypothesis for random and edge inputs, Z3 or cvc5 for finite or arithmetic claims, SageMath or PARI/GP for number theory. One counterexample settles it. Record checked ranges as `discovery`.
+2. **Try to break it.** Compute small cases and search for counterexamples before believing a claim: plain Python, SymPy for algebra and series, Hypothesis for random and edge inputs, `checks.py counterexample` (CrossHair) for rules about Python code, where it finds the rare input that random tries miss, Z3 or cvc5 for finite or arithmetic claims, Quint for steps that can happen in any order, SageMath or PARI/GP for number theory. One counterexample settles it. "Not confirmed", a timeout or a tool that would not start is unknown, never a pass. Record checked ranges as `discovery`, with their bounds.
 3. **Prove it informally.** Record it with `memory.py add --kind proof --reopen-if "<what would break it>"`. It stays `claimed` until checked.
 4. **Formalise what matters.** Results that other work will build on, or that the user will publish, go to Lean 4 + Mathlib and must pass the kernel check below. Smaller derivations can be checked by the Reviewer instead.
 
@@ -24,9 +24,9 @@ python "<skill_dir>/scripts/checks.py" lean-check --project <lake root> --file P
   --theorems main_thm,key_lemma --audit-log .mnm/audits.jsonl
 ```
 
-`KILL` on any error, `sorry`/`admit`, new `axiom`, disabled kernel checks or `sorryAx`. `WARN` on axioms beyond `propext`, `Classical.choice`, `Quot.sound` (for example `Lean.ofReduceBool` from `native_decide`; allow it with `--allow-axioms` only when you accept trusting the compiler). On `PASS`, run `memory.py check --id <proof id> --by lean-check --evidence <audit_id>`.
+`KILL` on any error, `sorry`/`admit`, new `axiom`, disabled kernel checks or `sorryAx`, and on `#eval` or macros in the checked file, which could forge the report: keep those in another file. `WARN` on axioms beyond `propext`, `Classical.choice`, `Quot.sound` (for example `Lean.ofReduceBool` from `native_decide`; allow it with `--allow-axioms` only when you accept trusting the compiler). On `PASS`, run `memory.py check --id <proof id> --by lean-check --evidence <audit_id>`.
 
-A passing check proves the Lean statement, not your claim. The receipt includes each statement so the Reviewer can compare them.
+A passing check proves the Lean statement, not your claim. The receipt includes each statement so the Reviewer can compare them. Better: have someone who did not write the proof write the statement, and pass it with `--expect "main_thm := <statement>"`. A theorem whose assumptions contradict each other also passes, so show one example that meets all of them.
 
 ## Reviewer adds
 

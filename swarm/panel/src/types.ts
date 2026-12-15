@@ -180,6 +180,7 @@ export interface SwarmConfig {
   readonly council?: { readonly debate?: boolean };
   readonly harshTests?: boolean;
   readonly laneReview?: boolean;
+  readonly improve?: boolean;
   readonly review?: boolean;
   readonly ask?: boolean;
 }
@@ -192,6 +193,7 @@ export interface RunOptions {
   readonly council?: { readonly debate: boolean };
   readonly harshTests?: boolean;
   readonly laneReview?: boolean;
+  readonly improve?: boolean;
   readonly review?: boolean;
   readonly ask?: boolean;
 }

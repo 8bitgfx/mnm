@@ -109,7 +109,7 @@ async function leaks(dir, files) {
 async function pasted(dir, base, files) {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-copies-"));
   try {
-    const r = await use("jscpd", ["--baseline-from-ref", base, "--ignore-identifiers", "--min-lines", "8", "--reporters", "json", "--output", out, "--no-tips", "--silent", "."], dir);
+    const r = await use("jscpd", ["--baseline-from-ref", base, "--ignore-identifiers", "--min-lines", "8", "--formats-exts", "lua:lua,luau", "--reporters", "json", "--output", out, "--no-tips", "--silent", "."], dir);
     if (r.missing) return [];
     const at = (f) => `${f.name.replaceAll("\\", "/")}:${f.start}-${f.end}`;
     return JSON.parse(fs.readFileSync(path.join(out, "jscpd-report.json"), "utf8")).duplicates
@@ -125,7 +125,7 @@ export async function hints(dir, base) {
   if (checks.some((c) => c.name === "lint")) return out;
   const js = files.filter((f) => /\.([cm]?[jt]sx?)$/.test(f)), py = files.filter((f) => f.endsWith(".py"));
   // The project has no linter, so ours looks at the changed files, for likely mistakes only.
-  for (const [name, xs, args] of [["oxlint", js, ["--quiet", "-D", "correctness", "-A", "no-unused-vars", "-A", "no-control-regex", "--disable-unicorn-plugin", "--format", "unix"]], ["ruff", py, ["check", "--isolated", "--no-cache", "--select", "E9,F63,F7,F82,E722,S602,S608", "--output-format", "concise"]]]) {
+  for (const [name, xs, args] of [["oxlint", js, ["--quiet", "-D", "correctness", "-A", "no-unused-vars", "-A", "no-control-regex", "--disable-unicorn-plugin", "--format", "unix"]], ["ruff", py, ["check", "--isolated", "--no-cache", "--select", "E9,F63,F7,F82,E722,S301,S506,S602,S608", "--output-format", "concise"]]]) {
     if (!xs.length) continue;
     const r = await use(name, [...args, ...xs.slice(0, 200)], dir);
     if (!r.ok && !r.missing) out.push(...r.out.split("\n").filter((l) => /:\d+:\d+:/.test(l)).slice(0, 6).map((l) => `${name}: ${l.trim().slice(0, 200)}`));

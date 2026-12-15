@@ -197,7 +197,7 @@ More: [each agent, doctor and uninstall](docs/HOSTS.md) and [every setting](skil
 <summary><b>Does my code go anywhere?</b></summary>
 <br>
 
-MnM has no server of its own. Both panels run on your computer. The AIs you pick see the work you give them, as they always do, and some free models may learn from it; you can switch free models off. The swarm downloads public model scores, and the research panel loads fonts and a math renderer from a CDN.
+MnM has no server of its own. Both panels run on your computer. The AIs you pick see the work you give them, as they always do, and some free models may learn from it; you can switch free models off. The swarm downloads public model scores, and its agents can look up a paper or a public package by name. The research panel loads fonts and a math renderer from a CDN.
 
 </details>
 

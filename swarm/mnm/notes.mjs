@@ -17,7 +17,7 @@ export const bookFile = (root) => {
 };
 
 export const KINDS = {
-  goal: "what the user wanted", decision: "decided", deadend: "tried, did not work", gotcha: "watch out", result: "how a run ended",
+  goal: "what the user wanted", decision: "decided", deadend: "tried, did not work", gotcha: "watch out", result: "how a run ended", open: "left open",
 };
 
 /**
@@ -41,6 +41,11 @@ export function write(root, n, blobs = {}) {
 
 export const forget = (root, id, why) => fs.appendFileSync(bookFile(root), JSON.stringify({ op: "forget", id, why: flat(why, 200), at: new Date().toISOString() }) + "\n");
 
+/** An agent found out that a note is wrong. It stays, marked, until someone settles it: the agent may be the one who is wrong. */
+export const dispute = (root, id, why, by) => fs.appendFileSync(bookFile(root), JSON.stringify({ op: "dispute", id, why: flat(why, 200), by, at: new Date().toISOString() }) + "\n");
+/** What earlier runs left unfinished, newest first. */
+export const open = (root) => all(root).filter((n) => n.kind === "open").reverse();
+
 export function all(root) {
   let text = "";
   try { text = fs.readFileSync(bookFile(root), "utf8"); } catch {}
@@ -48,12 +53,13 @@ export function all(root) {
   for (const line of text.split("\n")) {
     let n; try { n = JSON.parse(line); } catch { continue; } // a torn last line must not lose the rest
     if (n.op === "forget") { book.delete(n.id); continue; }
+    if (n.op === "dispute") { if (book.has(n.id)) book.get(n.id).disputed = `${n.why} (${n.by})`; continue; }
     if (!KINDS[n.kind]) continue;
     const old = book.get(n.id);
     book.delete(n.id); // newest last
     // Replayed steps write the same note again: one run counts once.
     const runs = new Set([...(old?.runs ?? []), n.run]);
-    book.set(n.id, { ...n, proven: n.proven || !!old?.proven, runs: [...runs], seen: runs.size });
+    book.set(n.id, { ...n, disputed: old?.disputed, proven: n.proven || !!old?.proven, runs: [...runs], seen: runs.size });
   }
   return [...book.values()];
 }
@@ -89,12 +95,13 @@ export function recall(root, { as, text = "", files = [], blobs = null, size = 1
     if (as !== "build" && (n.kind === "goal" || n.kind === "result") && i >= book.length - 6) score += 3; // a planner always sees where things stand
     if (as !== "build" && n.by === "the user") score += 2;
     if (changed) score *= 0.6;
+    if (n.disputed) score *= 0.6;
     return { n, gone, changed, score };
   }).filter((x) => x.score > 0.5 && !(x.gone && x.n.kind === "gotcha")).sort((a, b) => b.score - a.score);
   const out = [];
   let left = size;
   for (const { n, changed } of scored) {
-    const line = `- [${KINDS[n.kind]}${n.seen > 1 ? `, ${n.seen} runs` : ""}${n.proven ? "" : ", unchecked"}] ${n.text}${n.why ? ` Why: ${n.why}` : ""}${n.files.length ? ` (${n.files.slice(0, 3).join(", ")}${changed ? "; changed since, check first" : ""})` : ""} ${n.at.slice(0, 10)}`;
+    const line = `- [${KINDS[n.kind]}${n.seen > 1 ? `, ${n.seen} runs` : ""}${n.proven ? "" : ", unchecked"}${as === "build" ? `, ${n.id}` : ""}] ${n.text}${n.why ? ` Why: ${n.why}` : ""}${n.disputed ? ` BUT someone found this wrong: ${n.disputed}` : ""}${n.files.length ? ` (${n.files.slice(0, 3).join(", ")}${changed ? "; changed since, check first" : ""})` : ""} ${n.at.slice(0, 10)}`;
     if (line.length + 1 > left) continue;
     left -= line.length + 1;
     out.push(line);

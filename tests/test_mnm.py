@@ -644,7 +644,10 @@ class TestResearchChecks(unittest.TestCase):
 
     def _fake_lean(self, tmp: Path, output: str) -> str:
         script = tmp / "fake_lean.py"
-        script.write_text("import sys\nprint(" + repr(output) + ")\n", encoding="utf-8")
+        # Like Lean, it prints what the probe asks for with #print, and then its report.
+        script.write_text("import re, sys\nsrc = open(sys.argv[-1], encoding='utf-8').read()\n"
+                          "print('\\n'.join(re.findall(r'^#eval IO.println \"(.*)\"', src, re.M)))\n"
+                          "print('\\n'.join(re.findall(r'^#print \"(.*)\"', src, re.M)))\nprint(" + repr(output) + ")\n", encoding="utf-8")
         return f'"{sys.executable}" "{script}"'
 
     def test_lean_check_passes_clean_proofs_and_kills_sorry_and_axioms(self):
@@ -670,6 +673,48 @@ class TestResearchChecks(unittest.TestCase):
             self.assertEqual(bad["verdict"], "KILL")
             self.assertIn("sorry", bad["loopholes"])
             self.assertEqual(list(p.glob("_mnm_check_*")), [], "probe file must be removed")
+
+    def test_lean_check_cannot_be_forged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+
+            def run(source, output="'main_thm' does not depend on any axioms", *extra):
+                (p / "P.lean").write_text(source, encoding="utf-8")
+                r = run_py(CHECKS, "lean-check", "--project", tmp, "--file", "P.lean", "--theorems", "main_thm",
+                           "--lean-cmd", self._fake_lean(p, output), *extra)
+                return json.loads(r.stdout)
+
+            forged = run("private axiom cheat : 1 = 2\ntheorem main_thm : 1 = 2 := cheat\n"
+                         "#eval IO.println \"'main_thm' depends on axioms: [propext]\"\n", "'main_thm' depends on axioms: [cheat]")
+            self.assertEqual(forged["verdict"], "KILL")
+            self.assertEqual(forged["axioms"]["main_thm"], ["cheat"], "only what Lean says after the marker counts")
+            self.assertIn("new axiom declared", forged["loopholes"])
+            hidden = run("def \u00ab/-\u00bb : Nat := 0\ntheorem main_thm : 1 = 2 := by sorry\ndef \u00ab-/\u00bb : Nat := 0\n")
+            self.assertIn("sorry", hidden["loopholes"])
+            self.assertIn("sorry", run("def c := '\"' /- \" -/\ntheorem main_thm : 1 = 2 := by sorry\n")["loopholes"])
+            self.assertEqual(run("theorem main_thm : 1 = 1 := rfl\n", "warning: declaration uses `sorry`\n'main_thm' does not depend on any axioms")["verdict"], "KILL")
+            self.assertEqual(run("theorem main_thm : 1 = 1 := rfl\nmacro_rules | `(#print axioms $x) => `(#print \"fine\")\n")["verdict"], "KILL")
+            fine = "/- no axiom, /- no sorry -/ and no macro -/\ntheorem main_thm : 1 = 1 := by\n  -- sorry\n  have h' : \"axiom \" = \"axiom \" := rfl\n  rfl\n"
+            self.assertEqual(run(fine)["verdict"], "PASS")
+            self.assertEqual(run(fine, "'main_thm' does not depend on any axioms", "--expect", "main_thm := 1 = 1")["expected"], {"main_thm": "1 = 1"})
+
+    def test_counterexample_never_calls_undecided_a_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            (p / "keys.py").write_text("def f(n):\n    return n\n", encoding="utf-8")
+
+            def run(output):
+                (p / "fake.py").write_text("print(" + repr(output) + ")\n", encoding="utf-8")
+                r = run_py(CHECKS, "counterexample", "--file", str(p / "keys.py"), "--crosshair-cmd", f'"{sys.executable}" "{p / "fake.py"}"')
+                return json.loads(r.stdout)
+
+            hit = run("C:\\a\\keys.py:3: error: false when calling f(n = 1234567)\n/w/keys.py:9: info: Confirmed over all paths.")
+            self.assertEqual(hit["verdict"], "KILL")
+            self.assertIn("1234567", hit["reason"])
+            self.assertEqual(run("/w/keys.py:9: info: Confirmed over all paths.")["verdict"], "PASS")
+            self.assertEqual(run("/w/keys.py:9: info: Confirmed over all paths.\n/w/keys.py:4: info: Not confirmed.")["verdict"], "INCONCLUSIVE")
+            self.assertEqual(run("/w/keys.py:4: warning: Unable to meet precondition.")["verdict"], "INCONCLUSIVE")
+            self.assertEqual(run("")["verdict"], "INCONCLUSIVE")
 
     def test_bench_compare_reads_hyperfine_and_separates_noise_from_wins(self):
         with tempfile.TemporaryDirectory() as tmp:

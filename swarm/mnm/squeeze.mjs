@@ -26,3 +26,49 @@ export function squeeze(out, max = 3500) {
   }
   return res.join("\n");
 }
+
+/**
+ * A long list of matches ("file:line: text"). Every file is always named with its number of matches: an agent that
+ * sees a shortened list as the whole list changes one file, and calls thirty done.
+ */
+export function matches(out, max = 12000) {
+  const text = out.trimEnd();
+  if (text.length <= max) return text;
+  const by = new Map(), lines = text.split("\n").filter(Boolean);
+  for (const l of lines) {
+    const file = /^((?:[A-Za-z]:)?[^:\n]+?)(?::|-)\d+(?::|-)/.exec(l)?.[1] ?? /^((?:[A-Za-z]:)?[^:\n]+):/.exec(l)?.[1] ?? "";
+    by.set(file, [...(by.get(file) ?? []), l.length > 240 ? `${l.slice(0, 240)} …` : l]);
+  }
+  const files = [...by], named = files.slice(0, 300), each = Math.max(1, Math.floor(max / 2 / named.length / 120));
+  const head = `[TOO LONG TO SHOW ALL: ${lines.length} lines in ${files.length} files. Every file is listed, not every line.]`;
+  const body = named.map(([f, xs]) => `${f || "(no file)"} (${xs.length})`);
+  let left = max - head.length - body.join("\n").length;
+  for (const [i, [, xs]] of named.entries()) for (const x of xs.slice(0, each)) if ((left -= x.length + 3) > 0) body[i] += `\n  ${x}`;
+  return [head, ...body, ...(files.length > 300 ? [`… and ${files.length - 300} more files. Search one folder at a time.`] : [])].join("\n");
+}
+
+/** JSON too long to read: what it is made of, and its first rows. Null when it isn't JSON. */
+export function outline(out) {
+  let v; try { v = JSON.parse(out); } catch { return null; }
+  if (!v || typeof v !== "object") return null;
+  const brief = (x, deep) => Array.isArray(x) ? `list of ${x.length}${x.length && deep ? `: ${brief(x[0], deep - 1)}` : ""}`
+    : x && typeof x === "object" ? `{ ${Object.entries(x).slice(0, 30).map(([k, y]) => `${k}: ${deep ? brief(y, deep - 1) : Array.isArray(y) ? "list" : typeof y}`).join(", ")}${Object.keys(x).length > 30 ? `, … ${Object.keys(x).length} keys in all` : ""} }` : typeof x === "string" ? "text" : String(x === null ? "null" : typeof x);
+  const rows = Array.isArray(v) ? v : Object.values(v).find((x) => Array.isArray(x) && x.length) ?? [];
+  return `JSON, ${out.length} characters. ${brief(v, 3).slice(0, 1500)}${rows.length ? `\nFirst ${Math.min(3, rows.length)} of ${rows.length} rows:\n${rows.slice(0, 3).map((r) => JSON.stringify(r).slice(0, 400)).join("\n")}` : ""}`;
+}
+
+/** The lines of a log that fit the words best, in their own order. A line with rarer words, or more of them, wins. */
+export function seek(text, words, max = 4000) {
+  const lines = text.split("\n"), low = lines.map((l) => l.toLowerCase()), want = [...new Set(words.map((w) => w.toLowerCase()).filter(Boolean))];
+  const weight = want.map((w) => { const n = low.filter((l) => l.includes(w)).length; return n ? Math.log(1 + lines.length / n) : 0; });
+  const hits = low.map((l, i) => ({ i, score: want.reduce((s, w, k) => s + (l.includes(w) ? weight[k] : 0), 0) })).filter((x) => x.score > 0);
+  if (!hits.length) return "No line has any of those words.";
+  const keep = [];
+  let left = max;
+  for (const h of hits.sort((a, b) => b.score - a.score || a.i - b.i)) {
+    const l = `${h.i + 1}: ${lines[h.i].slice(0, 400)}`;
+    if ((left -= l.length + 1) < 0) break;
+    keep.push([h.i, l]);
+  }
+  return [...keep.sort((a, b) => a[0] - b[0]).map((x) => x[1]), ...(keep.length < hits.length ? [`[${hits.length} lines have one of those words; these ${keep.length} fit best. Use rarer words for others.]`] : [])].join("\n");
+}

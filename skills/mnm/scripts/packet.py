@@ -101,6 +101,8 @@ class Packet:
             return "" if e.get("source") else "claimed by the Builder, not confirmed by the user"
         if e.get("kind") in MEASURED:
             return "from a logged run" if e.get("exp_id") in self.runs else "unproven: claimed, no run or receipt"
+        if e.get("kind") in memory.DEAD_KINDS + ("gotcha",) and not e.get("exp_id"):
+            return "unchecked: one attempt, as told by the Builder"
         return "unchecked" if e.get("kind") == "proof" else ""
 
     def tail(self, e: dict) -> str:

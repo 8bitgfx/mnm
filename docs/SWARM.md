@@ -51,6 +51,13 @@ Plain code decides, not an agent's word.
 
 Agents run with T3 Code's own permissions, so "read only" and "stay in your copy" are instructions, not a sandbox. Code refuses work from any folder but an agent's own copy, and tells you if your folder changed during a run.
 
+## Hard questions
+
+- **A goal with a number** (the fastest, the shortest, a better bound): the team first builds a ruler that checks an answer from scratch and scores it, and hidden tests attack that ruler. Then several models try to beat the score, each from another angle, knowing what was tried before. Code measures one attempt at a time, three times, and a gain smaller than the noise doesn't count. Whoever touches the ruler is disqualified. Turn it off with `--off score`.
+- **A question**: the result is `ANSWER.md` and the code that shows it, reached in two ways that share nothing.
+- **No overclaiming**: the best score found is never called the best possible, and "no counterexample in 9 attempts" is listed as not proven.
+- **Nothing is forgotten**: what a run leaves open is handed to the next one, and only closed when a reviewer gives proof.
+
 ## The Questioner
 
 He works like Socrates: he asks, and never hands out a fix. He goes first, with a few questions for you that can change what gets built. Then he questions the Lead's plan, and the Lead has to answer each question or change the plan before anyone builds. You can read that exchange in the panel.
@@ -68,12 +75,14 @@ Setup downloads these into `~/.mnm/tools` at fixed versions, and tries each one.
 | jscpd | Blocks this work copied, in any language |
 | secretlint | Passwords and keys left in the code |
 
-The rest is our own plain code in `swarm/mnm/`, for JavaScript, TypeScript, Python, Go, Rust and Lua/Luau. The ideas come from [dry-lint](https://github.com/gigaverse-app/dry-lint), [CI-esta](https://github.com/gigaverse-app/ci-esta), [pytest-selective](https://github.com/gigaverse-app/pytest-selective) and [context-mode](https://github.com/mksglu/context-mode).
+The rest is our own plain code in `swarm/mnm/`, for JavaScript, TypeScript, Python, Go, Rust and Lua/Luau. Ideas come from [ShinkaEvolve](https://github.com/SakanaAI/ShinkaEvolve) and [autoresearch](https://github.com/karpathy/autoresearch) (beating a score), [deployment-plan](https://github.com/gigaverse-app/deployment-plan) (open items), [open-math-agents](https://github.com/aviadr1/open-math-agents) (proofs that can't be forged), [CrossHair](https://github.com/pschanely/CrossHair) (solving for the input that breaks a rule), [SkillOpt](https://github.com/microsoft/SkillOpt) (not learning wrong lessons), [dry-lint](https://github.com/gigaverse-app/dry-lint), [CI-esta](https://github.com/gigaverse-app/ci-esta), [pytest-selective](https://github.com/gigaverse-app/pytest-selective) and [context-mode](https://github.com/mksglu/context-mode).
 
 - **No second version.** Each builder is told which existing functions fit its job. Afterwards, new functions that look like existing ones are shown to the reviewers.
 - **No excuses.** If lint or types already failed before a run, only those old problems are excused. A new one still has to be fixed.
-- **No check twice.** A check that passed on exactly the same files isn't run again. After a failure, the one that failed goes first.
-- **No walls of text.** Agents see what failed and the end of the output. The full text is kept for a day.
+- **No check twice.** A check that passed on exactly the same files, packages and `.env` isn't run again that day. One failure on the same files cancels that, so a check that fails now and then can't slip through. After a failure, the one that failed goes first. The finished work is always checked for real.
+- **No walls of text.** Agents see what failed and the end of the output. The full text is kept for a day. A shortened list of matches still names every file, so nobody takes part of it for all of it.
+- **Tests that notice.** Code changes one thing on a new line and runs the tests again. Lines where nothing fails are shown to the reviewers.
+- **No made-up papers or APIs.** `kit cite` looks a paper up in Crossref, OpenAlex, arXiv and doi.org and says if it was retracted. `kit docs` reads the types and docs of the installed version, then asks [Context7](https://context7.com). Only the paper's title or id, or the package name and the question, leave your computer. A package that looks private is never sent. Both services are free and have limits; a failed lookup says so instead of "not found".
 - **The right tests first.** Finds the tests that reach a change, also through other files (JavaScript, TypeScript, Python). Every check still runs before work is accepted.
 
 Try it: `node swarm/mnm/kit.mjs` in any project. `mnm swarm tools` downloads the tools again.
@@ -82,7 +91,7 @@ When the Scout finds a project that would really help, you get a question with i
 
 ## Notebook
 
-Each project has one. Code writes down your goal and answers, the Lead's rulings, failed attempts, dropped tests, false alarms and how each run ended. A builder may add one trap it hit, which stays marked as unchecked. Nobody gets the whole book: planners and builders get the few notes that fit their job. Those who judge the work only see what you said, so a builder can't talk them round.
+Each project has one. Code writes down your goal and answers, the Lead's rulings, what nobody could get working, what is still open, dropped tests, false alarms and how each run ended. A builder may add one trap it hit, which stays marked as unchecked. Nobody gets the whole book: planners and builders get the few notes that fit their job. Those who judge the work only see what you said, so a builder can't talk them round.
 
 `mnm swarm notes [<folder>]` prints it, `--forget <id>` removes a note.
 
@@ -100,8 +109,8 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `question` | `id, wait` (T3 ask name), `title, choices, state` (`open`, `answered`), `choice?` |
 | `plan` | `summary, lanes: [{ id, title, goal, tasks?: [{ id, title, difficulty, needs }] }]` |
 | `job` | `job` (unique), `lane` (a lane id or `council`), `label, model, difficulty, state` (`working`, `retrying`, `done`, `failed`), `text, seconds?, thread?, why?` (why this model) |
-| `gate` | `name, ok, results: [{ name, ok }]` |
-| `end` | `branch, ok, summary, size, checks, unfinished, droppedTests, openFindings, notes, unproven` |
+| `gate` | `name, ok, results: [{ name, ok, failing? }], problem?` |
+| `end` | `branch, ok, summary, size, checks, unfinished, droppedTests, openFindings, notes, unproven, score?: { before, after, tries }` |
 
 ## Local server
 
