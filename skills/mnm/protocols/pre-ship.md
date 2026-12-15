@@ -6,6 +6,8 @@ Before claiming a result, publishing it or shipping it, pass these gates. The do
 
 - The domain's gates pass in `.mnm/audits.jsonl`: ML leak checks and `judge-agreement`, `lean-check` for formal proofs, `equivalence` for performance work, validated `custom_*` tools. No latest receipt is `KILL`.
 - Claimed proofs the result depends on are `checked` in memory (`memory.py list --kind proof`).
+- The score comes from items nobody tuned on: `audit.py tuned-on --tuned <ids> --eval <ids>`. Tuning includes prompts, thresholds and picking the winner.
+- **People will look at it** (pictures, 3D, UI, text)? Open the worst cases yourself, not the average and not your favourites. Open the ledger with `init --looked-at`; a win then needs `log --worst-look <file with the worst cases>`.
 
 ## 2. Ablate and simplify
 
@@ -19,6 +21,7 @@ Freeze all choices before testing on new data, new inputs, other hardware, or a 
 
 Use the field's test:
 - ML losses: `audit.py significance --base base.txt --cand cand.txt [--hac-lag <lag>]`, and `audit.py suite-check --deltas ...` across tasks.
+- Several items per person, prompt, document or machine: `checks.py cluster-ci --data deltas.csv --value <col> --group <col>`.
 - Performance: `checks.py bench-compare` with the whole CI above `1 + min_effect`.
 - Studies: effect sizes with intervals, `checks.py power` for any null result, `checks.py multitest` across outcomes.
 

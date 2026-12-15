@@ -40,6 +40,10 @@ npx -y github:8bitgfx/mnm setup --yes --hosts claude-code,codex --viewer browser
 
 Keys, values and defaults: [skills/mnm/references/setup.md](../skills/mnm/references/setup.md).
 
+## Hooks only in MnM projects
+
+`install --scoped-hooks` (or `MNM_SCOPED_HOOKS=1`) skips the guard in folders where MnM has never started, so other sessions pay nothing. The first prompt before `mnm_start` is then not recorded as your words. macOS and Linux only.
+
 ## Doctor
 
 ```bash

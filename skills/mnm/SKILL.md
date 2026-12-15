@@ -45,7 +45,8 @@ Verdicts: `PASS`, `FIX_FIRST`, `KILL`, or `INCONCLUSIVE` when evidence is missin
 4. **Question until it stops paying.** Name the one decision still open each round; stop when no answer would change it.
 5. **Say what each claim rests on.** Measured (`discovery`, `error_slice`, `regime`, with `--exp-id`), derived (`proof`: claimed until a reviewer or receipt checks it), untested (`hypothesis`, `assumption`). Sweep a setting before generalising from it. Nothing is final: `--contradicts <id>` reopens it.
 6. **A missing tool is not a reason to skip it.** Run it through `npx` or `uvx`, or install it for this project. If it needs more than that, or you found a repo that would really help, ask with `mnm_ask`: what it is, its link, why it helps.
-7. **Make the checks you need** in `.mnm/tools/`, printing one JSON line with a verdict. `checks.py custom --validate --purpose ... --bad ... --good ...` ties trust to that command and file; a change means validating again. `checks.py tools` lists them.
+7. **Spend tokens where they buy information** (`mnm_research`, [protocols/research-engine.md](./protocols/research-engine.md)): put rival explanations in the ACH matrix with the domain's null hypotheses (`hyp`, `nulls`), run the experiment the rivals disagree on most per token (`pick`, `propose`, `forecast` before, `result` after), and take your next item from `next`. The Questioner's questions still all need answers. Log runs with `ledger.py log --predict lo:hi`: a `SURPRISE` is when a gate pays.
+8. **Make the checks you need** in `.mnm/tools/`, printing one JSON line with a verdict. `checks.py custom --validate --purpose ... --bad ... --good ...` ties trust to that command and file; a change means validating again. `checks.py tools` lists them.
 
 ## Memory
 
@@ -62,6 +63,7 @@ Lost the thread? `packet --role builder --task "<what you are doing>"`.
 - Run checks with `mnm_check`, runs with `mnm_ledger`. Never edit `.mnm/` by hand.
 - Answer each Questioner question with `mnm_memory answer` and evidence, numbers marked measured or guessed. "Unknown, finding out costs X" counts.
 - One council per `topic`; separate lines of work run in parallel under their own. Put exact numbers, ids and timings in the subject.
+- A run over 10 minutes gets a watchdog, a costly stage the user's yes: [long-runs.md](./protocols/long-runs.md).
 - `mnm_ask` asks the user, `mnm_reply` answers them, `mnm_status` shows what blocks you from ending the turn.
 - Before any claim: [pre-ship.md](./protocols/pre-ship.md).
 

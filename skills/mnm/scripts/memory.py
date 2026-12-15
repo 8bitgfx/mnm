@@ -269,6 +269,12 @@ def add_entry(state_dir: Path, kind: str, who: str, text: str, *, source: Option
         recs.append({"op": "reopen", "id": rec["contradicts"], "timestamp_utc": ts,
                      "evidence": f"contradicted by {rid}: {text}", "by_id": rid})
     chain.append(_target(state_dir, is_global), recs)
+    if kind in DEAD_KINDS:  # every project's dead ends, searchable from the next one (research.py deadends)
+        try:
+            import research
+            research.deadend_record(state_dir.resolve().parent.name, kind, text, str(extra.get("why", "")))
+        except Exception:
+            pass
     return rec
 
 

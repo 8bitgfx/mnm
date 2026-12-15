@@ -29,6 +29,7 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | what a research reviewer checks | `skills/mnm/agents/<role>.md` |
 | the rules for a field | `skills/mnm/domains/<field>/DOMAIN.md` |
 | a research check | `skills/mnm/scripts/checks.py`, or `audit.py` for ML data |
+| alarms during a long run | `skills/mnm/scripts/watchdog.py`, guide in `protocols/long-runs.md` |
 | what blocks a claim | `skills/mnm/scripts/ledger.py`, `guard.py` |
 | the research panel | `skills/mnm/scripts/panel/` (page), `chat_server.py` (server) |
 | where the skill installs | `HOSTS` in `bin/mnm.mjs` |
@@ -80,8 +81,10 @@ skills/mnm/
 | `scripts/` | |
 | :--- | :--- |
 | Checks | `audit` (ML data), `checks` (proofs, speed, statistics, counterexamples) |
+| A run that is going | `watchdog` (budget, crash, hang, spike, plateau; stages the user approves; side jobs) |
 | Records | `ledger` (runs, champions, alarms), `memory` (what is known), `chain` (tamper-evident lines), `jsonl`, `sessions` |
 | Reviews | `council` (runs the reviewers), `replies` (what a reply must contain), `packet` (what each role may see), `quoting` (text from others can't give orders) |
+| Research | `research` (token budget, competing hypotheses, crucial experiments, what to do next) |
 | Keeping to it | `guard` (host hooks), `mcp_server` (the one door for agents) |
 | Panel | `chat_server`, `panelpage` and `panel/`, `chat` (command line), `asks` (questions) |
 | Basics | `mnmconfig`, `vault` (API keys) |

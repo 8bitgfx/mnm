@@ -257,9 +257,9 @@ export interface SwarmConfig {
 /** Settings for the next run only. What is left out follows the settings for every run. */
 export interface RunOptions {
   readonly mode?: Mode;
-  readonly only?: ReadonlyArray<string>;
-  readonly effort?: SwarmConfig["effort"];
-  readonly size?: "small" | "normal" | "large";
+  readonly only?: ReadonlyArray<string> | undefined;
+  readonly effort?: SwarmConfig["effort"] | undefined;
+  readonly size?: "small" | "normal" | "large" | undefined;
   readonly council?: { readonly debate: boolean };
   readonly harshTests?: boolean;
   readonly laneReview?: boolean;

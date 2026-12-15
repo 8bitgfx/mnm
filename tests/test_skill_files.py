@@ -30,7 +30,7 @@ class TestSkillFiles(unittest.TestCase):
             text = p.read_text(encoding="utf-8").replace("karen_alarm", "")
             self.assertIsNone(pat.search(text), f"Leftover persona name in {p}")
 
-        for proto in ("consult.md", "appraise.md", "iteration-loop.md", "pre-ship.md"):
+        for proto in ("consult.md", "appraise.md", "iteration-loop.md", "pre-ship.md", "long-runs.md"):
             p = SKILL_DIR / "protocols" / proto
             self.assertTrue(p.exists(), f"Missing protocol file {p}")
         for domain in ("ml", "math", "perf", "science"):
