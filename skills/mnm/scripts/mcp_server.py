@@ -82,7 +82,7 @@ TOOLS = [
     {"name": "mnm_wait", "description": "Wait for a council job (default: the latest running) and return every role's findings, questions, sources and verdict.",
      "inputSchema": {"type": "object", "properties": {
          "job": {"type": "string"}, "timeout_s": {"type": "integer", "minimum": 5, "maximum": 600}}}},
-    {"name": "mnm_check", "description": "Run a deterministic check and record its receipt. tool=audit (ML data: duplicates, groups, leak-scan, temporal, near-dup, judge-agreement, calibration, significance, suite-check) or checks (lean-check, bench-compare, equivalence, power, multitest, neff, dsr, referee-anchor, custom, tools = the project's own checks). args = the subcommand and its flags.",
+    {"name": "mnm_check", "description": "Run a deterministic check and record its receipt. tool=audit (ML data: duplicates, groups, tuned-on, leak-scan, temporal, near-dup, judge-agreement, calibration, significance, suite-check) or checks (lean-check, bench-compare, equivalence, power, multitest, cluster-ci, neff, dsr, referee-anchor, custom, tools = the project's own checks). args = the subcommand and its flags.",
      "inputSchema": {"type": "object", "properties": {
          "tool": {"type": "string", "enum": ["audit", "checks"]}, "args": _arr("e.g. ['bench-compare','--base','a.json','--cand','b.json']")},
          "required": ["tool", "args"]}},

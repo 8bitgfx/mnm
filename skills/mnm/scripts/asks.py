@@ -30,6 +30,7 @@ from typing import List, Optional
 SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 import mnmconfig  # noqa: E402
+import sessions  # noqa: E402
 import vault  # noqa: E402
 
 KINDS = ("confirm", "choice", "multi", "text", "secret", "models")
@@ -87,6 +88,8 @@ def create(state_dir: Path, kind: str, question: str, options: Optional[List[str
     aid = f"a_{int(time.time() * 1000)}_{os.getpid()}"
     rec = {"id": aid, "kind": kind, "question": question.strip(), "options": options or [],
            "name": name, "who": who, "status": "open", "created": time.time()}
+    if sessions.tag():
+        rec["session"] = sessions.tag()  # the panel shows a session only its own questions
     if kind == "secret":
         rec["store_hint"] = vault.backend()
     if kind == "confirm" and not rec["options"]:
