@@ -55,6 +55,8 @@ Agents run with T3 Code's own permissions, so "read only" and "stay in your copy
 
 He works like Socrates: he asks, and never hands out a fix. He goes first, with a few questions for you that can change what gets built. Then he questions the Lead's plan, and the Lead has to answer each question or change the plan before anyone builds. You can read that exchange in the panel.
 
+Don't feel like answering? Tap **Skip, use the best option**, or **Skip all**: the team goes with the answer it would have picked. Turn questions off for a whole job under Setup, or with `--off questions`. A download is never skipped into a yes.
+
 ## Tools the agents get
 
 Setup downloads these into `~/.mnm/tools` at fixed versions, and tries each one. Nothing is installed globally.

@@ -10,17 +10,24 @@ import { useInspectorUi } from "./store";
 import type { SwarmEvent } from "./types";
 import { AiLogo } from "./ui";
 
-function Ask({ q, left, runId }: { q: Question; left: number; runId: string }) {
+/** Answering this leaves it to the team, which then goes with its own first choice. */
+const SKIP = "You decide";
+const canSkip = (q: Question) => Boolean(q.wait) && q.choices.some((c) => c.value === SKIP);
+
+function Ask({ open, runId }: { open: ReadonlyArray<Question>; runId: string }) {
+  const q = open[0]!;
+  const left = open.length - 1;
+  const skippable = open.filter(canSkip);
   const base = useInspectorUi((s) => s.baseUrl);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const answer = async (choice: string) => {
-    if (!q.wait) return;
+  const answer = async (choice: string, to: ReadonlyArray<Question> = [q]) => {
     setSent(true);
     setError(null);
-    try {
-      await api.answer(base, runId, q.wait, choice);
-    } catch {
+    const all = await Promise.allSettled(
+      to.map((x) => (x.wait ? api.answer(base, runId, x.wait, choice) : Promise.reject())),
+    );
+    if (all.some((r) => r.status === "rejected")) {
       setSent(false);
       setError("That didn't go through. Try again.");
     }
@@ -29,7 +36,7 @@ function Ask({ q, left, runId }: { q: Question; left: number; runId: string }) {
     <section className="m-card m-ask m-rise" aria-label="Question for you">
       <p className="m-q">{q.title}</p>
       <div className="m-stackv">
-        {q.choices.map((c, i) => (
+        {q.choices.filter((c) => c.value !== SKIP).map((c, i) => (
           <button
             key={c.value}
             type="button"
@@ -41,7 +48,22 @@ function Ask({ q, left, runId }: { q: Question; left: number; runId: string }) {
           </button>
         ))}
       </div>
-      {left > 0 ? <p className="m-note">{left} more after this</p> : null}
+      {canSkip(q) ? (
+        <button type="button" className="m-link" disabled={sent} onClick={() => void answer(SKIP)}>
+          Skip, use the best option
+        </button>
+      ) : null}
+      {skippable.length > 1 ? (
+        <button
+          type="button"
+          className="m-link tight"
+          disabled={sent}
+          onClick={() => void answer(SKIP, skippable)}
+        >
+          Skip all {skippable.length}
+        </button>
+      ) : null}
+      {left > 0 && skippable.length < 2 ? <p className="m-note">{left} more after this</p> : null}
       {error ? (
         <p role="alert" className="m-err">
           {error}
@@ -150,7 +172,7 @@ export function News(props: {
   if (run.endedAt) return <Result run={run} onIssues={props.onIssues} />;
   const open = openQuestions(run);
   const first = open[0];
-  if (first) return <Ask key={first.id} q={first} left={open.length - 1} runId={props.runId} />;
+  if (first) return <Ask key={first.id} open={open} runId={props.runId} />;
 
   const e = events.findLast((x) => x.type === "said" || x.type === "debate" || x.type === "job");
   if (!e) return null;

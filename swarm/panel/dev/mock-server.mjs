@@ -22,7 +22,9 @@ const script = [
   ["plan", { at: t(21), type: "thinking", who: "Lead", model: O }],
   ["plan", { at: t(24), type: "said", who: "Scout", role: "council", model: A, ok: true, plain: "Your project already has a user table, so we can reuse it." }],
   ["ask", { at: t(25), ...ask, state: "open", plain: "Question for you." }],
+  ["ask", { at: t(25), ...ask, id: "q2", wait: "ask-q2", title: "Should it remember people?", choices: ["Yes, for a month", "No", "You decide"], state: "open" }],
   ["build", { at: t(26), ...ask, state: "answered", choice: "A link by email" }],
+  ["build", { at: t(26), ...ask, id: "q2", wait: "ask-q2", title: "Should it remember people?", state: "answered", choice: "You decide" }],
   ["build", { at: t(30), type: "said", who: "Lead", role: "council", model: O, ok: true, plain: "We split the work into three parts." }],
   ["build", { at: t(34), type: "plan", summary: "Three parts.", lanes, plain: "The plan is ready." }],
   ["build", { at: t(36), type: "phase", phase: "build", plain: "Building." }],
@@ -90,7 +92,7 @@ http.createServer((req, res) => {
     if (p === "/api/config" && req.method === "GET") return json(config);
     if (p === "/api/config") { for (const [k, v] of Object.entries(data)) config[k] = v && typeof v === "object" && !Array.isArray(v) ? { ...config[k], ...v } : v; return json(config); }
     if (p === "/api/stream") { res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }); res.write(": hello\n\n"); clients.add(res); res.on("close", () => clients.delete(res)); return; }
-    if (p === `/api/runs/${RUN}/answer`) { push({ at: new Date().toISOString(), type: "question", id: "q1", wait: data.wait, title: ask.title, state: "answered", choice: data.choice }); return json({ ok: true }); }
+    if (p === `/api/runs/${RUN}/answer`) { push({ at: new Date().toISOString(), type: "question", id: data.wait.replace("ask-", ""), wait: data.wait, title: ask.title, state: "answered", choice: data.choice }); return json({ ok: true }); }
     if (p === `/api/runs/${RUN}/cancel`) { push({ at: new Date().toISOString(), type: "end", ok: false, branch: "mnm/email-login", summary: "Cancelled from the Swarm Inspector", unfinished: ["Reset route"], droppedTests: [], openFindings: [] }); return json({ ok: true }); }
     if (p === "/api/runs" && req.method === "POST") return json({ ok: true }, 202);
     json({ error: "Not found" }, 404);
