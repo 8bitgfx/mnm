@@ -1,9 +1,12 @@
 // Branches, commits and merges. Agents write files; only this code commits and merges.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { home } from "./config.mjs";
+import { doubles, index, line, search } from "./code.mjs";
 import { git } from "./shell.mjs";
-import { ciFile, detect, dodges, runChecks, touched } from "./gates.mjs";
+import { use } from "./tools.mjs";
+import { ciFile, detect, dodges, isTest, runChecks, touched } from "./gates.mjs";
 
 const ME = ["-c", "user.name=MnM", "-c", "user.email=mnm@localhost", "-c", "commit.gpgsign=false"];
 export const EVIL = "tests/evil";
@@ -73,7 +76,7 @@ export async function inspect(root, worktree, base, message, opts) {
   const bad = dodges(await git(c.dir, "diff", `${c.from}..${c.head}`), await git(c.dir, "diff", "--name-status", `${c.from}..${c.head}`));
   if (bad.length) return { ...c, ok: false, problem: `These changes dodge the checks. Fix the cause instead:\n${bad.join("\n")}` };
   const g = await runChecks(c.dir, opts);
-  return { ...c, ok: g.ok, problem: g.ok ? "" : g.results.filter((r) => !r.ok && !r.known).map((r) => `### ${r.name} failed\n${r.log}`).join("\n\n") };
+  return { ...c, ok: g.ok, failed: g.results.find((r) => !r.ok && !r.known)?.name ?? "", problem: g.ok ? "" : g.results.filter((r) => !r.ok && !r.known).map((r) => `### ${r.name} failed\n${r.log}`).join("\n\n") };
 }
 
 export function mergeInto(target, commit, message) {
@@ -87,6 +90,47 @@ export function mergeInto(target, commit, message) {
       return { ok: false, problem: files ? `It conflicts with newer work in: ${files.replace(/\n/g, ", ")}` : e.message };
     }
   });
+}
+
+/** What the project already has that fits a job, so nobody writes it again. Plain text, a few lines. */
+export async function similar(dir, text, n = 6) {
+  const found = search(await index(dir), text, n);
+  return found.filter((s) => s.named && s.score > found[0].score * 0.35).map((s) => `${line(s)}${s.doc ? ` (${s.doc.slice(0, 80)})` : ""}`);
+}
+
+/** Things plain code noticed about the finished work that only a reader can judge. */
+/** Passwords and keys in the changed files. The tool hides their values. */
+async function leaks(dir, files) {
+  const r = files.length ? await use("secretlint", ["--format", "unix", ...files.slice(0, 200)], dir) : { ok: true };
+  return r.ok || r.missing ? [] : r.out.split("\n").filter((l) => /\[Error/.test(l)).slice(0, 5).map((l) => `A real-looking password or key is in the code: ${l.replaceAll("\\", "/").replaceAll(`${dir.replaceAll("\\", "/")}/`, "").trim().slice(0, 160)}`);
+}
+
+/** Blocks this work copied, in any language. Same text or only other names; `doubles` finds the same job in other words. */
+async function pasted(dir, base, files) {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-copies-"));
+  try {
+    const r = await use("jscpd", ["--baseline-from-ref", base, "--ignore-identifiers", "--min-lines", "8", "--reporters", "json", "--output", out, "--no-tips", "--silent", "."], dir);
+    if (r.missing) return [];
+    const at = (f) => `${f.name.replaceAll("\\", "/")}:${f.start}-${f.end}`;
+    return JSON.parse(fs.readFileSync(path.join(out, "jscpd-report.json"), "utf8")).duplicates
+      .filter((d) => d.isNew && [d.firstFile, d.secondFile].some((f) => files.includes(f.name.replaceAll("\\", "/")) && !isTest(f.name.replaceAll("\\", "/"))))
+      .sort((a, b) => b.lines - a.lines).slice(0, 4).map((d) => `${d.lines} lines were copied: ${at(d.firstFile)} AND ${at(d.secondFile)}`);
+  } catch { return []; } finally { fs.rmSync(out, { recursive: true, force: true }); }
+}
+
+export async function hints(dir, base) {
+  const files = (await git(dir, "diff", "--name-only", "--diff-filter=d", `${base}..HEAD`, "--", ".", `:(exclude)${EVIL}`)).split("\n").filter(Boolean);
+  const { checks } = detect(dir), out = (await doubles(dir, base, 6)).map((t) => `These two look like the same job written twice: ${line(t.a)} AND ${line(t.b)}`);
+  out.unshift(...await leaks(dir, files), ...await pasted(dir, base, files));
+  if (checks.some((c) => c.name === "lint")) return out;
+  const js = files.filter((f) => /\.([cm]?[jt]sx?)$/.test(f)), py = files.filter((f) => f.endsWith(".py"));
+  // The project has no linter, so ours looks at the changed files, for likely mistakes only.
+  for (const [name, xs, args] of [["oxlint", js, ["--quiet", "-D", "correctness", "-A", "no-unused-vars", "-A", "no-control-regex", "--disable-unicorn-plugin", "--format", "unix"]], ["ruff", py, ["check", "--isolated", "--no-cache", "--select", "E9,F63,F7,F82,E722,S602,S608", "--output-format", "concise"]]]) {
+    if (!xs.length) continue;
+    const r = await use(name, [...args, ...xs.slice(0, 200)], dir);
+    if (!r.ok && !r.missing) out.push(...r.out.split("\n").filter((l) => /:\d+:\d+:/.test(l)).slice(0, 6).map((l) => `${name}: ${l.trim().slice(0, 200)}`));
+  }
+  return out;
 }
 
 /** Puts the hidden tests, exactly as their author wrote them, onto a branch. */

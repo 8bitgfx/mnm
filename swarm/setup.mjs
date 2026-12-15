@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { getTools } from "./mnm/tools.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const T3_HOME = process.env.T3CODE_HOME || path.join(os.homedir(), ".t3");
@@ -59,13 +60,13 @@ export async function setup(args, { install, ui }) {
   const dist = path.join(t3code, "apps/web/dist");
   const panel = path.join(SRC, "panel"), print = fingerprint(panel);
 
-  console.log("1/4 Adding the swarm to T3 Code's workflows");
+  console.log("1/5 Adding the swarm to T3 Code's workflows");
   install();
 
   if (old?.version === version && old.print === print && old.t3code === t3code && fs.existsSync(path.join(dist, "index.html"))) {
-    console.log(`2/4 and 3/4 The panel for T3 Code ${version} is already built`);
+    console.log(`2/5 and 3/5 The panel for T3 Code ${version} is already built`);
   } else {
-    console.log(`2/4 Getting T3 Code ${version} and its parts (a few minutes the first time)`);
+    console.log(`2/5 Getting T3 Code ${version} and its parts (a few minutes the first time)`);
     if (!fs.existsSync(path.join(t3code, ".git"))) {
       if (fs.existsSync(t3code) && fs.readdirSync(t3code).length) throw new Error(`${t3code} is not a T3 Code checkout and not empty. Pass another folder with --t3code.`);
       run(`git -c core.longpaths=true clone --quiet --depth 1 --branch "v${version}" ${REPO} "${t3code}"`);
@@ -81,7 +82,7 @@ export async function setup(args, { install, ui }) {
     const pnpm = readJson(path.join(t3code, "package.json"))?.packageManager?.split("+")[0] ?? "pnpm";
     run(`npx -y ${pnpm} install --frozen-lockfile --ignore-scripts --filter "@t3tools/web..."`, t3code);
 
-    console.log("3/4 Building the panel into it (about 3 minutes)");
+    console.log("3/5 Building the panel into it (about 3 minutes)");
     // A copy, because npx may run MnM from a folder that gets cleaned up.
     const work = path.join(MNM, "t3-panel");
     for (const f of ["src", "t3"]) fs.rmSync(path.join(work, f), { recursive: true, force: true });
@@ -91,7 +92,11 @@ export async function setup(args, { install, ui }) {
     fs.writeFileSync(stamp, JSON.stringify({ version, print, t3code }, null, 2));
   }
 
-  console.log("4/4 Starting the panel's server");
+  console.log("4/5 Downloading the tools the agents use, into ~/.mnm/tools");
+  const { tools, missing } = await getTools();
+  console.log(`  Ready: ${tools.map((t) => t.name).join(", ") || "none"}${missing.length ? `. Could not run here, so agents do without: ${missing.join(", ")}` : ""}`);
+
+  console.log("5/5 Starting the panel's server");
   await ui(["--background"]);
 
   const left = [`In T3 Code choose View > Use Custom Frontend${process.platform === "darwin" ? "" : " (tap Alt to see the menu)"}, paste this folder, then click Trust and Use:\n     ${dist}`];

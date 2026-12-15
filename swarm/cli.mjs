@@ -93,9 +93,10 @@ try {
   if (cmd === "setup") await (await import("./setup.mjs")).setup(rest, { install, ui });
   else if (cmd === "install") { install(); console.log("Turn on Settings > Labs > Workflows in T3 Code. After an update, restart T3 Code to load the new helpers.\nThe panel: mnm swarm setup puts it inside T3 Code, mnm swarm ui --background serves it on http://127.0.0.1:47821"); }
   else if (cmd === "uninstall") uninstall();
+  else if (cmd === "tools") { const r = await (await import("./mnm/tools.mjs")).getTools(); console.log(`MNM SWARM TOOLS READY: ${r.tools.map((t) => t.name).join(", ") || "none"}${r.missing.length ? `\nCould not run here: ${r.missing.join(", ")}` : ""}`); }
   else if (cmd === "models") await models();
   else if (cmd === "start") await start(rest);
   else if (cmd === "notes") notes(rest);
   else if (cmd === "ui") await ui(rest);
-  else { console.log('mnm swarm setup [--t3code <folder>] [--t3-version <version>] | install | uninstall | models | start "<goal>" [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] | notes [<folder>] [--forget <id>] | ui [--port <n>] [--background]'); process.exitCode = cmd ? 2 : 0; }
+  else { console.log('mnm swarm setup [--t3code <folder>] [--t3-version <version>] | install | uninstall | models | tools | start "<goal>" [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] | notes [<folder>] [--forget <id>] | ui [--port <n>] [--background]'); process.exitCode = cmd ? 2 : 0; }
 } catch (e) { console.error(`mnm swarm: ${(e.stderr || e.message).toString().trim()}`); process.exit(1); }

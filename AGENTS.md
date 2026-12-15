@@ -25,6 +25,7 @@ Run it again after a T3 Code update.
 - Questions for the user show up in the panel. Don't answer them yourself.
 - Work lands on the branch `mnm/<run>/main`. Nothing is merged or pushed; that is the user's call.
 - Panel gone after a restart: `npx -y github:8bitgfx/mnm swarm ui --background`.
+- A helper tool is missing or broken: `npx -y github:8bitgfx/mnm swarm tools` downloads them again.
 - Which models it would pick, and why: `npx -y github:8bitgfx/mnm swarm models`.
 - Events, settings and the server's API: [docs/SWARM.md](docs/SWARM.md).
 
@@ -37,6 +38,6 @@ Run it again after a T3 Code update.
 ## Changing this repo
 
 - Keep all runtime scripts under `skills/mnm/scripts/` strictly **Python 3.9+ stdlib only** (zero third-party pip packages) and `bin/mnm.mjs` **Node 18+ built-ins only**.
-- Keep `skills/mnm/SKILL.md` lean (<5.5 KB) and each `skills/mnm/agents/*.md` focused (<3.6 KB); use progressive disclosure (`agents/`, `protocols/`, `domains/`, `memory.py packet`) instead of monolithic prompts.
+- Keep `skills/mnm/SKILL.md` lean (<5.5 KB) and each `skills/mnm/agents/*.md` focused (<3.6 KB; the Questioner may use 4 KB, never trim his method to save space); use progressive disclosure (`agents/`, `protocols/`, `domains/`, `memory.py packet`) instead of monolithic prompts.
 - Every bug fix in `audit.py`, `ledger.py`, `memory.py`, `chat.py`, or `chat_server.py` MUST ship with a regression test in `tests/test_mnm.py`.
 - Run `python -m unittest discover -s tests -v` and `node bin/mnm.mjs doctor` before committing.

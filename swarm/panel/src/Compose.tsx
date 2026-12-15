@@ -93,8 +93,8 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
         ) : (
           <textarea
             rows={1}
-            aria-label="What should we build?"
-            placeholder="What should we build?"
+            aria-label="What should we work out?"
+            placeholder="What should we work out?"
             value={goal}
             onChange={(e) => {
               setGoal(e.target.value);

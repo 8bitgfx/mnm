@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { DEFAULTS, merge, userRules } from "../mnm/config.mjs";
-import { ciFile, detect, dodges, failing } from "../mnm/gates.mjs";
+import { ciFile, detect, dodges, failing, problems } from "../mnm/gates.mjs";
 import { flips } from "../mnm/mutate.mjs";
 import { familyOf, isLimit, pause, quotaFor, readModels, usageNote } from "../mnm/providers.mjs";
 import { choose, menu, pickEffort, rank } from "../mnm/router.mjs";
@@ -202,4 +202,13 @@ test("names of failed tests are read from the usual runners, and a flip never to
   const diff = (f, l) => `+++ b/${f}\n@@ -0,0 +7,1 @@\n+${l}`;
   assert.deepEqual(flips(diff("src/a.js", 'if (a > b) say("x > y"); // c < d')), [{ file: "src/a.js", n: 7, at: 5, from: " > ", to: " >= " }]);
   assert.deepEqual(flips(diff("test/a.test.js", "if (a > b) x();")), []);
+});
+
+test("lint and type problems are told apart, so a new one is not excused by an old one", () => {
+  const eslint = "/w/src/a.js\n  3:5   error    'x' is not defined  no-undef\n  9:5   error    'x' is not defined  no-undef\n  9:9   warning  odd  no-odd\n\n✖ 3 problems (2 errors, 1 warning)\n";
+  assert.deepEqual(problems(eslint, "/w"), ["src/a.js: error 'x' is not defined no-undef", "src/a.js: error 'x' is not defined no-undef (2)"]);
+  assert.deepEqual(problems("src/a.ts(3,5): error TS2322: Type 'a'.\nsrc/b.ts:9:1 - error TS1005: ';' expected.\n"), ["src/a.ts: error TS2322: Type 'a'.", "src/b.ts: error TS1005: ';' expected."]);
+  assert.deepEqual(problems("error: unused variable: `x`\n  --> src/main.rs:3:5\nwarning: meh\n  --> src/main.rs:4:5\n"), ["src/main.rs: error: unused variable: `x`"]);
+  assert.deepEqual(problems("F401 [*] `os` imported but unused\n --> a.py:1:8\n"), ["a.py: F401 [*] `os` imported but unused"]);
+  assert.deepEqual(problems("everything is broken"), []);
 });

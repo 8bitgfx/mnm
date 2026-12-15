@@ -1,7 +1,10 @@
 // The checks no agent can talk its way past: plain code, no AI.
 import fs from "node:fs";
 import path from "node:path";
-import { sh } from "./shell.mjs";
+import crypto from "node:crypto";
+import { home } from "./config.mjs";
+import { git, sh } from "./shell.mjs";
+import { squeeze } from "./squeeze.mjs";
 
 const has = (d, f) => fs.existsSync(path.join(d, f));
 const read = (d, f) => { try { return fs.readFileSync(path.join(d, f), "utf8"); } catch { return ""; } };
@@ -39,7 +42,22 @@ export function detect(dir) {
   return { checks, setup, missing: [...new Set(missing)], kinds };
 }
 
-const tail = (s, n = 3500) => (s.length > n ? "…" + s.slice(-n) : s);
+/**
+ * A check that passed on exactly these files needs no second run: same git tree, same command, same Node, nothing
+ * uncommitted. Only passes are kept, for a week, so a failure is always looked at again.
+ */
+async function proven(dir, cmd) {
+  const tree = await git(dir, "status", "--porcelain").then((s) => (s ? null : git(dir, "rev-parse", "HEAD^{tree}"))).catch(() => null);
+  if (!tree) return { hit: false, keep() {} };
+  const at = path.join(home(), "passes", crypto.createHash("sha256").update(`${tree}|${cmd}|${process.version}|${process.platform}`).digest("hex").slice(0, 32));
+  let hit = false;
+  try { hit = Date.now() - fs.statSync(at).mtimeMs < 7 * 86400000; } catch {}
+  return { hit, keep() {
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    for (const f of fs.readdirSync(path.dirname(at))) { const p = path.join(path.dirname(at), f); if (Date.now() - fs.statSync(p).mtimeMs > 7 * 86400000) fs.rmSync(p, { force: true }); }
+    fs.writeFileSync(at, cmd);
+  } };
+}
 
 const FAILED = [/^\s*not ok \d+ -? ?(.+)$/, /^\s*[✖✗✘×✕] (.+)$/, /^FAILED (\S+::.+?)(?: - .*)?$/, /^\s*--- FAIL: (\S+)/, /^test (.+) \.\.\. FAILED$/, /^(?:FAIL|ERROR): (.+)$/, /^\s*FAIL\s+(\S+\.[a-z]+.*)$/];
 /** Names of the tests that failed, from the usual runners' output. Empty when the output names none. */
@@ -49,26 +67,57 @@ export const failing = (out, dir = "") => [...new Set(out.replace(/\u001b\[[0-9;
   return name && !/^failing tests:?$/i.test(name) ? [name] : [];
 }))];
 
+const PLACE = [/^(.+?\.[a-z]+):\d+(?::\d+)?(?::| -)\s*(.+)$/i, /^(.+?\.[a-z]+)\(\d+,\d+\):\s*(.+)$/i]; // file:3:5: message, file(3,5): message
 /**
- * Runs every check. `known` says what failed before the swarm started: { check: names of its failing tests, or null }.
- * Those are reported, not blamed, but a test that only fails now is. `expect` lists checks that must still be there.
- * `only` runs just the extra checks.
+ * What a linter, type checker or build complained about: "file: message", without line numbers, because those move.
+ * The same complaint again in one file gets a number, so more of them counts as new. Empty when nothing is recognised.
  */
-export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, timeout } = {}) {
+export function problems(out, dir = "") {
+  const found = [], times = {}, here = dir.replace(/\\/g, "/");
+  const add = (file, text) => {
+    if (/^\s*(warning|warn|note|help|info)\b/i.test(text)) return;
+    const key = `${file.replace(/^\.\//, "").trim()}: ${text.replace(/\b\d+\b/g, "N").replace(/\s+/g, " ").trim()}`.slice(0, 300);
+    times[key] = (times[key] ?? 0) + 1;
+    found.push(times[key] > 1 ? `${key} (${times[key]})` : key);
+  };
+  let file = "", message = "";
+  for (const raw of out.replace(/\u001b\[[0-9;]*m/g, "").replace(/\\/g, "/").split("\n")) {
+    const l = (here ? raw.replaceAll(`${here}/`, "") : raw).trimEnd();
+    const at = /^\s*(?:-->|[╭,][-─]\[)\s*(.+?\.[a-z]+):\d+:\d+/i.exec(l), row = /^\s+\d+:\d+\s+(.+)$/.exec(l), place = PLACE.map((re) => re.exec(l)).find(Boolean);
+    if (at) { if (message) add(at[1], message); message = ""; } // message first, then the place: clippy, ruff, oxlint
+    else if (row && file) add(file, row[1]); // the file first, then its rows: eslint
+    else if (place && !/^\s*at\s/.test(l)) add(place[1], place[2]);
+    else if (/^\S+\.[a-z]+$/i.test(l)) file = l;
+    else if (/^(?:error\b|[A-Z]+\d+ |\s*[×x✖] )/.test(l)) message = l.replace(/^\s*[×x✖] /, "");
+    else if (/^warning\b/.test(l)) message = "";
+  }
+  return found;
+}
+
+/**
+ * Runs every check. `known` says what failed before the swarm started: { check: names of its failing tests or lint problems, or null when
+ * the output names none }. Those are reported, not blamed, but one that is only there now is. `expect` lists checks that must still be there.
+ * `only` runs just the extra checks. `first` names the one that failed last time: it goes first, and if it still fails the rest can wait.
+ */
+export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", timeout } = {}) {
   const { checks: all, setup } = detect(dir), checks = only ? [] : all;
   for (const s of setup) {
     if (s.unless && has(dir, s.unless)) continue;
     const r = await sh(s.cmd, dir, { timeout });
-    if (!r.ok) return { ok: false, results: [{ name: "install", ok: false, log: tail(r.out) }] };
+    if (!r.ok) return { ok: false, results: [{ name: "install", ok: false, log: squeeze(r.out) }] };
   }
   const results = only ? [] : expect.filter((n) => !all.some((c) => c.name === n))
     .map((name) => ({ name, ok: false, log: `The project had a "${name}" check before this work, and now it is gone. Bring it back.` }));
-  for (const c of [...checks, ...extra]) {
-    const r = await sh(c.cmd, dir, { timeout });
-    const names = r.ok ? [] : failing(r.out, dir), before = known[c.name];
+  const queue = [...checks, ...extra].sort((a, b) => (b.name === first) - (a.name === first));
+  for (const c of queue) {
+    const past = await proven(dir, c.cmd);
+    const r = past.hit ? { ok: true, out: "" } : await sh(c.cmd, dir, { timeout });
+    if (r.ok && !past.hit) past.keep();
+    const names = r.ok ? [] : (/^(lint|types|build)$/.test(c.name) ? problems : failing)(r.out, dir), before = known[c.name];
     const fresh = before?.length && names.length ? names.filter((n) => !before.includes(n)) : [];
     results.push({ name: c.name, cmd: c.cmd, ok: r.ok, known: !r.ok && c.name in known && !fresh.length, failing: names.length ? names : null,
-      log: r.ok ? "" : (fresh.length ? `These failed only after this work:\n${fresh.slice(0, 30).join("\n")}\n\n` : "") + tail(r.out) });
+      log: r.ok ? "" : (fresh.length ? `These are new since this work started:\n${fresh.slice(0, 30).join("\n")}\n\n` : "") + squeeze(r.out) });
+    if (c.name === first && !r.ok && !results.at(-1).known) break;
   }
   return { ok: results.every((r) => r.ok || r.known), results };
 }
@@ -83,6 +132,7 @@ const DODGES = [
   [/\b(skip|todo)\s*:\s*(true|["'`])/, "skips tests", { test: (f) => isTest(f) }],
   [/eslint-disable|@ts-nocheck|@ts-ignore|#\s*noqa|#\s*type:\s*ignore|#\[allow\(/, "turns off a lint or type rule"],
   [/\|\|\s*true\b.*$/, "ignores a failing command", /package\.json|\.ya?ml/],
+  [/--deselect\b|--passWithNoTests\b|--pass-with-no-tests\b/, "leaves tests out", /\.(json|ya?ml|toml|cfg|ini)$/],
 ];
 
 /** Finds ways of passing the checks without doing the work. Takes `git diff` and `git diff --name-status`. */
