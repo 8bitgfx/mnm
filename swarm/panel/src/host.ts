@@ -34,4 +34,9 @@ export const openLabs = () => {
   location.hash = "#/settings/labs#workflows-beta";
 };
 
+/** The same, for the AIs. Each has its own switch for Usage access there. */
+export const openProviders = () => {
+  location.hash = "#/settings/providers";
+};
+
 export const folderName = (p: string) => p.split(/[\\/]/).findLast(Boolean) ?? p;

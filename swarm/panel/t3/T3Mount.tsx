@@ -3,7 +3,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 
 import { UsageAccessDialog, type UsageAccessPrompt } from "~/components/usage/UsageAccessDialog";
 import { useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
@@ -15,52 +15,12 @@ import { environmentThreadDetails } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { activityOf, type Activity } from "./activity";
 import { COMMAND } from "./command";
+import { Dock } from "./Dock";
 import { HostContext, openLabs, type Host } from "./host";
 import { refreshModels } from "./live";
-import { useMediaQuery } from "./media";
-import { PanelBody, Rail } from "./PanelBody";
-import { clampWidth, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, useInspectorData, useInspectorUi } from "./store";
+import { useInspectorData, useInspectorUi } from "./store";
 import { useLive } from "./useLive";
 import "./mnm.css";
-
-const RAIL_WIDTH = 50;
-
-function Resizer() {
-  const width = useInspectorUi((s) => s.width);
-  const setWidth = useInspectorUi((s) => s.setWidth);
-  const drag = useRef<{ x: number; width: number } | null>(null);
-  const end = () => {
-    drag.current = null;
-  };
-  const onKey = (e: KeyboardEvent) => {
-    const step = e.key === "ArrowLeft" ? 24 : e.key === "ArrowRight" ? -24 : 0;
-    if (!step) return;
-    e.preventDefault();
-    setWidth(width + step);
-  };
-  return (
-    <div
-      className="m-resize"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Resize"
-      aria-valuemin={PANEL_MIN_WIDTH}
-      aria-valuemax={PANEL_MAX_WIDTH}
-      aria-valuenow={width}
-      tabIndex={0}
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { x: e.clientX, width };
-      }}
-      onPointerMove={(e) => {
-        if (drag.current) setWidth(drag.current.width + drag.current.x - e.clientX);
-      }}
-      onPointerUp={end}
-      onPointerCancel={end}
-      onKeyDown={onKey}
-    />
-  );
-}
 
 /** Reads T3's own live record of these agents' threads, for as long as it is on screen. */
 function Follow({ threads, children }: ComponentProps<NonNullable<Host["Follow"]>>) {
@@ -142,20 +102,10 @@ function useUsage() {
 export function SwarmInspectorMount() {
   const target = useActiveProjectTarget();
   const all = useProjects();
-  const open = useInspectorUi((s) => s.open);
-  const width = useInspectorUi((s) => s.width);
   const setOpen = useInspectorUi((s) => s.setOpen);
-  // In a small window it floats over the chat instead of squeezing it.
-  const narrow = useMediaQuery("(max-width: 1099px)");
   useLive();
   const wake = useWake();
   const { usage, dialog } = useUsage();
-
-  const taken = open && !narrow ? width : RAIL_WIDTH;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells T3's window-pinned buttons how much room the dock takes
-  useEffect(() => {
-    document.documentElement.style.setProperty("--mnm-dock", `${taken}px`);
-  }, [taken]);
 
   const current = target?.cwd ?? null;
   const host = useMemo<Host>(
@@ -174,15 +124,7 @@ export function SwarmInspectorMount() {
   );
   return (
     <HostContext value={host}>
-      <aside aria-label="Swarm" data-mnm="" className="m-dock" data-open={open || undefined} data-narrow={narrow || undefined} style={{ width: taken }}>
-        <div className="m-dock-rail" inert={open}>
-          <Rail />
-        </div>
-        <div className="m-dock-body" inert={!open} style={{ width: clampWidth(width) }}>
-          {narrow ? null : <Resizer />}
-          <PanelBody />
-        </div>
-      </aside>
+      <Dock />
       {dialog}
     </HostContext>
   );
