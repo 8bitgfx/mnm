@@ -229,6 +229,8 @@ html.wco:has(.m-dock) {
 .m-pick .m-logo { transition: filter 0.2s, opacity 0.2s; }
 .m-link { display: block; margin: 10px auto 0; padding: 6px 12px; border: 0; background: none; color: var(--m-dim) !important; font-size: 14px !important; }
 .m-link:hover { color: var(--m-text) !important; }
+.m-link.tight { margin-top: 0; }
+.m-link:disabled { opacity: 0.45; }
 .m-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.45s var(--m-ease); }
 .m-fold[data-open] { grid-template-rows: 1fr; }
 .m-fold > div { overflow: hidden; min-height: 0; }

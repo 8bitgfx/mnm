@@ -138,7 +138,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const e = { type: "question", id: slug(wait), wait, title: question, choices };
     yield* code(`open ${wait}`, async () => log({ ...e, state: "open", plain: `Question for you: ${question}` }));
     const a = Option.getOrNull(yield* ask(wait, { title: question, choices, timeout: config.askTimeout }));
-    yield* code(`answered ${wait}`, async () => log({ ...e, state: "answered", choice: a?.choice ?? "You decide", plain: a ? `You answered: ${a.choice}` : "No answer came, so the team decides." }));
+    yield* code(`answered ${wait}`, async () => log({ ...e, state: "answered", choice: a?.choice ?? "You decide", plain: !a ? "No answer came, so the team decides." : a.choice === "You decide" ? "You skipped this one, so the team uses its best option." : `You answered: ${a.choice}` }));
     return a && a.choice !== "You decide" ? { choice: a.choice, reason: a.reason } : null;
   });
 
