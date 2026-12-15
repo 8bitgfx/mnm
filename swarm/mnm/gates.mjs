@@ -200,6 +200,9 @@ function blame(name, out, dir, known) {
 
 export const failures = (g) => g.results.filter((r) => !r.ok && !r.known)
   .map((r) => `### ${r.name} failed${r.cmd ? ` (${r.cmd})` : ""}\n${r.log}`).join("\n\n");
+/** What failed, without times, numbers and folders that change every time: two gates with the same text failed the same way. */
+export const sameAs = (g) => g.results.filter((r) => !r.ok && !r.known)
+  .map((r) => `${r.name}: ${r.failing?.length ? [...r.failing].sort().join("; ") : String(r.log).replace(/\S*[\\/]\S*/g, "").replace(/\d+/g, "").replace(/\s+/g, " ")}`).join("\n");
 
 // ---- Passing without doing the work ----
 

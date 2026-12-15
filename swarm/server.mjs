@@ -9,13 +9,15 @@ import { benchmarksFor } from "./mnm/benchmarks.mjs";
 import { checkSettings, configFile, home, loadConfig, merge } from "./mnm/config.mjs";
 import { jsonLines } from "./mnm/files.mjs";
 import { paused, readModels, statuses, usageNote } from "./mnm/providers.mjs";
-import { rank } from "./mnm/router.mjs";
 import { rootOf } from "./mnm/repo.mjs";
+import { rank } from "./mnm/router.mjs";
+import { addRule, removeRule, rules, USER } from "./mnm/rules.mjs";
 import { note, runFile, runsDir } from "./mnm/runs.mjs";
 import { setSharing, sharing } from "./mnm/share.mjs";
 import { loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3Async } from "./mnm/t3.mjs";
-import { tell } from "./mnm/talk.mjs";
+import { keep, tell } from "./mnm/talk.mjs";
+import { resume, watchRuns } from "./mnm/watch.mjs";
 import { news, showPanel, watchForUpdates } from "./update.mjs";
 
 export const PORT = 47821;
@@ -266,12 +268,6 @@ function body(req) {
 const version = () => JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const isFolder = (p) => typeof p === "string" && p !== "" && fs.existsSync(p) && fs.statSync(p).isDirectory();
 
-/** The top folder of a project, where its notebook belongs. */
-async function projectRoot(project) {
-  if (!isFolder(project)) fail(400, "project must be an existing folder");
-  return rootOf(project).catch(() => fail(400, "That folder is not a git project"));
-}
-
 export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4000, 10000, 20000] } = {}) {
   const clients = new Set(), findThreads = threadFinder(t3, waits);
   let stop = null, left = null;
@@ -315,12 +311,15 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
   }
 
   async function answer(req, res, id) {
-    const { wait, choice, reason } = await body(req);
+    const { wait, choice, reason, always } = await body(req);
     if (typeof wait !== "string" || !SAFE_ARG.test(wait)) fail(400, "wait must be the question's wait name");
     if (typeof choice !== "string" || !choice || choice.length > 500) fail(400, "choice must be a non-empty string");
     if (reason != null && (typeof reason !== "string" || reason.length > 2000)) fail(400, "reason must be a string");
-    const runId = t3Run(id);
-    if (!readEvents(id).some((e) => e.type === "question" && e.wait === wait)) fail(404, "No such question in this run");
+    const runId = t3Run(id), asked = readEvents(id).findLast((e) => e.type === "question" && e.wait === wait);
+    if (!asked) fail(404, "No such question in this run");
+    // A choice somebody else wrote is no rule of the user's. What they typed themselves can be one.
+    const typed = [asked.choices?.includes(choice) ? "" : choice, reason ?? ""].filter(Boolean).join("\n");
+    if (typed) keep(id, USER, typed, always === true);
     const signal = JSON.stringify({ choice, ...(reason ? { reason } : {}) });
     const out = await t3(["workflow", "signal", signal, "--run", runId, "--wait", wait]);
     send(res, 200, { ok: true, output: out.trim() });
@@ -328,16 +327,26 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
 
   /** Says at once that the message was passed on. Their answer, if any, comes through the stream. */
   async function message(req, res, id) {
-    const { to, text } = await body(req);
+    const { to, text, always } = await body(req);
     if (typeof text !== "string" || !text.trim() || text.length > 5000) fail(400, "text must be a non-empty string");
     if (typeof to !== "string" || !to || to.length > 200) fail(400, "to must be a name, or all");
     readEvents(id); // 404 when there is no such run
-    const answer = tell(id, { to, text: text.trim() }, t3);
+    const answer = tell(id, { to, text: text.trim(), always: always === true }, t3);
     answer.catch(() => {});
     // Long enough to hear that nobody has that name.
     await Promise.race([answer, new Promise((r) => setTimeout(r, 100))]);
     send(res, 202, { ok: true });
   }
+
+  /** The notebook of the project this folder belongs to. */
+  const bookOf = (project) => (isFolder(project) ? rootOf(project).catch(() => fail(400, "This folder is not a git project")) : fail(400, "project must be an existing folder"));
+  const sendRules = (res, root) => send(res, 200, { project: root, rules: rules(root).map(({ id, text, at }) => ({ id, text, at })) });
+  /** Changes the project's rules and answers with the new list. */
+  const changeRules = (change) => async (req, res) => {
+    const b = await body(req), root = await bookOf(b.project);
+    change(root, b);
+    sendRules(res, root);
+  };
 
   const ROUTES = {
     "GET /": page,
@@ -351,17 +360,20 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     "GET /api/config": (req, res) => send(res, 200, loadConfig()),
     "PUT /api/config": async (req, res) => send(res, 200, saveConfig(await body(req))),
     "GET /api/stream": stream,
-    "GET /api/share": async (req, res) => send(res, 200, sharing(await projectRoot(new URL(req.url, "http://x").searchParams.get("project")))),
+    "GET /api/share": async (req, res) => send(res, 200, sharing(await bookOf(new URL(req.url, "http://x").searchParams.get("project")))),
     "PUT /api/share": async (req, res) => {
       const { project, on } = await body(req);
       if (typeof on !== "boolean") fail(400, "on must be true or false");
-      send(res, 200, await setSharing(await projectRoot(project), on));
+      send(res, 200, await setSharing(await bookOf(project), on));
     },
     "POST /api/pick-folder": async (req, res) => {
       const { from } = await body(req);
       picking ??= pickFolder(typeof from === "string" ? from : null).finally(() => { picking = null; }); // one window at a time
       send(res, 200, { path: await picking });
     },
+    "GET /api/rules": async (req, res) => sendRules(res, await bookOf(new URL(req.url, "http://127.0.0.1").searchParams.get("project"))),
+    "POST /api/rules": changeRules((root, b) => addRule(root, typeof b.text === "string" ? b.text : "")),
+    "POST /api/rules/remove": changeRules((root, b) => removeRule(root, String(b.id))),
     "GET /api/runs": (req, res) => send(res, 200, listRuns()),
     "POST /api/runs": startRun,
     "GET /api/runs/:id": (req, res, id) => {
@@ -372,12 +384,18 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
       const out = await t3(["workflow", "cancel", t3Run(id), "--reason", "Cancelled from the Swarm Inspector"]);
       send(res, 200, { ok: true, output: out.trim() });
     },
+    // "Try now", for a run that stands still. One that ended or was stopped stays that way.
+    "POST /api/runs/:id/resume": async (req, res, id) => {
+      if (readEvents(id).some((e) => e.type === "end")) fail(409, "This run has ended");
+      await resume(id, t3Run(id), t3, "You told it to go on.").catch((e) => fail(409, `T3 Code can't go on with this run: ${e.message}`));
+      send(res, 200, { ok: true });
+    },
     "POST /api/runs/:id/answer": answer,
     "POST /api/runs/:id/tell": message,
   };
 
   async function route(req, res, url) {
-    const p = url.pathname.replace(/\/+$/, "") || "/", run = /^\/api\/runs\/([^/]+)(\/cancel|\/answer|\/tell)?$/.exec(p);
+    const p = url.pathname.replace(/\/+$/, "") || "/", run = /^\/api\/runs\/([^/]+)(\/cancel|\/resume|\/answer|\/tell)?$/.exec(p);
     let id;
     if (run) try { id = decodeURIComponent(run[1]); } catch { fail(400, "Bad run id"); }
     const name = `${req.method} ${run ? `/api/runs/:id${run[2] ?? ""}` : p}`;
@@ -442,5 +460,5 @@ export async function healthy(port = PORT) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const at = process.argv.indexOf("--port");
-  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then(watchForUpdates).catch((e) => { console.error(`mnm swarm: ${e.message}`); process.exit(1); });
+  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then(() => { watchForUpdates(); watchRuns(); }).catch((e) => { console.error(`mnm swarm: ${e.message}`); process.exit(1); });
 }

@@ -38,6 +38,7 @@ Don't edit the files a build is about while it runs: its work comes on a branch 
 
 - `MNM tell <id> "<message>"` reaches everyone at their next step.
 - `MNM tell <id> --to Lead "<message>"` talks to one of them. Whoever isn't busy answers right away. `status` shows the names.
+- Something the user always wants is a rule. Only they can add one: in the panel, or with `MNM rules --add "<rule>"` in their own terminal. `MNM rules` lists them.
 - `MNM stop <id>` ends it. Only for a run you started, or when the user asks.
 
 Pass on what the user wants or what you found out. Nothing you say makes the judges less strict.

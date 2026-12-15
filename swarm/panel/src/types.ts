@@ -173,7 +173,33 @@ export interface ReplyEvent extends Base {
   readonly text: string;
 }
 
+/** It waits for a limit to end or to be set going again (`until`), goes on ("over"), or MnM gave up on it. */
+export interface WaitEvent extends Base {
+  readonly type: "wait";
+  readonly state: "waiting" | "over" | "gave up";
+  readonly until?: string;
+  /** limit: inside the run, and it goes on by itself. paused: T3 Code paused it. */
+  readonly why?: "limit" | "paused";
+}
+/** A paused run was set going again. */
+export interface ResumedEvent extends Base {
+  readonly type: "resumed";
+}
+/** Something the user said is kept for every run of this project. */
+export interface RuleEvent extends Base {
+  readonly type: "rule";
+  readonly id: string;
+  readonly text: string;
+}
+export interface Rule {
+  readonly id: string;
+  readonly text: string;
+}
+
 export type SwarmEvent =
+  | WaitEvent
+  | ResumedEvent
+  | RuleEvent
   | StartEvent
   | PhaseEvent
   | SaidEvent
@@ -234,7 +260,7 @@ export interface ModelsResponse {
 
 export interface SwarmConfig {
   readonly mode?: Mode;
-  readonly roles: { council: string[]; manager: string[]; worker: string[] };
+  readonly roles: { council: string[]; reviewer?: string[]; manager: string[]; worker: string[] };
   readonly effort: {
     council: string;
     manager: string;

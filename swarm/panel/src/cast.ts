@@ -240,6 +240,9 @@ export function headline(run: RunState, down: boolean, waking = false): { title:
   if (open) {
     return { title: "Your turn", sub: open === 1 ? "One quick question." : `${open} quick questions.` };
   }
+  if (run.still) {
+    return run.still.state === "gave up" ? { title: "Standing still", sub: "It couldn't go on by itself." } : { title: "Waiting", sub: run.still.plain ?? "It goes on by itself." };
+  }
   const n = run.thinking.length + jobCounts(run).working;
   return {
     title: (run.mode === "plan" ? DECIDING : TITLE)[run.phase ?? ""] ?? "Starting",

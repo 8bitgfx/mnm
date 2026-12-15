@@ -82,7 +82,7 @@ const scene = SCENES.indexOf(process.env.SCENE ?? "build");
 const events = process.env.SCENE === "deciding" ? planMode : process.env.SCENE === "decided" ? [...planMode, ...decided] : script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
 // The real defaults, with lists that fit the models above.
 let config = merge(DEFAULTS, {
-  roles: { council: ["claude-opus-*", "gemini-*"], manager: ["claude-sonnet-*", "gemini-*"], worker: ["*deepseek*", "*kimi*", "claude-sonnet-*", "gpt-*"] },
+  roles: { council: ["claude-opus-*", "gemini-*"], reviewer: ["claude-opus-*", "gemini-*"], manager: ["claude-sonnet-*", "gemini-*"], worker: ["*deepseek*", "*kimi*", "claude-sonnet-*", "gpt-*"] },
   providers: { codex: true },
 });
 const row = (id, free = false) => ({ id, provider: id.split(":")[0], free });
@@ -99,6 +99,10 @@ const models = () => ({
 });
 
 let sharing = { on: false, there: 3 };
+let rules = [{ id: "n_1", text: "Always ask before you add a package" }];
+// SCENE=build with STILL=limit or STILL="gave up" shows a run that stands still.
+if (process.env.STILL === "limit") events.push({ at: t(99), type: "wait", state: "waiting", why: "limit", until: t(999), plain: "Waiting for Claude's limit, continues at 14:00." });
+if (process.env.STILL === "gave up") events.push({ at: t(99), type: "wait", state: "gave up", plain: "MnM tried to go on 3 times and it didn't help, so this run stands still. The reason: the provider cache is missing" });
 const clients = new Set();
 const push = (event) => { events.push(event); for (const c of clients) c.write(`data: ${JSON.stringify({ run: RUN, event })}\n\n`); };
 const summary = () => ({ id: RUN, runId: "wf_8f3a", goal: events[0].goal, project: events[0].project, startedAt: events[0].at, endedAt: events.find((e) => e.type === "end")?.at ?? null, phase: [...events].reverse().find((e) => e.type === "phase")?.phase ?? null, ok: events.find((e) => e.type === "end")?.ok ?? null });
@@ -124,6 +128,10 @@ http.createServer((req, res) => {
     if (p === "/api/config") return json((config = merge(config, data)));
     if (p === "/api/stream") { res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }); res.write(": hello\n\n"); clients.add(res); res.on("close", () => clients.delete(res)); return; }
     if (p === `/api/runs/${RUN}/answer`) { push({ at: new Date().toISOString(), type: "question", id: data.wait.replace("ask-", ""), wait: data.wait, title: ask.title, state: "answered", choice: data.choice }); return json({ ok: true }); }
+    if (p === "/api/rules" && req.method === "POST") rules = [...rules, { id: `n_${Date.now()}`, text: data.text }];
+    if (p === "/api/rules/remove") rules = rules.filter((r) => r.id !== data.id);
+    if (p.startsWith("/api/rules")) return json({ rules });
+    if (p === `/api/runs/${RUN}/resume`) { push({ at: new Date().toISOString(), type: "resumed", plain: "You told it to go on." }); return json({ ok: true }); }
     if (p === `/api/runs/${RUN}/cancel`) { push({ at: new Date().toISOString(), type: "end", ok: false, branch: "mnm/email-login", summary: "Cancelled from the Swarm Inspector", unfinished: ["Reset route"], droppedTests: [], openFindings: [] }); return json({ ok: true }); }
     if (p === `/api/runs/${RUN}/tell`) { push({ at: new Date().toISOString(), type: "steer", from: "The user", to: data.to, text: data.text }); setTimeout(() => push({ at: new Date().toISOString(), type: "reply", who: data.to, text: "Got it. I'll work that in." }), 1500); return json({ ok: true }, 202); }
     if (p === "/api/runs" && req.method === "POST") return json({ ok: true }, 202);

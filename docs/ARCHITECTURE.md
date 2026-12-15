@@ -20,6 +20,8 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | what a swarm agent is told | `swarm/mnm/briefs.mjs` |
 | the order of a run | `swarm/mnm-swarm.ts`, search for `=====` |
 | how a model is picked | `swarm/mnm/router.mjs`; its data comes from `scores.mjs`, `benchmarks.mjs`, `providers.mjs` |
+| when a run waits, goes on or gives up | `swarm/mnm/persist.mjs` decides; `turnOf` and `pick` in `swarm/mnm-swarm.ts` act inside a run, `watch.mjs` from the server |
+| what counts as a rule of the user's | `swarm/mnm/rules.mjs` |
 | a swarm setting | `DEFAULTS` and `ALLOWED` in `swarm/mnm/config.mjs`, then `PARTS` in `swarm/panel/src/options.ts` |
 | the checks work has to pass | `swarm/mnm/gates.mjs` |
 | a helper command for agents | `swarm/mnm/kit.mjs` |
@@ -53,7 +55,7 @@ swarm/
 
 | `swarm/mnm/` | |
 | :--- | :--- |
-| The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook), `share` (notes in the project's own repo) |
+| The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook), `share` (notes in the project's own repo), `rules` (the user's standing rules, kept in the notebook), `persist` (why something stopped and what to do), `watch` (sets paused runs going again) |
 | Checking | `gates` (the project's checks), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
 | Models | `router` (picks), `providers` (what is usable, quota), `scores` and `benchmarks` (how good) |
 | For the agents | `kit` (the commands), `code` (search), `cite` (papers), `docs` and `packages` (libraries), `web`, `squeeze` (short output), `tools` (downloads) |

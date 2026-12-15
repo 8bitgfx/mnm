@@ -54,6 +54,16 @@ test("a run that is going on is in the way; one that ended or died is not", asyn
     const old = Date.now() / 1000 - 8 * 86400;
     fs.utimesSync(here("runs/a.jsonl"), old, old);
     assert.equal(await U.running(silent), false);
+    // Waiting for a weekly limit, it writes nothing for days and still goes on.
+    fs.appendFileSync(here("runs/a.jsonl"), `{"type":"wait","state":"waiting","until":"${new Date(Date.now() + 86400000).toISOString()}"}\n`);
+    fs.utimesSync(here("runs/a.jsonl"), old, old);
+    assert.equal(await U.running(says("waiting")), true);
+    // MnM gave up on it, so it must not hold up updates. When the user sets it going again, it counts again.
+    fs.appendFileSync(here("runs/a.jsonl"), '{"type":"wait","state":"gave up"}\n');
+    assert.equal(await U.running(says("paused")), false);
+    assert.equal(await U.running(says("running")), true);
+    fs.appendFileSync(here("runs/a.jsonl"), '{"type":"resumed"}\n');
+    assert.equal(await U.running(says("paused")), true);
   });
 });
 
