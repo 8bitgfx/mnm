@@ -88,7 +88,7 @@ const swarm = Effect.fn(function* (payload, run) {
 
   const jot = (n, blobs) => N.write(root, { run: id, ...n }, blobs);
   /** What every agent is told after its own brief. */
-  const standing = B.ROLE + start.kit + B.rules(start.rules);
+  const basic = B.ROLE + start.kit + B.rules(start.rules), standing = basic + B.trouble(KIT, id);
 
   /** Picks a model with code, honouring an AI's choice when it is on the shortlist. */
   const pick = (name, role, o = {}) => code(`pick ${name}`, async () => {
@@ -112,7 +112,7 @@ const swarm = Effect.fn(function* (payload, run) {
       if (o.after?.thread) log({ type: "thinking", who: label, model: m.id, step: name, thread: o.after.thread.threadId, plain: `The ${label} looks again.` });
       return told(id, label, judging || JUDGES.includes(label));
     });
-    const first = o.after ? "" : standing + B.notebook(start.book[o.book ?? "plan"]) + (judging ? "" : B.background(payload.notes));
+    const first = o.after ? "" : (label === "Questioner" ? basic : standing) + B.notebook(start.book[o.book ?? "plan"]) + (judging ? "" : B.background(payload.notes));
     const r = yield* agent.try(name, {
       brief: brief + first + B.told(heard) + (config.plain && !o.say ? B.SAY : ""),
       returns, timeout: o.timeout ?? "30 minutes",
