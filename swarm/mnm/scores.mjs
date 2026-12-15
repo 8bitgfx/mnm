@@ -36,7 +36,7 @@ export const SOURCES = [
     async load({ get }) {
       const rows = {};
       let failed = 0;
-      for (const [config, category] of ARENA) {
+      await Promise.all(ARENA.map(async ([config, category]) => {
         try {
           for (let offset = 0; offset < 200; offset += 100) { // ranked best first: the top 200 cover the models worth picking
             const where = encodeURIComponent(`"category"='${category}'`);
@@ -46,7 +46,7 @@ export const SOURCES = [
             if (list.length < 100) break;
           }
         } catch { failed++; } // one slow board must not cost us the others
-      }
+      }));
       if (failed === ARENA.length) throw new Error("LMArena unreachable");
       return rows;
     },

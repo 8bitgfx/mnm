@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { DEFAULTS, merge, userRules } from "../mnm/config.mjs";
-import { ciFile, detect, dodges } from "../mnm/gates.mjs";
+import { ciFile, detect, dodges, failing } from "../mnm/gates.mjs";
+import { flips } from "../mnm/mutate.mjs";
 import { familyOf, isLimit, pause, quotaFor, readModels, usageNote } from "../mnm/providers.mjs";
 import { choose, menu, pickEffort, rank } from "../mnm/router.mjs";
 import { aaFor, benchmarksFor, loadBenchmarks, parseAA } from "../mnm/scores.mjs";
@@ -177,4 +178,20 @@ test("project checks are found, gaps are listed, and CI runs the same commands",
   assert.match(ciFile(d), /npm ci[\s\S]*npm run lint[\s\S]*npm run test/);
   assert.deepEqual(detect(tmp({ "a.txt": "" })).missing, ["test", "ci"]);
   assert.equal(ciFile(tmp({ "a.txt": "" })), null);
+});
+
+test("models picked for one run win over the role lists, and nobody else is used", () => {
+  const ids = (role, only, models) => rank({ role, models, config: { ...DEFAULTS, only } }).map((r) => r.model);
+  const all = [model("c:claude-opus-5-5"), model("c:claude-haiku-5-5"), model("x:brand-new")];
+  assert.deepEqual(ids("council", ["claude-haiku-5-5"], all), ["claude-haiku-5-5"]); // not a council model, but the only one allowed
+  assert.deepEqual(ids("council", ["claude-opus-5-5", "claude-haiku-5-5"], all), ["claude-opus-5-5"]);
+  assert.ok(ids("worker", ["claude-haiku-5-5", "brand-new"], all).includes("brand-new")); // no role lists it
+  assert.deepEqual(ids("council", ["nobody"], all), []);
+});
+
+test("names of failed tests are read from the usual runners, and a flip never touches strings, comments or tests", () => {
+  assert.deepEqual(failing("✖ adds (1.2ms)\nnot ok 3 - takes 2\nFAILED tests/test_a.py::test_x - boom\n✖ failing tests:\n--- FAIL: TestGo (0.00s)"), ["adds", "takes 2", "tests/test_a.py::test_x", "TestGo"]);
+  const diff = (f, l) => `+++ b/${f}\n@@ -0,0 +7,1 @@\n+${l}`;
+  assert.deepEqual(flips(diff("src/a.js", 'if (a > b) say("x > y"); // c < d')), [{ file: "src/a.js", n: 7, at: 5, from: " > ", to: " >= " }]);
+  assert.deepEqual(flips(diff("test/a.test.js", "if (a > b) x();")), []);
 });

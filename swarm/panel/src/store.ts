@@ -3,7 +3,7 @@ import { persist } from "zustand/middleware";
 
 import { DEFAULT_BASE } from "./api";
 import { isSwarmEvent, reduceEvent, reduceEvents, emptyRun, type RunState } from "./reducer";
-import type { ModelsResponse, RunSummary, SwarmConfig, SwarmEvent } from "./types";
+import type { ModelsResponse, RunOptions, RunSummary, SwarmConfig, SwarmEvent } from "./types";
 
 export const PANEL_MIN_WIDTH = 340;
 export const PANEL_MAX_WIDTH = 560;
@@ -18,6 +18,9 @@ interface UiState {
   baseUrl: string;
   /** Chosen by hand. null follows the project on screen. */
   project: string | null;
+  /** For the next job. Empty means the usual settings. */
+  options: RunOptions;
+  setOptions: (options: RunOptions) => void;
   setProject: (path: string | null) => void;
   setOpen: (open: boolean) => void;
   setWidth: (width: number) => void;
@@ -35,6 +38,8 @@ export const useInspectorUi = create<UiState>()(
       selectedRun: null,
       baseUrl: DEFAULT_BASE,
       project: null,
+      options: {},
+      setOptions: (options) => set({ options }),
       setProject: (project) => set({ project }),
       setOpen: (open) => set({ open }),
       setWidth: (width) => set({ width: clampWidth(width) }),
@@ -42,12 +47,13 @@ export const useInspectorUi = create<UiState>()(
     }),
     {
       name: "mnm.swarm-inspector.v2",
-      partialize: ({ open, width, selectedRun, baseUrl, project }) => ({
+      partialize: ({ open, width, selectedRun, baseUrl, project, options }) => ({
         open,
         width,
         selectedRun,
         baseUrl,
         project,
+        options,
       }),
     },
   ),

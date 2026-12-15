@@ -1,4 +1,5 @@
 // Local server for the Swarm Inspector panel. Node built-ins only, 127.0.0.1 only. See docs/SWARM.md.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import { execFile } from "node:child_process";
@@ -17,6 +18,10 @@ const RUN_ID = /^[a-z0-9-]{1,64}$/;
 const SAFE_ARG = /^[A-Za-z0-9][\w.:-]{0,127}$/; // never starts with "-", so it can't pass as a flag
 const MAX_BODY = 1024 * 1024;
 
+/** Changes when this code does, so an update can tell that the running server is an old one. */
+const BUILD = [new URL(import.meta.url), ...fs.readdirSync(new URL("./mnm/", import.meta.url)).sort().map((f) => new URL(`./mnm/${f}`, import.meta.url))]
+  .reduce((h, f) => h.update(fs.readFileSync(f)), crypto.createHash("sha256")).digest("hex").slice(0, 12);
+
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const fail = (status, message) => { throw new HttpError(status, message); };
 
@@ -24,13 +29,16 @@ const fail = (status, message) => { throw new HttpError(status, message); };
 
 const str = (max = 200) => (v) => typeof v === "string" && v.length > 0 && v.length <= max;
 const list = (v) => Array.isArray(v) && v.length <= 100 && v.every(str());
+const bool = (v) => typeof v === "boolean";
 const pct = (v) => typeof v === "number" && v >= 0 && v <= 100;
 const SCHEMA = {
   roles: { council: list, manager: list, worker: list },
   effort: { council: str(20), manager: str(20), worker: { easy: str(20), medium: str(20), hard: str(20) } },
   quotaFloor: { council: pct, manager: pct, worker: pct },
   providers: (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && typeof x === "boolean"),
-  freeModels: (v) => typeof v === "boolean",
+  freeModels: bool, harshTests: bool, laneReview: bool, review: bool, ask: bool, council: { debate: bool },
+  size: (v) => ["auto", "small", "normal", "large"].includes(v),
+  only: list,
   workers: (v) => Number.isInteger(v) && v >= 1 && v <= 32,
   askTimeout: str(50),
 };
@@ -55,6 +63,15 @@ function saveConfig(body) {
   fs.writeFileSync(tmp, JSON.stringify(merge(mine, body), null, 2) + "\n");
   fs.renameSync(tmp, file);
   return loadConfig();
+}
+
+/** Settings for one run. Says so now, not minutes into the run, when nobody is left to do the work. */
+export function runOptions(options) {
+  if (options == null) return undefined;
+  check(options, SCHEMA);
+  const config = merge(loadConfig(), options);
+  if (!rank({ role: "council", config, models: readModels() }).length) fail(400, "None of the AIs picked for this run can be used right now");
+  return options;
 }
 
 // ---- runs
@@ -211,7 +228,9 @@ export function createServer({ t3 = t3Async, pollMs = 500 } = {}) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", "Content-Security-Policy": "frame-ancestors 'none'" });
       return res.end(fs.readFileSync(new URL("./panel.html", import.meta.url)));
     }
-    if (m === "GET" && p === "/api/health") return send(res, 200, { ok: true, version: JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version });
+    if (m === "GET" && p === "/api/health") return send(res, 200, { ok: true, build: BUILD, version: JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version });
+    // Runs live in T3 Code, so nothing is lost when this server makes way for a newer one.
+    if (m === "POST" && p === "/api/quit") { send(res, 200, { ok: true }); setTimeout(() => { server.close(); server.closeAllConnections(); }, 50); return; }
     if (m === "GET" && p === "/api/runs") return send(res, 200, listRuns());
     if (m === "GET" && p === "/api/models") return send(res, 200, await models());
     if (m === "GET" && p === "/api/config") return send(res, 200, loadConfig());
@@ -231,10 +250,10 @@ export function createServer({ t3 = t3Async, pollMs = 500 } = {}) {
       return send(res, 200, { path: await picking });
     }
     if (m === "POST" && p === "/api/runs") {
-      const { project, goal } = await body(req);
+      const { project, goal, options } = await body(req);
       if (typeof goal !== "string" || !goal.trim() || goal.length > 50000) fail(400, "goal must be a non-empty string");
       if (typeof project !== "string" || !project || !fs.existsSync(project) || !fs.statSync(project).isDirectory()) fail(400, "project must be an existing folder");
-      const out = await t3(["workflow", "start", "mnm-swarm", "--key", `mnm-${Date.now()}`, "--input", JSON.stringify({ project: path.resolve(project), goal })]);
+      const out = await t3(["workflow", "start", "mnm-swarm", "--key", `mnm-${Date.now()}`, "--input", JSON.stringify({ project: path.resolve(project), goal, options: runOptions(options) })]);
       return send(res, 202, { ok: true, output: out.trim() });
     }
     if ((r = /^\/api\/runs\/([^/]+)(?:\/(cancel|answer))?$/.exec(p))) {
@@ -287,6 +306,16 @@ export function startServer(port = PORT, opts) {
     server.once("error", (e) => reject(e.code === "EADDRINUSE" ? new Error(`Port ${port} is in use by something else. Try --port <n>.`) : e));
     server.listen(port, "127.0.0.1", () => resolve(server));
   });
+}
+
+/** Asks an older server of ours on this port to stop. False when it can't. */
+export async function retire(port = PORT) {
+  const url = `http://127.0.0.1:${port}/api`;
+  const now = await fetch(`${url}/health`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json()).catch(() => null);
+  if (!now?.ok || now.build === BUILD) return true;
+  await fetch(`${url}/quit`, { method: "POST", headers: { "X-MnM": "1" } }).catch(() => {});
+  for (let i = 0; i < 20; i++) { if (!(await healthy(port))) return true; await new Promise((r) => setTimeout(r, 100)); }
+  return false;
 }
 
 /** True when one of our servers answers on this port. */

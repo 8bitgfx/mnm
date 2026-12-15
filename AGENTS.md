@@ -20,6 +20,8 @@ Run it again after a T3 Code update.
 ## Use the swarm
 
 - Start a job: `npx -y github:8bitgfx/mnm swarm start "<goal>" --project <folder>`. The user can also type it in the panel. It spends the user's AI quota, so start one only when they ask.
+- Limits for one run: `--models a,b`, `--off questions,debate,tests,checks,review,free`, `--size small|normal|large`.
+- What earlier runs learned about a project: `npx -y github:8bitgfx/mnm swarm notes <folder>`.
 - Questions for the user show up in the panel. Don't answer them yourself.
 - Work lands on the branch `mnm/<run>/main`. Nothing is merged or pushed; that is the user's call.
 - Panel gone after a restart: `npx -y github:8bitgfx/mnm swarm ui --background`.

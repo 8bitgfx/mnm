@@ -33,11 +33,18 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   const w = WEIGHTS[needOf(role, difficulty)];
   need ??= needOf(role, difficulty);
   const wanted = role === "worker" ? config.effort.worker[difficulty] : config.effort[role];
-  const rows = models
-    .filter((m) => config.providers[m.instanceId] !== false && (config.freeModels || !m.free))
-    .map((m) => ({ ...m, order: allow.findIndex((re) => re.test(m.model) || re.test(m.id)) }))
-    .filter((m) => m.order >= 0 && !exclude.includes(m.id))
-    .filter((m) => !m.quota || m.quota.left >= floor);
+  // Models the user picked by hand for this run. They win over the role lists: one that no role lists may do any job, and a role left with none may use them all.
+  const only = (config.only ?? []).map(glob), on = (res, m) => res.findIndex((re) => re.test(m.model) || re.test(m.id));
+  const usable = models
+    .filter((m) => config.providers[m.instanceId] !== false && (config.freeModels || !m.free || only.length))
+    .filter((m) => !only.length || on(only, m) >= 0).map((m) => {
+      const order = on(allow, m), anywhere = only.length && !Object.values(config.roles).some((r) => on(r.map(glob), m) >= 0);
+      return { ...m, order: order < 0 && anywhere ? allow.length : order };
+    });
+  const listed = usable.filter((m) => m.order >= 0);
+  const able = (listed.length || !only.length ? listed : usable.map((m) => ({ ...m, order: 0 }))).filter((m) => !exclude.includes(m.id));
+  const full = able.filter((m) => !m.quota || m.quota.left >= floor);
+  const rows = full.length || !only.length ? full : able.filter((m) => m.quota.left > 0);
   for (const r of rows) {
     r.effort = pickEffort(r.efforts, wanted, r.quota && r.quota.left < floor * 2 ? 1 : 0);
     r.own = record[`${r.id}|${difficulty}`] ?? null;

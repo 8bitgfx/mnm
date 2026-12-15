@@ -58,6 +58,8 @@ export const issuesOf = (run: RunState) => [
   ...asList(run.end?.openFindings),
 ];
 
+export const gapsOf = (run: RunState) => asList(run.end?.unproven);
+
 function Result({ run, onIssues }: { run: RunState; onIssues: () => void }) {
   const [copied, setCopied] = useState(false);
   const { done, total } = jobCounts(run);
@@ -65,6 +67,7 @@ function Result({ run, onIssues }: { run: RunState; onIssues: () => void }) {
   const work = workByModel(run);
   const most = Math.max(1, ...work.map((w) => w.done + w.failed));
   const issues = issuesOf(run).length;
+  const gaps = gapsOf(run).length;
   const branch = run.branch;
   return (
     <>
@@ -112,6 +115,10 @@ function Result({ run, onIssues }: { run: RunState; onIssues: () => void }) {
         {issues ? (
           <button type="button" className="m-btn main" onClick={onIssues}>
             See {issues} {issues === 1 ? "problem" : "problems"}
+          </button>
+        ) : gaps ? (
+          <button type="button" className="m-btn" onClick={onIssues}>
+            See what wasn't checked
           </button>
         ) : null}
         {branch ? (

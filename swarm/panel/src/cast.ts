@@ -203,7 +203,7 @@ export function headline(run: RunState, down: boolean): { title: string; sub: st
   if (!run.startedAt) return { title: "Ready", sub: "Your team is waiting." };
   if (run.endedAt) {
     return run.ok
-      ? { title: "Done", sub: "Everything passed." }
+      ? { title: "Done", sub: Array.isArray(run.end?.unproven) && run.end.unproven.length ? "Not everything could be checked." : "Everything passed." }
       : { title: "Needs a look", sub: "Some things didn't work." };
   }
   const open = openQuestions(run).length;

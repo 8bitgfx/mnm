@@ -102,6 +102,8 @@ export interface EndEvent extends Base {
   readonly unfinished?: unknown;
   readonly droppedTests?: unknown;
   readonly openFindings?: unknown;
+  /** Checks that should have happened and didn't. */
+  readonly unproven?: unknown;
   readonly notes?: unknown;
 }
 export interface UnknownEvent extends Base {
@@ -173,4 +175,21 @@ export interface SwarmConfig {
   readonly freeModels: boolean;
   readonly workers: number;
   readonly askTimeout?: string;
+  readonly council?: { readonly debate?: boolean };
+  readonly harshTests?: boolean;
+  readonly laneReview?: boolean;
+  readonly review?: boolean;
+  readonly ask?: boolean;
+}
+
+/** Settings for the next job only. What is left out follows the usual settings. */
+export interface RunOptions {
+  readonly only?: ReadonlyArray<string>;
+  readonly effort?: SwarmConfig["effort"];
+  readonly size?: "small" | "normal" | "large";
+  readonly council?: { readonly debate: boolean };
+  readonly harshTests?: boolean;
+  readonly laneReview?: boolean;
+  readonly review?: boolean;
+  readonly ask?: boolean;
 }

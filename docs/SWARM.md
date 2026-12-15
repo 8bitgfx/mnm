@@ -10,7 +10,7 @@ A council plans and reviews, managers split work, cheap workers write it, plain 
 | The panel | `swarm/panel/` (source), `swarm/panel.html` (built, served by the server), `swarm/panel/t3/` (puts it inside T3 Code) |
 | Logo, colours and rules for the look | `brand/BRAND.md` |
 
-State lives in `~/.mnm` (`MNM_HOME` overrides it): `runs/<run>.jsonl` events, `swarm.json` settings, `scoreboard.jsonl` jobs passed per model, `aa-models.json` and other benchmark caches.
+State lives in `~/.mnm` (`MNM_HOME` overrides it): `runs/<run>.jsonl` events, `swarm.json` settings, `projects/<project>/notes.jsonl` the project's notebook, `scoreboard.jsonl` jobs passed per model, `aa-models.json` and other benchmark caches.
 
 ## Use it
 
@@ -27,6 +27,34 @@ After changing `swarm/panel/`, run `npm run build` there for the page and setup 
 
 Small jobs skip managers, the Scout and the debate. Finished work stays on its own branch, `mnm/<run>/main`; nothing is merged or pushed.
 
+## Settings for one run
+
+**Setup** beside the chat bar, or flags on the command line. What you leave alone follows your usual settings (`swarm.json`).
+
+```
+mnm swarm start "<goal>" --models claude-opus-5-5,*deepseek* --off questions,debate --size small
+```
+
+`--models` is the only list a run may use, for every role. `--off` takes `questions`, `debate`, `tests` (hidden tests), `checks` (managers checking their part), `review` and `free` (free models).
+
+## What "done" means
+
+Plain code decides, not an agent's word.
+
+- The project's checks must pass, and every check that was there before must still be there. A test that was already failing is excused; a test that only fails now is not.
+- Hidden tests are written by another AI that never sees the code, and are put back as written before each check.
+- Whoever found a problem decides whether it is gone, not whoever fixed it.
+- If a planned check could not happen (a reviewer crashed, every hidden test was dropped, no test ran), the run says so in `unproven` and is not called checked.
+- Code points reviewers at what it noticed: earlier tests that were edited, promises no hidden test covers, and lines that no test notices when they change.
+
+Agents run with T3 Code's own permissions, so "read only" and "stay in your copy" are instructions, not a sandbox. Code refuses work from any folder but an agent's own copy, and tells you if your folder changed during a run.
+
+## Notebook
+
+Each project has one. Code writes down your goal and answers, the Lead's rulings, failed attempts, dropped tests, false alarms and how each run ended. A builder may add one trap it hit, which stays marked as unchecked. Nobody gets the whole book: planners and builders get the few notes that fit their job. Those who judge the work only see what you said, so a builder can't talk them round.
+
+`mnm swarm notes [<folder>]` prints it, `--forget <id>` removes a note.
+
 ## Events
 
 One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) and `type`. Readers ignore types and fields they don't know. `plain` is a one-sentence, everyday-words version of the event, for plain mode.
@@ -42,7 +70,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `plan` | `summary, lanes: [{ id, title, goal, tasks?: [{ id, title, difficulty, needs }] }]` |
 | `job` | `job` (unique), `lane` (a lane id or `council`), `label, model, difficulty, state` (`working`, `retrying`, `done`, `failed`), `text, seconds?, thread?, why?` (why this model) |
 | `gate` | `name, ok, results: [{ name, ok }]` |
-| `end` | `branch, ok, summary, size, checks, unfinished, droppedTests, openFindings, notes` |
+| `end` | `branch, ok, summary, size, checks, unfinished, droppedTests, openFindings, notes, unproven` |
 
 ## Local server
 
@@ -50,11 +78,12 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 
 | Route | Does |
 | :--- | :--- |
-| `GET /api/health` | `{ ok, version }` |
+| `GET /api/health` | `{ ok, version, build }` |
+| `POST /api/quit` | Stops the server, so that an update can start the new one |
 | `GET /api/runs` | `[{ id, runId, goal, project, startedAt, endedAt, phase, ok }]`, newest first |
 | `GET /api/runs/:id` | `{ id, events }` |
 | `GET /api/stream` | Server-sent events: `data: { run, event }` for every new line in any run. Comment line every 15 s |
-| `POST /api/runs` | `{ project, goal }` starts a run |
+| `POST /api/runs` | `{ project, goal, options? }` starts a run. `options` has the shape of the settings and counts for this run only |
 | `POST /api/runs/:id/cancel` | Cancels it |
 | `POST /api/runs/:id/answer` | `{ wait, choice, reason? }` answers a question |
 | `GET /api/models` | `{ providers: [{ id, name, enabled, quota: { left, resetsAt, label } \| null }], models: [{ id, name, provider, family, free, efforts, quota, benchmarks, record }], picks: { council, manager, easy, medium, hard } }`. Each pick list is the ranked shortlist: `[{ id, score, effort, why }]` |

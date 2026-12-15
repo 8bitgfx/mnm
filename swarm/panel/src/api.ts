@@ -1,4 +1,4 @@
-import type { ModelsResponse, RunSummary, SwarmConfig, SwarmEvent } from "./types";
+import type { ModelsResponse, RunOptions, RunSummary, SwarmConfig, SwarmEvent } from "./types";
 
 export const DEFAULT_BASE = "http://127.0.0.1:47821";
 
@@ -44,8 +44,8 @@ export const api = {
   config: (base: string) => call<SwarmConfig>(base, "/api/config"),
   saveConfig: (base: string, partial: unknown) =>
     call<SwarmConfig>(base, "/api/config", { method: "PUT", ...json(partial) }),
-  start: (base: string, project: string, goal: string) =>
-    call<unknown>(base, "/api/runs", { method: "POST", ...json({ project, goal }) }),
+  start: (base: string, project: string, goal: string, options?: RunOptions) =>
+    call<unknown>(base, "/api/runs", { method: "POST", ...json({ project, goal, options }) }),
   pickFolder: (base: string, from: string | null) =>
     call<{ path: string | null }>(base, "/api/pick-folder", { method: "POST", ...json({ from }) }),
   cancel: (base: string, id: string) =>
