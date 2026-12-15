@@ -67,6 +67,7 @@ PROVISIONAL_ALARMS = (
 RANKING_KEYS = {"roc", "auc", "roc_auc", "pr", "pr_auc", "ap", "f1", "acc", "accuracy"}
 
 ALARM_ACTIONS = {
+    "SURPRISE": "the result is outside the range you predicted before the run: run mnm_council gate before building on it",
     "STALL": "@scout check prior art and pivot, or ship current champion",
     "DIAGNOSTIC_DRIFT": "too many non-optimizing runs; turn findings into a concrete experiment or pivot",
     "SLOW": "profile the bottleneck or drop back to tiny/mid scale before more runs",
@@ -364,6 +365,14 @@ def run_alarms(args: argparse.Namespace, meta: dict, decision: str, audit_status
             alarms.append("UNVERIFIED_LEAK_FLAG")
         elif audit_status == "MISSING":
             alarms.append("UNAUDITED_FULL")
+    if getattr(args, "predict", None):  # written before the run; a council is worth its tokens when this misses
+        lo, _, hi = args.predict.partition(":")
+        try:
+            lo_f, hi_f = float(lo), float(hi)
+            if not (min(lo_f, hi_f) <= args.metric_val <= max(lo_f, hi_f)):
+                alarms.append(f"SURPRISE({args.metric_val:.4f} outside {args.predict})")
+        except ValueError:
+            alarms.append(f"SURPRISE(bad --predict '{args.predict}', want lo:hi)")
     if decision == "KEEP" and args.p_value is not None and args.p_value >= 0.05:
         alarms.append(f"NOT_SIGNIFICANT(p={args.p_value:.4f}>=0.05)")
     return alarms
@@ -602,6 +611,7 @@ def main() -> None:
     pl.add_argument("--secondary", default="", help="Secondary ranking/calibration metric, e.g. roc=0.954")
     pl.add_argument("--secondary-val", type=float, default=None, help="Numeric secondary metric value for CALIBRATION_ONLY checks")
     pl.add_argument("--p-value", type=float, default=None, help="Paired significance test p-value vs baseline")
+    pl.add_argument("--predict", default=None, help="lo:hi range you expected BEFORE the run; outside it = SURPRISE alarm")
     pl.add_argument("--audit-log", default=None, help="Path to audit.py JSONL receipts for verified leak-check")
     pl.add_argument("--audit-id", default=None, help="Specific audit_id receipt to verify")
     pl.add_argument("--leak-checked", action="store_true", help="Legacy flag (triggers UNVERIFIED_LEAK_FLAG unless --audit-log verifies)")

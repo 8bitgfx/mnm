@@ -33,7 +33,8 @@ INCONCLUSIVE: never guess a PASS or a KILL.""",
                "why": "what the answer established, or what it left open"}],
  "questions": [{"q": "a question ending with ?", "targets": "the claim, exp_id, theorem or plan section",
                 "level": "approach" | "cost" | "feasibility" | "detail",
-                "parent": "mem_... id of the question this continues, or null"}],
+                "parent": "mem_... id of the question this continues, or null",
+                "p_change": 0.0-1.0, the chance the answer changes the Builder's next decision}],
  "disagreements": ["contradictions between claims and evidence, as statements"],
  "chat": ["1 to 3 of the questions, verbatim"]}
 Questions only: never suggest a method, fix or next step. Examine every answer you were given: either ask
