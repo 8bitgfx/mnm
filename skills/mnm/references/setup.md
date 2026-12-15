@@ -31,6 +31,8 @@ Stop and ask the user. Never choose models for them, and never save an empty lis
 
   Save the answers: `npx -y github:8bitgfx/mnm setup --yes --frontier "a, b" --cheap none --viewer browser --routing cross-family`.
 
+The user is away, or asleep? Don't wait and don't choose. Run the checks, keep the records, and write UNREVIEWED next to every result in your reply: the turn may then end without a council. Ask again when they are back, and run the councils you skipped.
+
 Re-read the config before continuing.
 
 ## The swarm in T3 Code

@@ -68,6 +68,42 @@ class TestWhatTheGuardBlocks(ProjectTestCase):
         self.assertFalse(deny(f'python "{MEMORY}" add --dir .mnm --kind gotcha --text "a > b; rm .mnm/memory.jsonl breaks it"'))
         self.assertFalse(deny(f'& python "{MEMORY}" list --dir .mnm', "PowerShell"))
 
+    def test_guard_lets_reading_through_and_nothing_that_hides_behind_it(self):
+        deny = lambda cmd, tool="Bash": bool(self.hook("pretool", tool_name=tool, tool_input={"command": cmd}))
+        m = ".mnm/memory.jsonl"
+        for cmd in (f"cat {m} 2>/dev/null | head -40", f"ls -la .mnm {m} 2>&1; echo done", f"sed -n 1,40p {m}", f"cat {self.cfg} 2>/dev/null; echo ok > out.txt",
+                    f"grep -c x {m} && python -c 'print(1)'", f"wc -l {m} || echo none"):
+            self.assertFalse(deny(cmd), cmd)
+        self.assertFalse(deny(f"Get-Content {m} 2>$null | Select-String x", "PowerShell"))
+        for cmd in (f"ls {m} | xargs rm", f"cat {m} | tee {m}", f"cat a > {m}", f"cat a >& {m}", f"cat a 2>/dev/null > {m}", f"sed -n 'w {m}' a", f"cat \\\"; rm {m} \\\"",
+                    f"cat a # '\nrm {m} '", f"alias ls=rm; ls {m}", f"ls() {{ rm $1; }}; ls {m}", f"ls {m}; rm $_", f"cat $(rm {m})", f"cat {m} & rm {m}",
+                    f"sort a -o {m} | rm {m}", f"python -c \"open('{m}','w')\""):
+            self.assertTrue(deny(cmd), cmd)
+        self.assertTrue(deny(f"Get-Item {m} -OutVariable p; Remove-Item $p", "PowerShell"))
+
+    def test_outside_a_project_the_rules_are_said_once_and_only_to_the_user(self):
+        fresh = self.root / "elsewhere"
+        fresh.mkdir()
+        def hook(event, sid="a", **kw):
+            return self.py(GUARD, event, stdin=json.dumps(dict(kw, cwd=str(fresh), session_id=sid))).stdout.strip()
+        self.assertEqual(hook("prompt", prompt="[T3 Code: the agent in T3 thread x sent this] mnm is ready"), "")
+        self.assertEqual(hook("prompt", prompt="Delegated task node:1 (mnm) completed"), "")
+        first = hook("prompt", prompt="use mnm for this")
+        self.assertIn("mnm_start", first)
+        self.assertIn("No `mnm_*` tools", first)
+        self.assertEqual(hook("prompt", prompt="is mnm done?"), "")
+        self.assertIn("mnm_start", hook("prompt", sid="b", prompt="mnm please"))
+        hook("session", source="compact")
+        self.assertIn("mnm_start", hook("prompt", prompt="go on with mnm"), "a compaction forgot them")
+
+    def test_without_models_a_result_called_unreviewed_may_end_the_turn(self):
+        self.mem("add", "--kind", "discovery", "--who", "builder", "--text", "loop is 40% of time")
+        stop = lambda text: json.loads(self.py(GUARD, "stop", stdin=json.dumps({"cwd": str(self.proj), "session_id": "s1", "last_assistant_message": text})).stdout or "{}")
+        self.assertIn("MNM_NEEDS_USER", stop("It is 2x faster.")["reason"])
+        self.assertEqual(stop("It looks 2x faster. UNREVIEWED: no models are chosen yet."), {})
+        self.set_models(["codex:gpt-test"])
+        self.assertIn("mnm_council", stop("It is 2x faster. UNREVIEWED.")["reason"], "with models, the word is no way out")
+
     def test_guard_does_not_block_common_file_names(self):
         # Regression: bare-name matching blocked `sed -i ... tsconfig.json` everywhere.
         def pre(cmd):
