@@ -192,6 +192,11 @@ test("Python packages: the installed code first, and PyPI must know the name", a
   assert.equal(calls.length, 0);
 });
 
+test("a Python environment made on Linux or a Mac is read too", async () => {
+  const at = ".venv/lib/python3.12/site-packages", p = project({ [`${at}/wait_py-1.2.dist-info/METADATA`]: "Name: wait-py\n", [`${at}/wait_py-1.2.dist-info/direct_url.json`]: "{}" });
+  assert.match(await docs(p, "wait-py", "retry"), /wait-py 1\.2 \(installed\)/);
+});
+
 test("a path is not a package name", async () => {
   for (const bad of ["../../secrets", "a/b", "", "/etc"]) await assert.rejects(docs(project({}), bad, "retry"), /which package/);
 });
