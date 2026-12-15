@@ -113,11 +113,17 @@ Agents run with T3 Code's own permissions, so "read only" and "stay in your copy
 
 ## The Questioner
 
-He works like Socrates: he asks, and never hands out a fix. He goes first, with a few questions for you that can change what gets built. Then he questions the Lead's plan, and the Lead has to answer each question or change the plan before anyone builds. You can read that exchange in the panel.
+He works like Socrates. He asks one question, hears the answer, and asks why about that answer. He goes on until the weak point lies open, and never says how to fix it or which answer he would pick.
+
+1. **With you**, while the Lead drafts. At most five questions, each one about what you just said. Tap an answer or use your own words.
+2. **With the Lead**, about the draft, at most four. Small jobs skip this one.
+3. The weak point goes to the Lead, who has to show that it holds or change the plan. If the Lead keeps the plan anyway, the reviewers are told to look there.
+
+You can read the whole talk in the panel.
 
 Questioning is all he does. How big the job is and how hard the team should think, where you left those on Auto, is up to the **Dispatcher**: one quick look at the goal, nothing else.
 
-Don't feel like answering? Tap **Skip, use the best option**, or **Skip all**: the team goes with the answer it would have picked. Turn questions off in Settings, or with `--off questions`. A download is never skipped into a yes.
+Had enough? Tap **Enough questions, you decide**, and the team goes on with what you said so far. Turn questions off in Settings, or with `--off questions`. A download is never skipped into a yes.
 
 ## Tools the agents get
 
