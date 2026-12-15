@@ -11,7 +11,7 @@ Two tools that share a name and a goal, and no code at run time. Each can be cha
 | Tests | `swarm/test/`, `swarm/panel/panel.test.ts` | `tests/` |
 | User guide | [SWARM.md](SWARM.md) | [SKILL.md](../skills/mnm/SKILL.md), [HOSTS.md](HOSTS.md) |
 
-Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`), `brand/` (logo, colours), `docs/`, `hooks/` and `.claude-plugin/` (the skill as a Claude Code plugin).
+Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`), `bin/setup.mjs` (`mnm` without arguments: both tools, as far as they fit this computer), `brand/` (logo, colours), `docs/`, `hooks/` and `.claude-plugin/` (the skill as a Claude Code plugin).
 
 ## I want to change...
 
@@ -20,6 +20,8 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | what a swarm agent is told | `swarm/mnm/briefs.mjs` |
 | the order of a run | `swarm/mnm-swarm.ts`, search for `=====` |
 | how a model is picked | `swarm/mnm/router.mjs`; its data comes from `scores.mjs`, `benchmarks.mjs`, `providers.mjs` |
+| when a run waits, goes on or gives up | `swarm/mnm/persist.mjs` decides; `turnOf` and `pick` in `swarm/mnm-swarm.ts` act inside a run, `watch.mjs` from the server |
+| what counts as a rule of the user's | `swarm/mnm/rules.mjs` |
 | a swarm setting | `DEFAULTS` and `ALLOWED` in `swarm/mnm/config.mjs`, then `PARTS` in `swarm/panel/src/options.ts` |
 | the checks work has to pass | `swarm/mnm/gates.mjs` |
 | what may be sent to GitHub, and what a fix may touch | `check`, `checkDiff` and `HANDS_OFF` in `swarm/mnm/privacy.mjs` |
@@ -33,6 +35,7 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | alarms during a long run | `skills/mnm/scripts/watchdog.py`, guide in `protocols/long-runs.md` |
 | what blocks a claim | `skills/mnm/scripts/ledger.py`, `guard.py` |
 | the research panel | `skills/mnm/scripts/panel/` (page), `chat_server.py` (server) |
+| what the one setup command checks, asks and says | `bin/setup.mjs`; the steps left for the user are `stepsLeft` in `swarm/setup.mjs` |
 | where the skill installs | `HOSTS` in `bin/mnm.mjs` |
 
 ## Swarm
@@ -40,7 +43,9 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 ```text
 swarm/
 ├── cli.mjs           mnm swarm ...
-├── setup.mjs         Everything an agent can install by itself
+├── setup.mjs         Everything an agent can install by itself, and the steps only the user can do
+├── frontend.mjs      Finds T3 Code; makes the quick panel from the installed app; reads what the user switched on
+├── doctor.mjs        Ready or not, which commit, and what to do about what is wrong
 ├── update.mjs        MnM updates itself: is there a newer commit, and how it gets in safely
 ├── improve.mjs       Agents improve MnM: proves a fix, and sends it or a suggestion to GitHub when the user allows that
 ├── server.mjs        Local server for the panel
@@ -55,7 +60,7 @@ swarm/
 
 | `swarm/mnm/` | |
 | :--- | :--- |
-| The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook) |
+| The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook), `rules` (the user's standing rules, kept in the notebook), `persist` (why something stopped and what to do), `watch` (sets paused runs going again) |
 | Checking | `gates` (the project's checks), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
 | Models | `router` (picks), `providers` (what is usable, quota), `scores` and `benchmarks` (how good) |
 | Improving MnM | `improve` (the list of problems and wishes), `privacy` (the gate before anything becomes public), `scrub` (keys and folders out of a text) |
@@ -67,6 +72,8 @@ Good to know before you edit:
 - **T3 replays the workflow from the top after every wait.** Anything that reads or changes the world goes in a `code(name, ...)` step with its own name. Renaming a step breaks runs that are under way.
 - **`swarm/mnm/` stays flat.** Install copies it file by file next to the workflow.
 - **Code decides, agents advise.** Merging, checking, scoring and "done" are never left to an AI.
+- **The panel inside T3 Code comes twice.** The quick one is T3 Code's own frontend, copied on the user's computer, with `panel.html` added: seconds. The full one is built from T3 Code's source in the background: it also sees T3's threads and wakes the server. `~/.mnm/t3-panel.json` says which is there. Never put a ready-made frontend online: T3 Code's trademark policy doesn't allow copies with its name and logo.
+- **T3 Code reloads its window when its frontend changes.** So an update leaves the new one in `~/.mnm/t3-next` until T3 Code closes or opens.
 - **Three copies run on a computer:** the workflow in `~/.t3/workflows`, the server in `~/.mnm/app`, the panel inside T3 Code. `mnm swarm setup` updates all three; then restart T3 Code. `update.mjs` runs that same setup by itself.
 
 ## Research skill

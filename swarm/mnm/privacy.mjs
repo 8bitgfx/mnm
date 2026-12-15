@@ -124,7 +124,10 @@ export async function known(project, { all = true } = {}) {
     const others = projects().filter((p) => !path.resolve(p.project).startsWith(ours));
     k.said = [...others.map((p) => p.goal), ...userRules(project ?? home())];
     for (const p of [...new Set(others.map((p) => p.project))].filter((p) => p !== project)) await look(p, k).catch(() => {});
-    try { for (const d of fs.readdirSync(path.join(home(), "projects"))) k.names.add(d.replace(/-[0-9a-f]{8}$/, "")); } catch {}
+    try { for (const d of fs.readdirSync(path.join(home(), "projects"))) {
+      k.names.add(d.replace(/-[0-9a-f]{8}$/, ""));
+      if (!d.startsWith("mnm-")) k.said.push(...jsonLines(readText(path.join(home(), "projects", d, "notes.jsonl"))).map((n) => String(n.text ?? "")));
+    } } catch {}
   }
   // A project called "notes" can't make the word "notes" a secret. "notes backend" still is one.
   const telling = (xs, least) => new Set([...xs].map((x) => [joined(x), pieces(x)]).filter(([j, p]) => j.length >= least && !/^\d+$/.test(j) && !(p.length === 1 && common(j)) && !SAME_EVERYWHERE.test(j)).map(([j]) => j));

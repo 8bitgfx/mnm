@@ -1,4 +1,4 @@
-import type { ModelsResponse, Report, RunOptions, RunSummary, SwarmConfig, SwarmEvent } from "./types";
+import type { ModelsResponse, Report, Rule, RunOptions, RunSummary, SwarmConfig, SwarmEvent } from "./types";
 
 export const DEFAULT_BASE = "http://127.0.0.1:47821";
 
@@ -37,7 +37,8 @@ const enc = encodeURIComponent;
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
 export const api = {
-  health: (base: string) => call<{ version?: string; news?: string | null }>(base, "/api/health"),
+  health: (base: string) =>
+    call<{ version?: string; news?: string | null; workflows?: boolean | null }>(base, "/api/health"),
   runs: (base: string) => call<RunSummary[]>(base, "/api/runs"),
   run: (base: string, id: string) =>
     call<{ id: string; events: SwarmEvent[] }>(base, `/api/runs/${enc(id)}`),
@@ -54,8 +55,15 @@ export const api = {
     call<{ items: Report[] }>(base, "/api/improve/drop", { method: "POST", ...json({ id }) }),
   start: (base: string, project: string, goal: string, options?: RunOptions, notes?: string) =>
     call<unknown>(base, "/api/runs", { method: "POST", ...json({ project, goal, options, notes }) }),
-  tell: (base: string, id: string, to: string, text: string) =>
-    call<unknown>(base, `/api/runs/${enc(id)}/tell`, { method: "POST", ...json({ to, text }) }),
+  /** `always`: it is a rule for every run of this project. */
+  tell: (base: string, id: string, to: string, text: string, always = false) =>
+    call<unknown>(base, `/api/runs/${enc(id)}/tell`, { method: "POST", ...json({ to, text, always }) }),
+  rules: (base: string, project: string) => call<{ rules: Rule[] }>(base, `/api/rules?project=${enc(project)}`),
+  addRule: (base: string, project: string, text: string) =>
+    call<{ rules: Rule[] }>(base, "/api/rules", { method: "POST", ...json({ project, text }) }),
+  removeRule: (base: string, project: string, id: string) =>
+    call<{ rules: Rule[] }>(base, "/api/rules/remove", { method: "POST", ...json({ project, id }) }),
+  resume: (base: string, id: string) => call<unknown>(base, `/api/runs/${enc(id)}/resume`, { method: "POST", ...json({}) }),
   pickFolder: (base: string, from: string | null) =>
     call<{ path: string | null }>(base, "/api/pick-folder", { method: "POST", ...json({ from }) }),
   cancel: (base: string, id: string) =>
