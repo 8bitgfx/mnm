@@ -62,6 +62,7 @@ Lost the thread? `packet --role builder --task "<what you are doing>"`.
 - Run checks with `mnm_check`, runs with `mnm_ledger`. Never edit `.mnm/` by hand.
 - Answer each Questioner question with `mnm_memory answer` and evidence, numbers marked measured or guessed. "Unknown, finding out costs X" counts.
 - One council per `topic`; separate lines of work run in parallel under their own. Put exact numbers, ids and timings in the subject.
+- A run over 10 minutes gets a watchdog, a costly stage the user's yes: [long-runs.md](./protocols/long-runs.md).
 - `mnm_ask` asks the user, `mnm_reply` answers them, `mnm_status` shows what blocks you from ending the turn.
 - Before any claim: [pre-ship.md](./protocols/pre-ship.md).
 

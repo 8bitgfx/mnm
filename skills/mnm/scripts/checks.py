@@ -12,6 +12,7 @@ Subcommands:
   checks.py equivalence   --base out_a --cand out_b [--field out] [--rtol 1e-9] [--atol 0] [--audit-log ...]
   checks.py power         --effect 0.3 [--n 40] [--alpha 0.05] [--power 0.8] [--design two-sample|paired] [--audit-log ...]
   checks.py multitest     --pvals p.txt [--method holm|bh] [--alpha 0.05] [--audit-log ...]
+  checks.py cluster-ci    --data deltas.csv --value delta --group patient [--goal max] [--null 0] [--audit-log ...]
   checks.py neff          --data series.csv [--horizon 5] [--t 3.2]   |   --n 500 [--horizon 5] [--series 10 --rho 0.5] [--t 3.2]
   checks.py dsr           --returns r.txt --sharpes all_trials.txt   |   --sharpe 0.08 --n 750 --trials 40 [--var-sr V] [--skew 0] [--kurt 3]
   checks.py referee-anchor --reply referee.json --planted noise,overclaim   |   --batch anchors.jsonl   (empty --planted = sound anchor)
@@ -404,6 +405,48 @@ def cmd_multitest(args: argparse.Namespace) -> None:
     else:
         out.update(verdict="PASS", reason="Every raw win survives correction")
     _emit(args, out, {"pvals": args.pvals})
+
+
+# ---------------------------------------------------------------- cluster-ci
+
+def cmd_cluster_ci(args: argparse.Namespace) -> None:
+    """CI of a mean when items come in groups (per patient, prompt, machine): resample whole groups, not items."""
+    groups, dropped = {}, 0
+    with open(args.data, newline="", encoding="utf-8-sig") as fh:
+        reader = csv.DictReader(fh)
+        missing = {args.value, args.group} - set(reader.fieldnames or [])
+        if missing:
+            print(f"ERROR: no column {', '.join(sorted(missing))} in {args.data}", file=sys.stderr)
+            sys.exit(1)
+        for row in reader:
+            v, g = parse_float(row[args.value]), (row[args.group] or "").strip()
+            if v is None or not g:
+                dropped += 1
+            else:
+                groups.setdefault(g, []).append(v)
+    if not groups:
+        print("ERROR: no row has both a number and a group.", file=sys.stderr)
+        sys.exit(1)
+    parts = [(sum(v), len(v)) for v in groups.values()]
+    rng = random.Random(args.seed)
+
+    def mean(picked: Sequence[Tuple[float, int]]) -> float:
+        return sum(s for s, _ in picked) / sum(n for _, n in picked)
+
+    reps = sorted(mean(rng.choices(parts, k=len(parts))) for _ in range(args.boot))
+    point, lo, hi = mean(parts), reps[int(0.025 * args.boot)], reps[int(0.975 * args.boot) - 1]
+    out = {"check": "cluster_ci", "n_items": sum(n for _, n in parts), "n_groups": len(parts), "n_dropped": dropped,
+           "mean": point, "ci95": [lo, hi], "null": args.null, "goal": args.goal}
+    above, below = lo > args.null, hi < args.null
+    win, loss = (above, below) if args.goal == "max" else (below, above)
+    if len(parts) < 10:
+        out.update(verdict="INCONCLUSIVE", reason="Fewer than 10 groups: too few to resample, however many items there are")
+    else:
+        out.update(verdict="SIGNIFICANT_WIN" if win else "SIGNIFICANT_LOSS" if loss else "NOT_SIGNIFICANT",
+                   reason="The sample size is the number of groups, not of items. A win needs the whole 95% CI on the good side of --null")
+    if dropped:
+        out["notes"] = [f"{dropped} rows without a number or a group were left out: say why they are missing"]
+    _emit(args, out, {"data": args.data})
 
 
 # ---------------------------------------------------------------- neff (time series)
@@ -909,6 +952,17 @@ def main() -> None:
     pm.add_argument("--alpha", type=float, default=0.05)
     pm.add_argument("--audit-log", default=None)
     pm.set_defaults(func=cmd_multitest)
+
+    pg = sub.add_parser("cluster-ci", help="Confidence interval when items are not independent (several per patient, prompt, machine)")
+    pg.add_argument("--data", required=True, help="CSV with a header, one row per item")
+    pg.add_argument("--value", required=True, help="Column with the number, e.g. the difference candidate - baseline")
+    pg.add_argument("--group", required=True, help="Column naming what the item belongs to")
+    pg.add_argument("--goal", choices=["min", "max"], default="max", help="Is a higher or a lower value better?")
+    pg.add_argument("--null", type=float, default=0.0, help="The value that means no effect")
+    pg.add_argument("--boot", type=int, default=10000)
+    pg.add_argument("--seed", type=int, default=0)
+    pg.add_argument("--audit-log", default=None)
+    pg.set_defaults(func=cmd_cluster_ci)
 
     pn = sub.add_parser("neff", help="Effective sample of a pooled time-series statistic (overlap, correlated series)")
     pn.add_argument("--data", default=None, help="CSV, one column per series: autocorrelation, correlation and t are measured")

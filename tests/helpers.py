@@ -31,6 +31,7 @@ LEDGER = SCRIPTS_DIR / "ledger.py"
 MCP = SCRIPTS_DIR / "mcp_server.py"
 MEMORY = SCRIPTS_DIR / "memory.py"
 SERVER = SCRIPTS_DIR / "chat_server.py"
+WATCHDOG = SCRIPTS_DIR / "watchdog.py"
 FAKE_MODEL = Path(__file__).resolve().parent / "fake_model.py"
 
 sys.path.insert(0, str(SCRIPTS_DIR))
