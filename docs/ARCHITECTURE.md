@@ -27,6 +27,7 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | a helper command for agents | `swarm/mnm/kit.mjs` |
 | a downloaded tool or its version | `swarm/mnm/tools.mjs` |
 | what the panel counts as progress | `swarm/panel/src/milestones.ts`; the proof behind a result is `record.ts` |
+| the first-run screen | Steps and what is picked: `swarm/panel/src/tour.ts`. The screen: `FirstRun.tsx`. What is still missing: `swarm/mnm/firstrun.mjs` |
 | the swarm's panel | `swarm/panel/src/`. `PanelBody.tsx` is the whole screen |
 | what a research reviewer checks | `skills/mnm/agents/<role>.md` |
 | the rules for a field | `skills/mnm/domains/<field>/DOMAIN.md` |
@@ -62,7 +63,7 @@ swarm/
 | Checking | `gates` (the project's checks), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
 | Models | `router` (picks), `providers` (what is usable, quota), `scores` and `benchmarks` (how good) |
 | For the agents | `kit` (the commands), `code` (search), `cite` (papers), `docs` and `packages` (libraries), `web`, `squeeze` (short output), `tools` (downloads) |
-| Basics | `config`, `files`, `words`, `scrub` (takes keys and folders out of text that leaves), `shell`, `t3` |
+| Basics | `config`, `firstrun` (what is still to set up), `files`, `words`, `scrub` (takes keys and folders out of text that leaves), `shell`, `t3` |
 
 Good to know before you edit:
 

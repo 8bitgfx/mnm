@@ -3,7 +3,8 @@ import { persist } from "zustand/middleware";
 
 import { DEFAULT_BASE } from "./api";
 import { isSwarmEvent, reduceEvent, reduceEvents, emptyRun, type RunState } from "./reducer";
-import type { ModelsResponse, RunOptions, RunSummary, SwarmConfig, SwarmEvent } from "./types";
+import { leave, type StepId, type Tour } from "./tour";
+import type { FirstRun, ModelsResponse, RunOptions, RunSummary, SwarmConfig, SwarmEvent } from "./types";
 
 /** Picked instead of a run: an empty box for another job. */
 export const NEW_JOB = "new";
@@ -25,6 +26,14 @@ interface UiState {
   project: string | null;
   /** For the next job. Empty means the usual settings. */
   options: RunOptions;
+  /** What is typed in the box, and not sent. */
+  goal: string;
+  /** The first-run screen, and the step it is at. */
+  tour: Tour;
+  tourAt: StepId | null;
+  setGoal: (goal: string) => void;
+  setTour: (tour: Tour, at?: StepId | null) => void;
+  leaveTour: () => void;
   setOptions: (options: RunOptions) => void;
   setProject: (path: string | null) => void;
   setOpen: (open: boolean) => void;
@@ -44,6 +53,12 @@ export const useInspectorUi = create<UiState>()(
       baseUrl: DEFAULT_BASE,
       project: null,
       options: {},
+      goal: "",
+      tour: "new",
+      tourAt: null,
+      setGoal: (goal) => set({ goal }),
+      setTour: (tour, tourAt = null) => set({ tour, tourAt }),
+      leaveTour: () => set((s) => ({ tour: leave(s.tour, s.tourAt) })),
       setOptions: (options) => set({ options }),
       setProject: (project) => set({ project }),
       setOpen: (open) => set({ open }),
@@ -52,13 +67,15 @@ export const useInspectorUi = create<UiState>()(
     }),
     {
       name: "mnm.swarm-inspector.v2",
-      partialize: ({ open, width, selectedRun, baseUrl, project, options }) => ({
+      partialize: ({ open, width, selectedRun, baseUrl, project, options, tour, tourAt }) => ({
         open,
         width,
         selectedRun: selectedRun === NEW_JOB ? null : selectedRun,
         baseUrl,
         project,
         options,
+        tour,
+        tourAt,
       }),
     },
   ),
@@ -82,6 +99,8 @@ interface DataState {
   run: RunState;
   models: ModelsResponse | null;
   config: SwarmConfig | null;
+  firstRun: FirstRun | null;
+  setFirstRun: (f: FirstRun) => void;
   setServer: (s: ServerStatus) => void;
   setWaking: (w: boolean) => void;
   setVersion: (version: string | null, news: string | null) => void;
@@ -111,6 +130,8 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   run: emptyRun,
   models: null,
   config: null,
+  firstRun: null,
+  setFirstRun: (firstRun) => set({ firstRun }),
   setServer: (server) => set(server === "up" ? { server, waking: false } : { server }),
   setWaking: (waking) => set({ waking }),
   setVersion: (version, news) => set({ version, news }),

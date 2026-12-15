@@ -45,6 +45,11 @@ export const LEVEL_INFO: Info = {
 /** The place of the level that these settings amount to, or -1. */
 export const levelOf = (effort: Effort) => LEVELS.findIndex((l) => l.effort.council === effort.council);
 
+export const PROVIDERS_INFO: Info = { text: "What you have connected in T3 Code. The ring is the % of your limit that is left. Switch a provider off and MnM never uses it, or open it to switch off single models." };
+export const REVIEWERS_INFO: Info = { text: "Check the work: the Reviewer, the Referee and the Judge. MnM prefers one from another company than the AI that planned it, so keep two companies on. Agents that use MnM for research ask these too." };
+export const FREE_INFO: Info = { text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." };
+export const UPDATE_INFO: Info = { text: "When a new version of MnM passes its tests, it installs itself while no job is running. If it doesn't work, the version you have stays." };
+
 /** Answer a question, or make something. */
 export const MODES: ReadonlyArray<{ name: string; value: Mode }> = [
   { name: "Plan", value: "plan" },

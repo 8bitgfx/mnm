@@ -63,15 +63,36 @@ const SOURCES = [
   },
 ];
 
-/** A key from the environment, or from MnM's vault (encrypted by the operating system). */
+/** MnM's vault (encrypted by the operating system). A key goes in through stdin, never as an argument others can see. */
+function vault(args, input) {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const file = [path.join(here, "vault.py"), path.join(here, "../../skills/mnm/scripts/vault.py")].find((f) => fs.existsSync(f));
+  const run = (python) => execFileSync(python, [file, ...args], {
+    encoding: "utf8", windowsHide: true, input: input ?? "", stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, MNM_CONFIG: path.join(home(), "config.json") },
+  });
+  try { return run("python"); } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+    return run("python3"); // what it is called on a Mac
+  }
+}
+
+/** Whether there is a key, without opening it. */
+export const hasKey = (name) => !!process.env[name] || !!readJson(path.join(home(), "vault", "index.json"))?.[name];
+
+/** A key from the environment, or from the vault. */
 function vaultKey(name) {
   if (process.env[name]) return process.env[name];
-  if (!fs.existsSync(path.join(home(), "vault", "index.json"))) return null;
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const vault = [path.join(here, "vault.py"), path.join(here, "../../skills/mnm/scripts/vault.py")].find((f) => fs.existsSync(f));
-  try {
-    return execFileSync("python", [vault, "get", name], { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
-  } catch { return null; }
+  if (!hasKey(name)) return null;
+  try { return vault(["get", name]).trim() || null; } catch { return null; }
+}
+
+/** Puts the Artificial Analysis key in the vault and tries it. False when no scores came back. */
+export async function saveScoresKey(value, options = {}) {
+  try { vault(["set", "AA_API_KEY"], value); } catch { throw new Error("The key could not be saved. MnM's vault needs Python 3"); }
+  const { aa, ...sources } = cached();
+  if (aa?.at === 0) fs.writeFileSync(benchFile(), JSON.stringify({ sources })); // an older key failed lately: don't wait an hour
+  await loadBenchmarks({ ...options, sources: SOURCES.filter((s) => s.id === "aa") });
+  return Object.keys(cached().aa?.rows ?? {}).length > 0;
 }
 
 /** The last good copy of each source: { id: { at, rows, tried? } }. */

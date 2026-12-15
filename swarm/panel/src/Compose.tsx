@@ -21,7 +21,9 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
   const going = useInspectorData((s) => s.runs.filter((r) => !r.endedAt).length);
   const mode = modeOf(options, useInspectorData((s) => s.config));
   const host = useHost();
-  const [goal, setGoal] = useState("");
+  const goal = useInspectorUi((s) => s.goal);
+  const setGoal = useInspectorUi((s) => s.setGoal);
+  const leaveTour = useInspectorUi((s) => s.leaveTour);
   const [busy, setBusy] = useState(false);
   // The run it was asked about, so switching jobs never carries a "stop" over.
   const [sureOf, setSureOf] = useState<string | null>(null);
@@ -54,6 +56,7 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
     );
     if (!ok) return;
     setGoal("");
+    leaveTour();
     setOptions({}); // they were for this run only
     showRun(null);
     await refreshRuns().catch(() => {});

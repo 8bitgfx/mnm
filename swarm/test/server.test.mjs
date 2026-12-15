@@ -138,3 +138,26 @@ test("reviewers follow the council until the user gives them a list of their own
   fs.writeFileSync(file, JSON.stringify({ roles: { council: ["claude-opus-5-5"], reviewer: ["gemini-4-neon"] } }));
   assert.deepEqual([who("council"), who("reviewer")], [["claude-opus-5-5"], ["gemini-4-neon"]]);
 });
+
+test("the first-run screen sees what is missing, and looking saves nothing", async () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-first-")), old = { ...process.env };
+  const put = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(data)); };
+  const settings = path.join(at, "t3/userdata/settings.json"), look = async () => (await call("GET", "/api/setup")).json;
+  Object.assign(process.env, { MNM_HOME: path.join(at, "mnm"), T3CODE_HOME: path.join(at, "t3"), MNM_T3_CACHES: path.join(at, "t3/caches"), AA_API_KEY: "" });
+  try {
+    assert.deepEqual(await look(), { fresh: true, set: [], workflows: null, usage: [], scoresKey: false });
+    put(settings, { workflowsEnabled: false });
+    put(path.join(at, "t3/caches/c.json"), { enabled: true, displayName: "Claude", usageLimits: { needsUsageAccess: true } });
+    assert.deepEqual(await look(), { fresh: true, set: [], workflows: false, usage: ["Claude"], scoresKey: false });
+    assert.equal(fs.existsSync(process.env.MNM_HOME), false);
+    put(settings, { workflowsEnabled: true });
+    await call("PUT", "/api/config", { body: { roles: { reviewer: ["claude-opus-5-5"] } } });
+    const then = await look();
+    assert.deepEqual([then.fresh, then.set, then.workflows], [false, ["roles", "roles.reviewer"], true]);
+    for (const key of [undefined, "short", "two words here", "x".repeat(201)])
+      assert.equal((await call("POST", "/api/setup/scores-key", { body: { key } })).status, 400);
+  } finally {
+    for (const k of ["MNM_HOME", "T3CODE_HOME", "MNM_T3_CACHES", "AA_API_KEY"]) if (old[k] === undefined) delete process.env[k]; else process.env[k] = old[k];
+    fs.rmSync(at, { recursive: true, force: true });
+  }
+});
