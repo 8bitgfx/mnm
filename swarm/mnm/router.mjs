@@ -23,6 +23,9 @@ export function pickEffort(available, wanted, stepDown = 0) {
   return have.filter((e) => LADDER.indexOf(e) <= target).pop() ?? have[0];
 }
 
+/** Reviewers have a list of models of their own, but think and spend like the rest of the council. */
+export const kindOf = (role) => (role === "reviewer" ? "council" : role);
+
 /**
  * Every model this role may use now, best first. Each carries the numbers behind its rank.
  * `aa` is the merged benchmark data from loadBenchmarks(). `need` picks which benchmarks count (see NEEDS in
@@ -30,7 +33,7 @@ export function pickEffort(available, wanted, stepDown = 0) {
  */
 export function rank({ role, difficulty = "medium", need, models, config, aa = {}, record = {}, avoidFamilies = [], exclude = [] }) {
   const allow = config.roles[role].map(glob);
-  if (role === "reviewer") role = "council"; // a list of its own, but the same kind of work
+  role = kindOf(role);
   const floor = config.quotaFloor[role];
   const w = WEIGHTS[needOf(role, difficulty)];
   need ??= needOf(role, difficulty);

@@ -9,6 +9,7 @@ import type {
   SaidEvent,
   SwarmEvent,
   ThinkingEvent,
+  WaitEvent,
 } from "./types";
 
 export type JobStatus = "working" | "retrying" | "done" | "failed";
@@ -80,6 +81,8 @@ export interface RunState {
   /** What was said to one of them (`who`, or "all") and what they answered. */
   readonly talk: ReadonlyArray<{ readonly who: string; readonly from: string; readonly text: string; readonly mine: boolean }>;
   readonly gates: ReadonlyArray<Gate>;
+  /** Why it stands still right now, or null. */
+  readonly still: WaitEvent | null;
   readonly end: EndEvent | null;
   readonly lastAt: string | null;
 }
@@ -108,6 +111,7 @@ export const emptyRun: RunState = {
   debates: [],
   talk: [],
   gates: [],
+  still: null,
   end: null,
   lastAt: null,
 };
@@ -142,7 +146,10 @@ function upsert<T>(list: ReadonlyArray<T>, match: (item: T) => boolean, make: (o
 
 export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
   const at = typeof e.at === "string" ? e.at : "";
-  const base = { ...s, lastAt: at || s.lastAt };
+  // A paused run that does something again isn't paused. One that waits for a limit says itself when that is over.
+  const moves = e.type === "said" || e.type === "job" || e.type === "gate" || e.type === "phase" || e.type === "resumed" || e.type === "end";
+  const still = moves && (s.still?.why !== "limit" || e.type === "end" || e.type === "resumed") ? null : s.still;
+  const base = { ...s, still, lastAt: at || s.lastAt };
   switch (e.type) {
     case "start":
       return {
@@ -174,6 +181,8 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
       };
     case "thinking":
       return { ...base, thinking: [...s.thinking.filter((t) => t.who !== e.who), e] };
+    case "wait":
+      return { ...base, still: e.state === "over" ? null : e };
     case "debate":
       return { ...base, debates: [...s.debates, e] };
     case "steer":

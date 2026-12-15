@@ -10,11 +10,12 @@ import { formatDuration } from "./plain";
 import type { RunState } from "./reducer";
 import { Sheet } from "./Sheet";
 import { useInspectorUi } from "./store";
-import { AiLogo } from "./ui";
+import { AiLogo, Switch } from "./ui";
 
 function Talk({ who, busy, runId, talk }: { who: string; busy: boolean; runId: string; talk: RunState["talk"] }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const [text, setText] = useState("");
+  const [always, setAlways] = useState(false);
   const [state, setState] = useState<"" | "sending" | "failed">("");
   const said = talk.filter((t) => t.who === who || t.who === "all");
   const waiting = !busy && said.at(-1)?.mine === true;
@@ -22,8 +23,9 @@ function Talk({ who, busy, runId, talk }: { who: string; busy: boolean; runId: s
     if (!text.trim() || state === "sending") return;
     setState("sending");
     try {
-      await api.tell(base, runId, who, text.trim());
+      await api.tell(base, runId, who, text.trim(), always);
       setText("");
+      setAlways(false);
       setState("");
     } catch {
       setState("failed");
@@ -72,6 +74,15 @@ function Talk({ who, busy, runId, talk }: { who: string; busy: boolean; runId: s
           <ArrowUpIcon />
         </button>
       </form>
+      {text.trim() ? (
+        <div className="m-row" style={{ padding: "8px 0" }}>
+          <span className="grow">
+            Always
+            <small>Keep this as a rule for this project</small>
+          </span>
+          <Switch on={always} label="Always" onChange={setAlways} />
+        </div>
+      ) : null}
       <p className="m-note" role={state === "failed" ? "alert" : undefined}>
         {state === "failed" ? "That didn't go through. Try again." : busy ? "Busy right now. They read it at their next step." : "They answer here, and the team hears it too."}
       </p>
