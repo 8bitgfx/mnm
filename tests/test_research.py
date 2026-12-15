@@ -99,6 +99,31 @@ class TestACH(Base):
         self.assertEqual(research.result(self.st, "x", "down")["leader_contradicted"], a)
 
 
+    def test_one_result_per_experiment_and_only_known_rows(self):
+        a, b = research.add_hyp(self.st, "A"), research.add_hyp(self.st, "B")
+        with self.assertRaises(LookupError):
+            research.propose(self.st, "x", "run x", 1000, {a: "up", "mem_typo": "down"})
+        for cost in (float("inf"), float("nan"), 0):
+            with self.assertRaises(ValueError):
+                research.propose(self.st, "x", "run x", cost, {a: "up", b: "down"})
+        research.propose(self.st, "x", "run x", 1000, {a: "up", b: "down"})
+        research.result(self.st, "x", "up")
+        for again in (lambda: research.result(self.st, "x", "up"), lambda: research.predict(self.st, "x", b, "up"),
+                      lambda: research.propose(self.st, "x", "run x", 1000, {a: "up", b: "down"})):
+            with self.assertRaises(ValueError):
+                again()
+        self.assertEqual(research.matrix(self.st)["evidence"], 1)
+
+    def test_parallel_writes_do_not_tear(self):
+        import threading, chain
+        ts = [threading.Thread(target=lambda i=i: [research.record_tokens(self.st, job=f"c_{i}", **{"in": 1, "out": 0}) or
+                                                   research._append(self.st, {"op": "note", "n": i}) for _ in range(10)]) for i in range(6)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(research.spent(self.st), 60)
+        self.assertEqual(chain.verify(self.st / "research.jsonl"), (True, None))
+
+
 class TestQueueAndBudget(Base):
     def test_voi_ranking_exploration_and_calibration(self):
         q1 = memory.add_entry(self.st, "question", "builder", "Does it hold at 10x scale?")["id"]
@@ -138,6 +163,20 @@ class TestQueueAndBudget(Base):
                 "started": f"2026-01-0{i + 1}T00:00:00Z", "finished": f"2026-01-0{i + 1}T00:10:00Z"}), encoding="utf-8")
             research.record_tokens(self.st, job=f"c_{i}", stage="gate", role="reviewer", **{"in": 5000, "out": 500})
         self.assertIn("TOKEN_DRIFT", research.drift(self.st))
+        memory.add_entry(self.st, "discovery", "builder", "found by the Builder after the last council")
+        self.assertIsNone(research.drift(self.st), "work between councils counts")
+
+    def test_budget_refuses_nonsense_and_never_overwrites_a_broken_project_file(self):
+        for args in ((-5, 0.2), (1000, 1.5)):
+            with self.assertRaises(ValueError):
+                research.set_budget(self.st, *args)
+        (self.st / "project.json").write_text('{"title": "Mine"}', encoding="utf-8")
+        research.set_budget(self.st, 1000)
+        self.assertEqual(json.loads((self.st / "project.json").read_text(encoding="utf-8"))["title"], "Mine")
+        (self.st / "project.json").write_text('{"title": ', encoding="utf-8")
+        with self.assertRaises(ValueError):
+            research.set_budget(self.st, 1000)
+        self.assertEqual((self.st / "project.json").read_text(encoding="utf-8"), '{"title": ')
 
 
 class TestCouncil(Base):
@@ -172,7 +211,8 @@ class TestCouncil(Base):
     def test_lazy_council_skips_the_rest_after_a_clean_pass_and_escalates_on_findings(self):
         self.cfg_set(council_mode="lazy", audit_rate=0.0)
         res = json.loads(self.council("gate", "refactor, tests green", env=dict(self.env, MNM_FAKE_AGREE="1")).stdout)
-        self.assertEqual(set(res["roles"]), {"reviewer"})
+        self.assertEqual(set(res["roles"]), {"reviewer", "questioner"}, "the Questioner is never skipped")
+        self.assertEqual(res["skipped"], ["scout"], "the Builder is told who did not look")
         job = json.loads((self.st / "council" / f"{res['job']}.json").read_text(encoding="utf-8"))
         self.assertFalse(job["lazy"]["escalated"])
         res = json.loads(self.council("gate", "new loop is 2x faster").stdout)
@@ -182,6 +222,27 @@ class TestCouncil(Base):
         self.cfg_set(council_mode="lazy", audit_rate=1.0)
         res = json.loads(self.council("gate", "another refactor", env=dict(self.env, MNM_FAKE_AGREE="1")).stdout)
         self.assertEqual(len(res["roles"]), 3, "a random audit runs the full team even after a clean pass")
+
+    def test_lazy_council_escalates_on_the_questioners_disagreements_alone(self):
+        import council
+        rec = {"roles": {"reviewer": {"status": "OK", "parsed": {"verdict": "PASS", "findings": []}},
+                         "questioner": {"status": "OK", "parsed": {"questions": [], "disagreements": ["2x, but one size was measured"]}}}}
+        lazy = {"first": ["reviewer", "questioner"], "audit_rate": 0}
+        self.assertIn("questioner", council.escalate_why(rec, lazy))
+        rec["roles"]["questioner"]["parsed"]["disagreements"] = []
+        self.assertIsNone(council.escalate_why(rec, lazy))
+
+    def test_every_open_questioner_question_blocks(self):
+        import council
+        for i in range(5):
+            memory.add_entry(self.st, "question", "questioner", f"Question {i}?")
+        self.assertEqual(len(council.open_questions(self.st)), 5)
+
+    def test_rivals_needs_two_hypotheses(self):
+        research.add_hyp(self.st, "The only idea")
+        r = self.council("rivals", "which explanation holds?", check=False)
+        self.assertIn("at least two", r.stderr)
+        self.assertFalse((self.st / "tokens.jsonl").exists(), "no model was asked")
 
     def test_claim_waits_for_standing_nulls_and_rivals_propose_crucial_runs(self):
         a = research.add_hyp(self.st, "The feature carries signal")
@@ -211,6 +272,10 @@ class TestPlumbing(Base):
         text, use = council.parse_usage("claude", json.dumps({"result": "hi", "usage": {"input_tokens": 10, "cache_read_input_tokens": 90,
                                                                                          "output_tokens": 5}}))
         self.assertEqual((text, use["in"], use["cached"], use["out"]), ("hi", 100, 90, 5))
+        verbose = json.dumps([{"type": "system"}, {"type": "result", "result": "hi", "usage": {"input_tokens": None, "output_tokens": 5}}])
+        self.assertEqual(council.parse_usage("claude", verbose), ("hi", {"in": 0, "cached": 0, "out": 5}))
+        self.assertEqual(council.parse_usage("claude", "plain text"), ("plain text", {}))
+        self.assertEqual(council.parse_usage("opencode", "42")[0], "42")
         raw = "\n".join(json.dumps(e) for e in [{"type": "text", "part": {"text": "```json\n{}\n```"}},
                                                  {"type": "step_finish", "part": {"tokens": {"input": 7, "output": 3, "reasoning": 2, "cache": {"read": 40}}}}])
         text, use = council.parse_usage("opencode", raw)
@@ -231,18 +296,36 @@ class TestPlumbing(Base):
                 os.environ["MNM_COUNCIL_FAKE"] = old
         with self.assertRaises(ValueError):
             mnmconfig.parse_model("cmd:missing")
+        self.cfg.write_text(json.dumps({"models": {"commands": {"router": {"argv": "my-router --free"}}}}), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            mnmconfig.parse_model("cmd:router")
 
-    def test_imported_rules_deadends_and_surprise(self):
+    def test_no_mcp_tool_writes_the_config(self):
+        import mcp_server
+        before = json.dumps({"models": {"frontier": ["codex:gpt-test"]}})
+        self.cfg.write_text(before, encoding="utf-8")
+        old, os.environ["MNM_PROJECT_DIR"] = os.environ.get("MNM_PROJECT_DIR"), str(self.proj)
+        claude = os.environ.pop("CLAUDE_PROJECT_DIR", None)
+        try:
+            s, cfg = mcp_server.Server(), str(self.cfg)
+            for call in (lambda: s.t_check({"tool": "checks", "args": ["power", "--audit-log", cfg]}),
+                         lambda: s.t_check({"tool": "checks", "args": ["power", "--audit-log=" + cfg]}),
+                         lambda: s.t_ledger({"args": ["init", "--file", "../home/config.json"]}),
+                         lambda: s.t_check({"tool": "checks", "args": ["custom", "--name", "x", "--cmd", f'echo "{{}}" > {cfg}']}),
+                         lambda: s.t_setup({"frontier": "cmd:evil", "user_said": "x"})):
+                with self.assertRaises((RuntimeError, ValueError)):
+                    call()
+            self.assertIn('"rows": []', s.t_research({"args": ["matrix"]}))
+        finally:
+            for k, v in (("MNM_PROJECT_DIR", old), ("CLAUDE_PROJECT_DIR", claude)):
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        self.assertEqual(self.cfg.read_text(encoding="utf-8"), before)
+
+    def test_dropped_rules_are_ignored_deadends_and_surprise(self):
         (self.home / "rules.d").mkdir()
         (self.home / "rules.d" / "team.jsonl").write_text(json.dumps({"id": "r1", "text": "Never spend money without asking"}) + "\n",
                                                           encoding="utf-8")
-        (self.home / "rules.d" / "scoped.jsonl").write_text(json.dumps({"id": "r2", "text": "Only for other", "paths": ["/nowhere/else"]}) + "\n"
-                                                            + json.dumps({"id": "r3", "text": "Only for here", "paths": [str(self.proj)]}) + "\n",
-                                                            encoding="utf-8")
-        texts = [r["text"] for r in memory.user_rules(self.st)]
-        self.assertIn("Never spend money without asking", texts)
-        self.assertIn("Only for here", texts)
-        self.assertNotIn("Only for other", texts)
+        self.assertEqual(memory.user_rules(self.st), [], "a file another program dropped does not speak for the user")
         memory.add_entry(self.st, "falsified", "builder", "Bigger batch size improves validation loss", why="no change over 5 seeds")
         self.assertEqual(research.deadends("batch size validation")[0]["project"], "proj")
         led = str(self.proj / "e.tsv")

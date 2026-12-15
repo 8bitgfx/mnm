@@ -151,9 +151,9 @@ function runQuiet(bin, args) {
   return spawnSync(bin, args, { encoding: "utf8", shell: process.platform === "win32" });
 }
 
-// --scoped-hooks: the guard runs only inside an MnM project (.mnm/project.json here or above; ~/.mnm is only the config). Elsewhere the hook is a
-// few shell builtins, so other agents on the machine pay nothing. POSIX shells only.
-const SCOPE_GATE = `sh -c 'd=$PWD; while :; do [ -f "$d/.mnm/project.json" ] && exec "$0" "$@"; [ -z "$d" ] || [ "$d" = / ] && exit 0; d=\${d%/*}; done'`;
+// --scoped-hooks: the guard runs only inside an MnM project (the files guard.py's find_state looks for, here or above). Elsewhere the hook is
+// a few shell builtins, so other agents on the machine pay nothing. POSIX shells only.
+const SCOPE_GATE = `sh -c 'd=$PWD; while :; do for f in project.json audits.jsonl memory.jsonl; do [ -f "$d/.mnm/$f" ] && exec "$0" "$@"; done; [ -z "$d" ] || [ "$d" = / ] && exit 0; d=\${d%/*}; done'`;
 
 function installEnforcement(id, skillDir, py, dryRun, scoped = false) {
   const e = ENFORCE[id];
@@ -314,6 +314,7 @@ function cmdInstall(agentFlag, dryRun, noHooks, scoped = false) {
     for (const id of installed) {
       console.log(`[ok] ${installEnforcement(id, HOSTS[id].targets()[0], pyPath, dryRun, scoped)}`);
     }
+    if (scoped && process.platform === "win32") console.log("[info] --scoped-hooks needs a POSIX shell: on Windows the hooks run everywhere.");
   } else if (noHooks) {
     console.log("[info] --no-hooks: MnM is installed as a skill only; nothing is enforced.");
   }
@@ -549,7 +550,7 @@ ${b("Next")}`);
 const HELP = `MnM: Make No Mistake. Rigorous research: math, ML, software performance, science.
 
 Commands:
-  install   [--agent <name|all>] [--dry-run] [--no-hooks]
+  install   [--agent <name|all>] [--dry-run] [--no-hooks] [--scoped-hooks]
                                                Copy the skill, register the mnm MCP server and the
                                                guard hooks that enforce it (--no-hooks: skill only)
   setup     [--yes] [--hosts a,b] [--viewer side|browser|off]

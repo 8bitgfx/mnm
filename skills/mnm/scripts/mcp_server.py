@@ -70,7 +70,7 @@ TOOLS = [
          "routing": {"type": "string", "enum": ["cross-family", "same"]},
          "user_said": {"type": "string", "description": "The user's words, quoted"}},
          "required": ["frontier", "user_said"]}},
-    {"name": "mnm_council", "description": "Run the review team for a stage, in parallel, on the user's models. Every stage has the Socratic Questioner; all but followup have the Scout; gate, claim and appraise add the Reviewer; consult, stall, claim and appraise add the Referee. Returns a job id; then call mnm_wait.",
+    {"name": "mnm_council", "description": "Run the review team for a stage, in parallel, on the user's models. Every stage has the Socratic Questioner, except rivals, where a Scout argues each hypothesis in the matrix; all but followup have the Scout; gate, claim and appraise add the Reviewer; consult, stall, claim and appraise add the Referee. Returns a job id; then call mnm_wait.",
      "inputSchema": {"type": "object", "properties": {
          "stage": {"type": "string", "enum": list(council.STAGES)},
          "subject": {"type": "string", "description": "What to review: the claim, plan, result or diff, with exact numbers, exp ids and receipt ids"},
@@ -165,7 +165,15 @@ class Server:
             args += ["--ledger", meta["ledger"]]
         return self.run_script("chat.py", args, timeout=30)
 
+    def is_config(self, arg: str) -> bool:
+        try:
+            return (self.project() / Path(arg.rpartition("=")[2]).expanduser()).resolve() == mnmconfig.config_path().resolve()
+        except (OSError, ValueError, RuntimeError):  # free text, not a path
+            return False
+
     def run_script(self, script: str, args: list, timeout: int = 1800) -> str:
+        if any(self.is_config(str(a)) for a in args):  # e.g. --audit-log; the config names commands MnM runs
+            raise RuntimeError("MnM's config is the user's: no tool writes it. Ask the user to change it.")
         proc = subprocess.run([sys.executable, str(SCRIPTS_DIR / script)] + [str(a) for a in args], **NO_WINDOW,
                               capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
                               cwd=str(self.project()), timeout=timeout)
@@ -380,6 +388,10 @@ class Server:
 
     def t_check(self, a: dict) -> str:
         args = list(a["args"])
+        for x in args:  # `custom --cmd` runs a shell command: the guard's rules for the shell hold here too
+            why = guard.on_pretool({"tool_name": "mnm_check", "tool_input": {"command": str(x)}, "cwd": str(self.project())}, self.state())
+            if why:
+                raise RuntimeError(why)
         if "--audit-log" not in args:
             args += ["--audit-log", str(self.state() / "audits.jsonl")]
         return self.run_script("audit.py" if a["tool"] == "audit" else "checks.py", args)
