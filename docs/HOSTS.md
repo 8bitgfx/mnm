@@ -4,6 +4,8 @@ MnM is a `SKILL.md` bundle. Requires Python 3.9+ and Node 18+. No other dependen
 
 ## Install
 
+`npx -y github:8bitgfx/mnm` installs this and the swarm. Only the skill:
+
 ```bash
 npx -y github:8bitgfx/mnm install
 ```
@@ -28,7 +30,7 @@ Writes `~/.mnm/config.json`: hosts, chat panel, your frontier and cheaper models
 Interactive (asks five questions, Enter accepts the default):
 
 ```bash
-npx -y github:8bitgfx/mnm setup
+npx -y github:8bitgfx/mnm setup --ask
 ```
 
 Non-interactive, for agents and scripts:

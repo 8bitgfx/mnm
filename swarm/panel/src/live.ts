@@ -48,6 +48,7 @@ export function startLive(): () => void {
   let delay = 1000;
   let stopped = false;
   let runsTimer: ReturnType<typeof setTimeout> | null = null;
+  let healthTimer: ReturnType<typeof setTimeout> | null = null;
 
   const scheduleRunsRefresh = () => {
     if (runsTimer) return;
@@ -59,13 +60,18 @@ export function startLive(): () => void {
     }, 300);
   };
 
-  const hear = () =>
-    void api
-      .health(base())
-      .then((h) => data().setVersion(h.version ?? null, h.news ?? null))
-      .catch(() => {});
+  // While Workflows is off it keeps looking, so the panel goes on by itself once the user has switched it on.
+  const hear = async () => {
+    if (healthTimer) clearTimeout(healthTimer);
+    healthTimer = null;
+    const h = await api.health(base()).catch(() => null);
+    if (stopped || !h) return;
+    data().setVersion(h.version ?? null, h.news ?? null);
+    data().setWorkflows(h.workflows ?? null);
+    if (h.workflows === false) healthTimer = setTimeout(() => void hear(), 2000);
+  };
   // An update can finish while the connection stays open.
-  const newsTimer = setInterval(hear, 300000);
+  const newsTimer = setInterval(() => void hear(), 300000);
 
   const connect = () => {
     if (stopped) return;
@@ -75,7 +81,7 @@ export function startLive(): () => void {
     es.onopen = () => {
       delay = 1000;
       data().setServer("up");
-      hear();
+      void hear();
       // Anything could have happened while we were away.
       void refreshRuns()
         .then(loadActiveRun)
@@ -114,6 +120,7 @@ export function startLive(): () => void {
     clearInterval(newsTimer);
     if (timer) clearTimeout(timer);
     if (runsTimer) clearTimeout(runsTimer);
+    if (healthTimer) clearTimeout(healthTimer);
     source?.close();
   };
 }

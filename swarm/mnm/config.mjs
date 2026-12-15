@@ -8,11 +8,14 @@ export const home = () => process.env.MNM_HOME || path.join(os.homedir(), ".mnm"
 export const t3Home = () => process.env.T3CODE_HOME || path.join(os.homedir(), ".t3");
 export const configFile = () => path.join(home(), "swarm.json");
 
+const COUNCIL = ["claude-fable-5-2", "claude-opus-5-5", "gemini-4-neon", "*astra*"];
+
 export const DEFAULTS = {
   mode: "plan", // plan: the council answers a question and tests its answer. build: the whole team makes something
   // Models each role may use. Patterns match the model id on any provider that is on in T3 Code.
   roles: {
-    council: ["claude-fable-5-2", "claude-opus-5-5", "gemini-4-neon", "*astra*"],
+    council: COUNCIL, // plans and questions
+    reviewer: COUNCIL, // checks: Reviewer, Referee, Judge. Follows the council until the user picks. The research skill uses that pick too
     manager: ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon", "gemini-4-carbon", "*astra*"],
     worker: ["*deepseek*", "claude-sonnet-5-5", "claude-haiku-5-5", "*sol*"],
   },
@@ -61,7 +64,7 @@ const percent = (v) => typeof v === "number" && v >= 0 && v <= 100;
 const switches = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && bool(x));
 const ALLOWED = {
   mode: (v) => ["plan", "build"].includes(v),
-  roles: { council: list, manager: list, worker: list },
+  roles: { council: list, reviewer: list, manager: list, worker: list },
   effort: { council: str(20), manager: str(20), worker: { easy: str(20), medium: str(20), hard: str(20) } },
   quotaFloor: { council: percent, manager: percent, worker: percent },
   providers: switches,
@@ -105,7 +108,8 @@ export function merge(base, over) {
 export function loadConfig(file = configFile()) {
   if (!fs.existsSync(file)) return DEFAULTS;
   try {
-    return merge(DEFAULTS, JSON.parse(fs.readFileSync(file, "utf8")));
+    const own = JSON.parse(fs.readFileSync(file, "utf8")), all = merge(DEFAULTS, own);
+    return own?.roles?.reviewer ? all : { ...all, roles: { ...all.roles, reviewer: all.roles.council } };
   } catch (e) {
     throw new Error(`${file} is not valid JSON: ${e.message}`);
   }

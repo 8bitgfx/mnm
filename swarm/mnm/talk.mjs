@@ -2,6 +2,7 @@
 // Each one goes into the run's log. Every agent reads what concerns it at the start of its next step, so nothing is
 // interrupted. Somebody who is not busy also answers right away, in their own T3 thread.
 import { jsonLines, readText } from "./files.mjs";
+import { remember, USER } from "./rules.mjs";
 import { note, runFile } from "./runs.mjs";
 import { t3Async } from "./t3.mjs";
 
@@ -31,15 +32,28 @@ ${text}
 
 Answer them in a few plain sentences. Don't change any file for this, and stay in your role. Everyone it concerns gets this message too.`;
 
+/** Keeps what the user said for later runs of the same project, when it is a rule. Never from anybody else. */
+export function keep(run, from, text, always) {
+  if (from !== USER) {
+    if (always) throw Object.assign(new Error("Only the user makes rules. They can add one in the MnM panel, or in a terminal of their own"), { status: 403 });
+    return;
+  }
+  const root = eventsOf(run).find((e) => e.type === "start")?.project;
+  if (!root && always) throw Object.assign(new Error("This run has no project yet. Try again in a moment"), { status: 409 });
+  if (!root) return;
+  for (const r of remember(root, text, always)) note(run, { type: "rule", id: r.id, text: r.text, plain: `Remembered for every run here: ${r.text}` });
+}
+
 /**
  * Passes a message on. Returns the answer, or null when they are busy and read it at their next step.
- * `to` is a name from `people`, or "all".
+ * `to` is a name from `people`, or "all". `always`: it is a rule for later runs too.
  */
-export async function tell(run, { from = "The user", to = "all", text }, t3 = t3Async) {
+export async function tell(run, { from = USER, to = "all", text, always }, t3 = t3Async) {
   const team = people(run), one = team.find((p) => p.who.toLowerCase() === to.toLowerCase());
   if (to !== "all" && !one) {
     throw Object.assign(new Error(`Nobody is called "${to}". There is: ${["all", ...team.map((p) => p.who)].join(", ")}`), { status: 404 });
   }
+  keep(run, from, text, always);
   note(run, { type: "steer", from, to: one?.who ?? "all", text, plain: `${from} told ${one ? `the ${one.who}` : "everyone"}: ${text}` });
   if (!one?.thread || (one.busy && !eventsOf(run).some((e) => e.type === "end"))) return null;
   // As JSON on one line it would lose the line breaks on Windows, so the message goes in as an argument without a shell.

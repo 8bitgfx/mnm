@@ -13,6 +13,7 @@ import { Person } from "./Person";
 import { Projects } from "./Projects";
 import { isRunning, openQuestions } from "./reducer";
 import { Settings } from "./Settings";
+import { Still } from "./Still";
 import { Sheet } from "./Sheet";
 import { Stage } from "./Stage";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
@@ -27,6 +28,7 @@ export function PanelBody() {
   const models = useInspectorData((s) => s.models);
   const down = useInspectorData((s) => s.server === "down");
   const waking = useInspectorData((s) => s.waking);
+  const off = useInspectorData((s) => s.workflows === false);
   const news = useInspectorData((s) => s.news);
   const setProject = useInspectorUi((s) => s.setProject);
   const chosen = useInspectorUi((s) => s.project);
@@ -93,8 +95,21 @@ export function PanelBody() {
               </>
             )}
           </section>
+        ) : off ? (
+          <section className="m-card">
+            <p style={{ fontWeight: 600 }}>One switch left</p>
+            <p className="m-sub">MnM needs Workflows, under Settings &gt; Labs in T3 Code. This goes away once it is on.</p>
+            {host.openLabs ? (
+              <button type="button" className="m-done" onClick={host.openLabs}>
+                Show me the switch
+              </button>
+            ) : null}
+          </section>
         ) : runId && run.startedAt ? (
-          <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />
+          <>
+            {run.still ? <Still still={run.still} runId={runId} /> : null}
+            <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />
+          </>
         ) : null}
         {news && !down ? <p className="m-when">{news}</p> : null}
       </div>

@@ -18,6 +18,9 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `saved` | `what, from, to`. A helper shortened a long output, in characters |
 | `steer` | `from, to` (a name or `all`), `text`. The user or their agent told the team something |
 | `reply` | `who, model, text`. An AI's answer to that |
+| `rule` | `id, text`. Something the user said is kept for every run of this project |
+| `wait` | `state` (`waiting`, `over`, `gave up`), `until?` (ISO time), `why?` (`limit`: the run waits by itself, `paused`: T3 paused it), `who?`. The run stands still, or goes on again |
+| `resumed` | A paused run was set going again |
 | `question` | `id, wait` (T3 ask name), `title, choices, state` (`open`, `answered`), `choice?`. "In my own words" is answered with the words as `reason` |
 | `plan` | `summary, lanes: [{ id, title, goal, tasks?: [{ id, title, difficulty, needs }] }]` |
 | `job` | `job` (unique), `lane` (a lane id or `council`), `label, model, difficulty, state` (`working`, `retrying`, `done`, `failed`), `text, seconds?, thread?, why?` (why this model) |
@@ -30,15 +33,18 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 
 | Route | Does |
 | :--- | :--- |
-| `GET /api/health` | `{ ok, version, build, news }`. `news` is the one line to show about updates, or null |
+| `GET /api/health` | `{ ok, version, build, news, workflows }`. `news` is the one line to show about updates, or null. `workflows` is false while Workflows is off in T3 Code, null when nobody can tell |
 | `POST /api/quit` | Stops the server, so that an update can start the new one |
 | `GET /api/runs` | `[{ id, runId, goal, project, startedAt, endedAt, phase, ok, waiting, mode }]`, newest first. `waiting` counts the questions still open |
 | `GET /api/runs/:id` | `{ id, events }` |
 | `GET /api/stream` | Server-sent events: `data: { run, event }` for every new line in any run. Comment line every 15 s |
 | `POST /api/runs` | `{ project, goal, options?, notes? }` starts a run. `notes` is text the council gets as background. `options` has the shape of the settings and counts for this run only |
-| `POST /api/runs/:id/tell` | `{ to, text }` messages one AI or `all`. Answers 202; what comes back arrives as a `reply` event |
+| `POST /api/runs/:id/tell` | `{ to, text, always? }` messages one AI or `all`. `always` keeps it as a rule. Answers 202; what comes back arrives as a `reply` event |
 | `POST /api/runs/:id/cancel` | Cancels it |
-| `POST /api/runs/:id/answer` | `{ wait, choice, reason? }` answers a question |
+| `POST /api/runs/:id/resume` | Sets a paused run going now |
+| `POST /api/runs/:id/answer` | `{ wait, choice, reason?, always? }` answers a question |
+| `GET /api/rules?project=<folder>` | `{ project, rules: [{ id, text, at }] }`, oldest first |
+| `POST /api/rules`, `POST /api/rules/remove` | `{ project, text }` adds a rule, `{ project, id }` removes one. Both return the new list |
 | `GET /api/models` | `{ providers: [{ id, name, enabled, quota: { left, resetsAt, label } \| null }], models: [{ id, name, provider, family, free, efforts, quota, benchmarks, record }], picks: { council, manager, easy, medium, hard } }`. Each pick list is the ranked shortlist: `[{ id, score, effort, why }]` |
 | `GET /api/improve` | `{ items: [{ id, kind, state, by, at, seen, text, url, why, stopped, title?, body?, diff?, print? }] }`: what was noted about MnM. `state` is `new`, `fixing`, `ready`, `sent` or `known`. `title`, `body` and `diff` are exactly what would be sent |
 | `POST /api/improve` | `{ text, wish?, project? }` notes what the user says about MnM. Answers like `GET` |

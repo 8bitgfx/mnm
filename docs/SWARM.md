@@ -8,7 +8,11 @@ State lives in `~/.mnm` (`MNM_HOME` overrides it): `runs/<run>.jsonl` events, `s
 
 ## Use it
 
-`npx -y github:8bitgfx/mnm swarm setup` does all of it, and agents can run it unattended. It installs the workflow, gets T3 Code at the version you have, builds the panel into it (in `~/.mnm/t3code`, or `--t3code <folder>`) and starts the local server. It ends with the clicks only a person can make: Labs > Workflows, and trusting the new frontend. Run it again after a T3 Code update; it skips what is done.
+`npx -y github:8bitgfx/mnm` sets up everything; `mnm swarm setup` only this part. Agents can run both unattended, and both skip what is done. In about a minute it installs the workflow, puts the panel into a copy of your T3 Code's own frontend (in `~/.mnm/t3code`, or `--t3code <folder>`) and starts the local server. Then it names the one thing only a person can click, the new frontend, and notices when that is done. The panel asks the rest, such as Labs > Workflows.
+
+That quick panel lacks three things: what an AI is doing right now when you point at it, T3 Code's current project, and starting MnM by itself. The full panel has them. It is built from T3 Code's source in the background in about 10 minutes, and T3 Code's window refreshes once when it is there. `--wait` builds it right away instead. After a T3 Code update the full panel makes itself again; run setup again if it doesn't.
+
+`mnm swarm doctor` says whether MnM is ready, which commit is installed, and what to do about anything that is wrong. `mnm swarm steps` repeats what is left for you.
 
 By hand:
 
@@ -45,6 +49,25 @@ Tap an AI in the panel to see which model it is and what it did, and to message 
 
 T3 Code's own chat box still talks to your own agent. The box in the MnM panel only starts jobs.
 
+## Say it once
+
+A rule is something you want in every run of a project, such as "Always ask before you add a package". Every AI gets your rules, in your own words.
+
+- Switch on **Always** when you message an AI, or add it under Settings > Every run > **Your rules**. There you can also remove one.
+- A sentence that starts with "always", "never" or "from now on" is kept by itself, in a message or in an answer you type. The chat says so.
+- In a terminal: `mnm swarm rules [<folder>]` lists them, `--add "<rule>"` and `--remove <id>` change them, and `mnm swarm tell <run> --always "<message>"` does both at once.
+
+Only you can make or remove rules, never an agent or a file. A project holds 15 of them, 240 characters each. A rule never makes a check easier, and the Questioner may still question it.
+
+## It keeps going
+
+- **A limit is reached.** Another AI you allow takes over, with everything the first one knew. When there is none, the run waits and says until when: "Waiting for Claude's limit, continues at 14:00". When nobody reports when a limit ends, it looks again after growing waits.
+- **T3 Code restarts or the computer sleeps.** Whoever was cut off goes on in its own thread.
+- **T3 Code paused the run.** T3 Code tries again by itself first. After that MnM does, while T3 Code is open: after 10 minutes, 1 hour and 3 hours. If that doesn't help, the panel says why it stands still, with a **Try now** button.
+- **Something doesn't work.** A failed job gets one more try once the parts are joined. Failing checks are repaired 2, 3 or 4 times for a small, normal or large job, each time another way and knowing what was tried. Two repairs in a row that change nothing end it. An answer with something false in it is decided again in the same way.
+
+What still isn't done then is named in the result. A check is never made easier to finish. What you stop stays stopped.
+
 ## From your own agent
 
 Setup teaches the agents on your computer a skill called `mnm-swarm`, so you can say "ask MnM which of these is right" or "let MnM build this while you go on". The agent hands over what it knows, works on, and collects the outcome.
@@ -72,6 +95,8 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 ```
 
 `--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `tests` (hidden tests), `checks` (managers checking their part), `score` (beating a number), `review` and `free` (free models).
+
+Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it. The research skill uses it too, unless you named models for that skill.
 
 To switch a model off for good, open Settings, tap its company and flip its switch (`off` in `swarm.json`).
 

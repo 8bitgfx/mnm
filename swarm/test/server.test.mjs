@@ -46,6 +46,7 @@ test("config: unknown keys and wrong types are rejected, only overrides are stor
   assert.equal(r.json.workers, 2);
   assert.deepEqual(r.json.roles.worker, ["*deepseek*"]);
   assert.ok(r.json.roles.council.length > 0);
+  assert.deepEqual(r.json.roles.reviewer, r.json.roles.council);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "swarm.json"), "utf8")), { workers: 2, roles: { worker: ["*deepseek*"] } });
 });
 
@@ -125,6 +126,17 @@ test("finds the thread of an agent that is still at work, once, and says so in t
     await new Promise((r) => setTimeout(r, 40));
     assert.equal(asked.length, 1);
   } finally { own.closeAllConnections(); own.close(); }
+});
+
+test("reviewers follow the council until the user gives them a list of their own", async () => {
+  const { loadConfig } = await import("../mnm/config.mjs"), { rank } = await import("../mnm/router.mjs");
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mnm-roles-")), "swarm.json");
+  const models = ["claude-opus-5-5", "gemini-4-neon"].map((model) => ({ id: `x:${model}`, model, instanceId: "x", family: model.split("-")[0], efforts: ["high"] }));
+  const who = (role) => rank({ role, models, config: loadConfig(file) }).map((m) => m.model);
+  fs.writeFileSync(file, JSON.stringify({ roles: { council: ["claude-opus-5-5"] } }));
+  assert.deepEqual(who("reviewer"), ["claude-opus-5-5"]);
+  fs.writeFileSync(file, JSON.stringify({ roles: { council: ["claude-opus-5-5"], reviewer: ["gemini-4-neon"] } }));
+  assert.deepEqual([who("council"), who("reviewer")], [["claude-opus-5-5"], ["gemini-4-neon"]]);
 });
 
 test("what the user says about MnM is noted, and sending needs the version they saw and the setting", async () => {

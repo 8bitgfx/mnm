@@ -60,6 +60,12 @@ export function fallbackLabel(e: SwarmEvent): string {
     case "saved":
     case "recall":
       return "";
+    case "wait":
+      return e.state === "over" ? "Going on" : "Waiting";
+    case "resumed":
+      return "Going on";
+    case "rule":
+      return `Remembered: ${e.text}`;
     case "steer":
       return `${e.from} told ${e.to}: ${e.text}`;
     case "reply":

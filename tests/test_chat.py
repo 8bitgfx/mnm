@@ -207,7 +207,9 @@ class TestOnePanelPerProject(unittest.TestCase):
                 self.assertNotEqual(before["pid"], after["pid"], "the outdated panel was kept")
                 self.assertEqual(before["port"], after["port"], "the new panel took the old one's port instead of opening a second")
                 with self.assertRaises(Exception):
-                    _pid_alive_or_raise(before["pid"])
+                    for _ in range(50):  # a busy computer needs a moment to end it
+                        _pid_alive_or_raise(before["pid"])
+                        time.sleep(0.2)
                 ident = panel_get(after, "/api/id")
                 self.assertTrue(ident.get("build"))
             finally:
