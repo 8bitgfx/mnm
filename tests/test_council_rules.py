@@ -127,6 +127,8 @@ class TestPromptsAndCommands(ProjectTestCase):
         self.assertEqual(mnmconfig.parse_model("opencode:opencode/deepseek-v9-free"),
                          ("deepseek", "opencode", "opencode/deepseek-v9-free"))
         self.assertEqual(mnmconfig.parse_model("opencode:anthropic/claude-x")[0], "anthropic")
+        # as the swarm's Settings save it
+        self.assertEqual(mnmconfig.parse_model("opencode/deepseek-v9"), ("deepseek", "opencode", "opencode/deepseek-v9"))
         with self.assertRaises(ValueError):
             mnmconfig.parse_model("opencode:no-provider")
         with mock.patch.dict(os.environ):

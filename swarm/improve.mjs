@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { home, loadConfig, merge } from "./mnm/config.mjs";
+import { home, loadConfig, merge, MNM } from "./mnm/config.mjs";
 import { jsonLines, readJson, readText } from "./mnm/files.mjs";
 import { all, alike, find, note, noted, parse, set } from "./mnm/improve.mjs";
 import { runName } from "./mnm/plan.mjs";
@@ -338,10 +338,10 @@ export async function improve([what = "list", ...args], { save }) {
     send: () => ask(find(args[0])),
   };
   if (!Object.hasOwn(commands, what)) {
-    throw new Error('mnm swarm improve note "<what happened>" [--did "<...>"] [--expected "<...>"] [--wish] [--user] | list | show <id> | send <id> | drop <id> | now | off | ask | auto');
+    throw new Error(`${MNM} improve note "<what happened>" [--did "<...>"] [--expected "<...>"] [--wish] [--user] | list | show <id> | send <id> | drop <id> | now | off | ask | auto`);
   }
   // These make something public in the user's name, so they take the user.
-  if (["ask", "auto", "send"].includes(what) && !person()) throw new Error("Only the user can do that: in the MnM panel under Settings, or by typing it in a terminal of their own.");
+  if (["ask", "auto", "send"].includes(what) && !person()) throw new Error("Only the user can do that: in the MnM panel in T3 Code under Settings, or by typing it in a terminal of their own.");
   console.log(await commands[what]());
 }
 

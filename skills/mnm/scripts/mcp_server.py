@@ -196,7 +196,7 @@ class Server:
             res = asks.wait(st, rec["id"], self.max_wait())
             if res.get("status") == "answered" and mnmconfig.models_chosen():
                 return None
-            return (f"MNM_WAITING_FOR_USER: the model picker is open in the MnM panel ({panel.strip().splitlines()[-1] if panel.strip() else 'panel'}). "
+            return (f"MNM_WAITING_FOR_USER: the model picker is open on MnM's research page in their browser ({panel.strip().splitlines()[-1] if panel.strip() else 'panel'}). "
                     "Tell the user it is there, then call this tool again. Do not choose models for them.")
         if "elicitation" in self.client_caps:
             clis = ", ".join(mnmconfig.installed_clis()) or "none found"
@@ -369,7 +369,7 @@ class Server:
         wait = min(int(a.get("wait_s") if a.get("wait_s") is not None else self.max_wait()), self.max_wait())
         rec = asks.wait(st, rec["id"], wait)
         if rec.get("status") != "answered":
-            return f"waiting: the question is in the MnM panel. Call mnm_ask with ask_id={rec['id']} to keep waiting."
+            return f"waiting: the question is on MnM's research page in the user's browser. Call mnm_ask with ask_id={rec['id']} to keep waiting."
         ans = rec.get("answer") or {}
         if rec["kind"] == "secret":
             return (f"Saved as {ans.get('saved')}. Use it only inside commands, e.g. "

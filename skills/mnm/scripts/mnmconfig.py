@@ -57,7 +57,7 @@ NEEDS_USER = (
     "MNM_NEEDS_USER: MnM does not know which models to use. Ask the user, in one message: "
     "\"Which models should MnM's reviewers use, best first? Installed CLIs: {clis}.\" "
     "Then call mnm_setup (or run `npx -y github:8bitgfx/mnm setup --frontier \"<their answer>\"`) "
-    "with their exact answer. They can also pick them in the swarm's panel: Settings, Models per role, Reviewers. Do not choose for them. If they are away, work on without councils: run the checks, "
+    "with their exact answer. They can also pick them in the MnM panel in T3 Code: Settings, Every run, Models per role, Reviewers, then 'Use these for research too' if it is there. Do not choose for them. If they are away, work on without councils: run the checks, "
     "call every result UNREVIEWED in your reply, and ask again when they are back."
 )
 
@@ -138,6 +138,8 @@ def parse_model(spec: str) -> Tuple[str, str, str]:
     if ":" in spec and spec.split(":", 1)[0] in CLIENT_FAMILY:
         cli, model = spec.split(":", 1)
         return CLIENT_FAMILY[cli], cli, model
+    if "/" in spec:  # how T3 Code and the swarm's Settings name OpenCode's models, such as opencode/deepseek-v9
+        return model_family(spec), "opencode", spec
     for family, cli, pat in FAMILIES:
         if pat.search(spec):
             return family, cli, spec

@@ -113,7 +113,7 @@ It gives the agent you already use four reviewers and a set of plain scripts tha
 
 ```bash
 npx -y github:8bitgfx/mnm install
-npx -y github:8bitgfx/mnm setup
+npx -y github:8bitgfx/mnm setup --ask
 npx -y github:8bitgfx/mnm doctor
 ```
 

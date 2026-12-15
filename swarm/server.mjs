@@ -469,11 +469,11 @@ export function startServer(port = PORT, opts) {
   });
 }
 
-/** Asks an older server of ours on this port to stop. False when it can't. */
-export async function retire(port = PORT) {
+/** Asks an older server of ours on this port to stop, or `any` of ours. False when it can't. */
+export async function retire(port = PORT, { any = false } = {}) {
   const url = `http://127.0.0.1:${port}/api`;
   const now = await fetch(`${url}/health`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json()).catch(() => null);
-  if (!now?.ok || now.build === BUILD) return true;
+  if (!now?.ok || (now.build === BUILD && !any)) return true;
   await fetch(`${url}/quit`, { method: "POST", headers: { "X-MnM": "1" } }).catch(() => {});
   for (let i = 0; i < 20; i++) {
     if (!(await healthy(port))) return true;

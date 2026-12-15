@@ -3,7 +3,7 @@ import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { home, loadConfig, t3Home } from "./mnm/config.mjs";
+import { home, loadConfig, MNM, t3Home } from "./mnm/config.mjs";
 import * as F from "./mnm/follow.mjs";
 import * as N from "./mnm/notes.mjs";
 import { runName } from "./mnm/plan.mjs";
@@ -18,7 +18,7 @@ import { people, tell } from "./mnm/talk.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
-const HELP = `mnm swarm setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
+const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
  | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--wait]\
  | status [<run>] | wait [<run>] | result [<run>] | tell <run> [--to <name>] [--always] "<message>" | stop <run>\
  | notes [<folder>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
@@ -32,10 +32,9 @@ function install() {
   console.log(`MNM SWARM INSTALLED (${DIR})`);
 }
 
-function uninstall() {
-  fs.rmSync(path.join(DIR, "mnm-swarm.ts"), { force: true });
-  fs.rmSync(path.join(DIR, "mnm"), { recursive: true, force: true });
-  console.log("MNM SWARM REMOVED");
+async function uninstall() {
+  await (await import("./setup.mjs")).remove(DIR);
+  console.log(`MNM SWARM REMOVED. Your settings and runs are still in ${home()}.\nIn T3 Code, switch off View > Use Custom Frontend to get its own window back.`);
 }
 
 async function models() {
@@ -83,13 +82,13 @@ async function start(args, mode) {
     without && { off: [...loadConfig().off, ...commas(without)] });
   const options = Object.keys(picked).length ? (await import("./server.mjs")).runOptions(picked) : undefined;
   const goal = args.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
-  if (!goal) throw new Error('Say what you want: mnm swarm ask "<question>" | build "<goal>" [--project <folder>]');
+  if (!goal) throw new Error(`Say what you want: ${MNM} ask "<question>" | build "<goal>" [--project <folder>]`);
   const input = JSON.stringify({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }) });
   const out = t3(["workflow", "start", "mnm-swarm", "--json", "--key", `mnm-${Date.now()}`, "--input", input]);
   const id = /"(?:runId|id)"\s*:\s*"([^"]+)"/.exec(out)?.[1];
   if (!id) throw new Error(`T3 Code did not say which run it started: ${out.trim().slice(0, 300)}`);
   const run = runName(id);
-  console.log(`MNM RUN ${run} STARTED. The user can follow it in the MnM panel. The outcome: mnm swarm wait ${run}`);
+  console.log(`MNM RUN ${run} STARTED. The user can follow it in the MnM panel in T3 Code. The outcome: ${MNM} wait ${run}`);
   if (waits) await wait([run]);
 }
 
@@ -104,14 +103,14 @@ async function wait([id]) {
 async function say(args) {
   const to = take(args, "--to") ?? "all", always = flag(args, "--always"), [id, ...words] = args, run = F.findRun(id);
   const text = words.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
-  if (!text) throw new Error(`mnm swarm tell ${run} [--to <name>] "<message>". In this run: ${["all", ...people(run).map((p) => p.who)].join(", ")}`);
+  if (!text) throw new Error(`${MNM} tell ${run} [--to <name>] "<message>". In this run: ${["all", ...people(run).map((p) => p.who)].join(", ")}`);
   const reply = await tell(run, { from: byUser() ? USER : "The user's agent", to, text, always });
   console.log(reply ?? "PASSED ON. They read it at the start of their next step.");
 }
 
 function halt([id]) {
   const run = F.findRun(id), t3Id = F.look(run).start?.runId;
-  if (!id || !t3Id) throw new Error("mnm swarm stop <run>");
+  if (!id || !t3Id) throw new Error(`${MNM} stop <run>`);
   t3(["workflow", "cancel", t3Id, "--reason", "Stopped from the command line"]);
   console.log(`STOPPED ${run}`);
 }
@@ -125,7 +124,7 @@ function rules(args) {
   if (add) return console.log(`RULE ${addRule(root, add).id} ADDED`);
   if (gone) { removeRule(root, gone); return console.log(`RULE ${gone} REMOVED`); }
   for (const r of standing(root)) console.log(`${r.id}  ${r.text}`);
-  if (!standing(root).length) console.log('No rules yet. Add one with: mnm swarm rules [<folder>] --add "<rule>"');
+  if (!standing(root).length) console.log(`No rules yet. Add one with: ${MNM} rules [<folder>] --add "<rule>"`);
 }
 
 /** What earlier runs noted about a project. */
@@ -175,7 +174,7 @@ async function ui(args) {
       }
       await new Promise((r) => setTimeout(r, 100));
     }
-    throw new Error(`The server did not come up on ${url}. Run "mnm swarm ui" to see why.`);
+    throw new Error(`The server did not come up on ${url}. Run "${MNM} ui" to see why.`);
   }
   await startServer(port);
   console.log(`MNM SWARM PANEL SERVER (${url}). Ctrl+C stops it.`);
@@ -200,7 +199,7 @@ const COMMANDS = {
   install() {
     install();
     console.log("Turn on Settings > Labs > Workflows in T3 Code. After an update, restart T3 Code to load the new helpers.");
-    console.log("The panel: mnm swarm setup puts it inside T3 Code, mnm swarm ui --background serves it on http://127.0.0.1:47821");
+    console.log(`The panel: "${MNM} setup" puts it inside T3 Code, "${MNM} ui --background" serves it on http://127.0.0.1:47821`);
   },
   async ui(args) {
     await ui(args);

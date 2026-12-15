@@ -135,7 +135,7 @@ def answer(state_dir: Path, aid: str, value, note: str = "") -> dict:
             if v.get("routing") in ("cross-family", "same"):
                 cfg["routing"] = v["routing"]
             cfg["models_confirmed_by_user"] = True
-            cfg["models_user_said"] = "chosen in the MnM panel"
+            cfg["models_user_said"] = "chosen on MnM's research page"
             mnmconfig.save(cfg)
             rec["answer"] = {"frontier": frontier, "routing": cfg.get("routing", "cross-family")}
             shown = "Reviewers: " + ", ".join(frontier) + f" ({cfg.get('routing', 'cross-family')})"

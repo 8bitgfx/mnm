@@ -561,7 +561,7 @@ def cmd_stage(a: argparse.Namespace) -> int:
     if rec["status"] == "open" and a.wait:
         rec = asks.wait(state, rec["id"], a.wait)
     if rec.get("status") != "answered":
-        print(f"WAITING: the user has to approve stage '{a.next}' in the MnM panel. Run this again after they answer.")
+        print(f"WAITING: the user has to approve stage '{a.next}' on MnM's research page in the browser. Run this again after they answer.")
         return 3
     note = f" They added: {rec['answer']['note']}" if rec["answer"].get("note") else ""
     if rec["answer"]["value"] != "Yes":

@@ -60,7 +60,13 @@ Checks Python, Node, the skill scripts, the config and each host path.
 npx -y github:8bitgfx/mnm uninstall --agent all
 ```
 
-Removes the installed skill folders. `~/.mnm/config.json` is kept.
+Removes the research skill from your agents. `~/.mnm/config.json` is kept.
+
+```bash
+npx -y github:8bitgfx/mnm swarm uninstall
+```
+
+Removes the team of AIs: the workflow, the agents' `mnm-swarm` skill, the local server and the installed copy. Your settings and runs stay in `~/.mnm`. In T3 Code, switch off View > Use Custom Frontend.
 
 ## Viewing from a phone or LAN
 
