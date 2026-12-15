@@ -29,6 +29,27 @@ FAMILIES = (
     ("google", "gemini", re.compile(r"gemini", re.I)),
 )
 CLIENT_FAMILY = {"claude": "anthropic", "codex": "openai", "gemini": "google"}
+CLIS = ("claude", "codex", "gemini", "opencode")
+
+# OpenCode runs many providers' models ("opencode:<provider>/<model>"). Its family comes from the model name,
+# so cross-family routing still keeps a checker away from the Builder's family.
+MODEL_FAMILIES = (
+    ("anthropic", re.compile(r"claude|opus|sonnet|haiku|fable", re.I)),
+    ("openai", re.compile(r"(^|/)(gpt|o\d|codex)|openai", re.I)),
+    ("google", re.compile(r"gemini|gemma", re.I)),
+    ("deepseek", re.compile(r"deepseek", re.I)),
+    ("qwen", re.compile(r"qwen", re.I)),
+    ("zhipu", re.compile(r"glm|zhipu", re.I)),
+    ("moonshot", re.compile(r"kimi|moonshot", re.I)),
+    ("minimax", re.compile(r"minimax", re.I)),
+    ("mistral", re.compile(r"mistral|codestral|devstral", re.I)),
+    ("meta", re.compile(r"llama", re.I)),
+    ("xai", re.compile(r"grok", re.I)),
+)
+
+# Roles that may run on a cheap model when the user listed cheap models AND allowed the role (cheap_roles).
+# Reviewer, Socratic Questioner and Referee never do: a weak checker is worse than none.
+CHEAP_OK = ("scout",)
 
 NEEDS_USER = (
     "MNM_NEEDS_USER: MnM does not know which models to use. Ask the user, in one message: "
@@ -53,8 +74,8 @@ def save(cfg: dict) -> None:
 
 def installed_clis() -> List[str]:
     if os.environ.get("MNM_COUNCIL_FAKE"):  # tests: a script plays every model, so every CLI counts as installed
-        return ["claude", "codex", "gemini"]
-    return [c for c in ("claude", "codex", "gemini") if shutil.which(c)]
+        return list(CLIS)
+    return [c for c in CLIS if shutil.which(c)]
 
 
 def models_chosen(cfg: Optional[dict] = None) -> bool:
@@ -66,16 +87,43 @@ def needs_user_message() -> str:
     return NEEDS_USER.format(clis=", ".join(installed_clis()) or "none found")
 
 
+def model_family(model: str) -> str:
+    for family, pat in MODEL_FAMILIES:
+        if pat.search(model):
+            return family
+    return "other"
+
+
 def parse_model(spec: str) -> Tuple[str, str, str]:
-    """'codex:gpt-6-luna' or 'gpt-6-luna' -> (family, cli, model). model 'default' = CLI default."""
+    """'codex:gpt-6-luna' or 'gpt-6-luna' -> (family, cli, model). model 'default' = CLI default.
+    'opencode:<provider>/<model>' runs through the OpenCode CLI; its family comes from the model name."""
     spec = spec.strip()
+    if spec.startswith("opencode:"):
+        model = spec.split(":", 1)[1]
+        if "/" not in model:
+            raise ValueError(f"Write OpenCode models as opencode:<provider>/<model>, not '{spec}'.")
+        return model_family(model), "opencode", model
     if ":" in spec and spec.split(":", 1)[0] in CLIENT_FAMILY:
         cli, model = spec.split(":", 1)
         return CLIENT_FAMILY[cli], cli, model
     for family, cli, pat in FAMILIES:
         if pat.search(spec):
             return family, cli, spec
-    raise ValueError(f"Can't tell which CLI runs '{spec}'. Write it as claude:<model>, codex:<model> or gemini:<model>.")
+    raise ValueError(f"Can't tell which CLI runs '{spec}'. Write it as claude:<model>, codex:<model>, gemini:<model> "
+                     "or opencode:<provider>/<model>.")
+
+
+def _usable(specs: List[str]) -> List[Dict[str, str]]:
+    have = set(installed_clis())
+    out = []
+    for spec in specs:
+        try:
+            fam, cli, model = parse_model(spec)
+        except ValueError:
+            continue
+        if cli in have:
+            out.append({"family": fam, "cli": cli, "model": model, "spec": spec})
+    return out
 
 
 def pick_reviewer(builder_family: Optional[str], cfg: Optional[dict] = None) -> Dict[str, str]:
@@ -85,26 +133,30 @@ def pick_reviewer(builder_family: Optional[str], cfg: Optional[dict] = None) -> 
     frontier = (cfg.get("models") or {}).get("frontier") or []
     if not frontier:
         raise LookupError(needs_user_message())
-    have = set(installed_clis())
-    usable = []
-    for spec in frontier:
-        try:
-            fam, cli, model = parse_model(spec)
-        except ValueError:
-            continue
-        if cli in have:
-            usable.append({"family": fam, "cli": cli, "model": model, "spec": spec})
+    usable = _usable(frontier)
     if not usable:
         raise LookupError(f"None of the configured models ({', '.join(frontier)}) has its CLI installed "
-                          f"(installed: {', '.join(have) or 'none'}). Ask the user which to use.")
+                          f"(installed: {', '.join(installed_clis()) or 'none'}). Ask the user which to use.")
     if cfg.get("routing", "cross-family") == "cross-family" and builder_family:
         other = [u for u in usable if u["family"] != builder_family]
         if other:
-            return dict(other[0], cross_family="yes")
-        return dict(usable[0], cross_family="no (no other family installed)")
-    return dict(usable[0], cross_family="not requested")
+            return dict(other[0], cross_family="yes", tier="frontier")
+        return dict(usable[0], cross_family="no (no other family installed)", tier="frontier")
+    return dict(usable[0], cross_family="not requested", tier="frontier")
+
+
+def pick_role(role: str, builder_family: Optional[str], cfg: Optional[dict] = None) -> Dict[str, str]:
+    """The model for one council role. A role runs on the user's cheap models only when the role is in
+    CHEAP_OK, the user listed it in cheap_roles and a cheap model's CLI is installed; otherwise frontier."""
+    cfg = load() if cfg is None else cfg
+    frontier = pick_reviewer(builder_family, cfg)  # also enforces that the user chose models
+    if role in CHEAP_OK and role in (cfg.get("cheap_roles") or []):
+        cheap = _usable((cfg.get("models") or {}).get("cheap") or [])
+        if cheap:
+            return dict(cheap[0], cross_family="n/a (cheap bulk role)", tier="cheap")
+    return frontier
 
 
 def pick_scout(builder_family: Optional[str], cfg: Optional[dict] = None) -> Dict[str, str]:
-    """Scout runs on a frontier model too; a cheap one only if the user listed cheap models."""
-    return pick_reviewer(builder_family, cfg)
+    """Scout runs on a frontier model, or on the first cheap one if the user allowed cheap_roles: ["scout"]."""
+    return pick_role("scout", builder_family, cfg)

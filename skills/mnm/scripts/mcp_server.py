@@ -60,9 +60,10 @@ TOOLS = [
                                     "new: start a fresh session in this chat (a new try or a new subject). "
                                     "continue: pick up the project's latest session (only when the user asks to resume)."}},
          "required": ["goal", "mode"]}},
-    {"name": "mnm_setup", "description": "Save the models the USER named for MnM's reviewers (best first, e.g. 'codex:gpt-6-luna, claude:claude-opus-5-5'). Only call with the user's own answer, never your choice.",
+    {"name": "mnm_setup", "description": "Save the models the USER named for MnM's reviewers (best first, e.g. 'codex:gpt-6-luna, claude:claude-opus-5-5', or 'opencode:<provider>/<model>'). Only call with the user's own answer, never your choice.",
      "inputSchema": {"type": "object", "properties": {
          "frontier": {"type": "string"}, "cheap": {"type": "string"},
+         "cheap_roles": {"type": "string", "description": "Roles the user allowed on the cheap models: 'scout' or 'none'. Reviewers never."},
          "routing": {"type": "string", "enum": ["cross-family", "same"]},
          "user_said": {"type": "string", "description": "The user's words, quoted"}},
          "required": ["frontier", "user_said"]}},
@@ -86,11 +87,11 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"args": _arr("e.g. ['log','--exp','e3','--metric-val','0.41',...]")}, "required": ["args"]}},
     {"name": "mnm_memory", "description": "Run memory.py (add, resolve, check, reopen, list, search, packet). --dir .mnm is added for you.",
      "inputSchema": {"type": "object", "properties": {"args": _arr("e.g. ['add','--kind','proof','--who','builder','--text','...']")}, "required": ["args"]}},
-    {"name": "mnm_ask", "description": "Ask the user in the MnM chat panel (it chimes) and wait for the answer. kind: confirm (yes/no, e.g. 'Does this look good?'), choice (give options), text, secret (an API key: saved to the OS vault, never shown to you; use it in commands as $(python <scripts>/vault.py get NAME)), models (which reviewer models). Prefer this to asking in the terminal. If it returns 'waiting', call again with ask_id.",
+    {"name": "mnm_ask", "description": "Ask the user in the MnM chat panel (it chimes) and wait for the answer. kind: confirm (yes/no, e.g. 'Does this look good?'), choice (pick one of the options), multi (pick any of the options), text, secret (an API key: saved to the OS vault, never shown to you; use it in commands as $(python <scripts>/vault.py get NAME)), models (which reviewer models). Prefer this to asking in the terminal. If it returns 'waiting', call again with ask_id.",
      "inputSchema": {"type": "object", "properties": {
-         "kind": {"type": "string", "enum": ["confirm", "choice", "text", "secret", "models"]},
+         "kind": {"type": "string", "enum": ["confirm", "choice", "multi", "text", "secret", "models"]},
          "question": {"type": "string"},
-         "options": _arr("Answers to offer (choice; optional for confirm)"),
+         "options": _arr("Answers to offer (choice, multi; optional for confirm). Recommended first."),
          "name": {"type": "string", "description": "secret only: the key's name, e.g. HF_TOKEN"},
          "ask_id": {"type": "string", "description": "Keep waiting on a question you already asked"},
          "wait_s": {"type": "integer", "minimum": 0, "maximum": 600}}}},
@@ -203,7 +204,8 @@ class Server:
             return "The user declined to choose models. MnM can't run reviews without them; ask the user how to proceed."
         return mnmconfig.needs_user_message()
 
-    def save_models(self, frontier: str, routing: Optional[str] = None, viewer: Optional[str] = None, cheap: Optional[str] = None) -> dict:
+    def save_models(self, frontier: str, routing: Optional[str] = None, viewer: Optional[str] = None, cheap: Optional[str] = None,
+                    cheap_roles: Optional[str] = None) -> dict:
         models = [m.strip() for m in frontier.split(",") if m.strip()]
         for m in models:
             mnmconfig.parse_model(m)  # raises with a clear message if the CLI can't be told
@@ -211,6 +213,10 @@ class Server:
         cfg.setdefault("models", {})["frontier"] = models
         if cheap is not None:
             cfg["models"]["cheap"] = [m.strip() for m in cheap.split(",") if m.strip() and m.strip() != "none"]
+            for m in cfg["models"]["cheap"]:
+                mnmconfig.parse_model(m)
+        if cheap_roles is not None:
+            cfg["cheap_roles"] = [r.strip() for r in cheap_roles.split(",") if r.strip() in mnmconfig.CHEAP_OK]
         if routing:
             cfg["routing"] = routing
         if viewer:
@@ -281,10 +287,12 @@ class Server:
             "", guard.RULES])
 
     def t_setup(self, a: dict) -> str:
-        cfg = self.save_models(a["frontier"], a.get("routing"), None, a.get("cheap"))
+        cfg = self.save_models(a["frontier"], a.get("routing"), None, a.get("cheap"), a.get("cheap_roles"))
         cfg["models_user_said"] = a.get("user_said", "")
         mnmconfig.save(cfg)
-        return f"Saved. Reviewer models: {', '.join(cfg['models']['frontier'])} (routing {cfg.get('routing', 'cross-family')})."
+        cheap = cfg["models"].get("cheap") or []
+        return (f"Saved. Reviewer models: {', '.join(cfg['models']['frontier'])} (routing {cfg.get('routing', 'cross-family')})."
+                + (f" Cheap: {', '.join(cheap)}, used by: {', '.join(cfg.get('cheap_roles') or []) or 'no role'}." if cheap else ""))
 
     def t_council(self, a: dict) -> str:
         self.adopt_session()
@@ -341,6 +349,8 @@ class Server:
                     f"\"$(python \"{SCRIPTS_DIR / 'vault.py'}\" get {ans.get('saved')})\". Never print or log it.")
         if rec["kind"] == "models":
             return f"The user chose reviewers: {', '.join(ans.get('frontier') or [])} ({ans.get('routing')})."
+        if rec["kind"] == "multi":
+            return json.dumps({"picked": ans.get("values") or [], "own_answer": ans.get("note") or None})
         return json.dumps({"answer": ans.get("value"), "note": ans.get("note") or None})
 
     def t_reply(self, a: dict) -> str:

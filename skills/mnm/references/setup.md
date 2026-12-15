@@ -12,6 +12,7 @@ Read once per project, before startup step 1 in [SKILL.md](../SKILL.md#startup).
 | `viewer` | `browser`, `side`, `off` | `browser` | Where to show the chat panel. See [Viewer](#viewer). |
 | `models.frontier` | model names, best first | `[]` | The user's strongest models. See [model-routing.md](./model-routing.md). |
 | `models.cheap` | model names, or `[]` | `[]` | Cheaper models the user allows for bulk, low-risk work. Empty means frontier everywhere. |
+| `cheap_roles` | `["scout"]` or `[]` | `[]` | Council roles that run on the first installed cheap model. Only the Scout may; the Reviewer, Socratic Questioner and Referee always run on frontier models. |
 | `routing` | `cross-family`, `same` | `cross-family` | Reviewer and Socratic Questioner model family relative to the Builder. |
 
 ## If the config is missing, or `models.frontier` is empty
@@ -20,14 +21,18 @@ Stop and ask the user. Never choose models for them, and never save an empty lis
 
 - With the MCP server, `mnm_start` asks the user itself through the host's form. If the host can't show forms, it returns `MNM_NEEDS_USER`: ask the user, then call `mnm_setup` with their exact words.
 - Without it, ask in one message:
-  - **Models**: "Which models should MnM's reviewers use, best first? Installed CLIs: claude, codex, gemini." Write `cli:model` when the name is ambiguous, e.g. `codex:gpt-6-luna, claude:claude-opus-5-5`.
-  - **Cheaper models**: "Any cheaper models for searches and summaries? Say none to always use the models above."
+  - **Models**: "Which models should MnM's reviewers use, best first? Installed CLIs: claude, codex, gemini, opencode." Write `cli:model` when the name is ambiguous, e.g. `codex:gpt-6-luna, claude:claude-opus-5-5`; OpenCode models are `opencode:<provider>/<model>`.
+  - **Cheaper models**: "Any cheaper models for searches and summaries? Say none to always use the models above." Free OpenCode models count. If they name some, ask whether the Scout may run on them (`--cheap-roles scout`).
   - **Chat panel**: `browser` (recommended) or `off`.
   - **Routing**: `cross-family` (recommended) or `same`.
 
   Save the answers: `npx -y github:8bitgfx/mnm setup --yes --frontier "a, b" --cheap none --viewer browser --routing cross-family`.
 
 Re-read the config before continuing.
+
+## The swarm in T3 Code
+
+When the user wants the swarm or its panel, run `npx -y github:8bitgfx/mnm swarm setup` yourself, in the background or with a 15-minute timeout. It is safe to repeat. Fix what it reports, then give the user, word for word, the steps it lists as theirs: they are T3 Code's own trust and Labs switches, so don't edit its settings files to skip them. Missing panel after a restart: `npx -y github:8bitgfx/mnm swarm ui --background`.
 
 ## Viewer
 

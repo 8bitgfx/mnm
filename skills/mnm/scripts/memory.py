@@ -9,7 +9,8 @@ coordinator bias.
 Zero external dependencies (Python 3.9+ stdlib only).
 
 Commands:
-  memory.py add     --dir .mnm --kind discovery|error_slice|regime|proof|hypothesis|assumption|disagreement|question|falsified|source --who questioner --text "..." [--exp-id exp04] [--url ...] [--parent mem_...] [--contradicts mem_...] [--reopen-if "..."]
+  memory.py add     --dir .mnm --kind discovery|error_slice|regime|proof|hypothesis|assumption|disagreement|question|falsified|source|decision|rule --who questioner --text "..." [--exp-id exp04] [--url ...] [--parent mem_...] [--contradicts mem_...] [--reopen-if "..."] [--global]
+  memory.py retire  --dir .mnm --id mem_... [--global] --why "..."     (a rule or decision the user withdrew)
   memory.py resolve --dir .mnm --id mem_... --by-exp exp06 --outcome "..."
   memory.py check   --dir .mnm --id mem_... --by reviewer|<tool> --evidence "audit_id or argument"
   memory.py reopen  --dir .mnm --id mem_... --evidence "what contradicts it"
@@ -40,10 +41,15 @@ from ledger import detect_git_sha, load_meta_and_rows, select_champions
 # Not yet established (open until resolved): hypothesis, assumption, disagreement, question.
 # A proof starts "claimed" and only counts as settled once checked (by the Reviewer or a checker
 # receipt such as lean-check). Anything settled can be reopened by new evidence.
+# From the user: decision (their answer to an intent question for this project: settled, never re-asked) and
+# rule (a standing correction or preference: "always X", "never Y"). A rule added with --global applies to every
+# project and lives next to the config (~/.mnm/rules.jsonl, or $MNM_RULES). Every council packet shows both.
 MEMORY_KINDS = (
     "discovery", "error_slice", "regime", "proof",
     "hypothesis", "assumption", "disagreement", "question", "falsified", "source",
+    "decision", "rule",
 )
+USER_KINDS = ("decision", "rule")
 OPEN_KINDS = ("hypothesis", "assumption", "disagreement", "question")
 VALID_ROLES = ("scout", "reviewer", "questioner")
 
@@ -52,8 +58,27 @@ def memory_file(state_dir: Path) -> Path:
     return state_dir / "memory.jsonl"
 
 
-def load_entries(state_dir: Path) -> List[dict]:
-    mf = memory_file(state_dir)
+def global_rules_file() -> Path:
+    if os.environ.get("MNM_RULES"):
+        return Path(os.environ["MNM_RULES"])
+    return Path(os.environ.get("MNM_CONFIG") or Path.home() / ".mnm" / "config.json").parent / "rules.jsonl"
+
+
+def _target(state_dir: Path, is_global: bool) -> Path:
+    return global_rules_file() if is_global else memory_file(state_dir)
+
+
+def user_rules(state_dir: Path) -> List[dict]:
+    """Active standing rules: the user's global ones, then this project's."""
+    out = []
+    for e in load_entries(state_dir, global_rules_file()) + load_entries(state_dir):
+        if e.get("kind") == "rule" and e.get("status") == "active":
+            out.append(e)
+    return out
+
+
+def load_entries(state_dir: Path, path: Optional[Path] = None) -> List[dict]:
+    mf = path or memory_file(state_dir)
     if not mf.exists():
         return []
     items: Dict[str, dict] = {}
@@ -88,6 +113,9 @@ def load_entries(state_dir: Path) -> List[dict]:
             items[rid]["status"] = "checked"
             items[rid]["checked_by"] = rec.get("by", "")
             items[rid]["check_evidence"] = rec.get("evidence", "")
+        elif op == "retire" and rid in items:
+            items[rid]["status"] = "retired"
+            items[rid]["retired_why"] = rec.get("why", "")
         elif op == "reopen" and rid in items:
             items[rid]["status"] = "reopened"
             items[rid]["reopen_evidence"] = rec.get("evidence", "")
@@ -112,9 +140,13 @@ def session_questions(entries: List[dict], status: str, sid: Optional[str] = Non
 
 def cmd_add(args: argparse.Namespace) -> None:
     state_dir = Path(args.dir).resolve()
-    state_dir.mkdir(parents=True, exist_ok=True)
+    if args.is_global and args.kind != "rule":
+        print("ERROR: only --kind rule can be --global (a decision belongs to its project).", file=sys.stderr)
+        sys.exit(1)
+    target = _target(state_dir, args.is_global)
+    target.parent.mkdir(parents=True, exist_ok=True)
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    git_sha = args.git_sha or detect_git_sha()
+    git_sha = "" if args.is_global else (args.git_sha or detect_git_sha())
     raw = f"{ts}|{args.kind}|{args.who}|{args.text}"
     rid = f"mem_{hashlib.blake2b(raw.encode('utf-8'), digest_size=5).hexdigest()}"
     rec = {
@@ -148,8 +180,10 @@ def cmd_add(args: argparse.Namespace) -> None:
             "op": "reopen", "id": args.contradicts, "timestamp_utc": ts,
             "evidence": f"contradicted by {rid}: {rec['text']}", "by_id": rid,
         })
-    chain.append(memory_file(state_dir), recs)
+    chain.append(target, recs)
     out = {"id": rid, "kind": args.kind, "status": rec["status"]}
+    if args.is_global:
+        out["global"] = str(target)
     if args.contradicts:
         out["reopened"] = args.contradicts
     print(json.dumps(out))
@@ -161,6 +195,18 @@ def _append_op(state_dir: Path, rec: dict) -> None:
         sys.exit(1)
     rec["timestamp_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     chain.append(memory_file(state_dir), [rec])
+
+
+def cmd_retire(args: argparse.Namespace) -> None:
+    state_dir = Path(args.dir).resolve()
+    target = _target(state_dir, args.is_global)
+    e = next((e for e in load_entries(state_dir, target) if e["id"] == args.id), None)
+    if not e or e.get("kind") not in USER_KINDS:
+        print(f"ERROR: no rule or decision '{args.id}' in {target}", file=sys.stderr)
+        sys.exit(1)
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    chain.append(target, [{"op": "retire", "id": args.id, "timestamp_utc": ts, "why": args.why.strip()}])
+    print(json.dumps({"id": args.id, "status": "retired"}))
 
 
 def cmd_check(args: argparse.Namespace) -> None:
@@ -192,7 +238,10 @@ def cmd_resolve(args: argparse.Namespace) -> None:
 
 
 def cmd_list(args: argparse.Namespace) -> None:
-    entries = load_entries(Path(args.dir).resolve())
+    state_dir = Path(args.dir).resolve()
+    entries = load_entries(state_dir)
+    if args.kind == "rule":
+        entries = load_entries(state_dir, global_rules_file()) + entries
     if args.kind:
         entries = [e for e in entries if e.get("kind") == args.kind]
     if args.status and args.status != "all":
@@ -357,6 +406,17 @@ def cmd_packet(args: argparse.Namespace) -> None:
     lines.append(f"[MNM CONTEXT PACKET | role={role} | latest_exp={latest_exp} | git_sha={git_sha}]")
     if args.since_exp:
         lines.append(f"(Incremental update since {args.since_exp})")
+
+    rules = user_rules(state_dir)
+    decisions = [e for e in entries if e.get("kind") == "decision" and e.get("status") == "active"]
+    if rules:
+        lines.append("\n## USER RULES (STANDING CORRECTIONS; WORK THAT BREAKS ONE IS A FINDING)")
+        for r in rules[-12:]:
+            lines.append(f"- [{r['id']}] {r['text']}")
+    if decisions:
+        lines.append("\n## USER DECISIONS (THE USER SETTLED THESE; DO NOT ASK AGAIN, CHECK THE WORK FOLLOWS THEM)")
+        for d in decisions[-10:]:
+            lines.append(f"- [{d['id']}] {d['text']}")
 
     if meta:
         goal = meta["goal"]
@@ -555,7 +615,15 @@ def main() -> None:
     pa.add_argument("--parent", default="", help="Entry this one follows from (question chains)")
     pa.add_argument("--contradicts", default="", help="Entry this evidence contradicts; reopens it")
     pa.add_argument("--reopen-if", default="", help="Evidence that would reopen this finding")
+    pa.add_argument("--global", dest="is_global", action="store_true", help="A rule for every project (saved next to the config)")
     pa.set_defaults(func=cmd_add)
+
+    pt = sub.add_parser("retire", help="Withdraw a rule or decision the user no longer holds")
+    pt.add_argument("--dir", default=".mnm")
+    pt.add_argument("--id", required=True)
+    pt.add_argument("--why", required=True)
+    pt.add_argument("--global", dest="is_global", action="store_true")
+    pt.set_defaults(func=cmd_retire)
 
     pc = sub.add_parser("check", help="Mark a claimed proof (or any entry) checked by the Reviewer or a checker receipt")
     pc.add_argument("--dir", default=".mnm")
@@ -588,7 +656,7 @@ def main() -> None:
     pl = sub.add_parser("list", help="List memory entries")
     pl.add_argument("--dir", default=".mnm")
     pl.add_argument("--kind", choices=MEMORY_KINDS, default=None)
-    pl.add_argument("--status", choices=["open", "active", "claimed", "checked", "resolved", "reopened", "all"], default="all")
+    pl.add_argument("--status", choices=["open", "active", "claimed", "checked", "resolved", "reopened", "retired", "all"], default="all")
     pl.add_argument("--limit", type=int, default=30)
     pl.add_argument("--json", action="store_true")
     pl.set_defaults(func=cmd_list)

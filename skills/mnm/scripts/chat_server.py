@@ -843,7 +843,7 @@ const ROLES = ["builder", "scout", "reviewer", "questioner", "referee"];
 const TEAM = [...ROLES, "watchdog"];
 const ROLE_RE = /(^|\s)@(builder|scout|reviewer|questioner|referee)\b/gi;
 const state = { data: null, sig: "", view: { kind: "runs" }, seen: new Set(), open: new Set(), first: true, menuIdx: 0, menuItems: [],
-  drafts: {}, picks: {}, askErr: {}, councils: {}, prev: null };
+  drafts: {}, picks: {}, multi: {}, askErr: {}, councils: {}, prev: null };
 const $ = (id) => document.getElementById(id);
 const narrow = () => matchMedia("(max-width: 979px)").matches;
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
@@ -1583,6 +1583,11 @@ function askCard(m, fresh) {
   } else if (a.kind === "confirm" || a.kind === "choice") {
     ctl = `<div class="opts">${(a.options || []).map((o, k) => `<button class="btn${k === 0 ? " primary" : ""}" type="button" data-ask-opt="${esc(a.id)}" data-v="${esc(o)}">${esc(o)}</button>`).join("")}</div>
       <div class="row"><input type="text" id="note-${esc(a.id)}" data-draft="${esc(a.id)}:note" placeholder="${a.kind === "choice" ? "Or write your own answer, then press Enter" : "Add a note (optional)"}" value="${esc(state.drafts[a.id + ":note"] || "")}" aria-label="Note"></div>`;
+  } else if (a.kind === "multi") {
+    const sel = state.multi[a.id] || (state.multi[a.id] = []);
+    ctl = `<div class="opts" role="group" aria-label="Pick any">${(a.options || []).map(o => `<button class="chip" type="button" aria-pressed="${sel.includes(o)}" data-mpick="${esc(a.id)}" data-v="${esc(o)}">${esc(o)}</button>`).join("")}</div>
+      <div class="row"><input type="text" id="note-${esc(a.id)}" data-draft="${esc(a.id)}:note" placeholder="Anything else? (optional)" value="${esc(state.drafts[a.id + ":note"] || "")}" aria-label="Your own answer">
+      <button class="btn primary" type="button" data-ask-send="${esc(a.id)}">Send</button></div>`;
   } else if (a.kind === "text") {
     ctl = `<div class="row"><input type="text" id="text-${esc(a.id)}" data-draft="${esc(a.id)}:text" placeholder="Your answer" value="${esc(state.drafts[a.id + ":text"] || "")}" aria-label="Your answer">
       <button class="btn primary" type="button" data-ask-send="${esc(a.id)}">Send</button></div>`;
@@ -1648,20 +1653,28 @@ $("feedCol").addEventListener("keydown", (e) => {
     const v = t.value.trim();
     if (!v) return;
     if (kind === "note" && askOf(id)?.kind === "choice") return answerAsk(id, v, "");
+    if (kind === "note" && askOf(id)?.kind === "multi") return answerAsk(id, state.multi[id] || [], v);
     if (kind === "note") return;
     answerAsk(id, v, "");
   }
 });
 $("feedCol").addEventListener("click", (e) => {
-  const t = e.target.closest("[data-ask-opt],[data-ask-send],[data-pick],[data-move],[data-drop],[data-route]");
+  const t = e.target.closest("[data-ask-opt],[data-ask-send],[data-mpick],[data-pick],[data-move],[data-drop],[data-route]");
   if (!t) return;
   e.stopPropagation();
   const d = t.dataset;
   if (d.askOpt) return answerAsk(d.askOpt, d.v, state.drafts[d.askOpt + ":note"] || "");
+  if (d.mpick) {
+    const sel = state.multi[d.mpick] || (state.multi[d.mpick] = []);
+    const i = sel.indexOf(d.v);
+    i >= 0 ? sel.splice(i, 1) : sel.push(d.v);
+    return rerenderAsk();
+  }
   if (d.askSend) {
     const a = askOf(d.askSend);
     if (!a) return;
     if (a.kind === "models") return answerAsk(a.id, pickOf(a), "");
+    if (a.kind === "multi") return answerAsk(a.id, state.multi[a.id] || [], state.drafts[a.id + ":note"] || "");
     const v = (state.drafts[a.id + ":" + (a.kind === "secret" ? "secret" : "text")] || "").trim();
     if (!v) { state.askErr[a.id] = a.kind === "secret" ? "Paste the key first." : "Write an answer first."; return rerenderAsk(); }
     return answerAsk(a.id, v, "");
