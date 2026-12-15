@@ -19,6 +19,19 @@ By hand:
 
 Four jobs can run side by side: tap **Another job**. More wait in line. Each build works on its own branch, so two in one project are merged by you afterwards. They share your AI limits and your computer, so don't time code in one while the other works it hard.
 
+## The first time
+
+The panel opens with a few short steps instead of the empty circle. Each has an answer picked already, so pressing **Next** all the way leaves you well set up:
+
+1. What T3 Code still needs: Workflows, and the permission to see your limits. Only shown while one is missing. The tick comes by itself.
+2. Which AIs MnM may use. Free models start switched off here, because their makers may train on your code.
+3. Plan or Build, the reasoning level (Auto), and whether it may ask you questions.
+4. Who checks the work, best from two companies. Pressing Next makes the models on screen your own pick, which the research skill uses too.
+5. Updates, and a free [Artificial Analysis](https://artificialanalysis.ai/data-api) key for better model picking. The key goes into MnM's vault.
+6. Something to start with. It fills the box and sends nothing.
+
+Looking saves nothing: a step is saved when you press Next or change something in it. Skip it whenever you like; the box to start a job works all along. Settings > Every run > **Set up again** brings it back, or goes on where you stopped. It doesn't come by itself where MnM has been used before.
+
 ## Plan or Build
 
 | | Plan (the default) | Build |

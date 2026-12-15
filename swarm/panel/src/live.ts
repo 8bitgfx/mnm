@@ -41,6 +41,11 @@ export async function refreshModels(): Promise<void> {
   data().setConfig(config);
 }
 
+/** What is still to set up. A server from before this says nothing, and then nothing shows by itself. */
+export async function refreshFirstRun(): Promise<void> {
+  data().setFirstRun(await api.firstRun(base()));
+}
+
 /** Starts the stream. Returns a stop function. */
 export function startLive(): () => void {
   let source: EventSource | null = null;

@@ -2,13 +2,11 @@
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
-import { api } from "./api";
 import { modelName } from "./brands";
 import { Group, Name, Reasoning, Segment, Steps } from "./Choices";
 import { useHost } from "./host";
-import { refreshModels } from "./live";
-import { isOff, matches, MODE_INFO, modeOf, MODES, providerOf, slug, switchModel, toggleModel, type Info } from "./options";
-import { useInspectorData, useInspectorUi } from "./store";
+import { FREE_INFO, isOff, matches, MODE_INFO, modeOf, MODES, providerOf, PROVIDERS_INFO, REVIEWERS_INFO, slug, switchModel, toggleModel, UPDATE_INFO, type Info } from "./options";
+import { type DeepPartial, useSave } from "./save";
 import type { ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
 
@@ -18,57 +16,21 @@ const ROLES = [
   { id: "manager", name: "Managers" },
   { id: "worker", name: "Workers" },
 ] as const;
-const PROVIDERS_INFO: Info = { text: "What you have connected in T3 Code. The ring is the % of your limit that is left. Switch a provider off and MnM never uses it, or open it to switch off single models." };
 const ROLES_INFO: Info = {
   text: "Which models may do which job. For each task MnM picks the best one by benchmarks, price, speed and what you have left.",
   choices: [
     ["Council", "Plans the work: the Lead, the Questioner and the Scout."],
-    ["Reviewers", "Check the work: the Reviewer, the Referee and the Judge. MnM prefers one from another company than the AI that planned it, so keep two companies on. Agents that use MnM for research ask these too."],
+    ["Reviewers", REVIEWERS_INFO.text],
     ["Managers", "Split a part into tasks and check it. They also ask the questions and write the hidden tests."],
     ["Workers", "Do the tasks."],
   ],
 };
 
-// Saves go out one at a time, so a slow one can't overwrite a newer one.
-let queue: Promise<unknown> = Promise.resolve();
-let unsaved = 0;
-
-type DeepPartial<T> = T extends ReadonlyArray<unknown> ? T : T extends object ? { readonly [K in keyof T]?: DeepPartial<T[K]> } : T;
-function mergeConfig<T>(old: T, change: DeepPartial<T>): T {
-  if (Array.isArray(change) || change === null || typeof change !== "object") return change as T;
-  const out = { ...old } as Record<string, unknown>;
-  for (const [k, v] of Object.entries(change)) out[k] = mergeConfig(out[k], v as never);
-  return out as T;
-}
-
 export function EveryRun({ models, config }: { models: ModelsResponse; config: SwarmConfig }) {
-  const base = useInspectorUi((s) => s.baseUrl);
-  const setConfig = useInspectorData((s) => s.setConfig);
   const { usage } = useHost();
   const [role, setRole] = useState<string | null>(null);
   const [company, setCompany] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  const save = (partial: DeepPartial<SwarmConfig>) => {
-    // Show it at once; the answer from the server has the last word.
-    setConfig(mergeConfig<SwarmConfig>(config, partial));
-    unsaved++;
-    queue = queue.then(async () => {
-      try {
-        const saved = await api.saveConfig(base, partial);
-        unsaved--;
-        setFailed(false);
-        // A newer tap is still on its way: don't flick back to this older state.
-        if (unsaved) return;
-        setConfig(saved);
-        await refreshModels();
-      } catch {
-        unsaved--;
-        setFailed(true);
-        await refreshModels().catch(() => {});
-      }
-    });
-  };
+  const { save, failed } = useSave(config);
 
   // On in T3, and not switched off here.
   const listed = models.providers.filter((p) => p.enabled || p.id in config.providers);
@@ -255,7 +217,7 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
         </div>
         <div className="m-row">
           <div className="grow">
-            <Name name="Free models" info={{ text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." }} />
+            <Name name="Free models" info={FREE_INFO} />
             <small>May train on your code</small>
           </div>
           <Switch
@@ -266,7 +228,7 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
         </div>
         <div className="m-row">
           <div className="grow">
-            <Name name="Update MnM by itself" info={{ text: "When a new version of MnM passes its tests, it installs itself while no job is running. If it doesn't work, the version you have stays." }} />
+            <Name name="Update MnM by itself" info={UPDATE_INFO} />
           </div>
           <Switch
             on={config.autoUpdate !== false}

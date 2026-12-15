@@ -15,7 +15,7 @@ import { environmentThreadDetails } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { activityOf, type Activity } from "./activity";
 import { COMMAND } from "./command";
-import { HostContext, type Host } from "./host";
+import { HostContext, openLabs, type Host } from "./host";
 import { refreshModels } from "./live";
 import { useMediaQuery } from "./media";
 import { PanelBody, Rail } from "./PanelBody";
@@ -165,6 +165,7 @@ export function SwarmInspectorMount() {
       pickFolder: async (from) =>
         (await window.desktopBridge?.pickFolder(from ? { initialPath: from } : undefined)) ?? null,
       Follow,
+      openLabs,
       hide: () => setOpen(false),
       ...(wake && { wake }),
       ...(usage && { usage }),
