@@ -40,6 +40,8 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `POST /api/runs/:id/cancel` | Cancels it |
 | `POST /api/runs/:id/answer` | `{ wait, choice, reason? }` answers a question |
 | `GET /api/models` | `{ providers: [{ id, name, enabled, quota: { left, resetsAt, label } \| null }], models: [{ id, name, provider, family, free, efforts, quota, benchmarks, record }], picks: { council, manager, easy, medium, hard } }`. Each pick list is the ranked shortlist: `[{ id, score, effort, why }]` |
+| `GET /api/setup` | What is still to set up: `{ fresh, set, workflows, usage, scoresKey }`. `fresh`: no run and no settings yet. `set`: the settings the user picked. `workflows`: null when unknown. `usage`: AIs whose limits T3 Code may not read yet |
+| `POST /api/setup/scores-key` | `{ key }` puts an Artificial Analysis key in MnM's vault and tries it: `{ works }`. Keys never come back out |
 | `GET /api/config`, `PUT /api/config` | Settings from `swarm.json` merged over the defaults; `PUT` takes a partial object and returns the merged result |
 
 Only these origins may call it: `t3code://app`, `http://localhost:*`, `http://127.0.0.1:*`. T3 Code strips its own `Origin`, so a request without one is answered as `t3code://app`. Requests that change something must send the header `X-MnM: 1`. The `Host` header must be `127.0.0.1` or `localhost`.

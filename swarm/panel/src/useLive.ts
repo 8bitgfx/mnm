@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import { loadActiveRun, refreshModels, startLive } from "./live";
+import { loadActiveRun, refreshFirstRun, refreshModels, startLive } from "./live";
 import { useActiveRunId, useInspectorData } from "./store";
 import { useMountEffect } from "./useMountEffect";
 
@@ -19,4 +19,9 @@ export function useLive() {
   useEffect(() => {
     if (up && !hasModels) void refreshModels().catch(() => {});
   }, [up, hasModels]);
+  const looked = useInspectorData((s) => s.firstRun !== null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks once what is still to set up
+  useEffect(() => {
+    if (up && !looked) void refreshFirstRun().catch(() => {});
+  }, [up, looked]);
 }

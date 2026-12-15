@@ -254,6 +254,21 @@ export interface SwarmConfig {
   readonly review?: boolean;
   readonly ask?: boolean;
   readonly autoUpdate?: boolean;
+  /** Whether agents may fix MnM itself and offer the fix to everyone. Older versions don't have it. */
+  readonly contribute?: "off" | "ask" | "auto";
+}
+
+/** What is still to set up, for the first-run screen. */
+export interface FirstRun {
+  /** Nobody has used or set up MnM on this computer yet. */
+  readonly fresh: boolean;
+  /** The settings the user picked, such as "mode" or "roles.reviewer". */
+  readonly set: ReadonlyArray<string>;
+  /** Whether Workflows is on in T3 Code. null when nobody knows. */
+  readonly workflows: boolean | null;
+  /** AIs that T3 Code may not read the limits of yet. */
+  readonly usage: ReadonlyArray<string>;
+  readonly scoresKey: boolean;
 }
 
 /** Settings for the next run only. What is left out follows the settings for every run. */

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { benchmarksFor, parseAA } from "../mnm/benchmarks.mjs";
 import { DEFAULTS } from "../mnm/config.mjs";
 import { menu, rank } from "../mnm/router.mjs";
-import { loadBenchmarks } from "../mnm/scores.mjs";
+import { hasKey, loadBenchmarks, saveScoresKey } from "../mnm/scores.mjs";
 import { folder, model } from "./helpers.mjs";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");
@@ -30,4 +32,24 @@ test("several benchmarks, matched to the reasoning level, explain each pick; a s
   assert.match(rows[0].why, /engineering index 50/);
   assert.match(menu(rows), /engineering index 50/);
   assert.deepEqual(await loadBenchmarks({ fetcher: async () => { throw new Error("offline"); }, now: NOW + 1 }), all); // cached copy
+});
+
+test("a key from the panel goes into the vault and is tried at once, also after one that failed", async () => {
+  const old = process.env.AA_API_KEY;
+  delete process.env.AA_API_KEY;
+  // Not the computer's own key store: this is a test.
+  Object.assign(process.env, { MNM_HOME: folder({}), MNM_VAULT_BACKEND: "file" });
+  const row = { name: "Model A", slug: "model-a", evaluations: { artificial_analysis_intelligence_index: 50 } };
+  const fetcher = async (url, { headers }) => (headers["x-api-key"] === "good-key-1" ? { ok: true, json: async () => ({ data: [row] }) } : { ok: false, status: 401 });
+  try {
+    assert.equal(hasKey("AA_API_KEY"), false);
+    assert.equal(await saveScoresKey("bad-key-1", { fetcher }), false);
+    assert.equal(await saveScoresKey("good-key-1", { fetcher }), true);
+    assert.equal(hasKey("AA_API_KEY"), true);
+    for (const f of fs.readdirSync(process.env.MNM_HOME, { recursive: true }).map((f) => path.join(process.env.MNM_HOME, f)))
+      if (fs.statSync(f).isFile()) assert.doesNotMatch(fs.readFileSync(f, "utf8"), /good-key-1/);
+  } finally {
+    delete process.env.MNM_VAULT_BACKEND;
+    if (old !== undefined) process.env.AA_API_KEY = old;
+  }
 });
