@@ -1,4 +1,4 @@
-// mnm swarm setup | install | uninstall | models | start, ask, build | status, wait, result, tell, stop | notes | ui
+// mnm swarm setup | steps | doctor | install | uninstall | models | start, ask, build | status, wait, result, tell, stop | notes | ui
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -16,7 +16,7 @@ import { people, tell } from "./mnm/talk.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
-const HELP = `mnm swarm setup [--t3code <folder>] [--t3-version <version>] | install | uninstall | models | tools\
+const HELP = `mnm swarm setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | install | uninstall | models | tools\
  | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--wait]\
  | status [<run>] | wait [<run>] | result [<run>] | tell <run> [--to <name>] "<message>" | stop <run>\
  | notes [<folder>] [--forget <id>] | ui [--port <n>] [--background]`;
@@ -153,13 +153,25 @@ async function tools() {
 }
 
 const COMMANDS = {
-  setup: async (args) => (await import("./setup.mjs")).setup(args, { install, ui }),
+  async setup(args) {
+    const s = await import("./setup.mjs");
+    await s.setup(args, { install, ui });
+    if (!args.includes("--no-steps")) await s.steps({ wait: !!process.stdout.isTTY && !process.env.MNM_UPDATE });
+  },
+  async steps(args) { if (!(await (await import("./setup.mjs")).steps({ wait: args.includes("--wait") })) && args.includes("--wait")) process.exitCode = 1; },
+  finish: async () => { await (await import("./setup.mjs")).finish(); },
+  doctor: async () => (await import("./doctor.mjs")).report(),
   install() {
     install();
     console.log("Turn on Settings > Labs > Workflows in T3 Code. After an update, restart T3 Code to load the new helpers.");
     console.log("The panel: mnm swarm setup puts it inside T3 Code, mnm swarm ui --background serves it on http://127.0.0.1:47821");
   },
-  uninstall, tools, models, notes, ui, wait, tell: say, stop: halt,
+  async ui(args) {
+    await ui(args);
+    // T3 Code has just opened, maybe as a newer version.
+    if (args.includes("--background")) try { (await import("./setup.mjs")).catchUp(); } catch {}
+  },
+  uninstall, tools, models, notes, wait, tell: say, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"),
   status: ([id]) => console.log(F.status(F.findRun(id))),
   result: ([id]) => console.log(F.result(F.findRun(id))),

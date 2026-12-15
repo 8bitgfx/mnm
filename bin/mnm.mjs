@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /**
- * MnM (Make No Mistake) - zero-dependency skill installer, setup and doctor.
+ * MnM (Make No Mistake) - the `mnm` command. Without arguments it sets up everything that fits this computer (bin/setup.mjs).
  *
  * Usage:
+ *   npx -y github:8bitgfx/mnm
  *   npx -y github:8bitgfx/mnm install   [--agent <name|all>] [--dry-run]
- *   npx -y github:8bitgfx/mnm setup     [--yes] [--hosts a,b] [--viewer side|browser|off]
+ *   npx -y github:8bitgfx/mnm setup     the same as no arguments; with an option it only saves settings (--ask: asks them all)
+ *                                       [--ask] [--yes] [--hosts a,b] [--viewer side|browser|off]
  *                                       [--frontier "a,b"] [--cheap "a,b"|none] [--cheap-roles scout|none] [--routing cross-family|same]
  *   npx -y github:8bitgfx/mnm doctor
  *   npx -y github:8bitgfx/mnm uninstall [--agent <name|all>] [--dry-run]
@@ -18,6 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { everything, swarm } from "./setup.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -285,7 +288,9 @@ function smokeCheckScripts(pyBin) {
   return results;
 }
 
-function cmdInstall(agentFlag, dryRun, noHooks, scoped = false) {
+/** `say` gets each line; without it they are printed, with what to do next. Returns what only the user can do. */
+function cmdInstall(agentFlag, dryRun, noHooks, scoped = false, say = null) {
+  const tell = say ?? console.log;
   if (!fs.existsSync(SKILL_SRC)) {
     console.error(`ERROR: Skill source not found at ${SKILL_SRC}`);
     process.exit(1);
@@ -300,7 +305,7 @@ function cmdInstall(agentFlag, dryRun, noHooks, scoped = false) {
       } else {
         fs.rmSync(target, { recursive: true, force: true });
         copyDir(SKILL_SRC, target);
-        console.log(`[ok] ${host.label}: ${target}`);
+        tell(`[ok] ${host.label}: ${target}`);
       }
     }
     installed.push(id);
@@ -312,14 +317,15 @@ function cmdInstall(agentFlag, dryRun, noHooks, scoped = false) {
   if (!noHooks && pyInfo) {
     const pyPath = (spawnSync(pyInfo.bin, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout || pyInfo.bin).trim();
     for (const id of installed) {
-      console.log(`[ok] ${installEnforcement(id, HOSTS[id].targets()[0], pyPath, dryRun, scoped)}`);
+      tell(`[ok] ${installEnforcement(id, HOSTS[id].targets()[0], pyPath, dryRun, scoped)}`);
     }
     if (scoped && process.platform === "win32") console.log("[info] --scoped-hooks needs a POSIX shell: on Windows the hooks run everywhere.");
   } else if (noHooks) {
     console.log("[info] --no-hooks: MnM is installed as a skill only; nothing is enforced.");
   }
-  console.log(`MNM INSTALLED for ${installed.join(", ")}${dryRun ? " (dry-run)" : ""}`);
-  printNextSteps();
+  tell(`MNM INSTALLED for ${installed.join(", ")}${dryRun ? " (dry-run)" : ""}`);
+  if (!say) printNextSteps();
+  return installed.flatMap((id) => ENFORCE[id]?.note ?? []);
 }
 
 function printNextSteps() {
@@ -330,7 +336,7 @@ ${b("Next steps")}
   1. Verify the install
        ${b(`${CLI} doctor`)}
   2. Pick your reviewer models (you choose; agents may not)
-       ${b(`${CLI} setup`)}        ${dim("or answer the form MnM shows on first use")}
+       ${b(`${CLI} setup --ask`)}  ${dim("or answer the form MnM shows on first use")}
   3. The chat panel opens in your browser when the agent calls mnm_start
        ${dim(`manual: ${pyName} <skill_dir>/scripts/chat.py start --dir .mnm`)}
   4. First prompt to give your agent
@@ -378,10 +384,10 @@ function cmdDoctor() {
       console.log(`         ${k}: ${shown}`);
     }
     if (!cfg.models || !(cfg.models.frontier || []).length) {
-      console.log(`[info] No frontier models set; MnM asks you on first use (agents may not choose). Or set them now: ${CLI} setup`);
+      console.log(`[info] No frontier models set; MnM asks you on first use (agents may not choose). Or set them now: ${CLI} setup --ask`);
     }
   } else {
-    console.log(`[info] Config: not configured, run: ${CLI} setup`);
+    console.log(`[info] No reviewer models chosen yet; MnM asks you on first use. Or choose now: ${CLI} setup --ask`);
   }
   for (const [id, e] of Object.entries(ENFORCE)) {
     if (!HOSTS[id].detect()) continue;
@@ -459,13 +465,13 @@ async function askHosts(rl, detected) {
   }
 }
 
-async function cmdSetup(o) {
+/** The saved settings with these options on top. */
+function configWith(o) {
   const prev = readConfig() || {};
-  const detected = detectAgents();
   const prevModels = prev.models || {};
-  let cfg = {
-    ...prev, // keep keys this wizard does not ask about
-    hosts: parseHosts(o.hosts) || prev.hosts || detected,
+  return {
+    ...prev, // keep keys nobody asks about
+    hosts: parseHosts(o.hosts) || prev.hosts || detectAgents(),
     viewer: pick("viewer", o.viewer, prev.viewer || DEFAULTS.viewer),
     models: {
       frontier: parseModels(o.frontier) ?? prevModels.frontier ?? [],
@@ -476,12 +482,21 @@ async function cmdSetup(o) {
     cheap_roles: o.cheapRoles == null ? prev.cheap_roles || []
       : o.cheapRoles.split(",").map((x) => x.trim()).filter((x) => x === "scout"),
   };
+}
+
+function writeConfig(cfg) {
+  fs.mkdirSync(CONFIG_DIR, { recursive: true });
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + "\n");
+}
+
+async function cmdSetup(o) {
+  const cfg = configWith(o);
   const interactive = !o.yes && process.stdin.isTTY && process.stdout.isTTY;
   if (interactive) {
     const { createInterface } = await import("node:readline/promises");
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     console.log(`${b("MnM setup")}  ${dim("5 questions. Enter keeps the value in brackets.")}`);
-    cfg.hosts = o.hosts ? cfg.hosts : await askHosts(rl, prev.hosts || detected);
+    cfg.hosts = o.hosts ? cfg.hosts : await askHosts(rl, cfg.hosts);
     const q = async (key, title, opts) => {
       if (o[key]) return;
       const defIdx = Math.max(0, opts.findIndex((x) => x.value === cfg[key]));
@@ -522,8 +537,7 @@ async function cmdSetup(o) {
     ]);
     rl.close();
   }
-  fs.mkdirSync(CONFIG_DIR, { recursive: true });
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + "\n");
+  writeConfig(cfg);
   if (interactive) {
     console.log(`\n${b("Saved")} ${CONFIG_PATH}`);
     console.log(`  hosts     ${cfg.hosts.join(", ")}`);
@@ -549,17 +563,21 @@ ${b("Next")}`);
 
 const HELP = `MnM: Make No Mistake. Rigorous research: math, ML, software performance, science.
 
+  ${CLI}
+Sets up everything that fits this computer, and says what is left for you. Safe to run again.
+
 Commands:
   install   [--agent <name|all>] [--dry-run] [--no-hooks] [--scoped-hooks]
                                                Copy the skill, register the mnm MCP server and the
                                                guard hooks that enforce it (--no-hooks: skill only)
-  setup     [--yes] [--hosts a,b] [--viewer side|browser|off]
+  setup                                        The same as no command. With an option it only saves settings:
+            [--ask] [--yes] [--hosts a,b] [--viewer side|browser|off]
             [--frontier "a,b"] [--cheap "a,b"|none] [--cheap-roles scout|none] [--routing cross-family|same]
-                                               Write ~/.mnm/config.json (interactive on a TTY;
-                                               --yes uses defaults, never prompts)
-  doctor                                       Check Python, Node, config, installed hosts
+                                               Write ~/.mnm/config.json (--ask goes through every
+                                               setting, --yes never asks)
+  doctor                                       What works, what doesn't, and what to do about it
   uninstall [--agent <name|all>] [--dry-run]   Remove the skill, its hooks and its MCP server
-  swarm     setup | install | uninstall | models | start "<goal>" [--project <folder>]
+  swarm     setup | steps | doctor | install | uninstall | models | start "<goal>" [--project <folder>]
                                                Build software with a team of agents in T3 Code
 
 Hosts: ${Object.keys(HOSTS).join(", ")}, all
@@ -591,6 +609,19 @@ else if (o.cmd === "guard") runPython("guard.py", process.argv.slice(3));
 else if (o.cmd === "mcp") runPython("mcp_server.py", []);
 else if (o.cmd === "install") cmdInstall(o.agent, o.dryRun, o.noHooks, o.scopedHooks || process.env.MNM_SCOPED_HOOKS === "1");
 else if (o.cmd === "uninstall") cmdUninstall(o.agent, o.dryRun);
-else if (o.cmd === "doctor") cmdDoctor();
-else if (o.cmd === "setup") await cmdSetup(o);
+else if (o.cmd === "doctor") {
+  cmdDoctor();
+  console.log("\nThe team of AIs in T3 Code");
+  swarm(["doctor"]);
+} else if (!known || (known === "setup" && process.argv.length === 3)) {
+  await everything({
+    cli: CLI,
+    agents: Object.keys(HOSTS).filter((id) => HOSTS[id].detect()),
+    labels: (ids) => ids.map((id) => HOSTS[id].label).join(", "),
+    python: checkPython,
+    install: (say) => cmdInstall(null, false, false, process.env.MNM_SCOPED_HOOKS === "1", say),
+    models: () => readConfig()?.models?.frontier ?? [],
+    saveModels: (frontier) => writeConfig(configWith({ frontier })),
+  });
+} else if (o.cmd === "setup") await cmdSetup(o);
 else cmdHelp(known && !known.startsWith("-") && known !== "help" ? known : null);
