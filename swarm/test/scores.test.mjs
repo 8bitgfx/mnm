@@ -46,6 +46,7 @@ test("a key from the panel goes into the vault and is tried at once, also after 
     assert.equal(await saveScoresKey("bad-key-1", { fetcher }), false);
     assert.equal(await saveScoresKey("good-key-1", { fetcher }), true);
     assert.equal(hasKey("AA_API_KEY"), true);
+    assert.equal(await saveScoresKey("bad-key-2", { fetcher }), false, "scores of the key before don't make this one right");
     for (const f of fs.readdirSync(process.env.MNM_HOME, { recursive: true }).map((f) => path.join(process.env.MNM_HOME, f)))
       if (fs.statSync(f).isFile()) assert.doesNotMatch(fs.readFileSync(f, "utf8"), /good-key-1/);
   } finally {

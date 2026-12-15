@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { startServer } from "../server.mjs";
+import { folder, repo } from "./helpers.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-srv-"));
 process.env.MNM_HOME = dir;
@@ -56,12 +58,44 @@ test("a run's own settings are checked before it starts, and go along with it", 
   fs.writeFileSync(path.join(caches, "c.json"), JSON.stringify({ enabled: true, status: "ready", instanceId: "c", models: [{ slug: "claude-opus-5-5" }] }));
   process.env.MNM_T3_CACHES = caches;
   const own = await startServer(0, { t3: async (a) => { sent.push(JSON.parse(a.at(-1))); return "ok"; } });
-  const start = (options) => fetch(`http://127.0.0.1:${own.address().port}/api/runs`, { method: "POST", headers: { "X-MnM": "1" }, body: JSON.stringify({ project: dir, goal: "g", options }) }).then((r) => r.status);
+  const project = repo({ a: "1" });
+  const start = (options) => fetch(`http://127.0.0.1:${own.address().port}/api/runs`, { method: "POST", headers: { "X-MnM": "1" }, body: JSON.stringify({ project, goal: "g", options }) }).then((r) => r.status);
   assert.equal(await start({ only: ["nobody"] }), 400);
   assert.equal(await start({ nope: true }), 400);
   assert.equal(await start({ only: ["claude-opus-5-5"], harshTests: false }), 202);
   assert.equal(await start(), 202);
   assert.deepEqual(sent.map((s) => s.options), [{ only: ["claude-opus-5-5"], harshTests: false }, undefined]);
+  own.closeAllConnections(); own.close();
+});
+
+test("a job that can't start says why", async () => {
+  let says = "ok";
+  const own = await startServer(0, { t3: async () => { if (says !== "ok") throw new Error(says); return says; } });
+  const start = (project) => fetch(`http://127.0.0.1:${own.address().port}/api/runs`, { method: "POST", headers: { "X-MnM": "1" }, body: JSON.stringify({ project, goal: "g" }) }).then(async (r) => [r.status, await r.json()]);
+  assert.deepEqual(await start(folder({ a: "1" })), [400, { error: "This folder isn't a git project. Choose another one.", advice: true }]);
+  const bare = folder({ a: "1" });
+  execFileSync("git", ["init", "--quiet"], { cwd: bare });
+  assert.match((await start(bare))[1].error, /no commits yet/);
+  const project = repo({ a: "1" });
+  assert.equal((await start(project))[0], 202);
+  says = "T3 Code isn't open";
+  assert.deepEqual(await start(project), [502, { error: "T3 Code isn't open" }]);
+  own.closeAllConnections(); own.close();
+});
+
+test("the panel can ask for a newer version without installing it, and hears why an update can't start", async () => {
+  const did = [], now = { commit: "a".repeat(40), current: false, newer: null };
+  const update = {
+    state: () => now, ask: async (o) => { did.push(["look", o.again]); now.current = true; },
+    updateNow: async () => { did.push(["install"]); throw Object.assign(new Error("A job is going on."), { status: 409 }); },
+  };
+  const own = await startServer(0, { update }), to = (method, path, headers = { "X-MnM": "1" }) => fetch(`http://127.0.0.1:${own.address().port}/api/update${path}`, { method, headers, ...(method === "POST" && { body: "{}" }) }).then(async (r) => [r.status, await r.json()]);
+  assert.deepEqual(await to("GET", ""), [200, now]);
+  assert.deepEqual(did, [], "opening Settings asks nobody");
+  assert.equal((await to("POST", "/check"))[1].current, true);
+  assert.deepEqual(await to("POST", ""), [409, { error: "A job is going on." }]);
+  assert.deepEqual(did, [["look", true], ["install"]]);
+  assert.equal((await to("POST", "", {}))[0], 403);
   own.closeAllConnections(); own.close();
 });
 

@@ -1,42 +1,23 @@
 // One AI up close: who it is, what it did, and a box to talk to it.
-import { ArrowUpIcon } from "lucide-react";
-import { useState } from "react";
-
-import { api } from "./api";
 import { colorOf, modelName } from "./brands";
 import { standing, type Orb } from "./cast";
 import { Doing } from "./Doing";
 import { formatDuration } from "./plain";
 import type { RunState } from "./reducer";
+import { Say } from "./Say";
 import { Sheet } from "./Sheet";
-import { useInspectorUi } from "./store";
-import { AiLogo, Switch } from "./ui";
+import { AiLogo } from "./ui";
 
 function Talk({ who, busy, runId, talk }: { who: string; busy: boolean; runId: string; talk: RunState["talk"] }) {
-  const base = useInspectorUi((s) => s.baseUrl);
-  const [text, setText] = useState("");
-  const [always, setAlways] = useState(false);
-  const [state, setState] = useState<"" | "sending" | "failed">("");
   const said = talk.filter((t) => t.who === who || t.who === "all");
-  const waiting = !busy && said.at(-1)?.mine === true;
-  const send = async () => {
-    if (!text.trim() || state === "sending") return;
-    setState("sending");
-    try {
-      await api.tell(base, runId, who, text.trim(), always);
-      setText("");
-      setAlways(false);
-      setState("");
-    } catch {
-      setState("failed");
-    }
-  };
+  // Nobody answers what was said to everyone.
+  const waiting = !busy && talk.findLast((t) => t.who === who)?.mine === true;
   return (
     <>
       {said.map((t, i) => (
         <div key={i} className={t.mine ? "m-msg me" : "m-msg"}>
           <div>
-            {t.mine && t.from !== "The user" ? <small>{t.from}</small> : null}
+            {t.mine && t.from !== "The user" ? <small>{t.from}</small> : t.who === "all" ? <small>To everyone</small> : null}
             <p>{t.text}</p>
           </div>
         </div>
@@ -50,42 +31,9 @@ function Talk({ who, busy, runId, talk }: { who: string; busy: boolean; runId: s
           </span>
         </div>
       ) : null}
-      <form
-        className="m-box"
-        style={{ marginTop: 16 }}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void send();
-        }}
-      >
-        <textarea
-          rows={1}
-          aria-label={`Message to ${who}`}
-          placeholder={`Message ${who}`}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-            e.preventDefault();
-            void send();
-          }}
-        />
-        <button type="submit" className="m-send" aria-label="Send" disabled={!text.trim() || state === "sending"}>
-          <ArrowUpIcon />
-        </button>
-      </form>
-      {text.trim() ? (
-        <div className="m-row" style={{ padding: "8px 0" }}>
-          <span className="grow">
-            Always
-            <small>Keep this as a rule for this project</small>
-          </span>
-          <Switch on={always} label="Always" onChange={setAlways} />
-        </div>
-      ) : null}
-      <p className="m-note" role={state === "failed" ? "alert" : undefined}>
-        {state === "failed" ? "That didn't go through. Try again." : busy ? "Busy right now. They read it at their next step." : "They answer here, and the team hears it too."}
-      </p>
+      <div style={{ marginTop: 16 }}>
+        <Say to={who} name={who} runId={runId} note={busy ? "Busy right now. They read it at their next step." : "They answer here, and the team hears it too."} />
+      </div>
     </>
   );
 }

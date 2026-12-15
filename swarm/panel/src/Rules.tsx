@@ -2,7 +2,7 @@
 import { PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { Group } from "./Choices";
 import { folderName, useHost } from "./host";
 import { useInspectorUi } from "./store";
@@ -11,24 +11,45 @@ import { useMountEffect } from "./useMountEffect";
 
 const INFO = { text: "Say it once and every AI hears it in every run of this project. What you tell an AI with \"Always\" on lands here too, and so do sentences that start with \"always\", \"never\" or \"from now on\"." };
 
-export function Rules() {
+export function Rules({ onChooseProject }: { onChooseProject: () => void }) {
   const chosen = useInspectorUi((s) => s.project);
   const { current } = useHost();
   const project = chosen ?? current;
-  return project ? <List key={project} project={project} /> : null;
+  return project ? <List key={project} project={project} onChooseProject={onChooseProject} /> : <NoProject text="Rules belong to a project. Choose a project first." onChoose={onChooseProject} />;
 }
 
-function List({ project }: { project: string }) {
+function NoProject({ text, onChoose }: { text: string; onChoose: () => void }) {
+  return (
+    <>
+      <Group name="Your rules" info={INFO} />
+      <div className="m-list">
+        <div className="m-row">
+          <span className="grow">
+            <small>{text}</small>
+          </span>
+          <button type="button" className="m-done" onClick={onChoose}>
+            Choose
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function List({ project, onChooseProject }: { project: string; onChooseProject: () => void }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const [rules, setRules] = useState<ReadonlyArray<Rule>>([]);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
+  const [noGit, setNoGit] = useState(false);
   const show = async (ask: Promise<{ rules: ReadonlyArray<Rule> }>, failed: string) => {
     try {
       setRules((await ask).rules);
       setError("");
       return true;
     } catch (e) {
+      // Only git projects have a notebook for rules.
+      if (!failed && e instanceof ApiError && e.status === 400) setNoGit(true);
       setError(e instanceof Error && failed ? e.message : failed);
       return false;
     }
@@ -37,6 +58,7 @@ function List({ project }: { project: string }) {
   const add = async () => {
     if (text.trim() && (await show(api.addRule(base, project, text.trim()), "That wasn't saved. Try again."))) setText("");
   };
+  if (noGit) return <NoProject text={`Rules belong to a git project, and ${folderName(project)} isn't one. Choose another one.`} onChoose={onChooseProject} />;
   return (
     <>
       <Group name={`Your rules for ${folderName(project)}`} info={INFO} />
