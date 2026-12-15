@@ -1,8 +1,10 @@
 // MnM swarm: a council plans and reviews, managers split the work, cheap workers write it, plain code checks it.
 // Runs on T3 Code's workflow engine. Installed to ~/.t3/workflows/ with its helpers in ~/.t3/workflows/mnm/.
 import * as B from "./mnm/briefs.mjs";
-import { loadConfig, userRules } from "./mnm/config.mjs";
+import { loadConfig, merge, userRules } from "./mnm/config.mjs";
 import { failures, detect, runChecks } from "./mnm/gates.mjs";
+import { survivors } from "./mnm/mutate.mjs";
+import * as N from "./mnm/notes.mjs";
 import { isLimit, pause, readModels } from "./mnm/providers.mjs";
 import * as R from "./mnm/repo.mjs";
 import { choose, menu, rank } from "./mnm/router.mjs";
@@ -35,17 +37,17 @@ const Found = talk({ found: list(S.Struct({ what: Text, where: Text, effect: Tex
 const posts = S.optional(list(S.Struct({ to: Text, text: Text })));
 const Split = talk({ tasks: list(Task), posts });
 const Checked = talk({ fixes: list(Task), posts });
-const Work = S.Struct({ worktree: Text, summary: Text, tell: S.optional(Text), blocked: S.optional(Text) });
+const Work = S.Struct({ worktree: Text, summary: Text, tell: S.optional(Text), learned: S.optional(Text), blocked: S.optional(Text) });
 const Evil = S.Struct({ worktree: Text, summary: Text, command: Text, blocked: S.optional(Text) });
 const Ruling = talk({ wrongTests: list(S.Struct({ file: Text, reason: Text })), fix: Text });
 const Review = talk({
   verdict: S.Literals(["PASS", "FIX"]),
-  findings: list(S.Struct({ file: Text, line: S.Number, problem: Text, proof: Text })),
+  findings: list(S.Struct({ file: Text, line: S.Number, problem: Text, proof: Text, missing: S.optional(S.Boolean) })),
 });
 const Verdicts = talk({ verdicts: list(S.Struct({ n: S.Number, real: S.Boolean, reason: Text })) });
 const Result = S.Struct({
   branch: Text, ok: S.Boolean, summary: Text, size: Text, checks: list(Text), unfinished: list(Text),
-  droppedTests: list(Text), openFindings: list(Text), notes: list(Text),
+  droppedTests: list(Text), openFindings: list(Text), notes: list(Text), unproven: list(Text),
 });
 
 const io = (f) => Effect.tryPromise({ try: f, catch: (e) => new Error(String(e?.message ?? e)) });
@@ -57,8 +59,8 @@ const runName = (id) => slug(id).slice(-12).replace(/^-/, "");
 const clip = (s, n = 300) => String(s ?? "").slice(0, n);
 const count = (n, what) => `${n || "no"} ${what}${n === 1 ? "" : "s"}`;
 
-async function ranked(role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need) {
-  const base = loadConfig(), config = effort ? { ...base, effort: { ...base.effort, [role]: effort } } : base;
+async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need) {
+  const config = effort ? { ...base, effort: { ...base.effort, [role]: effort } } : base;
   return rank({ role, difficulty, need, avoidFamilies, exclude, config, models: readModels(), aa: await loadAA(), record: readRecord() });
 }
 
@@ -89,17 +91,22 @@ const swarm = Effect.fn(function* (payload, run) {
 
   const start = yield* code("start", async () => {
     const repo = await R.open(payload.project, id);
+    const config = merge(loadConfig(), payload.options), blobs = await R.blobs(repo.main.dir);
+    const recall = (as) => N.recall(repo.root, { as, text: goal, blobs, skipRun: id });
+    const book = { plan: recall("plan"), judge: recall("judge") };
+    N.write(repo.root, { kind: "goal", text: goal, by: "the user", run: id, proven: true });
     const d = detect(repo.main.dir);
     log({ type: "start", goal, project: repo.root, branch: repo.main.branch, runId: run.id, plain: "Started. Your own files stay untouched; the work happens in a copy." });
-    return { ...repo, checks: d.checks.map((c) => c.name), missing: d.missing, config: loadConfig(), rules: userRules(repo.root) };
+    return { ...repo, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, rules: userRules(repo.root) };
   });
   const { root, main, config } = start;
+  const jot = (n, blobs) => N.write(root, { run: id, ...n }, blobs);
 
   /** Picks a model with code, honouring an AI's choice when it is on the shortlist. */
   const pick = (name, role, o = {}) => code(`pick ${name}`, async () => {
-    const rows = await ranked(role, o.difficulty, o.avoid, o.exclude, o.effort, o.need);
+    const rows = await ranked(config, role, o.difficulty, o.avoid, o.exclude, o.effort, o.need);
     const c = choose(rows, o.wanted);
-    if (!c && !o.optional) throw new Error(`No ${role} model is available. Check which providers are on in T3 Code, their quota, and ~/.mnm/swarm.json.`);
+    if (!c && !o.optional) throw new Error(`No ${role} model is available. Check which models this run may use, which providers are on in T3 Code, and their quota.`);
     const facts = menu(rows).split("\n").find((l) => l.startsWith(`- ${c?.id}: `))?.slice(c.id.length + 4).replace(/^code's pick, /, "");
     if (c && o.who) log({ type: "thinking", who: o.who, model: c.id, plain: `The ${o.who} is thinking.` });
     return c && { ...c, why: `${c.honoured ? "The planner chose it" : "Best score for this kind of job"}: ${facts}` };
@@ -109,7 +116,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const read = Effect.fn(function* (name, role, label, brief, returns, o = {}) {
     const m = o.after?.m ?? (yield* pick(name, role, { ...o, who: label }));
     const r = yield* agent.try(name, {
-      brief: brief + B.rules(start.rules) + (config.plain ? B.SAY : ""), returns, timeout: o.timeout ?? "30 minutes",
+      brief: brief + (o.after ? "" : B.ROLE + B.rules(start.rules) + B.notebook(start.book[o.book ?? "plan"])) + (config.plain ? B.SAY : ""), returns, timeout: o.timeout ?? "30 minutes",
       ...(o.after ? { thread: o.after.thread } : {
         project: root, model: m.model, title: label, workspace: { type: "worktree", baseRef: main.branch, startFromOrigin: false },
       }),
@@ -124,6 +131,7 @@ const swarm = Effect.fn(function* (payload, run) {
 
   /** Null when nobody answered in time or the user left it to us. */
   const askUser = Effect.fn(function* (wait, question, options) {
+    if (!config.ask) return null;
     const choices = [...new Set(options)];
     const e = { type: "question", id: slug(wait), wait, title: question, choices };
     yield* code(`open ${wait}`, async () => log({ ...e, state: "open", plain: `Question for you: ${question}` }));
@@ -136,14 +144,15 @@ const swarm = Effect.fn(function* (payload, run) {
   const opening = Effect.gen(function* () {
     yield* phase("questions", "Looking at your project and working out what to ask you.");
     const asked = yield* read("questioner", "manager", "Questioner", B.questioner(goal), Questions, { effort: config.council.effort.quick, timeout: "10 minutes" });
-    const size = asked.value?.size ?? "normal", why = asked.value?.why ?? "Nobody could size it, so it is treated as normal.";
+    const set = config.size !== "auto";
+    const size = set ? config.size : asked.value?.size ?? "normal", why = set ? "You set the size." : asked.value?.why ?? "Nobody could size it, so it is treated as normal.";
     yield* phase("plan", `This looks like a ${size} job. ${why}`, { size, why });
     const questions = (asked.value?.questions ?? []).slice(0, 5).filter((q) => q.choices.length >= 2);
 
     // 2. Nothing below waits for the user: the plan is drafted on the suggested answers, and only a different answer reopens it.
     const menus = code("shortlists", async () => ({
-      manager: menu(await ranked("manager")), easy: menu(await ranked("worker", "easy")),
-      medium: menu(await ranked("worker", "medium")), hard: menu(await ranked("worker", "hard")),
+      manager: menu(await ranked(config, "manager")), easy: menu(await ranked(config, "worker", "easy")),
+      medium: menu(await ranked(config, "worker", "medium")), hard: menu(await ranked(config, "worker", "hard")),
     }));
     const council = Effect.gen(function* () {
       const m = yield* menus;
@@ -177,6 +186,7 @@ const swarm = Effect.fn(function* (payload, run) {
       Effect.all(questions.map((q, i) => askUser(`question ${i + 1}`, q.question, [...q.choices.slice(0, 4), "You decide"])), { concurrency: "unbounded" }),
       council,
     ], { concurrency: 2 });
+    yield* code("note answers", async () => questions.forEach((q, i) => replies[i] && jot({ kind: "decision", text: `${q.question} ${replies[i].choice}`, why: replies[i].reason, by: "the user", proven: true })));
     const told = (a) => `${a.choice}${a.reason ? ` (${a.reason})` : ""}`;
     return {
       ...c, size,
@@ -185,7 +195,7 @@ const swarm = Effect.fn(function* (payload, run) {
     };
   });
   const [known, { menus, scout, lead, points, size, answers, changed }] = yield* Effect.all([
-    code("checks before", async () => (await runChecks(main.dir)).results.filter((r) => !r.ok).map((r) => r.name)), opening,
+    code("checks before", async () => Object.fromEntries((await runChecks(main.dir)).results.filter((r) => !r.ok).map((r) => [r.name, r.failing ?? null]))), opening,
   ], { concurrency: 2 });
   if (scout?.stop) return yield* stop(`You stopped it: ${scout.stop}`);
   if (!lead.value?.lanes.length) return yield* stop(`No plan: ${lead.reason ?? "the Lead returned no work"}`);
@@ -198,12 +208,16 @@ const swarm = Effect.fn(function* (payload, run) {
       plan = s.value;
       yield* code("log rulings", async () => s.value.rulings.forEach((r) => {
         const p = points[r.n - 1];
+        if (p && r.stance === "dispute") jot({ kind: "decision", text: `Kept the plan on ${p.about}, although the ${p.from} said: ${p.text}`, why: r.text, by: "the Lead" });
         if (p) log({ type: "debate", from: "Lead", to: p.from, stance: r.stance, about: p.about, text: r.text, plain: `The Lead ${r.stance === "dispute" ? "kept the plan" : "changed the plan"} on ${p.about}.` });
       }));
     }
   }
-  const extras = plan === lead.value ? [...changed.map((c) => `The user decided: ${c}`), ...points.filter((p) => p.stance === "refine").map((p) => `${p.about}: ${p.text}`)] : [];
-  const contract = plan.contract + (extras.length ? `\n\nAlso agreed (this wins over anything above):\n${extras.map((x) => `- ${x}`).join("\n")}` : "");
+  // Nobody reviewed an improvement, so it fills gaps but can't overrule the plan. What the user said can.
+  const part = (title, xs) => (xs.length ? `\n\n${title}\n${xs.map((x) => `- ${N.flat(x, 600)}`).join("\n")}` : "");
+  const fresh = plan === lead.value;
+  const contract = plan.contract + part("The user decided (this wins over anything above):", fresh ? changed : [])
+    + part("Details from the council (where one contradicts the contract above, the contract wins):", fresh ? points.filter((p) => p.stance === "refine").map((p) => `${p.about}: ${p.text}`) : []);
   const { acceptance } = plan;
   const lanes = plan.lanes.slice(0, 4).map((l, i) => ({ ...l, id: `${i + 1}-${slug(l.id)}` }));
   const effort = config.council.effort[size];
@@ -224,7 +238,7 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   /** One writing job: agent works in its own copy, code checks it, one retry, then a stronger model. */
-  const job = Effect.fn(function* (name, { lane = "council", brief, target, difficulty, wanted, label, checks = {}, tell }) {
+  const job = Effect.fn(function* (name, { lane = "council", brief, target, difficulty, wanted, label, files = [], checks = {}, tell }) {
     let problem = "", tried = [];
     for (const [round, level] of [difficulty, "hard"].entries()) {
       // The second round goes to a stronger tier.
@@ -234,13 +248,13 @@ const swarm = Effect.fn(function* (payload, run) {
       const why = round ? `The first try failed, so a stronger model took over. ${m.why}` : m.why;
       const event = { type: "job", job: name, lane, label, model: m.id, difficulty: level, why };
       // Messages are read here, inside a step, so a replay sees the same ones.
-      const { t0, news } = yield* code(`clock ${name} ${round}`, async () => {
+      const { t0, news, book } = yield* code(`clock ${name} ${round}`, async () => {
         log({ ...event, state: "working", text: "", plain: `Working on: ${label}.` });
-        return { t0: Date.now(), news: R.board(id, lane) };
+        return { t0: Date.now(), news: R.board(id, lane), book: N.recall(root, { as: "build", text: label, files, blobs: await R.blobs(target.dir), size: 900 }) };
       });
       let turn = yield* agent.try(`${name} ${round}`, {
         project: root, model: m.model, title: label, returns: Work, timeout: "45 minutes",
-        brief: brief + B.rules(start.rules) + B.news(news) + (round && problem ? `\n\n# A first attempt failed. Avoid this:\n${problem}` : ""),
+        brief: brief + B.ROLE + B.rules(start.rules) + B.notebook(book) + B.news(news) + (round && problem ? `\n\n# A first attempt failed. Avoid this:\n${problem}` : ""),
         workspace: { type: "worktree", baseRef: target.branch, startFromOrigin: false },
       });
       for (let n = 0; n < 2; n++) {
@@ -249,7 +263,7 @@ const swarm = Effect.fn(function* (payload, run) {
           if (turn.outcome !== "done") r = { ok: false, problem: turn.reason, dead: true };
           else if (turn.value.blocked) r = { ok: false, problem: `Blocked: ${turn.value.blocked}`, dead: true };
           else {
-            r = await R.inspect(root, turn.value.worktree, target.branch, label, { known, ...checks })
+            r = await R.inspect(root, turn.value.worktree, target.branch, label, { known, expect: start.checks, mine: start.trees, ...checks })
               .catch((e) => ({ ok: false, problem: e.message }));
             if (r.ok) {
               const merged = await R.mergeInto(target.dir, r.head, `Merge: ${label}`);
@@ -263,6 +277,8 @@ const swarm = Effect.fn(function* (payload, run) {
           if (limited) pause(m.id);
           else if (over) recordJob({ model: m.id, role: "worker", difficulty: level, ok: r.ok, seconds });
           if (r.ok && turn.value.tell) tell?.(turn.value.tell);
+          if (r.ok && turn.value.learned) jot({ kind: "gotcha", text: turn.value.learned, files, by: `a builder (${m.id})` }, await R.blobs(target.dir));
+          if (over && !r.ok && !limited) jot({ kind: "deadend", text: `${label}: ${clip(r.problem, 250)}`, why: `tried by ${m.id}`, files, by: "the checks", proven: turn.outcome === "done" && !turn.value.blocked }, await R.blobs(target.dir));
           log({
             ...event, state: r.ok ? "done" : over ? "failed" : "retrying", text: r.ok ? turn.value.summary : clip(r.problem, 500), seconds, thread: turn.thread?.threadId,
             plain: r.ok ? turn.value.summary : over ? `${label}: this try did not work out.` : `${label}: the checks found a problem, so it is being fixed.`,
@@ -295,7 +311,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const results = yield* Effect.all(order(tasks.slice(0, 8)).map((t) => Effect.gen(function* () {
       yield* Effect.callback((go) => { waiting.push({ needs: t.needs, go }); next(); });
       const r = yield* job(`${l.id} ${kind}${t.key}`, {
-        lane: l.id, label: t.title, difficulty: t.difficulty, wanted: t.model, target, brief: B.worker({ task: t, contract }),
+        lane: l.id, label: t.title, files: t.files, difficulty: t.difficulty, wanted: t.model, target, brief: B.worker({ task: t, contract }),
         tell: (text) => post(l, [{ to: "all", text }]),
       });
       done.add(t.key); free++; next();
@@ -339,17 +355,17 @@ const swarm = Effect.fn(function* (payload, run) {
     const m = yield* pick("breaker", "manager", { need: "tests", who: "Harsh test writer", avoid: [lead.m.family] });
     let r = yield* agent.try("breaker", {
       project: root, model: m.model, title: "Harsh test writer", returns: Evil, timeout: "45 minutes",
-      brief: B.breaker({ goal, contract, acceptance, checks: start.checks }) + B.rules(start.rules),
+      brief: B.breaker({ goal, contract, acceptance, checks: start.checks }) + B.ROLE + B.rules(start.rules) + B.notebook(start.book.judge),
       workspace: { type: "worktree", baseRef: main.branch, startFromOrigin: false },
     });
     // The feature doesn't exist yet, so tests that pass now prove nothing. One chance to fix them.
     const collect = (n) => code(`collect harsh tests ${n}`, async () => {
       let got = { ok: false, problem: r.reason ?? r.value?.blocked ?? "" };
       if (r.outcome === "done" && !r.value.blocked) {
-        const c = await R.collect(root, r.value.worktree, main.branch, "Add harsh tests").catch((e) => ({ changed: [], problem: e.message }));
+        const c = await R.collect(root, r.value.worktree, main.branch, "Add harsh tests", start.trees).catch((e) => ({ changed: [], problem: e.message }));
         got = c.changed.some((f) => f.startsWith(R.EVIL + "/")) ? { ok: true, head: c.head, command: r.value.command } : { ok: false, problem: c.problem ?? "It wrote no tests" };
         if (got.ok) {
-          const before = await runChecks(c.dir, { known, extra: [{ name: "harsh tests", cmd: r.value.command }] });
+          const before = await runChecks(c.dir, { only: true, extra: [{ name: "harsh tests", cmd: r.value.command }] });
           got.weak = before.results.some((x) => x.name === "harsh tests" && x.ok);
           if (got.weak) got.problem = `\`${r.value.command}\` passes although the feature doesn't exist. It may be running no tests at all.`;
         }
@@ -373,10 +389,12 @@ const swarm = Effect.fn(function* (payload, run) {
   unfinished.push(...plan.lanes.slice(4).map((l) => `${l.title}: not started, one run takes at most 4 parts`));
   if (plan === lead.value && points.some((p) => p.stance === "dispute")) notes.push(`The Lead never settled these objections: ${points.filter((p) => p.stance === "dispute").map((p) => p.text).join("; ")}`);
   if (start.dirty) notes.push(`${start.dirty} unsaved change(s) in your folder were not included.`);
-  if (known.length) notes.push(`Already failing before this run: ${known.join(", ")}.`);
+  const unproven = [];
+  if (Object.keys(known).length) notes.push(`Already failing before this run: ${Object.keys(known).join(", ")}.`);
+  if ("test" in known && !known.test) unproven.push("The project's own tests were already failing, so they can't show whether this work broke something.");
   if (evil.off) notes.push("Hidden tests are turned off in your settings.");
-  else if (!evil.ok) notes.push(`The harsh tests could not be written: ${evil.problem}`);
-  if (evil.weak) notes.push("The harsh tests already passed before the work was done, so they prove little.");
+  else if (!evil.ok) unproven.push(`The hidden tests could not be written: ${evil.problem}`);
+  if (evil.weak) unproven.push("The hidden tests already passed before the work was done, so they prove little.");
   for (const [i, b] of built.entries()) {
     const m = yield* code(`join ${lanes[i].id}`, () => R.mergeInto(main.dir, b.target.branch, `Merge: ${lanes[i].title}`));
     if (!m.ok) {
@@ -393,16 +411,18 @@ const swarm = Effect.fn(function* (payload, run) {
   const extra = evil.ok ? [{ name: "harsh tests", cmd: evil.command }] : [];
   const gate = (name) => code(`gate ${name}`, async () => {
     const left = evil.ok ? await R.plantEvil(main.dir, evil.head, dropped.map((d) => d.file)) : 0;
-    const g = await runChecks(main.dir, { known, extra: left ? extra : [] });
+    const g = await runChecks(main.dir, { known, expect: start.checks, extra: left ? extra : [] });
     log({ type: "gate", name, ok: g.ok, results: g.results.map((r) => ({ name: r.name, ok: r.ok })), plain: g.ok ? "All automatic checks passed." : `Not passing yet: ${g.results.filter((r) => !r.ok && !r.known).map((r) => r.name).join(", ")}.` });
-    return { ok: g.ok, problem: failures(g), results: g.results.map((r) => `${r.name}: ${r.ok ? "passed" : r.known ? "was already failing" : "failed"}`) };
+    return { ok: g.ok, problem: failures(g), left, covered: left ? R.promises(main.dir) : [], tested: g.results.some((r) => r.ok && (r.name === "test" || r.name === "harsh tests")), results: g.results.map((r) => `${r.name}: ${r.ok ? "passed" : r.known ? "was already failing" : "failed"}`) };
   });
   const repair = Effect.fn(function* (name, g) {
     for (let n = 1; !g.ok && n <= 2; n++) {
-      const j = yield* read(`judge ${name}${n}`, "council", "Judge", B.judge({ contract, acceptance, log: g.problem }), Ruling, { avoid: [lead.m.family], effort });
+      const j = yield* read(`judge ${name}${n}`, "council", "Judge", B.judge({ contract, acceptance, log: g.problem }), Ruling, { book: "judge", avoid: [lead.m.family], effort });
       if (!j.value) break;
-      for (const w of j.value.wrongTests) if (w.file.startsWith(R.EVIL + "/")) dropped.push(w);
-      if (j.value.fix) yield* job(`repair ${name}${n}`, { label: "Fix failing checks", difficulty: "hard", target: main, brief: B.fixer({ contract, what: j.value.fix }), checks: { known: [...known, "test"] } });
+      const wrong = j.value.wrongTests.filter((w) => w.file.startsWith(R.EVIL + "/"));
+      dropped.push(...wrong);
+      yield* code(`note judge ${name}${n}`, async () => wrong.forEach((w) => jot({ kind: "decision", text: `Dropped the hidden test ${w.file}`, why: w.reason, by: "the Judge" })));
+      if (j.value.fix) yield* job(`repair ${name}${n}`, { label: "Fix failing checks", difficulty: "hard", target: main, brief: B.fixer({ contract, what: j.value.fix }), checks: { known: { ...known, test: null } } });
       g = yield* gate(`${name}${n}`);
     }
     return g;
@@ -417,16 +437,28 @@ const swarm = Effect.fn(function* (payload, run) {
   if (!config.review) notes.push("Review is turned off in your settings, so no AI reviewed this work.");
   else {
     yield* phase("review", "Someone who didn't build it is looking for mistakes.");
+    // What plain code noticed and only a reader can judge: edited tests, promises no test covers, lines no test notices.
+    const watch = yield* code("watch list", async () => {
+      const edited = await R.changedChecks(main.dir, start.base).catch(() => []);
+      const weak = g.ok && g.tested ? await survivors(main.dir, start.base, g.left ? extra : []).catch(() => []) : [];
+      return [
+        ...edited.map((x) => `An earlier check was changed; make sure it still checks as much: ${x}`),
+        ...(g.covered.length ? acceptance.filter((_, i) => !g.covered.includes(i + 1)).map((a) => `No hidden test covers this promise, so check it yourself: ${a}`) : []),
+        ...weak.map((w) => `No test notices when this line is changed: ${w}`),
+      ];
+    });
+    if (watch.length) notes.push(`Pointed out to the reviewers: ${watch.map((w) => clip(w, 160)).join("; ")}`);
     const alone = size === "small";
-    const ctx = { goal, answers, contract, acceptance, base: start.base, alone, board: yield* code("news review", async () => R.board(id)) };
+    const ctx = { goal, answers, contract, acceptance, watch, base: start.base, alone, board: yield* code("news review", async () => R.board(id)) };
     const r1 = yield* pick("reviewer family", "council", { avoid: alone ? [lead.m.family] : [], effort });
     const panel = yield* Effect.all([
-      read("reviewer", "council", "Reviewer", B.reviewer(ctx), Review, { wanted: r1.id, avoid: alone ? [lead.m.family] : [], effort }),
-      ...(alone ? [] : [read("referee", "council", "Referee", B.referee(ctx), Review, { avoid: [r1.family], effort })]),
+      read("reviewer", "council", "Reviewer", B.reviewer(ctx), Review, { book: "judge", wanted: r1.id, avoid: alone ? [lead.m.family] : [], effort }),
+      ...(alone ? [] : [read("referee", "council", "Referee", B.referee(ctx), Review, { book: "judge", avoid: [r1.family], effort })]),
     ], { concurrency: 2 });
-    if (panel.every((r) => !r.value)) notes.push("No reviewer finished, so no AI reviewed this work.");
-    const same = (a, b) => a.file === b.file && Math.abs(a.line - b.line) <= 3;
+    for (const r of panel) if (!r.value) unproven.push(`The ${r.label} did not finish: ${clip(r.reason, 120)}`);
+    const same = (a, b) => !a.missing && !b.missing && a.file === b.file && Math.abs(a.line - b.line) <= 3;
     const all = yield* code("sift findings", async () => panel.flatMap((r, by) => (r.value?.verdict === "FIX" ? R.realFindings(main.dir, r.value.findings).map((f) => ({ ...f, by })) : [])));
+    for (const [by, r] of panel.entries()) if (r.value?.verdict === "FIX" && !all.some((f) => f.by === by)) unproven.push(`The ${r.label} was not satisfied but pointed at nothing that exists: ${clip(r.value.findings.map((f) => f.problem).join("; ") || "no reason given")}`);
     const crossed = yield* Effect.all(panel.map((r, i) => Effect.gen(function* () {
       const theirs = all.filter((f) => f.by !== i && !all.some((o) => o.by === i && same(o, f)));
       if (!theirs.length || !r.value || !r.thread) return [];
@@ -439,25 +471,44 @@ const swarm = Effect.fn(function* (payload, run) {
       return ruled.filter((v) => !v.real);
     })), { concurrency: 2 });
     const refuted = crossed.flat();
+    if (refuted.length) yield* code("note false alarms", async () => refuted.forEach((v) => jot({ kind: "decision", text: `Not a bug: ${v.f.problem}`, why: v.reason, files: [v.f.file], by: "a reviewer" })));
     if (refuted.length) notes.push(`Dropped as false alarms after a second look: ${refuted.map((v) => `${v.f.file}:${v.f.line} ${v.f.problem} (${v.reason})`).join("; ")}`);
     found = all.filter((f, i) => !refuted.some((v) => v.f === f) && !all.slice(0, i).some((o) => o.by !== f.by && same(o, f)));
-  }
-  if (found.length) {
-    const what = found.map((f, i) => `${i + 1}. ${f.file}:${f.line} ${f.problem}\n   Proof: ${f.proof}`).join("\n");
-    const f = yield* job("fix review", { label: "Fix review findings", difficulty: "hard", target: main, brief: B.fixer({ contract, what }) });
-    if (!f.ok) open = found.map((x) => `${x.file}:${x.line} ${x.problem}`);
-    else g = yield* repair("final", yield* gate("final"));
+    // Whoever found a problem decides whether it is gone, not whoever fixed it.
+    for (let n = 1, after = panel; found.length && n <= 2; n++) {
+      const tag = n > 1 ? ` ${n}` : "";
+      const what = found.map((f, i) => `${i + 1}. ${f.file}:${f.line} ${f.problem}\n   Proof: ${f.proof}`).join("\n");
+      const f = yield* job(`fix review${tag}`, { label: "Fix review findings", files: found.map((x) => x.file), difficulty: "hard", target: main, brief: B.fixer({ contract, what }) });
+      if (!f.ok) { open = found.map((x) => `${x.file}:${x.line} ${x.problem}`); break; }
+      g = yield* repair(`final${tag}`, yield* gate(`final${tag}`));
+      const looks = yield* Effect.all(after.map((r, by) => Effect.gen(function* () {
+        const mine = found.filter((x) => x.by === by);
+        if (!mine.length) return { r, still: [] };
+        const c = yield* read(`confirm ${r.label}${tag}`, "council", r.label, B.confirm({ findings: mine, branch: main.branch }), Verdicts, { after: r, timeout: "15 minutes" });
+        if (!c.value) unproven.push(`The ${r.label} did not confirm that the problems are fixed.`);
+        return { r: c.thread ? c : r, still: (c.value?.verdicts ?? []).filter((v) => v.real && mine[v.n - 1]).map((v) => ({ ...mine[v.n - 1], proof: v.reason })) };
+      })), { concurrency: 2 });
+      after = looks.map((l) => l.r);
+      found = looks.flatMap((l) => l.still);
+      open = found.map((x) => `${x.file}:${x.line} ${x.problem}`);
+    }
   }
 
+  if (!g.tested) unproven.push("No test ran on this work.");
+  else if (evil.ok && !g.left) unproven.push("Every hidden test was dropped, so only the project's own tests checked it.");
+
   return yield* code("finish", async () => {
+    if (await R.state(root).then((s) => s !== start.state, () => false)) notes.push("Your own folder changed during this run. If that wasn't you, look at it with git status.");
     if (await R.addCi(main.dir)) notes.push("Added a CI file that runs the same checks on GitHub.");
     const out = {
       branch: main.branch, ok: g.ok && !unfinished.length && !open.length, summary: plan.summary, size: await R.stat(main.dir, start.base),
-      checks: g.results, unfinished, openFindings: open, notes,
+      checks: g.results, unfinished, openFindings: open, notes, unproven,
       droppedTests: dropped.map((d) => `${d.file}: ${d.reason}`),
     };
     log({ type: "phase", phase: "done", plain: "Finished." });
-    log({ type: "end", ...out, plain: out.ok ? `Done, and it passed every check. ${plan.summary}` : "Finished, but not everything works. See what is left below." });
+    const left = [...unfinished, ...open, ...(g.ok ? [] : [`Not passing: ${g.results.filter((r) => r.endsWith(": failed")).join(", ")}`])];
+    jot({ kind: "result", text: `${out.ok ? (unproven.length ? "Built, not fully checked" : "Built and checked") : "Not finished"}: ${plan.summary}`, why: clip([...left, ...unproven].join("; ")), by: "the checks", proven: true });
+    log({ type: "end", ...out, plain: out.ok ? `${unproven.length ? "Done, but it could not be fully checked." : "Done, and it passed every check."} ${plan.summary}` : "Finished, but not everything works. See what is left below." });
     await R.close(root, id);
     return out;
   });
@@ -467,8 +518,10 @@ const swarm = Effect.fn(function* (payload, run) {
 const onEnd = (payload, end) => io(async () => {
   if (end.outcome === "completed") return;
   const id = runName(end.id), summary = end.reason ?? end.outcome;
-  R.note(id, { type: "end", branch: "", ok: false, summary, size: "", checks: [], unfinished: [], droppedTests: [], openFindings: [], notes: [], plain: `Stopped before it was finished. ${summary}` });
+  R.note(id, { type: "end", branch: "", ok: false, summary, size: "", checks: [], unfinished: [], droppedTests: [], openFindings: [], notes: [], unproven: [], plain: `Stopped before it was finished. ${summary}` });
   await R.close(payload.project, id);
+  const root = await R.rootOf(payload.project).catch(() => null);
+  if (root) N.write(root, { kind: "result", text: `Stopped before it was finished: ${payload.goal}`, why: summary, by: "the checks", run: id, proven: true });
 });
 
-export default workflow("mnm-swarm", { version: 2, payload: S.Struct({ project: Text, goal: Text }), returns: Result, concurrency: 2, onEnd }, swarm);
+export default workflow("mnm-swarm", { version: 3, payload: S.Struct({ project: Text, goal: Text, options: S.optional(S.Any) }), returns: Result, concurrency: 2, onEnd }, swarm);

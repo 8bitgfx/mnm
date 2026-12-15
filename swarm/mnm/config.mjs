@@ -25,6 +25,9 @@ export const DEFAULTS = {
   harshTests: true, // hidden tests by another model family
   laneReview: true, // each manager checks its finished part
   review: true, // reviewers read the finished work
+  ask: true, // may ask the user questions; off means the team decides
+  size: "auto", // or small, normal, large
+  only: [], // when not empty, the only models a run may use, for every role
 };
 
 /** What the user told MnM to always or never do, and what they settled for this project. Written by memory.py. */
@@ -40,7 +43,8 @@ export function userRules(root) {
     }
     return [...items.values()].filter((r) => (r.kind === "rule" || r.kind === "decision") && typeof r.text === "string");
   };
-  return [...read(path.join(home(), "rules.jsonl")), ...read(path.join(root, ".mnm", "memory.jsonl"))].slice(-20).map((r) => r.text);
+  // A long project history must never push out what the user said to always do.
+  return [...read(path.join(home(), "rules.jsonl")).slice(-30), ...read(path.join(root, ".mnm", "memory.jsonl")).slice(-20)].map((r) => r.text);
 }
 
 export function merge(base, over) {

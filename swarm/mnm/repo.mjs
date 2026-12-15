@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { home } from "./config.mjs";
 import { git } from "./shell.mjs";
-import { ciFile, detect, dodges, runChecks } from "./gates.mjs";
+import { ciFile, detect, dodges, runChecks, touched } from "./gates.mjs";
 
 const ME = ["-c", "user.name=MnM", "-c", "user.email=mnm@localhost", "-c", "commit.gpgsign=false"];
 export const EVIL = "tests/evil";
@@ -18,12 +18,14 @@ function locked(key, fn) {
   return p;
 }
 
+export const rootOf = (project) => git(project, "rev-parse", "--show-toplevel");
+
 export async function open(project, run) {
   if (!fs.existsSync(project)) throw new Error(`No folder at ${project}`);
   const root = await git(project, "rev-parse", "--show-toplevel").catch(() => { throw new Error(`${project} is not a git repository. Run "git init" and make a first commit.`); });
   const base = await git(root, "rev-parse", "HEAD").catch(() => { throw new Error(`${project} has no commits yet. Make a first commit, so there is something to branch from.`); });
   const dirty = (await git(root, "status", "--porcelain")).split("\n").filter(Boolean).length;
-  return { root, base, dirty, main: await branch(root, run, "main", base) };
+  return { root, base, dirty, trees: await copies(root), state: await state(root), main: await branch(root, run, "main", base) };
 }
 
 export function branch(root, run, name, from) {
@@ -38,12 +40,25 @@ export function branch(root, run, name, from) {
   });
 }
 
-/** Commits what an agent left in its own copy. Refuses a folder that isn't a copy of this project. */
-export async function collect(root, worktree, base, message) {
-  const trees = (await git(root, "worktree", "list", "--porcelain")).split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
-  const dir = trees.find((t) => same(t, worktree));
+const copies = async (root) => (await git(root, "worktree", "list", "--porcelain")).split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
+/** Changes when anything in the user's own folder does. */
+export const state = async (root) => `${await git(root, "rev-parse", "HEAD")}\n${await git(root, "status", "--porcelain")}`;
+/** The project's files with their git ids, so a note can tell whether its files changed. */
+export const blobs = async (dir) => Object.fromEntries((await git(dir, "ls-tree", "-r", "HEAD")).split("\n").filter(Boolean).map((l) => { const [a, f] = l.split("\t"); return [f, a.split(" ")[2]]; }));
+export const changedChecks = async (dir, base) => touched(
+  await git(dir, "diff", "--name-status", `${base}..HEAD`, "--", ".", `:(exclude)${EVIL}`),
+  await git(dir, "show", `${base}:package.json`).catch(() => ""), await git(dir, "show", "HEAD:package.json").catch(() => ""));
+
+/**
+ * Commits what an agent left in its own copy. Refuses a folder that isn't a copy of this project, one that was
+ * there before the run (`mine`, which may hold the user's own work) and the copies this code merges in.
+ */
+export async function collect(root, worktree, base, message, mine = []) {
+  const dir = (await copies(root)).find((t) => same(t, worktree));
   if (!dir) throw new Error(`The agent reported ${worktree}, which is not a copy of this project.`);
   if (same(dir, root)) throw new Error("The agent worked in your own folder instead of its copy.");
+  const ours = path.relative(path.join(home(), "trees"), path.resolve(dir));
+  if (mine.some((t) => same(t, dir)) || (!ours.startsWith("..") && !path.isAbsolute(ours))) throw new Error(`The agent worked in ${worktree}, which is not its own copy.`);
   await git(dir, "add", "-A", "--", ".", ":(exclude).mnm", ":(exclude).drip");
   if (await git(dir, "status", "--porcelain", "--untracked-files=no")) await git(dir, ...ME, "commit", "-q", "-m", message);
   const head = await git(dir, "rev-parse", "HEAD");
@@ -53,7 +68,7 @@ export async function collect(root, worktree, base, message) {
 
 /** Commit, look for dodged checks, then run the real ones. */
 export async function inspect(root, worktree, base, message, opts) {
-  const c = await collect(root, worktree, base, message);
+  const c = await collect(root, worktree, base, message, opts.mine);
   if (!c.changed.length) return { ...c, ok: false, problem: "Nothing was changed." };
   const bad = dodges(await git(c.dir, "diff", `${c.from}..${c.head}`), await git(c.dir, "diff", "--name-status", `${c.from}..${c.head}`));
   if (bad.length) return { ...c, ok: false, problem: `These changes dodge the checks. Fix the cause instead:\n${bad.join("\n")}` };
@@ -83,6 +98,12 @@ export async function plantEvil(dir, commit, drop = []) {
   return fs.existsSync(path.join(dir, EVIL)) ? fs.readdirSync(path.join(dir, EVIL)).length : 0;
 }
 
+/** The numbers of the promises (P1, P2...) that the planted hidden tests name. */
+export function promises(dir) {
+  const at = path.join(dir, EVIL), files = fs.existsSync(at) ? fs.readdirSync(at, { recursive: true }).map((f) => path.join(at, String(f))).filter((f) => fs.statSync(f).isFile()) : [];
+  return [...new Set(files.flatMap((f) => [...fs.readFileSync(f, "utf8").matchAll(/(?<![A-Za-z0-9])P(\d{1,2})(?!\d)/gi)].map((m) => Number(m[1]))))];
+}
+
 export async function addCi(dir) {
   if (!detect(dir).missing.includes("ci")) return false;
   const text = ciFile(dir);
@@ -94,11 +115,12 @@ export async function addCi(dir) {
   return true;
 }
 
-/** Drops findings that point at nothing: a wrong file, or a line past its end. */
+/** Drops findings that point at nothing: a wrong file, or a line past its end. Something missing has no line to point at. */
 export function realFindings(dir, findings) {
   return findings.filter((f) => {
+    if (f.missing) return true;
     const p = path.resolve(dir, f.file);
-    if (!p.startsWith(path.resolve(dir)) || !fs.existsSync(p) || !fs.statSync(p).isFile()) return false;
+    if (!p.startsWith(path.resolve(dir) + path.sep) || !fs.existsSync(p) || !fs.statSync(p).isFile()) return false;
     return f.line >= 1 && f.line <= fs.readFileSync(p, "utf8").split("\n").length;
   });
 }

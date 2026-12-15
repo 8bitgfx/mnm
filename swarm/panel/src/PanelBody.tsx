@@ -2,7 +2,7 @@ import { MessageCircleIcon, PanelRightCloseIcon, SettingsIcon } from "lucide-rea
 import { useState } from "react";
 
 import { colorOf, modelName } from "./brands";
-import { issuesOf, News } from "./Cards";
+import { gapsOf, issuesOf, News } from "./Cards";
 import { cast, headline, progress, type Orb } from "./cast";
 import { Chat } from "./Chat";
 import { Compose } from "./Compose";
@@ -11,6 +11,7 @@ import { formatDuration } from "./plain";
 import { Projects } from "./Projects";
 import { isRunning, openQuestions } from "./reducer";
 import { Settings } from "./Settings";
+import { Setup } from "./Setup";
 import { Sheet } from "./Sheet";
 import { Stage } from "./Stage";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
@@ -43,7 +44,7 @@ function Person({ orb, onClose }: { orb: Orb; onClose: () => void }) {
   );
 }
 
-type Open = "chat" | "settings" | "issues" | "project" | Orb | null;
+type Open = "chat" | "settings" | "issues" | "project" | "setup" | Orb | null;
 
 export function PanelBody() {
   const [sheet, setSheet] = useState<Open>(null);
@@ -103,7 +104,7 @@ export function PanelBody() {
           <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />
         ) : null}
       </div>
-      <Compose runId={runId} onChooseProject={() => setSheet("project")} />
+      <Compose runId={runId} onChooseProject={() => setSheet("project")} onSetup={() => setSheet("setup")} />
       {sheet === "project" ? (
         <Projects
           selected={chosen ?? host.current}
@@ -111,12 +112,13 @@ export function PanelBody() {
           onClose={close}
         />
       ) : null}
+      {sheet === "setup" ? <Setup onClose={close} /> : null}
       {sheet === "chat" ? <Chat run={run} events={events} onClose={close} /> : null}
       {sheet === "settings" ? <Settings onClose={close} /> : null}
       {sheet === "issues" ? (
-        <Sheet title="Problems" onClose={close}>
+        <Sheet title={issuesOf(run).length ? "Problems" : "Not checked"} onClose={close}>
           <div className="m-list">
-            {issuesOf(run).map((t) => (
+            {[...issuesOf(run), ...gapsOf(run)].map((t) => (
               <div key={t} className="m-row">
                 <span className="grow">{t}</span>
               </div>

@@ -41,18 +41,34 @@ export function detect(dir) {
 
 const tail = (s, n = 3500) => (s.length > n ? "…" + s.slice(-n) : s);
 
-/** Runs every check. A check that already failed before the swarm started is reported, not blamed. */
-export async function runChecks(dir, { extra = [], known = [], timeout } = {}) {
-  const { checks, setup } = detect(dir);
+const FAILED = [/^\s*not ok \d+ -? ?(.+)$/, /^\s*[✖✗✘×✕] (.+)$/, /^FAILED (\S+::.+?)(?: - .*)?$/, /^\s*--- FAIL: (\S+)/, /^test (.+) \.\.\. FAILED$/, /^(?:FAIL|ERROR): (.+)$/, /^\s*FAIL\s+(\S+\.[a-z]+.*)$/];
+/** Names of the tests that failed, from the usual runners' output. Empty when the output names none. */
+export const failing = (out, dir = "") => [...new Set(out.replace(/\u001b\[[0-9;]*m/g, "").split("\n").flatMap((l) => {
+  const m = FAILED.map((re) => re.exec(l.trimEnd())).find(Boolean);
+  const name = m?.[1].replaceAll(dir || "\0", "").replace(/\\/g, "/").replace(/\s*[([]?\d[\d.]*\s?m?s[)\]]?/g, "").replace(/\s*# .*$/, "").trim();
+  return name && !/^failing tests:?$/i.test(name) ? [name] : [];
+}))];
+
+/**
+ * Runs every check. `known` says what failed before the swarm started: { check: names of its failing tests, or null }.
+ * Those are reported, not blamed, but a test that only fails now is. `expect` lists checks that must still be there.
+ * `only` runs just the extra checks.
+ */
+export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, timeout } = {}) {
+  const { checks: all, setup } = detect(dir), checks = only ? [] : all;
   for (const s of setup) {
     if (s.unless && has(dir, s.unless)) continue;
     const r = await sh(s.cmd, dir, { timeout });
     if (!r.ok) return { ok: false, results: [{ name: "install", ok: false, log: tail(r.out) }] };
   }
-  const results = [];
+  const results = only ? [] : expect.filter((n) => !all.some((c) => c.name === n))
+    .map((name) => ({ name, ok: false, log: `The project had a "${name}" check before this work, and now it is gone. Bring it back.` }));
   for (const c of [...checks, ...extra]) {
     const r = await sh(c.cmd, dir, { timeout });
-    results.push({ name: c.name, cmd: c.cmd, ok: r.ok, known: !r.ok && known.includes(c.name), log: r.ok ? "" : tail(r.out) });
+    const names = r.ok ? [] : failing(r.out, dir), before = known[c.name];
+    const fresh = before?.length && names.length ? names.filter((n) => !before.includes(n)) : [];
+    results.push({ name: c.name, cmd: c.cmd, ok: r.ok, known: !r.ok && c.name in known && !fresh.length, failing: names.length ? names : null,
+      log: r.ok ? "" : (fresh.length ? `These failed only after this work:\n${fresh.slice(0, 30).join("\n")}\n\n` : "") + tail(r.out) });
   }
   return { ok: results.every((r) => r.ok || r.known), results };
 }
@@ -60,10 +76,11 @@ export async function runChecks(dir, { extra = [], known = [], timeout } = {}) {
 export const failures = (g) => g.results.filter((r) => !r.ok && !r.known)
   .map((r) => `### ${r.name} failed${r.cmd ? ` (${r.cmd})` : ""}\n${r.log}`).join("\n\n");
 
-const isTest = (f) => /(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\.[a-z]+$|(^|\/)test_[^/]+\.py$|_test\.(go|py)$/i.test(f);
+export const isTest = (f) => /(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\.[a-z]+$|(^|\/)test_[^/]+\.py$|_test\.(go|py)$/i.test(f);
 const DODGES = [
   [/\b(it|test|describe)\.(skip|only|todo)\b|\bx(it|describe)\(/, "skips or isolates tests"],
   [/@pytest\.mark\.(skip|xfail)|@unittest\.skip|pytest\.skip\(/, "skips tests"],
+  [/\b(skip|todo)\s*:\s*(true|["'`])/, "skips tests", { test: (f) => isTest(f) }],
   [/eslint-disable|@ts-nocheck|@ts-ignore|#\s*noqa|#\s*type:\s*ignore|#\[allow\(/, "turns off a lint or type rule"],
   [/\|\|\s*true\b.*$/, "ignores a failing command", /package\.json|\.ya?ml/],
 ];
@@ -72,7 +89,8 @@ const DODGES = [
 export function dodges(diff, nameStatus) {
   const out = [];
   for (const l of nameStatus.split("\n")) {
-    const [s, f] = l.split("\t");
+    const [s, f, to] = l.split("\t");
+    if (s[0] === "R" && isTest(f) && !isTest(to)) out.push(`${f}: renames a test file so it no longer runs`);
     if (s === "D" && isTest(f)) out.push(`${f}: deletes a test file`);
   }
   let file = "";
@@ -81,6 +99,16 @@ export function dodges(diff, nameStatus) {
     else if (l.startsWith("+")) for (const [re, why, only] of DODGES) if (re.test(l) && (!only || only.test(file))) out.push(`${file}: ${why}: ${l.slice(1).trim().slice(0, 120)}`);
   }
   return [...new Set(out)];
+}
+
+/** Earlier tests and check commands this work changed. Often right, sometimes how a check gets weakened, so a reviewer looks. */
+export function touched(nameStatus, before, after) {
+  const scripts = (t) => { try { return JSON.parse(t).scripts ?? {}; } catch { return {}; } };
+  const a = scripts(before), b = scripts(after);
+  return [
+    ...nameStatus.split("\n").map((l) => l.split("\t")).filter(([s, f]) => /^[MR]/.test(s) && isTest(f)).map(([, f]) => `${f} was edited`),
+    ...["lint", "typecheck", "type-check", "check-types", "build", "test"].filter((k) => a[k] && a[k] !== b[k]).map((k) => `"${k}" was \`${a[k]}\`, now \`${b[k] ?? "gone"}\``),
+  ];
 }
 
 /** A CI file that runs the same checks, for projects that have none. */

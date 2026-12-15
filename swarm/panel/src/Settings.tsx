@@ -17,20 +17,20 @@ const ROLES = [
 
 // One choice instead of five reasoning settings.
 type Effort = SwarmConfig["effort"];
-const POWER: ReadonlyArray<readonly [string, Effort]> = [
+export const POWER: ReadonlyArray<readonly [string, Effort]> = [
   ["Fast", { council: "medium", manager: "low", worker: { easy: "low", medium: "low", hard: "medium" } }],
   ["Balanced", { council: "high", manager: "medium", worker: { easy: "low", medium: "medium", hard: "high" } }],
   ["Best", { council: "max", manager: "high", worker: { easy: "low", medium: "medium", hard: "high" } }],
 ];
-const sameEffort = (a: Effort, b: Effort) =>
+export const sameEffort = (a: Effort, b: Effort) =>
   a.council === b.council &&
   a.manager === b.manager &&
   a.worker.easy === b.worker.easy &&
   a.worker.medium === b.worker.medium &&
   a.worker.hard === b.worker.hard;
 
-const slug = (id: string) => id.slice(id.indexOf(":") + 1);
-const matches = (pattern: string, model: string) =>
+export const slug = (id: string) => id.slice(id.indexOf(":") + 1);
+export const matches = (pattern: string, model: string) =>
   new RegExp(
     `^${pattern
       .split("*")

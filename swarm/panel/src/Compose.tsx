@@ -1,14 +1,17 @@
-import { ArrowUpIcon, ChevronsUpDownIcon, FolderIcon, SquareIcon } from "lucide-react";
+import { ArrowUpIcon, ChevronsUpDownIcon, FolderIcon, SlidersHorizontalIcon, SquareIcon } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "./api";
 import { folderName, useHost } from "./host";
 import { refreshRuns } from "./live";
 import { isRunning } from "./reducer";
+import { setupLabel } from "./Setup";
 import { useInspectorData, useInspectorUi } from "./store";
 
 /** One box: type what you want, or stop what is running. Same height either way, so nothing jumps. */
-export function Compose({ runId, onChooseProject }: { runId: string | null; onChooseProject: () => void }) {
+export function Compose(props: { runId: string | null; onChooseProject: () => void; onSetup: () => void }) {
+  const { runId, onChooseProject } = props;
+  const options = useInspectorUi((s) => s.options);
   const base = useInspectorUi((s) => s.baseUrl);
   const chosen = useInspectorUi((s) => s.project);
   const selectRun = useInspectorUi((s) => s.selectRun);
@@ -30,7 +33,8 @@ export function Compose({ runId, onChooseProject }: { runId: string | null; onCh
       return true;
     } catch (e) {
       const off = e instanceof Error && /workflow/i.test(e.message);
-      setError(off ? "Turn on Workflows first, in T3's Settings under Labs." : oops);
+      const nobody = e instanceof Error && /^None of the AIs/.test(e.message);
+      setError(nobody ? "The AIs you picked can't work right now. Pick more under Setup." : off ? "Turn on Workflows first, in T3's Settings under Labs." : oops);
       return false;
     } finally {
       setBusy(false);
@@ -40,7 +44,7 @@ export function Compose({ runId, onChooseProject }: { runId: string | null; onCh
     if (!up || busy || !goal.trim()) return;
     if (!project) return onChooseProject();
     const ok = await attempt(
-      () => api.start(base, project, goal.trim()),
+      () => api.start(base, project, goal.trim(), Object.keys(options).length ? options : undefined),
       "Couldn't start. Is this folder a git project?",
     );
     if (!ok) return;
@@ -68,11 +72,19 @@ export function Compose({ runId, onChooseProject }: { runId: string | null; onCh
           {error}
         </p>
       ) : null}
+      <div className="m-tools">
       <button type="button" className="m-folder" disabled={running} onClick={onChooseProject}>
         <FolderIcon aria-hidden />
         <span className="m-one">{project ? folderName(project) : "Choose a project"}</span>
         {running ? null : <ChevronsUpDownIcon aria-hidden />}
       </button>
+      {running ? null : (
+        <button type="button" className="m-folder" disabled={!up} aria-label={`Setup for this job: ${setupLabel(options)}`} onClick={props.onSetup}>
+          <SlidersHorizontalIcon aria-hidden />
+          <span className="m-one">{setupLabel(options)}</span>
+        </button>
+      )}
+      </div>
       <div className="m-box">
         {running ? (
           <p className="m-one" title={run.goal ?? undefined}>

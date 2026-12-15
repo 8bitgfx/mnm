@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { cast } from "./src/cast";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
 import { toggleModel } from "./src/Settings";
+import { change, setupLabel } from "./src/Setup";
 import type { SwarmEvent } from "./src/types";
 
 const t = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
@@ -78,5 +79,13 @@ describe("the stage and settings", () => {
     const models = ["claude-opus-5", "claude-opus-6", "gemini-4"];
     assert.deepEqual(toggleModel(["claude-*", "gpt-*"], models, "claude-opus-5"), ["claude-opus-6", "gpt-*"]);
     assert.deepEqual(toggleModel(["claude-*"], models, "gemini-4"), ["claude-*", "gemini-4"]);
+  });
+});
+
+describe("setup for a job", () => {
+  it("drops what was put back and says what is different", () => {
+    assert.deepEqual(change({ size: "small", review: false }, { review: undefined }), { size: "small" });
+    assert.equal(setupLabel({}), "Usual setup");
+    assert.equal(setupLabel({ only: ["a", "b"], size: "large", review: false, council: { debate: false } }), "2 AIs, Big, 2 off");
   });
 });

@@ -41,6 +41,21 @@ test("config: unknown keys and wrong types are rejected, only overrides are stor
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "swarm.json"), "utf8")), { workers: 2, roles: { worker: ["*deepseek*"] } });
 });
 
+test("a run's own settings are checked before it starts, and go along with it", async () => {
+  const caches = path.join(dir, "caches"), sent = [];
+  fs.mkdirSync(caches);
+  fs.writeFileSync(path.join(caches, "c.json"), JSON.stringify({ enabled: true, status: "ready", instanceId: "c", models: [{ slug: "claude-opus-5-5" }] }));
+  process.env.MNM_T3_CACHES = caches;
+  const own = await startServer(0, { t3: async (a) => { sent.push(JSON.parse(a.at(-1))); return "ok"; } });
+  const start = (options) => fetch(`http://127.0.0.1:${own.address().port}/api/runs`, { method: "POST", headers: { "X-MnM": "1" }, body: JSON.stringify({ project: dir, goal: "g", options }) }).then((r) => r.status);
+  assert.equal(await start({ only: ["nobody"] }), 400);
+  assert.equal(await start({ nope: true }), 400);
+  assert.equal(await start({ only: ["claude-opus-5-5"], harshTests: false }), 202);
+  assert.equal(await start(), 202);
+  assert.deepEqual(sent.map((s) => s.options), [{ only: ["claude-opus-5-5"], harshTests: false }, undefined]);
+  own.closeAllConnections(); own.close();
+});
+
 test("a run id cannot leave the runs folder", async () => {
   fs.writeFileSync(path.join(dir, "secret.jsonl"), '{"type":"start"}\n');
   for (const id of ["..%2Fsecret", "%2e%2e%2fsecret", "a.b", "A", "x".repeat(65), "%ZZ"])
