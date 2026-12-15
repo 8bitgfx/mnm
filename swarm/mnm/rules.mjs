@@ -14,8 +14,8 @@ const NOT = /\?$|^(?:please\s+)?never ?mind\b/i;
 export const findRules = (text) => String(text ?? "").split(/(?<=[.!?])\s+|[\r\n]+/).map((s) => s.trim().replace(/^[-*]\s+/, ""))
   .filter((s) => s.split(/\s+/).length >= 3 && !NOT.test(s) && (START.test(s) || INSIDE.test(s)));
 
-/** Oldest first, so a newer rule stands below the one it overrules. */
-export const rules = (root) => N.all(root).filter((n) => n.kind === "rule");
+/** Oldest first, so a newer rule stands below the one it overrules. Only from this computer: a repo can bring notes, but never orders. */
+export const rules = (root) => N.own(root).filter((n) => n.kind === "rule");
 
 const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 

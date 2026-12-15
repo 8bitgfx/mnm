@@ -208,3 +208,16 @@ When the Scout finds a project that would really help, you get a question with i
 Each project has one. Code writes down your goal and answers, the Lead's rulings, what nobody could get working, what is still open, dropped tests, false alarms and how each run ended. A builder may add one trap it hit, which stays marked as unchecked. Nobody gets the whole book: planners and builders get the few notes that fit their job. Those who judge the work only see what you said, so a builder can't talk them round.
 
 `mnm swarm notes [<folder>]` prints it, `--forget <id>` removes a note.
+
+### Share notes in the repo
+
+Two computers, or a friend on the same project? Turn on **Share notes in this repo** in Settings, or `mnm swarm notes <folder> --share on`. It is off until you do, and counts for one project on one computer.
+
+- The notes go in `mnm-notes/`, a text file for each run and a line for each note. They travel with your normal commits, push and pull.
+- **Everyone who can open the repo can read them**: your goals and answers, what was decided and what failed, also from before you turned it on. Keys and folders of your computer are taken out first. That catches the usual kinds of keys, not every secret somebody could write in a goal.
+- MnM never commits to your branch. A build puts its notes on its own branch, with the work. Plan mode leaves them in your folder, for your next commit.
+- Notes that others shared are always read, also with the switch off. They are marked "from the repo" and "unchecked", never count as your word, and those who judge the work don't see them.
+- A note you remove with `--forget` is taken back for everyone, once that is pushed.
+- Turning it off stops new notes. To remove the old ones, delete `mnm-notes/`; git keeps what was already pushed in its history.
+
+Your rules, your settings and how well each model did stay on each computer. To use your other computer as it is, link it in T3 Code: you can work on it from here, or move a thread there with its code. MnM's own notebook stays behind, unless you share it.

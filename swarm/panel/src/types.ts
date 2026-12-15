@@ -299,6 +299,12 @@ export interface SwarmConfig {
   readonly contribute?: Contribute;
 }
 
+/** Whether this project's notes go into its repository, and how many are there, whoever shared them. */
+export interface Sharing {
+  readonly on: boolean;
+  readonly there: number;
+}
+
 /** Settings for the next run only. What is left out follows the settings for every run. */
 export interface RunOptions {
   readonly mode?: Mode;

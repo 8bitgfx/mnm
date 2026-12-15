@@ -88,6 +88,14 @@ export const CONTRIBUTE_INFO: Info = {
     ["Auto", "Sent by itself, at most two a day. When MnM isn't sure that nothing private is in it, it waits for you."],
   ],
 };
+export const SHARE_INFO: Info = {
+  text: "Puts what MnM learned about this project, also earlier, in the folder mnm-notes. It travels with your normal commits, to your other computers and to the people you work with. Everyone who can open the repo can read it, so think twice in a public one.",
+  choices: [
+    ["Shared", "Your goals and answers, what was decided, what failed and what is still open. Keys and folders of your computer are taken out."],
+    ["Others", "Notes that others shared are always read. MnM treats them as unchecked."],
+  ],
+};
+
 export const sameEffort = (a: Effort, b: Effort) =>
   a.council === b.council &&
   a.manager === b.manager &&
