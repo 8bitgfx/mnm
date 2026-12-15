@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { api } from "./api";
 import { modelName } from "./brands";
 import { Group, Name, Reasoning, Segment } from "./Choices";
-import { useHost } from "./host";
+import { openProviders, useHost } from "./host";
 import { refreshFirstRun, refreshModels } from "./live";
 import { change, FREE_INFO, MODE_INFO, MODES, modeOf, PARTS, providerOf, PROVIDERS_INFO, REVIEWERS_INFO, slug, UPDATE_INFO, type Info } from "./options";
 import { type DeepPartial, mergeConfig, useSave } from "./save";
@@ -210,7 +210,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
             <div className="m-list">
               {first.workflows === null ? null : workflows}
               {began.usage ? (
-                <Todo done={!usage} name="See your limits" button={host.usage ? { label: "Allow", onClick: host.usage.ask } : undefined}>
+                <Todo done={!usage} name="See your limits" button={host.usage ? { label: "Allow", onClick: host.usage.ask } : host.openLabs && { label: "Show me", onClick: openProviders }}>
                   {!usage ? "On. MnM sees what you have left." : host.usage ? `T3 asks if it may read the usage of ${usage}.` : `Settings > Providers > ${usage} > Usage access.`}
                 </Todo>
               ) : null}

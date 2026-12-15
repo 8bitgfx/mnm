@@ -6,12 +6,6 @@ import path from "node:path";
 import { t3Home } from "./config.mjs";
 import { readJson } from "./files.mjs";
 
-/** Whether the user turned on Settings > Labs > Workflows. Null when T3 Code has no settings yet. */
-export function workflowsOn() {
-  const settings = readJson(path.join(t3Home(), "userdata/settings.json"));
-  return settings ? settings.workflowsEnabled === true : null;
-}
-
 /** On Windows it skips cmd.exe, which would mangle quotes and line breaks in the goal. */
 function launch(args) {
   if (process.env.MNM_T3) return { exe: process.execPath, args: [process.env.MNM_T3, ...args], env: process.env }; // a stand-in, for tests
@@ -35,4 +29,10 @@ export function t3Async(args, { timeout = 60000 } = {}) {
   return new Promise((resolve, reject) =>
     execFile(l.exe, l.args, { encoding: "utf8", windowsHide: true, timeout, maxBuffer: 1 << 26, env: l.env }, (e, stdout, stderr) =>
       e ? reject(new Error((stderr || e.message).trim())) : resolve(stdout)));
+}
+
+/** Whether the user turned on Settings > Labs > Workflows. Null when T3 Code has no settings yet. */
+export function workflowsOn() {
+  const settings = readJson(path.join(t3Home(), "userdata/settings.json"));
+  return settings ? settings.workflowsEnabled === true : null;
 }
