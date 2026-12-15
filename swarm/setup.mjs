@@ -210,14 +210,14 @@ export async function setup(args, { install, ui, parts = PARTS }) {
   const have = ensurePanel({ version, resources: pinned && pinned !== t3.version ? null : t3.resources }, t3code, parts);
   const { pinned: _, tried, tries, why, ...now } = have ? panelNow() : { version, print: "", t3code, full: false };
   note({ ...now, ...(pinned && { pinned }) });
-  if (!have) console.log("  This T3 Code can't be copied, so the panel is built from source. That takes about 5 minutes.");
+  if (!have) console.log("  This T3 Code can't be copied, so the panel is built from source. That takes about 10 minutes.");
   if (wait || !have) await finish(parts);
 
   console.log("Starting the panel's server");
   await ui(["--background"]);
   if (!wait && have) {
     parts.later();
-    if (have !== "full") console.log("The full panel is being built in the background (about 5 minutes). T3 Code's window refreshes once when it is there.");
+    if (have !== "full") console.log("The full panel is being built in the background (about 10 minutes). T3 Code's window refreshes once when it is there.");
   }
 }
 

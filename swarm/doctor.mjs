@@ -20,7 +20,7 @@ export async function look({ t3 = findT3(), git = hasGit(), alive } = {}) {
   if (!now || !fs.existsSync(path.join(distOf(now.t3code), "index.html"))) add(false, "The panel", SETUP);
   else if (now.version !== t3.version && !now.pinned) add(null, `The panel was made for T3 Code ${now.version}`, "Restart T3 Code and it is made again. If it isn't: npx -y github:8bitgfx/mnm");
   else if (now.full) add(true, "The panel");
-  else if (building()) add(null, "The panel works. The full one is still being built", "Nothing to do. It takes about 5 minutes.");
+  else if (building()) add(null, "The panel works. The full one is still being built", "Nothing to do. It takes about 10 minutes.");
   else if (now.tries >= TRIES) add(null, `The panel works, but the full one couldn't be built: ${now.why}`, `You can leave it like this: only what an AI is doing right now is missing, and MnM doesn't start by itself. To try again: ${SETUP.slice(5)}`);
   else add(null, "The panel works. The full one isn't built yet", SETUP);
   alive ??= await (await import("./server.mjs")).healthy();
