@@ -16,7 +16,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.gif">
-    <img alt="The MnM panel from start to finish: someone asks where Pólya's conjecture breaks. The team plans, asks what would count as proof, works on it in two separate ways, tries to break the answer, and finishes: it breaks at 906,150,257." src="docs/readme/hero-light.gif" width="808">
+    <img alt="The MnM panel from start to finish: someone picks Build and asks where Pólya's conjecture breaks. The team plans, asks what should count as proof, works on it in two separate ways while the ring counts the steps that are done, tries to break the answer, and finishes with 12 of 12 steps: it breaks at 906,150,257." src="docs/readme/hero-light.gif" width="808">
   </picture>
 </p>
 
@@ -62,11 +62,11 @@ Tap an answer, or let the team decide. The chat shows who said what.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/ask-dark.gif">
-  <img alt="The panel asks what should count as proof. Someone picks two methods that agree, and the Lead plans it that way." src="docs/readme/ask-light.gif" width="402">
+  <img alt="The panel asks what should count as proof, with two answers, a box for your own words, and a way to let the team decide. Someone picks two methods that agree, and the Lead plans it that way." src="docs/readme/ask-light.gif" width="402">
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/chat-dark.png">
-  <img alt="The team's chat: the Scout warns that a quick test gets it wrong, the Questioner says the two methods must not share code, and the Lead splits the work into three parts." src="docs/readme/chat-light.png" width="402">
+  <img alt="The team's chat: the Scout warns that a quick test gets it wrong, the Questioner asks what should count as proof and says the two methods must not share code, and the Lead splits the work into three parts. Below is a box to message everyone." src="docs/readme/chat-light.png" width="402">
 </picture>
 </p>
 
@@ -77,11 +77,11 @@ Pick the AIs for each job. See how much of each plan is left, and switch a compa
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/models-dark.gif">
-  <img alt="Setup for one job: two models are tapped off, and power is set to Best." src="docs/readme/models-light.gif" width="402">
+  <img alt="Settings for the next run only: the reasoning level goes from Auto to High, and two models are tapped off." src="docs/readme/models-light.gif" width="402">
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/usage-dark.gif">
-  <img alt="Settings: each AI company with the percentage left and a switch. Codex is low, so it is switched off." src="docs/readme/usage-light.gif" width="402">
+  <img alt="Settings for every run: each provider with the percentage left and a switch. Codex is low, so it is switched off, and it leaves the reviewers under Models per role." src="docs/readme/usage-light.gif" width="402">
 </picture>
 </p>
 
@@ -92,7 +92,7 @@ Done means the checks passed. Anything that could not be checked is listed.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/check-dark.gif">
-  <img alt="The last steps of a job: tests run, then a Reviewer and a Referee check the work, and the panel says Done." src="docs/readme/check-light.gif" width="402">
+  <img alt="The last steps of a job: tests run, then a Reviewer and a Referee check the work. The ring goes from 10 to 12 of 12 steps, and the panel says Done." src="docs/readme/check-light.gif" width="402">
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/trust-dark.svg">
