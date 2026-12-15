@@ -8,6 +8,7 @@ import * as N from "./notes.mjs";
 import { clip, count } from "./plan.mjs";
 import * as R from "./repo.mjs";
 import * as Shape from "./schemas.mjs";
+import { FOLDER, share } from "./share.mjs";
 import { sh } from "./shell.mjs";
 import { squeeze } from "./squeeze.mjs";
 import { told } from "./talk.mjs";
@@ -124,6 +125,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     };
     const sure = ok && !unproven.length;
     jot({ kind: "decision", text: d.decision, why: clip(`${d.why}${sure ? "" : ` Not shown: ${[...wrong, ...unproven].join("; ")}`}`, 600), by: "the council", proven: sure });
+    try { if (share(root, root, id)) notes.push(`New notes are in ${FOLDER}. They go along with your next commit.`); } catch (e) { notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
     log({ type: "phase", phase: "done", plain: "Finished." });
     log({ type: "end", ...out, plain: `${sure ? "" : ok ? "Not all of it could be shown. " : "Part of this did not hold. "}${d.decision}` });
     await R.close(root, id);

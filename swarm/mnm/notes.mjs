@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { home } from "./config.mjs";
 import { jsonLines, readText } from "./files.mjs";
+import { together } from "./share.mjs";
 
 const hash = (s, n = 10) => crypto.createHash("sha256").update(s).digest("hex").slice(0, n);
 /** One line, no control characters, no tags that could close the fence around it. */
@@ -29,6 +30,11 @@ export const KINDS = {
   goal: "what the user wanted", decision: "decided", deadend: "tried, did not work", gotcha: "watch out", result: "how a run ended", open: "left open",
 };
 
+/** The same note has the same id, whoever wrote it. */
+export const idOf = (kind, text) => `n_${hash(`${kind}|${text.toLowerCase()}`)}`;
+/** Everything ever written on this computer, also what was taken back. */
+export const history = (root) => jsonLines(readText(bookFile(root)));
+
 /**
  * n: { kind, text, why?, files?, by, run, proven }. `proven` is for what code or the user established.
  * The same note twice becomes one that was seen twice. `blobs` (file -> git id) shows later whether its files changed.
@@ -38,7 +44,7 @@ export function write(root, n, blobs = {}) {
   const text = flat(n.text, 400);
   if (!text) return null;
   const files = [...new Set((n.files ?? []).map(norm))].slice(0, 8);
-  const id = `n_${hash(`${n.kind}|${text.toLowerCase()}`)}`;
+  const id = idOf(n.kind, text);
   fs.mkdirSync(path.dirname(bookFile(root)), { recursive: true });
   append(root, {
     id, at: now(), kind: n.kind, text, why: flat(n.why, 300) || undefined, files, by: n.by, run: n.run, proven: !!n.proven,
@@ -52,13 +58,16 @@ export const forget = (root, id, why) => append(root, { op: "forget", id, why: f
 /** An agent found out that a note is wrong. It stays, marked, until someone settles it: the agent may be the one who is wrong. */
 export const dispute = (root, id, why, by) => append(root, { op: "dispute", id, why: flat(why, 200), by, at: now() });
 
-/** What earlier runs left unfinished, newest first. */
-export const open = (root) => all(root).filter((n) => n.kind === "open").reverse();
+/** What earlier runs left unfinished, newest first. Reviewers get to see these, so only our own: what others shared could talk them round. */
+export const open = (root) => own(root).filter((n) => n.kind === "open").reverse();
 
-/** Every note that still stands, oldest first. */
-export function all(root) {
+/** Every note that still stands, oldest first, with those that others shared in the repository (`shared`). */
+export const all = (root) => together(root);
+
+/** Only those of this computer. */
+export function own(root) {
   const book = new Map();
-  for (const n of jsonLines(readText(bookFile(root)))) {
+  for (const n of history(root)) {
     if (n.op === "forget") { book.delete(n.id); continue; }
     if (n.op === "dispute") { if (book.has(n.id)) book.get(n.id).disputed = `${n.why} (${n.by})`; continue; }
     if (!KINDS[n.kind]) continue;
@@ -87,7 +96,7 @@ const SEES = {
 
 /** The notes that matter for a job, best first, as text of at most `size` characters. */
 export function recall(root, { as, text = "", files = [], blobs = null, size = 1800, skipRun } = {}) {
-  const book = all(root).filter((n) => SEES[as].includes(n.kind) && n.run !== skipRun && (as !== "judge" || n.by === "the user"));
+  const book = all(root).filter((n) => (SEES[as].includes(n.kind) || (as === "plan" && n.shared && n.kind === "open")) && n.run !== skipRun && (as !== "judge" || n.by === "the user"));
   if (!book.length) return "";
   const want = words(`${text} ${files.join(" ")}`), mine = new Set(files.map(norm));
   const dirs = new Set([...mine].map((f) => path.posix.dirname(f)).filter((d) => d !== "."));
@@ -104,6 +113,7 @@ export function recall(root, { as, text = "", files = [], blobs = null, size = 1
     if (as !== "build" && n.by === "the user") score += 2;
     if (changed) score *= 0.6;
     if (n.disputed) score *= 0.6;
+    if (n.shared) score *= 0.8; // our own come first
     return { n, gone, changed, score };
   }).filter((x) => x.score > 0.5 && !(x.gone && x.n.kind === "gotcha")).sort((a, b) => b.score - a.score);
   const out = [];
@@ -119,7 +129,7 @@ export function recall(root, { as, text = "", files = [], blobs = null, size = 1
 
 /** A builder also gets the note's id, to say which one is wrong. */
 function asLine(n, changed, withId) {
-  const tags = [KINDS[n.kind], n.seen > 1 && `${n.seen} runs`, !n.proven && "unchecked", withId && n.id].filter(Boolean).join(", ");
+  const tags = [KINDS[n.kind], n.seen > 1 && `${n.seen} runs`, !n.proven && "unchecked", n.shared && "from the repo", withId && n.id].filter(Boolean).join(", ");
   const why = n.why ? ` Why: ${n.why}` : "", wrong = n.disputed ? ` BUT someone found this wrong: ${n.disputed}` : "";
   const files = n.files.length ? ` (${n.files.slice(0, 3).join(", ")}${changed ? "; changed since, check first" : ""})` : "";
   return `- [${tags}] ${n.text}${why}${wrong}${files} ${n.at.slice(0, 10)}`;
