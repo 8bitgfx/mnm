@@ -14,8 +14,8 @@ type Part = {
 };
 /** The steps of a run that can be switched off. */
 export const PARTS: ReadonlyArray<Part> = [
-  { name: "Ask questions", info: { text: "Before planning, the Questioner asks you up to five questions that could change the result. Off: the council picks the answers." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
-  { name: "Plan debate", info: { text: "Other models challenge the Lead's plan before any work starts. The Lead has to answer them or change the plan." }, notSmall: true, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
+  { name: "Ask questions", info: { text: "The Questioner asks you one question, then asks why about your answer, and so on until a weak point shows. At most five, and you can stop any time. Off: he only questions the Lead." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
+  { name: "Plan debate", info: { text: "The Questioner questions the Lead the same way, until a weak point shows. Meanwhile the Scout checks the plan against the facts. The Lead then settles both before any work starts." }, notSmall: true, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
   { name: "Hidden tests", info: { text: "A model from another company writes tests the workers never see, then runs them on the finished work. Catches work that only looks done." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
   { name: "Manager checks", info: { text: "Each manager reads what its workers made and can order one round of fixes." }, notSmall: true, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
   { name: "Optimize score", info: { text: "When your goal is a number, like the fastest or the shortest, several models compete to beat the best score. Does nothing for other goals." }, get: (c) => c.improve, set: (improve) => ({ improve }) },

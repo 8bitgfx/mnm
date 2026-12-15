@@ -45,16 +45,11 @@ export function weigh(claims, ran, verdicts) {
 
 const without = ({ plain, rulings, worktree, ...d }) => d;
 
-export const decide = ({ goal, id, start, code, log, phase, read, hear, debate, jot, dispatch }) => Effect.gen(function* () {
+export const decide = ({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch }) => Effect.gen(function* () {
   const { root, main, config } = start, modes = config.council, quick = { effort: modes.effort.quick, timeout: "10 minutes" };
   const unproven = [], notes = [];
 
   yield* phase("questions", "Finding out what you really need to know, and looking for an answer.");
-  const asking = Effect.gen(function* () {
-    const asked = yield* read("questioner", "manager", "Questioner", B.questioner(goal, true), Shape.Questions, quick);
-    const heard = yield* hear((asked.value?.questions ?? []).slice(0, 3).filter((q) => q.choices.length >= 2));
-    return { asked, ...heard };
-  });
   // Nobody waits for the user: the Lead and the Scout start at once. Only a reasoning level left to MnM has to be picked first.
   const auto = isAuto(config), answering = read("lead", "council", "Lead", B.advise({ goal, left: start.left.map((x) => x.text) }), Shape.Decision);
   const sizing = Effect.gen(function* () {
@@ -62,11 +57,12 @@ export const decide = ({ goal, id, start, code, log, phase, read, hear, debate, 
     yield* phase("plan", `This looks like a ${size} question. ${why}`, { size, why });
     return { size, late: auto ? yield* answering : null };
   });
-  const [{ asked, answers, changed }, { size, late }, early, scout] = yield* Effect.all([
-    asking, sizing, auto ? Effect.succeed(null) : answering,
+  const [talked, { size, late }, early, scout] = yield* Effect.all([
+    talk, sizing, auto ? Effect.succeed(null) : answering,
     modes.debate && config.size !== "small" ? read("scout", "manager", "Scout", B.scout(goal, true), Shape.Found, quick) : Effect.succeed(null),
   ], { concurrency: 4 });
   const lead = late ?? early;
+  const { answers, changed } = talked;
   if (!lead.value) return { failed: `No answer: ${lead.reason ?? "the Lead returned nothing"}` };
 
   yield* phase("review", "Someone else is trying to prove the answer wrong.");
@@ -84,17 +80,14 @@ export const decide = ({ goal, id, start, code, log, phase, read, hear, debate, 
   const referee = (name, d, after) => read(name, "council", "Referee", B.disprove({ goal, answers, decision: without(d), fresh: !after }), Shape.Tested, {
     book: "judge", avoid: [lead.m.family], after,
   });
-  const sides = size === "small" || !modes.debate ? [] : [asked, scout].filter(Boolean);
   let [ran, checker, points] = yield* Effect.all([
-    test("first", lead.value), referee("referee", lead.value), sides.length ? debate(without(lead.value), sides) : Effect.succeed([]),
+    test("first", lead.value), referee("referee", lead.value), size === "small" || !modes.debate ? Effect.succeed([]) : challenge(lead, without(lead.value), scout, talked),
   ], { concurrency: 3 });
 
   let d = lead.value, claims = weigh(d.claims, ran.ran, checker.value?.verdicts ?? []);
   const said = yield* code("wishes", async () => told(id, "Lead"));
   const missing = (checker.value?.missing ?? []).slice(0, 3).map((text) => ({ from: "Referee", stance: "dispute", about: "what is missing", text }));
-  // Without a debate, the Questioner's challenges still have to be answered.
-  const open = sides.length ? [] : (asked.value?.challenges ?? []).map((text) => ({ from: "Questioner", stance: "dispute", about: "the question itself", text }));
-  points = [...points, ...missing, ...(size === "small" ? [] : open)];
+  points = [...talked.points, ...points, ...missing];
   const broken = claims.filter((c) => c.state === "wrong").map((c) => `${c.text} (${c.how})`);
   if (points.length || broken.length || changed.length || said.length) {
     const s = yield* read("settle", "council", "Lead", B.redecide({ points, broken, changed }), Shape.Final, { after: lead });
