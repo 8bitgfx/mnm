@@ -10,6 +10,7 @@ import { refreshModels } from "./live";
 import { isOff, matches, MODE_INFO, modeOf, MODES, providerOf, slug, switchModel, toggleModel, type Info } from "./options";
 import { Rules } from "./Rules";
 import { useInspectorData, useInspectorUi } from "./store";
+import { Share } from "./Share";
 import type { ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
 
@@ -45,7 +46,8 @@ function mergeConfig<T>(old: T, change: DeepPartial<T>): T {
 export function EveryRun({ models, config }: { models: ModelsResponse; config: SwarmConfig }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const setConfig = useInspectorData((s) => s.setConfig);
-  const { usage } = useHost();
+  const { usage, current } = useHost();
+  const project = useInspectorUi((s) => s.project) ?? current;
   const [role, setRole] = useState<string | null>(null);
   const [company, setCompany] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -277,6 +279,7 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
             onChange={(autoUpdate) => save({ autoUpdate })}
           />
         </div>
+        {project ? <Share key={project} project={project} /> : null}
       </div>
     </>
   );

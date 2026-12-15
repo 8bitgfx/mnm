@@ -13,6 +13,7 @@ import { rootOf } from "./mnm/repo.mjs";
 import { rank } from "./mnm/router.mjs";
 import { addRule, removeRule, rules, USER } from "./mnm/rules.mjs";
 import { note, runFile, runsDir } from "./mnm/runs.mjs";
+import { setSharing, sharing } from "./mnm/share.mjs";
 import { loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3Async, workflowsOn } from "./mnm/t3.mjs";
 import { keep, tell } from "./mnm/talk.mjs";
@@ -359,6 +360,12 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     "GET /api/config": (req, res) => send(res, 200, loadConfig()),
     "PUT /api/config": async (req, res) => send(res, 200, saveConfig(await body(req))),
     "GET /api/stream": stream,
+    "GET /api/share": async (req, res) => send(res, 200, sharing(await bookOf(new URL(req.url, "http://x").searchParams.get("project")))),
+    "PUT /api/share": async (req, res) => {
+      const { project, on } = await body(req);
+      if (typeof on !== "boolean") fail(400, "on must be true or false");
+      send(res, 200, await setSharing(await bookOf(project), on));
+    },
     "POST /api/pick-folder": async (req, res) => {
       const { from } = await body(req);
       picking ??= pickFolder(typeof from === "string" ? from : null).finally(() => { picking = null; }); // one window at a time
