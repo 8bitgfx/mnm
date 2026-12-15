@@ -3,17 +3,68 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { git, project, script, sized, swarm, write } from "./fake-swarm.mjs";
 
-test("open questions don't block planning, and only a different answer costs a second plan", async () => {
+/** What each agent was told, by the name of its step. */
+const told = (t3) => (name) => t3.seen.find((s) => s.name === name)?.brief;
+
+test("the Questioner asks the user one thing, then asks about the answer, until a weak point shows", async () => {
+  const questioner = ({ name, brief }) => {
+    if (name === "questioner") return { question: "Faster for whom?", choices: ["Readers", "Writers"] };
+    if (name === "questioner 2") { assert.match(brief, /They answered:\n\nReaders\n/); return { question: "How do you know that readers wait?" }; }
+    assert.match(brief, /A friend told me/);
+    return { weak: "Nobody measured how long readers wait." };
+  };
   let drafted; const draft = new Promise((r) => (drafted = r));
-  const asks = sized("small", [{ question: "Round?", choices: ["No", "Yes"] }, { question: "Big?", choices: ["No", "Yes"] }]);
   const lead = () => { drafted(); return script()({ name: "lead" }); };
-  const settle = () => ({ ...script()({ name: "lead" }), rulings: [] });
-  // This answer only comes once the plan is drafted. The other question is never answered.
-  const { out, t3 } = await swarm({ ...asks, lead, settle }, { "Round?": async () => { await draft; return "Yes"; } }, { replay: true });
+  const { out, t3, events } = await swarm({ questioner, lead }, {
+    // The draft doesn't wait for the talk: this answer only comes once there is one.
+    "Faster for whom?": async () => { await draft; return "Readers"; },
+    "How do you know that readers wait?": { choice: "In my own words", reason: "A friend told me" },
+  }, { replay: true });
   assert.equal(out.ok, true, JSON.stringify(out));
-  const s = t3.seen.find((x) => x.name === "settle");
-  assert.equal(s.thread, "lead");
-  assert.match(s.brief, /Round\? Yes/); assert.doesNotMatch(s.brief, /Big\?/);
+  const brief = told(t3);
+  assert.match(brief("questioner"), /You work like Socrates/);
+  // One thread, so that he remembers the whole talk.
+  assert.deepEqual([...new Set(t3.seen.filter((s) => s.name.startsWith("questioner")).map((s) => s.thread))], ["questioner"]);
+  assert.match(brief("settle"), /Nobody measured how long readers wait/);
+  assert.match(brief("settle"), /How do you know that readers wait\? A friend told me/);
+  assert.match(brief("reviewer"), /Faster for whom\? Readers/);
+  assert.deepEqual(events.filter((e) => e.type === "question" && e.state === "answered").map((e) => e.choice), ["Readers", "A friend told me"]);
+  assert.deepEqual(events.find((e) => e.type === "question").choices, ["Readers", "Writers", "In my own words", "You decide"]);
+});
+
+test("the talk ends when the user stops it, and never goes on for ever", async () => {
+  const questioner = () => ({ question: `Why ${++n}?` }); let n = 0;
+  const stopped = await swarm({ questioner }, { "Why 1?": "Because", "Why 2?": "You decide" });
+  assert.deepEqual(stopped.names.filter((x) => x.startsWith("questioner")), ["questioner", "questioner 2"]);
+  n = 0;
+  const answers = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`Why ${i + 1}?`, "Because"]));
+  const long = await swarm({ questioner }, answers);
+  assert.equal(long.events.filter((e) => e.type === "question" && e.state === "open").length, 5);
+  assert.match(told(long.t3)("questioner 6"), /last answer, so don't ask again/);
+});
+
+test("then he asks the Lead why, answer by answer, and the Lead has to settle what that lays open", async () => {
+  const over = {
+    ...sized("normal", [{ question: "Faster for whom?", choices: ["Readers"] }]),
+    "examine 1": () => ({ question: "Why one file?" }), "answer 1": () => ({ answer: "It is simpler." }),
+    "examine 2": ({ brief }) => { assert.match(brief, /It is simpler\./); return { question: "Simpler than what?" }; },
+    "answer 2": () => ({ answer: "I assumed that." }), "examine 3": () => ({ weak: "One file was never compared with two." }),
+    settle: () => ({ ...script()({ name: "lead" }), rulings: [{ n: 1, stance: "dispute", text: "It stays small." }] }),
+  };
+  const { out, t3, events } = await swarm(over, { "Faster for whom?": "Readers" }, { replay: true });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  const thread = (name) => t3.seen.find((s) => s.name === name).thread, brief = told(t3);
+  assert.deepEqual(["examine 1", "examine 3", "answer 1", "answer 2", "settle"].map(thread), ["questioner", "questioner", "lead", "lead", "lead"]);
+  assert.match(brief("settle"), /Questioner \(dispute\) on what it rests on: One file was never compared with two\./);
+  // The talk itself is in the chat, in their own words.
+  const said = events.filter((e) => e.type === "said" && !e.quiet).map((e) => e.plain);
+  for (const line of ["Why one file?", "It is simpler.", "Simpler than what?", "I assumed that."]) assert.ok(said.includes(line), line);
+  // The Lead kept the plan against it, so the reviewers are told to look there.
+  assert.match(brief("referee"), /The Lead kept the plan on what it rests on, although the Questioner said/);
+  // With questions to the user turned off, he goes straight to the Lead and still knows his method.
+  const off = await swarm(over, {}, { options: { ask: false } });
+  assert.ok(!off.names.includes("questioner"));
+  assert.match(told(off.t3)("examine 1"), /You work like Socrates/);
 });
 
 test("a dispute is settled by the Lead with a reason, and the settled plan is what gets built", async () => {
@@ -25,15 +76,11 @@ test("a dispute is settled by the Lead with a reason, and the settled plan is wh
   };
   const { out, t3, events } = await swarm(over);
   assert.equal(out.ok, true, JSON.stringify(out));
-  assert.match(t3.seen.find((s) => s.name === "stance Questioner").brief, /like Socrates/);
   assert.deepEqual(events.filter((e) => e.type === "debate").map((e) => [e.from, e.to, e.stance]), [["Scout", "Lead", "dispute"], ["Scout", "Lead", "agree"], ["Lead", "Scout", "agree"]]);
   assert.match(t3.seen.find((s) => s.name === "1-core add 0").brief, /SETTLED/);
   // Without a dispute the Lead isn't asked again, and an improvement joins the contract.
   const calm = await swarm({ ...over, "stance Scout": () => ({ stances: [{ about: "add", stance: "refine", text: "round to cents" }] }) });
   assert.ok(!calm.names.includes("settle"));
-  // Whatever the Questioner calls it, his question goes to the Lead for an answer and never to the builders as an order.
-  const asked = await swarm({ ...over, "stance Scout": () => ({ stances: [] }), "stance Questioner": () => ({ stances: [{ about: "add", stance: "refine", text: "What should happen with letters?" }] }) });
-  assert.match(asked.t3.seen.find((s) => s.name === "settle").brief, /Questioner \(dispute\) on add: What should happen with letters\?/);
   assert.match(calm.t3.seen.find((s) => s.name === "breaker").brief, /round to cents/);
 });
 

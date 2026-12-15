@@ -50,26 +50,76 @@ ${goal.length > 1500 ? `${goal.slice(0, 1500)}…` : goal}
 
 `;
 
-/** `plan`: the council only has to answer it, nobody builds anything. */
+// ---- The Questioner: one question, an answer, and why about that answer ----
+
+const SOCRATES = `You work like Socrates. You ask one question. They answer. You ask why about that answer, and again about the next one, until the weak point lies open. They find it themselves, by answering you.
+
+How you ask:
+- One question at a time, short, the way you would say it out loud.
+- Every next question grows out of their last answer, in their own words. Why is that so? How do you know? What does it rest on? Would it still hold if that changed? You have no list to work through.
+- You don't hand out answers. No advice, no "have you considered", no fix hidden in a question, no hint at what you would pick.
+- Pin down the words that carry it. "Faster", "better", "done": at what, for whom, how would they notice?
+- Put what they say now next to what they said before. When two things can't both be true, ask how they fit together.
+- Ask where it must fail: the odd input, the second user, the day it grows ten times.
+- Step back when the details hold: is this the real problem, or the first fix that came to mind? What happens if nobody does it?
+- "I don't know" is an answer worth having. Don't rescue them: ask what it means for the rest.
+- Don't ask for the sake of asking. When no further question could change what comes out, stop.`;
+const ASKED = `- question: your one question. Leave it out to stop.
+- weak: only when the talk laid it open: the weak point in one plain sentence, in their own words. Two things they said that can't both be true, or something everything rests on that nobody checked. Say what is weak, never how to repair it.`;
+const TAPS = '- choices: 2 or 3 short answers that different people would honestly give, for whoever would rather tap than type. Fair to each of them: none is yours, and the order means nothing. They can always use their own words.';
+
+/** He starts with whoever wants the work. `plan`: the council only has to answer it, nobody builds anything. */
 export const questioner = (goal, plan) => `You are the Questioner. ${plan ? "Someone wants a council of AIs to settle this, and will act on the answer" : "Someone is about to have a team of agents build this"}:
 
 ${goal}
 
-Take a quick look at the project, then ask: wait, why are we doing this? What is unclear, what would make the result useless?
+Take a quick look at the project, so you don't ask what it already answers. Then talk with the person who wants this.
 
-You work like Socrates: you help people see a problem themselves by asking, and you never hand them your solution.
-- Pin down the words that carry the goal. "Faster", "better", "done": at what, for whom, how would they notice?
-- Ask what must be true for this to work, and whether anyone checked. Look for two things they want that can't both hold.
-- Ask where it must fail: the odd input, the second user, the day it grows ten times.
-- Step back: is this the real problem, or the first fix that came to mind? What happens if nobody builds it?
-- Only ask what could change what gets built. One sharp question beats five polite ones.
+${SOCRATES}
 ${READ_ONLY}
 
+Ask your first question: the one that the rest hangs on.
 Return:
-- questions: at most 5, most important first. Ask wherever the user would care how it turns out: purpose, scope, look, behaviour in odd cases. Don't ask what the project or goal already answers. Give each 2 to 4 short choices. Put the one you'd pick first: planning starts on it right away.
-- challenges: at most 4 questions for the Lead, who has to have an answer to each. Every one names the exact part of the goal or project it is about, and the contradiction, unchecked assumption or failure behind it. Ask, don't suggest a fix.
+${ASKED}
+${TAPS}
 
 ${PLAIN}`;
+
+/** The next turn, with either of them. `last`: he has heard enough and only says what came to light. */
+export const why = ({ answer, last, taps }) => `They answered:
+
+${answer}
+
+${last ? "That was the last answer, so don't ask again. Did the talk lay a weak point open? Return weak if it did, and nothing if it all held."
+    : `Question that answer. What does it rest on, and how do they know? Does it fit what they said before? One question, out of their own words. Stop when another one would change nothing.
+Return question${taps ? ", choices" : ""} and weak, as before.`}`;
+
+/** Then he does the same with the Lead. `fresh`: he did not talk with the user first. */
+export const examine = ({ goal, draft, plan, fresh, open }) => `${fresh ? `You are the Questioner. A council of AIs works on this:
+
+${goal}
+
+${SOCRATES}
+${READ_ONLY}
+
+You talk with the Lead, who drafted` : `${open ? "They left your last question open, and that talk is over." : "That talk is over."} Now you talk with the Lead, who has not heard it yet and drafted`} this ${plan ? "answer" : "plan"}:
+
+${JSON.stringify(draft)}
+
+The same way: one question, hear the answer, ask why about it. Begin where the draft sounds surest of itself.
+- What does it take for granted that nobody checked? Which two parts of it can't both be true?
+- Does it fit what the person really wanted, or step around it?
+- Would someone who got exactly this, done perfectly, have what the goal was for?
+The Lead is an AI and answers smoothly. Ask what was really looked at, and name the exact line, number or file that makes you ask.
+Return:
+${ASKED}`;
+
+export const answerHim = (question) => `The Questioner asks:
+
+${question}
+
+Answer honestly, in at most four sentences: what you know, and how you know it (the file, the number, the command). Look it up now if you can. "I assumed that" and "I don't know" are good answers here, and a smooth story is a bad one. Don't change your draft yet: you settle everything at the end. Leave no file changed for this.
+Return answer.`;
 
 /** Decides how much team a job gets, so that nobody else has to. */
 export const dispatcher = (goal, plan) => `You are the Dispatcher. ${plan ? "A council of AIs is about to settle this" : "A team of agents is about to build this"}:
@@ -105,19 +155,15 @@ const SIZES = {
   large: "This is a large job. Split it where it really splits and leave tasks empty: managers will write them.",
 };
 
-export const lead = ({ goal, size, answers, challenges, left = [], found, checks, missing, menu }) => `You are the Lead. Plan this work for a team of managers and workers. ${SIZES[size]}
+export const lead = ({ goal, size, left = [], found, checks, missing, menu }) => `You are the Lead. Plan this work for a team of managers and workers. ${SIZES[size]}
 
 # Goal
 ${goal}
 
-# Questions the user is answering right now (plan on the assumption; you'll hear if it was wrong)
-${list(answers)}
-
-# The Questioner's challenges (your plan must hold up against each one)
-${list(challenges)}
+The Questioner is talking with the user meanwhile. You hear what they said before anything is built. Where the goal leaves something open, take the likeliest reading and write it in the contract, so it can be questioned.
 
 ${left.length ? `# Left open by earlier runs (include one only if it belongs to this goal)\n${said(left)}\n\n` : ""}# What the Scout found (check before relying on it)
-${list(found)}
+${found ? list(found) : "Still looking. You will hear it."}
 
 # Automatic checks here: ${checks.join(", ") || "none"}. Missing: ${missing.join(", ") || "none"}
 
@@ -194,10 +240,10 @@ ${points.length ? points.map((p, i) => `${i + 1}. ${p.from} (${p.stance}) on ${p
 # Claims that did not hold
 ${list(broken)}
 
-# Where the user chose differently from what you could know (these are decisions, not suggestions)
+# What the user said meanwhile (these are decisions, not suggestions)
 ${list(changed)}
 
-Check each point yourself; the others can be wrong. Where a point is a question, really answer it. If a claim the decision stands on is false, change the decision, don't reword the claim.
+Check each point yourself; the others can be wrong. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the decision has to change. If a claim the decision stands on is false, change the decision, don't reword the claim.
 ${TRY_IT}
 
 Return the whole answer again, plus rulings: one per numbered point with n, stance (agree: you changed the answer, refine: you changed it another way, dispute: it stays) and text: your reason in one sentence.
@@ -207,37 +253,25 @@ export const stance = (plan) => `This is the Lead's draft plan:
 
 ${JSON.stringify(plan)}
 
-Attack it, using what you already found. ${READ_ONLY}
-Return stances: at most 4, only on points that matter.
+You are still the Scout: you bring facts, not opinions. Hold it against what exists and what is known. ${READ_ONLY}
+- Does it rebuild something that is already there, here or in a package?
+- Does it lean on something that isn't so: a function, version, limit, paper or number? Open it and look.
+- Has somebody tried this before, and what came of it?
+Whether the plan is wise is for others to ask. Return stances: at most 4, only on points that matter.
 - about: the plan point, in a few words
-- stance: dispute (it would build the wrong thing, break, be slow, or rebuild what exists), refine (right idea, and here is an exact improvement) or agree (a risky choice that you checked and found right)
-- text: one or two sentences with your evidence. A dispute without evidence is noise. A refine goes to the builders as you write it, so be exact.
+- stance: dispute (a fact says otherwise, or it exists already), refine (right idea, and here is an exact improvement) or agree (a risky choice that you checked and found right)
+- text: one or two sentences with the file or URL you opened. A dispute without a source is noise. A refine goes to the builders as you write it, so be exact.
 No disputes is a fine result.`;
-
-/** The Questioner's side of the debate: he asks, and the Lead has to answer. */
-export const probe = (plan) => `This is the Lead's draft plan:
-
-${JSON.stringify(plan)}
-
-Question it like Socrates, using what you already found. Don't attack and don't offer a fix: ask the question that makes the Lead see the problem. ${READ_ONLY}
-- Did the plan really answer your challenges, or step around them? Ask again where it did.
-- What does it take for granted that nobody checked? Which two parts of it can't both be true?
-- Would someone who got exactly this plan, built perfectly, have what the goal was for?
-Return stances: at most 4, only where an honest answer could change the plan.
-- about: the plan point, in a few words
-- stance: dispute (the Lead must answer this before anyone builds) or agree (a risky choice you questioned, and it held)
-- text: for a dispute, one question in plain words, with the exact line, number or file that makes you ask. For an agree, what convinced you.
-When every answer is already in the plan, say so with no disputes. Don't ask for the sake of asking.`;
 
 export const settle = ({ points, changed }) => `Settle the plan.
 
 # The council's points
 ${points.length ? points.map((p, i) => `${i + 1}. ${p.from} (${p.stance}) on ${p.about}: ${p.text}`).join("\n") : "none"}
 
-# Where the user chose differently from what you assumed (these are decisions, not suggestions)
+# What the user said meanwhile (these are decisions, not suggestions)
 ${list(changed)}
 
-Check each point yourself; the council can be wrong. Where a point is a question, really answer it: if you can't, the plan has to change. ${READ_ONLY}
+Check each point yourself; the council can be wrong. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the plan has to change. ${READ_ONLY}
 Return the whole plan again, changed only where needed, plus rulings: one per numbered point with n, stance (agree: you changed the plan, refine: you changed it another way, dispute: the plan stays) and text: your reason in one sentence.`;
 
 const TASK_RULES = `- id (lowercase, a-z 0-9 -), title (plain words, under 40 characters)
@@ -409,7 +443,7 @@ ${COPY}`;
 export const breakerRetry = (problem) => `Those tests can't be used yet: ${problem}
 Fix them in the same copy, then return the same fields again.`;
 
-export const judge = ({ goal, contract, acceptance, log }) => `Hidden tests or automatic checks fail on finished work. Decide who is wrong.
+export const judge = ({ goal, contract, acceptance, log }) => `You are the Judge. Hidden tests or automatic checks fail on finished work. Decide who is wrong: the test or the code. That is all you do.
 
 ${wanted(goal)}# Contract
 ${contract}
@@ -424,7 +458,7 @@ Read the failing tests under ${EVIL}/ and the code. ${READ_ONLY}
 
 Return:
 - wrongTests: test files under ${EVIL}/ that demand something the contract and list never promised, or that are broken themselves. Give the reason. A whole file is dropped, so list one only if nothing in it can be kept. A correct but inconvenient test stays.
-- fix: exact instructions for a worker to fix everything else, or an empty string if nothing else is wrong.`;
+- broken: what is really wrong in the work, one line each: which failure, which promise it breaks, and where it comes from if you saw that. Not how to repair it: the fixer works that out. Empty if only tests were wrong.`;
 
 const WATCH = (w) => (w?.length ? `# Look here first (found by code, so true, but not always a problem)\n${list(w)}\n\n` : "");
 const FINDINGS = "Return verdict (PASS, or FIX if any finding would hurt the user) and findings: file, line, problem, proof. For something promised that isn't there, set missing to true, line to 0 and file to where it belongs.";

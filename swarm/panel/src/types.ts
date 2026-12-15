@@ -33,6 +33,8 @@ export interface SaidEvent extends Base {
   readonly ok?: boolean;
   readonly text?: unknown;
   readonly thread?: string;
+  /** The question has its own card and line, so this isn't shown again. */
+  readonly quiet?: boolean;
 }
 /** An AI has started on something it will report with `said`. */
 export interface ThinkingEvent extends Base {

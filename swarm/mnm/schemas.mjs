@@ -11,9 +11,9 @@ const talk = (fields) => S.Struct({ ...fields, plain: maybe(Text) });
 
 const Stance = S.Literals(["agree", "dispute", "refine"]);
 export const Dispatch = talk({ size: S.Literals(["small", "normal", "large"]), why: Text, reasoning: S.Literals(["low", "medium", "high", "max"]) });
-export const Questions = talk({
-  questions: list(S.Struct({ question: Text, choices: list(Text) })), challenges: list(Text),
-});
+/** One turn of the Questioner: his next question, or the end of the talk. */
+export const Ask = talk({ question: maybe(Text), choices: maybe(list(Text)), weak: maybe(Text) });
+export const Reply = talk({ answer: Text });
 export const Found = talk({
   found: list(S.Struct({ what: Text, where: Text, effect: Text })), dealbreaker: maybe(Text),
   tools: maybe(list(S.Struct({ name: Text, url: Text, install: Text, why: Text }))),
@@ -62,7 +62,7 @@ export const Work = S.Struct({
 // ---- Tests and review ----
 
 export const Evil = S.Struct({ worktree: Text, summary: Text, command: Text, blocked: maybe(Text) });
-export const Ruling = talk({ wrongTests: list(S.Struct({ file: Text, reason: Text })), fix: Text });
+export const Ruling = talk({ wrongTests: list(S.Struct({ file: Text, reason: Text })), broken: list(Text) });
 export const Review = talk({
   verdict: S.Literals(["PASS", "FIX"]),
   findings: list(S.Struct({ file: Text, line: S.Number, problem: Text, proof: Text, missing: maybe(S.Boolean) })),

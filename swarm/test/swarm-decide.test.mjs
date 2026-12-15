@@ -16,7 +16,7 @@ test("a quick question: the Lead answers, the Referee tests it, nobody builds an
   const { out, t3, names, events, dir } = await swarm({
     lead: ({ dir }) => { write(dir, "mnm-proof/a.mjs", "process.exit(0)"); return answer([claim("A is faster", "node mnm-proof/a.mjs")], { worktree: dir }); },
     referee: held("held"),
-  }, { "Round?": "No" }, plan);
+  }, {}, plan);
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.deepEqual(out.unproven, []);
   assert.deepEqual(out.answer.claims.map((c) => c.state), ["checked"]);
@@ -52,14 +52,14 @@ test("what nobody else could show is said out loud, and a false claim that stays
   assert.equal(wrong.out.ok, false); assert.equal(wrong.out.openFindings.length, 1);
 });
 
-test("an unanswered Questioner reopens the answer, and unsaved changes are part of the question", async () => {
+test("a weak point the Questioner lays open reopens the answer, and unsaved changes are part of the question", async () => {
   const dir = project();
   fs.writeFileSync(path.join(dir, "src/a.js"), "export const a = 2;\n");
   let saw = "";
   const { out, names } = await swarm({
     ...sized("normal"), lead: ({ dir }) => { saw = fs.readFileSync(path.join(dir, "src/a.js"), "utf8"); return answer([], { worktree: dir }); },
-    stance: ({ name }) => ({ stances: name.includes("Questioner") ? [{ about: "speed", stance: "dispute", text: "Faster at what?" }] : [] }),
-    settle: ({ dir, brief }) => { assert.match(brief, /Faster at what\?/); return { ...answer([], { worktree: dir }), rulings: [{ n: 1, stance: "dispute", text: "At reading." }] }; },
+    "examine 1": () => ({ question: "Faster at what?" }), "examine 2": () => ({ weak: "Nobody measured the reads." }),
+    settle: ({ dir, brief }) => { assert.match(brief, /Nobody measured the reads/); return { ...answer([], { worktree: dir }), rulings: [{ n: 1, stance: "dispute", text: "At reading." }] }; },
     referee: held(),
   }, {}, { ...plan, dir });
   assert.match(saw, /a = 2/); assert.ok(names.includes("settle")); assert.equal(out.ok, true);
