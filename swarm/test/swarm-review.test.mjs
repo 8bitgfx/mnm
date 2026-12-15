@@ -28,7 +28,7 @@ test("harsh tests that pass before the work exists are sent back", async () => {
 test("an unfair harsh test is dropped and reported", async () => {
   const { out } = await swarm({
     breaker: ({ dir }) => { write(dir, "tests/evil/add.test.js", evilTest("test('adds', () => assert.equal(add(2, 3), 5));")); write(dir, "tests/evil/odd.test.js", evilTest("test('odd', () => assert.equal(add('a', 1), 7));")); return { worktree: dir, summary: "t", command: "node --test tests/evil/*.test.js" }; },
-    judge: () => ({ wrongTests: [{ file: "tests/evil/odd.test.js", reason: "nobody promised letters" }], fix: "" }),
+    judge: () => ({ wrongTests: [{ file: "tests/evil/odd.test.js", reason: "nobody promised letters" }], broken: [] }),
   });
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.deepEqual(out.droppedTests, ["tests/evil/odd.test.js: nobody promised letters"]);
@@ -72,7 +72,7 @@ test("done is only called checked when it was: a lost reviewer or all hidden tes
   assert.match(lost.events.at(-1).plain, /could not be fully checked/);
   const none = await swarm({
     breaker: ({ dir }) => { write(dir, "tests/evil/odd.test.js", evilTest("test('odd', () => assert.equal(add('a', 1), 7));")); return { worktree: dir, summary: "t", command: "node --test tests/evil/odd.test.js" }; },
-    judge: () => ({ wrongTests: [{ file: "tests/evil/odd.test.js", reason: "nobody promised letters" }], fix: "" }),
+    judge: () => ({ wrongTests: [{ file: "tests/evil/odd.test.js", reason: "nobody promised letters" }], broken: [] }),
   });
   assert.match(none.out.unproven.join(), /Every hidden test was dropped/);
 });

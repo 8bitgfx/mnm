@@ -57,7 +57,8 @@ NEEDS_USER = (
     "MNM_NEEDS_USER: MnM does not know which models to use. Ask the user, in one message: "
     "\"Which models should MnM's reviewers use, best first? Installed CLIs: {clis}.\" "
     "Then call mnm_setup (or run `npx -y github:8bitgfx/mnm setup --frontier \"<their answer>\"`) "
-    "with their exact answer. Do not choose for them."
+    "with their exact answer. Do not choose for them. If they are away, work on without councils: run the checks, "
+    "call every result UNREVIEWED in your reply, and ask again when they are back."
 )
 
 

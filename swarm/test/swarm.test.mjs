@@ -15,7 +15,7 @@ test("a small job: no managers, one reviewer, CI added, the user's branch left a
   assert.match(show("tests/evil/add.test.js"), /42/);
   assert.equal(git(dir, "log", "--oneline").split("\n").length, 1);
   assert.equal(git(dir, "status", "--porcelain"), "");
-  assert.deepEqual([...names].sort(), ["1-core add 0", "breaker", "dispatcher", "lead", "questioner", "reviewer"]);
+  assert.deepEqual([...names].sort(), ["1-core add 0", "breaker", "dispatcher", "lead", "questioner", "questioner 2", "reviewer", "settle"]);
   assert.deepEqual(events.filter((e) => e.type === "phase").map((e) => e.phase), ["questions", "plan", "build", "join", "test", "review", "done"]);
   assert.equal(events.find((e) => e.phase === "plan").size, "small");
   assert.ok(events.every((e) => e.plain), JSON.stringify(events.find((e) => !e.plain)));

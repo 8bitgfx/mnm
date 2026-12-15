@@ -16,7 +16,7 @@ const lanes = [
 const job = (at, job, lane, label, model, state, plain, seconds) => ({
   ...(state === "done" && { checks: [{ name: "types", ok: true }, { name: "test", ok: true, cached: at % 2 === 0 }] }), ...(state === "failed" && { text: "test failed: expected 1 mail, got 0" }),
   step: `${job} 0`, at: t(at), type: "job", job, lane, label, model, state, plain, seconds, why: "Best score for this kind of job: 74 coding, 74% quota left" });
-const ask = { type: "question", id: "q1", wait: "ask-q1", title: "How should people log in?", choices: ["Email and password", "A link by email", "You decide"] };
+const ask = { type: "question", id: "q1", wait: "ask-q1", title: "You want logging in to be easier. Easier for whom?", choices: ["People who forget passwords", "New visitors", "In my own words", "You decide"] };
 const script = [
   ["plan", { at: t(0), type: "start", goal: "Add email login with a reset flow", project: "C:\\code\\shop", branch: "mnm/email-login", runId: "wf_8f3a", plain: "Started." }],
   ["plan", { at: t(2), type: "phase", phase: "questions", plain: "Thinking about what to ask you." }],
@@ -25,9 +25,8 @@ const script = [
   ["plan", { at: t(21), type: "thinking", who: "Lead", model: O }],
   ["plan", { at: t(24), type: "said", who: "Scout", role: "council", model: A, ok: true, plain: "Your project already has a user table, so we can reuse it." }],
   ["ask", { at: t(25), ...ask, state: "open", plain: "Question for you." }],
-  ["ask", { at: t(25), ...ask, id: "q2", wait: "ask-q2", title: "Should it remember people?", choices: ["Yes, for a month", "No", "You decide"], state: "open" }],
-  ["build", { at: t(26), ...ask, state: "answered", choice: "A link by email" }],
-  ["build", { at: t(26), ...ask, id: "q2", wait: "ask-q2", title: "Should it remember people?", state: "answered", choice: "You decide" }],
+  ["build", { at: t(26), ...ask, state: "answered", choice: "People who forget passwords" }],
+  ["build", { at: t(27), ...ask, id: "q2", wait: "ask-q2", title: "Why do they forget them here, and not elsewhere?", state: "answered", choice: "You decide" }],
   ["build", { at: t(30), type: "said", who: "Lead", role: "council", model: O, ok: true, plain: "We split the work into three parts." }],
   ["build", { at: t(34), type: "plan", summary: "Three parts.", lanes, plain: "The plan is ready." }],
   ["build", { at: t(36), type: "phase", phase: "build", plain: "Building." }],

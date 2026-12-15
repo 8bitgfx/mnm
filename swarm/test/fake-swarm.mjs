@@ -34,16 +34,21 @@ export const task = (id, o = {}) => ({ id, title: id, instructions: `write ${id}
 export const write = (dir, f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
 export const evilTest = (body) => `import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import { add } from '../../src/add.js';\n${body}\n`;
 
+/** A Questioner who asks these, one for each turn, and then stops. */
+export const asks = (questions) => ({ name }) => questions[Number(name.split(" ")[1] ?? 1) - 1] ?? {};
+
 /** The agents of a small job that goes well, with some of them replaced. */
 export function script(over = {}) {
   const base = {
     dispatcher: () => ({ size: "small", why: "One file.", reasoning: "high" }),
-    questioner: () => ({ questions: [{ question: "Round?", choices: ["No", "Yes"] }], challenges: [] }),
+    questioner: asks([{ question: "Round?", choices: ["No", "Yes"] }]),
+    examine: () => ({}), answer: () => ({ answer: "I measured it." }),
+    settle: (c) => ({ ...(over.lead ?? base.lead)(c), rulings: [] }),
     scout: () => ({ found: [] }),
     lead: () => ({ summary: "Adds numbers.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes: [{ id: "core", title: "Core", goal: "add", manager: "", tasks: [task("add")] }] }),
     breaker: ({ dir }) => { write(dir, "tests/evil/add.test.js", evilTest("test('adds', () => assert.equal(add(2, 3), 5)); test('big', () => assert.equal(add(40, 2), 42));")); return { worktree: dir, summary: "tests", command: "node --test tests/evil/add.test.js" }; },
     stance: () => ({ stances: [] }), lane: () => ({ fixes: [] }), cross: () => ({ verdicts: [] }), confirm: () => ({ verdicts: [] }),
-    judge: () => ({ wrongTests: [], fix: "make add work" }),
+    judge: () => ({ wrongTests: [], broken: ["add is missing"] }),
     reviewer: () => ({ verdict: "PASS", findings: [] }), referee: () => ({ verdict: "PASS", findings: [] }),
     work: ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: "add works" }; },
     ...over,
@@ -51,7 +56,7 @@ export function script(over = {}) {
   return (c) => (base[c.name] ?? base[c.name.split(" ")[0]] ?? base.work)(c);
 }
 /** A Dispatcher who picks this size, and a Questioner with these questions. Spread it into the agents. */
-export const sized = (size, questions = [], reasoning = "high") => ({ dispatcher: () => ({ size, why: "Because.", reasoning }), questioner: () => ({ questions, challenges: [] }) });
+export const sized = (size, questions = [], reasoning = "high") => ({ dispatcher: () => ({ size, why: "Because.", reasoning }), questioner: asks(questions) });
 /** The events of the latest run. */
 export const lastRun = () =>
   fs.readFileSync(path.join(process.env.MNM_HOME, "runs", `run-${n}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l));
