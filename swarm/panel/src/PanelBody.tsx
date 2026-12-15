@@ -8,6 +8,7 @@ import { Compose } from "./Compose";
 import { Details } from "./Details";
 import { useHost } from "./host";
 import { Jobs } from "./Jobs";
+import { refreshFirstRun } from "./live";
 import { progress } from "./milestones";
 import { Person } from "./Person";
 import { Projects } from "./Projects";
@@ -16,6 +17,8 @@ import { Settings } from "./Settings";
 import { Still } from "./Still";
 import { Sheet } from "./Sheet";
 import { Stage } from "./Stage";
+import { Tour } from "./FirstRun";
+import { showTour } from "./tour";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { Ring, stepsOf } from "./ui";
 
@@ -33,11 +36,24 @@ export function PanelBody() {
   const setProject = useInspectorUi((s) => s.setProject);
   const chosen = useInspectorUi((s) => s.project);
   const host = useHost();
+  const config = useInspectorData((s) => s.config);
+  const first = useInspectorData((s) => s.firstRun);
+  const tour = useInspectorUi((s) => s.tour);
+  const at = useInspectorUi((s) => s.tourAt);
+  const [asked, setAsked] = useState(false);
+  const touring = !down && first !== null && models !== null && config !== null && showTour(tour, first.fresh, isRunning(run), asked);
   const runId = useActiveRunId();
   const orbs = cast(run, models);
   const value = progress(run);
   const { title, sub } = headline(run, down, waking);
   const close = () => setSheet(null);
+  const setUp = () => {
+    const { tourAt, setTour } = useInspectorUi.getState();
+    setTour("open", tour === "later" ? tourAt : null);
+    setAsked(true);
+    close();
+    void refreshFirstRun().catch(() => {});
+  };
   // Someone can leave the stage while their sheet is open; show them as they were.
   const person = sheet && typeof sheet === "object" ? (orbs.find((o) => o.key === sheet.key) ?? sheet) : null;
   const mood = !run.startedAt ? "idle" : !run.endedAt ? "busy" : run.ok ? "done" : "rest";
@@ -45,10 +61,10 @@ export function PanelBody() {
     <div className="m-panel">
       <div className="m-nav">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 key={title} className="m-title m-one">
-            {title}
+          <h2 key={touring ? "tour" : title} className="m-title m-one">
+            {touring ? "Set up MnM" : title}
           </h2>
-          <p className="m-sub m-one">{sub}</p>
+          <p className="m-sub m-one">{touring ? (at === "go" ? "Your team is waiting." : "Looks right? Just press Next.") : sub}</p>
         </div>
         {run.startedAt ? (
           <button type="button" className="m-icon" aria-label="Details" title="Details" onClick={() => setSheet("details")}>
@@ -68,7 +84,8 @@ export function PanelBody() {
         ) : null}
       </div>
       <Jobs />
-      <div className="m-scroll m-main">
+      {touring ? <Tour first={first} models={models} config={config} onEnd={() => setAsked(false)} /> : null}
+      <div className="m-scroll m-main" hidden={touring}>
         <Stage orbs={orbs} value={value} mood={down ? "rest" : mood} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} />
         <p className="m-legend" data-on={run.startedAt ? "" : undefined} aria-hidden={!run.startedAt}>
           {stepsOf(value).map((s) => (
@@ -123,7 +140,7 @@ export function PanelBody() {
       ) : null}
       {sheet === "details" ? <Details run={run} events={events} onClose={close} /> : null}
       {sheet === "chat" ? <Chat run={run} events={events} onClose={close} /> : null}
-      {sheet === "settings" || sheet === "next" ? <Settings first={sheet === "next" ? "next" : "every"} onClose={close} /> : null}
+      {sheet === "settings" || sheet === "next" ? <Settings first={sheet === "next" ? "next" : "every"} onClose={close} onSetup={setUp} /> : null}
       {sheet === "issues" ? (
         <Sheet title={issuesOf(run).length ? "Problems" : "Not checked"} onClose={close}>
           <div className="m-list">

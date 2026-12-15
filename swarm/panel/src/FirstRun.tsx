@@ -1,0 +1,361 @@
+// The first-run screen: one choice at a time, each with a good answer already picked. It takes the place of the swarm,
+// so the box to start a job stays where it is. The rules behind it are in tour.ts.
+import { CheckIcon, ChevronLeftIcon } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+
+import { api } from "./api";
+import { modelName } from "./brands";
+import { Group, Name, Reasoning, Segment } from "./Choices";
+import { openProviders, useHost } from "./host";
+import { refreshFirstRun, refreshModels } from "./live";
+import { change, FREE_INFO, MODE_INFO, MODES, modeOf, PARTS, providerOf, PROVIDERS_INFO, REVIEWERS_INFO, slug, UPDATE_INFO, type Info } from "./options";
+import { type DeepPartial, mergeConfig, useSave } from "./save";
+import { useInspectorData, useInspectorUi } from "./store";
+import { companies, EXAMPLES, placeOf, reviewersNow, stepsFor, suggest, usableModels, type StepId } from "./tour";
+import type { FirstRun, ModelsResponse, SwarmConfig } from "./types";
+import { AiLogo, Gauge, Switch } from "./ui";
+
+type Contribute = NonNullable<SwarmConfig["contribute"]>;
+const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute }> = [
+  { name: "Off", value: "off" },
+  { name: "Ask me first", value: "ask" },
+  { name: "By itself", value: "auto" },
+];
+const CONTRIBUTE_INFO: Info = { text: "When an agent finds something wrong with MnM itself, another agent can build the fix and offer it to everyone who uses MnM." };
+const SCORES_INFO: Info = { text: "MnM picks models by public test scores. A free key from Artificial Analysis adds more of them. It is kept in MnM's vault on this computer, and only sent to Artificial Analysis." };
+const MEANS = { plan: "Finds an answer, and tests it", build: "Makes something, with the whole team" };
+const SAYS: Record<StepId, { title: string; text: string }> = {
+  t3: { title: "First, in T3 Code", text: "Only you can do this. The tick comes by itself." },
+  ais: { title: "Which AIs may MnM use?", text: "For each task it picks the best one that is on." },
+  work: { title: "How should it work?", text: "You can still change this for each job." },
+  reviewers: { title: "Who checks the work?", text: "Pick two companies. One sees what the other misses." },
+  upkeep: { title: "Keep it good", text: "Set once, then forget about it." },
+  go: { title: "Ready", text: "Say what you want in the box below, or start from one of these." },
+};
+
+/** Something the user has to do elsewhere. The box turns into a tick once it is done. */
+function Todo({ done, name, children, button }: { done: boolean; name: string; children: ReactNode; button?: { label: string; onClick: () => void } | undefined }) {
+  return (
+    <div className="m-row">
+      <span className={done ? "m-badge flat" : "m-badge flat open"} style={done ? { background: "var(--m-green)" } : undefined} role="img" aria-label={done ? "Done" : "Not done yet"}>
+        {done ? <CheckIcon /> : null}
+      </span>
+      <span className="grow">
+        {name}
+        <small>{children}</small>
+      </span>
+      {button && !done ? (
+        <button type="button" className="m-done" onClick={button.onClick}>
+          {button.label}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function ScoresKey({ saved }: { saved: boolean }) {
+  const base = useInspectorUi((s) => s.baseUrl);
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ bad: boolean; text: string } | null>(null);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setSaid(null);
+    try {
+      const { works } = await api.saveScoresKey(base, key.trim());
+      setKey("");
+      setSaid(works ? { bad: false, text: "Saved. The scores are in." } : { bad: true, text: "Saved, but no scores came back. Is the key right?" });
+      await refreshFirstRun().catch(() => {});
+    } catch (e) {
+      setSaid({ bad: true, text: e instanceof Error ? `${e.message}.` : "That wasn't saved. Try again." });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="m-row m-keyrow" onSubmit={save}>
+      <div>
+        <Name name="Better model picking" info={SCORES_INFO} />
+        {saved && !said ? (
+          <small>Your key is saved</small>
+        ) : (
+          <small role="status">
+            {said ? said.text : (
+              <>
+                With a free key from{" "}
+                <a href="https://artificialanalysis.ai/data-api" target="_blank" rel="noreferrer">
+                  Artificial Analysis
+                </a>
+              </>
+            )}
+          </small>
+        )}
+      </div>
+      {saved && !said?.bad ? null : (
+        <div className="m-key">
+          <input type="password" autoComplete="off" spellCheck={false} aria-label="Artificial Analysis key" placeholder="Paste the key, if you have one" value={key} onChange={(e) => setKey(e.target.value)} />
+          <button type="submit" className="m-done" disabled={busy || !key.trim()}>
+            {busy ? "Trying…" : "Save"}
+          </button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+export function Tour({ first, models, config, onEnd }: { first: FirstRun; models: ModelsResponse; config: SwarmConfig; onEnd: () => void }) {
+  const host = useHost();
+  const at = useInspectorUi((s) => s.tourAt);
+  const setTour = useInspectorUi((s) => s.setTour);
+  const leaveTour = useInspectorUi((s) => s.leaveTour);
+  const setGoal = useInspectorUi((s) => s.setGoal);
+  const options = useInspectorUi((s) => s.options);
+  const setOptions = useInspectorUi((s) => s.setOptions);
+  const { save, failed } = useSave(config);
+  const scroll = useRef<HTMLDivElement>(null);
+  const [all, setAll] = useState(false);
+  const [picked, setPicked] = useState<string[] | null>(null);
+
+  // T3 Code itself knows at once; a page in the browser goes by what the server read.
+  const usage = host.usage?.names ?? (host.Follow ? "" : first.usage.join(" and "));
+  // What was open when this began, so a step doesn't vanish the moment it is done.
+  const [began] = useState({ usage, t3: first.workflows === false || !!usage });
+  const steps = stepsFor(began.t3);
+  const here = placeOf(steps, at);
+  const step = steps[here]!;
+  const waiting = (step === "t3" && (first.workflows === false || !!usage)) || (step === "go" && first.workflows === false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- looks whether the user has switched it on in T3 Code
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => void refreshFirstRun().catch(() => {}), 2000);
+    return () => clearInterval(timer);
+  }, [waiting]);
+
+  const proposed = suggest(first, config, models);
+  const shown = mergeConfig<SwarmConfig>(config, proposed);
+  const usable = usableModels(models, shown);
+  const now = reviewersNow(shown, usable);
+  const reviewers = (picked ?? now).filter((m) => usable.some((u) => slug(u.id) === m));
+  const pool = usable.map((m) => slug(m.id));
+  const front = [...now, ...pool.filter((m) => !now.includes(m))];
+  const listed = all ? front : front.slice(0, Math.max(6, now.length));
+
+  const go = (to: number) => {
+    setTour("open", steps[to]);
+    scroll.current?.scrollTo(0, 0);
+  };
+  const tap = (partial: DeepPartial<SwarmConfig>) => {
+    // From here on it isn't new any more, also after a reload.
+    setTour("open", step);
+    save(partial);
+  };
+  const next = () => {
+    if (step === "go") {
+      setTour("done");
+      return onEnd();
+    }
+    if (step === "t3") void refreshModels().catch(() => {});
+    if (step === "ais" && proposed.freeModels !== undefined) save({ freeModels: proposed.freeModels });
+    if (step === "work" && proposed.effort) save({ effort: proposed.effort });
+    // Only a saved pick counts as the user's own, so this one is saved even when nothing was changed.
+    if (step === "reviewers" && reviewers.length && (picked || !first.set.includes("roles.reviewer"))) save({ roles: { reviewer: reviewers } });
+    go(here + 1);
+  };
+  const skip = () => {
+    leaveTour();
+    onEnd();
+  };
+
+  const workflows = (
+    <Todo done={first.workflows === true} name="Workflows" button={host.openLabs && { label: "Show me", onClick: host.openLabs }}>
+      {first.workflows ? "On. Jobs can start." : "In T3 Code: Settings > Labs > Workflows. No job can start without it."}
+    </Todo>
+  );
+  const ask = PARTS[0]!;
+  return (
+    <section
+      className="m-tour"
+      aria-label="Set up MnM"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") skip();
+      }}
+    >
+      <div className="m-marks">
+        <span role="img" aria-label={`Step ${here + 1} of ${steps.length}`}>
+          {steps.map((s, i) => (
+            <i key={s} data-on={i <= here || undefined} />
+          ))}
+        </span>
+        {step === "go" ? null : (
+          <button type="button" className="m-link tight" onClick={skip}>
+            Skip
+          </button>
+        )}
+      </div>
+      <div ref={scroll} className="m-scroll">
+        <div aria-live="polite" className="m-says">
+          <h3 key={step} className="m-q m-rise">
+            {SAYS[step].title}
+          </h3>
+          <p className="m-sub">{SAYS[step].text}</p>
+        </div>
+        {failed ? (
+          <p role="alert" className="m-err">
+            That change wasn't saved. Try again.
+          </p>
+        ) : null}
+        <div key={step} className="m-rise">
+          {step === "t3" ? (
+            <div className="m-list">
+              {first.workflows === null ? null : workflows}
+              {began.usage ? (
+                <Todo done={!usage} name="See your limits" button={host.usage ? { label: "Allow", onClick: host.usage.ask } : host.openLabs && { label: "Show me", onClick: openProviders }}>
+                  {!usage ? "On. MnM sees what you have left." : host.usage ? `T3 asks if it may read the usage of ${usage}.` : `Settings > Providers > ${usage} > Usage access.`}
+                </Todo>
+              ) : null}
+            </div>
+          ) : null}
+
+          {step === "ais" ? (
+            <>
+              <Group name="Connected in T3 Code" info={PROVIDERS_INFO} />
+              <div className="m-list">
+                {models.providers
+                  .filter((p) => (p.enabled || p.id in config.providers) && (p.quota || models.models.some((m) => providerOf(m) === p.id)))
+                  .map((p) => {
+                    const n = models.models.filter((m) => providerOf(m) === p.id).length;
+                    return (
+                      <div key={p.id} className="m-row">
+                        <AiLogo model={p.id} size={34} />
+                        <span className="grow">
+                          {p.name}
+                          <small>{n ? `${n} ${n === 1 ? "model" : "models"}` : p.note}</small>
+                        </span>
+                        {p.quota ? <Gauge percent={Math.round(p.quota.left)} /> : null}
+                        <Switch on={config.providers[p.id] !== false} label={p.name} onChange={(v) => tap({ providers: { [p.id]: v } })} />
+                      </div>
+                    );
+                  })}
+                {models.models.some((m) => m.free) ? (
+                  <div className="m-row">
+                    <div className="grow">
+                      <Name name="Free models" info={FREE_INFO} />
+                      <small>May train on your code</small>
+                    </div>
+                    <Switch on={shown.freeModels} label="Free models" onChange={(freeModels) => tap({ freeModels })} />
+                  </div>
+                ) : null}
+              </div>
+              {usable.length ? null : (
+                <p role="status" className="m-err">
+                  {models.models.length ? "Nobody is left to do the work. Leave at least one on." : "No AI is connected yet. Add one in T3 Code, under Settings > Providers."}
+                </p>
+              )}
+            </>
+          ) : null}
+
+          {step === "work" ? (
+            <>
+              <Group name="A new job starts as" info={MODE_INFO} />
+              <div className="m-list" role="radiogroup" aria-label="A new job starts as">
+                {MODES.map((m) => (
+                  <button key={m.value} type="button" role="radio" aria-checked={modeOf({}, config) === m.value} className="m-row" onClick={() => tap({ mode: m.value })}>
+                    <span className="grow">
+                      {m.name}
+                      <small>{MEANS[m.value]}</small>
+                    </span>
+                    <CheckIcon className="m-tick" />
+                  </button>
+                ))}
+              </div>
+              <Reasoning effort={shown.effort} onPick={(effort) => tap({ effort })} />
+              <div className="m-list after">
+                <div className="m-row">
+                  <div className="grow">
+                    <Name name={ask.name} info={ask.info} />
+                    <small>When your goal leaves something open</small>
+                  </div>
+                  <Switch on={config.ask ?? true} label={ask.name} onChange={(v) => tap(ask.set(v) as DeepPartial<SwarmConfig>)} />
+                </div>
+              </div>
+            </>
+          ) : null}
+
+          {step === "reviewers" ? (
+            <>
+              <Group name="Reviewers" info={REVIEWERS_INFO} />
+              <div className="m-picks">
+                {listed.map((m) => (
+                  <button key={m} type="button" role="checkbox" aria-checked={reviewers.includes(m)} className="m-pick" onClick={() => setPicked(reviewers.includes(m) ? reviewers.filter((x) => x !== m) : [...reviewers, m])}>
+                    <AiLogo model={m} size={34} />
+                    {modelName(m)}
+                  </button>
+                ))}
+              </div>
+              {front.length > listed.length || all ? (
+                <button type="button" className="m-link" onClick={() => setAll(!all)}>
+                  {all ? "Show fewer" : `Show ${front.length - listed.length} more`}
+                </button>
+              ) : null}
+              <p role="status" className="m-note">
+                {!reviewers.length ? "Nobody picked, so MnM picks for you." : companies(reviewers) > 1 ? null : companies(pool) > 1 ? "That is one company. Add one from another." : "You have one company connected. A second one checks better."}
+              </p>
+            </>
+          ) : null}
+
+          {step === "upkeep" ? (
+            <div className="m-list">
+              <div className="m-row">
+                <div className="grow">
+                  <Name name="Update MnM by itself" info={UPDATE_INFO} />
+                </div>
+                <Switch on={config.autoUpdate !== false} label="Update MnM by itself" onChange={(autoUpdate) => tap({ autoUpdate })} />
+              </div>
+              {config.contribute ? (
+                <div className="m-row m-keyrow">
+                  <Name name="Let agents improve MnM" info={CONTRIBUTE_INFO} />
+                  <Segment label="Let agents improve MnM" choices={CONTRIBUTE} at={CONTRIBUTE.findIndex((c) => c.value === config.contribute)} onPick={(contribute) => tap({ contribute })} />
+                </div>
+              ) : null}
+              <ScoresKey saved={first.scoresKey} />
+            </div>
+          ) : null}
+
+          {step === "go" ? (
+            <div className="m-list">
+              {first.workflows === false ? workflows : null}
+              {EXAMPLES.map((x) => (
+                <button
+                  key={x.mode}
+                  type="button"
+                  className="m-row"
+                  onClick={(e) => {
+                    setGoal(x.text);
+                    setOptions(change(options, { mode: x.mode }));
+                    e.currentTarget.closest(".m-panel")?.querySelector<HTMLElement>(".m-box textarea")?.focus();
+                  }}
+                >
+                  <span className="grow">
+                    <small>{MODES.find((m) => m.value === x.mode)?.name}</small>
+                    {x.text}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+      <div className="m-turn">
+        {here ? (
+          <button type="button" className="m-btn" aria-label="Back" onClick={() => go(here - 1)}>
+            <ChevronLeftIcon aria-hidden />
+          </button>
+        ) : null}
+        <button type="button" className="m-btn main" onClick={next}>
+          {step === "go" ? "Done" : "Next"}
+        </button>
+      </div>
+    </section>
+  );
+}

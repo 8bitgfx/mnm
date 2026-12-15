@@ -8,10 +8,11 @@ import { milestones, progress } from "./src/milestones";
 import { recordOf } from "./src/record";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
 // @ts-expect-error plain JavaScript, without types
-import { LEVELS as SWARM_LEVELS } from "../mnm/config.mjs";
+import { DEFAULTS, LEVELS as SWARM_LEVELS } from "../mnm/config.mjs";
 import { change, changesLabel, LEVELS, switchModel, toggleModel } from "./src/options";
 import { NEW_JOB, resolveRunId } from "./src/store";
-import type { SwarmEvent } from "./src/types";
+import { leave, placeOf, reviewersNow, showTour, stepsFor, suggest, usableModels } from "./src/tour";
+import type { FirstRun, ModelsResponse, SwarmConfig, SwarmEvent } from "./src/types";
 
 const t = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
 
@@ -241,5 +242,43 @@ describe("what stands behind a result", () => {
     assert.deepEqual([a.now, a.objective, a.cached], ["Running python bench.py", "Time it", 0.75]);
     assert.deepEqual(a.actions.map((x) => x.state), ["now", "done"]);
     assert.deepEqual([tokens(950), tokens(1234), tokens(50_000)], ["950", "1.2k", "50k"]);
+  });
+});
+
+describe("the first-run screen", () => {
+  const first: FirstRun = { fresh: true, set: [], workflows: false, usage: [], scoresKey: false };
+  const config = { ...DEFAULTS, roles: { ...DEFAULTS.roles, reviewer: ["gpt-*", "claude-*"] } } as SwarmConfig;
+  const models: ModelsResponse = {
+    providers: [{ id: "c", name: "Claude", enabled: true, quota: null }, { id: "o", name: "OpenCode", enabled: true, quota: null }],
+    models: [{ id: "c:claude-opus-5-5", provider: "c" }, { id: "o:gpt-x", provider: "o" }, { id: "o:deep-free", provider: "o", free: true }],
+    picks: {},
+  };
+
+  it("comes by itself once, for somebody new, and never over a run", () => {
+    assert.equal(showTour("new", true, false, false), true);
+    assert.equal(showTour("new", false, false, false), false);
+    assert.equal(showTour("open", false, true, false), false);
+    assert.equal(showTour("open", false, true, true), true);
+    assert.equal(showTour("later", true, false, false) || showTour("done", true, false, true), false);
+    assert.deepEqual([leave("new", null), leave("open", "work"), leave("open", "go"), leave("done", null)], ["later", "later", "done", "done"]);
+  });
+
+  it("leaves T3 Code's step out when all is on, and goes on where they were", () => {
+    const short = stepsFor(false), long = stepsFor(true);
+    assert.deepEqual([long[0], short[0], long.length - short.length], ["t3", "ais", 1]);
+    assert.deepEqual([placeOf(long, null), placeOf(long, "work"), placeOf(short, "t3"), placeOf(short, "go")], [0, 2, 0, short.length - 1]);
+  });
+
+  it("proposes only what the user hasn't picked, and never leaves them without an AI", () => {
+    assert.deepEqual(suggest(first, config, models), { effort: LEVELS[0]!.effort, freeModels: false });
+    assert.deepEqual(suggest({ ...first, set: ["effort", "freeModels"] }, config, models), {});
+    const onlyFree = { ...models, models: models.models.filter((m) => m.free) };
+    assert.equal(suggest(first, config, onlyFree).freeModels, undefined);
+  });
+
+  it("names the reviewers without patterns, best first, and only those that are on", () => {
+    const on = (c: SwarmConfig) => reviewersNow(c, usableModels(models, c));
+    assert.deepEqual(on(config), ["gpt-x", "claude-opus-5-5"]);
+    assert.deepEqual(on({ ...config, providers: { o: false } }), ["claude-opus-5-5"]);
   });
 });

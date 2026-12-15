@@ -8,7 +8,7 @@ import { useHost } from "./host";
 import { refreshModels, showRun } from "./live";
 import { NextRun } from "./NextRun";
 import { Sheet } from "./Sheet";
-import { useInspectorData } from "./store";
+import { useInspectorData, useInspectorUi } from "./store";
 import { useMountEffect } from "./useMountEffect";
 
 export type Scope = "every" | "next";
@@ -17,7 +17,7 @@ const SCOPES: ReadonlyArray<{ name: string; value: Scope }> = [
   { name: "Next run only", value: "next" },
 ];
 
-export function Settings({ first, onClose }: { first: Scope; onClose: () => void }) {
+export function Settings({ first, onClose, onSetup }: { first: Scope; onClose: () => void; onSetup: () => void }) {
   const [scope, setScope] = useState(first);
   const models = useInspectorData((s) => s.models);
   const config = useInspectorData((s) => s.config);
@@ -25,6 +25,8 @@ export function Settings({ first, onClose }: { first: Scope; onClose: () => void
   const down = useInspectorData((s) => s.server === "down");
   const waking = useInspectorData((s) => s.waking);
   const version = useInspectorData((s) => s.version);
+  const halfway = useInspectorUi((s) => s.tour === "later" && s.tourAt !== null);
+  const known = useInspectorData((s) => s.firstRun !== null);
   const { wake } = useHost();
   // What is left changes while you work.
   useMountEffect(() => void refreshModels().catch(() => {}));
@@ -46,6 +48,17 @@ export function Settings({ first, onClose }: { first: Scope; onClose: () => void
     <Sheet title="Settings" full onClose={onClose}>
       <Segment label="What these settings count for" choices={SCOPES} at={SCOPES.findIndex((s) => s.value === scope)} onPick={setScope} />
       {scope === "next" ? <NextRun models={models} config={config} /> : <EveryRun models={models} config={config} />}
+      {scope === "every" && known ? (
+        <div className="m-list after">
+          <button type="button" className="m-row" onClick={onSetup}>
+            <span className="grow">
+              {halfway ? "Finish setting up" : "Set up again"}
+              <small>The few choices that matter most, one by one</small>
+            </span>
+            <ChevronRightIcon className="chev" />
+          </button>
+        </div>
+      ) : null}
 
       {scope === "every" && runs.length ? (
         <>

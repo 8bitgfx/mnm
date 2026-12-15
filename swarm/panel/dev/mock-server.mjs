@@ -1,4 +1,5 @@
 // Development fixture: speaks the SWARM-API.md contract on 127.0.0.1:47821 with canned data.
+// FRESH=1 is a computer where nobody has used MnM: the first-run screen shows. Workflows goes on after WORKFLOWS ms.
 // Run: PORT=47822 SCENE=ask node swarm/panel/dev/mock-server.mjs   (SCENE: idle, plan, build, ask, done, deciding, decided)
 import fs from "node:fs";
 import http from "node:http";
@@ -79,11 +80,14 @@ const decided = [
 ];
 const SCENES = ["idle", "plan", "ask", "build", "done"];
 const scene = SCENES.indexOf(process.env.SCENE ?? "build");
-const events = process.env.SCENE === "deciding" ? planMode : process.env.SCENE === "decided" ? [...planMode, ...decided] : script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
+const fresh = !!process.env.FRESH, began = Date.now(), set = new Set();
+let scoresKey = false;
+const events = fresh ? [] : process.env.SCENE === "deciding" ? planMode : process.env.SCENE === "decided" ? [...planMode, ...decided] : script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
 // The real defaults, with lists that fit the models above.
 let config = merge(DEFAULTS, {
   roles: { council: ["claude-opus-*", "gemini-*"], reviewer: ["claude-opus-*", "gemini-*"], manager: ["claude-sonnet-*", "gemini-*"], worker: ["*deepseek*", "*kimi*", "claude-sonnet-*", "gpt-*"] },
-  providers: { codex: true },
+  providers: fresh ? {} : { codex: true },
+  ...(process.env.CONTRIBUTE && { contribute: "off" }),
 });
 const row = (id, free = false) => ({ id, provider: id.split(":")[0], free });
 const pick = (id) => ({ id, score: 0.8, why: "Best score" });
@@ -125,7 +129,13 @@ http.createServer((req, res) => {
     if (p === `/api/runs/${RUN}`) return json({ id: RUN, events });
     if (p === "/api/models") return json(models());
     if (p === "/api/config" && req.method === "GET") return json(config);
-    if (p === "/api/config") return json((config = merge(config, data)));
+    if (p === "/api/config") {
+      for (const k of [...Object.keys(data), ...Object.keys(data.roles ?? {}).map((r) => `roles.${r}`)]) set.add(k);
+      console.log("saved", JSON.stringify(data));
+      return json((config = merge(config, data)));
+    }
+    if (p === "/api/setup") return json({ fresh: fresh && !set.size, set: [...set], workflows: !fresh || Date.now() - began > Number(process.env.WORKFLOWS ?? 1e9), usage: fresh ? ["Claude"] : [], scoresKey });
+    if (p === "/api/setup/scores-key") { scoresKey = true; return json({ works: true }); }
     if (p === "/api/stream") { res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }); res.write(": hello\n\n"); clients.add(res); res.on("close", () => clients.delete(res)); return; }
     if (p === `/api/runs/${RUN}/answer`) { push({ at: new Date().toISOString(), type: "question", id: data.wait.replace("ask-", ""), wait: data.wait, title: ask.title, state: "answered", choice: data.choice }); return json({ ok: true }); }
     if (p === "/api/rules" && req.method === "POST") rules = [...rules, { id: `n_${Date.now()}`, text: data.text }];
