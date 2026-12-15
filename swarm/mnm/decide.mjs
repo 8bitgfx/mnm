@@ -77,7 +77,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     }
     return p;
   });
-  const referee = (name, d, after) => read(name, "council", "Referee", B.disprove({ goal, answers, decision: without(d), fresh: !after }), Shape.Tested, {
+  const referee = (name, d, after) => read(name, "reviewer", "Referee", B.disprove({ goal, answers, decision: without(d), fresh: !after }), Shape.Tested, {
     book: "judge", avoid: [lead.m.family], after,
   });
   let [ran, checker, points] = yield* Effect.all([
