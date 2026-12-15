@@ -40,6 +40,7 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 swarm/
 ├── cli.mjs           mnm swarm ...
 ├── setup.mjs         Everything an agent can install by itself
+├── update.mjs        MnM updates itself: is there a newer commit, and how it gets in safely
 ├── server.mjs        Local server for the panel
 ├── mnm-swarm.ts      The workflow: eight stages, top to bottom
 ├── SKILL.md          What other agents are told about handing work to the swarm; setup installs it
@@ -63,7 +64,7 @@ Good to know before you edit:
 - **T3 replays the workflow from the top after every wait.** Anything that reads or changes the world goes in a `code(name, ...)` step with its own name. Renaming a step breaks runs that are under way.
 - **`swarm/mnm/` stays flat.** Install copies it file by file next to the workflow.
 - **Code decides, agents advise.** Merging, checking, scoring and "done" are never left to an AI.
-- **Three copies run on a computer:** the workflow in `~/.t3/workflows`, the server in `~/.mnm/app`, the panel inside T3 Code. `mnm swarm setup` updates all three; then restart T3 Code.
+- **Three copies run on a computer:** the workflow in `~/.t3/workflows`, the server in `~/.mnm/app`, the panel inside T3 Code. `mnm swarm setup` updates all three; then restart T3 Code. `update.mjs` runs that same setup by itself.
 
 ## Research skill
 

@@ -1,4 +1,4 @@
-// mnm swarm setup | steps | doctor | install | uninstall | models | start, ask, build | status, wait, result, tell, stop | notes | ui
+// mnm swarm setup | steps | doctor | update | install | uninstall | models | start, ask, build | status, wait, result, tell, stop | notes | ui
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -16,7 +16,7 @@ import { people, tell } from "./mnm/talk.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
-const HELP = `mnm swarm setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | install | uninstall | models | tools\
+const HELP = `mnm swarm setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
  | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--wait]\
  | status [<run>] | wait [<run>] | result [<run>] | tell <run> [--to <name>] "<message>" | stop <run>\
  | notes [<folder>] [--forget <id>] | ui [--port <n>] [--background]`;
@@ -137,7 +137,13 @@ async function ui(args) {
     const args = [path.join(SRC, "server.mjs"), "--port", String(port)];
     spawn(process.execPath, args, { cwd: home(), detached: true, stdio: ["ignore", log, log], windowsHide: true }).unref();
     for (let i = 0; i < 30; i++) {
-      if (await healthy(port)) return console.log(`MNM SWARM PANEL SERVER STARTED (${url})`);
+      if (await healthy(port)) {
+        console.log(`MNM SWARM PANEL SERVER STARTED (${url})`);
+        // T3 Code has only just opened, so this is the moment for a panel that an update left ready.
+        const U = await import("./update.mjs");
+        if (!U.updating()) U.showPanel();
+        return;
+      }
       await new Promise((r) => setTimeout(r, 100));
     }
     throw new Error(`The server did not come up on ${url}. Run "mnm swarm ui" to see why.`);
@@ -155,12 +161,13 @@ async function tools() {
 const COMMANDS = {
   async setup(args) {
     const s = await import("./setup.mjs");
-    await s.setup(args, { install, ui });
-    if (!args.includes("--no-steps")) await s.steps({ wait: !!process.stdout.isTTY && !process.env.MNM_UPDATE });
+    await s.setup(args, { install });
+    if (!args.includes("--no-steps") && !process.env.MNM_UPDATE) await s.steps({ wait: !!process.stdout.isTTY });
   },
   async steps(args) { if (!(await (await import("./setup.mjs")).steps({ wait: args.includes("--wait") })) && args.includes("--wait")) process.exitCode = 1; },
   finish: async () => { await (await import("./setup.mjs")).finish(); },
   doctor: async () => (await import("./doctor.mjs")).report(),
+  update: async (args) => (await import("./update.mjs")).update(args),
   install() {
     install();
     console.log("Turn on Settings > Labs > Workflows in T3 Code. After an update, restart T3 Code to load the new helpers.");

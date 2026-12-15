@@ -28,6 +28,7 @@ export function PanelBody() {
   const down = useInspectorData((s) => s.server === "down");
   const waking = useInspectorData((s) => s.waking);
   const off = useInspectorData((s) => s.workflows === false);
+  const news = useInspectorData((s) => s.news);
   const setProject = useInspectorUi((s) => s.setProject);
   const chosen = useInspectorUi((s) => s.project);
   const host = useHost();
@@ -106,6 +107,7 @@ export function PanelBody() {
         ) : runId && run.startedAt ? (
           <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />
         ) : null}
+        {news && !down ? <p className="m-when">{news}</p> : null}
       </div>
       <Compose runId={runId} onChooseProject={() => setSheet("project")} onSettings={() => setSheet("next")} />
       {sheet === "project" ? (

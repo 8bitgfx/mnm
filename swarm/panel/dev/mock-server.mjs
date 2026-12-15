@@ -115,7 +115,7 @@ http.createServer((req, res) => {
     const data = body ? JSON.parse(body) : {};
     if (p === "/") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(fs.readFileSync(new URL("../../panel.html", import.meta.url))); }
     if (p === "/api/pick-folder") return json({ path: "C:\\code\\picked" });
-    if (p === "/api/health") return json({ ok: true, version: "fixture" });
+    if (p === "/api/health") return json({ ok: true, version: "fixture", news: process.env.MNM_NEWS ?? null });
     if (p === "/api/runs" && req.method === "GET") return json(events.length ? [summary()] : []);
     if (p === `/api/runs/${RUN}`) return json({ id: RUN, events });
     if (p === "/api/models") return json(models());

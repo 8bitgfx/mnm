@@ -61,15 +61,17 @@ export function startLive(): () => void {
   };
 
   // While Workflows is off it keeps looking, so the panel goes on by itself once the user has switched it on.
-  const look = async () => {
+  const hear = async () => {
     if (healthTimer) clearTimeout(healthTimer);
     healthTimer = null;
-    const health = await api.health(base()).catch(() => null);
-    if (stopped || !health) return;
-    if (health.version) data().setVersion(health.version);
-    data().setWorkflows(health.workflows ?? null);
-    if (health.workflows === false) healthTimer = setTimeout(() => void look(), 2000);
+    const h = await api.health(base()).catch(() => null);
+    if (stopped || !h) return;
+    data().setVersion(h.version ?? null, h.news ?? null);
+    data().setWorkflows(h.workflows ?? null);
+    if (h.workflows === false) healthTimer = setTimeout(() => void hear(), 2000);
   };
+  // An update can finish while the connection stays open.
+  const newsTimer = setInterval(() => void hear(), 300000);
 
   const connect = () => {
     if (stopped) return;
@@ -79,7 +81,7 @@ export function startLive(): () => void {
     es.onopen = () => {
       delay = 1000;
       data().setServer("up");
-      void look();
+      void hear();
       // Anything could have happened while we were away.
       void refreshRuns()
         .then(loadActiveRun)
@@ -115,6 +117,7 @@ export function startLive(): () => void {
   connect();
   return () => {
     stopped = true;
+    clearInterval(newsTimer);
     if (timer) clearTimeout(timer);
     if (runsTimer) clearTimeout(runsTimer);
     if (healthTimer) clearTimeout(healthTimer);

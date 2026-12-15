@@ -1,9 +1,10 @@
-// mnm swarm doctor: what works, what doesn't, and the one thing to do about each. Changes nothing.
+// mnm swarm doctor: is MnM ready, which commit is installed, what works, what doesn't, and the one thing to do about each. Changes nothing.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { findT3 } from "./frontend.mjs";
 import { t3Home } from "./mnm/config.mjs";
+import { aside, exists, installed } from "./update.mjs";
 import { building, checkVersion, distOf, panelNow, stepsLeft, TRIES } from "./setup.mjs";
 
 const SETUP = "Run: npx -y github:8bitgfx/mnm";
@@ -19,6 +20,7 @@ export async function look({ t3 = findT3(), git = hasGit(), alive } = {}) {
   const now = panelNow();
   if (!now || !fs.existsSync(path.join(distOf(now.t3code), "index.html"))) add(false, "The panel", SETUP);
   else if (now.version !== t3.version && !now.pinned) add(null, `The panel was made for T3 Code ${now.version}`, "Restart T3 Code and it is made again. If it isn't: npx -y github:8bitgfx/mnm");
+  else if (exists(aside(), "index.html")) add(null, "The panel works, and a newer one is ready", "Restart T3 Code to see it.");
   else if (now.full) add(true, "The panel");
   else if (building()) add(null, "The panel works. The full one is still being built", "Nothing to do. It takes about 10 minutes.");
   else if (now.tries >= TRIES) add(null, `The panel works, but the full one couldn't be built: ${now.why}`, `You can leave it like this: only what an AI is doing right now is missing, and MnM doesn't start by itself. To try again: ${SETUP.slice(5)}`);
@@ -29,8 +31,16 @@ export async function look({ t3 = findT3(), git = hasGit(), alive } = {}) {
   return out;
 }
 
+/** One line: ready or not, and the commit that is installed. */
+export function verdict(all, have = installed()) {
+  const todo = all.filter((x) => x.ok === false).length;
+  const which = have?.commit ? `commit ${have.commit}${have.clean ? "" : ", with changes of its own"}` : "which commit is installed isn't known";
+  return `${todo ? `MNM SWARM NOT READY: ${todo} to fix` : "MNM SWARM READY"} (${which})`;
+}
+
 export async function report(found) {
   const all = found ?? await look();
+  console.log(verdict(all));
   for (const { ok, what, fix } of all) console.log(`[${ok ? "ok  " : ok === null ? "info" : "fix "}] ${what}${fix ? `\n       ${fix}` : ""}`);
   if (all.some((x) => x.ok === false)) process.exitCode = 1;
 }

@@ -1,0 +1,148 @@
+// Updating itself: when it does and doesn't, and that a failure leaves the old version working. No network, no real setup.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { folder, withHome } from "./helpers.mjs";
+
+process.env.MNM_HOME = folder({ "t3-panel.json": "{}" });
+process.env.T3CODE_HOME = folder({ "userdata/desktop-last-started-version": "0.1.16" });
+process.env.HOME = process.env.USERPROFILE = folder({}); // setup teaches the agents it finds here: none
+const U = await import("../update.mjs"), { setup } = await import("../setup.mjs");
+
+const OLD = "a".repeat(40), NEW = "b".repeat(40);
+const passed = { status: "completed", conclusion: "success" };
+const github = ({ status = "ahead", checks = [passed, passed], sha = NEW } = {}) => async (what) => {
+  if (what.startsWith("git/ref")) return { object: { sha } };
+  if (what.startsWith("compare/")) { if (status === 404) throw Object.assign(new Error("gone"), { status: 404 }); return { status }; }
+  return { check_runs: checks };
+};
+const ask = (over = {}, hub) => U.check({ get: github(hub), have: { commit: OLD, clean: true }, failed: null, ...over }).then((r) => r.sha);
+const read = (...p) => fs.readFileSync(path.join(...p), "utf8");
+const here = (...p) => path.join(process.env.MNM_HOME, ...p);
+const quiet = async (f) => { const { log, error } = console; console.log = console.error = () => {}; try { return await f(); } finally { Object.assign(console, { log, error }); } };
+
+test("takes a newer commit of main whose checks passed, and nothing else", async () => {
+  assert.equal(await ask(), NEW);
+  assert.equal(await ask({}, { checks: [passed, { status: "completed", conclusion: "skipped" }] }), NEW);
+  assert.equal(await ask({}, { sha: OLD }), null, "already there");
+  assert.equal(await ask({}, { checks: [passed, { status: "in_progress", conclusion: null }] }), null, "still running");
+  assert.equal(await ask({}, { checks: [passed, { status: "completed", conclusion: "failure" }] }), null, "failed");
+  assert.equal(await ask({}, { checks: [] }), null, "no checks");
+  for (const status of ["behind", "diverged", "identical", 404]) assert.equal(await ask({}, { status }), null, `never backwards: ${status}`);
+  assert.equal(await ask({ have: { commit: OLD, clean: false } }), null, "a developer's own changes");
+  assert.equal(await ask({ have: null }), null, "nobody knows what is installed");
+  await assert.rejects(U.check({ get: async () => { throw new Error("offline"); }, have: { commit: OLD, clean: true } }));
+});
+
+test("stops trying a commit that failed three times, until there is another one or the user asks", async () => {
+  assert.equal(await ask({ failed: { sha: NEW, tries: 2 } }), NEW);
+  assert.equal(await ask({ failed: { sha: NEW, tries: 3 } }), null);
+  assert.equal(await ask({ failed: { sha: OLD, tries: 3 } }), NEW);
+  assert.equal(await ask({ failed: { sha: NEW, tries: 3 }, again: true }), NEW);
+});
+
+test("a run that is going on is in the way; one that ended or died is not", async () => {
+  const start = '{"type":"start","runId":"t3"}\n', says = (status) => async () => JSON.stringify({ run: { status } });
+  await withHome({ "runs/a.jsonl": `${start}{"type":"end"}\n` }, async () => assert.equal(await U.running(says("running")), false));
+  await withHome({ "runs/a.jsonl": start }, async () => {
+    for (const s of ["running", "waiting", "paused"]) assert.equal(await U.running(says(s)), true, s);
+    assert.equal(await U.running(says("cancelled")), false);
+    const silent = async () => { throw new Error("T3 Code is closed"); };
+    assert.equal(await U.running(silent), true, "can't tell");
+    const old = Date.now() / 1000 - 8 * 86400;
+    fs.utimesSync(here("runs/a.jsonl"), old, old);
+    assert.equal(await U.running(silent), false);
+  });
+});
+
+test("one update at a time, and a crashed one doesn't block the next", () => withHome({}, () => {
+  assert.equal(U.lock(), true);
+  assert.equal(U.lock(), false);
+  const dead = Number(execFileSync(process.execPath, ["-p", "process.pid"], { encoding: "utf8" }));
+  fs.writeFileSync(here("update.lock"), JSON.stringify({ pid: dead, at: Date.now() }));
+  assert.equal(U.lock(), true);
+}));
+
+test("installs exactly the commit that was checked, not the newest, and counts what fails", async () => {
+  const from = folder({ "v.txt": "one" }), git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: from, encoding: "utf8" }).trim();
+  git("init", "--quiet"); git("config", "uploadpack.allowAnySHA1InWant", "true"); git("add", "."); git("commit", "--quiet", "-m", "one");
+  const sha = git("rev-parse", "HEAD");
+  fs.writeFileSync(path.join(from, "v.txt"), "two"); git("commit", "--quiet", "-am", "two");
+  await withHome({}, () => quiet(async () => {
+    let got;
+    assert.equal(await U.install(sha, { from, setup: async (src) => { got = [read(src, "v.txt"), U.locked()]; return 0; } }), 0);
+    assert.deepEqual(got, ["one", true]);
+    assert.deepEqual(fs.readdirSync(here()), [], "leaves nothing behind");
+    assert.equal(await U.install(sha, { from, setup: async () => U.BUSY }), U.BUSY);
+    assert.equal(fs.existsSync(here("update.json")), false, "a run in the way is not a failure");
+    for (let i = 0; i < 2; i++) await U.install(sha, { from, setup: async () => 1 });
+    assert.equal(U.news(), null);
+    await U.install(sha, { from: path.join(from, "nowhere"), setup: async () => 0 });
+    assert.equal(JSON.parse(read(here("update.json"))).tries, 3);
+    assert.match(U.news(), /didn't install.*swarm setup$/);
+    assert.equal(U.locked(), false);
+  }));
+});
+
+test("the old version comes back, workflow and server too, when the new one doesn't start", async () => {
+  const home = folder({ "app/swarm/cli.mjs": "old" }), app = path.join(home, "app"), ran = [];
+  const fill = (to) => { fs.mkdirSync(path.join(to, "swarm"), { recursive: true }); fs.writeFileSync(path.join(to, "swarm/cli.mjs"), "new"); };
+  const run = (at, ...args) => { const v = read(at, "swarm/cli.mjs"); ran.push(`${v} ${args[0]}`); if (v === "new") throw new Error("no"); };
+  await assert.rejects(U.swap(app, { fill, workflow: () => ran.push("workflow"), run }), /no/);
+  assert.equal(read(app, "swarm/cli.mjs"), "old");
+  assert.deepEqual(ran, ["workflow", "new ui", "old install", "old ui"]);
+  assert.deepEqual(fs.readdirSync(home), ["app"]);
+  // Cut off between the two moves: only the old one is left, under its other name.
+  fs.renameSync(app, `${app}-old`);
+  await U.swap(app, { fill, workflow() {}, run() {} });
+  assert.equal(read(app, "swarm/cli.mjs"), "new");
+  assert.deepEqual(fs.readdirSync(home), ["app"]);
+});
+
+test("knows the commit from a checkout, and from what npm wrote down", async () => {
+  const npm = (url) => path.join(folder({ ".package-lock.json": { packages: { "node_modules/mnm-ml": { resolved: url } } }, "mnm-ml/package.json": "{}" }), "mnm-ml");
+  assert.deepEqual(await U.sourceOf(npm(`git+ssh://git@github.com/8bitgfx/mnm.git#${NEW}`)), { commit: NEW, clean: true });
+  assert.equal((await U.sourceOf(npm(`git+ssh://git@github.com/someone/else.git#${NEW}`))).commit, null);
+  const repo = folder({ a: "1" }), git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: repo });
+  git("init", "--quiet"); git("add", "."); git("commit", "--quiet", "-m", "x");
+  const { commit, clean } = await U.sourceOf(repo);
+  assert.match(commit, /^[0-9a-f]{40}$/); assert.equal(clean, true);
+  fs.writeFileSync(path.join(repo, "b"), "2");
+  assert.equal((await U.sourceOf(repo)).clean, false);
+});
+
+test("setup: an update keeps the new panel aside, a failed build changes nothing", () => quiet(async () => {
+  const t3code = folder({ ".git/x": "", "package.json": "{}", "apps/web/dist/index.html": "old", "apps/web/dist/assets/old.js": "" }), dist = path.join(t3code, "apps/web/dist");
+  fs.mkdirSync(here("app/swarm"), { recursive: true }); fs.writeFileSync(here("app/swarm/cli.mjs"), "old");
+  fs.writeFileSync(here("t3-panel.json"), JSON.stringify({ version: "0.1.16", print: "old", t3code }));
+  const did = [];
+  let broken = true;
+  const how = {
+    install: () => did.push("workflow"), start: (_, what) => did.push(what), tools: async () => ({ tools: [], missing: [] }),
+    exec(cmd) {
+      if (!cmd.includes("t3/build.mjs") && !cmd.includes("t3\\build.mjs")) return "";
+      if (broken) throw new Error("build failed");
+      fs.mkdirSync(here("t3-built/assets"), { recursive: true });
+      fs.writeFileSync(here("t3-built/index.html"), "new"); fs.writeFileSync(here("t3-built/assets/new.js"), "");
+      return "";
+    },
+  };
+  process.env.MNM_UPDATE = NEW;
+  try {
+    await assert.rejects(setup([], how), /build failed/);
+    assert.deepEqual([did, read(here("app/swarm/cli.mjs")), U.news()], [[], "old", null]);
+    broken = false;
+    await setup([], how);
+  } finally { delete process.env.MNM_UPDATE; }
+  assert.deepEqual(did, ["workflow", "ui"]);
+  assert.deepEqual(U.installed(), { commit: NEW, clean: true });
+  assert.ok(fs.existsSync(here("app/swarm/update.mjs")));
+  assert.equal(read(dist, "index.html"), "old", "T3 Code would reload while somebody types");
+  assert.equal(U.news(), "New version ready. Restart T3 Code.");
+  assert.equal(U.showPanel(), true);
+  assert.equal(read(dist, "index.html"), "new");
+  assert.deepEqual(fs.readdirSync(path.join(dist, "assets")), ["new.js"]);
+  assert.equal(U.news(), null);
+}));
