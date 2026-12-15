@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as B from "./briefs.mjs";
-import { home } from "./config.mjs";
+import { home, isAuto } from "./config.mjs";
 import * as N from "./notes.mjs";
 import { clip, count } from "./plan.mjs";
 import * as R from "./repo.mjs";
@@ -40,24 +40,28 @@ export function weigh(claims, ran, verdicts) {
 
 const without = ({ plain, rulings, worktree, ...d }) => d;
 
-export const decide = ({ goal, id, start, code, log, phase, read, hear, debate, jot }) => Effect.gen(function* () {
+export const decide = ({ goal, id, start, code, log, phase, read, hear, debate, jot, dispatch }) => Effect.gen(function* () {
   const { root, main, config } = start, modes = config.council, quick = { effort: modes.effort.quick, timeout: "10 minutes" };
   const unproven = [], notes = [];
 
   yield* phase("questions", "Finding out what you really need to know, and looking for an answer.");
   const asking = Effect.gen(function* () {
     const asked = yield* read("questioner", "manager", "Questioner", B.questioner(goal, true), Shape.Questions, quick);
-    const size = config.size !== "auto" ? config.size : asked.value?.size ?? "normal";
-    yield* phase("plan", `This looks like a ${size} question.`, { size, why: asked.value?.why ?? "" });
     const heard = yield* hear((asked.value?.questions ?? []).slice(0, 3).filter((q) => q.choices.length >= 2));
-    return { asked, size, ...heard };
+    return { asked, ...heard };
   });
-  // Nobody waits for the user: the Lead and the Scout start at once.
-  const [{ asked, size, answers, changed }, lead, scout] = yield* Effect.all([
-    asking,
-    read("lead", "council", "Lead", B.advise({ goal, left: start.left.map((x) => x.text) }), Shape.Decision),
+  // Nobody waits for the user: the Lead and the Scout start at once. Only a reasoning level left to MnM has to be picked first.
+  const auto = isAuto(config), answering = read("lead", "council", "Lead", B.advise({ goal, left: start.left.map((x) => x.text) }), Shape.Decision);
+  const sizing = Effect.gen(function* () {
+    const { size, why } = yield* dispatch;
+    yield* phase("plan", `This looks like a ${size} question. ${why}`, { size, why });
+    return { size, late: auto ? yield* answering : null };
+  });
+  const [{ asked, answers, changed }, { size, late }, early, scout] = yield* Effect.all([
+    asking, sizing, auto ? Effect.succeed(null) : answering,
     modes.debate && config.size !== "small" ? read("scout", "manager", "Scout", B.scout(goal, true), Shape.Found, quick) : Effect.succeed(null),
-  ], { concurrency: 3 });
+  ], { concurrency: 4 });
+  const lead = late ?? early;
   if (!lead.value) return { failed: `No answer: ${lead.reason ?? "the Lead returned nothing"}` };
 
   yield* phase("review", "Someone else is trying to prove the answer wrong.");

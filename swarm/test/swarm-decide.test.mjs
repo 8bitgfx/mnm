@@ -21,7 +21,7 @@ test("a quick question: the Lead answers, the Referee tests it, nobody builds an
   assert.deepEqual(out.unproven, []);
   assert.deepEqual(out.answer.claims.map((c) => c.state), ["checked"]);
   assert.ok(fs.existsSync(path.join(out.answer.proof, "a.mjs")));
-  assert.deepEqual([...names].sort(), ["lead", "questioner", "referee", "scout"]);
+  assert.deepEqual([...names].sort(), ["dispatcher", "lead", "questioner", "referee", "scout"]);
   const of = (name) => t3.seen.find((s) => s.name === name);
   assert.notEqual(of("lead").model.instanceId, of("referee").model.instanceId);
   assert.match(of("questioner").brief, /You work like Socrates/);
@@ -53,7 +53,7 @@ test("an unanswered Questioner reopens the answer, and unsaved changes are part 
   fs.writeFileSync(path.join(dir, "src/a.js"), "export const a = 2;\n");
   let saw = "";
   const { out, names } = await swarm({
-    questioner: sized("normal"), lead: ({ dir }) => { saw = fs.readFileSync(path.join(dir, "src/a.js"), "utf8"); return answer([], { worktree: dir }); },
+    ...sized("normal"), lead: ({ dir }) => { saw = fs.readFileSync(path.join(dir, "src/a.js"), "utf8"); return answer([], { worktree: dir }); },
     stance: ({ name }) => ({ stances: name.includes("Questioner") ? [{ about: "speed", stance: "dispute", text: "Faster at what?" }] : [] }),
     settle: ({ dir, brief }) => { assert.match(brief, /Faster at what\?/); return { ...answer([], { worktree: dir }), rulings: [{ n: 1, stance: "dispute", text: "At reading." }] }; },
     referee: held(),
@@ -72,4 +72,13 @@ test("what is said during a run reaches those it concerns, and the handover neve
   const brief = (n) => t3.seen.find((s) => s.name === n).brief;
   assert.match(brief("lead"), /I am sure A wins/); assert.match(brief("questioner"), /I am sure A wins/);
   assert.doesNotMatch(brief("referee"), /I am sure A wins/);
+});
+
+test("with an automatic reasoning level, the Dispatcher's pick counts for the Lead and for whoever tests the answer", async () => {
+  const effort = { council: "auto", manager: "auto", worker: { easy: "auto", medium: "auto", hard: "auto" } };
+  const { t3 } = await swarm({
+    ...sized("small", [], "max"), lead: ({ dir }) => answer([claim("A")], { worktree: dir }), referee: held("held"),
+  }, {}, { config: { mode: "plan", effort } });
+  const level = (name) => t3.seen.find((s) => s.name === name).model.options?.[0].value;
+  assert.deepEqual([level("lead"), level("referee")], ["max", "max"]);
 });

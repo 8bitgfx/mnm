@@ -26,6 +26,7 @@ export const PARTS: ReadonlyArray<Part> = [
 type Effort = SwarmConfig["effort"];
 const worker = { easy: "low", medium: "medium", hard: "high" };
 export const LEVELS: ReadonlyArray<{ name: string; effort: Effort }> = [
+  { name: "Auto", effort: { council: "auto", manager: "auto", worker: { easy: "auto", medium: "auto", hard: "auto" } } },
   { name: "Low", effort: { council: "low", manager: "low", worker: { easy: "low", medium: "low", hard: "medium" } } },
   { name: "Medium", effort: { council: "medium", manager: "medium", worker } },
   { name: "High", effort: { council: "high", manager: "high", worker } },
@@ -34,6 +35,7 @@ export const LEVELS: ReadonlyArray<{ name: string; effort: Effort }> = [
 export const LEVEL_INFO: Info = {
   text: "How long models think before they answer. Higher is smarter, but slower and uses more of your limits.",
   choices: [
+    ["Auto", "MnM picks one, by how tricky your goal is."],
     ["Low", "Council and managers low. Workers low, or medium for hard tasks."],
     ["Medium", "Council and managers medium. Workers low to high, by how hard the task is."],
     ["High", "Council and managers high. Workers low to high."],
@@ -66,7 +68,7 @@ export const SIZES: ReadonlyArray<{ name: string; size: RunOptions["size"] }> = 
 export const SIZE_INFO: Info = {
   text: "How many agents work on it.",
   choices: [
-    ["Auto", "The Questioner reads your goal and project, and picks one."],
+    ["Auto", "MnM reads your goal and project, and picks one."],
     ["Small", "The Lead plans alone, often for a single worker. One reviewer. No debate, no manager checks."],
     ["Normal", "Debate, managers with their own workers, and two reviewers."],
     ["Large", "Like Normal, but split into more parts, and managers plan their own tasks."],

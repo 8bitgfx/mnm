@@ -46,7 +46,7 @@ test("review findings that point at nothing are ignored, real ones are fixed", a
 test("a finding only one reviewer saw is checked by the other, and a false alarm is never fixed", async () => {
   const finding = { file: "src/add.js", line: 1, problem: "adds wrong", proof: "looked at it" };
   const { out, names } = await swarm({
-    questioner: sized("normal"), reviewer: () => ({ verdict: "FIX", findings: [finding] }),
+    ...sized("normal"), reviewer: () => ({ verdict: "FIX", findings: [finding] }),
     "cross Referee": () => ({ verdicts: [{ n: 1, real: false, reason: "it adds right" }] }),
   });
   assert.equal(out.ok, true, JSON.stringify(out));

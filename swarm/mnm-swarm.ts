@@ -9,7 +9,7 @@
 // The stages, in order (search for "====="):
 //   1 questions   2 plan   3 build, and hidden tests   4 join   5 check   6 beat the score   7 review   8 finish
 import * as B from "./mnm/briefs.mjs";
-import { loadConfig, merge, userRules } from "./mnm/config.mjs";
+import { isAuto, loadConfig, merge, userRules, withLevel } from "./mnm/config.mjs";
 import { decide } from "./mnm/decide.mjs";
 import { failures, detect, runChecks } from "./mnm/gates.mjs";
 import { changedChecks, hints, similar } from "./mnm/hints.mjs";
@@ -69,8 +69,8 @@ const swarm = Effect.fn(function* (payload, run) {
       kit: B.kit(KIT, ready()), rules: userRules(repo.root),
     };
   });
-  const { root, main, config } = start;
-
+  const { root, main } = start;
+  let { config } = start; // the Dispatcher fills in a reasoning level that was left to MnM
   // What the result tells the user, filled in along the way.
   const notes = [], unproven = [], unfinished = [], dropped = [];
 
@@ -231,7 +231,7 @@ const swarm = Effect.fn(function* (payload, run) {
     return { ok: false, label, problem };
   });
 
-  // ===== 1. Questions: one quick agent sizes the job and questions it. The council drafts the plan meanwhile =====
+  // ===== 1. Questions: the Questioner questions the job, and the Dispatcher sizes it. The council drafts the plan meanwhile =====
 
   const modes = config.council;
 
@@ -269,8 +269,20 @@ const swarm = Effect.fn(function* (payload, run) {
     return points.filter((p) => p.stance !== "agree");
   });
 
+  /** The size of the job and how hard to think, where the user left that open. */
+  const dispatch = Effect.gen(function* () {
+    const set = config.size !== "auto", auto = isAuto(config);
+    const d = set && !auto ? {} : yield* read("dispatcher", "manager", "Dispatcher", B.dispatcher(goal, config.mode === "plan"), Shape.Dispatch, {
+      effort: "low", timeout: "5 minutes",
+    });
+    const level = d.value?.reasoning ?? "high";
+    config = withLevel(config, level);
+    const why = set ? "You set the size." : d.value?.why ?? "Nobody could size it, so it is treated as normal.";
+    return { size: set ? config.size : d.value?.size ?? "normal", why: `${why}${auto ? ` Reasoning level: ${level}.` : ""}` };
+  });
+
   if (config.mode === "plan") {
-    const out = yield* decide({ goal, id, start, code, log, phase, read, hear, debate, jot });
+    const out = yield* decide({ goal, id, start, code, log, phase, read, hear, debate, jot, dispatch });
     return out.failed ? yield* stop(out.failed) : out;
   }
 
@@ -300,12 +312,10 @@ const swarm = Effect.fn(function* (payload, run) {
 
   const opening = Effect.gen(function* () {
     yield* phase("questions", "Looking at your project and working out what to ask you.");
-    const asked = yield* read("questioner", "manager", "Questioner", B.questioner(goal), Shape.Questions, {
-      effort: modes.effort.quick, timeout: "10 minutes",
-    });
-    const set = config.size !== "auto";
-    const size = set ? config.size : asked.value?.size ?? "normal";
-    const why = set ? "You set the size." : asked.value?.why ?? "Nobody could size it, so it is treated as normal.";
+    const [asked, { size, why }] = yield* Effect.all([
+      read("questioner", "manager", "Questioner", B.questioner(goal), Shape.Questions, { effort: modes.effort.quick, timeout: "10 minutes" }),
+      dispatch,
+    ], { concurrency: 2 });
     yield* phase("plan", `This looks like a ${size} job. ${why}`, { size, why });
     const questions = (asked.value?.questions ?? []).slice(0, 5).filter((q) => q.choices.length >= 2);
 

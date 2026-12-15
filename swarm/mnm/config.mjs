@@ -16,7 +16,7 @@ export const DEFAULTS = {
     manager: ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon", "gemini-4-carbon", "*astra*"],
     worker: ["*deepseek*", "claude-sonnet-5-5", "claude-haiku-5-5", "*sol*"],
   },
-  // How hard each role thinks, whatever the size of the job. The panel calls it Thinking power.
+  // How hard each role thinks, whatever the size of the job. The panel calls it Reasoning level. "auto" everywhere lets the Dispatcher pick one of LEVELS.
   effort: { council: "max", manager: "high", worker: { easy: "low", medium: "medium", hard: "high" } },
   // Least quota (percent left) a provider needs before a role may use it.
   quotaFloor: { council: 30, manager: 20, worker: 5 },
@@ -36,6 +36,18 @@ export const DEFAULTS = {
   size: "auto", // or small, normal, large
   only: [], // when not empty, the only models a run may use, for every role
 };
+
+const worker = { easy: "low", medium: "medium", hard: "high" };
+/** The reasoning levels: what each role gets. The panel offers the same ones, in options.ts. */
+export const LEVELS = {
+  low: { council: "low", manager: "low", worker: { easy: "low", medium: "low", hard: "medium" } },
+  medium: { council: "medium", manager: "medium", worker },
+  high: { council: "high", manager: "high", worker },
+  max: { council: "max", manager: "high", worker },
+};
+export const isAuto = (config) => config.effort.council === "auto";
+/** These settings with `level` filled in, when the level was left to MnM. */
+export const withLevel = (config, level) => (isAuto(config) ? { ...config, effort: LEVELS[level] ?? LEVELS.high } : config);
 
 // ---- What the panel and the command line may change, and the values each setting takes ----
 

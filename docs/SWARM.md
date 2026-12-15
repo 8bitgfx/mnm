@@ -91,6 +91,8 @@ Agents run with T3 Code's own permissions, so "read only" and "stay in your copy
 
 He works like Socrates: he asks, and never hands out a fix. He goes first, with a few questions for you that can change what gets built. Then he questions the Lead's plan, and the Lead has to answer each question or change the plan before anyone builds. You can read that exchange in the panel.
 
+Questioning is all he does. How big the job is and how hard the team should think, where you left those on Auto, is up to the **Dispatcher**: one quick look at the goal, nothing else.
+
 Don't feel like answering? Tap **Skip, use the best option**, or **Skip all**: the team goes with the answer it would have picked. Turn questions off in Settings, or with `--off questions`. A download is never skipped into a yes.
 
 ## Tools the agents get

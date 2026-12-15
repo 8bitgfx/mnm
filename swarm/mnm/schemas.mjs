@@ -10,8 +10,8 @@ const talk = (fields) => S.Struct({ ...fields, plain: maybe(Text) });
 // ---- The council ----
 
 const Stance = S.Literals(["agree", "dispute", "refine"]);
+export const Dispatch = talk({ size: S.Literals(["small", "normal", "large"]), why: Text, reasoning: S.Literals(["low", "medium", "high", "max"]) });
 export const Questions = talk({
-  size: S.Literals(["small", "normal", "large"]), why: Text,
   questions: list(S.Struct({ question: Text, choices: list(Text) })), challenges: list(Text),
 });
 export const Found = talk({

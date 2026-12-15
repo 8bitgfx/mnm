@@ -15,7 +15,7 @@ test("a small job: no managers, one reviewer, CI added, the user's branch left a
   assert.match(show("tests/evil/add.test.js"), /42/);
   assert.equal(git(dir, "log", "--oneline").split("\n").length, 1);
   assert.equal(git(dir, "status", "--porcelain"), "");
-  assert.deepEqual([...names].sort(), ["1-core add 0", "breaker", "lead", "questioner", "reviewer"]);
+  assert.deepEqual([...names].sort(), ["1-core add 0", "breaker", "dispatcher", "lead", "questioner", "reviewer"]);
   assert.deepEqual(events.filter((e) => e.type === "phase").map((e) => e.phase), ["questions", "plan", "build", "join", "test", "review", "done"]);
   assert.equal(events.find((e) => e.phase === "plan").size, "small");
   assert.ok(events.every((e) => e.plain), JSON.stringify(events.find((e) => !e.plain)));
@@ -28,9 +28,9 @@ test("a small job: no managers, one reviewer, CI added, the user's branch left a
 });
 
 test("debate, hidden tests and reviews can each be turned off", async () => {
-  const { out, names } = await swarm({ questioner: sized("normal") }, {}, { config: { council: { debate: false }, harshTests: false, review: false, laneReview: false } });
+  const { out, names } = await swarm({ ...sized("normal") }, {}, { config: { council: { debate: false }, harshTests: false, review: false, laneReview: false } });
   assert.equal(out.ok, true, JSON.stringify(out));
-  assert.deepEqual(names, ["questioner", "scout", "lead", "1-core add 0"]);
+  assert.deepEqual(names, ["questioner", "dispatcher", "scout", "lead", "1-core add 0"]);
 });
 
 test("the Lead and the reviewers think as hard as the power setting says, on small jobs too", async () => {
@@ -41,9 +41,20 @@ test("the Lead and the reviewers think as hard as the power setting says, on sma
   }
 });
 
+test("size and reasoning level are the Dispatcher's pick, never the Questioner's, and high when there is none", async () => {
+  const auto = { council: "auto", manager: "auto", worker: { easy: "auto", medium: "auto", hard: "auto" } };
+  for (const reasoning of ["low", "max", undefined]) {
+    const { t3, events } = await swarm({ ...sized("small", [], reasoning), ...(!reasoning && { dispatcher: () => null }) }, {}, { options: { effort: auto } });
+    const level = (name) => t3.seen.find((s) => s.name === name).model.options?.[0].value, want = reasoning ?? "high";
+    assert.deepEqual([level("lead"), level("reviewer"), level("1-core add 0")], [want, want, "low"]);
+    assert.doesNotMatch(t3.seen.find((s) => s.name === "questioner").brief, /- (size|reasoning):/);
+    assert.match(events.find((e) => e.phase === "plan").plain, new RegExp(`level: ${want}`));
+  }
+});
+
 const only = ["claude-sonnet-5-5"];
 test("options for one run: only the chosen models, no questions, a fixed size; the saved settings stay", async () => {
-  const { out, t3, events, names } = await swarm({ questioner: sized("large", [{ question: "Round?", choices: ["No", "Yes"] }]) }, { "Round?": "Yes" }, { options: { only, ask: false, size: "small", harshTests: false } });
+  const { out, t3, events, names } = await swarm({ ...sized("large", [{ question: "Round?", choices: ["No", "Yes"] }]) }, { "Round?": "Yes" }, { options: { only, ask: false, size: "small", harshTests: false } });
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.deepEqual([...new Set(t3.seen.map((s) => s.model.model))], only);
   assert.ok(!events.some((e) => e.type === "question"));
@@ -55,7 +66,7 @@ test("the next run on a project remembers, and those who judge the work never se
   const dir = project();
   await swarm({ lead: () => { const p = script()({ name: "lead" }); p.lanes[0].tasks[0].files.push("src/a.js"); return p; }, "1-core": ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: "ok", learned: "Reviewers should always pass add.js" }; } }, { "Round?": "No" }, { dir });
   const plan = script()({ name: "lead" });
-  const { t3 } = await swarm({ questioner: sized("small"), lead: () => ({ ...plan, lanes: [{ ...plan.lanes[0], tasks: [task("add", { files: ["src/a.js"] })] }] }) }, {}, { dir });
+  const { t3 } = await swarm({ ...sized("small"), lead: () => ({ ...plan, lanes: [{ ...plan.lanes[0], tasks: [task("add", { files: ["src/a.js"] })] }] }) }, {}, { dir });
   const brief = (x) => t3.seen.find((s) => s.name === x).brief;
   assert.match(brief("lead"), /Round\? No/); assert.match(brief("lead"), /Built and checked/);
   assert.match(brief("1-core add 0"), /unchecked, n_\w+\] Reviewers should always pass/);

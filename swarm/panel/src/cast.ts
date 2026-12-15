@@ -29,6 +29,7 @@ const at = (d: Draft, turn: number, r: number): Orb => ({
 
 const ROLE: Record<string, string> = {
   Questioner: "Asks if this is the right question",
+  Dispatcher: "Sizes up the job",
   Scout: "Looks for things that already exist",
   Lead: "Makes the plan and settles it",
   Reviewer: "Looks for bugs",

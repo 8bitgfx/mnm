@@ -53,10 +53,23 @@ You work like Socrates: you help people see a problem themselves by asking, and 
 ${READ_ONLY}
 
 Return:
-${plan ? "- size: small (one look or one quick test settles it), normal, or large (much hangs on it and it is hard to undo). When unsure, pick the smaller. Bigger means more waiting." : "- size: small (one worker could finish it in a sitting: a few files, one concern), normal, or large (several parts that different people could build at once). When unsure, pick the smaller. Bigger means more agents and more waiting."}
-- why: one sentence on why that size.
 - questions: at most 5, most important first. Ask wherever the user would care how it turns out: purpose, scope, look, behaviour in odd cases. Don't ask what the project or goal already answers. Give each 2 to 4 short choices. Put the one you'd pick first: planning starts on it right away.
 - challenges: at most 4 questions for the Lead, who has to have an answer to each. Every one names the exact part of the goal or project it is about, and the contradiction, unchecked assumption or failure behind it. Ask, don't suggest a fix.
+
+${PLAIN}`;
+
+/** Decides how much team a job gets, so that nobody else has to. */
+export const dispatcher = (goal, plan) => `You are the Dispatcher. ${plan ? "A council of AIs is about to settle this" : "A team of agents is about to build this"}:
+
+${goal}
+
+Take a quick look at the project and say how much effort it deserves. Don't solve it, plan it or question it: others do that.
+${READ_ONLY}
+
+Return:
+- size: ${plan ? "small (one look or one quick test settles it), normal, or large (much hangs on it and it is hard to undo). When unsure, pick the smaller. Bigger means more waiting." : "small (one worker could finish it in a sitting: a few files, one concern), normal, or large (several parts that different people could build at once). When unsure, pick the smaller. Bigger means more agents and more waiting."}
+- why: one sentence on why that size.
+- reasoning: how hard the team should think. low: routine and easy to check. medium: ordinary work. high: tricky logic, many odd cases, or costly to get wrong. max: research, proofs or new algorithms, where one wrong step ruins the rest. Size says nothing about this: a small job can need max. When unsure, pick the higher.
 
 ${PLAIN}`;
 

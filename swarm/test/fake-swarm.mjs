@@ -34,7 +34,8 @@ export const evilTest = (body) => `import test from 'node:test'; import assert f
 /** The agents of a small job that goes well, with some of them replaced. */
 export function script(over = {}) {
   const base = {
-    questioner: () => ({ size: "small", why: "One file.", questions: [{ question: "Round?", choices: ["No", "Yes"] }], challenges: [] }),
+    dispatcher: () => ({ size: "small", why: "One file.", reasoning: "high" }),
+    questioner: () => ({ questions: [{ question: "Round?", choices: ["No", "Yes"] }], challenges: [] }),
     scout: () => ({ found: [] }),
     lead: () => ({ summary: "Adds numbers.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes: [{ id: "core", title: "Core", goal: "add", manager: "", tasks: [task("add")] }] }),
     breaker: ({ dir }) => { write(dir, "tests/evil/add.test.js", evilTest("test('adds', () => assert.equal(add(2, 3), 5)); test('big', () => assert.equal(add(40, 2), 42));")); return { worktree: dir, summary: "tests", command: "node --test tests/evil/add.test.js" }; },
@@ -46,7 +47,8 @@ export function script(over = {}) {
   };
   return (c) => (base[c.name] ?? base[c.name.split(" ")[0]] ?? base.work)(c);
 }
-export const sized = (size, questions = []) => () => ({ size, why: "Because.", questions, challenges: [] });
+/** A Dispatcher who picks this size, and a Questioner with these questions. Spread it into the agents. */
+export const sized = (size, questions = [], reasoning = "high") => ({ dispatcher: () => ({ size, why: "Because.", reasoning }), questioner: () => ({ questions, challenges: [] }) });
 /** The events of the latest run. */
 export const lastRun = () =>
   fs.readFileSync(path.join(process.env.MNM_HOME, "runs", `run-${n}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l));
