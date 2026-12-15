@@ -13,6 +13,8 @@ test("a small job: no managers, one reviewer, CI added, the user's branch left a
   assert.match(show("src/add.js"), /a \+ b/);
   assert.match(show(".github/workflows/ci.yml"), /npm run test/);
   assert.match(show("tests/evil/add.test.js"), /42/);
+  const told = (name) => /something wrong with MnM itself/.test(t3.seen.find((s) => s.name === name).brief);
+  assert.deepEqual(["questioner", "lead", "1-core add 0", "reviewer"].map(told), [false, true, true, true], "the Questioner only questions");
   assert.equal(git(dir, "log", "--oneline").split("\n").length, 1);
   assert.equal(git(dir, "status", "--porcelain"), "");
   assert.deepEqual([...names].sort(), ["1-core add 0", "breaker", "dispatcher", "lead", "questioner", "questioner 2", "reviewer", "settle"]);

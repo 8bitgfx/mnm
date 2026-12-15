@@ -88,6 +88,38 @@ Turn it off with Settings > Every run > **Update MnM by itself** (`autoUpdate` i
 
 A version from before this was added has to be updated by hand once: run setup again.
 
+## Let agents improve MnM
+
+Agents notice when MnM itself gets in their way, and you may have ideas too. Both are noted in `~/.mnm/improve.jsonl`. That always works, and stays on your computer. Settings > Every run > **Let agents improve MnM** (`contribute` in `swarm.json`) says what happens next:
+
+| | |
+| :--- | :--- |
+| **Off** (the default) | Nothing is sent |
+| **Ask me** | You read the finished text and change. It is sent when you say yes |
+| **Auto** | Sent by itself when the gate below is sure. Everything else waits for your yes |
+
+**What is sent**, and nothing else:
+
+- What happened, what was done and what was expected: at most 600 characters each. Also how often it was seen, and whether you or an agent noticed it.
+- MnM's version, `win32`, `darwin` or `linux`, and the version of Node.
+- For a fix, the change to MnM's own code and its test.
+
+It goes to [github.com/8bitgfx/mnm](https://github.com/8bitgfx/mnm), which is **public**, under your own GitHub name, through GitHub's `gh` that you signed in to. MnM never asks for a token. Commits carry GitHub's no-reply address, not your email. A fix is sent from a copy (fork) of MnM in your GitHub account.
+
+**A problem** gets one try at a fix: a small build in a fresh copy of MnM in `~/.mnm/improve`, which you see in the panel like any other job. Code then checks that every test passes with the change and that the new test fails without it. If so, it becomes a pull request. If not, or for an idea, it becomes an issue. Nothing is merged, and `.github`, permissions, the guard, the updater, the gate, the panel and the Questioner are never changed this way.
+
+**Never too much:** one fix and two sends a day, three open at once, nothing during a run, and only with AIs that have half of their limit left. The same problem is sent once, and not at all when it is on GitHub already.
+
+**The gate** is plain code, not an AI. It knows the names, remotes, files and `.env` values of the projects MnM has worked on, and your name, email and computer.
+
+- Keys, email addresses, links, folders and those names are cut out.
+- A text or change that still has a file name or a line from one of your projects is never sent, not even with your yes.
+- A text with a word that MnM's own code and everyday English don't have, a long number or something that looks like code waits for your yes, and says why. So does one where something had to be cut out.
+
+It can't judge meaning. "It stopped while working on a shop for cat food" has no name in it, so read what you send. It also doesn't know projects MnM never ran in.
+
+`mnm swarm improve` lists what is noted. `note "<what happened>"` adds to it, `show`, `send` and `drop <id>` handle one, `off` turns it off. Turning it on or sending takes you: the panel, or a terminal of your own.
+
 ## What "done" means
 
 Plain code decides, not an agent's word.

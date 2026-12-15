@@ -6,6 +6,7 @@ import { api } from "./api";
 import { modelName } from "./brands";
 import { Group, Name, Reasoning, Segment, Steps } from "./Choices";
 import { useHost } from "./host";
+import { Improve } from "./Improve";
 import { refreshModels } from "./live";
 import { isOff, matches, MODE_INFO, modeOf, MODES, providerOf, slug, switchModel, toggleModel, type Info } from "./options";
 import { useInspectorData, useInspectorUi } from "./store";
@@ -273,6 +274,8 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
           />
         </div>
       </div>
+
+      <Improve mode={config.contribute ?? "off"} onMode={(contribute) => save({ contribute })} />
     </>
   );
 }

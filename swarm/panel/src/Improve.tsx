@@ -1,0 +1,125 @@
+// Settings: may agents improve MnM itself, what is waiting for a yes, and a box to say what is wrong with it.
+import { ChevronRightIcon } from "lucide-react";
+import { Fragment, useState } from "react";
+
+import { api } from "./api";
+import { Group, Segment } from "./Choices";
+import { useHost } from "./host";
+import { CONTRIBUTE, CONTRIBUTE_INFO } from "./options";
+import { useInspectorUi } from "./store";
+import type { Contribute, Report } from "./types";
+import { useMountEffect } from "./useMountEffect";
+
+const STATE: Record<string, string> = { new: "Noted on this computer", fixing: "Agents are fixing it", ready: "Waits for your yes", sent: "Sent", known: "On GitHub already" };
+const KINDS = [
+  { name: "Problem", value: false },
+  { name: "Idea", value: true },
+];
+
+export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Contribute) => void }) {
+  const base = useInspectorUi((s) => s.baseUrl);
+  const chosen = useInspectorUi((s) => s.project);
+  const host = useHost();
+  const [items, setItems] = useState<ReadonlyArray<Report>>([]);
+  const [open, setOpen] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [wish, setWish] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  useMountEffect(() => void api.reports(base).then((r) => setItems(r.items)).catch(() => {}));
+
+  const attempt = async (job: () => Promise<{ items: ReadonlyArray<Report> }>, done: string) => {
+    setBusy(true);
+    setSaid(null);
+    try {
+      setItems((await job()).items);
+      setSaid(done);
+      return true;
+    } catch (e) {
+      setSaid(e instanceof Error ? e.message : "That didn't work. Try again.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const tell = async () => {
+    if (busy || !text.trim()) return;
+    const ok = await attempt(() => api.feedback(base, text.trim(), wish, chosen ?? host.current), "Noted. It is kept on this computer.");
+    if (ok) setText("");
+  };
+
+  return (
+    <>
+      <Group name="Let agents improve MnM" info={CONTRIBUTE_INFO} />
+      <Segment label="Let agents improve MnM" choices={CONTRIBUTE} at={CONTRIBUTE.findIndex((c) => c.value === mode)} onPick={onMode} />
+
+      <div className="m-tell">
+        <Segment label="What is it about" choices={KINDS} at={wish ? 1 : 0} onPick={setWish} />
+        <form
+          className="m-box"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void tell();
+          }}
+        >
+          <textarea rows={1} maxLength={2000} aria-label="Tell us about MnM" placeholder={wish ? "What would make MnM better?" : "What went wrong in MnM?"} value={text} onChange={(e) => setText(e.target.value)} />
+          <button type="submit" className="m-send word" disabled={busy || !text.trim()}>
+            Note
+          </button>
+        </form>
+        {said ? (
+          <p role="status" className="m-when">
+            {said}
+          </p>
+        ) : null}
+      </div>
+
+      {items.length ? (
+        <div className="m-list">
+          {items.slice(0, 12).map((r) => (
+            <Fragment key={r.id}>
+              <button type="button" className="m-row" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
+                <span className="grow">
+                  <span className="m-one">{r.text}</span>
+                  <small>{r.stopped ? "Stays here: it has something of your project in it" : STATE[r.state]}</small>
+                </span>
+                <ChevronRightIcon className="chev" />
+              </button>
+              <div className="m-fold" data-open={open === r.id || undefined} inert={open !== r.id}>
+                <div>
+                  <div className="m-report">
+                    {r.why.length ? <p className="m-err">Careful: {r.why.join("; ")}.</p> : null}
+                    {r.body ? (
+                      <>
+                        <p>Exactly this becomes public, under your GitHub name:</p>
+                        <pre tabIndex={0}>{`${r.title}\n\n${r.body}${r.diff ? `\n\n${r.diff}` : ""}`}</pre>
+                      </>
+                    ) : (
+                      <p>{r.text}</p>
+                    )}
+                    {r.url ? (
+                      <a href={r.url} target="_blank" rel="noreferrer">
+                        See it on GitHub
+                      </a>
+                    ) : (
+                      <span className="m-report-do">
+                        <button type="button" className="m-done" disabled={busy} onClick={() => void attempt(() => api.dropReport(base, r.id), "Turned down. It won't come back.")}>
+                          Don't send
+                        </button>
+                        {r.print && !r.stopped && mode !== "off" ? (
+                          <button type="button" className="m-done" disabled={busy} onClick={() => void attempt(() => api.sendReport(base, r.id, r.print ?? ""), "Done.")}>
+                            {busy ? "Sending…" : "Send it"}
+                          </button>
+                        ) : null}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </Fragment>
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
+}
