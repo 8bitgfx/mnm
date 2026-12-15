@@ -35,6 +35,7 @@ export const DEFAULTS = {
   ask: true, // may ask the user questions; off means the team decides
   size: "auto", // or small, normal, large
   autoUpdate: true, // MnM installs new versions by itself, between runs
+  contribute: "off", // agents improve MnM itself: off, ask (the user sees each report first), auto (sends by itself)
   only: [], // when not empty, the only models a run may use, for every role
 };
 
@@ -76,6 +77,7 @@ const ALLOWED = {
   ask: bool,
   size: (v) => ["auto", "small", "normal", "large"].includes(v),
   autoUpdate: bool,
+  contribute: (v) => ["off", "ask", "auto"].includes(v),
   only: list,
 };
 

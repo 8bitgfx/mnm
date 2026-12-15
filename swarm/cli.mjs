@@ -1,4 +1,4 @@
-// mnm swarm setup | update | install | uninstall | models | start, ask, build | status, wait, result, tell, stop | notes | ui
+// mnm swarm setup | update | install | uninstall | models | start, ask, build | status, wait, result, tell, stop | notes | improve | ui
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -19,7 +19,7 @@ const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `mnm swarm setup [--t3code <folder>] [--t3-version <version>] | update [--check] | install | uninstall | models | tools\
  | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--wait]\
  | status [<run>] | wait [<run>] | result [<run>] | tell <run> [--to <name>] "<message>" | stop <run>\
- | notes [<folder>] [--forget <id>] | ui [--port <n>] [--background]`;
+ | notes [<folder>] [--forget <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
 
 function install() {
   fs.mkdirSync(path.join(DIR, "mnm"), { recursive: true });
@@ -166,6 +166,7 @@ const COMMANDS = {
     console.log("Turn on Settings > Labs > Workflows in T3 Code. After an update, restart T3 Code to load the new helpers.");
     console.log("The panel: mnm swarm setup puts it inside T3 Code, mnm swarm ui --background serves it on http://127.0.0.1:47821");
   },
+  improve: async (args) => (await import("./improve.mjs")).improve(args, { save: (await import("./server.mjs")).saveConfig }),
   uninstall, tools, models, notes, ui, wait, tell: say, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"),
   status: ([id]) => console.log(F.status(F.findRun(id))),

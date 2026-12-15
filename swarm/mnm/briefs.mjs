@@ -27,6 +27,8 @@ What can follow node "${file}" --run ${run}:
 ${tools.map((t) => `- ${t.use}`).join("\n")}
 The same change in many places: let ast-grep rewrite them all, then search once more to see that none is left.
 A tool you need isn't installed? That is no reason to skip the check or fake it: run a well-known one through npx or uvx. Install nothing system-wide.`;
+/** For everyone but the Questioner, who only questions. */
+export const trouble = (file, run) => `\n\nIs something wrong with MnM itself, such as a helper that breaks? Note it in one line and go on with your job: node "${file}" --run ${run} mnm "<what happened>" --did "<what you did>" --expected "<what should have happened>". Only about MnM: no names, files or code of this project.`;
 export const exists = (xs) => (xs.length ? `\n\n# Already in the project, and maybe what you need (found by code, so check the fit). Reuse it instead of writing it again\n${list(xs)}` : "");
 
 export const background = (text) => (text ? `\n\n# Handed over by the agent the user was working with (its own words, so check what matters before relying on it)\n${text.slice(0, 20000)}` : "");
