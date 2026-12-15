@@ -41,6 +41,7 @@ export function verdict(all, have = installed()) {
 export async function report(found) {
   const all = found ?? await look();
   console.log(verdict(all));
+  if (all.length === 1 && !all[0].ok) console.log("Only the team of AIs needs T3 Code. The research skill works without it.");
   for (const { ok, what, fix } of all) console.log(`[${ok ? "ok  " : ok === null ? "info" : "fix "}] ${what}${fix ? `\n       ${fix}` : ""}`);
   if (all.some((x) => x.ok === false)) process.exitCode = 1;
 }

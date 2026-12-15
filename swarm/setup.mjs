@@ -69,6 +69,20 @@ export function teach(user = os.homedir(), app = path.join(home(), "app")) {
   return found;
 }
 
+/** Takes MnM off this computer: the workflow, the agents' skill, the server and the installed copy, which would bring the rest back. */
+export async function remove(workflows, { user = os.homedir(), port } = {}) {
+  const { lock, unlock } = await import("./update.mjs");
+  if (!lock()) throw new Error("MnM is busy with an update. Try again in a few minutes.");
+  try {
+    await (await import("./server.mjs")).retire(port, { any: true });
+    const gone = (at) => fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    gone(path.join(workflows, "mnm-swarm.ts"));
+    gone(path.join(workflows, "mnm"));
+    for (const a of AGENTS) gone(path.join(user, a, "skills/mnm-swarm"));
+    gone(path.join(home(), "app"));
+  } finally { unlock(); }
+}
+
 function fingerprint(dir) {
   const hash = crypto.createHash("sha256");
   for (const sub of ["src", "t3", "package-lock.json"]) {

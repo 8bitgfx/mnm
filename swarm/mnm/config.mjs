@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { jsonLines, readText } from "./files.mjs";
 
+/** How anybody can run MnM: setup puts no `mnm` command on the computer. */
+export const MNM = "npx -y github:8bitgfx/mnm swarm";
 export const home = () => process.env.MNM_HOME || path.join(os.homedir(), ".mnm");
 export const t3Home = () => process.env.T3CODE_HOME || path.join(os.homedir(), ".t3");
 export const configFile = () => path.join(home(), "swarm.json");

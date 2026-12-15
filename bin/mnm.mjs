@@ -577,8 +577,9 @@ Commands:
                                                setting, --yes never asks)
   doctor                                       What works, what doesn't, and what to do about it
   uninstall [--agent <name|all>] [--dry-run]   Remove the skill, its hooks and its MCP server
-  swarm     setup | steps | doctor | install | uninstall | models | start "<goal>" [--project <folder>]
-                                               Build software with a team of agents in T3 Code
+  update    [--check]                          Get the newest MnM for T3 Code now (--check only looks)
+  swarm     ask "<question>" | build "<goal>" [--project <folder>] | status | rules | notes | uninstall | ...
+                                               The team of AIs in T3 Code. Alone it lists everything
 
 Hosts: ${Object.keys(HOSTS).join(", ")}, all
 Run via: ${CLI} <command>
@@ -604,7 +605,8 @@ function runPython(script, args) {
   process.exit(r.status ?? 0);
 }
 
-if (known === "swarm") await import("../swarm/cli.mjs");
+if (known === "update") swarm(["update", ...process.argv.slice(3)]);
+else if (known === "swarm") await import("../swarm/cli.mjs");
 else if (o.cmd === "guard") runPython("guard.py", process.argv.slice(3));
 else if (o.cmd === "mcp") runPython("mcp_server.py", []);
 else if (o.cmd === "install") cmdInstall(o.agent, o.dryRun, o.noHooks, o.scopedHooks || process.env.MNM_SCOPED_HOOKS === "1");

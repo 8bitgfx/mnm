@@ -6,7 +6,8 @@ import { test } from "node:test";
 import { atLeast, command, everything, NEEDS } from "../../bin/setup.mjs";
 import { look, verdict } from "../doctor.mjs";
 import { findT3, quick, shortPath, trusted } from "../frontend.mjs";
-import { catchUp, checkVersion, distOf, finish, foreignChanges, panelNow, setup, steps, stepsLeft, teach } from "../setup.mjs";
+import { catchUp, checkVersion, distOf, finish, foreignChanges, panelNow, remove, setup, steps, stepsLeft, teach } from "../setup.mjs";
+import { createServer, healthy } from "../server.mjs";
 import { aside, installed as commit, news, showPanel } from "../update.mjs";
 import { folder } from "./helpers.mjs";
 
@@ -236,4 +237,20 @@ test("what a missing program costs and the one way to get it", () => {
   assert.equal(command(NEEDS.t3, { win: false, mac: true, has: () => true }), "brew install --cask t3-code");
   assert.equal(command(NEEDS.git, { win: true, has: () => false }), null);
   assert.deepEqual(["v22.0.0", "v21.9.1", "Python 3.10.2", null].map((v) => atLeast(v, 22, 0)), [true, false, false, false]);
+});
+
+test("removing MnM also stops its server and takes the installed copy and the skill, but no runs or other skills", async () => {
+  const home = folder({ "app/swarm/update.mjs": "", "runs/a.jsonl": "" }), user = folder({ ".claude/skills/mnm-swarm/SKILL.md": "", ".claude/skills/mine/SKILL.md": "" });
+  const flows = folder({ "mnm-swarm.ts": "", "mnm/config.mjs": "", "mine.ts": "" }), old = process.env.MNM_HOME;
+  const server = createServer().listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const { port } = server.address();
+  process.env.MNM_HOME = home;
+  try {
+    await remove(flows, { user, port });
+    assert.equal(await healthy(port), false);
+    assert.deepEqual(fs.readdirSync(flows), ["mine.ts"]);
+    assert.deepEqual(fs.readdirSync(path.join(user, ".claude/skills")), ["mine"]);
+    assert.deepEqual(fs.readdirSync(home), ["runs"]);
+  } finally { if (old === undefined) delete process.env.MNM_HOME; else process.env.MNM_HOME = old; server.close(); }
 });

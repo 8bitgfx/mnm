@@ -8,6 +8,8 @@ State lives in `~/.mnm` (`MNM_HOME` overrides it): `runs/<run>.jsonl` events, `s
 
 ## Use it
 
+`mnm` on this page is short for `npx -y github:8bitgfx/mnm`. Setup puts no such command on your computer.
+
 `npx -y github:8bitgfx/mnm` sets up everything; `mnm swarm setup` only this part. Agents can run both unattended, and both skip what is done. In about a minute it installs the workflow, puts the panel into a copy of your T3 Code's own frontend (in `~/.mnm/t3code`, or `--t3code <folder>`) and starts the local server. Then it names the one thing only a person can click, the new frontend, and notices when that is done. The panel asks the rest, such as Labs > Workflows.
 
 That quick panel lacks three things: what an AI is doing right now when you point at it, T3 Code's current project, and starting MnM by itself. The full panel has them. It is built from T3 Code's source in the background in about 10 minutes, and T3 Code's window refreshes once when it is there. `--wait` builds it right away instead. After a T3 Code update the full panel makes itself again; run setup again if it doesn't.
@@ -111,7 +113,7 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 
 Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it. The research skill uses it too, unless you named models for that skill.
 
-To switch a model off for good, open Settings, tap its company and flip its switch (`off` in `swarm.json`).
+To switch a model off for good, open Settings > Every run > Providers, tap the provider and flip the model's switch (`off` in `swarm.json`).
 
 ## Updates
 

@@ -2,7 +2,7 @@
 // It only keeps the list, on this computer. Sending is up to ../improve.mjs.
 import fs from "node:fs";
 import path from "node:path";
-import { home } from "./config.mjs";
+import { home, MNM } from "./config.mjs";
 import { jsonLines, readText } from "./files.mjs";
 import { check, clean, known } from "./privacy.mjs";
 import { stems } from "./words.mjs";
@@ -24,7 +24,7 @@ const add = (line) => { fs.mkdirSync(home(), { recursive: true }); fs.appendFile
 export const set = (id, change) => add({ id, ...change });
 export function find(id) {
   const hits = all().filter((i) => id && i.id.startsWith(id));
-  if (hits.length !== 1) throw new Error(`${hits.length ? "More than one report starts" : "No report starts"} with "${id ?? ""}". See: mnm swarm improve list`);
+  if (hits.length !== 1) throw new Error(`${hits.length ? "More than one report starts" : "No report starts"} with "${id ?? ""}". See: ${MNM} improve list`);
   return hits[0];
 }
 
