@@ -1,3 +1,4 @@
+// Running other programs: shell commands that may fail or hang, and git.
 import { spawn, execFile } from "node:child_process";
 
 /** Run a shell command. Never throws. Kills the whole process tree on timeout. */

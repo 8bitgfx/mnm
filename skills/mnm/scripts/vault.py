@@ -170,7 +170,7 @@ def main() -> None:
             print("deleted" if delete(a[1]) else "not found")
         else:
             print(__doc__)
-            sys.exit(2)
+            sys.exit(0 if a in (["-h"], ["--help"]) else 2)
     except ValueError as e:
         print(str(e), file=sys.stderr)
         sys.exit(2)

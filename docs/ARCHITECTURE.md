@@ -1,67 +1,106 @@
-# Architecture
+# How the repo is laid out
 
-Two layers. Python scripts catch measurable mistakes for free and wrap the community tools each field trusts. Three reviewer roles, each fed only a bias-separated packet, check the rest. A local chat panel shows both.
+Two tools that share a name and a goal, and no code at run time. Each can be changed without reading the other.
 
-## Layout
+| | Swarm | Research skill |
+| :--- | :--- | :--- |
+| Does | Plans, builds and checks a job with many AIs | Makes one agent's claims survive review |
+| Runs in | T3 Code's workflow engine | Claude Code, Codex, Gemini CLI, Cursor, Antigravity, OpenCode |
+| Written in | Node 22, TypeScript, React | Python 3.9+, standard library only |
+| Lives in | `swarm/` | `skills/mnm/` |
+| Tests | `swarm/test/`, `swarm/panel/panel.test.ts` | `tests/` |
+| User guide | [SWARM.md](SWARM.md) | [SKILL.md](../skills/mnm/SKILL.md), [HOSTS.md](HOSTS.md) |
+
+Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`), `brand/` (logo, colours), `docs/`, `hooks/` and `.claude-plugin/` (the skill as a Claude Code plugin).
+
+## I want to change...
+
+| | Go to |
+| :--- | :--- |
+| what a swarm agent is told | `swarm/mnm/briefs.mjs` |
+| the order of a run | `swarm/mnm-swarm.ts`, search for `=====` |
+| how a model is picked | `swarm/mnm/router.mjs`; its data comes from `scores.mjs`, `benchmarks.mjs`, `providers.mjs` |
+| a swarm setting | `DEFAULTS` and `ALLOWED` in `swarm/mnm/config.mjs`, then `PARTS` in `swarm/panel/src/options.ts` |
+| the checks work has to pass | `swarm/mnm/gates.mjs` |
+| a helper command for agents | `swarm/mnm/kit.mjs` |
+| a downloaded tool or its version | `swarm/mnm/tools.mjs` |
+| the swarm's panel | `swarm/panel/src/`. `PanelBody.tsx` is the whole screen |
+| what a research reviewer checks | `skills/mnm/agents/<role>.md` |
+| the rules for a field | `skills/mnm/domains/<field>/DOMAIN.md` |
+| a research check | `skills/mnm/scripts/checks.py`, or `audit.py` for ML data |
+| what blocks a claim | `skills/mnm/scripts/ledger.py`, `guard.py` |
+| the research panel | `skills/mnm/scripts/panel/` (page), `chat_server.py` (server) |
+| where the skill installs | `HOSTS` in `bin/mnm.mjs` |
+
+## Swarm
 
 ```text
-mnm/
-├── AGENTS.md                  Rules for working on this repo
-├── bin/mnm.mjs                Installer: install, setup, doctor, uninstall (Node built-ins only)
-├── skills/mnm/                The skill. Installed as one folder.
-│   ├── SKILL.md               Entry point: modes, domains, team, how to work, startup
-│   ├── agents/                One domain-neutral prompt per reviewer
-│   │   ├── scout.md
-│   │   ├── reviewer.md
-│   │   └── questioner.md
-│   ├── protocols/             Loaded when a mode or stage starts
-│   │   ├── consult.md         Plan before any work
-│   │   ├── appraise.md        Explain an existing paper, repo or result
-│   │   ├── iteration-loop.md  Investigate: scale ladder, failures, who to wake
-│   │   └── pre-ship.md        Gates before any claim
-│   ├── domains/               Packs: rulers, usual mistakes, checks, community tools
-│   │   ├── ml/                DOMAIN.md, phase0-audit.md, metric-first.md
-│   │   ├── math/              DOMAIN.md (Lean 4 tooling and the proof gate)
-│   │   ├── perf/              DOMAIN.md (profiling, benchmarking, equivalence)
-│   │   ├── science/           DOMAIN.md (pre-registration, power, causal design)
-│   │   └── quant/             DOMAIN.md (trading and financial time series: DSR, effective n, matched risk)
-│   ├── references/
-│   │   ├── setup.md           Config keys and setup questions
-│   │   ├── model-routing.md   Which model runs which role
-│   │   └── anchors/           Known-answer documents for calibrating a Referee model
-│   └── scripts/               Python 3.9+ standard library only
-│       ├── audit.py           ML data checks: duplicates, groups, leak scan, temporal, near-dup, judge agreement, calibration, significance, suite check
-│       ├── checks.py          lean-check, bench-compare, equivalence, power, multitest, neff, dsr, referee-anchor, custom (agent-made tools)
-│       ├── ledger.py          Run ledger, per-scale champions, gate receipts, alarms, Watchdog posts
-│       ├── memory.py          Shared memory (claimed, checked, settled, reopened), question chains, per-role packets
-│       ├── chat.py            CLI: post, agent status, inbox, start, stop
-│       └── chat_server.py     Chat panel and JSON API
-├── docs/                      This file, HOSTS.md, README images
-└── tests/test_mnm.py          Unit and live-server tests
+swarm/
+├── cli.mjs           mnm swarm ...
+├── setup.mjs         Everything an agent can install by itself
+├── server.mjs        Local server for the panel
+├── mnm-swarm.ts      The workflow: eight stages, top to bottom
+├── mnm/              Helpers, one job each
+├── panel/src/        The panel (React)
+├── panel/t3/         Puts the panel inside T3 Code
+├── panel.html        Built from panel/src. Don't edit
+└── test/             fake-t3.mjs plays T3, fake-swarm.mjs plays the AIs
 ```
 
-Per project, MnM writes `.mnm/` (memory, receipts, chat) and agents may add `.mnm/tools/` for their own checks.
-
-## Where each thing is defined
-
-Each fact lives in one file; the rest link to it.
-
-| Topic | File |
+| `swarm/mnm/` | |
 | :--- | :--- |
-| Modes, roles and how to work | `skills/mnm/SKILL.md` |
-| What a reviewer checks and returns | `skills/mnm/agents/<role>.md` |
-| A field's rulers, mistakes, tools and gates | `skills/mnm/domains/<pack>/DOMAIN.md` |
-| Config keys, setup questions, viewer modes | `skills/mnm/references/setup.md` |
-| Model per role, cross-family routing | `skills/mnm/references/model-routing.md` |
-| Which receipts gate the ledger | `skills/mnm/scripts/ledger.py` (`verify_audit_log`) |
-| Alarm names and thresholds | `skills/mnm/scripts/ledger.py` |
-| Install targets per host | `bin/mnm.mjs` (`HOSTS`), summarised in `docs/HOSTS.md` |
+| The run | `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook) |
+| Checking | `gates` (the project's checks), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
+| Models | `router` (picks), `providers` (what is usable, quota), `scores` and `benchmarks` (how good) |
+| For the agents | `kit` (the commands), `code` (search), `cite` (papers), `docs` and `packages` (libraries), `web`, `squeeze` (short output), `tools` (downloads) |
+| Basics | `config`, `files`, `words`, `shell`, `t3` |
 
-## Principles
+Good to know before you edit:
 
-1. **Freedom in how to think, rigour in what is claimed.** No fixed phases or round counts. The agent picks the method (derive, look up, simulate, run); gates apply only to claims.
-2. **Wrap community tools, don't rebuild them.** Lean, hyperfine and the field's own libraries do the work; MnM turns their output into receipts and verdicts.
-3. **Scripts enforce what prose cannot.** Receipts in `.mnm/audits.jsonl` gate the ledger: ML leak checks, `equivalence`, `lean_check` and validated `custom_*` tools. A `KILL` blocks a champion.
-4. **Reviewers don't inherit the Builder's story.** `memory.py packet` splits verified facts from `[UNVERIFIED ASSUMPTIONS]`, and unchosen framings stay visible as hypotheses.
-5. **Knowledge accumulates and can be reopened.** Proofs stay `claimed` until checked. Settled items carry what would reopen them, and contradicting evidence reopens them. Question chains carry over between sessions.
-6. **Tools are tested like rulers.** An agent-made check gates only after it flags a planted error and passes a clean case.
+- **T3 replays the workflow from the top after every wait.** Anything that reads or changes the world goes in a `code(name, ...)` step with its own name. Renaming a step breaks runs that are under way.
+- **`swarm/mnm/` stays flat.** Install copies it file by file next to the workflow.
+- **Code decides, agents advise.** Merging, checking, scoring and "done" are never left to an AI.
+- **Three copies run on a computer:** the workflow in `~/.t3/workflows`, the server in `~/.mnm/app`, the panel inside T3 Code. `mnm swarm setup` updates all three; then restart T3 Code.
+
+## Research skill
+
+```text
+skills/mnm/
+├── SKILL.md          Where an agent starts: modes, team, how to work
+├── agents/           One prompt per reviewer
+├── protocols/        Loaded when a mode or stage starts
+├── domains/          Per field: rulers, usual mistakes, checks, tools
+├── references/       Config, model choice, documents that test a Referee
+└── scripts/          Runs without AI
+```
+
+| `scripts/` | |
+| :--- | :--- |
+| Checks | `audit` (ML data), `checks` (proofs, speed, statistics, counterexamples) |
+| Records | `ledger` (runs, champions, alarms), `memory` (what is known), `chain` (tamper-evident lines), `jsonl`, `sessions` |
+| Reviews | `council` (runs the reviewers), `replies` (what a reply must contain), `packet` (what each role may see), `quoting` (text from others can't give orders) |
+| Keeping to it | `guard` (host hooks), `mcp_server` (the one door for agents) |
+| Panel | `chat_server`, `panelpage` and `panel/`, `chat` (command line), `asks` (questions) |
+| Basics | `mnmconfig`, `vault` (API keys) |
+
+In a project it writes `.mnm/`: memory, receipts and chat.
+
+What holds it together:
+
+1. **Free in how to think, strict in what is claimed.** The agent picks the method; gates only apply to claims.
+2. **Use a field's own tools.** Lean, hyperfine and CrossHair do the work. MnM turns their output into a verdict.
+3. **Reviewers don't inherit the Builder's story.** A packet separates checked facts from assumptions.
+4. **Knowledge can be reopened.** Settled items say what would reopen them.
+5. **A check is tested first.** It counts only after it catches a planted mistake and passes a clean case.
+
+## One place for each fact
+
+Link to it instead of writing it again.
+
+| | |
+| :--- | :--- |
+| Version | `package.json`. Also in `.claude-plugin/plugin.json`, `mcp_server.py` and the README badge; a test compares them |
+| Settings of the swarm | `swarm/mnm/config.mjs` |
+| Config of the skill | `skills/mnm/references/setup.md` |
+| Events and server routes | [SWARM-API.md](SWARM-API.md) |
+| Colours, type, logo | `brand/BRAND.md` |

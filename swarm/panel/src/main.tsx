@@ -1,12 +1,11 @@
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { createRoot } from "react-dom/client";
 
 import { api } from "./api";
 import { folderName, HostContext, type Host } from "./host";
-import { loadActiveRun, refreshModels, startLive } from "./live";
 import { PanelBody } from "./PanelBody";
-import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
-import { useMountEffect } from "./useMountEffect";
+import { useInspectorData, useInspectorUi } from "./store";
+import { useLive } from "./useLive";
 import "./mnm.css";
 
 const params = new URLSearchParams(location.search);
@@ -19,18 +18,8 @@ paint();
 dark.addEventListener("change", paint);
 
 function App() {
-  const up = useInspectorData((s) => s.server === "up");
-  const shown = useInspectorData((s) => s.eventsRun);
-  const hasModels = useInspectorData((s) => s.models !== null);
+  useLive();
   const runs = useInspectorData((s) => s.runs);
-  const active = useActiveRunId();
-  useMountEffect(() => startLive());
-  useEffect(() => {
-    if (up && active !== null && active !== shown) void loadActiveRun().catch(() => {});
-  }, [up, active, shown]);
-  useEffect(() => {
-    if (up && !hasModels) void refreshModels().catch(() => {});
-  }, [up, hasModels]);
   const host = useMemo<Host>(() => {
     const paths = [...new Set([params.get("project"), ...runs.map((r) => r.project)])].filter((p) => !!p) as string[];
     return {

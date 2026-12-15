@@ -2,24 +2,28 @@
 import { execSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { home, t3Home } from "./mnm/config.mjs";
+import { readJson, readText } from "./mnm/files.mjs";
 import { getTools } from "./mnm/tools.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
-const T3_HOME = process.env.T3CODE_HOME || path.join(os.homedir(), ".t3");
-const MNM = process.env.MNM_HOME || path.join(os.homedir(), ".mnm");
+const T3_HOME = t3Home(), MNM = home();
 const REPO = "https://github.com/pingdotgg/t3code";
 const OLDEST = [0, 1, 16]; // the first T3 Code with View > Use Custom Frontend
 const LAYOUT = "apps/web/src/components/AppSidebarLayout.tsx";
-
-const read = (file) => { try { return fs.readFileSync(file, "utf8"); } catch { return null; } };
-const readJson = (file) => { try { return JSON.parse(read(file)); } catch { return null; } };
+/** What the panel needs to start the server later, when the folder this runs from may be gone. Folders are copied whole. */
+const APP = [
+  "package.json", "swarm/cli.mjs", "swarm/server.mjs", "swarm/setup.mjs", "swarm/mnm-swarm.ts", "swarm/panel.html", "swarm/mnm",
+  "skills/mnm/scripts/vault.py",
+];
 
 export function checkVersion(text) {
   const v = text?.trim().replace(/^v/, "");
-  if (!v) throw new Error("T3 Code was not found on this computer. Ask the user to install it from https://t3.codes and open it once, or pass --t3-version <version>.");
+  if (!v) {
+    throw new Error("T3 Code was not found on this computer. Ask the user to install it from https://t3.codes and open it once, or pass --t3-version <version>.");
+  }
   const m = /^(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?$/.exec(v);
   if (!m) throw new Error(`"${v}" is not a T3 Code version`);
   const diff = OLDEST.map((n, i) => Number(m[i + 1]) - n).find((n) => n !== 0) ?? 0;
@@ -28,7 +32,8 @@ export function checkVersion(text) {
 }
 
 /** Changes in the checkout that are not the panel's own. */
-export const foreignChanges = (status) => status.split("\n").map((l) => l.slice(3).trim()).filter((f) => f && f !== LAYOUT && !f.startsWith("apps/web/src/mnm/") && f !== "apps/web/vite.mnm.config.ts");
+export const foreignChanges = (status) => status.split("\n").map((l) => l.slice(3).trim())
+  .filter((f) => f && f !== LAYOUT && !f.startsWith("apps/web/src/mnm/") && f !== "apps/web/vite.mnm.config.ts");
 
 function fingerprint(dir) {
   const hash = crypto.createHash("sha256");
@@ -41,20 +46,28 @@ function fingerprint(dir) {
 }
 
 export async function setup(args, { install, ui }) {
-  const flag = (name) => { const i = args.indexOf(name); if (i < 0) return null; if (!args[i + 1]) throw new Error(`${name} needs a value`); return args[i + 1]; };
+  const flag = (name) => {
+    const i = args.indexOf(name);
+    if (i < 0) return null;
+    if (!args[i + 1]) throw new Error(`${name} needs a value`);
+    return args[i + 1];
+  };
   fs.mkdirSync(MNM, { recursive: true });
   const log = path.join(MNM, "t3-setup.log"), stamp = path.join(MNM, "t3-panel.json");
   fs.writeFileSync(log, "");
   const run = (cmd, cwd) => {
-    try { const out = execSync(cmd, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28, windowsHide: true }); fs.appendFileSync(log, `> ${cmd}\n${out}\n`); return out; }
-    catch (e) {
+    try {
+      const out = execSync(cmd, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28, windowsHide: true });
+      fs.appendFileSync(log, `> ${cmd}\n${out}\n`);
+      return out;
+    } catch (e) {
       const out = `${e.stdout ?? ""}${e.stderr ?? ""}` || e.message;
       fs.appendFileSync(log, `> ${cmd}\n${out}\n`);
       throw new Error(`"${cmd}" failed:\n${out.trim().split("\n").slice(-15).join("\n")}\nFull log: ${log}. It is safe to fix this and run setup again.`);
     }
   };
 
-  const version = checkVersion(flag("--t3-version") ?? read(path.join(T3_HOME, "userdata/desktop-last-started-version")));
+  const version = checkVersion(flag("--t3-version") ?? readText(path.join(T3_HOME, "userdata/desktop-last-started-version")));
   const old = readJson(stamp);
   const t3code = path.resolve(flag("--t3code") ?? old?.t3code ?? path.join(MNM, "t3code"));
   const dist = path.join(t3code, "apps/web/dist");
@@ -66,7 +79,7 @@ export async function setup(args, { install, ui }) {
   const app = path.join(MNM, "app"), top = path.join(SRC, "..");
   if (path.resolve(top) !== path.resolve(app)) {
     fs.rmSync(app, { recursive: true, force: true });
-    for (const f of ["package.json", "swarm/cli.mjs", "swarm/server.mjs", "swarm/setup.mjs", "swarm/mnm-swarm.ts", "swarm/panel.html", "swarm/mnm", "skills/mnm/scripts/vault.py"]) fs.cpSync(path.join(top, f), path.join(app, f), { recursive: true });
+    for (const f of APP) fs.cpSync(path.join(top, f), path.join(app, f), { recursive: true });
   }
 
   if (old?.version === version && old.print === print && old.t3code === t3code && fs.existsSync(path.join(dist, "index.html"))) {
@@ -74,12 +87,16 @@ export async function setup(args, { install, ui }) {
   } else {
     console.log(`2/5 Getting T3 Code ${version} and its parts (a few minutes the first time)`);
     if (!fs.existsSync(path.join(t3code, ".git"))) {
-      if (fs.existsSync(t3code) && fs.readdirSync(t3code).length) throw new Error(`${t3code} is not a T3 Code checkout and not empty. Pass another folder with --t3code.`);
+      if (fs.existsSync(t3code) && fs.readdirSync(t3code).length) {
+        throw new Error(`${t3code} is not a T3 Code checkout and not empty. Pass another folder with --t3code.`);
+      }
       run(`git -c core.longpaths=true clone --quiet --depth 1 --branch "v${version}" ${REPO} "${t3code}"`);
       run("git config core.longpaths true", t3code);
     } else {
       const theirs = foreignChanges(run("git status --porcelain -uall", t3code));
-      if (theirs.length) throw new Error(`${t3code} has other changes (${theirs.slice(0, 3).join(", ")}). Commit them or pass another folder with --t3code.`);
+      if (theirs.length) {
+        throw new Error(`${t3code} has other changes (${theirs.slice(0, 3).join(", ")}). Commit them or pass another folder with --t3code.`);
+      }
       fs.rmSync(path.join(t3code, "apps/web/src/mnm"), { recursive: true, force: true });
       run(`git checkout --quiet -- ${LAYOUT}`, t3code);
       run(`git fetch --quiet --depth 1 ${REPO} "refs/tags/v${version}:refs/tags/v${version}"`, t3code);
@@ -100,13 +117,16 @@ export async function setup(args, { install, ui }) {
 
   console.log("4/5 Downloading the tools the agents use, into ~/.mnm/tools");
   const { tools, missing } = await getTools();
-  console.log(`  Ready: ${tools.map((t) => t.name).join(", ") || "none"}${missing.length ? `. Could not run here, so agents do without: ${missing.join(", ")}` : ""}`);
+  const without = missing.length ? `. Could not run here, so agents do without: ${missing.join(", ")}` : "";
+  console.log(`  Ready: ${tools.map((t) => t.name).join(", ") || "none"}${without}`);
 
   console.log("5/5 Starting the panel's server");
   await ui(["--background"]);
 
-  const left = [`In T3 Code choose View > Use Custom Frontend${process.platform === "darwin" ? "" : " (tap Alt to see the menu)"}, paste this folder, then click Trust and Use:\n     ${dist}`];
-  if (!/"workflowsEnabled"\s*:\s*true/.test(read(path.join(T3_HOME, "userdata/settings.json")) ?? "")) left.unshift("In T3 Code open Settings > Labs and turn on Workflows.");
+  const menu = process.platform === "darwin" ? "" : " (tap Alt to see the menu)";
+  const left = [`In T3 Code choose View > Use Custom Frontend${menu}, paste this folder, then click Trust and Use:\n     ${dist}`];
+  const settings = readText(path.join(T3_HOME, "userdata/settings.json"));
+  if (!/"workflowsEnabled"\s*:\s*true/.test(settings)) left.unshift("In T3 Code open Settings > Labs and turn on Workflows.");
   console.log(`\nMNM SWARM READY\nOnly the user can do the rest. Tell them:\n${left.map((t, i) => `  ${i + 1}. ${t}`).join("\n")}`);
   console.log("If the panel is already showing, they only need to restart T3 Code.\nThe panel starts MnM by itself when T3 Code opens. After a T3 Code update: run this setup again.");
 }

@@ -1,4 +1,4 @@
-"""Append JSON lines safely when several MnM processes write the same file at once.
+"""JSON lines: append safely when several MnM processes write the same file at once, and read them back.
 
 Council roles post in parallel, so two appends can interleave and leave a broken line on Windows.
 Each append holds an exclusive OS lock on a sidecar `.lock` file (msvcrt on Windows, flock elsewhere).
@@ -6,8 +6,10 @@ Each append holds an exclusive OS lock on a sidecar `.lock` file (msvcrt on Wind
 import json
 import os
 import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Iterator, List
 
 if os.name == "nt":
     import msvcrt
@@ -33,6 +35,39 @@ else:
         fcntl.flock(fd, fcntl.LOCK_UN)
 
 
+def now() -> str:
+    """The UTC timestamp MnM's records carry."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@contextmanager
+def locked(path) -> Iterator[None]:
+    """Hold the exclusive lock on `path`'s sidecar file."""
+    fd = os.open(str(path) + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        _lock(fd)
+        try:
+            yield
+        finally:
+            _unlock(fd)
+    finally:
+        os.close(fd)
+
+
+def read(path: Path) -> List[dict]:
+    """Every record in the file, skipping broken lines and lines that are not objects; [] when there is no file."""
+    out = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            if isinstance(rec, dict):
+                out.append(rec)
+    return out
+
+
 def append(path, records: Iterable[dict]) -> None:
     path = Path(path)
     sid = os.environ.get("MNM_SESSION")
@@ -41,13 +76,5 @@ def append(path, records: Iterable[dict]) -> None:
     data = "".join(json.dumps(r) + "\n" for r in records)
     if not data:
         return
-    fd = os.open(str(path) + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        _lock(fd)
-        try:
-            with open(path, "a", encoding="utf-8") as f:
-                f.write(data)
-        finally:
-            _unlock(fd)
-    finally:
-        os.close(fd)
+    with locked(path), open(path, "a", encoding="utf-8") as f:
+        f.write(data)

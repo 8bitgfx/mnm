@@ -44,7 +44,7 @@ export const NEEDS = {
   "worker/hard": { agentWin: 3, code: 3, eng: 2.5, arenaWeb: 2, arenaCode: 2, intel: 1.5 },
 };
 export const SPEED = ["tps", "ttft"];
-export const COST = ["costTask", "agentCost"]; // price is the fallback
+const COST = ["costTask", "agentCost"]; // price is the fallback
 
 const levelOf = (name) => {
   const t = /\(([^)]*)\)\s*$/.exec(name ?? "")?.[1]?.toLowerCase().replace(/[^a-z]/g, "") ?? "";
@@ -85,9 +85,13 @@ export function parseAA(body, rows = {}) {
   return rows;
 }
 
+const ARENA = {
+  "text/coding": "arenaCode", "text/instruction_following": "arenaIF", "text/hard_prompts": "arenaHard",
+  "webdev/overall": "arenaWeb", "agent/overall": "agentWin",
+};
 /** LMArena leaderboard dataset rows (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), by config. */
 export function parseArena(config, category, list, rows = {}) {
-  const metric = { "text/coding": "arenaCode", "text/instruction_following": "arenaIF", "text/hard_prompts": "arenaHard", "webdev/overall": "arenaWeb", "agent/overall": "agentWin" }[`${config}/${category}`];
+  const metric = ARENA[`${config}/${category}`];
   if (!metric) return rows;
   for (const r of list) {
     if (r.category !== category) continue;
@@ -188,7 +192,7 @@ function scales(all) {
   scaleCache.set(all, s);
   return s;
 }
-export function unit(all, metric, value) {
+function unit(all, metric, value) {
   const r = scales(all)[metric];
   if (!r || value == null) return null;
   return r[1] <= r[0] ? 0.5 : Math.min(1, Math.max(0, (tx(metric, value) - r[0]) / (r[1] - r[0])));

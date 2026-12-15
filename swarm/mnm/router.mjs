@@ -33,8 +33,10 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   const w = WEIGHTS[needOf(role, difficulty)];
   need ??= needOf(role, difficulty);
   const wanted = role === "worker" ? config.effort.worker[difficulty] : config.effort[role];
-  // Models the user picked by hand for this run. They win over the role lists: one that no role lists may do any job, and a role left with none may use them all.
-  const only = (config.only ?? []).map(glob), off = (config.off ?? []).map(glob), on = (res, m) => res.findIndex((re) => re.test(m.model) || re.test(m.id));
+  // Models the user picked by hand for this run. They win over the role lists: one that no role lists may do any job,
+  // and a role left with none may use them all.
+  const only = (config.only ?? []).map(glob), off = (config.off ?? []).map(glob);
+  const on = (list, m) => list.findIndex((re) => re.test(m.model) || re.test(m.id)); // its place in the list, or -1
   const usable = models
     .filter((m) => config.providers[m.instanceId] !== false && (config.freeModels || !m.free || only.length) && on(off, m) < 0)
     .filter((m) => !only.length || on(only, m) >= 0).map((m) => {
@@ -114,9 +116,7 @@ export function menu(rows, n = 4) {
 /** Use the AI's choice if it is on the shortlist, otherwise the code's. */
 export function choose(rows, wanted, n = 4) {
   const r = rows.slice(0, n).find((x) => x.id === wanted) ?? rows[0];
-  return r ? { id: r.id, family: r.family, effort: r.effort, honoured: r.id === wanted, ...selection(r) } : null;
+  if (!r) return null;
+  const options = r.effortId && r.effort ? { options: [{ id: r.effortId, value: r.effort }] } : {};
+  return { id: r.id, family: r.family, effort: r.effort, honoured: r.id === wanted, model: { instanceId: r.instanceId, model: r.model, ...options } };
 }
-
-export const selection = (r) => ({
-  model: { instanceId: r.instanceId, model: r.model, ...(r.effortId && r.effort ? { options: [{ id: r.effortId, value: r.effort }] } : {}) },
-});

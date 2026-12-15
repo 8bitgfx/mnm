@@ -15,6 +15,7 @@ import argparse
 import json
 import jsonl  # locked appends: council roles post in parallel
 import os
+import panelpage
 import re
 import subprocess
 import sys
@@ -73,12 +74,6 @@ def split_bubbles_safe(text: str) -> List[str]:
 NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}  # no console flash on Windows
 
 
-def build_id() -> str:
-    """Fingerprint of the panel code, so an outdated panel left running is replaced, not kept."""
-    import hashlib
-    return hashlib.sha1(SERVER_SCRIPT.read_bytes()).hexdigest()[:12]
-
-
 def server_alive(url: str, state_dir: Optional[Path] = None, current: bool = False) -> bool:
     """A panel answers at url, and (given state_dir) it is this project's panel, not another's.
     current=True also requires it to run this version of the panel code."""
@@ -90,7 +85,7 @@ def server_alive(url: str, state_dir: Optional[Path] = None, current: bool = Fal
             info = json.loads(r.read().decode("utf-8"))
         if Path(info.get("dir", "")).resolve() != Path(state_dir).resolve():
             return False
-        return not current or info.get("build") == build_id()
+        return not current or info.get("build") == panelpage.build_id()
     except Exception:
         return False
 
@@ -239,86 +234,74 @@ def council_post_ok(state_dir: Path, who: str, evidence: Optional[str]) -> bool:
     return rec.get("status") == "running" and who in (rec.get("roles") or {})
 
 
+def message_text(args) -> str:
+    """One reply is one message; `||` only breaks paragraphs."""
+    if args.bubble:
+        parts = [b.strip() for b in args.bubble if b and b.strip()]
+    else:
+        text = Path(args.text_file).read_text(encoding="utf-8").strip() if args.text_file else args.text
+        parts = split_bubbles_safe(text)
+    return "\n\n".join(parts)
+
+
+def default_provenance(args) -> str:
+    if args.who in ("builder", "user", "system"):
+        return "direct"
+    if args.who == "watchdog":
+        return "deterministic_watchdog"
+    if args.session_id or args.source_model:
+        return "subagent"
+    return "relayed_unverified"
+
+
+def clear_typing(state_dir: Path, who: str) -> None:
+    """The message arrived, so its author is no longer typing."""
+    tfile = state_dir / "typing.json"
+    if tfile.exists():
+        try:
+            tdata = json.loads(tfile.read_text(encoding="utf-8"))
+            if who in tdata:
+                del tdata[who]
+                atomic_write_json(tfile, tdata)
+        except Exception:
+            pass
+
+
 def cmd_post(args):
     state_dir = Path(args.dir).resolve()
     state_dir.mkdir(parents=True, exist_ok=True)
 
-    if args.bubble:
-        parts = [b.strip() for b in args.bubble if b and b.strip()]
-    else:
-        text = args.text
-        if args.text_file:
-            text = Path(args.text_file).read_text(encoding="utf-8").strip()
-        parts = split_bubbles_safe(text)
-    parts = ["\n\n".join(parts)] if parts else []  # one reply is one message; `||` only breaks paragraphs
+    text = message_text(args)
 
     if args.who in COUNCIL_ROLES and not council_post_ok(state_dir, args.who, args.evidence):
         print(f"ERROR: only a running council posts as the {args.who}. Run mnm_council (the stage picks the roles) "
               "instead of writing a reviewer's words yourself.", file=sys.stderr)
         sys.exit(2)
 
-    if not parts:
+    if not text:
         print("ERROR: empty message text.", file=sys.stderr)
         sys.exit(1)
 
-    last_id = ""
-    base_ts = int(time.time() * 1000)
-    tstr = time.strftime("%H:%M", time.localtime())
-
-    exp_id = args.exp or args.exp_id
-    provenance = args.provenance
-    if not provenance:
-        if args.who in ("builder", "user", "system"):
-            provenance = "direct"
-        elif args.who == "watchdog":
-            provenance = "deterministic_watchdog"
-        elif args.session_id or args.source_model:
-            provenance = "subagent"
-        else:
-            provenance = "relayed_unverified"
-
-    out = []
-    if True:
-        for idx, part in enumerate(parts):
-            msg_id = args.id if (args.id and len(parts) == 1) else f"m_{base_ts + idx}_{os.getpid()}"
-            msg = {
-                "id": msg_id,
-                "who": args.who,
-                "text": part,
-                "time": tstr,
-                "provenance": provenance,
-            }
-            if args.evidence:
-                msg["evidence"] = args.evidence
-            if args.reply_to and idx == 0:
-                msg["reply_to"] = args.reply_to
-            if args.git_sha:
-                msg["git_sha"] = args.git_sha
-            if args.source_model:
-                msg["source_model"] = args.source_model
-            if args.session_id:
-                msg["session_id"] = args.session_id
-            if idx == len(parts) - 1:
-                if exp_id:
-                    msg["exp_id"] = exp_id
-                if args.artifact:
-                    msg["artifact"] = args.artifact
-            elif exp_id:
-                msg["exp_id"] = exp_id
-            out.append(msg)
-            last_id = msg_id
-    jsonl.append(state_dir / "messages.jsonl", out)
-
-    tfile = state_dir / "typing.json"
-    if tfile.exists():
-        try:
-            tdata = json.loads(tfile.read_text(encoding="utf-8"))
-            if args.who in tdata:
-                del tdata[args.who]
-                atomic_write_json(tfile, tdata)
-        except Exception:
-            pass
-    print(last_id)
+    msg = {
+        "id": args.id or f"m_{int(time.time() * 1000)}_{os.getpid()}",
+        "who": args.who,
+        "text": text,
+        "time": time.strftime("%H:%M", time.localtime()),
+        "provenance": args.provenance or default_provenance(args),
+    }
+    optional = {
+        "evidence": args.evidence,
+        "reply_to": args.reply_to,
+        "git_sha": args.git_sha,
+        "source_model": args.source_model,
+        "session_id": args.session_id,
+        "exp_id": args.exp or args.exp_id,
+        "artifact": args.artifact,
+    }
+    msg.update({k: v for k, v in optional.items() if v})
+    jsonl.append(state_dir / "messages.jsonl", [msg])
+    clear_typing(state_dir, args.who)
+    print(msg["id"])
 
 
 def cmd_agent(args):

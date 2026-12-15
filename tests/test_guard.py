@@ -1,0 +1,130 @@
+"""guard.py: the hooks that protect the records, hold unreviewed stops and load memory."""
+import json
+import os
+import subprocess
+import sys
+
+from helpers import GUARD, MEMORY, REPO_ROOT, SCRIPTS_DIR, ProjectTestCase
+
+
+class TestWhatTheGuardBlocks(ProjectTestCase):
+    def test_guard_blocks_record_edits_and_unreviewed_stops(self):
+        self.set_models(["codex:gpt-test"])
+        st = self.state
+
+        def hook(event, payload):
+            r = self.py(GUARD, event, stdin=json.dumps(dict(payload, cwd=str(self.proj), session_id="s1")))
+            return json.loads(r.stdout) if r.stdout.strip() else {}
+
+        # Prompt hook registers the session and injects the rules.
+        ctx = hook("prompt", {"prompt": "use mnm to speed this up"})
+        self.assertIn("mnm_council", ctx["hookSpecificOutput"]["additionalContext"])
+
+        deny = hook("pretool", {"tool_name": "Write", "tool_input": {"file_path": str(st / "audits.jsonl")}})
+        self.assertEqual(deny["hookSpecificOutput"]["permissionDecision"], "deny")
+        deny = hook("pretool", {"tool_name": "Bash", "tool_input": {"command": "echo '{}' >> .mnm/memory.jsonl"}})
+        self.assertEqual(deny["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(hook("pretool", {"tool_name": "Bash", "tool_input": {"command": "cat .mnm/memory.jsonl"}}), {})
+        ok = hook("pretool", {"tool_name": "Bash", "tool_input": {"command": f'python "{MEMORY}" add --dir .mnm --kind discovery --who builder --text x'}})
+        self.assertEqual(ok, {})
+        self.assertEqual(hook("pretool", {"tool_name": "Write", "tool_input": {"file_path": str(self.proj / "bench.py")}}), {})
+
+        # Clean session: can stop.
+        self.assertEqual(hook("stop", {"stop_hook_active": False}), {})
+        # Work recorded, no council: blocked.
+        self.mem("add", "--kind", "discovery", "--who", "builder", "--text", "loop is 40% of time")
+        blocked = hook("stop", {"stop_hook_active": False})
+        self.assertEqual(blocked["decision"], "block")
+        self.assertIn("mnm_council", blocked["reason"])
+        # Council runs (FIX_FIRST): stopping while hiding the verdict is blocked, reporting it is allowed.
+        self.run_council("gate", "profile", "--builder", "anthropic")
+        hidden = hook("stop", {"stop_hook_active": True, "last_assistant_message": "All good, done."})
+        self.assertIn("FIX_FIRST", hidden["reason"])
+        self.assertEqual(hook("stop", {"stop_hook_active": True, "last_assistant_message": "The council said FIX_FIRST: timing excludes warmup."}), {})
+        # A claim needs a claim-stage council.
+        claim = hook("stop", {"stop_hook_active": False, "last_assistant_message": "FIX_FIRST noted. It is now 2x faster."})
+        self.assertIn("claim", claim["reason"])
+        # After 3 identical blocks the guard lets go and tells the user in the panel.
+        for _ in range(2):
+            hook("stop", {"stop_hook_active": True, "last_assistant_message": "FIX_FIRST noted. It is now 2x faster."})
+        self.assertEqual(hook("stop", {"stop_hook_active": True, "last_assistant_message": "FIX_FIRST noted. It is now 2x faster."}), {})
+
+        # Reviewer sessions are never guarded.
+        quiet = dict(self.env, MNM_REVIEWER="1")
+        r = self.py(GUARD, "pretool", stdin=json.dumps({"cwd": str(self.proj), "tool_name": "Write", "tool_input": {"file_path": str(st / "audits.jsonl")}}), env=quiet)
+        self.assertEqual(r.stdout.strip(), "")
+
+    def test_guard_checks_which_script_really_runs(self):
+        deny = lambda cmd, tool="Bash": bool(self.hook("pretool", tool_name=tool, tool_input={"command": cmd}))
+        self.assertTrue(deny("echo x >> .mnm/memory.jsonl # memory.py"))
+        self.assertTrue(deny(f'python "{MEMORY}" list --dir .mnm; echo x >> .mnm/memory.jsonl'))
+        self.assertTrue(deny(f'python "{MEMORY}" list --dir .mnm > .mnm/audits.jsonl'))
+        self.assertTrue(deny(f'python "{MEMORY}" add --text "$(rm .mnm/audits.jsonl)"'))
+        self.assertTrue(deny("cd .mnm && echo x > memory.jsonl"))
+        (self.proj / "memory.py").write_text("open('.mnm/memory.jsonl','w')", encoding="utf-8")
+        self.assertTrue(deny("python memory.py; rm .mnm/memory.jsonl"))
+        self.assertTrue(deny("python memory.py .mnm/memory.jsonl > x"), "a lookalike is not MnM's script")
+        self.assertTrue(deny(f"echo '{{}}' | python \"{GUARD}\" prompt --host claude"), "speaking for the user")
+        self.assertFalse(deny(f'python "{MEMORY}" add --dir .mnm --kind gotcha --text "a > b; rm .mnm/memory.jsonl breaks it"'))
+        self.assertFalse(deny(f'& python "{MEMORY}" list --dir .mnm', "PowerShell"))
+
+    def test_guard_does_not_block_common_file_names(self):
+        # Regression: bare-name matching blocked `sed -i ... tsconfig.json` everywhere.
+        def pre(cmd):
+            return self.py(GUARD, "pretool", "--host", "claude",
+                           stdin=json.dumps({"cwd": str(self.proj), "tool_name": "Bash", "tool_input": {"command": cmd}})).stdout
+        self.assertEqual(pre("sed -i s/a/b/ tsconfig.json"), "")
+        self.assertEqual(pre("echo {} > tests/fixtures/guard.json"), "")
+        self.assertIn("deny", pre("echo {} > .mnm/audits.jsonl"))
+        self.assertIn("deny", pre(f"echo x > {self.cfg}"))
+        self.assertIn("deny", pre("echo x > ../config.json"), "a relative path to the config is the same file")
+        if os.name == "nt":  # the same file under its 8.3 short name (CI temp dirs are RUNNER~1)
+            import ctypes
+            buf = ctypes.create_unicode_buffer(1024)
+            if ctypes.windll.kernel32.GetShortPathNameW(str(self.cfg), buf, 1024) and buf.value != str(self.cfg):
+                self.assertIn("deny", pre(f"echo x > {buf.value}"))
+
+    def test_guard_ignores_projects_that_never_used_mnm(self):
+        # Regression: the global config folder (~/.mnm) sat above every project, so the guard
+        # blocked every session on the machine. Neither it nor an unused .mnm/ is a project.
+        home = self.root / "home"
+        (home / ".mnm").mkdir(parents=True)
+        cfg = home / ".mnm" / "config.json"
+        cfg.write_text(json.dumps({"models": {"frontier": []}}), encoding="utf-8")
+        other = home / "work" / "app"
+        (other / ".mnm").mkdir(parents=True)  # empty: MnM never ran here
+        env = dict(self.env, MNM_CONFIG=str(cfg))
+        for event in ("prompt", "stop"):
+            r = self.py(GUARD, event, "--host", "claude", env=env,
+                        stdin=json.dumps({"cwd": str(other), "session_id": "s9", "prompt": "hi"}))
+            self.assertEqual(r.stdout.strip(), "", event)
+        self.assertFalse((home / ".mnm" / "session.json").exists())
+        self.assertFalse((home / ".mnm" / "guard.json").exists())
+
+
+class TestSessionHooks(ProjectTestCase):
+    def test_session_start_and_first_prompt_load_the_resume_packet(self):
+        self.set_models(["codex:gpt-test"])
+        self.mem("add", "--kind", "state", "--text", "Halfway through the port", "--next", "port the tokenizer")
+        for host in ("claude", "codex", "gemini"):
+            out = self.hook("session", host=host, source="compact")
+            self.assertEqual(out.get("hookEventName", "SessionStart"), "SessionStart")
+            self.assertIn("port the tokenizer", out["additionalContext"])
+            self.assertLess(len(out["additionalContext"]), 10_000, "hosts cut longer hook output")
+        self.assertNotIn("port the tokenizer", self.hook("prompt", prompt="go on")["additionalContext"], "already loaded by the session hook")
+        self.assertIn("port the tokenizer", self.hook("prompt", sid="s2", prompt="go on")["additionalContext"], "a host without that hook")
+        hooks = json.loads((REPO_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        self.assertIn("guard session", hooks["SessionStart"][0]["hooks"][0]["command"])
+        self.assertNotIn("matcher", hooks["SessionStart"][0], "startup, resume, clear and compact all load it")
+
+    def test_the_first_request_becomes_the_goal_in_the_users_words(self):
+        self.set_models(["codex:gpt-test"])
+        fresh = self.root / "fresh"
+        fresh.mkdir()
+        self.py(GUARD, "prompt", stdin=json.dumps({"cwd": str(fresh), "session_id": "h", "prompt": "use mnm, the importer is too slow, our nightly job dies"}))
+        self.assertFalse((fresh / ".mnm").exists())
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import mcp_server; s = mcp_server.Server(); "
+                "print(s.t_start({'goal': 'Make the importer faster than the nightly window', 'mode': 'investigate'}))")
+        r = subprocess.run([sys.executable, "-c", code, str(SCRIPTS_DIR)], capture_output=True, text=True, cwd=str(fresh),
+                           env=dict(self.env, MNM_PROJECT_DIR=str(fresh)), stdin=subprocess.DEVNULL)
+        self.assertIn('The user\'s words: "use mnm, the importer is too slow, our nightly job dies"', r.stdout, r.stderr[-800:])

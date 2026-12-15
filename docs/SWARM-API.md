@@ -1,0 +1,39 @@
+# Swarm events and local server
+
+For anyone building on the swarm or its panel. What it does for users: [SWARM.md](SWARM.md).
+
+## Events
+
+One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) and `type`. Readers ignore types and fields they don't know. `plain` is a one-sentence, everyday-words version of the event, for plain mode.
+
+| type | fields |
+| :--- | :--- |
+| `start` | `goal, project, branch, runId` (T3 workflow run id) |
+| `phase` | `phase`: `questions`, `plan`, `build`, `join`, `test`, `review`, `done`. The `plan` phase adds `size` (`small`, `normal`, `large`) and `why` |
+| `thinking` | `who, model`. Someone started work; their `said` follows |
+| `said` | `who` (Questioner, Scout, Lead, Reviewer, Referee, Judge, Harsh test writer, "<part> manager"), `role` (`council` or `manager`), `model, ok, text` (string or object), `thread?` |
+| `debate` | `from, to, stance` (`agree`, `dispute`, `refine`), `about, text` |
+| `question` | `id, wait` (T3 ask name), `title, choices, state` (`open`, `answered`), `choice?` |
+| `plan` | `summary, lanes: [{ id, title, goal, tasks?: [{ id, title, difficulty, needs }] }]` |
+| `job` | `job` (unique), `lane` (a lane id or `council`), `label, model, difficulty, state` (`working`, `retrying`, `done`, `failed`), `text, seconds?, thread?, why?` (why this model) |
+| `gate` | `name, ok, results: [{ name, ok, failing? }], problem?` |
+| `end` | `branch, ok, summary, size, checks, unfinished, droppedTests, openFindings, notes, unproven, score?: { before, after, tries }` |
+
+## Local server
+
+`mnm swarm ui` starts it on `http://127.0.0.1:47821`, this machine only. JSON in and out.
+
+| Route | Does |
+| :--- | :--- |
+| `GET /api/health` | `{ ok, version, build }` |
+| `POST /api/quit` | Stops the server, so that an update can start the new one |
+| `GET /api/runs` | `[{ id, runId, goal, project, startedAt, endedAt, phase, ok }]`, newest first |
+| `GET /api/runs/:id` | `{ id, events }` |
+| `GET /api/stream` | Server-sent events: `data: { run, event }` for every new line in any run. Comment line every 15 s |
+| `POST /api/runs` | `{ project, goal, options? }` starts a run. `options` has the shape of the settings and counts for this run only |
+| `POST /api/runs/:id/cancel` | Cancels it |
+| `POST /api/runs/:id/answer` | `{ wait, choice, reason? }` answers a question |
+| `GET /api/models` | `{ providers: [{ id, name, enabled, quota: { left, resetsAt, label } \| null }], models: [{ id, name, provider, family, free, efforts, quota, benchmarks, record }], picks: { council, manager, easy, medium, hard } }`. Each pick list is the ranked shortlist: `[{ id, score, effort, why }]` |
+| `GET /api/config`, `PUT /api/config` | Settings from `swarm.json` merged over the defaults; `PUT` takes a partial object and returns the merged result |
+
+Only these origins may call it: `t3code://app`, `http://localhost:*`, `http://127.0.0.1:*`. Requests that change something must send the header `X-MnM: 1`. The `Host` header must be `127.0.0.1` or `localhost`.

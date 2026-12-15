@@ -1,0 +1,94 @@
+// Whole runs: builders, their copies, parts that depend on each other, and what a builder's work is refused for.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { git, project, script, sized, swarm, task, write } from "./fake-swarm.mjs";
+
+test("a worker that skips a test is sent back with the reason", async () => {
+  let tries = 0;
+  const { out, t3 } = await swarm({
+    "1-core": ({ dir }) => {
+      write(dir, "src/add.js", "export const add = (a, b) => a + b;\n");
+      write(dir, "test/b.test.js", tries++ ? "" : "import test from 'node:test'; test.skip('b', () => {});");
+      return { worktree: dir, summary: "done" };
+    },
+  });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.match(t3.seen.find((s) => s.name === "1-core add 0 again").brief, /dodge the checks/);
+});
+
+test("a crashed worker is replaced by a different, stronger model", async () => {
+  const { out, t3 } = await swarm({
+    "1-core add 0": () => { throw new Error("out of quota"); },
+  });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  const [a, b] = ["1-core add 0", "1-core add 1"].map((x) => t3.seen.find((s) => s.name === x).model.model);
+  assert.equal(a, "deepseek-flash-free");
+  assert.notEqual(a, b);
+});
+
+test("parts are built at the same time, and conflicting parts get joined", async () => {
+  const lane = (id) => ({ id, title: id, goal: id, manager: "", tasks: [] });
+  const slow = (f) => async (c) => { await new Promise((r) => setTimeout(r, process.env.GITHUB_ACTIONS ? 9000 : 2500)); return f(c); };
+  const over = {
+    questioner: sized("normal"), lead: () => ({ summary: "Two parts.", contract: "c", acceptance: [], lanes: [lane("x"), lane("y")] }),
+    manager: ({ name }) => ({ tasks: name.endsWith("x") ? [task("add"), task("more")] : [task("same")] }),
+    "1-x": slow(({ name, dir }) => { const add = name.includes("add"); write(dir, add ? "src/add.js" : "src/more.js", "export const add = (a, b) => a + b;\n"); if (add) write(dir, "src/a.js", "export const a = 2;\n"); return { worktree: dir, summary: "ok" }; }),
+    "2-y": slow(({ dir }) => { write(dir, "src/a.js", "export const a = 3;\n"); return { worktree: dir, summary: "ok" }; }),
+    breaker: slow(script().call.bind(script(), null)),
+    untangle: ({ dir }) => { write(dir, "src/a.js", "export const a = 23;\n"); return { worktree: dir, summary: "joined" }; },
+  };
+  const { out, t3, show, names } = await swarm(over);
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.ok(t3.peak() >= 4, `only ${t3.peak()} agents at once`);
+  assert.match(show("src/a.js"), /23/);
+  // T3 runs the workflow again from the top after every wait. That must not change what happens or pay anyone twice.
+  const again = await swarm(over, {}, { replay: true });
+  assert.ok(again.t3.replays() > 8);
+  assert.equal(again.out.ok, true, JSON.stringify(again.out));
+  assert.deepEqual([...again.names].sort(), [...names].sort());
+});
+
+test("a message reaches the other part before its next job, and a job starts as soon as its own needs are merged", async () => {
+  let posted, free; const post = new Promise((r) => (posted = r)), slowMayEnd = new Promise((r) => (free = r));
+  const file = (dir, f) => { write(dir, `src/${f}.js`, "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: `${f} works` }; };
+  const lane = (id, tasks) => ({ id, title: id, goal: id, manager: "", tasks });
+  const { out, t3, events } = await swarm({
+    questioner: sized("normal"),
+    lead: () => ({ summary: "Two.", contract: "c", acceptance: [], lanes: [lane("x", []), lane("y", [task("first"), task("slow"), task("next", { needs: ["first"] })])] }),
+    manager: () => ({ tasks: [task("add")], posts: [{ to: "2-y", text: "add now takes three numbers" }] }),
+    "1-x": ({ dir }) => { posted(); return file(dir, "add"); },
+    "2-y first 0": async ({ dir }) => { await post; return file(dir, "first"); },
+    // Would wait forever if "next" had to wait for the whole wave.
+    "2-y slow 0": async ({ dir }) => { await slowMayEnd; return file(dir, "slow"); },
+    "2-y next 0": ({ dir }) => { assert.ok(fs.existsSync(path.join(dir, "src/first.js"))); free(); return file(dir, "next"); },
+    "lane check 2-y": () => ({ fixes: [task("extra")] }),
+    "2-y fix extra 0": ({ dir }) => file(dir, "extra"),
+  }, {}, { replay: true });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.match(t3.seen.find((s) => s.name === "2-y next 0").brief, /x manager: add now takes three numbers/);
+  assert.ok(events.some((e) => e.type === "debate" && e.from === "x manager" && e.to === "y manager"));
+  assert.equal(t3.seen.find((s) => s.name === "lane check 1-x").thread, "manager 1-x");
+});
+
+test("a check that disappears, and the user's own folder, are refused", async () => {
+  const gone = await swarm({ work: ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); write(dir, "package.json", "{}"); return { worktree: dir, summary: "done" }; } });
+  assert.equal(gone.out.ok, false);
+  assert.match(gone.t3.seen.find((s) => s.name === "1-core add 0 again").brief, /"test" check before this work, and now it is gone/);
+  const mine = project();
+  const inMine = await swarm({ work: () => { write(mine, "src/add.js", "x"); return { worktree: mine, summary: "done" }; } }, {}, { dir: mine });
+  assert.equal(inMine.out.ok, false);
+  assert.match(inMine.out.notes.join(), /Your own folder changed/);
+  assert.equal(git(mine, "log", "--oneline").split("\n").length, 1);
+});
+
+test("a test that breaks next to one that was already failing is not excused", async () => {
+  const dir = project();
+  write(dir, "test/a.test.js", "import test from 'node:test'; import { a } from '../src/a.js'; test('old trouble', () => { throw 1; }); test('a is one', () => { if (a !== 1) throw 1; });\n");
+  git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "broken");
+  let tries = 0;
+  const { out, t3 } = await swarm({ "1-core": ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); write(dir, "src/a.js", `export const a = ${tries++ ? 1 : 2};\n`); return { worktree: dir, summary: "done" }; } }, {}, { dir });
+  assert.match(t3.seen.find((s) => s.name === "1-core add 0 again").brief, /new since this work started:\na is one/);
+  assert.equal(out.ok, true, JSON.stringify(out));
+});

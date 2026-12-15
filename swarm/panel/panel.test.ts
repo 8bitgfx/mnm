@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import { cast } from "./src/cast";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
-import { switchModel, toggleModel } from "./src/Settings";
+import { switchModel, toggleModel } from "./src/options";
 import { change, setupLabel } from "./src/Setup";
 import type { SwarmEvent } from "./src/types";
 

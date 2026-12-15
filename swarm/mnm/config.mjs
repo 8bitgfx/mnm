@@ -1,9 +1,12 @@
-// Settings for the swarm: ~/.mnm/swarm.json merged over these defaults.
+// Settings for the swarm: ~/.mnm/swarm.json merged over these defaults. A new setting needs a line in DEFAULTS and one in ALLOWED.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { jsonLines, readText } from "./files.mjs";
 
 export const home = () => process.env.MNM_HOME || path.join(os.homedir(), ".mnm");
+export const t3Home = () => process.env.T3CODE_HOME || path.join(os.homedir(), ".t3");
+export const configFile = () => path.join(home(), "swarm.json");
 
 export const DEFAULTS = {
   // Models each role may use. Patterns match the model id on any provider that is on in T3 Code.
@@ -32,21 +35,43 @@ export const DEFAULTS = {
   only: [], // when not empty, the only models a run may use, for every role
 };
 
-/** What the user told MnM to always or never do, and what they settled for this project. Written by memory.py. */
-export function userRules(root) {
-  const read = (file) => {
-    const items = new Map();
-    let text = "";
-    try { text = fs.readFileSync(file, "utf8"); } catch {}
-    for (const line of text.split("\n")) {
-      let r; try { r = JSON.parse(line); } catch { continue; }
-      if (r.op === "retire") items.delete(r.id);
-      else if (!r.op || r.op === "add") items.set(r.id, r);
-    }
-    return [...items.values()].filter((r) => (r.kind === "rule" || r.kind === "decision") && typeof r.text === "string");
-  };
-  // A long project history must never push out what the user said to always do.
-  return [...read(path.join(home(), "rules.jsonl")).slice(-30), ...read(path.join(root, ".mnm", "memory.jsonl")).slice(-20)].map((r) => r.text);
+// ---- What the panel and the command line may change, and the values each setting takes ----
+
+const str = (max = 200) => (v) => typeof v === "string" && v.length > 0 && v.length <= max;
+const names = (max) => (v) => Array.isArray(v) && v.length <= max && v.every(str());
+const list = names(100);
+const bool = (v) => typeof v === "boolean";
+const percent = (v) => typeof v === "number" && v >= 0 && v <= 100;
+const switches = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && bool(x));
+const ALLOWED = {
+  roles: { council: list, manager: list, worker: list },
+  effort: { council: str(20), manager: str(20), worker: { easy: str(20), medium: str(20), hard: str(20) } },
+  quotaFloor: { council: percent, manager: percent, worker: percent },
+  providers: switches,
+  off: names(2000),
+  freeModels: bool,
+  workers: (v) => Number.isInteger(v) && v >= 1 && v <= 32,
+  askTimeout: str(50),
+  council: { debate: bool },
+  harshTests: bool,
+  laneReview: bool,
+  improve: bool,
+  review: bool,
+  ask: bool,
+  size: (v) => ["auto", "small", "normal", "large"].includes(v),
+  only: list,
+};
+
+/** Throws, with the status the panel's server should answer, when these aren't settings somebody may change. */
+export function checkSettings(body, allowed = ALLOWED, at = "") {
+  const fail = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
+  if (!body || typeof body !== "object" || Array.isArray(body)) fail(`${at || "body"} must be an object`);
+  for (const [k, v] of Object.entries(body)) {
+    const rule = Object.hasOwn(allowed, k) ? allowed[k] : null;
+    if (!rule) fail(`Unknown setting: ${at}${k}`);
+    if (typeof rule !== "function") checkSettings(v, rule, `${at}${k}.`);
+    else if (!rule(v)) fail(`Wrong value for ${at}${k}`);
+  }
 }
 
 export function merge(base, over) {
@@ -58,11 +83,26 @@ export function merge(base, over) {
   return out;
 }
 
-export function loadConfig(file = path.join(home(), "swarm.json")) {
+export function loadConfig(file = configFile()) {
   if (!fs.existsSync(file)) return DEFAULTS;
   try {
     return merge(DEFAULTS, JSON.parse(fs.readFileSync(file, "utf8")));
   } catch (e) {
     throw new Error(`${file} is not valid JSON: ${e.message}`);
   }
+}
+
+/** What the user told MnM to always or never do, and what they settled for this project. Written by memory.py. */
+export function userRules(root) {
+  const read = (file) => {
+    const items = new Map();
+    for (const r of jsonLines(readText(file))) {
+      if (r.op === "retire") items.delete(r.id);
+      else if (!r.op || r.op === "add") items.set(r.id, r);
+    }
+    return [...items.values()].filter((r) => (r.kind === "rule" || r.kind === "decision") && typeof r.text === "string");
+  };
+  // A long project history must never push out what the user said to always do.
+  const always = read(path.join(home(), "rules.jsonl")).slice(-30), here = read(path.join(root, ".mnm", "memory.jsonl")).slice(-20);
+  return [...always, ...here].map((r) => r.text);
 }

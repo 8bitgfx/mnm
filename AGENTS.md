@@ -27,7 +27,7 @@ Run it again after a T3 Code update.
 - The panel starts MnM by itself when T3 Code opens. If it stays asleep: `npx -y github:8bitgfx/mnm swarm ui --background`, and `~/.mnm/server.log` says why it stopped.
 - A helper tool is missing or broken: `npx -y github:8bitgfx/mnm swarm tools` downloads them again.
 - Which models it would pick, and why: `npx -y github:8bitgfx/mnm swarm models`.
-- Events, settings and the server's API: [docs/SWARM.md](docs/SWARM.md).
+- How it works and every option: [docs/SWARM.md](docs/SWARM.md). Events and the server: [docs/SWARM-API.md](docs/SWARM-API.md).
 
 ## Install and use the research skill
 
@@ -37,7 +37,18 @@ Run it again after a T3 Code update.
 
 ## Changing this repo
 
-- Keep all runtime scripts under `skills/mnm/scripts/` strictly **Python 3.9+ stdlib only** (zero third-party pip packages) and `bin/mnm.mjs` **Node 18+ built-ins only**.
-- Keep `skills/mnm/SKILL.md` lean (<5.5 KB) and each `skills/mnm/agents/*.md` focused (<3.6 KB; the Questioner may use 4 KB, never trim his method to save space); use progressive disclosure (`agents/`, `protocols/`, `domains/`, `memory.py packet`) instead of monolithic prompts.
-- Every bug fix in `audit.py`, `ledger.py`, `memory.py`, `chat.py`, or `chat_server.py` MUST ship with a regression test in `tests/test_mnm.py`.
-- Run `python -m unittest discover -s tests -v` and `node bin/mnm.mjs doctor` before committing.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says where everything is. Look there first, and update it when you add or move a file.
+
+| After changing | Run |
+| :--- | :--- |
+| anything | `npm test` in the root: both test suites |
+| only the skill | `npm run test:skill`, or one file: `python -m unittest tests.test_ledger` |
+| only the swarm | `npm run test:swarm` (first time: `npm ci` in `swarm/`) |
+| `swarm/panel/` | `npm run build:panel`, and commit `swarm/panel.html` (first time: `npm ci --ignore-scripts` in `swarm/panel/`) |
+
+- Nothing to install at run time: `skills/mnm/scripts/` is **Python 3.9+ standard library only**, `bin/mnm.mjs` **Node 18+ built-ins only**, `swarm/` outside the panel **Node 22+ built-ins only**.
+- One job per file, with a line on top saying what it is for. Look for an existing helper before writing one (`node swarm/mnm/kit.mjs find <words>`).
+- A bug fix comes with a test that fails without it. A prompt change doesn't need a real AI run; tests use stand-ins.
+- Prompts are short on purpose: `SKILL.md` under 5.5 KB, each `agents/*.md` under 3.6 KB (the Questioner 4 KB). Put detail in `protocols/` or `domains/`.
+- The Questioner works like Socrates. Never trim or soften his method to save space.
+- `node bin/mnm.mjs doctor` before committing.

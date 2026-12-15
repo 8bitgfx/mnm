@@ -32,7 +32,6 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -41,6 +40,8 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import chain
+import jsonl
+from jsonl import now
 from ledger import detect_git_sha
 
 # What an entry rests on. Measured: discovery, error_slice, regime. Derived: proof.
@@ -167,23 +168,10 @@ STOPWORDS = {"the", "and", "for", "with", "that", "this", "from", "are", "was", 
              "its", "use", "all", "when", "what", "how", "why", "into", "than", "then", "will", "should", "does"}
 
 
-def _read_jsonl(path: Path) -> List[dict]:
-    out = []
-    if path.exists():
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(rec, dict):
-                out.append(rec)
-    return out
-
-
 def user_sources(state_dir: Path) -> List[dict]:
     """What the user really said, oldest first per channel: prompts (recorded by the hook), panel messages, panel answers."""
-    out = [{"id": r.get("id"), "text": r.get("text", "")} for r in _read_jsonl(state_dir / "prompts.jsonl") if r.get("by") != "agent"]
-    out += [{"id": r.get("id"), "text": r.get("text", "")} for r in _read_jsonl(state_dir / "user_inbox.jsonl")]
+    out = [{"id": r.get("id"), "text": r.get("text", "")} for r in jsonl.read(state_dir / "prompts.jsonl") if r.get("by") != "agent"]
+    out += [{"id": r.get("id"), "text": r.get("text", "")} for r in jsonl.read(state_dir / "user_inbox.jsonl")]
     try:
         asked = json.loads((state_dir / "asks.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -245,10 +233,6 @@ def changed_files(e: dict, project: Path) -> List[str]:
 
 # ---------------------------------------------------------------- writing
 
-def now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def add_entry(state_dir: Path, kind: str, who: str, text: str, *, source: Optional[dict] = None, claims_who: str = "",
               files: str = "", tags: str = "", is_global: bool = False, git_sha: Optional[str] = None, **extra) -> dict:
     """Append one entry. Only MnM's own code may name a council role here; the command line goes through cmd_add."""
@@ -308,7 +292,7 @@ def check_proof(state_dir: Path, mid: str, by: str, evidence: str) -> str:
         raise ValueError(f"only a council's Reviewer can check {mid}: cite --evidence council:c_... of a job whose Reviewer "
                          "listed it under `verified`. Run mnm_council stage=gate to get one.")
     aud = re.search(r"\baud_[0-9a-f]{6,}\b", evidence)
-    rec = next((r for r in _read_jsonl(state_dir / "audits.jsonl") if aud and r.get("audit_id") == aud.group(0)), None)
+    rec = next((r for r in jsonl.read(state_dir / "audits.jsonl") if aud and r.get("audit_id") == aud.group(0)), None)
     check = str((rec or {}).get("check") or "")
     if not rec or rec.get("verdict") != "PASS" or check == "council" or check.startswith(("unvalidated_", "tool_validation_")):
         raise ValueError("a check needs a PASS receipt from a checker: --evidence aud_... (see mnm_check), "
