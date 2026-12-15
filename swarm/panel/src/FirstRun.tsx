@@ -8,10 +8,10 @@ import { modelName } from "./brands";
 import { Group, Name, Reasoning, Segment } from "./Choices";
 import { openProviders, useHost } from "./host";
 import { refreshFirstRun, refreshModels } from "./live";
-import { change, CONTRIBUTE, CONTRIBUTE_INFO, FREE_INFO, MODE_INFO, MODES, modeOf, PARTS, providerOf, PROVIDERS_INFO, REVIEWERS_INFO, slug, UPDATE_INFO, type Info } from "./options";
+import { change, CONTRIBUTE, CONTRIBUTE_INFO, FREE_INFO, MODE_INFO, MODES, modeOf, PARTS, providerOf, providersInfo, REVIEWERS_INFO, slug, UPDATE_INFO, type Info } from "./options";
 import { type DeepPartial, mergeConfig, useSave } from "./save";
 import { useInspectorData, useInspectorUi } from "./store";
-import { companies, EXAMPLES, placeOf, reviewersNow, stepsFor, suggest, usableModels, type StepId } from "./tour";
+import { companies, emptyRoles, EXAMPLES, placeOf, reviewersNow, reviewersPicked, stepsFor, suggest, usableModels, type StepId } from "./tour";
 import type { FirstRun, ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
 
@@ -19,10 +19,10 @@ const SCORES_INFO: Info = { text: "MnM picks models by public test scores. A fre
 const MEANS = { plan: "Finds an answer, and tests it", build: "Makes something, with the whole team" };
 const SAYS: Record<StepId, { title: string; text: string }> = {
   t3: { title: "First, in T3 Code", text: "Only you can do this. The tick comes by itself." },
-  ais: { title: "Which AIs may MnM use?", text: "For each task it picks the best one that is on." },
+  ais: { title: "Which AIs may MnM use?", text: "It only uses those that are on." },
   work: { title: "How should it work?", text: "You can still change this for each job." },
   reviewers: { title: "Who checks the work?", text: "Pick two companies. One sees what the other misses." },
-  upkeep: { title: "Keep it good", text: "Set once, then forget about it." },
+  upkeep: { title: "Keep it good", text: "You can change this later in Settings." },
   go: { title: "Ready", text: "Say what you want in the box below, or start from one of these." },
 };
 
@@ -128,6 +128,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
   const proposed = suggest(first, config, models);
   const shown = mergeConfig<SwarmConfig>(config, proposed);
   const usable = usableModels(models, shown);
+  const missing = usable.length ? emptyRoles(shown, usable) : [];
   const now = reviewersNow(shown, usable);
   const reviewers = (picked ?? now).filter((m) => usable.some((u) => slug(u.id) === m));
   const pool = usable.map((m) => slug(m.id));
@@ -152,7 +153,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
     if (step === "ais" && proposed.freeModels !== undefined) save({ freeModels: proposed.freeModels });
     if (step === "work" && proposed.effort) save({ effort: proposed.effort });
     // Only a saved pick counts as the user's own, so this one is saved even when nothing was changed.
-    if (step === "reviewers" && reviewers.length && (picked || !first.set.includes("roles.reviewer"))) save({ roles: { reviewer: reviewers } });
+    if (step === "reviewers" && reviewers.length && (picked || !reviewersPicked(first, config))) save({ roles: { reviewer: reviewers } });
     go(here + 1);
   };
   const skip = () => {
@@ -166,6 +167,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
     </Todo>
   );
   const ask = PARTS[0]!;
+  const says = step === "go" && first.workflows === false ? { title: "Almost ready", text: "Switch on Workflows first. Then say what you want in the box below." } : SAYS[step];
   return (
     <section
       className="m-tour"
@@ -189,9 +191,9 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
       <div ref={scroll} className="m-scroll">
         <div aria-live="polite" className="m-says">
           <h3 key={step} className="m-q m-rise">
-            {SAYS[step].title}
+            {says.title}
           </h3>
-          <p className="m-sub">{SAYS[step].text}</p>
+          <p className="m-sub">{says.text}</p>
         </div>
         {failed ? (
           <p role="alert" className="m-err">
@@ -212,7 +214,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
 
           {step === "ais" ? (
             <>
-              <Group name="Connected in T3 Code" info={PROVIDERS_INFO} />
+              <Group name="Connected in T3 Code" info={providersInfo(config.quotaFloor)} />
               <div className="m-list">
                 {models.providers
                   .filter((p) => (p.enabled || p.id in config.providers) && (p.quota || models.models.some((m) => providerOf(m) === p.id)))
@@ -240,6 +242,11 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
                   </div>
                 ) : null}
               </div>
+              {missing.length ? (
+                <p role="status" className="m-err">
+                  {`None of these may be used for the ${missing.join(" or the ")} yet. Switch on another one, or allow more later in Settings, under Models per role.`}
+                </p>
+              ) : null}
               {usable.length ? null : (
                 <p role="status" className="m-err">
                   {models.models.length ? "Nobody is left to do the work. Leave at least one on." : "No AI is connected yet. Add one in T3 Code, under Settings > Providers."}
@@ -267,7 +274,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
                 <div className="m-row">
                   <div className="grow">
                     <Name name={ask.name} info={ask.info} />
-                    <small>When your goal leaves something open</small>
+                    <small>One at a time. No answer? Then the team decides</small>
                   </div>
                   <Switch on={config.ask ?? true} label={ask.name} onChange={(v) => tap(ask.set(v) as DeepPartial<SwarmConfig>)} />
                 </div>
@@ -280,7 +287,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
               <Group name="Reviewers" info={REVIEWERS_INFO} />
               <div className="m-picks">
                 {listed.map((m) => (
-                  <button key={m} type="button" role="checkbox" aria-checked={reviewers.includes(m)} className="m-pick" onClick={() => setPicked(reviewers.includes(m) ? reviewers.filter((x) => x !== m) : [...reviewers, m])}>
+                  <button key={m} type="button" role="checkbox" aria-checked={reviewers.includes(m)} className="m-pick" disabled={reviewers.length === 1 && reviewers.includes(m)} onClick={() => setPicked(reviewers.includes(m) ? reviewers.filter((x) => x !== m) : [...reviewers, m])}>
                     <AiLogo model={m} size={34} />
                     {modelName(m)}
                   </button>
@@ -292,7 +299,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
                 </button>
               ) : null}
               <p role="status" className="m-note">
-                {!reviewers.length ? "Nobody picked, so MnM picks for you." : companies(reviewers) > 1 ? null : companies(pool) > 1 ? "That is one company. Add one from another." : "You have one company connected. A second one checks better."}
+                {!reviewers.length ? "Pick at least one. Somebody has to check the work." : companies(reviewers) > 1 ? null : companies(pool) > 1 ? "That is one company. Add one from another." : "Only one company is on. A second one checks better."}
               </p>
             </>
           ) : null}

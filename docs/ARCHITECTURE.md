@@ -20,6 +20,7 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | what a swarm agent is told | `swarm/mnm/briefs.mjs` |
 | the order of a run | `swarm/mnm-swarm.ts`, search for `=====` |
 | how a model is picked | `swarm/mnm/router.mjs`; its data comes from `scores.mjs`, `benchmarks.mjs`, `providers.mjs` |
+| whether a run can start, and what it says if not | `swarm/mnm/able.mjs` for the AIs, `startable` in `swarm/mnm/repo.mjs` for the folder |
 | when a run waits, goes on or gives up | `swarm/mnm/persist.mjs` decides; `turnOf` and `pick` in `swarm/mnm-swarm.ts` act inside a run, `watch.mjs` from the server |
 | what counts as a rule of the user's | `swarm/mnm/rules.mjs` |
 | a swarm setting | `DEFAULTS` and `ALLOWED` in `swarm/mnm/config.mjs`, then `PARTS` in `swarm/panel/src/options.ts` |
@@ -29,6 +30,7 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | a downloaded tool or its version | `swarm/mnm/tools.mjs` |
 | what the panel counts as progress | `swarm/panel/src/milestones.ts`; the proof behind a result is `record.ts` |
 | the first-run screen | Steps and what is picked: `swarm/panel/src/tour.ts`. The screen: `FirstRun.tsx`. What is still missing: `swarm/mnm/firstrun.mjs` |
+| what the panel says | Settings: `swarm/panel/src/options.ts`. Why a run ended: `ended.ts`. Why one didn't start: `failed.ts`. The version: `uptodate.ts`. Reports on MnM: `reports.ts` |
 | the swarm's panel | `swarm/panel/src/`. `PanelBody.tsx` is the whole screen |
 | what a research reviewer checks | `skills/mnm/agents/<role>.md` |
 | the rules for a field | `skills/mnm/domains/<field>/DOMAIN.md` |
@@ -61,7 +63,7 @@ swarm/
 
 | `swarm/mnm/` | |
 | :--- | :--- |
-| The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook), `share` (notes in the project's own repo), `rules` (the user's standing rules, kept in the notebook), `persist` (why something stopped and what to do), `watch` (sets paused runs going again) |
+| The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook), `share` (notes in the project's own repo), `rules` (the user's standing rules, kept in the notebook), `persist` (why something stopped and what to do), `able` (is there an AI for every role), `watch` (sets paused runs going again) |
 | Checking | `gates` (the project's checks), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
 | Models | `router` (picks), `providers` (what is usable, quota), `scores` and `benchmarks` (how good) |
 | Improving MnM | `improve` (the list of problems and wishes), `privacy` (the gate before anything becomes public), `scrub` (keys and folders out of a text) |

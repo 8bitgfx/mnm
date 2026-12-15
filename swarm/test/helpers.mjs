@@ -1,4 +1,5 @@
 // What the tests share: a folder with files in it, and a model as readModels() returns it.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,12 @@ import { familyOf } from "../mnm/providers.mjs";
 export const folder = (files) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-t-"));
   for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), typeof t === "string" ? t : JSON.stringify(t)); }
+  return d;
+};
+/** The same, as a git project with one commit. */
+export const repo = (files) => {
+  const d = folder(files);
+  for (const a of [["init", "--quiet"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "x"]]) execFileSync("git", a, { cwd: d });
   return d;
 };
 export const model = (id, left, extra = {}) => {

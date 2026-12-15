@@ -3,6 +3,7 @@ import { CheckIcon, MinusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "./api";
+import { whyNotStarted } from "./failed";
 import { refreshRuns, showRun } from "./live";
 import type { RunState } from "./reducer";
 import { useInspectorUi } from "./store";
@@ -22,16 +23,20 @@ export const asText = (a: Decision) =>
 export function Answer({ answer, run }: { answer: Decision; run: RunState }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const [copied, setCopied] = useState(false);
-  const [building, setBuilding] = useState<"" | "busy" | "failed">("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const build = async () => {
     if (!run.project || !run.goal) return;
-    setBuilding("busy");
+    setBusy(true);
+    setError(null);
     try {
       await api.start(base, run.project, run.goal, { mode: "build" }, asText(answer));
       showRun(null);
       await refreshRuns().catch(() => {});
-    } catch {
-      setBuilding("failed");
+    } catch (e) {
+      setError(whyNotStarted(e, "start building"));
+    } finally {
+      setBusy(false);
     }
   };
   const rest = [...answer.rejected.map((r) => [`Not ${r.option}`, r.why] as const), ...answer.unsure.map((u) => ["Nobody could show", u] as const)];
@@ -82,7 +87,7 @@ export function Answer({ answer, run }: { answer: Decision; run: RunState }) {
         </div>
       ) : null}
       <div className="m-stackv">
-        <button type="button" className="m-btn main" disabled={building === "busy"} onClick={() => void build()}>
+        <button type="button" className="m-btn main" disabled={busy} onClick={() => void build()}>
           Build this
         </button>
         <button
@@ -98,9 +103,9 @@ export function Answer({ answer, run }: { answer: Decision; run: RunState }) {
           {copied ? "Copied" : "Copy the answer"}
         </button>
       </div>
-      {building === "failed" ? (
+      {error ? (
         <p role="alert" className="m-err">
-          Couldn't start building. Try again.
+          {error}
         </p>
       ) : null}
     </>

@@ -1,6 +1,7 @@
 // Development fixture: speaks the SWARM-API.md contract on 127.0.0.1:47821 with canned data.
 // FRESH=1 is a computer where nobody has used MnM: the first-run screen shows. Workflows goes on after WORKFLOWS ms.
-// Run: PORT=47822 SCENE=ask node swarm/panel/dev/mock-server.mjs   (SCENE: idle, plan, build, ask, done, deciding, decided)
+// Run: PORT=47822 SCENE=ask node swarm/panel/dev/mock-server.mjs   (SCENE: idle, plan, build, ask, done, failed, deciding, decided)
+// VERSION: current (the default), newer, unknown or mixed is what Settings finds. REFUSE="text" refuses every new job with that text.
 import fs from "node:fs";
 import http from "node:http";
 import { DEFAULTS, merge } from "../../mnm/config.mjs";
@@ -17,7 +18,7 @@ const lanes = [
 const job = (at, job, lane, label, model, state, plain, seconds) => ({
   ...(state === "done" && { checks: [{ name: "types", ok: true }, { name: "test", ok: true, cached: at % 2 === 0 }] }), ...(state === "failed" && { text: "test failed: expected 1 mail, got 0" }),
   step: `${job} 0`, at: t(at), type: "job", job, lane, label, model, state, plain, seconds, why: "Best score for this kind of job: 74 coding, 74% quota left" });
-const ask = { type: "question", id: "q1", wait: "ask-q1", title: "You want logging in to be easier. Easier for whom?", choices: ["People who forget passwords", "New visitors", "In my own words", "You decide"] };
+const ask = { type: "question", id: "q1", wait: "ask-q1", title: "You want logging in to be easier. Easier for whom?", choices: ["People who forget passwords", "New visitors", "In my own words", "You decide"], timeout: "10 minutes" };
 const script = [
   ["plan", { at: t(0), type: "start", goal: "Add email login with a reset flow", project: "C:\\code\\shop", branch: "mnm/email-login", runId: "wf_8f3a", plain: "Started." }],
   ["plan", { at: t(2), type: "phase", phase: "questions", plain: "Thinking about what to ask you." }],
@@ -27,7 +28,7 @@ const script = [
   ["plan", { at: t(24), type: "said", who: "Scout", role: "council", model: A, ok: true, plain: "Your project already has a user table, so we can reuse it." }],
   ["ask", { at: t(25), ...ask, state: "open", plain: "Question for you." }],
   ["build", { at: t(26), ...ask, state: "answered", choice: "People who forget passwords" }],
-  ["build", { at: t(27), ...ask, id: "q2", wait: "ask-q2", title: "Why do they forget them here, and not elsewhere?", state: "answered", choice: "You decide" }],
+  ["build", { at: t(27), ...ask, id: "q2", wait: "ask-q2", title: "Why do they forget them here, and not elsewhere?", state: "answered", choice: "You decide", unanswered: true }],
   ["build", { at: t(30), type: "said", who: "Lead", role: "council", model: O, ok: true, plain: "We split the work into three parts." }],
   ["build", { at: t(34), type: "plan", summary: "Three parts.", lanes, plain: "The plan is ready." }],
   ["build", { at: t(36), type: "phase", phase: "build", plain: "Building." }],
@@ -82,7 +83,7 @@ const SCENES = ["idle", "plan", "ask", "build", "done"];
 const scene = SCENES.indexOf(process.env.SCENE ?? "build");
 const fresh = !!process.env.FRESH, began = Date.now(), set = new Set();
 let scoresKey = false;
-const events = fresh ? [] : process.env.SCENE === "deciding" ? planMode : process.env.SCENE === "decided" ? [...planMode, ...decided] : script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
+const events = fresh ? [] : process.env.SCENE === "deciding" ? planMode : process.env.SCENE === "decided" ? [...planMode, ...decided] : process.env.SCENE === "failed" ? [...planMode.slice(0, 5), { at: t(70), type: "end", ok: false, outcome: "failed", branch: "", summary: "No answer: Claude and Codex both stopped halfway, and nobody else may lead." }] : script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
 // The real defaults, with lists that fit the models above.
 let config = merge(DEFAULTS, {
   roles: { council: ["claude-opus-*", "gemini-*"], reviewer: ["claude-opus-*", "gemini-*"], manager: ["claude-sonnet-*", "gemini-*"], worker: ["*deepseek*", "*kimi*", "claude-sonnet-*", "gpt-*"] },
@@ -102,6 +103,8 @@ const models = () => ({
   picks: { council: [pick(O), pick(G)], manager: [pick(S5), pick(G)], easy: [pick(D), pick(K)], medium: [pick(D)], hard: [pick(S5), pick(A)] },
 });
 
+const OLD = "1f3a9c27d0".padEnd(40, "0"), NEW = "9b21e07f44".padEnd(40, "0"), VERSION = process.env.VERSION ?? "current";
+let update = { commit: VERSION === "unknown" ? null : OLD, installedAt: t(0), clean: VERSION !== "mixed", installing: false, current: false, newer: null, why: null, failed: false, ...(VERSION === "unknown" && { fix: "npx -y github:8bitgfx/mnm swarm setup" }) };
 let sharing = { on: false, there: 3 };
 let rules = [{ id: "n_1", text: "Always ask before you add a package" }];
 // SCENE=build with STILL=limit or STILL="gave up" shows a run that stands still.
@@ -122,6 +125,9 @@ http.createServer((req, res) => {
   req.on("end", () => {
     const data = body ? JSON.parse(body) : {};
     if (p === "/") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(fs.readFileSync(new URL("../../panel.html", import.meta.url))); }
+    if (p === "/api/update/check") return json((update = { ...update, current: VERSION === "current", newer: VERSION === "newer" ? NEW : null }));
+    if (p === "/api/update" && req.method === "POST") { update = { ...update, installing: true }; setTimeout(() => (update = { ...update, installing: false, commit: NEW, newer: null }), 4000); return json(update, 202); }
+    if (p === "/api/update") return json(update);
     if (p === "/api/share") return json(req.method === "PUT" ? (sharing = { ...sharing, on: data.on }) : sharing);
     if (p === "/api/pick-folder") return json({ path: "C:\\code\\picked" });
     if (p === "/api/health") return json({ ok: true, version: "fixture", news: process.env.MNM_NEWS ?? null });
@@ -144,7 +150,8 @@ http.createServer((req, res) => {
     if (p.startsWith("/api/rules")) return json({ rules });
     if (p === `/api/runs/${RUN}/resume`) { push({ at: new Date().toISOString(), type: "resumed", plain: "You told it to go on." }); return json({ ok: true }); }
     if (p === `/api/runs/${RUN}/cancel`) { push({ at: new Date().toISOString(), type: "end", ok: false, branch: "mnm/email-login", summary: "Cancelled from the Swarm Inspector", unfinished: ["Reset route"], droppedTests: [], openFindings: [] }); return json({ ok: true }); }
-    if (p === `/api/runs/${RUN}/tell`) { push({ at: new Date().toISOString(), type: "steer", from: "The user", to: data.to, text: data.text }); setTimeout(() => push({ at: new Date().toISOString(), type: "reply", who: data.to, text: "Got it. I'll work that in." }), 1500); return json({ ok: true }, 202); }
+    if (p === `/api/runs/${RUN}/tell`) { push({ at: new Date().toISOString(), type: "steer", from: "The user", to: data.to, text: data.text }); if (data.to !== "all") setTimeout(() => push({ at: new Date().toISOString(), type: "reply", who: data.to, text: "Got it. I'll work that in." }), 1500); return json({ ok: true }, 202); }
+    if (p === "/api/runs" && req.method === "POST" && process.env.REFUSE) return json({ error: process.env.REFUSE, advice: true }, 400);
     if (p === "/api/runs" && req.method === "POST") return json({ ok: true }, 202);
     json({ error: "Not found" }, 404);
   });

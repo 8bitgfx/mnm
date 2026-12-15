@@ -192,13 +192,13 @@ const swarm = Effect.fn(function* (payload, run) {
   const askUser = Effect.fn(function* (wait, question, options) {
     if (!config.ask) return null;
     const choices = [...new Set(options)];
-    const e = { type: "question", id: slug(wait), wait, title: question, choices };
+    const e = { type: "question", id: slug(wait), wait, title: question, choices, timeout: config.askTimeout };
     yield* code(`open ${wait}`, async () => log({ ...e, state: "open", plain: `Question for you: ${question}` }));
     const a = Option.getOrNull(yield* ask(wait, { title: question, choices, timeout: config.askTimeout }));
     const words = a?.choice === OWN_WORDS ? a.reason?.trim() : a?.choice;
     const skipped = !words || words === YOU_DECIDE;
     yield* code(`answered ${wait}`, async () => log({
-      ...e, state: "answered", choice: skipped ? YOU_DECIDE : words,
+      ...e, state: "answered", choice: skipped ? YOU_DECIDE : words, ...(!a && { unanswered: true }),
       plain: !a ? "No answer came, so the team decides." : skipped ? "You left this one to the team." : `You answered: ${words}`,
     }));
     return skipped ? null : { choice: words, reason: a.choice === OWN_WORDS ? undefined : a.reason };
@@ -932,7 +932,7 @@ const onEnd = (payload, end) => io(async () => {
   if (end.outcome === "completed") return;
   const id = runName(end.id), summary = end.reason ?? end.outcome;
   note(id, {
-    type: "end", branch: "", ok: false, summary, size: "", checks: [], unfinished: [], droppedTests: [], openFindings: [], notes: [], unproven: [],
+    type: "end", branch: "", ok: false, outcome: end.outcome, summary, size: "", checks: [], unfinished: [], droppedTests: [], openFindings: [], notes: [], unproven: [],
     plain: `Stopped before it was finished. ${summary}`,
   });
   await R.close(payload.project, id);
