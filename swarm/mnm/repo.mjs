@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { home } from "./config.mjs";
+import { FOLDER, folder, inCommit } from "./share.mjs";
 import { git } from "./shell.mjs";
 import { ciFile, detect, dodges, runChecks } from "./gates.mjs";
 
@@ -21,6 +22,9 @@ function locked(key, fn) {
   return p;
 }
 
+/** The user's unsaved changes. Notes that wait for their next commit are no work of theirs. */
+const unsaved = (root) => git(root, "status", "--porcelain", ...(folder(root) === "ours" ? ["--", ".", `:(exclude)${FOLDER}`] : []));
+
 export const rootOf = (project) => git(project, "rev-parse", "--show-toplevel");
 
 /** `asIs` starts from the files as they are now, unsaved changes included. Only for work that is never merged back. */
@@ -32,7 +36,7 @@ export async function open(project, run, { asIs = false } = {}) {
   const base = await git(root, "rev-parse", "HEAD").catch(() => {
     throw new Error(`${project} has no commits yet. Make a first commit, so there is something to branch from.`);
   });
-  const dirty = lines(await git(root, "status", "--porcelain")).length;
+  const dirty = lines(await unsaved(root)).length;
   // `stash create` makes a commit of the changes and leaves the folder, the index and the stash list alone.
   const now = asIs && dirty ? await git(root, ...ME, "stash", "create").catch(() => "") : "";
   return { root, base, dirty, trees: await copies(root), state: await state(root), main: await branch(root, run, "main", now || base) };
@@ -56,7 +60,7 @@ export function branch(root, run, name, from) {
 
 const copies = async (root) => lines(await git(root, "worktree", "list", "--porcelain")).filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
 /** Changes when anything in the user's own folder does. */
-export const state = async (root) => `${await git(root, "rev-parse", "HEAD")}\n${await git(root, "status", "--porcelain")}`;
+export const state = async (root) => `${await git(root, "rev-parse", "HEAD")}\n${await unsaved(root)}`;
 /** The project's files with their git ids, so a note can tell whether its files changed. */
 export const blobs = async (dir) => Object.fromEntries(lines(await git(dir, "ls-tree", "-r", "HEAD")).map((l) => {
   const [info, file] = l.split("\t"); // "<mode> blob <id>", then the file
@@ -84,10 +88,13 @@ export async function ownCopy(root, worktree, mine = []) {
 /** Commits what an agent left in its own copy. */
 export async function collect(root, worktree, base, message, mine) {
   const dir = await ownCopy(root, worktree, mine);
+  const from = await git(dir, "merge-base", "HEAD", base), notes = await inCommit(dir, from);
   await git(dir, "add", "-A", "--", ".", ":(exclude).mnm", ":(exclude).drip");
+  // The shared notes are ours to write. Whatever an agent did there is put back.
+  if (notes || folder(dir) === "ours") await git(dir, "rm", "-rqf", "--ignore-unmatch", "--", FOLDER);
+  if (notes) await git(dir, "checkout", from, "--", FOLDER);
   await commitStaged(dir, message);
   const head = await git(dir, "rev-parse", "HEAD");
-  const from = await git(dir, "merge-base", head, base);
   return { dir, head, from, changed: lines(await git(dir, "diff", "--name-only", `${from}..${head}`)) };
 }
 
@@ -133,6 +140,12 @@ export function promises(dir) {
   const files = fs.readdirSync(at, { recursive: true }).map((f) => path.join(at, String(f))).filter((f) => fs.statSync(f).isFile());
   const named = files.flatMap((f) => [...fs.readFileSync(f, "utf8").matchAll(/(?<![A-Za-z0-9])P(\d{1,2})(?!\d)/gi)]);
   return [...new Set(named.map((m) => Number(m[1])))];
+}
+
+/** Commits the notes that were just written there. After every check, so nobody takes them for somebody's work. */
+export async function commitNotes(dir) {
+  await git(dir, "add", "--", FOLDER);
+  await commitStaged(dir, "Add MnM's notes");
 }
 
 export async function addCi(dir) {

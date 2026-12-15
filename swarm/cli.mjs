@@ -11,6 +11,7 @@ import { readModels } from "./mnm/providers.mjs";
 import { menu, rank } from "./mnm/router.mjs";
 import { addRule, removeRule, rules as standing, USER } from "./mnm/rules.mjs";
 import { runFile } from "./mnm/runs.mjs";
+import { FOLDER, setSharing, share, sharing } from "./mnm/share.mjs";
 import { credits, loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3 } from "./mnm/t3.mjs";
 import { people, tell } from "./mnm/talk.mjs";
@@ -20,7 +21,7 @@ const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `mnm swarm setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
  | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--wait]\
  | status [<run>] | wait [<run>] | result [<run>] | tell <run> [--to <name>] [--always] "<message>" | stop <run>\
- | notes [<folder>] [--forget <id>] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
+ | notes [<folder>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
 
 function install() {
   fs.mkdirSync(path.join(DIR, "mnm"), { recursive: true });
@@ -128,17 +129,26 @@ function rules(args) {
 }
 
 /** What earlier runs noted about a project. */
-function notes(args) {
-  const id = take(args, "--forget"), root = rootOf(args[0]);
+async function notes(args) {
+  const id = take(args, "--forget"), turn = take(args, "--share"), root = rootOf(args[0]);
+  if (turn) {
+    if (!["on", "off"].includes(turn)) throw new Error("--share takes on or off");
+    await setSharing(root, turn === "on");
+    return console.log(turn === "on"
+      ? `SHARING NOTES IN THIS REPO, in ${FOLDER}/. They travel with your commits. Everyone who can open the repo can read them: your goals, what was decided and what failed.`
+      : `NOT SHARING NOTES ANY MORE. What is in ${FOLDER}/ stays until you delete it.`);
+  }
   const book = N.all(root);
   if (id) {
     if (!book.some((n) => n.id === id)) throw new Error(`No note ${id}`);
     if (standing(root).some((r) => r.id === id)) return rules([root, "--remove", id]);
     N.forget(root, id, "the user removed it");
+    share(root);
     return console.log(`FORGOTTEN ${id}`);
   }
-  for (const n of book) console.log(`${n.id}  ${N.KINDS[n.kind]}${n.proven ? "" : " (unchecked)"}: ${n.text}${n.why ? ` Why: ${n.why}` : ""}`);
+  for (const n of book) console.log(`${n.id}  ${N.KINDS[n.kind]}${n.shared ? " (from the repo, unchecked)" : n.proven ? "" : " (unchecked)"}: ${n.text}${n.why ? ` Why: ${n.why}` : ""}`);
   console.log(book.length ? `\n${N.bookFile(root)}` : "No notes yet. Runs write them.");
+  if (sharing(root).on) console.log(`Shared in this repo, in ${FOLDER}/`);
 }
 
 /** The panel's server. Says so and stops when one is already running. */

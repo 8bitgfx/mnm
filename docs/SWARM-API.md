@@ -50,5 +50,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `POST /api/improve` | `{ text, wish?, project? }` notes what the user says about MnM. Answers like `GET` |
 | `POST /api/improve/send`, `/drop` | `{ id, print }` sends what the user saw, `{ id }` turns it down. 409 says why not |
 | `GET /api/config`, `PUT /api/config` | Settings from `swarm.json` merged over the defaults; `PUT` takes a partial object and returns the merged result |
+| `GET /api/share?project=<folder>` | `{ on, there }`: whether this project's notes go into its repository, and how many are there, whoever shared them |
+| `PUT /api/share` | `{ project, on }` turns that on or off, and returns the same. 409 says in plain words why it can't |
 
 Only these origins may call it: `t3code://app`, `http://localhost:*`, `http://127.0.0.1:*`. T3 Code strips its own `Origin`, so a request without one is answered as `t3code://app`. Requests that change something must send the header `X-MnM: 1`. The `Host` header must be `127.0.0.1` or `localhost`.
