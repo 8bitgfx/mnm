@@ -56,7 +56,7 @@ export function Chat(props: {
           </Them>
         );
       case "said":
-        return (
+        return e.quiet ? null : (
           <Them key={key} who={e.who} model={e.model ?? null}>
             {plainLine(e)}
           </Them>
