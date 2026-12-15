@@ -8,7 +8,11 @@ State lives in `~/.mnm` (`MNM_HOME` overrides it): `runs/<run>.jsonl` events, `s
 
 ## Use it
 
-`npx -y github:8bitgfx/mnm swarm setup` does all of it, and agents can run it unattended. It installs the workflow, gets T3 Code at the version you have, builds the panel into it (in `~/.mnm/t3code`, or `--t3code <folder>`) and starts the local server. It ends with the clicks only a person can make: Labs > Workflows, and trusting the new frontend. Run it again after a T3 Code update; it skips what is done.
+`npx -y github:8bitgfx/mnm` sets up everything; `mnm swarm setup` only this part. Agents can run both unattended, and both skip what is done. In about a minute it installs the workflow, puts the panel into a copy of your T3 Code's own frontend (in `~/.mnm/t3code`, or `--t3code <folder>`) and starts the local server. Then it names the one thing only a person can click, the new frontend, and notices when that is done. The panel asks the rest, such as Labs > Workflows.
+
+That quick panel lacks three things: what an AI is doing right now when you point at it, T3 Code's current project, and starting MnM by itself. The full panel has them. It is built from T3 Code's source in the background in about 10 minutes, and T3 Code's window refreshes once when it is there. `--wait` builds it right away instead. After a T3 Code update the full panel makes itself again; run setup again if it doesn't.
+
+`mnm swarm doctor` says whether MnM is ready, which commit is installed, and what to do about anything that is wrong. `mnm swarm steps` repeats what is left for you.
 
 By hand:
 

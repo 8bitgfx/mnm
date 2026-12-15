@@ -27,6 +27,8 @@
     "swarm/server.mjs",
     "swarm/setup.mjs",
     "swarm/update.mjs",
+    "swarm/frontend.mjs",
+    "swarm/doctor.mjs",
     "swarm/panel/src",
     "swarm/panel/t3",
     "swarm/panel/package.json",
