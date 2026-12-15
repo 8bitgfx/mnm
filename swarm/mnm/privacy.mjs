@@ -50,17 +50,18 @@ const joined = (text) => pieces(text).map((p) => p.w).join("");
 const stem = (w) => (w.length > 4 ? w.replace(/ies$/, "y").replace(/(ing|ed|es|s)$/, "") : w);
 const words = (text) => pieces(text.replace(/(?<=\p{L})['’](?=\p{L})/gu, "")).filter((p) => /\p{L}/u.test(p.w)).map((p) => p.w);
 
-const read = (dir, files) => files.filter((f) => /\.(mjs|ts|tsx|js|md|py|css|html|json)$/.test(f) && !/(^|\/)(panel\.html|package-lock\.json)$/.test(f)).map((f) => readText(path.join(dir, f))).join("\n");
 /** What MnM itself says: its text, and the words in it. `more` adds the rest of a checkout, for judging a change to it. */
 export function vocabulary(more = "") {
-  const top = path.join(HERE, ".."), own = read(top, ["cli.mjs", "server.mjs", "setup.mjs", "update.mjs", "improve.mjs", "mnm-swarm.ts", "SKILL.md", ...fs.readdirSync(HERE).map((f) => `${path.basename(HERE)}/${f}`)]);
+  const top = path.join(HERE, ".."), own = ["cli.mjs", "server.mjs", "setup.mjs", "update.mjs", "improve.mjs", "mnm-swarm.ts", "SKILL.md", ...fs.readdirSync(HERE).map((f) => `${path.basename(HERE)}/${f}`)].map((f) => readText(path.join(top, f))).join("\n");
   return { text: `${own}\n${more}`, words: new Set([...words(own), ...words(more), ...words(EVERYDAY)].map(stem)) };
 }
-/** Everything in a clean checkout of MnM, as text. */
-export const checkout = async (dir, commit = "HEAD") => read(dir, (await git(dir, "ls-tree", "-r", "--name-only", commit)).split("\n"));
+/** Everything MnM said in this commit, whatever the folder holds by now. Built and generated files left out. */
+const saidIn = (dir, commit) => git(dir, "grep", "-hI", "--no-color", "-e", "", commit, "--", ".", ":(exclude)*package-lock.json", ":(exclude)*panel.html");
+/** Both as written and without an s that the stem leaves on short words, such as "cuts". */
+const has = (v, w) => v.words.has(stem(w)) || (w.length > 3 && w.endsWith("s") && v.words.has(w.slice(0, -1)));
 
 let basic;
-const common = (w) => (basic ??= vocabulary()).words.has(stem(w));
+const common = (w) => has((basic ??= vocabulary()), w);
 
 // ---- what is private on this computer
 
@@ -189,7 +190,7 @@ async function copied(parts, places, own) {
   return [...found];
 }
 
-const unknownWords = (text, v) => [...new Set(words(text.replace(MARK, " ")))].filter((w) => !v.words.has(stem(w)) && !(w.length === 1 && /[a-z]/.test(w)));
+const unknownWords = (text, v) => [...new Set(words(text.replace(MARK, " ")))].filter((w) => !has(v, w) && !(w.length === 1 && /[a-z]/.test(w)));
 const runsOf = (text, n) => { const ws = text.split(/\s+/).filter(Boolean); return ws.slice(0, Math.max(0, ws.length - n + 1)).map((_, i) => ws.slice(i, i + n).join(" ")); };
 const few = (xs) => xs.slice(0, 8).join(", ") + (xs.length > 8 ? ` and ${xs.length - 8} more` : "");
 
@@ -246,15 +247,16 @@ export async function checkDiff(dir, base, to, k) {
     else if (l.startsWith("@@")) inside = true;
     else if (inside && l.startsWith("+")) lines.push(l.slice(1).replace(/\r$/, ""));
   }
-  const v = vocabulary(await checkout(dir, base)), all = [...files, ...lines].join("\n");
+  const v = vocabulary(await saidIn(dir, base)), all = [...files, ...lines].join("\n");
   const bare = all.replace(/\bhttps?:\/\/(?:localhost|127\.0\.0\.1|(?:[\w-]+\.)?example(?:\.(?:com|org|net))?)(?![\w.-])/g, "").replace(/\b127\.0\.0\.1\b/g, "");
   if (scrub(bare) !== bare || [...k.values].some((x) => all.includes(x))) stop.push("a key or a folder of this computer is in it");
   if (/[\p{Cf}\p{Co}]/u.test(all)) stop.push("it has invisible characters");
   if ([...bare.matchAll(MAIL), ...bare.matchAll(IP), ...bare.matchAll(LINK)].some(([m]) => !v.text.includes(m))) stop.push("it has an address that isn't MnM's");
   const ofMnm = new Set(v.text.split(/[^\w.-]+/).map(joined));
-  const theirs = (set) => [...spelled(all, set)].map(({ from, to: end }) => all.slice(from, end)).filter((w) => !ofMnm.has(joined(w)));
+  const theirs = (set) => [...spelled(all, set)].map(({ from, to: end }) => all.slice(from, end));
   if (theirs(k.names).length) stop.push("it has a name from this computer in it");
-  if (theirs(k.files).length) stop.push(`it names files of a project: ${few([...new Set(theirs(k.files))])}`);
+  const alien = [...new Set(theirs(k.files))].filter((w) => !ofMnm.has(joined(w)));
+  if (alien.length) stop.push(`it names files of a project: ${few(alien)}`);
   if ((await copied(lines.map((l) => l.trim()).filter((l) => l.length >= 20 && words(l).length >= 3), k.places, v.text)).length) stop.push("a line of it is also in a project's files");
   const odd = unknownWords(all, v);
   if (odd.length) unsure.push(`words that are new to MnM: ${few(odd)}`);

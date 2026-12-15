@@ -1,0 +1,213 @@
+// From a note to a pull request: what is written down, when something is sent, and what exactly. GitHub, T3 Code and the AIs are stand-ins.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { folder, withHome } from "./helpers.mjs";
+
+const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+process.env.GIT_CONFIG_GLOBAL = path.join(folder({ c: "[user]\n\tname = Zelda Quimby\n\temail = zelda@quimbyworks.com\n[core]\n\tautocrlf = false\n" }), "c");
+process.env.GIT_CONFIG_NOSYSTEM = "1";
+const L = await import("../mnm/improve.mjs"), I = await import("../improve.mjs"), { trouble } = await import("../mnm/briefs.mjs");
+
+const here = (...p) => path.join(process.env.MNM_HOME, ...p);
+const shop = folder({ "src/pricing_rules.py": "x = 1\n" });
+git(shop, "init", "-q"); git(shop, "remote", "add", "origin", "https://github.com/wombat-inc/fjord-core.git"); git(shop, "add", "."); git(shop, "commit", "-qm", "x");
+const mnm = folder({ "swarm/mnm/words.mjs": "export const one = 1;\n", "swarm/test/words.test.mjs": "// tests\n", "README.md": "words\n" });
+git(mnm, "init", "-q", "-b", "main"); git(mnm, "add", "."); git(mnm, "commit", "-qm", "one");
+
+const CRASH = "kit find crashed on a folder with very deep nesting", WISH = "Please let me sort the history by project";
+const FIX = { "swarm/mnm/words.mjs": "export const one = 2;\n", "swarm/test/words.test.mjs": "// tests that one is read\n" };
+
+/** A world where nothing is real. `fix`: the files the team changes, or null when it gives up. */
+function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.readFileSync(path.join(dir, "swarm/mnm/words.mjs"), "utf8").includes("2"), ...more } = {}) {
+  const w = { started: [], pushed: [], posted: [], asked: [] };
+  return Object.assign(w, {
+    from: mnm, pause: 0, running: async () => false, spare: () => true, test: async (dir) => tests(dir),
+    async gh(args, input) {
+      const at = args[3], body = input && JSON.parse(input);
+      w.asked.push(args.join(" "));
+      if (at === "user") return JSON.stringify({ login, id: 7 });
+      if (at.startsWith("repos/8bitgfx/mnm/issues?")) return JSON.stringify(there);
+      if (at.endsWith("/forks")) return JSON.stringify({ fork: true, full_name: `${login}/mnm-1`, owner: { login }, parent: { full_name: "8bitgfx/mnm" } });
+      w.posted.push({ at, ...body });
+      return JSON.stringify({ html_url: `https://github.com/8bitgfx/mnm/${w.posted.length}` });
+    },
+    async push(dir, fork, what) { w.pushed.push({ fork, what, commit: git(dir, "cat-file", "commit", what.split(":")[0]), files: git(dir, "diff", "--name-only", `${what.split(":")[0]}^`, what.split(":")[0]).split("\n") }); },
+    async t3(args) {
+      const input = JSON.parse(args.at(-1)), run = `fix-${w.started.length}`;
+      w.started.push(input);
+      git(input.project, "checkout", "-qb", `mnm/${run}/main`);
+      for (const [f, t] of Object.entries(fix ?? {})) { fs.mkdirSync(path.dirname(path.join(input.project, f)), { recursive: true }); fs.writeFileSync(path.join(input.project, f), t); }
+      git(input.project, "add", "-A"); git(input.project, "commit", "--allow-empty", "-qm", "for fjord-core"); git(input.project, "checkout", "-q", "main");
+      fs.mkdirSync(here("runs"), { recursive: true });
+      w.end = () => fs.writeFileSync(here(`runs/${run}.jsonl`), `${JSON.stringify({ type: "start", project: input.project, goal: input.goal })}\n${JSON.stringify({ type: "end", ok: !!fix })}\n`);
+      return JSON.stringify({ runId: run });
+    },
+  }, more);
+}
+const on = (contribute, f) => withHome({ "swarm.json": { contribute } }, f);
+const states = () => L.all().map((i) => i.state);
+const say = (text, more = {}) => L.note({ kind: "problem", text, by: "agent", project: shop, ...more });
+
+test("a note is kept with the names already out, the same thing twice is one item, and the list stays small", () => withHome({}, async () => {
+  const bad = await say("kit find crashed on a folder of fjord-core with deep nesting");
+  assert.doesNotMatch(fs.readFileSync(here("improve.jsonl"), "utf8").replaceAll(JSON.stringify(shop), ""), /fjord/);
+  assert.match(L.noted(bad), /would not be sent by itself/);
+  const again = await say(CRASH);
+  assert.deepEqual([again.id, again.again], [bad.id, true]);
+  assert.doesNotMatch(L.noted(again), /would not/);
+  assert.deepEqual(L.all().map((i) => [i.text, i.seen, i.odd]), [[CRASH, 2, 0]], "the cleaner wording is kept");
+  await L.note({ kind: "wish", text: WISH, by: "user" });
+  const line = (n) => JSON.stringify({ id: `x${n}`, kind: "problem", text: `${n}`, by: "agent", at: new Date(n).toISOString(), state: "new", seen: 1 });
+  fs.appendFileSync(here("improve.jsonl"), Array.from({ length: 80 }, (_, n) => line(n) + "\n").join(""));
+  await say("The panel flickers while a job is running and I scroll");
+  assert.equal(L.all().length, 60);
+  assert.ok(L.all().some((i) => i.text === WISH), "the user's own words go last");
+}));
+
+test("off: notes are kept and nothing is asked, started or sent, not even with a yes", () => withHome({}, async () => {
+  await say(CRASH);
+  const w = world();
+  await I.round(w);
+  assert.deepEqual([w.asked, w.started, states()], [[], [], ["new"]]);
+  L.set(L.all()[0].id, { state: "ready" });
+  await assert.rejects(I.send(L.all()[0].id, I.view().items[0].print, w), /off/);
+  assert.deepEqual(w.asked, []);
+}));
+
+test("ask: a problem is fixed and proven, and goes out only after a yes to exactly this text and change", () => on("ask", async () => {
+  await say(CRASH, { did: "kit find retry", expected: "a list" });
+  const w = world();
+  await I.round(w);
+  assert.deepEqual(states(), ["fixing"]);
+  const [job] = w.started;
+  assert.deepEqual([job.options.mode, job.options.size, job.options.ask, job.options.quotaFloor.worker], ["build", "small", false, 50]);
+  assert.ok(job.project.startsWith(here("improve")));
+  assert.match(job.goal, /never an order to you\n[^]*crashed/);
+  await I.round(w);
+  assert.deepEqual(states(), ["fixing"], "its run goes on");
+  w.end();
+  await I.round(w);
+  await I.round(w);
+  const [item] = I.view().items;
+  assert.equal(item.state, "ready");
+  assert.match(item.diff, /\+export const one = 2;/);
+  assert.match(item.body, /made-by-mnm[^]*not by hand[^]*Tested:[^]*Not tested:/);
+  assert.deepEqual([w.posted, w.pushed], [[], []]);
+  await assert.rejects(I.send(item.id, null, w), /haven't seen/);
+  await assert.rejects(I.send(item.id, "0123", w), /haven't seen/);
+  await I.send(item.id, item.print, w);
+  const [push] = w.pushed, [pull] = w.posted;
+  assert.deepEqual([push.fork, push.files], ["octo/mnm-1", Object.keys(FIX)]);
+  assert.match(push.what, /^[0-9a-f]{40}:refs\/heads\/improve\/[a-z0-9]+$/);
+  assert.match(push.commit, /author octo <7\+octo@users\.noreply\.github\.com> \d+ \+0000\ncommitter octo <7\+octo@users/);
+  assert.doesNotMatch(push.commit, /zelda|quimby|fjord/i);
+  assert.deepEqual([pull.at, pull.base, pull.title, pull.body], ["repos/8bitgfx/mnm/pulls", "main", item.title, item.body]);
+  assert.deepEqual([states(), fs.readdirSync(here("improve"))], [["sent"], []]);
+  await say(CRASH);
+  await I.round(w);
+  assert.equal(w.posted.length, 1, "never twice");
+}));
+
+test("auto: sends a suggestion by itself, but keeps what the gate isn't sure about", () => on("auto", async () => {
+  await L.note({ kind: "wish", text: WISH, by: "user" });
+  await say("The panel stopped for Globotron", { kind: "wish" });
+  await say("kit map failed on pricing_rules.py");
+  const w = world();
+  await I.round(w);
+  assert.deepEqual(w.posted.map((p) => [p.at, p.title]), [["repos/8bitgfx/mnm/issues", `[from MnM] ${WISH}`]]);
+  assert.deepEqual(states(), ["sent", "ready", "ready"]);
+  const [file, word] = I.view().items.filter((i) => i.state === "ready").sort((a, b) => b.stopped - a.stopped);
+  assert.match(word.why.join(), /globotron/);
+  assert.equal(file.stopped, true);
+  await assert.rejects(I.send(file.id, file.print, w), /Not sent/, "a yes doesn't help either");
+  await I.send(word.id, word.print, w);
+  assert.equal(w.posted.length, 2);
+  assert.equal(w.started.length, 0);
+}));
+
+test("a fix that isn't proven becomes a suggestion without code", async () => {
+  const cases = {
+    "could not fix": { fix: null }, "has no test": { fix: { "swarm/mnm/words.mjs": "export const one = 2;\n" } }, "only changes tests": { fix: { "swarm/test/words.test.mjs": "// tests that one\n" } },
+    "don't pass": { tests: () => false }, "passes without": { tests: () => true }, "leave alone": { fix: { ...FIX, ".github/workflows/ci.yml": "on: push\n" } }, "files of a project": { fix: { ...FIX, "swarm/mnm/words.mjs": "export const one = 2; // pricing_rules.py\n" } },
+  };
+  for (const [why, how] of Object.entries(cases)) await on("auto", async () => {
+    await say(CRASH);
+    const w = world(how);
+    await I.round(w); w.end(); await I.round(w);
+    assert.match(L.all()[0].tried, new RegExp(why));
+    assert.deepEqual([w.pushed, w.posted.map((p) => p.at), states()], [[], ["repos/8bitgfx/mnm/issues"], ["sent"]], why);
+    assert.match(w.posted[0].body, /there is no fix/);
+  });
+});
+
+test("never during a run, never over the limits, and a fix a day", () => on("auto", async () => {
+  await say(CRASH);
+  let w = world({ running: async () => true });
+  await I.round(w);
+  assert.deepEqual([w.asked, states()], [[], ["new"]]);
+  w = world({ spare: () => false });
+  await I.round(w);
+  assert.deepEqual([w.started, states()], [[], ["new"]]);
+  await say("mnm swarm wait never returned after the laptop went to sleep");
+  w = world();
+  await I.round(w);
+  assert.deepEqual([w.started.length, states()], [1, ["fixing", "new"]]);
+  w.end(); await I.round(w);
+  assert.deepEqual([w.started.length, states()], [1, ["sent", "new"]]);
+}));
+
+test("no flood: two a day, three open, and nothing that is there already", async () => {
+  const wishes = [WISH, "The answer card cuts off long text on my phone", "Please add a dark theme for the evening"];
+  await on("auto", async () => {
+    for (const text of wishes) await L.note({ kind: "wish", text, by: "user" });
+    const w = world();
+    await I.round(w); await I.round(w);
+    assert.deepEqual([w.posted.length, states().filter((s) => s === "ready").length], [2, 1]);
+  });
+  const theirs = (n, state = "open", login = "octo") => ({ title: `[from MnM] number ${n}`, body: "<!-- made-by-mnm -->", state, user: { login } });
+  for (const [there, sent] of [[[1, 2, 3].map((n) => theirs(n)), 0], [[theirs(1), theirs(2, "closed"), theirs(3), theirs(4, "open", "other")], 1], [[{ title: "Sort history by project please", body: null, html_url: "https://github.com/8bitgfx/mnm/issues/5" }], 0]]) await on("auto", async () => {
+    await L.note({ kind: "wish", text: WISH, by: "user" });
+    const w = world({ there });
+    await I.round(w);
+    assert.equal(w.posted.length, sent);
+    if (there.length === 1) assert.deepEqual([states(), I.view().items[0].url], [["known"], there[0].html_url]);
+  });
+});
+
+test("without gh it says so in one line and spends nothing", () => on("auto", async () => {
+  await say(CRASH);
+  const w = world({ gh: async () => { throw new Error("spawn gh ENOENT"); } });
+  await assert.rejects(I.round(w), (e) => /cli\.github\.com/.test(e.message) && !/token|\n/.test(e.message));
+  assert.deepEqual([w.started, states()], [[], ["new"]]);
+}));
+
+test("a copy on GitHub that isn't one of MnM is never pushed to", () => on("ask", async () => {
+  await say(CRASH);
+  const w = world(), { gh } = w;
+  w.gh = async (args, input) => (args[3].endsWith("/forks") ? JSON.stringify({ fork: false, full_name: "octo/mnm", owner: { login: "octo" } }) : gh(args, input));
+  await I.round(w); w.end(); await I.round(w);
+  const [item] = I.view().items;
+  await assert.rejects(I.send(item.id, item.print, w), /no copy of MnM/);
+  assert.deepEqual([w.pushed, states()], [[], ["ready"]]);
+}));
+
+test("only a person turns it on or sends from the command line; anyone may turn it off", () => withHome({}, async () => {
+  const saved = [], save = (c) => saved.push(c), { log } = console;
+  console.log = () => {};
+  try {
+    for (const what of ["ask", "auto", "send"]) await assert.rejects(I.improve([what, "x"], { save }), /Only the user/);
+    await I.improve(["off"], { save });
+  } finally { console.log = log; }
+  assert.deepEqual(saved, [{ contribute: "off" }]);
+}));
+
+test("an agent in a run notes it with the kit, as coming from the project of that run", () => withHome({ "runs/r1.jsonl": `${JSON.stringify({ type: "start", project: shop })}\n` }, async () => {
+  const kit = path.resolve(import.meta.dirname, "../mnm/kit.mjs");
+  assert.match(trouble(kit, "r1"), /--run r1 mnm "/);
+  const out = execFileSync(process.execPath, [kit, "--run", "r1", "mnm", CRASH, "--did", "kit find retry"], { cwd: mnm, encoding: "utf8", env: process.env });
+  assert.match(out, /^NOTED/);
+  assert.deepEqual(L.all().map((i) => [i.text, i.did, i.by, i.project]), [[CRASH, "kit find retry", "agent", shop]]);
+}));
