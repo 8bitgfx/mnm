@@ -157,7 +157,8 @@ function locate(ups, pkg) {
   }
   const sites = [process.env.VIRTUAL_ENV, ...ups.flatMap((d) => [".venv", "venv"].map((v) => path.join(d, v)))].filter(Boolean).flatMap((v) => {
     const lib = path.join(v, "lib");
-    try { return [path.join(v, "Lib", "site-packages"), ...fs.readdirSync(lib).filter((x) => x.startsWith("python")).map((x) => path.join(lib, x, "site-packages"))]; } catch { return []; }
+    let unix = []; try { unix = fs.readdirSync(lib).filter((x) => x.startsWith("python")); } catch {} // Windows has Lib/site-packages instead
+    return [path.join(v, "Lib", "site-packages"), ...unix.map((x) => path.join(lib, x, "site-packages"))];
   });
   for (const site of sites) {
     let names = []; try { names = fs.readdirSync(site); } catch { continue; }
