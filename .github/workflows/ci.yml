@@ -26,3 +26,14 @@ jobs:
         run: |
           node bin/mnm.mjs doctor
           node bin/mnm.mjs install --agent all --dry-run
+      - name: Run swarm tests
+        working-directory: swarm
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+      - name: Build and test the panel
+        working-directory: swarm/panel
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm test

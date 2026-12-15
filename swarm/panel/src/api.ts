@@ -1,0 +1,58 @@
+import type { ModelsResponse, RunSummary, SwarmConfig, SwarmEvent } from "./types";
+
+export const DEFAULT_BASE = "http://127.0.0.1:47821";
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function call<T>(base: string, path: string, init?: RequestInit): Promise<T> {
+  const method = init?.method ?? "GET";
+  const res = await fetch(`${base}${path}`, {
+    ...init,
+    headers: method === "GET" ? {} : { "Content-Type": "application/json", "X-MnM": "1" },
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const msg =
+      data && typeof data === "object" && typeof (data as { error?: unknown }).error === "string"
+        ? (data as { error: string }).error
+        : `Request failed (${res.status})`;
+    throw new ApiError(res.status, msg);
+  }
+  return data as T;
+}
+
+const enc = encodeURIComponent;
+const json = (body: unknown) => ({ body: JSON.stringify(body) });
+
+export const api = {
+  runs: (base: string) => call<RunSummary[]>(base, "/api/runs"),
+  run: (base: string, id: string) =>
+    call<{ id: string; events: SwarmEvent[] }>(base, `/api/runs/${enc(id)}`),
+  models: (base: string) => call<ModelsResponse>(base, "/api/models"),
+  config: (base: string) => call<SwarmConfig>(base, "/api/config"),
+  saveConfig: (base: string, partial: unknown) =>
+    call<SwarmConfig>(base, "/api/config", { method: "PUT", ...json(partial) }),
+  start: (base: string, project: string, goal: string) =>
+    call<unknown>(base, "/api/runs", { method: "POST", ...json({ project, goal }) }),
+  pickFolder: (base: string, from: string | null) =>
+    call<{ path: string | null }>(base, "/api/pick-folder", { method: "POST", ...json({ from }) }),
+  cancel: (base: string, id: string) =>
+    call<unknown>(base, `/api/runs/${enc(id)}/cancel`, { method: "POST", ...json({}) }),
+  answer: (base: string, id: string, wait: string, choice: string) =>
+    call<unknown>(base, `/api/runs/${enc(id)}/answer`, {
+      method: "POST",
+      ...json({ wait, choice }),
+    }),
+};

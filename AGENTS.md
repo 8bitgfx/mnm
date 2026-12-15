@@ -1,4 +1,38 @@
-# MnM Repository Rules
+# MnM for agents
+
+MnM ("Make No Mistake") is two tools. Pick by what the user wants.
+
+| The user wants | Use |
+| :--- | :--- |
+| Something built: features, fixes, refactors | The **swarm** in T3 Code |
+| Something proved, measured, researched or reviewed | The **research skill** |
+
+## Install the swarm
+
+Needs T3 Code 0.1.16+, git and Node 22+.
+
+1. Run `npx -y github:8bitgfx/mnm swarm setup`. Use the background or a 15-minute timeout. In a checkout: `node bin/mnm.mjs swarm setup`.
+2. If it stops, fix what it names and run it again. It is safe to repeat and skips what is done.
+3. It ends with `MNM SWARM READY` and the steps only the user can do. Pass those on word for word. They are T3 Code's own trust switches: don't edit its settings files to skip them.
+
+Run it again after a T3 Code update.
+
+## Use the swarm
+
+- Start a job: `npx -y github:8bitgfx/mnm swarm start "<goal>" --project <folder>`. The user can also type it in the panel. It spends the user's AI quota, so start one only when they ask.
+- Questions for the user show up in the panel. Don't answer them yourself.
+- Work lands on the branch `mnm/<run>/main`. Nothing is merged or pushed; that is the user's call.
+- Panel gone after a restart: `npx -y github:8bitgfx/mnm swarm ui --background`.
+- Which models it would pick, and why: `npx -y github:8bitgfx/mnm swarm models`.
+- Events, settings and the server's API: [docs/SWARM.md](docs/SWARM.md).
+
+## Install and use the research skill
+
+1. `npx -y github:8bitgfx/mnm install`, then `npx -y github:8bitgfx/mnm doctor`.
+2. Ask the user which models may review, best first. Never choose for them. Save the answer as [setup.md](skills/mnm/references/setup.md) shows.
+3. Follow [skills/mnm/SKILL.md](skills/mnm/SKILL.md).
+
+## Changing this repo
 
 - Keep all runtime scripts under `skills/mnm/scripts/` strictly **Python 3.9+ stdlib only** (zero third-party pip packages) and `bin/mnm.mjs` **Node 18+ built-ins only**.
 - Keep `skills/mnm/SKILL.md` lean (<5.5 KB) and each `skills/mnm/agents/*.md` focused (<3.6 KB); use progressive disclosure (`agents/`, `protocols/`, `domains/`, `memory.py packet`) instead of monolithic prompts.

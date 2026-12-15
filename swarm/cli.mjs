@@ -1,0 +1,76 @@
+// mnm swarm setup | install | uninstall | models | start | ui
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadConfig } from "./mnm/config.mjs";
+import { readModels } from "./mnm/providers.mjs";
+import { menu, rank } from "./mnm/router.mjs";
+import { credits, loadAA, readRecord } from "./mnm/scores.mjs";
+import { t3 } from "./mnm/t3.mjs";
+
+const SRC = path.dirname(fileURLToPath(import.meta.url));
+const T3 = process.env.T3CODE_HOME || path.join(os.homedir(), ".t3");
+const DIR = process.env.T3CODE_WORKFLOWS || path.join(T3, "workflows");
+
+function install() {
+  fs.mkdirSync(path.join(DIR, "mnm"), { recursive: true });
+  // Helpers first: T3 loads the workflow file as soon as it appears.
+  for (const f of fs.readdirSync(path.join(SRC, "mnm"))) fs.copyFileSync(path.join(SRC, "mnm", f), path.join(DIR, "mnm", f));
+  fs.copyFileSync(path.join(SRC, "../skills/mnm/scripts/vault.py"), path.join(DIR, "mnm", "vault.py"));
+  fs.copyFileSync(path.join(SRC, "mnm-swarm.ts"), path.join(DIR, "mnm-swarm.ts"));
+  console.log(`MNM SWARM INSTALLED (${DIR})`);
+}
+
+function uninstall() {
+  fs.rmSync(path.join(DIR, "mnm-swarm.ts"), { force: true });
+  fs.rmSync(path.join(DIR, "mnm"), { recursive: true, force: true });
+  console.log("MNM SWARM REMOVED");
+}
+
+async function models() {
+  const config = loadConfig(), all = readModels(), aa = await loadAA(), record = readRecord();
+  for (const [role, difficulty] of [["council"], ["manager"], ["worker", "easy"], ["worker", "medium"], ["worker", "hard"]]) {
+    console.log(`\n${role}${difficulty ? `, ${difficulty} jobs` : ""}`);
+    console.log(menu(rank({ role, difficulty, config, models: all, aa, record })) || "  none available");
+  }
+  console.log(Object.keys(aa).length ? `\nBenchmarks: ${credits().join("; ")}` : "\nNo benchmark data. Add a free Artificial Analysis key named AA_API_KEY.");
+}
+
+function start(args) {
+  const at = args.indexOf("--project");
+  const project = path.resolve(at >= 0 ? args.splice(at, 2)[1] : ".");
+  const goal = args.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
+  if (!goal) throw new Error('Say what to build: mnm swarm start "<goal>" [--project <folder>] | ui [--port <n>] [--background]');
+  process.stdout.write(t3(["workflow", "start", "mnm-swarm", "--key", `mnm-${Date.now()}`, "--input", JSON.stringify({ project, goal })]));
+  console.log("Follow it in T3 Code: command palette > Open workflows.");
+}
+
+/** The panel's server. Says so and stops when one is already running. */
+async function ui(args) {
+  const at = args.indexOf("--port");
+  const port = Number(at >= 0 ? args[at + 1] : 47821);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("--port needs a number from 1 to 65535");
+  const { healthy, startServer } = await import("./server.mjs");
+  const url = `http://127.0.0.1:${port}`;
+  if (await healthy(port)) return console.log(`MNM SWARM PANEL SERVER ALREADY RUNNING (${url})`);
+  if (args.includes("--background")) {
+    spawn(process.execPath, [path.join(SRC, "server.mjs"), "--port", String(port)], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    for (let i = 0; i < 30; i++) { if (await healthy(port)) return console.log(`MNM SWARM PANEL SERVER STARTED (${url})`); await new Promise((r) => setTimeout(r, 100)); }
+    throw new Error(`The server did not come up on ${url}. Run "mnm swarm ui" to see why.`);
+  }
+  await startServer(port);
+  console.log(`MNM SWARM PANEL SERVER (${url}). Ctrl+C stops it.`);
+}
+
+const [cmd, ...rest] = process.argv.slice(2).filter((a, i) => !(i === 0 && a === "swarm"));
+try {
+  if (cmd === "setup") await (await import("./setup.mjs")).setup(rest, { install, ui });
+  else if (cmd === "install") { install(); console.log("Turn on Settings > Labs > Workflows in T3 Code. After an update, restart T3 Code to load the new helpers.\nThe panel: mnm swarm setup puts it inside T3 Code, mnm swarm ui --background serves it on http://127.0.0.1:47821"); }
+  else if (cmd === "uninstall") uninstall();
+  else if (cmd === "models") await models();
+  else if (cmd === "start") start(rest);
+  else if (cmd === "ui") await ui(rest);
+  else { console.log('mnm swarm setup [--t3code <folder>] [--t3-version <version>] | install | uninstall | models | start "<goal>" [--project <folder>] | ui [--port <n>] [--background]'); process.exitCode = cmd ? 2 : 0; }
+} catch (e) { console.error(`mnm swarm: ${(e.stderr || e.message).toString().trim()}`); process.exit(1); }

@@ -1,0 +1,151 @@
+import { MessageCircleIcon, PanelRightCloseIcon, SettingsIcon } from "lucide-react";
+import { useState } from "react";
+
+import { colorOf, modelName } from "./brands";
+import { issuesOf, News } from "./Cards";
+import { cast, headline, progress, type Orb } from "./cast";
+import { Chat } from "./Chat";
+import { Compose } from "./Compose";
+import { useHost } from "./host";
+import { formatDuration } from "./plain";
+import { Projects } from "./Projects";
+import { isRunning, openQuestions } from "./reducer";
+import { Settings } from "./Settings";
+import { Sheet } from "./Sheet";
+import { Stage } from "./Stage";
+import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
+import { AiLogo, Ring, STEPS } from "./ui";
+
+function Person({ orb, onClose }: { orb: Orb; onClose: () => void }) {
+  const why = orb.why?.split(":")[0];
+  const rows = [
+    orb.seconds ? (["Time", formatDuration(orb.seconds)] as const) : null,
+    why ? (["Why", why] as const) : null,
+  ].filter((r) => r !== null);
+  return (
+    <Sheet title={modelName(orb.model)} tint={colorOf(orb.model)} onClose={onClose}>
+      <div className="m-person">
+        <AiLogo model={orb.model} size={84} />
+        <p className="m-q">{orb.doing}</p>
+        {orb.said ? <p className="m-sub">{orb.said}</p> : null}
+      </div>
+      {rows.length ? (
+        <div className="m-list">
+          {rows.map(([name, value]) => (
+            <div key={name} className="m-row">
+              <span className="grow">{name}</span>
+              <span style={{ color: "var(--m-dim)" }}>{value}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </Sheet>
+  );
+}
+
+type Open = "chat" | "settings" | "issues" | "project" | Orb | null;
+
+export function PanelBody() {
+  const [sheet, setSheet] = useState<Open>(null);
+  const run = useInspectorData((s) => s.run);
+  const events = useInspectorData((s) => s.events);
+  const models = useInspectorData((s) => s.models);
+  const down = useInspectorData((s) => s.server === "down");
+  const setProject = useInspectorUi((s) => s.setProject);
+  const chosen = useInspectorUi((s) => s.project);
+  const host = useHost();
+  const runId = useActiveRunId();
+  const orbs = cast(run, models);
+  const value = progress(run);
+  const { title, sub } = headline(run, down);
+  const close = () => setSheet(null);
+  // Someone can leave the stage while their sheet is open; show them as they were.
+  const person = sheet && typeof sheet === "object" ? (orbs.find((o) => o.key === sheet.key) ?? sheet) : null;
+  const mood = !run.startedAt ? "idle" : !run.endedAt ? "busy" : run.ok ? "done" : "rest";
+  return (
+    <div className="m-panel">
+      <div className="m-nav">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2 key={title} className="m-title m-one">
+            {title}
+          </h2>
+          <p className="m-sub m-one">{sub}</p>
+        </div>
+        <button type="button" className="m-icon" aria-label="Chat" title="Chat" onClick={() => setSheet("chat")}>
+          <MessageCircleIcon />
+        </button>
+        <button type="button" className="m-icon" aria-label="Settings" title="Settings" onClick={() => setSheet("settings")}>
+          <SettingsIcon />
+        </button>
+        {host.hide ? (
+          <button type="button" className="m-icon" aria-label="Hide" title="Hide" onClick={host.hide}>
+            <PanelRightCloseIcon />
+          </button>
+        ) : null}
+      </div>
+      <div className="m-scroll m-main">
+        <Stage orbs={orbs} value={value} mood={down ? "rest" : mood} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} />
+        <p className="m-legend" data-on={run.startedAt ? "" : undefined} aria-hidden={!run.startedAt}>
+          {STEPS.map((s) => (
+            <span key={s.key}>
+              <i style={{ background: s.color }} />
+              {s.label}
+            </span>
+          ))}
+        </p>
+        {down ? (
+          <section className="m-card">
+            <p style={{ fontWeight: 600 }}>Wake it up</p>
+            <p className="m-sub">Ask your agent to run this, or paste it in a terminal:</p>
+            <code>npx -y github:8bitgfx/mnm swarm ui --background</code>
+          </section>
+        ) : runId && run.startedAt ? (
+          <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />
+        ) : null}
+      </div>
+      <Compose runId={runId} onChooseProject={() => setSheet("project")} />
+      {sheet === "project" ? (
+        <Projects
+          selected={chosen ?? host.current}
+          onPick={(path) => setProject(path === host.current ? null : path)}
+          onClose={close}
+        />
+      ) : null}
+      {sheet === "chat" ? <Chat run={run} events={events} onClose={close} /> : null}
+      {sheet === "settings" ? <Settings onClose={close} /> : null}
+      {sheet === "issues" ? (
+        <Sheet title="Problems" onClose={close}>
+          <div className="m-list">
+            {issuesOf(run).map((t) => (
+              <div key={t} className="m-row">
+                <span className="grow">{t}</span>
+              </div>
+            ))}
+          </div>
+        </Sheet>
+      ) : null}
+      {person ? <Person orb={person} onClose={close} /> : null}
+    </div>
+  );
+}
+
+/** The folded panel: just the ring, and a badge when a question waits. */
+export function Rail() {
+  const setOpen = useInspectorUi((s) => s.setOpen);
+  const run = useInspectorData((s) => s.run);
+  const value = progress(run);
+  const waiting = isRunning(run) ? openQuestions(run).length : 0;
+  const { title } = headline(run, false);
+  return (
+    <button type="button" className="m-icon" aria-label={`Open the swarm. ${title}`} title={title} onClick={() => setOpen(true)}>
+      <svg viewBox="30 30 40 40" style={{ width: 28, height: 28 }} aria-hidden>
+        <Ring value={value} width={5} />
+      </svg>
+      {waiting ? (
+        <span className="m-badge" style={{ background: "var(--m-red)", fontSize: 12 }}>
+          {waiting}
+        </span>
+      ) : null}
+    </button>
+  );
+}
