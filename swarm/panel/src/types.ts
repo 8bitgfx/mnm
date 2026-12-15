@@ -180,7 +180,7 @@ export interface SwarmConfig {
   readonly ask?: boolean;
 }
 
-/** Settings for the next job only. What is left out follows the usual settings. */
+/** Settings for the next run only. What is left out follows the settings for every run. */
 export interface RunOptions {
   readonly only?: ReadonlyArray<string>;
   readonly effort?: SwarmConfig["effort"];
