@@ -237,6 +237,11 @@ def build(state_dir: Path, role: str, ledger: Optional[str] = None, audit_log: O
     p.all_of("USER RULES (STANDING CORRECTIONS; WORK THAT BREAKS ONE IS A FINDING)",
              [p.user_line(r) for r in memory.user_rules(state_dir)], 900 if small else 4000)
     decisions = of("decision", status="active")
+    try:
+        import research
+        p.lines += research.packet_lines(state_dir, role)
+    except Exception:  # the matrix is extra context, never a reason to fail a packet
+        pass
     if small:
         return _builder(p, entries, of, decisions, now, meta, rows, sid)
     p.section("USER DECISIONS (CHECK THE WORK FOLLOWS THEM; DON'T ASK CONFIRMED ONES AGAIN)", decisions, 4000, p.user_line)

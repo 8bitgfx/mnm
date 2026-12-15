@@ -49,6 +49,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import mnmconfig  # noqa: E402
 import memory  # noqa: E402
 import packet  # noqa: E402
+import research  # noqa: E402
 from audit import write_receipt  # noqa: E402
 from jsonl import now  # noqa: E402
 from quoting import STANDING, clip, fence  # noqa: E402
@@ -71,7 +72,9 @@ STAGES = {
     "gate": ("scout", "reviewer", "questioner"),     # after work that changes data, method, ruler or proof
     "claim": ("scout", "reviewer", "questioner", "referee"),    # before telling the user something is better / true
     "appraise": ("scout", "reviewer", "questioner", "referee"), # explaining someone else's work
+    "rivals": ("scout",),                    # advocates for each competing hypothesis (may run on a cheap model)
 }
+LAZY_STAGES = ("gate", "claim")  # with council_mode "lazy": the Reviewer first, the rest only when it pays
 PROVIDER_NAME = {"anthropic": "Anthropic", "openai": "OpenAI", "google": "Google", "deepseek": "DeepSeek",
                  "qwen": "Qwen", "zhipu": "Zhipu", "moonshot": "Moonshot", "minimax": "MiniMax", "mistral": "Mistral",
                  "meta": "Meta", "xai": "xAI"}
@@ -107,6 +110,37 @@ def write_job(state_dir: Path, rec: dict) -> None:
 
 
 # ---------------------------------------------------------------- prompt
+
+RIVALS_CONTRACT = """# Stage: rivals (you are an advocate, not a judge)
+For EACH hypothesis id listed under COMPETING HYPOTHESES in the packet, write the strongest honest case for it
+and the cheapest experiment that would kill it. Then propose 1 to 3 crucial experiments: runs whose outcome the
+rivals predict DIFFERENTLY, with each rival's predicted outcome as a short label (e.g. "up", "flat", "fails").
+End your reply with one fenced ```json block:
+{"cases": [{"hyp": "mem_...", "strongest_case": "...", "kill_test": "..."}],
+ "experiments": [{"exp": "short_name", "text": "what to run, exactly", "cost_tokens": 20000,
+                  "predict": {"mem_...": "label", "mem_...": "other label"}}],
+ "chat": ["1 to 3 short messages"]}
+Every experiment needs predictions from at least two hypotheses that differ; ids must be from the packet."""
+
+
+def validate_rivals(data: Optional[dict], live: List[str]) -> List[str]:
+    if not isinstance(data, dict):
+        return ["No parsable ```json block at the end of the reply."]
+    errs = []
+    for i, x in enumerate(data.get("experiments") or []):
+        pred = x.get("predict") if isinstance(x, dict) else None
+        if not isinstance(pred, dict) or not x.get("exp") or not x.get("text"):
+            errs.append(f"experiment {i + 1} needs exp, text and predict")
+            continue
+        bad = [h for h in pred if h not in live]
+        if bad:
+            errs.append(f"experiment {x['exp']} predicts for unknown ids {bad}; use ids from COMPETING HYPOTHESES")
+        if len(set(map(str, pred.values()))) < 2:
+            errs.append(f"experiment {x['exp']} does not separate the rivals: they all predict the same outcome")
+    if not data.get("experiments"):
+        errs.append("propose at least one crucial experiment")
+    return errs
+
 
 def _domain_text(domains: List[str]) -> str:
     out = []
@@ -155,8 +189,12 @@ def build_prompt(state_dir: Path, rec: dict, role: str, contract: Optional[str] 
     """One role's prompt. `brief` is for a debate or a rewrite: the role already judged the facts, so the domain pack,
     the packet and file contents are not sent again, only what it must look at."""
     author = "the user, in the MnM panel" if rec["stage"] == "chat" else "the Builder, who wants this to pass"
+    # Stable text first: role file, rules of quoting, reply format, domain pack. Providers cache a repeated prefix and
+    # bill it at a fraction of the price, so every round and every retry pays full price only for what changed.
+    reply_format = contract or (CONTRACTS[role] + ("\n" + CHART_NOTE if role in ("reviewer", "referee", "scout") else ""))
     parts = [(SKILL_DIR / "agents" / f"{role}.md").read_text(encoding="utf-8"),
-             "# Quoted material\n" + STANDING + " The user's goal and rules in the packet are what the work is judged against."]
+             "# Quoted material\n" + STANDING + " The user's goal and rules in the packet are what the work is judged against.",
+             "# Reply format (used at the end of your reply)\n" + reply_format]
     if not brief:
         parts += ["# Domain pack\n" + (_domain_text(rec.get("domains") or []) or "(core only)"),
                   "# Context packet\n" + fence(_packet(state_dir, role, rec), "MnM memory and receipts; each line names its author", 60_000)]
@@ -181,7 +219,7 @@ def build_prompt(state_dir: Path, rec: dict, role: str, contract: Optional[str] 
                      "MnM marks it unproven unless a receipt shows it, so prefer file:line when both fit." + own)
     else:
         parts.append("You are read-only: read files and search, never edit or run anything that changes state." + own)
-    parts.append(contract or (CONTRACTS[role] + ("\n" + CHART_NOTE if role in ("reviewer", "referee", "scout") else "")))
+    parts.append("End your reply with the JSON block described under # Reply format above.")
     return "\n\n".join(parts)
 
 
@@ -215,7 +253,7 @@ def cli_command(cli: str, model: str, project: Path, out_file: Path, checks: boo
     m = [] if model in ("", "default") else None
     if cli == "claude":
         allowed = "Read,Grep,Glob,WebSearch,WebFetch" + ("," + READ_ONLY_BASH if checks else "")
-        cmd = ["claude", "-p", "--output-format", "text", "--no-session-persistence", "--allowedTools", allowed,
+        cmd = ["claude", "-p", "--output-format", "json", "--no-session-persistence", "--allowedTools", allowed,
                "--disallowedTools", "Write,Edit,MultiEdit,NotebookEdit" + ("" if checks else ",Bash")]
         return cmd + ([] if m == [] else ["--model", model])
     if cli == "codex":
@@ -226,7 +264,10 @@ def cli_command(cli: str, model: str, project: Path, out_file: Path, checks: boo
         cmd = ["gemini", "-p", "Follow the instructions given on stdin."]
         return cmd + ([] if m == [] else ["-m", model])
     if cli == "opencode":  # the built-in "plan" agent is read-only; the prompt comes on stdin
-        return ["opencode", "run", "--agent", "plan", "--dir", str(project)] + ([] if m == [] else ["-m", model])
+        return ["opencode", "run", "--agent", "plan", "--format", "json", "--dir", str(project)] + ([] if m == [] else ["-m", model])
+    if cli == "cmd":  # a command the user configured (models.commands); it reads the prompt on stdin
+        spec = mnmconfig.command(model)
+        return list(spec["argv"])
     raise ValueError(f"unknown CLI {cli}")
 
 
@@ -239,7 +280,39 @@ def clean_opencode(text: str) -> str:
     return "\n".join(ln for ln in lines if not re.match(r"^> \S+ · ", ln)).strip()
 
 
-def call_model(cli: str, model: str, prompt: str, project: Path, checks: bool = False) -> str:
+def parse_usage(cli: str, raw: str) -> tuple:
+    """(reply text, usage dict) from a CLI's JSON output; (raw, {}) when there is none."""
+    if cli == "claude":
+        try:
+            d = json.loads(raw)
+            u = d.get("usage") or {}
+            return str(d.get("result") or ""), {"in": int(u.get("input_tokens", 0)) + int(u.get("cache_read_input_tokens", 0))
+                                                + int(u.get("cache_creation_input_tokens", 0)),
+                                                "cached": int(u.get("cache_read_input_tokens", 0)), "out": int(u.get("output_tokens", 0))}
+        except (ValueError, AttributeError):
+            return raw, {}
+    if cli == "opencode":
+        texts, use, seen = [], {"in": 0, "out": 0, "cached": 0}, False
+        for line in raw.splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            seen = True
+            part = e.get("part") or {}
+            if e.get("type") == "text" and part.get("text"):
+                texts.append(part["text"])
+            elif e.get("type") == "step_finish":
+                t = part.get("tokens") or {}
+                c = (t.get("cache") or {}).get("read") or 0
+                use["in"] += (t.get("input") or 0) + c
+                use["cached"] += c
+                use["out"] += (t.get("output") or 0) + (t.get("reasoning") or 0)
+        return ("\n".join(texts), use) if seen else (clean_opencode(raw), {})
+    return raw, {}
+
+
+def call_model(cli: str, model: str, prompt: str, project: Path, checks: bool = False, usage: Optional[dict] = None) -> str:
     fd, name = tempfile.mkstemp(prefix="mnm_council_", suffix=".txt")
     os.close(fd)  # the CLI writes it; an open handle would block that on Windows
     out_file = Path(name)
@@ -251,8 +324,12 @@ def call_model(cli: str, model: str, prompt: str, project: Path, checks: bool = 
                               encoding="utf-8", errors="replace", timeout=ROLE_TIMEOUT_S, cwd=str(project), env=env)
         text = out_file.read_text(encoding="utf-8", errors="replace") if out_file.stat().st_size else ""
         text = text or proc.stdout or ""
-        if cli == "opencode":
-            text = clean_opencode(text)
+        if not os.environ.get("MNM_COUNCIL_FAKE"):
+            text, use = parse_usage(cli, text)
+        else:
+            use = {}
+        if usage is not None:  # chars/4 when the CLI reports nothing: rough, and marked as an estimate
+            usage.update(use or {"in": len(prompt) // 4, "out": len(text) // 4, "cached": 0, "est": True})
         if not text.strip():
             raise RuntimeError(f"{cli} returned nothing (exit {proc.returncode}): {(proc.stderr or '')[-400:]}")
         return text
@@ -280,11 +357,19 @@ def _attempts(state_dir: Path, rec: dict, lock: threading.Lock, slot: dict, cli:
         for n in (1, 2):
             _set(state_dir, rec, lock, slot, phase=phase if n == 1 else "rewriting", phase_started=now(), attempt=n,
                  rejected_for=(attempts[-1].get("errors") if attempts else None))
+            use: dict = {}
             try:
-                text = call_model(cli, model, prompt, project, checks)
+                text = call_model(cli, model, prompt, project, checks, use)
             except Exception as e:
                 attempts.append({"error": str(e)})
                 break
+            finally:
+                if use:
+                    role = next((r for r, s in (rec.get("roles") or {}).items() if s is slot or s.get("debate") is slot), "?")
+                    research.record_tokens(state_dir, job=rec.get("job"), stage=rec.get("stage"), role=role, phase=phase,
+                                           model=f"{cli}:{model}", attempt=n, **use)
+                    with lock:
+                        slot["tokens"] = int(slot.get("tokens", 0)) + int(use.get("in", 0)) + int(use.get("out", 0))
             data = parse_contract(text)
             errs = check(data)
             attempts.append({"errors": errs, "chars": len(text)})
@@ -326,7 +411,15 @@ def topic_name(t: Optional[str]) -> str:
 def open_questions(state_dir: Path, sid: Optional[str] = None, topic: Optional[str] = None) -> List[dict]:
     """The Socratic Questioner's questions in this session (and topic) that nobody has answered yet.
     Raises when memory can't be read: "no questions" would let a claim pass over his head."""
-    return [e for e in memory.session_questions(memory.load_entries(state_dir), "open", sid, topic) if e.get("who") == "questioner"]
+    qs = [e for e in memory.session_questions(memory.load_entries(state_dir), "open", sid, topic) if e.get("who") == "questioner"]
+    if (mnmconfig.load().get("question_triage") or 0) > 0:  # only the questions most likely to change the decision block
+        def pc(e):
+            try:
+                return float(e.get("p_change", 0.5))
+            except ValueError:
+                return 0.5
+        qs = sorted(qs, key=pc, reverse=True)[: int(mnmconfig.load()["question_triage"])]
+    return qs
 
 
 def conflict(rec: dict) -> Optional[str]:
@@ -359,15 +452,19 @@ def run_role(state_dir: Path, rec: dict, role: str, lock: threading.Lock) -> Non
     chat = rec["stage"] == "chat"
     if role == "questioner" and not chat:
         _set(state_dir, rec, lock, rec, to_examine=_answered_ids(state_dir))
+    rivals = rec["stage"] == "rivals"
+    live = [r["id"] for r in research.matrix(state_dir)["rows"]] if rivals else []
     try:
-        prompt = build_prompt(state_dir, rec, role, chat_contract(state_dir, rec, role) if chat else None)
+        prompt = build_prompt(state_dir, rec, role, chat_contract(state_dir, rec, role) if chat else (RIVALS_CONTRACT if rivals else None))
     except Exception as e:
         prompt, slot["build_error"] = "", str(e)
     if prompt:
+        check = (validate_chat if chat else (lambda d: validate_rivals(d, live) + _chat_errs(role, (d or {}).get("chat"))) if rivals
+                 else (lambda d: validate(role, d, project, state_dir, rec)))
         status, data, attempts, reply = _attempts(
             state_dir, rec, lock, slot, slot["cli"], slot["model"], prompt,
-            validate_chat if chat else (lambda d: validate(role, d, project, state_dir, rec)), "replying" if chat else "thinking",
-            role in CHECK_ROLES, None if chat or role == "questioner" else (lambda: build_prompt(state_dir, rec, role, brief=True)))
+            check, "replying" if chat else "thinking",
+            role in CHECK_ROLES, None if chat or rivals or role == "questioner" else (lambda: build_prompt(state_dir, rec, role, brief=True)))
     else:  # never ask a model to judge without its brief
         status, data, attempts, reply = "FAILED", None, [{"error": f"prompt not built: {slot['build_error']}"}], ""
     mark_evidence(data, state_dir)
@@ -462,12 +559,18 @@ class _Recorder:
             self.op(memory.append_op, {"op": "resolve", "id": str(x["id"]), "by_exp": "", "outcome": outcome[:500], "by": "questioner"})
         for q in data.get("questions") or []:
             q = q if isinstance(q, dict) else {"q": str(q)}
-            self.qids.append(self.add("question", "questioner", str(q.get("q", "")), parent=q.get("parent"),
+            self.qids.append(self.add("question", "questioner", str(q.get("q", "")), parent=q.get("parent"), p_change=q.get("p_change"),
                                       tags=f"{self.tag},level:{q.get('level') or 'detail'},topic:{self.topic}"))
         for dis in data.get("disagreements") or []:
             self.add("disagreement", "questioner", str(dis))
 
     def scout(self, data: dict) -> None:
+        for x in data.get("experiments") or []:  # stage rivals: crucial experiments go to the research engine
+            try:
+                research.propose(self.state_dir, str(x["exp"]), str(x["text"]), float(x.get("cost_tokens") or research.DEFAULT_EST["cost"]),
+                                 {str(k): str(v) for k, v in (x.get("predict") or {}).items()})
+            except Exception as e:
+                self.problems.append(f"rivals: {e}")
         for f in data.get("findings") or []:
             self.add("source", "scout", f"{f.get('title', '')} [{f.get('status', '')}]: {f.get('mechanism', '')} Limits: {f.get('limits', '')}",
                      url=f.get("url"))
@@ -573,17 +676,39 @@ def start_job(state_dir: Path, stage: str, subject: str, files: List[str], domai
               roles: Optional[List[str]] = None, extra: Optional[dict] = None) -> dict:
     if stage not in STAGES and stage != "chat":
         raise ValueError(f"stage must be one of {', '.join(STAGES)}")
+    explicit = bool(roles)
     roles = roles or list(STAGES[stage])
     cfg = mnmconfig.load()
     if not mnmconfig.models_chosen(cfg):
         raise LookupError(mnmconfig.needs_user_message())
+    blocked = research.budget_block(state_dir, stage) if stage != "chat" else None
+    if blocked:
+        raise LookupError(blocked)
+    if stage == "claim":
+        nulls = research.claim_check(state_dir)
+        if nulls:  # a standing rival with nothing against it means the claim has not been tested yet
+            raise LookupError("These null hypotheses still stand, with no evidence against them. Test them (research.py pick "
+                              "shows the cheapest crucial experiment) or record the evidence that rules them out, then claim:\n"
+                              + "\n".join(f"- {n}" for n in nulls))
     picks = {r: mnmconfig.pick_role(r, builder_family, cfg) for r in roles}
+    lazy = None
+    if (not explicit and stage in LAZY_STAGES and cfg.get("council_mode") == "lazy"
+            and (extra or {}).get("stakes") != "high" and "reviewer" in roles):
+        first = ["reviewer"]
+        val = research.check_value((domains or ["core"])[0]).get("referee") or {}
+        if stage == "claim" and val.get("n", 0) >= 5 and val.get("rate", 0) >= 0.5:
+            first.append("referee")  # the Referee has been finding real problems in this domain: don't make it wait
+        lazy = {"first": first, "pending": [r for r in roles if r not in first], "audit_rate": float(cfg.get("audit_rate", 0.15))}
+        roles = first
     state_dir.mkdir(parents=True, exist_ok=True)
     job = "c_" + hashlib.blake2b(f"{now()}|{stage}|{subject}|{time.time()}".encode(), digest_size=5).hexdigest()
     rec = {"job": job, "stage": stage, "subject": subject, "files": files, "domains": domains,
            "ledger": ledger, "builder_family": builder_family, "status": "running", "started": now(),
            "roles": {r: {"status": "running", "cli": p["cli"], "model": p["model"], "family": p["family"],
-                         "cross_family": p["cross_family"], "tier": p.get("tier", "frontier")} for r, p in picks.items()}}
+                         "cross_family": p["cross_family"], "tier": p.get("tier", "frontier")} for r, p in picks.items() if r in roles}}
+    if lazy:
+        lazy["picks"] = {r: picks[r] for r in lazy["pending"]}
+        rec["lazy"] = lazy
     rec.update(extra or {})
     sid = rec.get("session") or os.environ.get("MNM_SESSION")
     topic = rec["topic"] = topic_name(rec.get("topic"))
@@ -629,14 +754,9 @@ def debate_on() -> bool:
     return mnmconfig.load().get("debate", True) is not False
 
 
-def run_job(state_dir: Path, job: str) -> None:
-    rec = read_job(state_dir, job)
-    if rec.get("session"):
-        os.environ["MNM_SESSION"] = rec["session"]  # role messages land in this council's session
-    os.environ["MNM_TOPIC"] = topic_name(rec.get("topic"))  # the Questioner sees and examines this topic's questions
-    lock = threading.Lock()
-    later = ["referee"] if "referee" in rec["roles"] and "scout" in rec["roles"] and rec["stage"] != "chat" else []
-    threads = {r: threading.Thread(target=run_role, args=(state_dir, rec, r, lock)) for r in rec["roles"] if r not in later}
+def _wave(state_dir: Path, rec: dict, roles: List[str], lock: threading.Lock) -> None:
+    later = ["referee"] if "referee" in roles and "scout" in roles and rec["stage"] != "chat" else []
+    threads = {r: threading.Thread(target=run_role, args=(state_dir, rec, r, lock)) for r in roles if r not in later}
     for t in threads.values():
         t.start()
     if later:  # the Referee judges novelty against what the Scout found, so it starts when the Scout is done
@@ -645,6 +765,54 @@ def run_job(state_dir: Path, job: str) -> None:
         threads["referee"].start()
     for t in threads.values():
         t.join()
+
+
+def material(role: str, d: dict) -> bool:
+    """Did this role find something that should change the work? Feeds the cross-project check-value table."""
+    if role == "reviewer":
+        return d.get("verdict") != "PASS" or bool(d.get("findings"))
+    if role == "referee":
+        return d.get("verdict") != "ACCEPT" or bool(d.get("weaknesses"))
+    if role == "questioner":
+        return bool(d.get("disagreements"))
+    if role == "scout":
+        return any((f or {}).get("status") in ("EXISTS", "PARTIAL") for f in d.get("findings") or [])
+    return False
+
+
+def escalate_why(rec: dict, lz: dict, rng=None) -> Optional[str]:
+    """Why the rest of a lazy council must run, or None. A clean PASS skips them, except in a random audit
+    (audit_rate) that measures how much the shortcut misses."""
+    import random as _r
+    for r in lz["first"]:
+        sl = rec["roles"].get(r) or {}
+        if sl.get("status") != "OK":
+            return f"the {r} could not finish"
+        if material(r, sl.get("parsed") or {}):
+            return f"the {r} found something"
+    if (rng or _r).random() < lz.get("audit_rate", 0.15):
+        return "random audit of the lazy council"
+    return None
+
+
+def run_job(state_dir: Path, job: str) -> None:
+    rec = read_job(state_dir, job)
+    if rec.get("session"):
+        os.environ["MNM_SESSION"] = rec["session"]  # role messages land in this council's session
+    os.environ["MNM_TOPIC"] = topic_name(rec.get("topic"))  # the Questioner sees and examines this topic's questions
+    lock = threading.Lock()
+    _wave(state_dir, rec, list(rec["roles"]), lock)
+    lz = rec.get("lazy")
+    if lz and lz.get("pending"):
+        why = escalate_why(rec, lz)
+        _set(state_dir, rec, lock, rec, lazy=dict(lz, escalated=bool(why), why=why or "the first checker passed it clean"))
+        if why:
+            for r in lz["pending"]:
+                p = lz["picks"][r]
+                rec["roles"][r] = {"status": "running", "cli": p["cli"], "model": p["model"], "family": p["family"],
+                                   "cross_family": p["cross_family"], "tier": p.get("tier", "frontier")}
+            write_job(state_dir, rec)
+            _wave(state_dir, rec, lz["pending"], lock)
     if rec["stage"] == "chat":  # a reply to the user: no debate, no receipt, not a review
         rec["status"], rec["finished"] = "done", now()
         _set(state_dir, rec, lock, rec)
@@ -662,6 +830,9 @@ def run_job(state_dir: Path, job: str) -> None:
         for t in threads:
             t.join()
     _set(state_dir, rec, lock, rec, round="recording")
+    for r, sl in rec["roles"].items():
+        if sl.get("status") == "OK":
+            research.check_value_record(r, rec.get("domains") or [], material(r, sl.get("parsed") or {}), int(sl.get("tokens", 0)))
     try:
         record(state_dir, rec)
     finally:
@@ -737,6 +908,7 @@ def main() -> None:
     ps.add_argument("--ledger", default=None)
     ps.add_argument("--wait", action="store_true", help="Run in this process and print the result")
     ps.add_argument("--topic", default=None, help="A separate line of work (e.g. speed); one council runs per topic")
+    ps.add_argument("--stakes", choices=["normal", "high"], default=None, help="high: always the full team, even in lazy mode")
     pr = sub.add_parser("run")
     pr.add_argument("--dir", default=".mnm")
     pr.add_argument("--job", required=True)
@@ -754,7 +926,7 @@ def main() -> None:
         try:
             rec = start_job(state_dir, a.stage, a.subject, [f for f in a.files.split(",") if f],
                             [d for d in a.domains.split(",") if d], a.builder, a.ledger, detach=not a.wait,
-                            extra={"topic": a.topic} if a.topic else None)
+                            extra={k: v for k, v in (("topic", a.topic), ("stakes", a.stakes)) if v} or None)
         except LookupError as e:
             print(str(e), file=sys.stderr)
             sys.exit(3)
