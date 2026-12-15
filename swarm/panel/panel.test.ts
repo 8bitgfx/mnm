@@ -9,10 +9,16 @@ import { recordOf } from "./src/record";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
 // @ts-expect-error plain JavaScript, without types
 import { DEFAULTS, LEVELS as SWARM_LEVELS } from "../mnm/config.mjs";
-import { change, changesLabel, LEVELS, switchModel, toggleModel } from "./src/options";
+import { ApiError } from "./src/api";
+import { endedEarly } from "./src/ended";
+import { whyNotStarted } from "./src/failed";
+import { change, changesLabel, LEVELS, PARTS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
+import { noAnswer } from "./src/plain";
+import { canSend, sentText, stateOf } from "./src/reports";
 import { NEW_JOB, resolveRunId } from "./src/store";
-import { leave, placeOf, reviewersNow, showTour, stepsFor, suggest, usableModels } from "./src/tour";
-import type { FirstRun, ModelsResponse, SwarmConfig, SwarmEvent } from "./src/types";
+import { emptyRoles, leave, placeOf, reviewersNow, reviewersPicked, showTour, stepsFor, suggest, usableModels } from "./src/tour";
+import type { FirstRun, ModelsResponse, Report, SwarmConfig, SwarmEvent, UpdateState } from "./src/types";
+import { versionLine } from "./src/uptodate";
 
 const t = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
 
@@ -109,8 +115,13 @@ describe("reasoning levels", () => {
 describe("settings for the next run", () => {
   it("drops what was put back and says what is different", () => {
     assert.deepEqual(change({ size: "small", review: false }, { review: undefined }), { size: "small" });
-    assert.equal(changesLabel({}), "Usual settings");
-    assert.equal(changesLabel({ only: ["a", "b"], size: "large", review: false, council: { debate: false } }), "2 models, Large, 2 off");
+    assert.equal(changesLabel({}, "build"), "Usual settings");
+    assert.equal(changesLabel({ only: ["a", "b"], size: "large", review: false, council: { debate: false } }, "build"), "2 models, Large, 2 off");
+  });
+  it("doesn't count what a Plan job never does", () => {
+    assert.deepEqual(PARTS.filter((p) => p.onlyBuild).map((p) => p.name), ["Hidden tests", "Manager checks", "Optimize score", "Final review"]);
+    assert.equal(changesLabel({ review: false, harshTests: false, ask: false }, "plan"), "1 off");
+    assert.equal(changesLabel({ review: false, improve: true }, "plan"), "Usual settings");
   });
 });
 
@@ -151,7 +162,7 @@ describe("plan mode", () => {
   });
 
   it("does not count the kind of job as a changed setting", () => {
-    assert.equal(changesLabel({ mode: "build" }), changesLabel({}));
+    assert.equal(changesLabel({ mode: "build" }, "build"), changesLabel({}, "build"));
   });
 });
 
@@ -280,5 +291,69 @@ describe("the first-run screen", () => {
     const on = (c: SwarmConfig) => reviewersNow(c, usableModels(models, c));
     assert.deepEqual(on(config), ["gpt-x", "claude-opus-5-5"]);
     assert.deepEqual(on({ ...config, providers: { o: false } }), ["claude-opus-5-5"]);
+  });
+});
+
+describe("the panel says what really happens", () => {
+  const start: SwarmEvent = { at: t(0), type: "start", goal: "g", project: "/p" };
+  const end = (o: object): SwarmEvent => ({ at: t(9), type: "end", ok: false, branch: "", ...o }) as SwarmEvent;
+  const early = (o: object, ...before: SwarmEvent[]) => endedEarly(reduceEvents([start, ...before, end(o)]));
+
+  it("says why a job ended early, and when it was the user who stopped it", () => {
+    assert.deepEqual(early({ summary: "No plan: the Lead gave none" }), { title: "Why it stopped", text: "No plan: the Lead gave none" });
+    assert.deepEqual(early({ summary: "Cancelled from the Swarm Inspector", outcome: "cancelled" }), { title: "Stopped", text: "You stopped this job." });
+    assert.deepEqual(early({ summary: "You stopped it: it exists already" })?.title, "Stopped");
+    assert.match(early({ summary: "Stopped from the command line", outcome: "cancelled" })!.text, /command line/, "an agent can do that too");
+    assert.equal(early({ summary: "failed", outcome: "failed" })?.text, "It ended without giving a reason.");
+    assert.equal(early({ summary: "2 tests fail" }, { at: t(8), type: "phase", phase: "done" }), null, "finished, with problems");
+    assert.deepEqual(headline(reduceEvents([start, end({ summary: "No plan" })]), false), { title: "Stopped", sub: "It isn't finished." });
+  });
+
+  it("shows the server's own advice, or else its reason", () => {
+    const git = "This folder isn't a git project. Choose another one.";
+    assert.equal(whyNotStarted(new ApiError(400, git, true)), git);
+    assert.equal(whyNotStarted(new ApiError(502, "T3 Code isn't open")), "Couldn't start: T3 Code isn't open.");
+    assert.equal(whyNotStarted(new TypeError("Failed to fetch"), "start building"), "Couldn't start building: MnM doesn't answer.");
+  });
+
+  it("knows a question that ran out of time, also in older logs, from one the user left to the team", () => {
+    const q = (o: object) => ({ at: t(1), type: "question", id: "q", state: "answered", choice: "You decide", ...o }) as SwarmEvent;
+    assert.equal(noAnswer(q({ unanswered: true })), true);
+    assert.equal(noAnswer(q({ plain: "No answer came, so the team decides." })), true);
+    assert.equal(noAnswer(q({ plain: "You left this one to the team." })), false);
+    assert.equal(openQuestions(reduceEvents([start, q({ state: "open", choice: undefined, timeout: "10 minutes" })]))[0]?.timeout, "10 minutes");
+  });
+
+  it("gives research plain names, and says when it has none yet", () => {
+    assert.deepEqual(plainList(["gpt-*", "gone-1", "nobody-*", "gpt-a"], ["gpt-a", "gpt-b"]), ["gpt-a", "gpt-b", "gone-1"]);
+    const first: FirstRun = { fresh: false, set: ["roles", "roles.council"], workflows: true, usage: [], scoresKey: false };
+    const config = (reviewer: string[]) => ({ ...DEFAULTS, roles: { ...DEFAULTS.roles, reviewer } }) as SwarmConfig;
+    const picked = { ...first, set: ["roles.reviewer"] };
+    assert.deepEqual([reviewersPicked(first, config(["a"])), reviewersPicked(picked, config(["a"])), reviewersPicked(picked, config(["a-*"]))], [false, true, false]);
+  });
+
+  it("names the roles nobody may do", () => {
+    const config = { ...DEFAULTS, roles: { council: ["claude-*"], manager: ["gpt-*"], worker: ["*"] } } as SwarmConfig;
+    assert.deepEqual(emptyRoles(config, [{ id: "o:gpt-x" }]), ["council", "reviewers"]);
+  });
+
+  it("takes the numbers for what must be left from the settings", () => {
+    assert.match(JSON.stringify(providersInfo({ council: 41, manager: 22, worker: 7 }).choices), /41%.*22%.*7%/);
+  });
+
+  it("only says up to date when somebody looked", () => {
+    const s: UpdateState = { commit: "abcdef1234", installedAt: "2026-12-10T12:00:00Z", clean: true, installing: false, current: false, newer: null, why: null, failed: false };
+    assert.deepEqual(versionLine(s), { text: "Installed: abcdef1, 10 Dec 2026.", button: "Check now" });
+    assert.deepEqual(versionLine({ ...s, current: true }), { text: "Installed: abcdef1, 10 Dec 2026. Up to date.", button: "Check now" });
+    assert.deepEqual(versionLine({ ...s, newer: "b" }), { text: "Installed: abcdef1, 10 Dec 2026. A new version is available.", button: "Update now" });
+    assert.match(versionLine({ ...s, commit: null, fix: "run me" }).text, /unknown/);
+    assert.equal(versionLine({ ...s, clean: false }).button, null);
+  });
+
+  it("says what happens to a report with the choice that is on now", () => {
+    const r: Report = { id: "r", state: "ready", text: "x", url: null, why: [], stopped: false, print: "p" };
+    assert.deepEqual([stateOf(r, "ask"), stateOf(r, "auto"), stateOf({ ...r, why: ["a name"] }, "auto"), stateOf(r, "off")], ["Waits for your yes", "Will be sent by itself", "Waits for your yes", "Only on this computer"]);
+    assert.deepEqual([canSend(r, "ask"), canSend(r, "off"), canSend({ ...r, stopped: true }, "ask")], [true, false, false]);
+    assert.match(sentText([{ ...r, state: "known" }], "r"), /nothing was sent/);
   });
 });

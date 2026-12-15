@@ -5,12 +5,12 @@ import { Fragment, useState } from "react";
 import { api } from "./api";
 import { Group, Segment } from "./Choices";
 import { useHost } from "./host";
+import { canSend, NOTED, sentText, stateOf } from "./reports";
 import { CONTRIBUTE, CONTRIBUTE_INFO } from "./options";
 import { useInspectorUi } from "./store";
 import type { Contribute, Report } from "./types";
 import { useMountEffect } from "./useMountEffect";
 
-const STATE: Record<string, string> = { new: "Noted on this computer", fixing: "Agents are fixing it", ready: "Waits for your yes", sent: "Sent", known: "On GitHub already" };
 const KINDS = [
   { name: "Problem", value: false },
   { name: "Idea", value: true },
@@ -28,12 +28,13 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
   const [said, setSaid] = useState<string | null>(null);
   useMountEffect(() => void api.reports(base).then((r) => setItems(r.items)).catch(() => {}));
 
-  const attempt = async (job: () => Promise<{ items: ReadonlyArray<Report> }>, done: string) => {
+  const attempt = async (job: () => Promise<{ items: ReadonlyArray<Report> }>, done: string | ((items: ReadonlyArray<Report>) => string)) => {
     setBusy(true);
     setSaid(null);
     try {
-      setItems((await job()).items);
-      setSaid(done);
+      const { items: now } = await job();
+      setItems(now);
+      setSaid(typeof done === "string" ? done : done(now));
       return true;
     } catch (e) {
       setSaid(e instanceof Error ? e.message : "That didn't work. Try again.");
@@ -44,7 +45,7 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
   };
   const tell = async () => {
     if (busy || !text.trim()) return;
-    const ok = await attempt(() => api.feedback(base, text.trim(), wish, chosen ?? host.current), "Noted. It is kept on this computer.");
+    const ok = await attempt(() => api.feedback(base, text.trim(), wish, chosen ?? host.current), NOTED[mode]);
     if (ok) setText("");
   };
 
@@ -52,6 +53,7 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
     <>
       <Group name="Let agents improve MnM" info={CONTRIBUTE_INFO} />
       <Segment label="Let agents improve MnM" choices={CONTRIBUTE} at={CONTRIBUTE.findIndex((c) => c.value === mode)} onPick={onMode} />
+      {mode === "off" ? null : <p className="m-note left">Sending needs GitHub's own tool, gh, installed and signed in. Without it everything stays here.</p>}
 
       <div className="m-tell">
         <Segment label="What is it about" choices={KINDS} at={wish ? 1 : 0} onPick={setWish} />
@@ -81,7 +83,7 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
               <button type="button" className="m-row" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
                 <span className="grow">
                   <span className="m-one">{r.text}</span>
-                  <small>{r.stopped ? "Stays here: it has something of your project in it" : STATE[r.state]}</small>
+                  <small>{stateOf(r, mode)}</small>
                 </span>
                 <ChevronRightIcon className="chev" />
               </button>
@@ -91,7 +93,7 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
                     {r.why.length ? <p className="m-err">Careful: {r.why.join("; ")}.</p> : null}
                     {r.body ? (
                       <>
-                        <p>Exactly this becomes public, under your GitHub name:</p>
+                        <p>{canSend(r, mode) ? "Exactly this becomes public, under your GitHub name:" : "This stays on this computer:"}</p>
                         <pre tabIndex={0}>{`${r.title}\n\n${r.body}${r.diff ? `\n\n${r.diff}` : ""}`}</pre>
                       </>
                     ) : (
@@ -103,11 +105,11 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
                       </a>
                     ) : (
                       <span className="m-report-do">
-                        <button type="button" className="m-done" disabled={busy} onClick={() => void attempt(() => api.dropReport(base, r.id), "Turned down. It won't come back.")}>
-                          Don't send
+                        <button type="button" className="m-done" disabled={busy} onClick={() => void attempt(() => api.dropReport(base, r.id), "Removed. It won't come back.")}>
+                          {canSend(r, mode) ? "Don't send" : "Remove"}
                         </button>
-                        {r.print && !r.stopped && mode !== "off" ? (
-                          <button type="button" className="m-done" disabled={busy} onClick={() => void attempt(() => api.sendReport(base, r.id, r.print ?? ""), "Done.")}>
+                        {canSend(r, mode) ? (
+                          <button type="button" className="m-done" disabled={busy} onClick={() => void attempt(() => api.sendReport(base, r.id, r.print ?? ""), (now) => sentText(now, r.id))}>
                             {busy ? "Sending…" : "Send it"}
                           </button>
                         ) : null}

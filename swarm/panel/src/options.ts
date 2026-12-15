@@ -9,17 +9,19 @@ type Part = {
   info: Info;
   /** Small jobs leave this out, whatever the switch says. */
   notSmall?: boolean;
+  /** Plan jobs never do this. */
+  onlyBuild?: boolean;
   get: (c: RunOptions | SwarmConfig) => boolean | undefined;
   set: (on: boolean) => RunOptions;
 };
 /** The steps of a run that can be switched off. */
 export const PARTS: ReadonlyArray<Part> = [
-  { name: "Ask questions", info: { text: "The Questioner asks you one question, then asks why about your answer, and so on until a weak point shows. At most five, and you can stop any time. Off: he only questions the Lead." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
+  { name: "Ask questions", info: { text: "The Questioner asks you one question, then asks why about your answer, and so on until a weak point shows. At most five, and you can stop any time. In a build the team may also ask when something stands in the way. Off: nobody asks you anything, and he only questions the Lead." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
   { name: "Plan debate", info: { text: "The Questioner questions the Lead the same way, until a weak point shows. Meanwhile the Scout checks the plan against the facts. The Lead then settles both before any work starts." }, notSmall: true, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
-  { name: "Hidden tests", info: { text: "A model from another company writes tests the workers never see, then runs them on the finished work. Catches work that only looks done." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
-  { name: "Manager checks", info: { text: "Each manager reads what its workers made and can order one round of fixes." }, notSmall: true, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
-  { name: "Optimize score", info: { text: "When your goal is a number, like the fastest or the shortest, several models compete to beat the best score. Does nothing for other goals." }, get: (c) => c.improve, set: (improve) => ({ improve }) },
-  { name: "Final review", info: { text: "Models that didn't write the plan read the finished work and report mistakes, which then get fixed. One reviewer on small jobs, two on others." }, get: (c) => c.review, set: (review) => ({ review }) },
+  { name: "Hidden tests", onlyBuild: true, info: { text: "A model from another company writes tests the workers never see, then runs them on the finished work. Catches work that only looks done." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
+  { name: "Manager checks", onlyBuild: true, info: { text: "Each manager reads what its workers made and can order one round of fixes." }, notSmall: true, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
+  { name: "Optimize score", onlyBuild: true, info: { text: "When your goal is a number, like the fastest or the shortest, several models compete to beat the best score. Does nothing for other goals." }, get: (c) => c.improve, set: (improve) => ({ improve }) },
+  { name: "Final review", onlyBuild: true, info: { text: "Models that didn't write the plan read the finished work and report mistakes, which then get fixed. One reviewer on small jobs, two on others." }, get: (c) => c.review, set: (review) => ({ review }) },
 ];
 
 // One choice instead of five reasoning settings. The level is the council's; workers go by how hard their task is.
@@ -45,8 +47,18 @@ export const LEVEL_INFO: Info = {
 /** The place of the level that these settings amount to, or -1. */
 export const levelOf = (effort: Effort) => LEVELS.findIndex((l) => l.effort.council === effort.council);
 
-export const PROVIDERS_INFO: Info = { text: "What you have connected in T3 Code. The ring is the % of your limit that is left. Switch a provider off and MnM never uses it, or open it to switch off single models." };
-export const REVIEWERS_INFO: Info = { text: "Check the work: the Reviewer, the Referee and the Judge. MnM prefers one from another company than the AI that planned it, so keep two companies on. Agents that use MnM for research ask these too." };
+/** With the real numbers: what happens when little of a limit is left. */
+export const providersInfo = ({ council, manager, worker }: SwarmConfig["quotaFloor"]): Info => ({
+  text: "What you have connected in T3 Code. The ring is the % of your limit that is left. Switch a provider off and MnM never uses it, or open it to switch off single models. MnM keeps a bit of each limit for you. With less left than this, another AI that is allowed takes the job. If there is none, MnM waits or tells you.",
+  choices: [
+    ["Council", `Needs ${council}% left.`],
+    ["Reviewers", `Need ${council}% left.`],
+    ["Managers", `Need ${manager}% left.`],
+    ["Workers", `Need ${worker}% left.`],
+    ["Picked by hand", "The AIs you pick for one job go on until nothing is left."],
+  ],
+});
+export const REVIEWERS_INFO: Info = { text: "Check the work: the Reviewer, the Referee and the Judge. MnM prefers one from another company than the AI that planned it, so keep two companies on. Agents that use MnM for research ask these too, once you have picked them yourself." };
 export const FREE_INFO: Info = { text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." };
 export const UPDATE_INFO: Info = { text: "When a new version of MnM passes its tests, it installs itself while no job is running. If it doesn't work, the version you have stays." };
 
@@ -86,7 +98,7 @@ export const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute }> = [
   { name: "Auto", value: "auto" },
 ];
 export const CONTRIBUTE_INFO: Info = {
-  text: "Agents can report problems with MnM, and fix them in a copy of MnM. What is sent: a few sentences about MnM, its version, your kind of computer, and the change to MnM's own code. It goes to MnM's page on GitHub, where everybody can read it, under your own GitHub name. A check keeps the names, files and code of your projects out. A fix uses some of your AI limits.",
+  text: "Agents can report problems with MnM, and fix them in a copy of MnM. What is sent: a few sentences about MnM, the versions of MnM and Node, your kind of computer, and the change to MnM's own code. It goes to MnM's page on GitHub, where everybody can read it, under your own GitHub name. A check keeps the names, files and code of your projects out. A fix uses some of your AI limits. Sending needs GitHub's own tool, gh, installed and signed in.",
   choices: [
     ["Off", "Nothing is sent. Problems are only noted on this computer."],
     ["Ask me", "You read the finished text and change first. It is sent when you say yes."],
@@ -143,6 +155,14 @@ export function toggleModel(
   return [...new Set(next)];
 }
 
+/**
+ * The list as plain names, in the same order. Research can't read patterns such as "gpt-*".
+ * A name that isn't here now stays; a pattern for nobody goes.
+ */
+export const plainList = (list: ReadonlyArray<string>, models: ReadonlyArray<string>): string[] => [
+  ...new Set(list.flatMap((p) => (p.includes("*") ? models.filter((m) => matches(p, m)) : [p]))),
+];
+
 export const providerOf = (m: { id: string; provider?: string }) => m.provider ?? m.id.split(":")[0] ?? "";
 
 /** Sets options for the next run, and drops those that are undefined. */
@@ -150,8 +170,10 @@ export function change(old: RunOptions, next: RunOptions): RunOptions {
   return Object.fromEntries(Object.entries({ ...old, ...next }).filter(([, v]) => v !== undefined));
 }
 
-/** What is different about the next run, in a few words. */
-export function changesLabel({ mode: _shown, ...o }: RunOptions): string {
+/** What is different about the next run, in a few words. What a Plan job never does isn't counted there. */
+export function changesLabel({ mode: _shown, ...all }: RunOptions, mode: Mode): string {
+  const idle = mode === "plan" ? PARTS.filter((p) => p.onlyBuild).flatMap((p) => Object.keys(p.set(true))) : [];
+  const o: RunOptions = Object.fromEntries(Object.entries(all).filter(([k]) => !idle.includes(k)));
   const level = o.effort && LEVELS[levelOf(o.effort)]?.name;
   const off = PARTS.filter((p) => p.get(o) === false).length;
   const said = [

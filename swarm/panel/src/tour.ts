@@ -48,6 +48,16 @@ export function reviewersNow(config: SwarmConfig, usable: ReadonlyArray<ModelInf
   return [...new Set((config.roles.reviewer ?? config.roles.council).flatMap((p) => names.filter((m) => matches(p, m))))];
 }
 
+/** Research only reads reviewers that were picked, by plain name. */
+export const reviewersPicked = (first: FirstRun, config: SwarmConfig) =>
+  first.set.includes("roles.reviewer") && !(config.roles.reviewer ?? []).some((p) => p.includes("*"));
+
+/** The roles that nobody who is on may do. A job that needs one can't start. */
+export function emptyRoles(config: SwarmConfig, usable: ReadonlyArray<ModelInfo>): string[] {
+  const roles = [["council", config.roles.council], ["reviewers", config.roles.reviewer ?? config.roles.council], ["managers", config.roles.manager], ["workers", config.roles.worker]] as const;
+  return roles.filter(([, list]) => !usable.some((m) => list.some((p) => matches(p, slug(m.id)) || matches(p, m.id)))).map(([name]) => name);
+}
+
 export const companies = (models: ReadonlyArray<string>) => new Set(models.map((m) => brandOf(m)?.id ?? m)).size;
 
 export const EXAMPLES: ReadonlyArray<{ mode: Mode; text: string }> = [

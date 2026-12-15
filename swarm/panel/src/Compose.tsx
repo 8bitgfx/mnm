@@ -2,6 +2,7 @@ import { ChevronsUpDownIcon, FolderIcon, PlusIcon, SlidersHorizontalIcon, Square
 import { useState } from "react";
 
 import { api } from "./api";
+import { whyNotStarted } from "./failed";
 import { folderName, useHost } from "./host";
 import { refreshRuns, showRun } from "./live";
 import { isRunning } from "./reducer";
@@ -32,16 +33,14 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
   const running = isRunning(run) && runId !== null;
   const project = running ? run.project : (chosen ?? host.current);
 
-  const attempt = async (job: () => Promise<unknown>, oops: string) => {
+  const attempt = async (job: () => Promise<unknown>, oops: (e: unknown) => string) => {
     setBusy(true);
     setError(null);
     try {
       await job();
       return true;
     } catch (e) {
-      const off = e instanceof Error && /workflow/i.test(e.message);
-      const nobody = e instanceof Error && /^None of the AIs/.test(e.message);
-      setError(nobody ? "The AIs you picked can't work right now. Pick more in Settings, under Next run only." : off ? "Turn on Workflows first, in T3's Settings under Labs." : oops);
+      setError(oops(e));
       return false;
     } finally {
       setBusy(false);
@@ -52,7 +51,7 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
     if (!project) return onChooseProject();
     const ok = await attempt(
       () => api.start(base, project, goal.trim(), { ...options, mode }),
-      "Couldn't start. Is this folder a git project?",
+      whyNotStarted,
     );
     if (!ok) return;
     setGoal("");
@@ -64,7 +63,7 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
   const stop = async () => {
     if (!runId) return;
     if (!sure) return setSureOf(runId);
-    await attempt(() => api.cancel(base, runId), "Couldn't stop it. Try again.");
+    await attempt(() => api.cancel(base, runId), () => "Couldn't stop it. Try again.");
     setSureOf(null);
   };
 
@@ -101,9 +100,9 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
           </button>
         ) : null
       ) : (
-        <button type="button" className="m-folder" disabled={!up} aria-label={`Settings for the next run: ${changesLabel(options)}`} onClick={props.onSettings}>
+        <button type="button" className="m-folder" disabled={!up} aria-label={`Settings for the next run: ${changesLabel(options, mode)}`} onClick={props.onSettings}>
           <SlidersHorizontalIcon aria-hidden />
-          <span className="m-one">{changesLabel(options)}</span>
+          <span className="m-one">{changesLabel(options, mode)}</span>
         </button>
       )}
       </div>

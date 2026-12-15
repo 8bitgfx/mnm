@@ -21,11 +21,11 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `rule` | `id, text`. Something the user said is kept for every run of this project |
 | `wait` | `state` (`waiting`, `over`, `gave up`), `until?` (ISO time), `why?` (`limit`: the run waits by itself, `paused`: T3 paused it), `who?`. The run stands still, or goes on again |
 | `resumed` | A paused run was set going again |
-| `question` | `id, wait` (T3 ask name), `title, choices, state` (`open`, `answered`), `choice?`. "In my own words" is answered with the words as `reason` |
+| `question` | `id, wait` (T3 ask name), `title, choices, state` (`open`, `answered`), `timeout` (how long it waits, such as "10 minutes"), `choice?`, `unanswered?` (true: the time was up, so "You decide" isn't the user's choice). "In my own words" is answered with the words as `reason` |
 | `plan` | `summary, lanes: [{ id, title, goal, tasks?: [{ id, title, difficulty, needs }] }]` |
 | `job` | `job` (unique), `lane` (a lane id or `council`), `label, model, difficulty, state` (`working`, `retrying`, `done`, `failed`), `text, seconds?, thread?, why?` (why this model) |
 | `gate` | `name, ok, results: [{ name, ok, known?, cmd?, said?, failing? }], problem?`. `known`: it failed before this work too |
-| `end` | `branch, ok, summary, size, checks, unfinished, droppedTests, openFindings, notes, unproven, score?: { before, after, tries }`. In plan mode `branch` is empty and there is `answer: { decision, why, claims: [{ text, state, how }], rejected: [{ option, why }], unsure, next, proof? }`; `state` is `checked`, `wrong` or `unsure` |
+| `end` | `branch, ok, summary` (why, when it ended early), `outcome?` (only then: T3 Code's word, such as `cancelled`), size, checks, unfinished, droppedTests, openFindings, notes, unproven, score?: { before, after, tries }`. In plan mode `branch` is empty and there is `answer: { decision, why, claims: [{ text, state, how }], rejected: [{ option, why }], unsure, next, proof? }`; `state` is `checked`, `wrong` or `unsure` |
 
 ## Local server
 
@@ -38,7 +38,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `GET /api/runs` | `[{ id, runId, goal, project, startedAt, endedAt, phase, ok, waiting, mode }]`, newest first. `waiting` counts the questions still open |
 | `GET /api/runs/:id` | `{ id, events }` |
 | `GET /api/stream` | Server-sent events: `data: { run, event }` for every new line in any run. Comment line every 15 s |
-| `POST /api/runs` | `{ project, goal, options?, notes? }` starts a run. `notes` is text the council gets as background. `options` has the shape of the settings and counts for this run only |
+| `POST /api/runs` | `{ project, goal, options?, notes? }` starts a run. `notes` is text the council gets as background. `options` has the shape of the settings and counts for this run only. 400 when it can't start: the folder isn't a git project or has no commits, or a role has no AI with enough of its limit left. With `advice: true` the `error` is a whole sentence for the user. 502 when T3 Code refuses |
 | `POST /api/runs/:id/tell` | `{ to, text, always? }` messages one AI or `all`. `always` keeps it as a rule. Answers 202; what comes back arrives as a `reply` event |
 | `POST /api/runs/:id/cancel` | Cancels it |
 | `POST /api/runs/:id/resume` | Sets a paused run going now |
@@ -48,6 +48,9 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `GET /api/models` | `{ providers: [{ id, name, enabled, quota: { left, resetsAt, label } \| null }], models: [{ id, name, provider, family, free, efforts, quota, benchmarks, record }], picks: { council, manager, easy, medium, hard } }`. Each pick list is the ranked shortlist: `[{ id, score, effort, why }]` |
 | `GET /api/setup` | What is still to set up: `{ fresh, set, workflows, usage, scoresKey }`. `fresh`: no run and no settings yet. `set`: the settings the user picked. `workflows`: null when unknown. `usage`: AIs whose limits T3 Code may not read yet |
 | `POST /api/setup/scores-key` | `{ key }` puts an Artificial Analysis key in MnM's vault and tries it: `{ works }`. Keys never come back out |
+| `GET /api/update` | `{ commit, installedAt, clean, installing, current, newer, why, failed, fix? }`. Asks nobody: `current` and `newer` are what the last look found, for a day. `commit` is null when nobody wrote it down, and then `fix` is the command that helps. `failed`: this `newer` didn't install before |
+| `POST /api/update/check` | Looks on GitHub and answers like `GET`. Installs nothing |
+| `POST /api/update` | Installs the newer version, after looking again. Answers 202. 409 says why not: a run is going, MnM is busy, nothing newer, or this isn't the installed copy. The server is replaced on the way, so ask `GET` until `installing` is false |
 | `GET /api/improve` | `{ items: [{ id, kind, state, by, at, seen, text, url, why, stopped, title?, body?, diff?, print? }] }`: what was noted about MnM. `state` is `new`, `fixing`, `ready`, `sent` or `known`. `title`, `body` and `diff` are exactly what would be sent |
 | `POST /api/improve` | `{ text, wish?, project? }` notes what the user says about MnM. Answers like `GET` |
 | `POST /api/improve/send`, `/drop` | `{ id, print }` sends what the user saw, `{ id }` turns it down. 409 says why not |

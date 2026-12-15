@@ -5,12 +5,13 @@ import http from "node:http";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { lacking } from "./mnm/able.mjs";
 import { benchmarksFor } from "./mnm/benchmarks.mjs";
 import { checkSettings, configFile, home, loadConfig, merge } from "./mnm/config.mjs";
 import { jsonLines } from "./mnm/files.mjs";
 import { firstRun } from "./mnm/firstrun.mjs";
 import { paused, readModels, statuses, usageNote } from "./mnm/providers.mjs";
-import { rootOf } from "./mnm/repo.mjs";
+import { rootOf, startable } from "./mnm/repo.mjs";
 import { rank } from "./mnm/router.mjs";
 import { addRule, removeRule, rules, USER } from "./mnm/rules.mjs";
 import { note as noteMnm } from "./mnm/improve.mjs";
@@ -21,6 +22,7 @@ import { t3Async, workflowsOn } from "./mnm/t3.mjs";
 import { keep, tell } from "./mnm/talk.mjs";
 import { resume, watchRuns } from "./mnm/watch.mjs";
 import { drop, send as sendReport, view, watchForImprovements } from "./improve.mjs";
+import * as updates from "./update.mjs";
 import { news, showPanel, watchForUpdates } from "./update.mjs";
 
 export const PORT = 47821;
@@ -39,6 +41,8 @@ const BUILD = [new URL(import.meta.url), new URL("./update.mjs", import.meta.url
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const fail = (status, message) => { throw new HttpError(status, message); };
+/** A whole sentence that already says what the user can do, so the panel shows it as it is. */
+const advise = (message) => { throw Object.assign(new HttpError(400, message), { advice: true }); };
 
 // ---- settings: only the user's overrides go to swarm.json
 
@@ -56,12 +60,12 @@ export function saveConfig(body) {
   return loadConfig();
 }
 
-/** Settings for one run. Says so now, not minutes into the run, when nobody is left to do the work. */
+/** Settings for one run. Says so now, not minutes into the run, when a role has nobody to do its work. */
 export function runOptions(options) {
   if (options == null) return undefined;
   checkSettings(options);
-  const usable = rank({ role: "council", config: merge(loadConfig(), options), models: readModels() });
-  if (!usable.length) fail(400, "None of the AIs picked for this run can be used right now");
+  const problem = lacking({ config: merge(loadConfig(), options), models: readModels(), all: readModels({ used: true }) });
+  if (problem) advise(problem);
   return options;
 }
 
@@ -271,7 +275,7 @@ function body(req) {
 const version = () => JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const isFolder = (p) => typeof p === "string" && p !== "" && fs.existsSync(p) && fs.statSync(p).isDirectory();
 
-export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4000, 10000, 20000] } = {}) {
+export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4000, 10000, 20000], update = updates } = {}) {
   const clients = new Set(), findThreads = threadFinder(t3, waits);
   let stop = null, left = null;
   const send = (res, status, data) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
@@ -307,9 +311,11 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     const { project, goal, options, notes } = await body(req);
     if (typeof goal !== "string" || !goal.trim() || goal.length > 50000) fail(400, "goal must be a non-empty string");
     if (notes != null && (typeof notes !== "string" || notes.length > 50000)) fail(400, "notes must be a string");
-    if (!isFolder(project)) fail(400, "project must be an existing folder");
+    if (!isFolder(project)) advise("This folder isn't there any more. Choose another one.");
+    await startable(project).catch((e) => advise(e.message));
     const input = JSON.stringify({ project: path.resolve(project), goal, options: runOptions(options), from: "user", ...(notes && { notes }) });
-    const out = await t3(["workflow", "start", "mnm-swarm", "--key", `mnm-${Date.now()}`, "--input", input]);
+    const out = await t3(["workflow", "start", "mnm-swarm", "--key", `mnm-${Date.now()}`, "--input", input])
+      .catch((e) => (workflowsOn() === false ? advise("Turn on Workflows first, in T3 Code's Settings under Labs.") : fail(502, e.message)));
     send(res, 202, { ok: true, output: out.trim() });
   }
 
@@ -387,6 +393,16 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     "PUT /api/config": async (req, res) => send(res, 200, saveConfig(await body(req))),
     "GET /api/setup": (req, res) => send(res, 200, firstRun()),
     "POST /api/setup/scores-key": scoresKey,
+    "GET /api/update": (req, res) => send(res, 200, update.state()),
+    // Only looks. Installing is a request of its own, and refused while a run is going.
+    "POST /api/update/check": async (req, res) => {
+      await update.ask({ again: true }).catch((e) => fail(502, e.message));
+      send(res, 200, update.state());
+    },
+    "POST /api/update": async (req, res) => {
+      await update.updateNow({ t3 }).catch((e) => fail(e.status ?? 502, e.message));
+      send(res, 202, update.state());
+    },
     "GET /api/improve": (req, res) => send(res, 200, view()),
     "POST /api/improve": feedback,
     "POST /api/improve/send": (req, res) => settle(req, res, true),
@@ -454,7 +470,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     } catch (e) {
       if (res.headersSent) return res.end();
       const status = e.status ?? 500;
-      send(res, status, { error: status === 500 ? `Server error: ${e.message}` : e.message });
+      send(res, status, { error: status === 500 ? `Server error: ${e.message}` : e.message, ...(e.advice && { advice: true }) });
     }
   });
   server.on("close", () => { clearTimeout(left); stop?.(); for (const c of clients) c.end(); });

@@ -1,0 +1,66 @@
+// Settings: which version of MnM is installed, whether there is a newer one, and a button to look or to update.
+import { useEffect, useState } from "react";
+
+import { api } from "./api";
+import { useInspectorUi } from "./store";
+import type { UpdateState } from "./types";
+import { useMountEffect } from "./useMountEffect";
+import { versionLine } from "./uptodate";
+
+export function Version() {
+  const base = useInspectorUi((s) => s.baseUrl);
+  const [state, setState] = useState<UpdateState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  // The version being installed, from the moment the user said yes.
+  const [target, setTarget] = useState<string | null>(null);
+  useMountEffect(() => void api.update(base).then(setState, () => {}));
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server is replaced by the update, so it is asked until it is back
+  useEffect(() => {
+    if (!state?.installing) return;
+    const timer = setInterval(() => {
+      void api.update(base).then((now) => {
+        if (now.installing) return;
+        setState(now);
+        if (!target) return;
+        setSaid(now.commit === target ? "The new version is in." : now.failed ? "It didn't install. The version you had still works." : "Nothing was installed. Try again in a few minutes.");
+        setTarget(null);
+      }, () => {});
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [state?.installing, base, target]);
+
+  // An older MnM can't tell.
+  if (!state) return null;
+  const { text, fix, button } = versionLine(state, asked);
+  const press = async () => {
+    setBusy(true);
+    setSaid(null);
+    try {
+      if (button === "Update now") setTarget(state.newer);
+      setState(await (button === "Update now" ? api.updateNow(base) : api.checkUpdate(base)));
+      setAsked(true);
+    } catch (e) {
+      setTarget(null);
+      setSaid(e instanceof Error ? e.message : "That didn't work. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="m-row">
+      <div className="grow" role="status">
+        <small>{text}</small>
+        {fix ? <code>{fix}</code> : null}
+        {said ? <small>{said}</small> : null}
+      </div>
+      {button ? (
+        <button type="button" className="m-done" style={{ flex: "none" }} disabled={busy} onClick={() => void press()}>
+          {busy ? "One moment…" : button}
+        </button>
+      ) : null}
+    </div>
+  );
+}

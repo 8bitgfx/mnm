@@ -76,6 +76,10 @@ export interface QuestionEvent extends Base {
   readonly choices?: ReadonlyArray<unknown>;
   readonly state?: "open" | "answered" | string;
   readonly choice?: string;
+  /** How long it waits for an answer, such as "10 minutes". */
+  readonly timeout?: string;
+  /** The time was up, so the choice isn't the user's. */
+  readonly unanswered?: boolean;
 }
 export interface PlanTask {
   readonly id?: string;
@@ -153,6 +157,8 @@ export interface EndEvent extends Base {
   readonly type: "end";
   readonly branch?: string;
   readonly ok?: boolean;
+  /** Only when it ended early: T3 Code's word for how, such as "cancelled". */
+  readonly outcome?: string;
   readonly summary?: unknown;
   readonly size?: unknown;
   readonly checks?: unknown;
@@ -310,6 +316,22 @@ export interface FirstRun {
   /** AIs that T3 Code may not read the limits of yet. */
   readonly usage: ReadonlyArray<string>;
   readonly scoresKey: boolean;
+}
+
+/** Which version is installed, and what is known about a newer one. */
+export interface UpdateState {
+  readonly commit: string | null;
+  readonly installedAt: string | null;
+  /** False when it was installed from a folder with changes of its own. */
+  readonly clean: boolean;
+  readonly installing: boolean;
+  /** Seen on GitHub in the last day. Both false and null: nobody has looked, or `why` says what is in the way. */
+  readonly current: boolean;
+  readonly newer: string | null;
+  readonly why: string | null;
+  readonly failed: boolean;
+  /** What to run when nobody knows the version. */
+  readonly fix?: string;
 }
 
 /** Whether this project's notes go into its repository, and how many are there, whoever shared them. */

@@ -211,6 +211,7 @@ html.wco:has(.m-dock) {
 .m-inner { padding-bottom: 24px; position: relative; overscroll-behavior: contain; }
 .m-sheet.full > div { height: calc(100% - 28px); }
 .m-sheet header { position: relative; cursor: grab; touch-action: none; user-select: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 16px 16px 10px; }
+.m-sheet footer { position: relative; padding: 10px 16px 14px; }
 .m-sheet h2 { grid-column: 2; font-size: 17px; font-weight: 600; }
 .m-done { justify-self: end; border: 0; background: var(--m-fill); font-weight: 550; font-size: 14px !important; padding: 5px 13px; border-radius: var(--m-r-in); }
 .m-group { margin: 24px 0 8px 2px !important; font-size: 14px; font-weight: 600; }
@@ -235,6 +236,7 @@ html.wco:has(.m-dock) {
 .m-row + .m-row::before, .m-fold + .m-row::before { content: ""; position: absolute; top: 0; right: 0; left: 16px; height: 1px; background: var(--m-line); }
 .m-row:is(button) { transition: background 0.2s; }
 .m-row > .grow { flex: 1; min-width: 0; }
+.m-row > .grow > .m-one { display: block; }
 .m-row small { display: block; font-size: 14px; color: var(--m-dim); }
 .m-row .chev { width: 16px; color: var(--m-dim); transition: rotate 0.25s var(--m-ease); }
 .m-open { display: flex; flex: 1; min-width: 0; align-items: center; gap: 12px; margin: -8px 0 -8px -16px; padding: 8px 0 8px 16px; min-height: 50px; border: 0; background: none; text-align: left; }

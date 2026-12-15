@@ -90,9 +90,10 @@ function vaultKey(name) {
 export async function saveScoresKey(value, options = {}) {
   try { vault(["set", "AA_API_KEY"], value); } catch { throw new Error("The key could not be saved. MnM's vault needs Python 3"); }
   const { aa, ...sources } = cached();
-  if (aa?.at === 0) fs.writeFileSync(benchFile(), JSON.stringify({ sources })); // an older key failed lately: don't wait an hour
+  // Try this key now. What an older one brought in stays, but doesn't speak for this one.
+  if (aa) fs.writeFileSync(benchFile(), JSON.stringify({ sources: { ...sources, aa: { at: 0, rows: aa.rows } } }));
   await loadBenchmarks({ ...options, sources: SOURCES.filter((s) => s.id === "aa") });
-  return Object.keys(cached().aa?.rows ?? {}).length > 0;
+  return cached().aa?.at > 0;
 }
 
 /** The last good copy of each source: { id: { at, rows, tried? } }. */

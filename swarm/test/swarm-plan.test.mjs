@@ -43,6 +43,14 @@ test("the talk ends when the user stops it, and never goes on for ever", async (
   assert.match(told(long.t3)("questioner 6"), /last answer, so don't ask again/);
 });
 
+test("a question nobody answers says how long it waits, and isn't put down as the user's own choice", async () => {
+  const { out, events } = await swarm({ questioner: () => ({ question: "Faster for whom?", choices: ["Readers"] }) }, {});
+  assert.equal(out.ok, true, JSON.stringify(out));
+  const [open, after] = events.filter((e) => e.type === "question");
+  assert.deepEqual([open.state, open.timeout, open.unanswered], ["open", "10 minutes", undefined]);
+  assert.deepEqual([after.state, after.choice, after.unanswered], ["answered", "You decide", true]);
+});
+
 test("then he asks the Lead why, answer by answer, and the Lead has to settle what that lays open", async () => {
   const over = {
     ...sized("normal", [{ question: "Faster for whom?", choices: ["Readers"] }]),

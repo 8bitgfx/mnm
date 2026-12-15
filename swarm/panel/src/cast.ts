@@ -1,4 +1,5 @@
 // Who is on stage, where they stand, and what the panel says. Pure.
+import { endedEarly } from "./ended";
 import { jobCounts, openQuestions, type JobStatus, type RunState } from "./reducer";
 import type { ModelsResponse } from "./types";
 
@@ -225,6 +226,8 @@ export function headline(run: RunState, down: boolean, waking = false): { title:
   if (down && waking) return { title: "Waking up", sub: "MnM is starting." };
   if (down) return { title: "Asleep", sub: "MnM isn't running." };
   if (!run.startedAt) return { title: "Ready", sub: "Your team is waiting." };
+  const early = endedEarly(run);
+  if (early) return { title: "Stopped", sub: run.mode === "plan" ? "There is no answer." : "It isn't finished." };
   const gaps = Array.isArray(run.end?.unproven) && run.end.unproven.length > 0;
   if (run.endedAt && run.mode === "plan") {
     if (!run.end?.answer) return { title: "Stopped", sub: "There is no answer." };

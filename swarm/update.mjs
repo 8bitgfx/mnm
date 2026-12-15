@@ -47,7 +47,8 @@ export async function sourceOf(top) {
   return { commit: new RegExp(`${REPO}(?:\\.git)?#([0-9a-f]{40})$`).exec(from ?? "")?.[1] ?? null, clean: true };
 }
 
-export const installed = () => readJson(at("app/installed.json"));
+const record = () => at("app/installed.json");
+export const installed = () => readJson(record());
 
 // ---- is there something to install?
 
@@ -66,7 +67,7 @@ export async function check({ get = github, have = installed(), failed = readJso
   if (!have.clean) return no("MnM was installed from a folder with changes of its own, so it is left alone.");
   const sha = (await get("git/ref/heads/main")).object?.sha;
   if (!SHA.test(sha ?? "")) return no("GitHub didn't say which version is the newest.");
-  if (sha === have.commit) return no("MnM is up to date.");
+  if (sha === have.commit) return { ...no("MnM is up to date."), current: true };
   if (!again && failed?.sha === sha && failed.tries >= TRIES) return no("The newest version didn't install. Waiting for the next one.");
   let status;
   try { ({ status } = await get(`compare/${have.commit}...${sha}`)); } catch (e) { if (e.status !== 404) throw e; }
@@ -179,28 +180,70 @@ export function news() {
   return readJson(failFile())?.tries >= TRIES ? `An update didn't install. Run this in a terminal: ${SETUP}` : null;
 }
 
+// ---- what the panel shows, and its buttons
+
+let seen = null; // what the last look at GitHub said
+let installing = false;
+const sayNo = (message) => { throw Object.assign(new Error(message), { status: 409 }); };
+/** Only the installed copy updates itself. Started from a checkout, the server is somebody's work in progress. */
+const isInstalled = () => { try { return fs.realpathSync(path.dirname(fileURLToPath(import.meta.url))) === fs.realpathSync(at("app/swarm")); } catch { return false; } };
+
+/** `check`, and remembers the answer for the panel. Installs nothing. */
+export async function ask(options = {}) {
+  const have = options.have ?? installed(), found = await check({ ...options, have });
+  seen = { ...found, commit: have?.commit, at: Date.now() };
+  return found;
+}
+
+/** What is installed and what is known about a newer one. Asks nobody, so `current` and `newer` can both be unknown. */
+export function state() {
+  const have = installed(), commit = SHA.test(have?.commit ?? "") ? have.commit : null;
+  // After a day, "up to date" is only a memory.
+  const last = commit && seen?.commit === commit && Date.now() - seen.at < DAY ? seen : null;
+  return {
+    commit, installedAt: have ? fs.statSync(record()).mtime.toISOString() : null, clean: have?.clean !== false, installing,
+    current: !!last?.current, newer: last?.sha ?? null, why: last?.why ?? null, failed: !!last?.sha && readJson(failFile())?.sha === last.sha,
+    ...(!commit && { fix: SETUP }),
+  };
+}
+
+/** Installs it in a process of its own, because this server is replaced on the way. `done` gets the exit code, or null when it didn't start. */
+function begin(sha, done = () => {}) {
+  installing = true;
+  const over = (code) => { installing = false; done(code); };
+  try {
+    const log = fs.openSync(logFile(), "w");
+    const p = spawn(process.execPath, [fileURLToPath(import.meta.url), sha], { cwd: home(), detached: true, stdio: ["ignore", log, log], windowsHide: true });
+    fs.closeSync(log);
+    p.unref();
+    p.on("error", () => over(null));
+    p.on("exit", over);
+  } catch { over(null); }
+}
+
+/** "Update now". Never while a run is going; setup looks once more before it replaces anything. */
+export async function updateNow({ t3 = t3Async, look = () => ask({ again: true }), go = begin, mine = isInstalled } = {}) {
+  if (await running(t3)) sayNo("A job is going on. Try again when it has ended.");
+  if (!mine()) sayNo("This MnM runs from a folder of its own, so it doesn't update itself.");
+  if (installing || locked()) sayNo("MnM is busy with an update or a report. Try again in a few minutes.");
+  const { sha, why } = await look();
+  if (!sha) sayNo(why);
+  go(sha);
+}
+
 // ---- when
 
 /** For the server: looks soon after the start, then every hour, and every five minutes while a run is in the way. */
 export function watchForUpdates() {
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  // Only the installed copy. Started from a checkout, the server is somebody's work in progress.
-  try { if (fs.realpathSync(here) !== fs.realpathSync(at("app/swarm"))) return; } catch { return; }
+  if (!isInstalled()) return;
   const later = (ms) => setTimeout(look, ms).unref();
   async function look() {
     let next = HOUR;
     try {
-      if (loadConfig().autoUpdate && !locked()) {
-        const { sha } = await check();
+      if (loadConfig().autoUpdate && !installing && !locked()) {
+        const { sha } = await ask();
         if (sha && await running()) next = 5 * MINUTE;
-        else if (sha) {
-          const log = fs.openSync(logFile(), "w");
-          const p = spawn(process.execPath, [path.join(here, "update.mjs"), sha], { cwd: home(), detached: true, stdio: ["ignore", log, log], windowsHide: true });
-          fs.closeSync(log);
-          p.unref();
-          p.on("error", () => later(HOUR));
-          return p.on("exit", (code) => later(code === BUSY ? 5 * MINUTE : HOUR));
-        }
+        else if (sha) return begin(sha, (code) => later(code === BUSY ? 5 * MINUTE : HOUR));
       }
     } catch {} // offline, or GitHub is busy: the next look is soon enough
     later(next);

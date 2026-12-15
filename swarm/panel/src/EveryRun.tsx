@@ -5,14 +5,16 @@ import { Fragment, useState } from "react";
 import { modelName } from "./brands";
 import { Group, Name, Reasoning, Segment, Steps } from "./Choices";
 import { useHost } from "./host";
-import { FREE_INFO, isOff, matches, MODE_INFO, modeOf, MODES, providerOf, PROVIDERS_INFO, REVIEWERS_INFO, slug, switchModel, toggleModel, UPDATE_INFO, type Info } from "./options";
+import { FREE_INFO, isOff, matches, MODE_INFO, modeOf, MODES, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, UPDATE_INFO, type Info } from "./options";
 import { Improve } from "./Improve";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";
-import { useInspectorUi } from "./store";
+import { useInspectorData, useInspectorUi } from "./store";
 import { Share } from "./Share";
+import { reviewersNow, reviewersPicked, usableModels } from "./tour";
 import type { ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
+import { Version } from "./Version";
 
 const ROLES = [
   { id: "council", name: "Council" },
@@ -23,16 +25,17 @@ const ROLES = [
 const ROLES_INFO: Info = {
   text: "Which models may do which job. For each task MnM picks the best one by benchmarks, price, speed and what you have left.",
   choices: [
-    ["Council", "Plans the work: the Lead, the Questioner and the Scout."],
+    ["Council", "The Lead, who plans the work and settles the answer."],
     ["Reviewers", REVIEWERS_INFO.text],
-    ["Managers", "Split a part into tasks and check it. They also ask the questions and write the hidden tests."],
-    ["Workers", "Do the tasks."],
+    ["Managers", "The Questioner, the Scout and the Dispatcher. In a build also those who split parts into tasks, check them, write the hidden tests, try to beat a score and take over a failed task."],
+    ["Workers", "Do the tasks, and fix what the checks and the reviewers find."],
   ],
 };
 
-export function EveryRun({ models, config }: { models: ModelsResponse; config: SwarmConfig }) {
+export function EveryRun({ models, config, onChooseProject }: { models: ModelsResponse; config: SwarmConfig; onChooseProject: () => void }) {
   const { usage, current } = useHost();
   const project = useInspectorUi((s) => s.project) ?? current;
+  const first = useInspectorData((s) => s.firstRun);
   const [role, setRole] = useState<string | null>(null);
   const [company, setCompany] = useState<string | null>(null);
   const { save, failed } = useSave(config);
@@ -40,14 +43,9 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
   // On in T3, and not switched off here.
   const listed = models.providers.filter((p) => p.enabled || p.id in config.providers);
   const on = new Set(listed.filter((p) => config.providers[p.id] !== false).map((p) => p.id));
-  const usable = [
-    ...new Map(
-      models.models
-        .filter((m) => on.has(providerOf(m)) && !isOff(config, m.id))
-        .map((m) => [slug(m.id), m] as const),
-    ).values(),
-  ];
+  const usable = usableModels(models, config);
   const slugs = usable.map((m) => slug(m.id));
+  const reviewers = reviewersNow(config, usable);
 
   return (
     <>
@@ -61,7 +59,7 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
 
       <Reasoning effort={config.effort} onPick={(effort) => save({ effort })} />
 
-      <Group name="Providers" info={PROVIDERS_INFO} />
+      <Group name="Providers" info={providersInfo(config.quotaFloor)} />
       <div className="m-list">
         {listed.map((p) => {
           const theirs = models.models.filter((m) => providerOf(m) === p.id);
@@ -152,6 +150,7 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
               >
                 <span className="grow">
                   {r.name}
+                  {allowed.length ? null : <small>Nobody who is on may do this</small>}
                 </span>
                 <span className="m-stack">
                   {allowed.slice(0, 4).map((m) => (
@@ -172,9 +171,11 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
                         aria-checked={yes}
                         className="m-row"
                         disabled={yes && allowed.length === 1}
-                        onClick={() =>
-                          save({ roles: { [r.id]: toggleModel(list, slugs, slug(m.id)) } })
-                        }
+                        onClick={() => {
+                          const next = toggleModel(list, slugs, slug(m.id));
+                          // Research reads these too, and only knows plain names.
+                          save({ roles: { [r.id]: r.id === "reviewer" ? plainList(next, slugs) : next } });
+                        }}
                       >
                         <AiLogo model={m.id} size={26} />
                         <span className="grow">
@@ -187,6 +188,16 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
                   })}
                 </div>
               </div>
+              {r.id === "reviewer" && first && !reviewersPicked(first, config) && reviewers.length ? (
+                <div className="m-row m-keyrow">
+                  <small>
+                    {first.set.includes("roles.reviewer") ? "Research needs each model by its own name, and this list has patterns in it." : "You haven't picked these yet. They follow the council, and research doesn't ask them."}
+                  </small>
+                  <button type="button" className="m-done" onClick={() => save({ roles: { reviewer: reviewers } })}>
+                    Use these for research too
+                  </button>
+                </div>
+              ) : null}
             </Fragment>
           );
         })}
@@ -194,7 +205,7 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
 
       <Steps config={config} onChange={(next) => save(next as DeepPartial<SwarmConfig>)} />
 
-      <Rules />
+      <Rules onChooseProject={onChooseProject} />
 
       <Group name="More" />
       <div className="m-list">
@@ -243,7 +254,8 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
             onChange={(autoUpdate) => save({ autoUpdate })}
           />
         </div>
-        {project ? <Share key={project} project={project} /> : null}
+        <Version />
+        <Share key={project} project={project} onChooseProject={onChooseProject} />
       </div>
 
       <Improve mode={config.contribute ?? "off"} onMode={(contribute) => save({ contribute })} />

@@ -26,6 +26,8 @@ type Open = "chat" | "details" | "settings" | "issues" | "project" | "next" | Or
 
 export function PanelBody() {
   const [sheet, setSheet] = useState<Open>(null);
+  // Where the project list was opened from, to go back there.
+  const [back, setBack] = useState<Open>(null);
   const run = useInspectorData((s) => s.run);
   const events = useInspectorData((s) => s.events);
   const models = useInspectorData((s) => s.models);
@@ -64,7 +66,7 @@ export function PanelBody() {
           <h2 key={touring ? "tour" : title} className="m-title m-one">
             {touring ? "Set up MnM" : title}
           </h2>
-          <p className="m-sub m-one">{touring ? (at === "go" ? "Your team is waiting." : "Looks right? Just press Next.") : sub}</p>
+          <p className="m-sub m-one">{touring ? (at === "go" ? (first.workflows === false ? "One switch is left." : "Your team is waiting.") : "Looks right? Just press Next.") : sub}</p>
         </div>
         {run.startedAt ? (
           <button type="button" className="m-icon" aria-label="Details" title="Details" onClick={() => setSheet("details")}>
@@ -135,12 +137,18 @@ export function PanelBody() {
         <Projects
           selected={chosen ?? host.current}
           onPick={(path) => setProject(path === host.current ? null : path)}
-          onClose={close}
+          onClose={() => {
+            setSheet(back);
+            setBack(null);
+          }}
         />
       ) : null}
       {sheet === "details" ? <Details run={run} events={events} onClose={close} /> : null}
-      {sheet === "chat" ? <Chat run={run} events={events} onClose={close} /> : null}
-      {sheet === "settings" || sheet === "next" ? <Settings first={sheet === "next" ? "next" : "every"} onClose={close} onSetup={setUp} /> : null}
+      {sheet === "chat" ? <Chat run={run} runId={runId} events={events} onClose={close} /> : null}
+      {sheet === "settings" || sheet === "next" ? <Settings first={sheet === "next" ? "next" : "every"} onClose={close} onSetup={setUp} onChooseProject={() => {
+        setBack(sheet);
+        setSheet("project");
+      }} /> : null}
       {sheet === "issues" ? (
         <Sheet title={issuesOf(run).length ? "Problems" : "Not checked"} onClose={close}>
           <div className="m-list">

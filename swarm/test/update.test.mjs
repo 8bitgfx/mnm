@@ -156,3 +156,35 @@ test("setup: an update keeps the new panel aside, a failed build changes nothing
   assert.deepEqual(fs.readdirSync(path.join(dist, "assets")), ["new.js"]);
   assert.equal(U.news(), null);
 }));
+
+test("the panel's line about the version: unknown, installed, up to date, newer", async () => {
+  await withHome({}, () => { const s = U.state(); assert.equal(s.commit, null); assert.match(s.fix, /swarm setup/); });
+  await withHome({ "app/installed.json": { commit: OLD, clean: true } }, async () => {
+    const now = () => { const { commit, current, newer } = U.state(); return { commit, current, newer }; };
+    assert.deepEqual(now(), { commit: OLD, current: false, newer: null }, "nobody looked yet, so it claims nothing");
+    assert.ok(Date.parse(U.state().installedAt));
+    await U.ask({ get: github({ sha: OLD }) });
+    assert.deepEqual(now(), { commit: OLD, current: true, newer: null });
+    await U.ask({ get: github() });
+    assert.deepEqual(now(), { commit: OLD, current: false, newer: NEW });
+    await U.ask({ get: github({ checks: [] }) });
+    assert.deepEqual(now(), { commit: OLD, current: false, newer: null }, "not tested yet is neither");
+    fs.writeFileSync(here("app/installed.json"), JSON.stringify({ commit: NEW, clean: true }));
+    assert.equal(U.state().why, null, "what was said about another version no longer counts");
+  });
+});
+
+test("Update now never gets in the way of a job, and only the installed copy updates itself", async () => {
+  const went = [], how = (over) => ({ t3: async () => JSON.stringify({ run: { status: "running" } }), look: async () => ({ sha: NEW }), go: (sha) => went.push(sha), mine: () => true, ...over });
+  await withHome({ "runs/a.jsonl": '{"type":"start","runId":"t3"}\n' }, () => assert.rejects(U.updateNow(how()), { status: 409, message: /A job is going on/ }));
+  await withHome({}, async () => {
+    await assert.rejects(U.updateNow(how({ mine: () => false })), { status: 409 });
+    U.lock();
+    await assert.rejects(U.updateNow(how()), { message: /busy/ });
+    U.unlock();
+    await assert.rejects(U.updateNow(how({ look: async () => ({ sha: null, why: "MnM is up to date." }) })), { message: /up to date/ });
+    assert.deepEqual(went, []);
+    await U.updateNow(how());
+    assert.deepEqual(went, [NEW]);
+  });
+});

@@ -40,15 +40,23 @@ function InfoButton({ name, info }: { name: string; info: Info }) {
     const at = button.current?.getBoundingClientRect();
     if (!el || !at) return;
     const width = Math.min(300, innerWidth - 24);
-    const below = at.bottom < innerHeight * 0.6;
+    const below = at.bottom < innerHeight * 0.5;
     Object.assign(el.style, {
       width: `${width}px`,
       left: `${Math.max(12, Math.min(at.left - 24, innerWidth - width - 12))}px`,
       top: below ? `${at.bottom + 6}px` : "auto",
       bottom: below ? "auto" : `${innerHeight - at.top + 6}px`,
+      // A long one scrolls inside the window.
+      maxHeight: `${(below ? innerHeight - at.bottom : at.top) - 18}px`,
+      overflowY: "auto",
     });
     // It would stay behind when its button scrolls away.
-    addEventListener("scroll", () => el.hidePopover(), { capture: true, once: true });
+    const gone = (e: Event) => {
+      if (el.contains(e.target as Node)) return;
+      removeEventListener("scroll", gone, true);
+      el.hidePopover();
+    };
+    addEventListener("scroll", gone, true);
   };
   return (
     <>
@@ -102,11 +110,9 @@ export function Reasoning({ effort, changed = false, onPick }: { effort: Effort;
 
 /** The steps that can be switched off. With `options`, they show and change the next run only. */
 export function Steps({ config, options, onChange }: { config: SwarmConfig; options?: RunOptions; onChange: (next: RunOptions, usual: boolean) => void }) {
-  return (
-    <>
-      <Group name="Steps" />
+  const list = (parts: typeof PARTS) => (
       <div className="m-list">
-        {PARTS.map((p) => {
+        {parts.map((p) => {
           const usually = p.get(config) ?? true;
           const own = options && p.get(options);
           return (
@@ -120,6 +126,13 @@ export function Steps({ config, options, onChange }: { config: SwarmConfig; opti
           );
         })}
       </div>
+  );
+  return (
+    <>
+      <Group name="Steps" />
+      {list(PARTS.filter((p) => !p.onlyBuild))}
+      <Group name="Only in Build" info={{ text: "Plan jobs never do these, so there the switches change nothing." }} />
+      {list(PARTS.filter((p) => p.onlyBuild))}
     </>
   );
 }
