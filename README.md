@@ -27,7 +27,7 @@ npx -y github:8bitgfx/mnm
 ```
 
 Or tell your agent: "Install MnM from github.com/8bitgfx/mnm".
-It takes about a minute, says what is missing, and ends with the two switches only you can turn on in T3 Code.
+It takes about a minute, says what is missing, and ends with the one thing to click in T3 Code. The panel asks the rest.
 Is something wrong? Add ` doctor` to the command.
 
 ## What to ask it
