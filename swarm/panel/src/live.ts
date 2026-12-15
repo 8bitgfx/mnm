@@ -61,6 +61,10 @@ export function startLive(): () => void {
     es.onopen = () => {
       delay = 1000;
       data().setServer("up");
+      void api
+        .health(base())
+        .then((h) => h.version && data().setVersion(h.version))
+        .catch(() => {});
       // Anything could have happened while we were away.
       void refreshRuns()
         .then(loadActiveRun)

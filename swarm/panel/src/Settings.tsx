@@ -3,9 +3,10 @@ import { Fragment, useState, type CSSProperties } from "react";
 
 import { api } from "./api";
 import { modelName } from "./brands";
+import { useHost } from "./host";
 import { loadActiveRun, refreshModels } from "./live";
 import { useInspectorData, useInspectorUi } from "./store";
-import type { SwarmConfig } from "./types";
+import type { RunOptions, SwarmConfig } from "./types";
 import { Sheet } from "./Sheet";
 import { AiLogo, Gauge, Switch } from "./ui";
 
@@ -76,6 +77,17 @@ function mergeConfig<T>(old: T, change: DeepPartial<T>): T {
   return out as T;
 }
 
+type Part = { name: string; about: string; get: (c: RunOptions | SwarmConfig) => boolean | undefined; set: (on: boolean) => RunOptions };
+/** What the team does. Here for every job, and under Setup for one. */
+export const PARTS: ReadonlyArray<Part> = [
+  { name: "Ask me questions", about: "Off: the team decides for you", get: (c) => c.ask, set: (ask) => ({ ask }) },
+  { name: "Debate the plan", about: "Others try to find holes in it", get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
+  { name: "Hidden tests", about: "Catch work that only looks done", get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
+  { name: "Managers check their part", about: "And order one round of fixes", get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
+  { name: "Beat the score", about: "When the goal is a number", get: (c) => c.improve, set: (improve) => ({ improve }) },
+  { name: "Final review", about: "Fresh eyes look for mistakes", get: (c) => c.review, set: (review) => ({ review }) },
+];
+
 export const providerOf = (m: { id: string; provider?: string }) => m.provider ?? m.id.split(":")[0] ?? "";
 
 export function Settings({ onClose }: { onClose: () => void }) {
@@ -85,6 +97,10 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const config = useInspectorData((s) => s.config);
   const runs = useInspectorData((s) => s.runs);
   const setConfig = useInspectorData((s) => s.setConfig);
+  const down = useInspectorData((s) => s.server === "down");
+  const waking = useInspectorData((s) => s.waking);
+  const version = useInspectorData((s) => s.version);
+  const { wake } = useHost();
   const [role, setRole] = useState<string | null>(null);
   const [company, setCompany] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -113,7 +129,12 @@ export function Settings({ onClose }: { onClose: () => void }) {
   if (!models || !config) {
     return (
       <Sheet title="Settings" onClose={onClose}>
-        <p className="m-when">MnM isn't running, so there is nothing to change yet.</p>
+        <p className="m-when">{waking ? "Starting MnM…" : down ? "MnM isn't running, so there is nothing to change yet." : "One moment, looking at your AIs."}</p>
+        {down && !waking && wake ? (
+          <button type="button" className="m-link" onClick={wake}>
+            Start MnM
+          </button>
+        ) : null}
       </Sheet>
     );
   }
@@ -281,6 +302,19 @@ export function Settings({ onClose }: { onClose: () => void }) {
         })}
       </div>
 
+      <h3 className="m-group">What the team does</h3>
+      <div className="m-list">
+        {PARTS.map((p) => (
+          <div key={p.name} className="m-row">
+            <span className="grow">
+              {p.name}
+              <small>{p.about}</small>
+            </span>
+            <Switch on={p.get(config) ?? true} label={p.name} onChange={(v) => save(p.set(v) as DeepPartial<SwarmConfig>)} />
+          </div>
+        ))}
+      </div>
+
       <h3 className="m-group">More</h3>
       <div className="m-list">
         <div className="m-row">
@@ -352,6 +386,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
           </div>
         </>
       ) : null}
+      {version ? <p className="m-when">MnM {version}</p> : null}
     </Sheet>
   );
 }

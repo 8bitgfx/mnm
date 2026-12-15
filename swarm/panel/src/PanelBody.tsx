@@ -52,13 +52,14 @@ export function PanelBody() {
   const events = useInspectorData((s) => s.events);
   const models = useInspectorData((s) => s.models);
   const down = useInspectorData((s) => s.server === "down");
+  const waking = useInspectorData((s) => s.waking);
   const setProject = useInspectorUi((s) => s.setProject);
   const chosen = useInspectorUi((s) => s.project);
   const host = useHost();
   const runId = useActiveRunId();
   const orbs = cast(run, models);
   const value = progress(run);
-  const { title, sub } = headline(run, down);
+  const { title, sub } = headline(run, down, waking);
   const close = () => setSheet(null);
   // Someone can leave the stage while their sheet is open; show them as they were.
   const person = sheet && typeof sheet === "object" ? (orbs.find((o) => o.key === sheet.key) ?? sheet) : null;
@@ -96,9 +97,20 @@ export function PanelBody() {
         </p>
         {down ? (
           <section className="m-card">
-            <p style={{ fontWeight: 600 }}>Wake it up</p>
-            <p className="m-sub">Ask your agent to run this, or paste it in a terminal:</p>
-            <code>npx -y github:8bitgfx/mnm swarm ui --background</code>
+            <p style={{ fontWeight: 600 }}>{waking ? "One moment" : "Wake it up"}</p>
+            {waking ? (
+              <p className="m-sub">This takes a few seconds.</p>
+            ) : (
+              <>
+                {host.wake ? (
+                  <button type="button" className="m-done" onClick={host.wake}>
+                    Start MnM
+                  </button>
+                ) : null}
+                <p className="m-sub">{host.wake ? "Doesn't help? Paste this in a terminal:" : "Ask your agent to run this, or paste it in a terminal:"}</p>
+                <code>npx -y github:8bitgfx/mnm swarm ui --background</code>
+              </>
+            )}
           </section>
         ) : runId && run.startedAt ? (
           <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />

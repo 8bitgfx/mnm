@@ -13,6 +13,8 @@ export interface Host {
   /** Opens the computer's own folder window. Null when the user cancels. */
   readonly pickFolder: (from: string | null) => Promise<string | null>;
   readonly hide?: () => void;
+  /** Starts MnM's server. Only T3 Code can do that; a browser page can't. */
+  readonly wake?: () => void;
 }
 
 const None: Host = { projects: [], current: null, pickFolder: async () => null };

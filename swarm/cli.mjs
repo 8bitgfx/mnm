@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig } from "./mnm/config.mjs";
+import { home, loadConfig } from "./mnm/config.mjs";
 import * as N from "./mnm/notes.mjs";
 import { readModels } from "./mnm/providers.mjs";
 import { menu, rank } from "./mnm/router.mjs";
@@ -80,7 +80,9 @@ async function ui(args) {
   if (!(await retire(port))) throw new Error(`An older panel server is still running on ${url}. Stop it (or restart the computer), then run this again.`);
   if (await healthy(port)) return console.log(`MNM SWARM PANEL SERVER ALREADY RUNNING (${url})`);
   if (args.includes("--background")) {
-    spawn(process.execPath, [path.join(SRC, "server.mjs"), "--port", String(port)], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    fs.mkdirSync(home(), { recursive: true });
+    const log = fs.openSync(path.join(home(), "server.log"), "w"); // says why, if it ever stops
+    spawn(process.execPath, [path.join(SRC, "server.mjs"), "--port", String(port)], { cwd: home(), detached: true, stdio: ["ignore", log, log], windowsHide: true }).unref();
     for (let i = 0; i < 30; i++) { if (await healthy(port)) return console.log(`MNM SWARM PANEL SERVER STARTED (${url})`); await new Promise((r) => setTimeout(r, 100)); }
     throw new Error(`The server did not come up on ${url}. Run "mnm swarm ui" to see why.`);
   }

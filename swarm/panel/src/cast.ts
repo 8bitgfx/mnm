@@ -198,7 +198,8 @@ const TITLE: Record<string, string> = {
   review: "Checking",
 };
 
-export function headline(run: RunState, down: boolean): { title: string; sub: string } {
+export function headline(run: RunState, down: boolean, waking = false): { title: string; sub: string } {
+  if (down && waking) return { title: "Waking up", sub: "MnM is starting." };
   if (down) return { title: "Asleep", sub: "MnM isn't running." };
   if (!run.startedAt) return { title: "Ready", sub: "Your team is waiting." };
   if (run.endedAt) {
