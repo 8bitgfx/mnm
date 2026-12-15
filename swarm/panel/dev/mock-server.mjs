@@ -98,6 +98,7 @@ const models = () => ({
   picks: { council: [pick(O), pick(G)], manager: [pick(S5), pick(G)], easy: [pick(D), pick(K)], medium: [pick(D)], hard: [pick(S5), pick(A)] },
 });
 
+let sharing = { on: false, there: 3 };
 let rules = [{ id: "n_1", text: "Always ask before you add a package" }];
 // SCENE=build with STILL=limit or STILL="gave up" shows a run that stands still.
 if (process.env.STILL === "limit") events.push({ at: t(99), type: "wait", state: "waiting", why: "limit", until: t(999), plain: "Waiting for Claude's limit, continues at 14:00." });
@@ -117,6 +118,7 @@ http.createServer((req, res) => {
   req.on("end", () => {
     const data = body ? JSON.parse(body) : {};
     if (p === "/") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(fs.readFileSync(new URL("../../panel.html", import.meta.url))); }
+    if (p === "/api/share") return json(req.method === "PUT" ? (sharing = { ...sharing, on: data.on }) : sharing);
     if (p === "/api/pick-folder") return json({ path: "C:\\code\\picked" });
     if (p === "/api/health") return json({ ok: true, version: "fixture", news: process.env.MNM_NEWS ?? null });
     if (p === "/api/runs" && req.method === "GET") return json(events.length ? [summary()] : []);

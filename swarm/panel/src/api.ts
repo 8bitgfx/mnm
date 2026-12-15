@@ -1,4 +1,4 @@
-import type { ModelsResponse, Rule, RunOptions, RunSummary, SwarmConfig, SwarmEvent } from "./types";
+import type { ModelsResponse, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent } from "./types";
 
 export const DEFAULT_BASE = "http://127.0.0.1:47821";
 
@@ -46,6 +46,8 @@ export const api = {
   config: (base: string) => call<SwarmConfig>(base, "/api/config"),
   saveConfig: (base: string, partial: unknown) =>
     call<SwarmConfig>(base, "/api/config", { method: "PUT", ...json(partial) }),
+  sharing: (base: string, project: string) => call<Sharing>(base, `/api/share?project=${enc(project)}`),
+  setSharing: (base: string, project: string, on: boolean) => call<Sharing>(base, "/api/share", { method: "PUT", ...json({ project, on }) }),
   start: (base: string, project: string, goal: string, options?: RunOptions, notes?: string) =>
     call<unknown>(base, "/api/runs", { method: "POST", ...json({ project, goal, options, notes }) }),
   /** `always`: it is a rule for every run of this project. */
