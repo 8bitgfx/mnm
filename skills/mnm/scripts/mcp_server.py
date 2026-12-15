@@ -77,7 +77,8 @@ TOOLS = [
          "files": _arr("Project-relative files the reviewers should read"),
          "topic": {"type": "string", "description": "A separate line of work in this chat, e.g. 'speed' or 'optimization'. "
                    "Councils on different topics run in parallel, each with its own questions and followups; one "
-                   "council runs per topic. Omit for the chat's main line of work."}},
+                   "council runs per topic. Omit for the chat's main line of work."},
+         "stakes": {"type": "string", "enum": ["normal", "high"], "description": "high: the full team even when the config makes councils lazy"}},
          "required": ["stage", "subject"]}},
     {"name": "mnm_wait", "description": "Wait for a council job (default: the latest running) and return every role's findings, questions, sources and verdict.",
      "inputSchema": {"type": "object", "properties": {
@@ -100,6 +101,8 @@ TOOLS = [
          "wait_s": {"type": "integer", "minimum": 0, "maximum": 600}}}},
     {"name": "mnm_reply", "description": "Answer the user in the MnM chat panel as the Builder (when they wrote to you there, reply_to their message id).",
      "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}, "reply_to": {"type": "string"}}, "required": ["text"]}},
+    {"name": "mnm_research", "description": "The research engine (research.py): token budget and usage, competing hypotheses (ACH matrix, standing nulls, crucial experiments, forecasts, results) and the value-of-information queue. args = the subcommand and its flags, e.g. ['next'], ['hyp','--text','...'], ['pick'], ['tokens'].",
+     "inputSchema": {"type": "object", "properties": {"args": _arr("e.g. ['matrix']")}, "required": ["args"]}},
     {"name": "mnm_status", "description": "What MnM still requires before you can finish: models, running councils, unreviewed work, the latest verdict.",
      "inputSchema": {"type": "object", "properties": {}}},
 ]
@@ -318,7 +321,7 @@ class Server:
         meta = guard._load(self.state() / "project.json", {})
         rec = council.start_job(self.state(), a["stage"], a["subject"], a.get("files") or [], meta.get("domains") or [],
                                 self.builder_family(), meta.get("ledger"),
-                                extra={"topic": a["topic"]} if a.get("topic") else None)
+                                extra={k: a[k] for k in ("topic", "stakes") if a.get(k)} or None)
         roles = ", ".join(f"{r} ({s['cli']}:{s['model']})" for r, s in rec["roles"].items())
         on = f" on topic {rec['topic']}" if rec.get("topic", "main") != "main" else ""
         return f"Council {rec['job']} started for stage {a['stage']}{on}: {roles}. Call mnm_wait with job {rec['job']}."
@@ -407,6 +410,12 @@ class Server:
             args += ["--ledger", str(self.project() / led)] if led else []
         return self.run_script("memory.py", args)
 
+    def t_research(self, a: dict) -> str:
+        args = list(a["args"])
+        if "--dir" not in args and args:
+            args[1:1] = ["--dir", str(self.state())]
+        return self.run_script("research.py", args)
+
     def t_status(self, a: dict) -> str:
         st = self.state()
         if not st.exists():
@@ -416,6 +425,14 @@ class Server:
         if gs["latest_council"]:
             lc = gs["latest_council"]
             lines.append(f"Latest council: {lc['job']} stage={lc['stage']} verdict={lc.get('verdict')}")
+        try:
+            import research
+            ts = research.token_summary(st)
+            if ts["calls"]:
+                lines.append(f"Tokens: {ts['spent']} spent" + (f" of {ts['budget']} ({ts['left']} left, verification only)" if ts.get("verification_only")
+                             else f" of {ts['budget']} ({ts['left']} left)" if ts["budget"] else "") + (f"; {ts['alarm']}" if ts.get("alarm") else ""))
+        except Exception:
+            pass
         lines += [f"BLOCKING: {m}" for _, m in gs["problems"]] or ["Nothing blocking."]
         return "\n".join(lines)
 
