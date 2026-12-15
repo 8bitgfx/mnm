@@ -8,10 +8,11 @@ import { pathToFileURL } from "node:url";
 import { benchmarksFor } from "./mnm/benchmarks.mjs";
 import { checkSettings, configFile, home, loadConfig, merge } from "./mnm/config.mjs";
 import { jsonLines } from "./mnm/files.mjs";
+import { firstRun } from "./mnm/firstrun.mjs";
 import { paused, readModels, statuses, usageNote } from "./mnm/providers.mjs";
 import { rank } from "./mnm/router.mjs";
 import { note, runFile, runsDir } from "./mnm/runs.mjs";
-import { loadBenchmarks, readRecord } from "./mnm/scores.mjs";
+import { loadBenchmarks, readRecord, saveScoresKey } from "./mnm/scores.mjs";
 import { t3Async } from "./mnm/t3.mjs";
 import { tell } from "./mnm/talk.mjs";
 import { news, showPanel, watchForUpdates } from "./update.mjs";
@@ -331,6 +332,13 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     send(res, 202, { ok: true });
   }
 
+  /** Goes into the vault and never comes back out of this server. */
+  async function scoresKey(req, res) {
+    const { key } = await body(req);
+    if (typeof key !== "string" || !/^[\x21-\x7e]{8,200}$/.test(key)) fail(400, "That doesn't look like a key");
+    send(res, 200, { works: await saveScoresKey(key) });
+  }
+
   const ROUTES = {
     "GET /": page,
     "GET /api/health": (req, res) => send(res, 200, { ok: true, build: BUILD, version: version(), news: news() }),
@@ -342,6 +350,8 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     "GET /api/models": async (req, res) => send(res, 200, await models()),
     "GET /api/config": (req, res) => send(res, 200, loadConfig()),
     "PUT /api/config": async (req, res) => send(res, 200, saveConfig(await body(req))),
+    "GET /api/setup": (req, res) => send(res, 200, firstRun()),
+    "POST /api/setup/scores-key": scoresKey,
     "GET /api/stream": stream,
     "POST /api/pick-folder": async (req, res) => {
       const { from } = await body(req);
