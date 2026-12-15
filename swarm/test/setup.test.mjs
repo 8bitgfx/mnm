@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { atLeast, command, everything, NEEDS, reviewers } from "../../bin/setup.mjs";
+import { atLeast, command, everything, NEEDS } from "../../bin/setup.mjs";
 import { look, verdict } from "../doctor.mjs";
 import { findT3, quick, shortPath, trusted } from "../frontend.mjs";
 import { catchUp, checkVersion, distOf, finish, foreignChanges, panelNow, setup, steps, stepsLeft, teach } from "../setup.mjs";
@@ -192,15 +192,16 @@ test("doctor says in its first line whether MnM is ready and which commit it is"
 test("the user's steps are read from T3 Code, never written, and go away by themselves", () => inHomes(async (said) => {
   const dist = distOf(path.join(process.env.MNM_HOME, "t3code"));
   fs.mkdirSync(dist, { recursive: true });
-  assert.deepEqual(stepsLeft().map((s) => s.name), ["panel", "workflows"]);
+  assert.deepEqual(stepsLeft().map((s) => s.name), ["panel"], "one thing to click; the panel asks the rest");
   assert.equal(await steps(), false);
   const waiting = steps({ wait: true, pause: 5, patience: 2000 });
-  setTimeout(() => chosen(fs.realpathSync(dist)), 20); setTimeout(switchOn, 60);
+  setTimeout(() => chosen(fs.realpathSync(dist)), 20);
   assert.equal(await waiting, true);
   assert.ok(trusted(dist));
-  const text = said.join("\n");
-  assert.match(text, /Use Custom Frontend….*Trust and Use/s); assert.ok(text.indexOf("Done: The panel") < text.indexOf("Done: Workflows"));
-  assert.match(said.at(-1), /All done/);
+  assert.match(said.join("\n"), /Use Custom Frontend….*Trust and Use/s); assert.match(said.at(-1), /^Done.*asks you the rest/);
+  assert.deepEqual(stepsLeft().map((s) => s.name), ["workflows"]);
+  switchOn();
+  assert.deepEqual(stepsLeft(), []);
   assert.equal(shortPath(path.join(os.homedir(), ".mnm/x")), "~/.mnm/x");
   assert.equal(shortPath(path.resolve("/elsewhere/x")), path.resolve("/elsewhere/x"));
 }));
@@ -209,26 +210,25 @@ test("one command sets up what fits, asks only a person, and says what is missin
   const run = async (io, m = {}) => {
     const did = [];
     said.length = 0;
-    const ok = await everything({ cli: "mnm", agents: ["codex"], labels: (x) => x.join(), python: () => "Python 3.12.1", install: () => (did.push("skill"), ["trust the hooks"]), models: () => [],
-      saveModels: (x) => did.push(`save ${x}`), ...m },
+    const ok = await everything({ cli: "mnm", agents: ["codex"], labels: (x) => x.join(), python: () => "Python 3.12.1", install: () => (did.push("skill"), ["trust the hooks"]), ...m },
     { person: false, has: () => true, t3: async () => "0.1.16", node: "v22.1.0", team: (args) => did.push(args.join(" ")), get: () => null, ask: () => assert.fail("asked an agent"), ...io });
     return { ok: !!ok, did, text: said.join("\n") };
   };
   const all = await run({});
   assert.deepEqual(all.did, ["skill", "setup --no-steps", "steps"]);
-  assert.match(all.text, /trust the hooks/); assert.doesNotMatch(all.text, /Still missing/); assert.match(all.text, /don't choose for them/);
+  assert.match(all.text, /trust the hooks/); assert.doesNotMatch(all.text, /Still missing/); assert.match(all.text, /at first use/);
   const bare = await run({ t3: async () => null });
   assert.deepEqual([bare.ok, bare.did], [true, ["skill"]]); assert.match(bare.text, /T3 Code, for .*https:\/\/t3\.codes/);
   const old = await run({ node: "v18.0.0", t3: () => assert.fail("needs Node 22") }, { python: () => "Python 3.8.1" });
   assert.deepEqual([old.ok, old.did], [false, []]); assert.match(old.text, /Node 22.*\n?/); assert.match(old.text, /Python 3\.9/);
 
-  const answers = ["y", "2"], cmds = [];
+  const answers = ["y"], cmds = [];
   let here = false;
-  const person = await run({ person: true, has: (p, c) => !["gemini", "opencode"].includes(c), get: (n) => `get ${n.name}`, ask: async () => answers.shift(), run: (c) => { cmds.push(c); here = true; }, t3: async () => (here ? "0.1.16" : null) });
+  const person = await run({ person: true, get: (n) => `get ${n.name}`, ask: async () => answers.shift(), run: (c) => { cmds.push(c); here = true; }, t3: async () => (here ? "0.1.16" : null) });
   assert.deepEqual(cmds, ["get T3 Code"]);
-  assert.deepEqual(person.did, ["skill", "setup --no-steps", "save codex:default, claude:default", "steps --wait"]);
+  assert.deepEqual(person.did, ["skill", "setup --no-steps", "steps --wait"]);
   const no = await run({ person: true, get: () => "install it", ask: async () => "", run: () => assert.fail("installed without a yes"), t3: async () => null });
-  assert.deepEqual(no.did, ["skill"], "Enter installs nothing and chooses no models");
+  assert.deepEqual(no.did, ["skill"], "Enter installs nothing");
 }));
 
 test("what a missing program costs and the one way to get it", () => {
@@ -236,5 +236,4 @@ test("what a missing program costs and the one way to get it", () => {
   assert.equal(command(NEEDS.t3, { win: false, mac: true, has: () => true }), "brew install --cask t3-code");
   assert.equal(command(NEEDS.git, { win: true, has: () => false }), null);
   assert.deepEqual(["v22.0.0", "v21.9.1", "Python 3.10.2", null].map((v) => atLeast(v, 22, 0)), [true, false, false, false]);
-  assert.deepEqual(reviewers(["claude", "codex"]).map((r) => r.models), ["claude:default, codex:default", "codex:default, claude:default"]);
 });

@@ -620,8 +620,6 @@ else if (o.cmd === "doctor") {
     labels: (ids) => ids.map((id) => HOSTS[id].label).join(", "),
     python: checkPython,
     install: (say) => cmdInstall(null, false, false, process.env.MNM_SCOPED_HOOKS === "1", say),
-    models: () => readConfig()?.models?.frontier ?? [],
-    saveModels: (frontier) => writeConfig(configWith({ frontier })),
   });
 } else if (o.cmd === "setup") await cmdSetup(o);
 else cmdHelp(known && !known.startsWith("-") && known !== "help" ? known : null);

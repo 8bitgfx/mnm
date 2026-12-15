@@ -269,34 +269,27 @@ async function put(args, how) {
 
 // ---- what only the user can do
 
-/** What is left for the user, in order. Each is gone from the list as soon as it is done. */
+/** The one step that is next for the user, as a list, or an empty one. The panel itself asks for all that comes after it is open. */
 export function stepsLeft() {
-  const dist = distOf(panelNow()?.t3code ?? at("t3code")), left = [];
-  const inPanel = trusted(dist), menu = process.platform === "darwin" ? "open the View menu" : "tap the Alt key and open the View menu";
-  if (!inPanel) {
-    left.push({ name: "panel", done: "The panel is in T3 Code.",
-      text: `In T3 Code, ${menu}, then choose "Use Custom Frontend…". Paste this and click "Trust and Use":\n     ${shortPath(dist)}` });
+  const dist = distOf(panelNow()?.t3code ?? at("t3code")), menu = process.platform === "darwin" ? "open the View menu" : "tap the Alt key and open the View menu";
+  if (!trusted(dist)) {
+    return [{ name: "panel", done: "The MnM panel is open, on the right in T3 Code. It asks you the rest.",
+      text: `In T3 Code, ${menu}, then choose "Use Custom Frontend…". Paste this and click "Trust and Use":\n     ${shortPath(dist)}\n     The MnM panel opens on the right and asks the rest.` }];
   }
-  if (!workflowsOn()) {
-    left.push({ name: "workflows", done: "Workflows is on.",
-      text: `${inPanel ? "In" : "The MnM panel is now on the right. In"} it, click "Show me the switch" and turn on Workflows. (It is under Settings > Labs.)` });
-  }
-  return left;
+  if (workflowsOn()) return [];
+  return [{ name: "workflows", done: "Workflows is on.", text: 'In the MnM panel in T3 Code, click "Show me the switch" and turn on Workflows. (It is under Settings > Labs.)' }];
 }
 
-/** Prints the steps. `wait` stays until the user has done them, and says so for each. False when they took too long. */
+/** Prints what is left. `wait` stays until the user has done it. False when they took too long. */
 export async function steps({ wait = false, left = stepsLeft, pause = 1000, patience = 30 * 60000 } = {}) {
-  let now = left();
-  if (!now.length) { console.log("MNM SWARM READY. Nothing left to do: type a job in the MnM panel in T3 Code."); return true; }
-  console.log(`MNM SWARM READY, except for ${now.length === 1 ? "one step" : `${now.length} steps`} only the user can do:\n${now.map((s, i) => `  ${i + 1}. ${s.text}`).join("\n")}`);
+  const [step] = left();
+  if (!step) { console.log("MNM SWARM READY. Nothing left to do: type a job in the MnM panel in T3 Code."); return true; }
+  console.log(`MNM SWARM READY, except for one step only the user can do:\n  ${step.text}`);
   if (!wait) return false;
   console.log("\nWaiting for that. You can also close this; nothing else needs to run.");
-  for (let t = 0; t < patience && now.length; t += pause) {
+  for (let t = 0; t < patience; t += pause) {
     await new Promise((r) => setTimeout(r, pause));
-    const next = left();
-    for (const s of now) if (!next.some((n) => n.name === s.name)) console.log(`  Done: ${s.done}`);
-    now = next;
+    if (left()[0]?.name !== step.name) { console.log(`Done. ${step.done}`); return true; }
   }
-  if (!now.length) console.log("All done. Type a job in the MnM panel in T3 Code.");
-  return !now.length;
+  return false;
 }

@@ -1,5 +1,6 @@
 // `mnm` without arguments: looks at what is on this computer, sets up both tools as far as they fit, and ends with what
-// only the user can do. In a terminal it may ask; run by an agent it never does.
+// only the user can do. The one thing it asks, and only in a terminal,
+// is whether it may install a missing program. Every choice is left to the panel and to first use.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -45,24 +46,6 @@ function refreshPath() {
 export function swarm(args) {
   if (!atLeast(process.version, 22, 0)) return false;
   return spawnSync(process.execPath, [SWARM, ...args], { stdio: "inherit", windowsHide: true }).status === 0;
-}
-
-const CLIS = { claude: "Claude", codex: "Codex", gemini: "Gemini", opencode: "OpenCode" };
-/** The AI apps here that can review. On Windows npm installs them as .cmd files. */
-const clis = (has) => Object.keys(CLIS).filter((c) => (WIN ? has("where", c) : has("which", c)));
-/** Who may review, as answers to one question. Each uses the model that app itself is set to. */
-export function reviewers(found) {
-  return found.map((first) => [first, ...found.filter((id) => id !== first)])
-    .map((ids) => ({ label: ids.map((id) => CLIS[id]).join(", then "), models: ids.map((id) => `${id}:default`).join(", ") }));
-}
-
-/** Null when the user would rather be asked later. */
-async function askModels(ask, found) {
-  const all = reviewers(found);
-  console.log("\nWhich AI may check your agent's research, best first? Each uses the model that app is set to.");
-  all.forEach((o, i) => console.log(`  ${i + 1}. ${o.label}`));
-  const a = await ask('Type a number, or model names such as "claude:opus, codex:default". Press Enter to be asked at first use: ');
-  return all[Number(a) - 1]?.models ?? (/[a-z]/i.test(a) ? a : null);
 }
 
 /** The swarm's own finder also reads the installed app, so T3 Code need not have been opened yet. */
@@ -111,18 +94,12 @@ export async function everything(m, io = {}) {
 
   const ready = !!app && team(["setup", "--no-steps"]);
 
-  if (skill && !m.models().length) {
-    const found = person ? clis(has) : [];
-    const picked = found.length ? await askModels(ask, found) : null;
-    if (picked) m.saveModels(picked);
-    console.log(picked ? `Saved: ${picked}` : "Reviewer models: MnM asks the user at first use. Agents: don't choose for them.");
-  }
   rl?.close();
 
   if (missing.length) console.log(`\nStill missing:\n${missing.map((x) => `  - ${x}`).join("\n")}\nAfter that, run this again: ${m.cli}`);
   if (app && !ready) console.log(`\nThe team of AIs isn't set up yet. The message above says why. After that, run this again: ${m.cli}`);
   for (const n of notes) console.log(`\nOnly the user can do this: ${n}`);
-  if (skill) console.log('\nMNM SKILL READY. Tell your agent: "Use mnm. <your question>"');
+  if (skill) console.log('\nMNM SKILL READY. Tell your agent: "Use mnm. <your question>". It asks the user which models may review, at first use.');
   if (ready) {
     console.log("");
     team(["steps", ...(person ? ["--wait"] : [])]);
