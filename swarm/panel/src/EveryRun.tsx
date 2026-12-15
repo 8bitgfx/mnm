@@ -6,6 +6,7 @@ import { modelName } from "./brands";
 import { Group, Name, Reasoning, Segment, Steps } from "./Choices";
 import { useHost } from "./host";
 import { FREE_INFO, isOff, matches, MODE_INFO, modeOf, MODES, providerOf, PROVIDERS_INFO, REVIEWERS_INFO, slug, switchModel, toggleModel, UPDATE_INFO, type Info } from "./options";
+import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";
 import type { ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
@@ -188,6 +189,8 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
       </div>
 
       <Steps config={config} onChange={(next) => save(next as DeepPartial<SwarmConfig>)} />
+
+      <Rules />
 
       <Group name="More" />
       <div className="m-list">

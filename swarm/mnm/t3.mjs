@@ -14,6 +14,7 @@ export function workflowsOn() {
 
 /** On Windows it skips cmd.exe, which would mangle quotes and line breaks in the goal. */
 function launch(args) {
+  if (process.env.MNM_T3) return { exe: process.execPath, args: [process.env.MNM_T3, ...args], env: process.env }; // a stand-in, for tests
   const launcher = path.join(os.homedir(), ".t3", "bin", "t3.cmd");
   if (process.platform === "win32" && fs.existsSync(launcher)) {
     const line = fs.readFileSync(launcher, "utf8").split(/\r?\n/).find((l) => /^"[^"]+\.exe" "/i.test(l));

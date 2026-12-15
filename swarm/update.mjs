@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { home, loadConfig } from "./mnm/config.mjs";
 import { jsonLines, parseJson, readJson, readText } from "./mnm/files.mjs";
+import { gaveUp, waitsUntil } from "./mnm/persist.mjs";
 import { runFile, runsDir } from "./mnm/runs.mjs";
 import { git } from "./mnm/shell.mjs";
 import { t3Async } from "./mnm/t3.mjs";
@@ -78,19 +79,20 @@ export async function check({ get = github, have = installed(), failed = readJso
 }
 
 /**
- * Is a run going on? One whose log has no end may have died, so T3 Code is asked. A paused one can still go on.
- * When T3 Code can't say, it counts for a week.
+ * Is a run going on? One whose log has no end may have died, so T3 Code is asked. A paused one can still go on,
+ * unless MnM gave up on it. When nothing is written for a week it no longer counts, except while it waits for a limit to end.
  */
 export async function running(t3 = t3Async) {
   let logs = [];
   try { logs = fs.readdirSync(runsDir()).filter((f) => f.endsWith(".jsonl")).map((f) => f.slice(0, -6)); } catch {}
   for (const id of logs) {
     const events = jsonLines(readText(runFile(id)));
-    if (events.some((e) => e.type === "end") || Date.now() - fs.statSync(runFile(id)).mtimeMs > 7 * DAY) continue;
+    if (events.some((e) => e.type === "end") || Date.now() - Math.max(fs.statSync(runFile(id)).mtimeMs, waitsUntil(events)) > 7 * DAY) continue;
     const runId = events.find((e) => e.type === "start")?.runId;
     try {
       const said = parseJson(await t3(["workflow", "show", String(runId), "--json"]));
       if (["completed", "stopped", "skipped", "cancelled"].includes(said?.run?.status)) continue;
+      if (said?.run?.status === "paused" && gaveUp(events)) continue;
     } catch {}
     return true;
   }
