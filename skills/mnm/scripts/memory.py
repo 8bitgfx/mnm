@@ -8,15 +8,22 @@ coordinator bias.
 
 Zero external dependencies (Python 3.9+ stdlib only).
 
+Authors are checked, not taken on trust. This command line records as the Builder. "The user said" needs a
+source MnM recorded itself (a prompt from the hook, a panel answer or message); "the Reviewer checked" needs
+the council job or the receipt that shows it. What can't be shown is kept, labelled "claimed by the Builder".
+
 Commands:
-  memory.py add     --dir .mnm --kind discovery|error_slice|regime|proof|hypothesis|assumption|disagreement|question|falsified|source|decision|rule --who questioner --text "..." [--exp-id exp04] [--url ...] [--parent mem_...] [--contradicts mem_...] [--reopen-if "..."] [--global]
-  memory.py retire  --dir .mnm --id mem_... [--global] --why "..."     (a rule or decision the user withdrew)
+  memory.py add     --dir .mnm --kind <kind> --text "..." [--why "..."] [--files a.py,b.py] [--exp-id exp04] [--url ...]
+                    [--parent mem_...] [--contradicts mem_...] [--reopen-if "..."] [--next "..."] [--who user --from p_...|a_...|u_...] [--global]
+     kinds: goal state decision rule | discovery error_slice regime proof | hypothesis assumption disagreement question
+            deadend falsified gotcha source
+  memory.py retire  --dir .mnm --id mem_... [--global] --why "..." [--from p_...]   (a rule or decision the user withdrew)
   memory.py resolve --dir .mnm --id mem_... --by-exp exp06 --outcome "..."
-  memory.py check   --dir .mnm --id mem_... --by reviewer|<tool> --evidence "audit_id or argument"
+  memory.py check   --dir .mnm --id mem_... --by reviewer --evidence council:c_...  |  --by lean-check --evidence aud_...
   memory.py reopen  --dir .mnm --id mem_... --evidence "what contradicts it"
   memory.py list    --dir .mnm [--kind ...] [--status open|resolved|all]
   memory.py search  --dir .mnm --query "kernel residual"
-  memory.py packet  --dir .mnm --role scout|reviewer|questioner [--ledger experiments.tsv] [--audit-log .mnm/audits.jsonl] [--since-exp exp02] [--files a.py,b.py]
+  memory.py packet  --dir .mnm --role builder|scout|reviewer|questioner|referee [--task "..."] [--files a.py,b.py] [--ledger experiments.tsv] [--since-exp exp02]
 """
 
 import argparse
@@ -24,7 +31,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,7 +41,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import chain
-from ledger import detect_git_sha, load_meta_and_rows, select_champions
+from ledger import detect_git_sha
 
 # What an entry rests on. Measured: discovery, error_slice, regime. Derived: proof.
 # Not yet established (open until resolved): hypothesis, assumption, disagreement, question.
@@ -44,14 +50,21 @@ from ledger import detect_git_sha, load_meta_and_rows, select_champions
 # From the user: decision (their answer to an intent question for this project: settled, never re-asked) and
 # rule (a standing correction or preference: "always X", "never Y"). A rule added with --global applies to every
 # project and lives next to the config (~/.mnm/rules.jsonl, or $MNM_RULES). Every council packet shows both.
+# goal: what the user wants and why. state: where the work stands and the next step (the newest one counts).
+# deadend: an approach that was tried and dropped (falsified is the same thing for a hypothesis).
+# gotcha: a trap that costs time again if forgotten; name its files.
 MEMORY_KINDS = (
+    "goal", "state", "deadend", "gotcha",
     "discovery", "error_slice", "regime", "proof",
     "hypothesis", "assumption", "disagreement", "question", "falsified", "source",
     "decision", "rule",
 )
 USER_KINDS = ("decision", "rule")
+DEAD_KINDS = ("falsified", "deadend")
+COUNCIL_ROLES = ("scout", "reviewer", "questioner", "referee")
+RESERVED = COUNCIL_ROLES + ("user", "watchdog", "council")  # authors the command line can't just claim
 OPEN_KINDS = ("hypothesis", "assumption", "disagreement", "question")
-VALID_ROLES = ("scout", "reviewer", "questioner")
+VALID_ROLES = ("builder",) + COUNCIL_ROLES
 
 
 def memory_file(state_dir: Path) -> Path:
@@ -103,6 +116,7 @@ def load_entries(state_dir: Path, path: Optional[Path] = None) -> List[dict]:
             items[rid]["resolved_by_exp"] = rec.get("by_exp", "")
             items[rid]["resolution"] = rec.get("outcome", "")
             items[rid]["resolved_at"] = rec.get("timestamp_utc", "")
+            items[rid]["resolved_by"] = rec.get("by", "")
         elif op == "answer" and rid in items:
             items[rid]["status"] = "answered"
             items[rid]["answer"] = rec.get("text", "")
@@ -113,6 +127,7 @@ def load_entries(state_dir: Path, path: Optional[Path] = None) -> List[dict]:
             items[rid]["status"] = "checked"
             items[rid]["checked_by"] = rec.get("by", "")
             items[rid]["check_evidence"] = rec.get("evidence", "")
+            items[rid]["check_proven"] = bool(rec.get("proven"))  # False on records from before checks needed proof
         elif op == "retire" and rid in items:
             items[rid]["status"] = "retired"
             items[rid]["retired_why"] = rec.get("why", "")
@@ -138,63 +153,205 @@ def session_questions(entries: List[dict], status: str, sid: Optional[str] = Non
             and (not sid or e.get("session") == sid) and (not topic or topic_of(e) == topic)]
 
 
-def cmd_add(args: argparse.Namespace) -> None:
-    state_dir = Path(args.dir).resolve()
-    if args.is_global and args.kind != "rule":
-        print("ERROR: only --kind rule can be --global (a decision belongs to its project).", file=sys.stderr)
-        sys.exit(1)
-    target = _target(state_dir, args.is_global)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    git_sha = "" if args.is_global else (args.git_sha or detect_git_sha())
-    raw = f"{ts}|{args.kind}|{args.who}|{args.text}"
-    rid = f"mem_{hashlib.blake2b(raw.encode('utf-8'), digest_size=5).hexdigest()}"
+# ---------------------------------------------------------------- who said it
+
+def norm(text) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip().lower()
+
+
+def words(text) -> set:
+    return {w for w in re.findall(r"\w{3,}", str(text or "").lower()) if w not in STOPWORDS}
+
+
+STOPWORDS = {"the", "and", "for", "with", "that", "this", "from", "are", "was", "not", "but", "you", "can", "has", "have",
+             "its", "use", "all", "when", "what", "how", "why", "into", "than", "then", "will", "should", "does"}
+
+
+def _read_jsonl(path: Path) -> List[dict]:
+    out = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(rec, dict):
+                out.append(rec)
+    return out
+
+
+def user_sources(state_dir: Path) -> List[dict]:
+    """What the user really said, oldest first per channel: prompts (recorded by the hook), panel messages, panel answers."""
+    out = [{"id": r.get("id"), "text": r.get("text", "")} for r in _read_jsonl(state_dir / "prompts.jsonl") if r.get("by") != "agent"]
+    out += [{"id": r.get("id"), "text": r.get("text", "")} for r in _read_jsonl(state_dir / "user_inbox.jsonl")]
+    try:
+        asked = json.loads((state_dir / "asks.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        asked = {}
+    for a in asked.values():
+        if a.get("status") == "answered" and a.get("kind") in ("confirm", "choice", "multi", "text"):
+            ans = a.get("answer") or {}
+            note = f" ({ans['note']})" if ans.get("note") and a["kind"] != "multi" else ""
+            out.append({"id": a.get("id"), "text": f"{a.get('question', '')}: {ans.get('value', '')}{note}"})
+    return [r for r in out if r["id"] and r["text"]]
+
+
+def find_user_source(state_dir: Path, text: str, ref: str = "") -> Optional[dict]:
+    """The user's message behind `text`: the one named by `ref`, or the newest that contains these words."""
+    found = user_sources(state_dir)
+    if ref:
+        hit = next((r for r in found if r["id"] == ref), None)
+        if not hit:
+            raise LookupError(f"--from {ref}: MnM has no prompt, panel message or panel answer with that id")
+        return hit
+    t = norm(text)
+    return next((r for r in reversed(found) if len(t) >= 12 and t in norm(r["text"])), None)
+
+
+def closest_prompt(state_dir: Path, text: str) -> Optional[dict]:
+    """The recent user message a summary most likely came from (mnm_start: the Builder words the goal itself)."""
+    want = words(text)
+    best = max(user_sources(state_dir)[-10:], key=lambda r: len(want & words(r["text"])), default=None)
+    return best if best and len(want & words(best["text"])) >= min(2, len(want) or 1) else None
+
+
+# ---------------------------------------------------------------- files an entry is about
+
+def file_hash(path: Path) -> Optional[str]:
+    try:
+        if path.is_file() and path.stat().st_size <= 5_000_000:
+            return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:12]
+    except OSError:
+        pass
+    return None
+
+
+def _file_hashes(project: Path, text: str, files: str = "") -> Dict[str, str]:
+    """The files named with --files, plus project files the text mentions, with their content hash now."""
+    named = [f.strip() for f in files.split(",") if f.strip()]
+    seen = [f for f in re.findall(r"[\w./\\-]+\.\w{1,8}", text) if not f.endswith((".tsv", ".csv", ".jsonl", ".log"))]
+    out: Dict[str, str] = {}
+    for f in dict.fromkeys(named + seen):
+        h = file_hash(project / f)
+        if h or f in named:
+            out[f.replace("\\", "/")] = h or ""
+    return dict(list(out.items())[:12])
+
+
+def changed_files(e: dict, project: Path) -> List[str]:
+    files = e.get("files") if isinstance(e.get("files"), dict) else {}
+    return [f for f, h in files.items() if h and file_hash(project / f) != h]
+
+
+# ---------------------------------------------------------------- writing
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def add_entry(state_dir: Path, kind: str, who: str, text: str, *, source: Optional[dict] = None, claims_who: str = "",
+              files: str = "", tags: str = "", is_global: bool = False, git_sha: Optional[str] = None, **extra) -> dict:
+    """Append one entry. Only MnM's own code may name a council role here; the command line goes through cmd_add."""
+    ts, text = now(), text.strip()
+    rid = f"mem_{hashlib.blake2b(f'{ts}|{kind}|{who}|{text}'.encode('utf-8'), digest_size=5).hexdigest()}"
     rec = {
         "op": "add",
         "id": rid,
         "timestamp_utc": ts,
         **({"session": os.environ["MNM_SESSION"]} if os.environ.get("MNM_SESSION") else {}),
-        "kind": args.kind,
-        "who": args.who,
-        "exp_id": args.exp_id or "",
-        "git_sha": git_sha,
-        "status": "open" if args.kind in OPEN_KINDS else ("claimed" if args.kind == "proof" else "active"),
-        "text": args.text.strip(),
+        "kind": kind,
+        "who": who,
+        "exp_id": extra.pop("exp_id", "") or "",
+        "git_sha": "" if is_global else (git_sha or detect_git_sha(state_dir.parent if state_dir.parent.is_dir() else None)),
+        "status": "open" if kind in OPEN_KINDS else ("claimed" if kind == "proof" else "active"),
+        "text": text,
     }
-    if args.parent:
-        rec["parent"] = args.parent.strip()
-    if args.reopen_if:
-        rec["reopen_if"] = args.reopen_if.strip()
-    if args.contradicts:
-        rec["contradicts"] = args.contradicts.strip()
-    if args.url:
-        rec["url"] = args.url.strip()
-    if args.tags:
-        rec["tags"] = [t.strip() for t in args.tags.split(",") if t.strip()]
+    if claims_who:
+        rec["claims_who"] = claims_who
+    if source:
+        rec["source"] = source["id"]
+        if norm(text) not in norm(source["text"]) or kind == "goal":
+            rec["said"] = source["text"][:800]  # the user's own words, beside the Builder's wording
+    if tags:
+        rec["tags"] = [t.strip() for t in tags.split(",") if t.strip()]
+    hashes = {} if is_global else _file_hashes(state_dir.parent, text, files)
+    if hashes:
+        rec["files"] = hashes
+    rec.update({k: str(v).strip() for k, v in extra.items() if v})
     recs = [rec]
-    if args.contradicts:
-        if not any(e["id"] == args.contradicts for e in load_entries(state_dir)):
-            print(f"ERROR: --contradicts target '{args.contradicts}' not found", file=sys.stderr)
-            sys.exit(1)
-        recs.append({
-            "op": "reopen", "id": args.contradicts, "timestamp_utc": ts,
-            "evidence": f"contradicted by {rid}: {rec['text']}", "by_id": rid,
-        })
-    chain.append(target, recs)
-    out = {"id": rid, "kind": args.kind, "status": rec["status"]}
+    if rec.get("contradicts"):
+        if not any(e["id"] == rec["contradicts"] for e in load_entries(state_dir)):
+            raise LookupError(f"--contradicts target '{rec['contradicts']}' not found")
+        recs.append({"op": "reopen", "id": rec["contradicts"], "timestamp_utc": ts,
+                     "evidence": f"contradicted by {rid}: {text}", "by_id": rid})
+    chain.append(_target(state_dir, is_global), recs)
+    return rec
+
+
+def append_op(state_dir: Path, rec: dict) -> None:
+    if not any(e["id"] == rec["id"] for e in load_entries(state_dir)):
+        raise LookupError(f"Memory entry '{rec['id']}' not found in {memory_file(state_dir)}")
+    chain.append(memory_file(state_dir), [dict(rec, timestamp_utc=now())])
+
+
+def check_proof(state_dir: Path, mid: str, by: str, evidence: str) -> str:
+    """Who really checked entry `mid`, from MnM's own records. Raises ValueError when they don't show it."""
+    job = re.search(r"\bc_[0-9a-f]{6,}\b", evidence)
+    if re.search(r"\breviewer\b", by, re.I):
+        try:
+            rec = json.loads((state_dir / "council" / f"{job.group(0)}.json").read_text(encoding="utf-8")) if job else {}
+        except (OSError, ValueError):
+            rec = {}
+        slot = (rec.get("roles") or {}).get("reviewer") or {}
+        if slot.get("status") == "OK" and mid in ((slot.get("parsed") or {}).get("verified") or []):
+            return f"reviewer ({slot.get('model', '?')})"
+        raise ValueError(f"only a council's Reviewer can check {mid}: cite --evidence council:c_... of a job whose Reviewer "
+                         "listed it under `verified`. Run mnm_council stage=gate to get one.")
+    aud = re.search(r"\baud_[0-9a-f]{6,}\b", evidence)
+    rec = next((r for r in _read_jsonl(state_dir / "audits.jsonl") if aud and r.get("audit_id") == aud.group(0)), None)
+    check = str((rec or {}).get("check") or "")
+    if not rec or rec.get("verdict") != "PASS" or check == "council" or check.startswith(("unvalidated_", "tool_validation_")):
+        raise ValueError("a check needs a PASS receipt from a checker: --evidence aud_... (see mnm_check), "
+                         "or a council job with --by reviewer.")
+    if check.replace("-", "_").lower() != by.strip().replace("-", "_").lower():
+        raise ValueError(f"receipt {aud.group(0)} is from {check}, not {by}.")
+    return f"{by}, receipt {aud.group(0)} (the Builder says it covers this)"
+
+
+def check_entry(state_dir: Path, mid: str, by: str, evidence: str) -> str:
+    who = check_proof(state_dir, mid, by, evidence)
+    append_op(state_dir, {"op": "check", "id": mid, "by": who, "evidence": evidence.strip(), "proven": True})
+    return who
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_add(args: argparse.Namespace) -> None:
+    state_dir = Path(args.dir).resolve()
+    if args.is_global and args.kind != "rule":
+        raise LookupError("only --kind rule can be --global (a decision belongs to its project).")
+    who = args.who.strip() or "builder"
+    claims, source, note = "", None, None
+    if who.lower() == "user" or args.source:
+        source = find_user_source(state_dir, args.text, args.source)
+        who, claims = ("user", "") if source else ("builder", "user")
+        if not source:
+            note = ("Saved as claimed by the Builder: MnM has no record of the user saying this. Quote their words, or pass "
+                    "--from with the id of their prompt, panel message or mnm_ask answer.")
+    elif any(r in words(who) for r in RESERVED):
+        who, claims = "builder", who
+        note = f"Saved as claimed by the Builder: only a council records as {claims}."
+    rec = add_entry(state_dir, args.kind, who, args.text, source=source, claims_who=claims, files=args.files, tags=args.tags,
+                    is_global=args.is_global, git_sha=args.git_sha, exp_id=args.exp_id, parent=args.parent, url=args.url,
+                    reopen_if=args.reopen_if, contradicts=args.contradicts, why=args.why, next=args.next)
+    out = {"id": rec["id"], "kind": args.kind, "status": rec["status"], "who": who}
+    if note:
+        out["note"] = note
     if args.is_global:
-        out["global"] = str(target)
+        out["global"] = str(global_rules_file())
     if args.contradicts:
         out["reopened"] = args.contradicts
     print(json.dumps(out))
-
-
-def _append_op(state_dir: Path, rec: dict) -> None:
-    if not any(e["id"] == rec["id"] for e in load_entries(state_dir)):
-        print(f"ERROR: Memory entry '{rec['id']}' not found in {memory_file(state_dir)}", file=sys.stderr)
-        sys.exit(1)
-    rec["timestamp_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    chain.append(memory_file(state_dir), [rec])
 
 
 def cmd_retire(args: argparse.Namespace) -> None:
@@ -202,39 +359,30 @@ def cmd_retire(args: argparse.Namespace) -> None:
     target = _target(state_dir, args.is_global)
     e = next((e for e in load_entries(state_dir, target) if e["id"] == args.id), None)
     if not e or e.get("kind") not in USER_KINDS:
-        print(f"ERROR: no rule or decision '{args.id}' in {target}", file=sys.stderr)
-        sys.exit(1)
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    chain.append(target, [{"op": "retire", "id": args.id, "timestamp_utc": ts, "why": args.why.strip()}])
+        raise LookupError(f"no rule or decision '{args.id}' in {target}")
+    source = find_user_source(state_dir, args.why, args.source)
+    if e.get("source") and not source:  # the user set it, so only the user takes it back
+        raise LookupError(f"{args.id} is the user's own. Quote their words in --why, or pass --from with the id of the "
+                          "prompt or answer where they withdrew it.")
+    chain.append(target, [{"op": "retire", "id": args.id, "timestamp_utc": now(), "why": args.why.strip(),
+                           "source": source["id"] if source else ""}])
     print(json.dumps({"id": args.id, "status": "retired"}))
 
 
 def cmd_check(args: argparse.Namespace) -> None:
-    _append_op(Path(args.dir).resolve(), {"op": "check", "id": args.id, "by": args.by, "evidence": args.evidence.strip()})
-    print(json.dumps({"id": args.id, "status": "checked", "by": args.by}))
+    by = check_entry(Path(args.dir).resolve(), args.id, args.by, args.evidence)
+    print(json.dumps({"id": args.id, "status": "checked", "by": by}))
 
 
 def cmd_reopen(args: argparse.Namespace) -> None:
-    _append_op(Path(args.dir).resolve(), {"op": "reopen", "id": args.id, "evidence": args.evidence.strip()})
+    append_op(Path(args.dir).resolve(), {"op": "reopen", "id": args.id, "evidence": args.evidence.strip()})
     print(json.dumps({"id": args.id, "status": "reopened"}))
 
 
 def cmd_resolve(args: argparse.Namespace) -> None:
-    state_dir = Path(args.dir).resolve()
-    entries = load_entries(state_dir)
-    if not any(e["id"] == args.id for e in entries):
-        print(f"ERROR: Memory entry '{args.id}' not found in {memory_file(state_dir)}", file=sys.stderr)
-        sys.exit(1)
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    rec = {
-        "op": "resolve",
-        "id": args.id,
-        "timestamp_utc": ts,
-        "by_exp": args.by_exp or "",
-        "outcome": args.outcome.strip(),
-    }
-    chain.append(memory_file(state_dir), [rec])
-    print(json.dumps({"id": args.id, "status": "resolved", "by_exp": rec["by_exp"]}))
+    append_op(Path(args.dir).resolve(), {"op": "resolve", "id": args.id, "by_exp": args.by_exp or "",
+                                         "outcome": args.outcome.strip(), "by": "builder"})
+    print(json.dumps({"id": args.id, "status": "resolved", "by_exp": args.by_exp or ""}))
 
 
 def cmd_list(args: argparse.Namespace) -> None:
@@ -270,7 +418,10 @@ def cmd_search(args: argparse.Namespace) -> None:
     for e in entries:
         hay = " ".join(
             [
+                e.get("id", ""),
                 e.get("text", ""),
+                e.get("why", ""),
+                " ".join(e.get("files") or {}),
                 e.get("kind", ""),
                 e.get("who", ""),
                 e.get("url", ""),
@@ -293,308 +444,26 @@ def cmd_search(args: argparse.Namespace) -> None:
         print(f"- [{e['id']}] ({e['kind']} by {e['who']} @{e.get('exp_id','')}): {e['text']}")
 
 
-def _slice_after_exp(items: List[dict], since_exp: Optional[str], key: str = "exp_id") -> List[dict]:
-    if not since_exp:
-        return items
-    idx = -1
-    for i, r in enumerate(items):
-        if r.get(key) == since_exp:
-            idx = i
-    return items[idx + 1 :] if idx >= 0 else items
-
-
-def _load_audits(audit_log: Optional[str]) -> List[dict]:
-    if not audit_log:
-        return []
-    p = Path(audit_log)
-    if not p.exists():
-        return []
-    out = []
-    for line in p.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            out.append(json.loads(line))
-        except Exception:
-            continue
-    return out
-
-
-def _git_diff_stat() -> str:
-    try:
-        out = subprocess.check_output(
-            ["git", "diff", "--stat", "HEAD"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
-        return out or "(working tree clean)"
-    except Exception:
-        return "(git unavailable)"
-
-
-def _format_entry(e: dict) -> str:
-    exp = f" @{e['exp_id']}" if e.get("exp_id") else ""
-    sha = f" git:{e['git_sha']}" if e.get("git_sha") else ""
-    url = f" | {e['url']}" if e.get("url") else ""
-    return f"- [{e['id']}] ({e['who']}{exp}{sha}): {e['text']}{url}"
-
-
-def _format_settled(e: dict) -> str:
-    reopen = f" [reopen if: {e['reopen_if']}]" if e.get("reopen_if") else ""
-    if e.get("kind") == "proof":
-        return f"- [{e['id']}] proof (checked by {e.get('checked_by', '?')}): {e['text']}{reopen}"
-    by = f" ({e['resolved_by_exp']})" if e.get("resolved_by_exp") else ""
-    return f"- [{e['id']}] {e['kind']}: {e['text']} -> {e.get('resolution', '')}{by}{reopen}"
-
-
-def _format_reopened(e: dict) -> str:
-    return f"- [{e['id']}] {e['kind']}: {e['text']} | REOPENED: {e.get('reopen_evidence', '')}"
-
-
-def _format_question(e: dict) -> str:
-    parent = f" (follows {e['parent']})" if e.get("parent") else ""
-    return f"- [{e['id']}]{parent} {e['text']}"
-
-
 def cmd_answer(args: argparse.Namespace) -> None:
     """The Builder's answer to one question. The Socratic Questioner examines it next (council stage followup)."""
     state_dir = Path(args.dir).resolve()
-    entries = {e["id"]: e for e in load_entries(state_dir)}
-    q = entries.get(args.id)
-    if not q:
-        print(f"ERROR: Memory entry '{args.id}' not found in {memory_file(state_dir)}", file=sys.stderr)
-        sys.exit(1)
-    if q.get("kind") != "question":
-        print(f"ERROR: {args.id} is a {q.get('kind')}, not a question.", file=sys.stderr)
-        sys.exit(1)
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    rec = {"op": "answer", "id": args.id, "timestamp_utc": ts, "text": args.text.strip(),
-           "evidence": (args.evidence or "").strip(), "by": args.who}
-    chain.append(memory_file(state_dir), [rec])
+    q = next((e for e in load_entries(state_dir) if e["id"] == args.id), None)
+    if q and q.get("kind") != "question":
+        raise LookupError(f"{args.id} is a {q.get('kind')}, not a question.")
+    append_op(state_dir, {"op": "answer", "id": args.id, "text": args.text.strip(),
+                          "evidence": (args.evidence or "").strip(), "by": "builder"})
     print(json.dumps({"id": args.id, "status": "answered",
                       "next": "Run mnm_council stage=followup: the Socratic Questioner examines the answer."}))
 
 
-def _format_answered(e: dict) -> str:
-    ev = f" [evidence: {e['answer_evidence']}]" if e.get("answer_evidence") else ""
-    return f"- [{e['id']}] Q: {e['text']}\n  A ({e.get('answered_by') or 'builder'}): {e.get('answer', '')}{ev}"
-
-
 def cmd_packet(args: argparse.Namespace) -> None:
-    role = args.role
-    state_dir = Path(args.dir).resolve()
-    entries = load_entries(state_dir)
-    git_sha = detect_git_sha()
+    import packet
 
-    meta: dict = {}
-    rows: List[dict] = []
-    if args.ledger and Path(args.ledger).exists():
-        meta, rows = load_meta_and_rows(args.ledger)
-
-    latest_exp = rows[-1]["exp_id"] if rows else "none"
-    recent_rows = _slice_after_exp(rows, args.since_exp, key="exp_id") if args.since_exp else rows[-args.tail :]
-
-    audit_path = args.audit_log or meta.get("audit_log") or str(state_dir / "audits.jsonl")
-    audits = _load_audits(audit_path)
-    latest_audits: Dict[str, dict] = {}
-    for a in audits:
-        if a.get("check"):
-            latest_audits[a["check"]] = a
-
-    lines: List[str] = []
-    lines.append(f"[MNM CONTEXT PACKET | role={role} | latest_exp={latest_exp} | git_sha={git_sha}]")
-    if args.since_exp:
-        lines.append(f"(Incremental update since {args.since_exp})")
-
-    rules = user_rules(state_dir)
-    decisions = [e for e in entries if e.get("kind") == "decision" and e.get("status") == "active"]
-    if rules:
-        lines.append("\n## USER RULES (STANDING CORRECTIONS; WORK THAT BREAKS ONE IS A FINDING)")
-        for r in rules[-12:]:
-            lines.append(f"- [{r['id']}] {r['text']}")
-    if decisions:
-        lines.append("\n## USER DECISIONS (THE USER SETTLED THESE; DO NOT ASK AGAIN, CHECK THE WORK FOLLOWS THEM)")
-        for d in decisions[-10:]:
-            lines.append(f"- [{d['id']}] {d['text']}")
-
-    if meta:
-        goal = meta["goal"]
-        by_scale, headline = select_champions(rows, goal)
-        total_wall = sum(float(r.get("wall_s") or 0.0) for r in rows)
-        lines.append("\n## VERIFIED METRICS & LEDGER (RAW FACTS)")
-        lines.append(
-            f"Metric: {meta['metric']} ({goal}) | Secondary: {meta.get('secondary_metric') or 'none'} "
-            f"| Split: {meta.get('split_type', 'unspecified')} | Budget/run: {meta['budget_s']}s "
-            f"| Runs: {len(rows)} | Total compute: {total_wall:.2f}s"
-        )
-        if headline:
-            lines.append(
-                f"Verified Champion ({headline.get('scale','full')}): {headline['exp_id']} = "
-                f"{float(headline['metric_val']):.4f} [{headline.get('secondary','')}] ({headline['hypothesis']})"
-            )
-        for sc in ("full", "mid", "tiny"):
-            if sc in by_scale and by_scale[sc] is not headline:
-                b = by_scale[sc]
-                lines.append(f"Best ({sc}): {b['exp_id']} = {float(b['metric_val']):.4f} ({b['hypothesis']})")
-
-        if recent_rows:
-            lines.append("Recent Runs:")
-            for r in recent_rows:
-                tr = f" tr={float(r['train_val']):.4f}" if r.get("train_val") else ""
-                std = f"±{float(r['metric_std']):.4f}" if r.get("metric_std") else ""
-                sec = f" [{r['secondary']}]" if r.get("secondary") else ""
-                pv = f" p={float(r['p_value']):.4f}" if r.get("p_value") else ""
-                lines.append(
-                    f"  - {r['exp_id']} ({r.get('scale','full')}/{r.get('kind','optimize')}, {r.get('n_seeds','1')}s, git:{r.get('git_sha','?')}): "
-                    f"{float(r['metric_val']):.4f}{std}{tr}{sec}{pv} gain={float(r['delta_vs_best']):+.4f} "
-                    f"wall={float(r['wall_s']):.2f}s [{r['decision']}] alarm={r.get('alarms','OK')} | {r['hypothesis']}"
-                )
-
-    discoveries = [e for e in entries if e.get("kind") == "discovery"]
-    error_slices = [e for e in entries if e.get("kind") == "error_slice"]
-    assumptions = [e for e in entries if e.get("kind") == "assumption" and e.get("status") == "open"]
-    disagreements = [e for e in entries if e.get("kind") == "disagreement" and e.get("status") == "open"]
-    falsified = [e for e in entries if e.get("kind") == "falsified"]
-    sources = [e for e in entries if e.get("kind") == "source"]
-    proofs = [e for e in entries if e.get("kind") == "proof"]
-    unchecked_proofs = [e for e in proofs if e.get("status") == "claimed"]
-    regimes = [e for e in entries if e.get("kind") == "regime"]
-    hypotheses = [e for e in entries if e.get("kind") == "hypothesis" and e.get("status") == "open"]
-    questions = session_questions(entries, "open")  # other chats' questions stay in their own sessions
-    answered = session_questions(entries, "answered")
-    reopened = [e for e in entries if e.get("status") == "reopened"]
-    # Settled answers: checked proofs plus anything resolved. Shown so nobody re-asks them,
-    # each with the evidence that would reopen it. Reopened items drop out of this list.
-    settled = [e for e in proofs if e.get("status") == "checked"] + [
-        e for e in entries if e.get("kind") in OPEN_KINDS and e.get("status") == "resolved"
-    ]
-
-    if role in ("reviewer", "referee"):
-        lines.append("\n## AUDIT RECEIPTS (DETERMINISTIC)")
-        if latest_audits:
-            for chk, rec in sorted(latest_audits.items()):
-                lines.append(f"- {chk}: verdict={rec.get('verdict')} (id={rec.get('audit_id')}, ts={rec.get('timestamp_utc')})")
-        else:
-            lines.append("- NONE (no audit.py / checks.py receipts yet)")
-
-        lines.append("\n## CODE REVISION & DIFF STAT")
-        lines.append(_git_diff_stat())
-        if args.files:
-            lines.append(f"Files to inspect: {args.files}")
-
-        if unchecked_proofs:
-            lines.append("\n## CLAIMED DERIVATIONS (UNCHECKED: CHECK THE MATH, THEN memory.py check)")
-            for pr in unchecked_proofs[-5:]:
-                lines.append(_format_entry(pr))
-        if reopened:
-            lines.append("\n## REOPENED BY NEW EVIDENCE")
-            for ro in reopened[-5:]:
-                lines.append(_format_reopened(ro))
-        if assumptions:
-            lines.append("\n## COORDINATOR ASSUMPTIONS (UNVERIFIED: AUDIT THESE)")
-            for a in assumptions[-6:]:
-                lines.append(_format_entry(a))
-        if disagreements:
-            lines.append("\n## OPEN DISAGREEMENTS")
-            for d in disagreements[-5:]:
-                lines.append(_format_entry(d))
-
-    elif role == "questioner":
-        if error_slices:
-            lines.append("\n## EMPIRICAL ERROR SLICES (RAW FACTS)")
-            for s in error_slices[-5:]:
-                lines.append(_format_entry(s))
-        if discoveries:
-            lines.append("\n## VERIFIED DISCOVERIES (VERBATIM)")
-            for d in discoveries[-8:]:
-                lines.append(_format_entry(d))
-        if assumptions:
-            lines.append("\n## UNVERIFIED ASSUMPTIONS & INTERPRETATIONS (QUESTION THESE)")
-            for a in assumptions[-6:]:
-                lines.append(_format_entry(a))
-        if disagreements:
-            lines.append("\n## OPEN UNRESOLVED DISAGREEMENTS")
-            for d in disagreements[-6:]:
-                lines.append(_format_entry(d))
-        if regimes:
-            lines.append("\n## WHERE IT HELPS / WHERE IT FAILS (MEASURED)")
-            for rg in regimes[-6:]:
-                lines.append(_format_entry(rg))
-        if hypotheses:
-            lines.append("\n## OPEN HYPOTHESES (NOT YET TESTED)")
-            for h in hypotheses[-6:]:
-                lines.append(_format_entry(h))
-        if answered:
-            lines.append("\n## ANSWERS TO EXAMINE (FOR EACH: ASK ABOUT THE ANSWER, OR SETTLE IT AND SAY WHY)")
-            for q in answered[-8:]:
-                lines.append(_format_answered(q))
-        if questions:
-            lines.append("\n## OPEN QUESTION CHAINS (CONTINUE THE DEEPEST ONE)")
-            for q in questions[-8:]:
-                lines.append(_format_question(q))
-        if unchecked_proofs:
-            lines.append("\n## CLAIMED, NOT YET CHECKED")
-            for pr in unchecked_proofs[-5:]:
-                lines.append(_format_entry(pr))
-        if reopened:
-            lines.append("\n## REOPENED BY NEW EVIDENCE (ASK AGAIN)")
-            for ro in reopened[-5:]:
-                lines.append(_format_reopened(ro))
-        if falsified:
-            lines.append("\n## FALSIFIED HYPOTHESES (ALREADY ELIMINATED)")
-            for f_item in falsified[-6:]:
-                lines.append(_format_entry(f_item))
-        if settled:
-            lines.append("\n## SETTLED (DO NOT RE-ASK; ASK WHAT THEY IMPLY)")
-            for st in settled[-8:]:
-                lines.append(_format_settled(st))
-
-    elif role == "scout":
-        if error_slices:
-            lines.append("\n## EMPIRICAL PROBLEM GEOMETRY & ERROR SLICES")
-            for s in error_slices[-5:]:
-                lines.append(_format_entry(s))
-        if discoveries:
-            lines.append("\n## VERIFIED DISCOVERIES")
-            for d in discoveries[-6:]:
-                lines.append(_format_entry(d))
-        if regimes:
-            lines.append("\n## WHERE IT HELPS / FAILS (FIND WHO STUDIED THESE CONDITIONS)")
-            for rg in regimes[-5:]:
-                lines.append(_format_entry(rg))
-        if hypotheses:
-            lines.append("\n## OPEN HYPOTHESES (FIND PRIOR EVIDENCE)")
-            for h in hypotheses[-5:]:
-                lines.append(_format_entry(h))
-        if questions:
-            lines.append("\n## OPEN QUESTIONS (FIND WHO ALREADY ANSWERED THEM)")
-            for q in questions[-5:]:
-                lines.append(_format_question(q))
-        if reopened:
-            lines.append("\n## REOPENED FINDINGS (LOOK FOR EVIDENCE EITHER WAY)")
-            for ro in reopened[-4:]:
-                lines.append(_format_reopened(ro))
-        if disagreements:
-            lines.append("\n## OPEN TECHNICAL QUESTIONS / DISAGREEMENTS")
-            for d in disagreements[-5:]:
-                lines.append(_format_entry(d))
-        if falsified:
-            lines.append("\n## ALREADY ELIMINATED APPROACHES")
-            for f_item in falsified[-6:]:
-                lines.append(_format_entry(f_item))
-        if sources:
-            lines.append("\n## PREVIOUSLY CHECKED PRIOR ART (DO NOT RE-SEARCH)")
-            for src in sources[-12:]:
-                lines.append(_format_entry(src))
-        if args.files:
-            lines.append(f"\nFiles relevant to problem: {args.files}")
-
-    packet = "\n".join(lines)
-    est_tokens = max(1, len(packet) // 4)
+    text = packet.build(Path(args.dir).resolve(), args.role, ledger=args.ledger, audit_log=args.audit_log,
+                        since_exp=args.since_exp, tail=args.tail, files=args.files, task=args.task)
     if args.with_stats:
-        packet += f"\n\n[packet_chars={len(packet)}, est_tokens~{est_tokens}]"
-    print(packet)
+        text += f"\n\n[packet_chars={len(text)}, est_tokens~{max(1, len(text) // 4)}]"
+    print(text)
 
 
 def main() -> None:
@@ -606,7 +475,11 @@ def main() -> None:
     pa = sub.add_parser("add", help="Record a measured fact, derivation, regime, hypothesis, assumption, disagreement, falsified idea, or source")
     pa.add_argument("--dir", default=".mnm")
     pa.add_argument("--kind", choices=MEMORY_KINDS, required=True)
-    pa.add_argument("--who", required=True)
+    pa.add_argument("--who", default="builder", help="user, when these are the user's words (checked against what MnM recorded)")
+    pa.add_argument("--from", dest="source", default="", help="Id of the user's prompt (p_), panel message (u_) or answer (a_)")
+    pa.add_argument("--why", default="", help="The reason: for a goal, decision, dead end or gotcha")
+    pa.add_argument("--files", default="", help="Files this is about; packets flag the entry once they change")
+    pa.add_argument("--next", default="", help="With --kind state: the next step")
     pa.add_argument("--text", required=True)
     pa.add_argument("--exp-id", default="")
     pa.add_argument("--git-sha", default=None)
@@ -622,6 +495,7 @@ def main() -> None:
     pt.add_argument("--dir", default=".mnm")
     pt.add_argument("--id", required=True)
     pt.add_argument("--why", required=True)
+    pt.add_argument("--from", dest="source", default="", help="Id of the prompt or answer where the user withdrew it")
     pt.add_argument("--global", dest="is_global", action="store_true")
     pt.set_defaults(func=cmd_retire)
 
@@ -650,7 +524,7 @@ def main() -> None:
     pw.add_argument("--id", required=True)
     pw.add_argument("--text", required=True)
     pw.add_argument("--evidence", default="", help="exp id, receipt id, file:line, URL or derivation behind the answer")
-    pw.add_argument("--who", default="builder")
+    pw.add_argument("--who", default="builder", help=argparse.SUPPRESS)  # ignored: this door is the Builder's
     pw.set_defaults(func=cmd_answer)
 
     pl = sub.add_parser("list", help="List memory entries")
@@ -676,11 +550,16 @@ def main() -> None:
     pp.add_argument("--since-exp", default=None, help="Only include runs after this exp_id (incremental update)")
     pp.add_argument("--tail", type=int, default=8)
     pp.add_argument("--files", default="")
+    pp.add_argument("--task", default="", help="What is being worked on: entries about it come first")
     pp.add_argument("--with-stats", action="store_true")
     pp.set_defaults(func=cmd_packet)
 
     args = p.parse_args()
-    args.func(args)
+    try:
+        args.func(args)
+    except (LookupError, ValueError) as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

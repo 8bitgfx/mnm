@@ -87,18 +87,13 @@ def meta_path(tsv_path: str) -> str:
     return tsv_path + ".meta.json"
 
 
-def detect_git_sha() -> str:
+def detect_git_sha(cwd=None) -> str:
+    # No inherited stdin: inside the MCP server it is the protocol pipe, and git would hang on it (Windows).
+    quiet = {"stderr": subprocess.DEVNULL, "stdin": subprocess.DEVNULL, "text": True, "cwd": cwd,
+             **({"creationflags": 0x08000000} if os.name == "nt" else {})}
     try:
-        sha = subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
-        dirty = subprocess.check_output(
-            ["git", "status", "--porcelain"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
+        sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], **quiet).strip()
+        dirty = subprocess.check_output(["git", "status", "--porcelain"], **quiet).strip()
         return f"{sha}*" if dirty else sha
     except Exception:
         return "nogit"

@@ -96,19 +96,19 @@ const HOSTS = {
   },
 };
 
-// Enforcement per host: the MnM MCP server plus guard hooks (UserPromptSubmit, PreToolUse, Stop).
+// Enforcement per host: the MnM MCP server plus guard hooks (SessionStart, UserPromptSubmit, PreToolUse, Stop).
 // Hooks point at the installed copy of the skill. Entries are recognised by "mnm" + "guard.py".
 const ENFORCE = {
   "claude-code": {
     settings: () => path.join(HOME, ".claude", "settings.json"),
-    events: { UserPromptSubmit: ["prompt", null], PreToolUse: ["pretool", "Write|Edit|MultiEdit|NotebookEdit|Bash"], PostToolUse: ["posttool", null], Stop: ["stop", null] },
+    events: { SessionStart: ["session", null], UserPromptSubmit: ["prompt", null], PreToolUse: ["pretool", "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell"], PostToolUse: ["posttool", null], Stop: ["stop", null] },
     host: "claude",
     mcpAdd: (py, server) => ["claude", ["mcp", "add", "--scope", "user", "mnm", "--", py, server]],
     mcpRemove: () => ["claude", ["mcp", "remove", "--scope", "user", "mnm"]],
   },
   codex: {
     settings: () => path.join(HOME, ".codex", "hooks.json"),
-    events: { UserPromptSubmit: ["prompt", null], PreToolUse: ["pretool", "Bash|apply_patch"], PostToolUse: ["posttool", null], Stop: ["stop", null] },
+    events: { SessionStart: ["session", null], UserPromptSubmit: ["prompt", null], PreToolUse: ["pretool", "Bash|apply_patch"], PostToolUse: ["posttool", null], Stop: ["stop", null] },
     host: "codex",
     mcpAdd: (py, server) => ["codex", ["mcp", "add", "mnm", "--", py, server]],
     mcpRemove: () => ["codex", ["mcp", "remove", "mnm"]],
@@ -116,7 +116,7 @@ const ENFORCE = {
   },
   gemini: {
     settings: () => path.join(HOME, ".gemini", "settings.json"),
-    events: { BeforeAgent: ["prompt", null], BeforeTool: ["pretool", "write_file|replace|run_shell_command"], AfterTool: ["posttool", null], AfterAgent: ["stop", null] },
+    events: { SessionStart: ["session", null], BeforeAgent: ["prompt", null], BeforeTool: ["pretool", "write_file|replace|run_shell_command"], AfterTool: ["posttool", null], AfterAgent: ["stop", null] },
     host: "gemini",
     mcpJson: true,
   },

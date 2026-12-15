@@ -21,7 +21,7 @@ Record interpretations separately as `assumption`, testable explanations as `hyp
 
 - **Optimisation runs** (`--kind optimize`, default) try to beat the same-scale champion.
 - **Ablations, falsifications and diagnostics** (`--kind ablation|falsification|diagnostic`) are logged as `INFO_GAIN` and don't trip `STALL` (capped by `DIAGNOSTIC_DRIFT` after 4 in a row).
-- Record eliminated ideas with `--kind falsified`. Close open items with `memory.py resolve --id <id> --by-exp <exp> --outcome "..."`. If later evidence contradicts a settled item, add it with `--contradicts <id>`.
+- Record what failed, so nobody retries it after a compaction: `--kind deadend` (or `falsified` for a hypothesis) with `--why`, `--files` and `--reopen-if`; traps as `--kind gotcha`. Before long work: `--kind state --text "<where it stands>" --next "<next step>"`. Close open items with `memory.py resolve --id <id> --by-exp <exp> --outcome "..."`. If later evidence contradicts a settled item, add it with `--contradicts <id>`.
 
 ## 4. Who reviews, and when
 

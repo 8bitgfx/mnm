@@ -8,6 +8,7 @@ Python 3.9+ stdlib only.
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -24,8 +25,23 @@ def _last_line(path: Path) -> Optional[str]:
 
 
 def append(path, records: List[dict]) -> None:
+    """Locked: two councils on different topics may record at once, and a race would look like tampering."""
+    from jsonl import _lock, _unlock
+
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path) + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        _lock(fd)
+        try:
+            _append(path, records)
+        finally:
+            _unlock(fd)
+    finally:
+        os.close(fd)
+
+
+def _append(path: Path, records: List[dict]) -> None:
     prev = _last_line(path)
     out = []
     for rec in records:
