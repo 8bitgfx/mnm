@@ -28,6 +28,7 @@ const now = () => new Date().toISOString();
 
 export const KINDS = {
   goal: "what the user wanted", decision: "decided", deadend: "tried, did not work", gotcha: "watch out", result: "how a run ended", open: "left open",
+  rule: "the user's rule", // see rules.mjs; every agent gets these in full, so recall leaves them out
 };
 
 /** The same note has the same id, whoever wrote it. */

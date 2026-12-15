@@ -8,6 +8,7 @@ import { Group, Name, Reasoning, Segment, Steps } from "./Choices";
 import { useHost } from "./host";
 import { refreshModels } from "./live";
 import { isOff, matches, MODE_INFO, modeOf, MODES, providerOf, slug, switchModel, toggleModel, type Info } from "./options";
+import { Rules } from "./Rules";
 import { useInspectorData, useInspectorUi } from "./store";
 import { Share } from "./Share";
 import type { ModelsResponse, SwarmConfig } from "./types";
@@ -15,6 +16,7 @@ import { AiLogo, Gauge, Switch } from "./ui";
 
 const ROLES = [
   { id: "council", name: "Council" },
+  { id: "reviewer", name: "Reviewers" },
   { id: "manager", name: "Managers" },
   { id: "worker", name: "Workers" },
 ] as const;
@@ -22,7 +24,8 @@ const PROVIDERS_INFO: Info = { text: "What you have connected in T3 Code. The ri
 const ROLES_INFO: Info = {
   text: "Which models may do which job. For each task MnM picks the best one by benchmarks, price, speed and what you have left.",
   choices: [
-    ["Council", "Plans the work, settles failed checks and reviews the result."],
+    ["Council", "Plans the work: the Lead, the Questioner and the Scout."],
+    ["Reviewers", "Check the work: the Reviewer, the Referee and the Judge. MnM prefers one from another company than the AI that planned it, so keep two companies on. Agents that use MnM for research ask these too."],
     ["Managers", "Split a part into tasks and check it. They also ask the questions and write the hidden tests."],
     ["Workers", "Do the tasks."],
   ],
@@ -170,7 +173,7 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
       <Group name="Models per role" info={ROLES_INFO} />
       <div className="m-list">
         {ROLES.map((r) => {
-          const list = config.roles[r.id];
+          const list = config.roles[r.id] ?? config.roles.council;
           const allowed = usable.filter((m) =>
             list.some((p) => matches(p, slug(m.id)) || matches(p, m.id)),
           );
@@ -226,6 +229,8 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
       </div>
 
       <Steps config={config} onChange={(next) => save(next as DeepPartial<SwarmConfig>)} />
+
+      <Rules />
 
       <Group name="More" />
       <div className="m-list">

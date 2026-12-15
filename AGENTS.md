@@ -24,6 +24,7 @@ Run it again after a T3 Code update.
 - While it runs: `swarm wait <run>` (in the background), `status`, `tell <run> [--to <name>] "<message>"`, `stop`. Setup installs the `mnm-swarm` skill, which explains this in full: [SKILL.md](swarm/SKILL.md).
 - Limits for one run: `--models a,b`, `--without c`, `--off questions,debate,tests,checks,score,review,free`, `--size small|normal|large`.
 - What earlier runs learned about a project: `npx -y github:8bitgfx/mnm swarm notes <folder>`.
+- The user's standing rules for a project: `npx -y github:8bitgfx/mnm swarm rules <folder>`. Only the user changes them.
 - Questions for the user show up in the panel. Don't answer them yourself.
 - A build lands on the branch `mnm/<run>/main`. Nothing is merged or pushed; that is the user's call.
 - The panel starts MnM by itself when T3 Code opens. If it stays asleep: `npx -y github:8bitgfx/mnm swarm ui --background`, and `~/.mnm/server.log` says why it stopped.

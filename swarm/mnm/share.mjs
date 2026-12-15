@@ -18,6 +18,8 @@ goal: what the user wanted. decision: decided. deadend: tried, did not work. got
 `;
 const NAME = /^\d{4}-\d\d-\d\d-[\w-]{1,40}\.txt$/;
 const DAY = 86400000;
+/** A rule is an order, so it never leaves this computer, and none is taken from a repository. */
+const travels = (kind) => kind !== "rule" && Object.hasOwn(KINDS, kind);
 /** A time that can be true. One from the far future would win from everybody, for ever. */
 const isTime = (at) => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(at) && Date.parse(at) < Date.now() + DAY;
 
@@ -56,7 +58,7 @@ const asLine = (r) => [
 function parse(line) {
   if (line.length > 5000) return null;
   const [at = "", what = "", text = "", ...more] = line.trim().split(" | ").map(unpack), m = /^(?:(forget|dispute) )?([a-z]+)$/.exec(what);
-  if (!isTime(at) || !m || !Object.hasOwn(KINDS, m[2]) || !flat(text, 400)) return null;
+  if (!isTime(at) || !m || !travels(m[2]) || !flat(text, 400)) return null;
   const got = Object.fromEntries(more.map((x) => /^(why|files|from|run): (.*)$/.exec(x)).filter(Boolean).map((x) => [x[1], x[2]]));
   const row = { at, op: m[1], kind: m[2], text: flat(text, 400), why: flat(got.why, 300) || undefined, by: flat(got.from, 80) || "somebody" };
   return { ...row, id: idOf(row.kind, row.text), files: (got.files ?? "").split(", ").filter((f) => f && inside(f)).slice(0, 8), run: /^[\w.-]{1,64}$/.test(got.run) ? got.run : "shared" };
@@ -139,7 +141,7 @@ export function share(root, dir = root, name = crypto.randomBytes(4).toString("h
   const state = isOn(root) && folder(dir);
   if (!state || state === "theirs") return 0;
   // What waits in the user's folder for their next commit counts as shared too.
-  const there = digest([...new Set([root, dir])]), mine = own(root), { forgets, disputes } = saidHere(root, there), standing = new Set(), rows = [];
+  const there = digest([...new Set([root, dir])]), mine = own(root).filter((n) => travels(n.kind)), { forgets, disputes } = saidHere(root, there), standing = new Set(), rows = [];
   for (const n of mine) {
     const id = idThere(root, n), k = there.get(id);
     standing.add(id);

@@ -1,4 +1,4 @@
-import type { ModelsResponse, RunOptions, RunSummary, SwarmConfig, Sharing, SwarmEvent } from "./types";
+import type { ModelsResponse, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent } from "./types";
 
 export const DEFAULT_BASE = "http://127.0.0.1:47821";
 
@@ -49,8 +49,15 @@ export const api = {
   setSharing: (base: string, project: string, on: boolean) => call<Sharing>(base, "/api/share", { method: "PUT", ...json({ project, on }) }),
   start: (base: string, project: string, goal: string, options?: RunOptions, notes?: string) =>
     call<unknown>(base, "/api/runs", { method: "POST", ...json({ project, goal, options, notes }) }),
-  tell: (base: string, id: string, to: string, text: string) =>
-    call<unknown>(base, `/api/runs/${enc(id)}/tell`, { method: "POST", ...json({ to, text }) }),
+  /** `always`: it is a rule for every run of this project. */
+  tell: (base: string, id: string, to: string, text: string, always = false) =>
+    call<unknown>(base, `/api/runs/${enc(id)}/tell`, { method: "POST", ...json({ to, text, always }) }),
+  rules: (base: string, project: string) => call<{ rules: Rule[] }>(base, `/api/rules?project=${enc(project)}`),
+  addRule: (base: string, project: string, text: string) =>
+    call<{ rules: Rule[] }>(base, "/api/rules", { method: "POST", ...json({ project, text }) }),
+  removeRule: (base: string, project: string, id: string) =>
+    call<{ rules: Rule[] }>(base, "/api/rules/remove", { method: "POST", ...json({ project, id }) }),
+  resume: (base: string, id: string) => call<unknown>(base, `/api/runs/${enc(id)}/resume`, { method: "POST", ...json({}) }),
   pickFolder: (base: string, from: string | null) =>
     call<{ path: string | null }>(base, "/api/pick-folder", { method: "POST", ...json({ from }) }),
   cancel: (base: string, id: string) =>
