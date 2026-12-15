@@ -14,7 +14,7 @@ import { rank } from "./mnm/router.mjs";
 import { addRule, removeRule, rules, USER } from "./mnm/rules.mjs";
 import { note, runFile, runsDir } from "./mnm/runs.mjs";
 import { loadBenchmarks, readRecord } from "./mnm/scores.mjs";
-import { t3Async } from "./mnm/t3.mjs";
+import { t3Async, workflowsOn } from "./mnm/t3.mjs";
 import { keep, tell } from "./mnm/talk.mjs";
 import { resume, watchRuns } from "./mnm/watch.mjs";
 import { news, showPanel, watchForUpdates } from "./update.mjs";
@@ -349,7 +349,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
 
   const ROUTES = {
     "GET /": page,
-    "GET /api/health": (req, res) => send(res, 200, { ok: true, build: BUILD, version: version(), news: news() }),
+    "GET /api/health": (req, res) => send(res, 200, { ok: true, build: BUILD, version: version(), news: news(), workflows: workflowsOn() }),
     // Runs live in T3 Code, so nothing is lost when this server makes way for a newer one.
     "POST /api/quit": (req, res) => {
       send(res, 200, { ok: true });
