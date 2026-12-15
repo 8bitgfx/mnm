@@ -27,6 +27,7 @@ export function PanelBody() {
   const models = useInspectorData((s) => s.models);
   const down = useInspectorData((s) => s.server === "down");
   const waking = useInspectorData((s) => s.waking);
+  const off = useInspectorData((s) => s.workflows === false);
   const setProject = useInspectorUi((s) => s.setProject);
   const chosen = useInspectorUi((s) => s.project);
   const host = useHost();
@@ -91,6 +92,16 @@ export function PanelBody() {
                 <code>npx -y github:8bitgfx/mnm swarm ui --background</code>
               </>
             )}
+          </section>
+        ) : off ? (
+          <section className="m-card">
+            <p style={{ fontWeight: 600 }}>One switch left</p>
+            <p className="m-sub">MnM needs Workflows, under Settings &gt; Labs in T3 Code. This goes away once it is on.</p>
+            {host.openLabs ? (
+              <button type="button" className="m-done" onClick={host.openLabs}>
+                Show me the switch
+              </button>
+            ) : null}
           </section>
         ) : runId && run.startedAt ? (
           <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />

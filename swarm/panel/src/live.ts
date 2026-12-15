@@ -48,6 +48,7 @@ export function startLive(): () => void {
   let delay = 1000;
   let stopped = false;
   let runsTimer: ReturnType<typeof setTimeout> | null = null;
+  let healthTimer: ReturnType<typeof setTimeout> | null = null;
 
   const scheduleRunsRefresh = () => {
     if (runsTimer) return;
@@ -59,6 +60,17 @@ export function startLive(): () => void {
     }, 300);
   };
 
+  // While Workflows is off it keeps looking, so the panel goes on by itself once the user has switched it on.
+  const look = async () => {
+    if (healthTimer) clearTimeout(healthTimer);
+    healthTimer = null;
+    const health = await api.health(base()).catch(() => null);
+    if (stopped || !health) return;
+    if (health.version) data().setVersion(health.version);
+    data().setWorkflows(health.workflows ?? null);
+    if (health.workflows === false) healthTimer = setTimeout(() => void look(), 2000);
+  };
+
   const connect = () => {
     if (stopped) return;
     const url = `${base()}/api/stream`;
@@ -67,10 +79,7 @@ export function startLive(): () => void {
     es.onopen = () => {
       delay = 1000;
       data().setServer("up");
-      void api
-        .health(base())
-        .then((h) => h.version && data().setVersion(h.version))
-        .catch(() => {});
+      void look();
       // Anything could have happened while we were away.
       void refreshRuns()
         .then(loadActiveRun)
@@ -108,6 +117,7 @@ export function startLive(): () => void {
     stopped = true;
     if (timer) clearTimeout(timer);
     if (runsTimer) clearTimeout(runsTimer);
+    if (healthTimer) clearTimeout(healthTimer);
     source?.close();
   };
 }
