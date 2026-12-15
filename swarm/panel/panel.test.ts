@@ -3,8 +3,7 @@ import { describe, it } from "node:test";
 
 import { cast } from "./src/cast";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
-import { switchModel, toggleModel } from "./src/options";
-import { change, setupLabel } from "./src/Setup";
+import { change, changesLabel, switchModel, toggleModel } from "./src/options";
 import type { SwarmEvent } from "./src/types";
 
 const t = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
@@ -91,10 +90,10 @@ describe("switching single models off", () => {
   });
 });
 
-describe("setup for a job", () => {
+describe("settings for the next run", () => {
   it("drops what was put back and says what is different", () => {
     assert.deepEqual(change({ size: "small", review: false }, { review: undefined }), { size: "small" });
-    assert.equal(setupLabel({}), "Usual setup");
-    assert.equal(setupLabel({ only: ["a", "b"], size: "large", review: false, council: { debate: false } }), "2 AIs, Big, 2 off");
+    assert.equal(changesLabel({}), "Usual settings");
+    assert.equal(changesLabel({ only: ["a", "b"], size: "large", review: false, council: { debate: false } }), "2 AIs, Big, 2 off");
   });
 });

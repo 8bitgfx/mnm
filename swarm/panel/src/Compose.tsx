@@ -5,13 +5,14 @@ import { api } from "./api";
 import { folderName, useHost } from "./host";
 import { refreshRuns } from "./live";
 import { isRunning } from "./reducer";
-import { setupLabel } from "./Setup";
+import { changesLabel } from "./options";
 import { useInspectorData, useInspectorUi } from "./store";
 
 /** One box: type what you want, or stop what is running. Same height either way, so nothing jumps. */
-export function Compose(props: { runId: string | null; onChooseProject: () => void; onSetup: () => void }) {
+export function Compose(props: { runId: string | null; onChooseProject: () => void; onSettings: () => void }) {
   const { runId, onChooseProject } = props;
   const options = useInspectorUi((s) => s.options);
+  const setOptions = useInspectorUi((s) => s.setOptions);
   const base = useInspectorUi((s) => s.baseUrl);
   const chosen = useInspectorUi((s) => s.project);
   const selectRun = useInspectorUi((s) => s.selectRun);
@@ -34,7 +35,7 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
     } catch (e) {
       const off = e instanceof Error && /workflow/i.test(e.message);
       const nobody = e instanceof Error && /^None of the AIs/.test(e.message);
-      setError(nobody ? "The AIs you picked can't work right now. Pick more under Setup." : off ? "Turn on Workflows first, in T3's Settings under Labs." : oops);
+      setError(nobody ? "The AIs you picked can't work right now. Pick more in Settings, under Next run only." : off ? "Turn on Workflows first, in T3's Settings under Labs." : oops);
       return false;
     } finally {
       setBusy(false);
@@ -49,6 +50,7 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
     );
     if (!ok) return;
     setGoal("");
+    setOptions({}); // they were for this run only
     selectRun(null);
     await refreshRuns().catch(() => {});
   };
@@ -79,9 +81,9 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
         {running ? null : <ChevronsUpDownIcon aria-hidden />}
       </button>
       {running ? null : (
-        <button type="button" className="m-folder" disabled={!up} aria-label={`Setup for this job: ${setupLabel(options)}`} onClick={props.onSetup}>
+        <button type="button" className="m-folder" disabled={!up} aria-label={`Settings for the next run: ${changesLabel(options)}`} onClick={props.onSettings}>
           <SlidersHorizontalIcon aria-hidden />
-          <span className="m-one">{setupLabel(options)}</span>
+          <span className="m-one">{changesLabel(options)}</span>
         </button>
       )}
       </div>

@@ -19,9 +19,11 @@ By hand:
 
 Small jobs skip managers, the Scout and the debate. Finished work stays on its own branch, `mnm/<run>/main`; nothing is merged or pushed.
 
-## Settings for one run
+## Settings
 
-**Setup** beside the chat bar, or flags on the command line. What you leave alone follows your usual settings (`swarm.json`).
+One screen with two tabs. **Every run** holds your usual settings (`swarm.json`). **Next run only** changes something for one run, and goes back to the usual settings once that run starts. The button beside the chat bar opens that tab and says what is different.
+
+On the command line, flags do the same for one run:
 
 ```
 mnm swarm start "<goal>" --models claude-opus-5-5,*deepseek* --off questions,debate --size small
@@ -54,7 +56,7 @@ Agents run with T3 Code's own permissions, so "read only" and "stay in your copy
 
 He works like Socrates: he asks, and never hands out a fix. He goes first, with a few questions for you that can change what gets built. Then he questions the Lead's plan, and the Lead has to answer each question or change the plan before anyone builds. You can read that exchange in the panel.
 
-Don't feel like answering? Tap **Skip, use the best option**, or **Skip all**: the team goes with the answer it would have picked. Turn questions off for a whole job under Setup, or with `--off questions`. A download is never skipped into a yes.
+Don't feel like answering? Tap **Skip, use the best option**, or **Skip all**: the team goes with the answer it would have picked. Turn questions off in Settings, or with `--off questions`. A download is never skipped into a yes.
 
 ## Tools the agents get
 
