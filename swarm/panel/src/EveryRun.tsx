@@ -8,6 +8,7 @@ import { Group, Name, Reasoning, Segment, Steps } from "./Choices";
 import { useHost } from "./host";
 import { refreshModels } from "./live";
 import { isOff, matches, MODE_INFO, modeOf, MODES, providerOf, slug, switchModel, toggleModel, type Info } from "./options";
+import { Rules } from "./Rules";
 import { useInspectorData, useInspectorUi } from "./store";
 import type { ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
@@ -224,6 +225,8 @@ export function EveryRun({ models, config }: { models: ModelsResponse; config: S
       </div>
 
       <Steps config={config} onChange={(next) => save(next as DeepPartial<SwarmConfig>)} />
+
+      <Rules />
 
       <Group name="More" />
       <div className="m-list">

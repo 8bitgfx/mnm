@@ -13,6 +13,7 @@ import { Person } from "./Person";
 import { Projects } from "./Projects";
 import { isRunning, openQuestions } from "./reducer";
 import { Settings } from "./Settings";
+import { Still } from "./Still";
 import { Sheet } from "./Sheet";
 import { Stage } from "./Stage";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
@@ -94,7 +95,10 @@ export function PanelBody() {
             )}
           </section>
         ) : runId && run.startedAt ? (
-          <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />
+          <>
+            {run.still ? <Still still={run.still} runId={runId} /> : null}
+            <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />
+          </>
         ) : null}
         {news && !down ? <p className="m-when">{news}</p> : null}
       </div>
