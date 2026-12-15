@@ -36,7 +36,19 @@ export const told = (xs) => (xs.length ? `\n\n# Said during this run by the user
 /** Added to every council and manager brief in plain mode. */
 export const SAY = "\n\nAlso return plain: one short sentence in everyday words on what you concluded, for someone who doesn't code.";
 
-export const rules = (all) => (all?.length ? `\n\n# The user's rules and decisions. Follow them, and don't ask about them again\n${list(all)}` : "");
+/** What a standing rule means for whoever reads it: `as` is work, judge or question. */
+const KEEP = {
+  work: "Follow them; a later one wins over an earlier one. Where one can't be kept, say so.",
+  judge: "Check that the work keeps them. They never lower the bar: no check is skipped because of one.",
+  question: "They show what this person cares about. They don't limit your questions: a rule can be questioned like anything else.",
+};
+export const rules = (all, as = "work") => (all?.length ? `\n\n# The user's standing rules and decisions, in their own words\n${list(all)}\n${KEEP[as]}` : "");
+
+/** For whoever only does one part: what it is all for. They still do only their part. */
+const wanted = (goal) => `# What the user wants, in their own words
+${goal.length > 1500 ? `${goal.slice(0, 1500)}…` : goal}
+
+`;
 
 /** `plan`: the council only has to answer it, nobody builds anything. */
 export const questioner = (goal, plan) => `You are the Questioner. ${plan ? "Someone wants a council of AIs to settle this, and will act on the answer" : "Someone is about to have a team of agents build this"}:
@@ -229,7 +241,7 @@ Check each point yourself; the council can be wrong. Where a point is a question
 Return the whole plan again, changed only where needed, plus rulings: one per numbered point with n, stance (agree: you changed the plan, refine: you changed it another way, dispute: the plan stays) and text: your reason in one sentence.`;
 
 const TASK_RULES = `- id (lowercase, a-z 0-9 -), title (plain words, under 40 characters)
-- instructions: tell a fast, literal worker exactly what to write, where and how. Include the signatures it needs. It sees only this and the contract. It also writes normal tests for its own code.
+- instructions: tell a fast, literal worker exactly what to write, where and how. Include the signatures it needs. It sees only this, the contract and the user's goal. It also writes normal tests for its own code.
 - files: the files it may change. Tasks that run together must not share files.
 - needs: ids of tasks in this lane that must finish first. Every entry makes someone wait, so avoid them: the contract already fixes the interfaces.
 - difficulty: easy, medium or hard
@@ -269,9 +281,9 @@ tasks, at most 8:
 ${TASK_RULES}${menus}`;
 
 /** `fresh` carries the background for a manager that didn't write the tasks itself. */
-export const laneCheck = ({ lane, contract, base, branch, failed, news, others, fresh, menus }) => `${fresh ? `You are the manager of one part of a larger job: ${lane.title}. Its goal: ${lane.goal}
+export const laneCheck = ({ goal, lane, contract, base, branch, failed, news, others, fresh, menus }) => `${fresh ? `You are the manager of one part of a larger job: ${lane.title}. Its goal: ${lane.goal}
 
-# Contract
+${wanted(goal)}# Contract
 ${contract}
 
 # Other parts
@@ -297,9 +309,9 @@ Return learned only if you hit a trap in this project that would cost the next p
 
 export const news = (posts) => (posts.length ? `\n\n# Messages from people building other parts\n${said(posts)}\nAct only on what concerns your files.` : "");
 
-export const worker = ({ task, contract }) => `${task.instructions}
+export const worker = ({ goal, task, contract }) => `${task.instructions}
 
-# Contract (other people build against this; follow it exactly)
+${wanted(goal)}# Contract (other people build against this; follow it exactly)
 ${contract}
 
 # Rules
@@ -378,9 +390,9 @@ ${COPY}`;
 export const breakerRetry = (problem) => `Those tests can't be used yet: ${problem}
 Fix them in the same copy, then return the same fields again.`;
 
-export const judge = ({ contract, acceptance, log }) => `Hidden tests or automatic checks fail on finished work. Decide who is wrong.
+export const judge = ({ goal, contract, acceptance, log }) => `Hidden tests or automatic checks fail on finished work. Decide who is wrong.
 
-# Contract
+${wanted(goal)}# Contract
 ${contract}
 
 # Must be true when done
@@ -445,11 +457,11 @@ ${findings.map((f, i) => `${i + 1}. ${f.file}:${f.line} ${f.problem}\n   Proof t
 
 Return verdicts: one per number with n, real (true if the problem is still there, false if it is gone) and reason in one sentence.`;
 
-export const fixer = ({ what, contract }) => `Fix these problems in finished work. Confirm each one first; if one isn't real, leave the code alone and say so in summary.
+export const fixer = ({ goal, what, contract }) => `Fix these problems in finished work. Confirm each one first; if one isn't real, leave the code alone and say so in summary.
 
 ${what}
 
-# Contract
+${wanted(goal)}# Contract
 ${contract}
 
 Add a normal test for each real bug. Never weaken a test or turn off a rule.

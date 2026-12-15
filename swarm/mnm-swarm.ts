@@ -21,6 +21,7 @@ import { clip, contractOf, count, order, place, runName, sameFinding, slug } fro
 import { isLimit, pause, readModels } from "./mnm/providers.mjs";
 import * as R from "./mnm/repo.mjs";
 import { choose, menu, rank } from "./mnm/router.mjs";
+import { rules as standingRules } from "./mnm/rules.mjs";
 import { board, note } from "./mnm/runs.mjs";
 import * as Shape from "./mnm/schemas.mjs";
 import { loadBenchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
@@ -74,7 +75,7 @@ const swarm = Effect.fn(function* (payload, run) {
     recalled("The council", book.plan);
     return {
       ...repo, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
-      kit: B.kit(KIT, ready(), id), rules: userRules(repo.root),
+      kit: B.kit(KIT, ready(), id), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.root).map((r) => r.text)])],
     };
   });
   const { root, main } = start;
@@ -85,8 +86,8 @@ const swarm = Effect.fn(function* (payload, run) {
   // ===== Shared by the stages: picking a model, asking an agent, asking the user, giving out a job =====
 
   const jot = (n, blobs) => N.write(root, { run: id, ...n }, blobs);
-  /** What every agent is told after its own brief. */
-  const standing = B.ROLE + start.kit + B.rules(start.rules);
+  /** What every agent is told after its own brief. `as`: what a rule of the user's means for them. */
+  const standing = (as = "work") => B.ROLE + start.kit + B.rules(start.rules, as);
 
   /** Picks a model with code, honouring an AI's choice when it is on the shortlist. */
   const pick = (name, role, o = {}) => code(`pick ${name}`, async () => {
@@ -107,7 +108,8 @@ const swarm = Effect.fn(function* (payload, run) {
       if (o.after?.thread) log({ type: "thinking", who: label, model: m.id, step: name, thread: o.after.thread.threadId, plain: `The ${label} looks again.` });
       return told(id, label, judging || JUDGES.includes(label));
     });
-    const first = o.after ? "" : standing + B.notebook(start.book[o.book ?? "plan"]) + (judging ? "" : B.background(payload.notes));
+    const as = label === "Questioner" ? "question" : judging || JUDGES.includes(label) ? "judge" : "work";
+    const first = o.after ? "" : standing(as) + B.notebook(start.book[o.book ?? "plan"]) + (judging ? "" : B.background(payload.notes));
     const r = yield* agent.try(name, {
       brief: brief + first + B.told(heard) + (config.plain ? B.SAY : ""),
       returns, timeout: o.timeout ?? "30 minutes",
@@ -199,7 +201,7 @@ const swarm = Effect.fn(function* (payload, run) {
       const before = round && problem ? `\n\n# A first attempt failed. Avoid this:\n${problem}` : "";
       let turn = yield* agent.try(`${name} ${round}`, {
         project: root, model: m.model, title: label, returns: Shape.Work, timeout: "45 minutes",
-        brief: brief + B.exists(near) + standing + B.notebook(book) + B.news(news) + B.told(heard) + before,
+        brief: brief + B.exists(near) + standing() + B.notebook(book) + B.news(news) + B.told(heard) + before,
         workspace: copyOf(target.branch),
       });
       let failed = "";
@@ -413,7 +415,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const results = yield* all(order(tasks.slice(0, 8)).map((t) => Effect.gen(function* () {
       yield* Effect.callback((go) => { waiting.push({ needs: t.needs, go }); next(); });
       const r = yield* job(`${l.id} ${kind}${t.key}`, {
-        lane: l.id, label: t.title, files: t.files, difficulty: t.difficulty, wanted: t.model, target, brief: B.worker({ task: t, contract }),
+        lane: l.id, label: t.title, files: t.files, difficulty: t.difficulty, wanted: t.model, target, brief: B.worker({ goal, task: t, contract }),
         tell: (text) => post(l, [{ to: "all", text }]),
       });
       done.add(t.key);
@@ -445,7 +447,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const news = yield* code(`news ${l.id}`, async () => board(id, l.id));
     const after = boss?.thread ? boss : undefined;
     const c = yield* read(`lane check ${l.id}`, "manager", who, B.laneCheck({
-      lane: l, contract, base: main.branch, branch: target.branch, news, others, fresh: !after, menus: B.workerMenus(menus),
+      goal, lane: l, contract, base: main.branch, branch: target.branch, news, others, fresh: !after, menus: B.workerMenus(menus),
       failed: results.filter((r) => !r.ok).map((r) => `${r.id} (${r.label}): ${clip(r.problem)}`),
     }), Shape.Checked, { after, wanted: l.manager });
     yield* code(`post check ${l.id}`, async () => post(l, c.value?.posts));
@@ -459,7 +461,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const m = yield* pick("breaker", "manager", { need: "tests", who: "Harsh test writer", avoid: [lead.m.family] });
     let r = yield* agent.try("breaker", {
       project: root, model: m.model, title: "Harsh test writer", returns: Shape.Evil, timeout: "45 minutes",
-      brief: B.breaker({ goal, contract, acceptance, checks: start.checks }) + standing + B.notebook(start.book.judge),
+      brief: B.breaker({ goal, contract, acceptance, checks: start.checks }) + standing() + B.notebook(start.book.judge),
       workspace: copyOf(main.branch),
     });
     /** `weak`: the feature doesn't exist yet, so tests that pass now prove nothing. */
@@ -520,7 +522,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const m = yield* code(`join ${l.id}`, () => R.mergeInto(main.dir, b.target.branch, `Merge: ${l.title}`));
     if (m.ok) continue;
     const what = `Run \`git merge --no-commit ${b.target.branch}\` in your copy. ${m.problem}. Resolve it so both sides' work is kept.`;
-    const f = yield* job(`untangle ${l.id}`, { label: `Join ${l.title}`, difficulty: "hard", target: main, brief: B.fixer({ contract, what }) });
+    const f = yield* job(`untangle ${l.id}`, { label: `Join ${l.title}`, difficulty: "hard", target: main, brief: B.fixer({ goal, contract, what }) });
     if (!f.ok) unfinished.push(`${l.title} could not be joined: ${clip(f.problem)}`);
   }
 
@@ -547,7 +549,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const passing = Effect.fn(function* (name) {
     let g = yield* gate(name);
     for (let n = 1; !g.ok && n <= 2; n++) {
-      const brief = B.judge({ contract, acceptance, log: g.problem });
+      const brief = B.judge({ goal, contract, acceptance, log: g.problem });
       const j = yield* read(`judge ${name}${n}`, "council", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family] });
       if (!j.value) break;
       const wrong = j.value.wrongTests.filter((w) => w.file.startsWith(R.EVIL + "/"));
@@ -556,7 +558,7 @@ const swarm = Effect.fn(function* (payload, run) {
         wrong.forEach((w) => jot({ kind: "decision", text: `Dropped the hidden test ${w.file}`, why: w.reason, by: "the Judge" })));
       if (j.value.fix) {
         yield* job(`repair ${name}${n}`, {
-          label: "Fix failing checks", difficulty: "hard", target: main, brief: B.fixer({ contract, what: j.value.fix }),
+          label: "Fix failing checks", difficulty: "hard", target: main, brief: B.fixer({ goal, contract, what: j.value.fix }),
           checks: { known: { ...known, test: null } },
         });
       }
@@ -628,7 +630,7 @@ const swarm = Effect.fn(function* (payload, run) {
         }));
         const turn = yield* agent.try(name, {
           project: root, model: who.model, title: label, returns: Shape.Work, timeout: "45 minutes",
-          brief: B.attempt({ goal, contract, ruler, best: show(best), table, angle }) + standing,
+          brief: B.attempt({ goal, contract, ruler, best: show(best), table, angle }) + standing(),
           workspace: copyOf(main.branch),
         });
         return { name, id: who.id, angle, turn };
@@ -697,7 +699,7 @@ const swarm = Effect.fn(function* (payload, run) {
       const tag = n > 1 ? ` ${n}` : "";
       const what = found.map((f, i) => `${i + 1}. ${place(f)}\n   Proof: ${f.proof}`).join("\n");
       const f = yield* job(`fix review${tag}`, {
-        label: "Fix review findings", files: found.map((x) => x.file), difficulty: "hard", target: main, brief: B.fixer({ contract, what }),
+        label: "Fix review findings", files: found.map((x) => x.file), difficulty: "hard", target: main, brief: B.fixer({ goal, contract, what }),
       });
       if (!f.ok) break;
       g = yield* passing(`final${tag}`);
