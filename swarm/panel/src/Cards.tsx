@@ -1,4 +1,5 @@
 // The one card under the swarm: a question, the latest news, or the result.
+import { ArrowUpIcon } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 
 import { Answer } from "./Answer";
@@ -11,60 +12,79 @@ import { useInspectorUi } from "./store";
 import type { SwarmEvent } from "./types";
 import { AiLogo } from "./ui";
 
-/** Answering this leaves it to the team, which then goes with its own first choice. */
+/** Answering this leaves it to the team. From the Questioner it also ends the talk. */
 const SKIP = "You decide";
-const canSkip = (q: Question) => Boolean(q.wait) && q.choices.some((c) => c.value === SKIP);
+/** With this choice, the answer itself goes along as the reason. */
+const OWN_WORDS = "In my own words";
 
-function Ask({ open, runId }: { open: ReadonlyArray<Question>; runId: string }) {
-  const q = open[0]!;
-  const left = open.length - 1;
-  const skippable = open.filter(canSkip);
+function Ask({ q, runId }: { q: Question; runId: string }) {
   const base = useInspectorUi((s) => s.baseUrl);
+  const [words, setWords] = useState("");
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const answer = async (choice: string, to: ReadonlyArray<Question> = [q]) => {
+  const can = (choice: string) => q.choices.some((c) => c.value === choice);
+  const talking = can(OWN_WORDS);
+  const answer = async (choice: string, reason?: string) => {
+    if (!q.wait || sent) return;
     setSent(true);
     setError(null);
-    const all = await Promise.allSettled(
-      to.map((x) => (x.wait ? api.answer(base, runId, x.wait, choice) : Promise.reject())),
-    );
-    if (all.some((r) => r.status === "rejected")) {
+    try {
+      await api.answer(base, runId, q.wait, choice, reason);
+    } catch {
       setSent(false);
       setError("That didn't go through. Try again.");
     }
   };
+  const say = () => void (words.trim() && answer(OWN_WORDS, words.trim()));
   return (
     <section className="m-card m-ask m-rise" aria-label="Question for you">
       <p className="m-q">{q.title}</p>
       <div className="m-stackv">
-        {q.choices.filter((c) => c.value !== SKIP).map((c, i) => (
+        {q.choices.filter((c) => c.value !== SKIP && c.value !== OWN_WORDS).map((c, i) => (
           <button
             key={c.value}
             type="button"
-            className={i === 0 ? "m-btn main" : "m-btn"}
+            // The Questioner doesn't lean to any answer, so none of his stands out.
+            className={i === 0 && !talking ? "m-btn main" : "m-btn"}
             disabled={sent || !q.wait}
             onClick={() => void answer(c.value)}
           >
             {c.label}
           </button>
         ))}
+        {talking ? (
+          <form
+            className="m-box"
+            onSubmit={(e) => {
+              e.preventDefault();
+              say();
+            }}
+          >
+            <textarea
+              rows={1}
+              maxLength={2000}
+              aria-label={OWN_WORDS}
+              placeholder={OWN_WORDS}
+              value={words}
+              disabled={sent}
+              onChange={(e) => setWords(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                say();
+              }}
+            />
+            <button type="submit" className="m-send" aria-label="Answer" disabled={sent || !words.trim()}>
+              <ArrowUpIcon />
+            </button>
+          </form>
+        ) : null}
       </div>
-      {canSkip(q) ? (
+      {can(SKIP) ? (
         <button type="button" className="m-link" disabled={sent} onClick={() => void answer(SKIP)}>
-          Skip, use the best option
+          {talking ? "Enough questions, you decide" : "Skip, you decide"}
         </button>
       ) : null}
-      {skippable.length > 1 ? (
-        <button
-          type="button"
-          className="m-link tight"
-          disabled={sent}
-          onClick={() => void answer(SKIP, skippable)}
-        >
-          Skip all {skippable.length}
-        </button>
-      ) : null}
-      {left > 0 && skippable.length < 2 ? <p className="m-note">{left} more after this</p> : null}
       {error ? (
         <p role="alert" className="m-err">
           {error}
@@ -172,11 +192,10 @@ export function News(props: {
   const { run, events } = props;
   if (run.end?.answer) return <Answer answer={run.end.answer} run={run} />;
   if (run.endedAt) return <Result run={run} onIssues={props.onIssues} />;
-  const open = openQuestions(run);
-  const first = open[0];
-  if (first) return <Ask key={first.id} open={open} runId={props.runId} />;
+  const first = openQuestions(run)[0];
+  if (first) return <Ask key={first.id} q={first} runId={props.runId} />;
 
-  const e = events.findLast((x) => x.type === "said" || x.type === "debate" || x.type === "job");
+  const e = events.findLast((x) => (x.type === "said" && !x.quiet) || x.type === "debate" || x.type === "job");
   if (!e) return null;
   const who = e.type === "said" ? e.who : e.type === "debate" ? e.from : "";
   const model =
