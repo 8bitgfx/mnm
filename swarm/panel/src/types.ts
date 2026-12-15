@@ -251,6 +251,7 @@ export interface SwarmConfig {
   readonly improve?: boolean;
   readonly review?: boolean;
   readonly ask?: boolean;
+  readonly autoUpdate?: boolean;
 }
 
 /** Settings for the next run only. What is left out follows the settings for every run. */

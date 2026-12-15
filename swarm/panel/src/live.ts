@@ -59,6 +59,14 @@ export function startLive(): () => void {
     }, 300);
   };
 
+  const hear = () =>
+    void api
+      .health(base())
+      .then((h) => data().setVersion(h.version ?? null, h.news ?? null))
+      .catch(() => {});
+  // An update can finish while the connection stays open.
+  const newsTimer = setInterval(hear, 300000);
+
   const connect = () => {
     if (stopped) return;
     const url = `${base()}/api/stream`;
@@ -67,10 +75,7 @@ export function startLive(): () => void {
     es.onopen = () => {
       delay = 1000;
       data().setServer("up");
-      void api
-        .health(base())
-        .then((h) => h.version && data().setVersion(h.version))
-        .catch(() => {});
+      hear();
       // Anything could have happened while we were away.
       void refreshRuns()
         .then(loadActiveRun)
@@ -106,6 +111,7 @@ export function startLive(): () => void {
   connect();
   return () => {
     stopped = true;
+    clearInterval(newsTimer);
     if (timer) clearTimeout(timer);
     if (runsTimer) clearTimeout(runsTimer);
     source?.close();
