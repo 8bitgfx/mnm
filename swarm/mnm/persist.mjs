@@ -72,12 +72,28 @@ export async function whyStopped({ run, step, turn, model, allowed }, t3) {
   return { why, ...(why === "limit" && { until: resetIn(`${turn.reason} ${error}`) }), provider: m?.provider ?? model.split(":")[0] };
 }
 
+/** The first moment at which a provider that is used up, or at its limit, comes back. Null when none says. */
+export function resetAfter(now = Date.now()) {
+  let models = [];
+  try { models = readModels({ used: true, now }); } catch {}
+  const ends = models.flatMap((m) => [m.until, m.quota?.left <= 5 ? m.quota.resetsAt : null]).filter((t) => t > now);
+  return ends.length ? Math.min(...ends) : null;
+}
+
 const PROGRESS = new Set(["said", "job", "gate", "plan", "phase", "end", "question"]);
 /** How often a paused run was set going again without getting anywhere since. */
 const triesOf = (events) => {
   let n = 0;
   for (const e of events) if (e.type === "resumed") n++; else if (PROGRESS.has(e.type)) n = 0;
   return n;
+};
+
+/** MnM gave up on it and nothing happened since: it stands still until the user does something. */
+export const gaveUp = (events) => events.findLastIndex((e) => e.state === "gave up") > events.findLastIndex((e) => e.type === "resumed" || PROGRESS.has(e.type));
+/** Until when a run said it waits, in ms, or 0. */
+export const waitsUntil = (events) => {
+  const last = events.findLast((e) => e.type === "wait");
+  return last?.state === "waiting" ? Date.parse(last.until) : 0;
 };
 
 /**

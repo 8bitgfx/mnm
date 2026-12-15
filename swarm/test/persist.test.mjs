@@ -6,6 +6,9 @@ import { after, beforeEach, test } from "node:test";
 import { AGAIN, cause, clock, decideRun, freeAgain } from "../mnm/persist.mjs";
 import { DEFAULTS } from "../mnm/config.mjs";
 import { pause, paused, readModels, resetIn } from "../mnm/providers.mjs";
+import { look } from "../mnm/watch.mjs";
+import { jsonLines, readText } from "../mnm/files.mjs";
+import { note, runFile } from "../mnm/runs.mjs";
 import { provider, sized, swarm, tmp } from "./fake-swarm.mjs";
 
 const HOUR = 3600000, NOW = Date.parse("2026-12-15T12:00:00Z");
@@ -108,4 +111,25 @@ test("cut off by a restart, a worker goes on in its own thread; stopped by the u
 
   const { names } = await swarm({ "1-core add 0": failing("the agent's turn was stopped: interrupted") });
   assert.ok(!names.some((n) => /go on/.test(n)), names.join());
+});
+
+test("the server sets a paused run going again, says when, gives up honestly, and never touches one the user stopped", async () => {
+  const log = (id) => jsonLines(readText(runFile(id))), asked = [];
+  const row = (runId, o) => ({ runId, workflow: "mnm-swarm", status: "paused", detail: "Step broke", updatedAt: new Date(NOW).toISOString(), resumesAt: null, ...o });
+  let rows = [row("aaa"), row("bbb"), row("ccc", { workflow: "other" }), row("ddd", { status: "cancelled" })];
+  for (const id of ["aaa", "bbb", "ccc", "ddd"]) note(id, { type: "start", goal: "g", runId: id });
+  note("bbb", { type: "end", ok: false }); // the user stopped it
+  const t3 = async (a) => { asked.push(a); return JSON.stringify(a[1] === "list" ? rows : {}); };
+  const resumed = () => asked.filter((a) => a[1] === "resume").map((a) => a[2]);
+
+  await look(t3, NOW + 60000); await look(t3, NOW + 120000);
+  assert.deepEqual(resumed(), []);
+  assert.deepEqual(log("aaa").filter((e) => e.type === "wait").map((e) => e.plain), [`Something went wrong, continues at ${clock(NOW + AGAIN[0], NOW)}.`]); // said once
+  let now = NOW;
+  for (const ms of AGAIN) { now += ms; rows = [row("aaa", { updatedAt: new Date(now - ms).toISOString() })]; await look(t3, now); }
+  assert.deepEqual(resumed(), ["aaa", "aaa", "aaa"]);
+  for (let i = 0; i < 3; i++) await look(t3, now + 99 * HOUR);
+  assert.equal(resumed().length, 3);
+  assert.deepEqual(log("aaa").filter((e) => e.state === "gave up").map((e) => /Step broke/.test(e.plain)), [true]);
+  for (const id of ["bbb", "ccc", "ddd"]) assert.ok(!log(id).some((e) => ["wait", "resumed"].includes(e.type)), id);
 });

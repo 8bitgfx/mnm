@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { home, t3Home } from "./mnm/config.mjs";
 import { readJson, readText } from "./mnm/files.mjs";
 import { getTools } from "./mnm/tools.mjs";
+import * as U from "./update.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const T3_HOME = t3Home(), MNM = home();
@@ -16,7 +17,7 @@ const OLDEST = [0, 1, 16]; // the first T3 Code with View > Use Custom Frontend
 const LAYOUT = "apps/web/src/components/AppSidebarLayout.tsx";
 /** What the panel needs to start the server later, when the folder this runs from may be gone. Folders are copied whole. */
 const APP = [
-  "package.json", "swarm/cli.mjs", "swarm/server.mjs", "swarm/setup.mjs", "swarm/mnm-swarm.ts", "swarm/SKILL.md", "swarm/panel.html", "swarm/mnm",
+  "package.json", "swarm/cli.mjs", "swarm/server.mjs", "swarm/setup.mjs", "swarm/update.mjs", "swarm/mnm-swarm.ts", "swarm/SKILL.md", "swarm/panel.html", "swarm/mnm",
   "skills/mnm/scripts/vault.py",
 ];
 
@@ -61,7 +62,15 @@ function fingerprint(dir) {
   return hash.digest("hex").slice(0, 16);
 }
 
-export async function setup(args, { install, ui }) {
+/** `exec`, `tools` and `start` are there for tests: they run commands, download the tools, and use the installed app. */
+export async function setup(args, how) {
+  if (U.updating()) return put(args, how); // the update holds the lock
+  if (!U.lock()) throw new Error("MnM is updating itself right now. Run this again in a few minutes.");
+  try { await put(args, how); } finally { U.unlock(); }
+}
+
+/** Builds first and replaces last, so that the version that is there keeps working when something fails. */
+async function put(args, { install, exec = execSync, tools: download = getTools, start }) {
   const flag = (name) => {
     const i = args.indexOf(name);
     if (i < 0) return null;
@@ -73,7 +82,7 @@ export async function setup(args, { install, ui }) {
   fs.writeFileSync(log, "");
   const run = (cmd, cwd) => {
     try {
-      const out = execSync(cmd, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28, windowsHide: true });
+      const out = exec(cmd, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28, windowsHide: true });
       fs.appendFileSync(log, `> ${cmd}\n${out}\n`);
       return out;
     } catch (e) {
@@ -89,22 +98,12 @@ export async function setup(args, { install, ui }) {
   const dist = path.join(t3code, "apps/web/dist");
   const panel = path.join(SRC, "panel"), print = fingerprint(panel);
 
-  console.log("1/5 Adding the swarm to T3 Code's workflows");
-  install();
-  // The panel starts the server from here. npx may clean up the folder this runs from.
-  const app = path.join(MNM, "app"), top = path.join(SRC, "..");
-  if (path.resolve(top) !== path.resolve(app)) {
-    fs.rmSync(app, { recursive: true, force: true });
-    for (const f of APP) fs.cpSync(path.join(top, f), path.join(app, f), { recursive: true });
-  }
-
-  const taught = teach();
-  if (taught.length) console.log(`  Agents that now know how to use MnM: ${taught.map((a) => a.split("/")[0] === ".config" ? "opencode" : a.slice(1)).join(", ")}`);
-
+  const built = path.join(MNM, "t3-built");
+  fs.rmSync(built, { recursive: true, force: true });
   if (old?.version === version && old.print === print && old.t3code === t3code && fs.existsSync(path.join(dist, "index.html"))) {
-    console.log(`2/5 and 3/5 The panel for T3 Code ${version} is already built`);
+    console.log(`1/5 and 2/5 The panel for T3 Code ${version} is already built`);
   } else {
-    console.log(`2/5 Getting T3 Code ${version} and its parts (a few minutes the first time)`);
+    console.log(`1/5 Getting T3 Code ${version} and its parts (a few minutes the first time)`);
     if (!fs.existsSync(path.join(t3code, ".git"))) {
       if (fs.existsSync(t3code) && fs.readdirSync(t3code).length) {
         throw new Error(`${t3code} is not a T3 Code checkout and not empty. Pass another folder with --t3code.`);
@@ -124,23 +123,44 @@ export async function setup(args, { install, ui }) {
     const pnpm = readJson(path.join(t3code, "package.json"))?.packageManager?.split("+")[0] ?? "pnpm";
     run(`npx -y ${pnpm} install --frozen-lockfile --ignore-scripts --filter "@t3tools/web..."`, t3code);
 
-    console.log("3/5 Building the panel into it (about 3 minutes)");
+    console.log("2/5 Building the panel into it (about 3 minutes)");
     // A copy, because npx may run MnM from a folder that gets cleaned up.
     const work = path.join(MNM, "t3-panel");
     for (const f of ["src", "t3"]) fs.rmSync(path.join(work, f), { recursive: true, force: true });
     for (const f of ["src", "t3", "package.json", "package-lock.json"]) fs.cpSync(path.join(panel, f), path.join(work, f), { recursive: true });
     run("npm ci --ignore-scripts --no-audit --no-fund", work);
-    run(`node "${path.join(work, "t3/build.mjs")}" "${t3code}"`);
-    fs.writeFileSync(stamp, JSON.stringify({ version, print, t3code }, null, 2));
+    run(`node "${path.join(work, "t3/build.mjs")}" "${t3code}" "${built}"`);
   }
 
-  console.log("4/5 Downloading the tools the agents use, into ~/.mnm/tools");
-  const { tools, missing } = await getTools();
+  console.log("3/5 Downloading the tools the agents use, into ~/.mnm/tools");
+  const { tools, missing } = await download();
   const without = missing.length ? `. Could not run here, so agents do without: ${missing.join(", ")}` : "";
   console.log(`  Ready: ${tools.map((t) => t.name).join(", ") || "none"}${without}`);
 
-  console.log("5/5 Starting the panel's server");
-  await ui(["--background"]);
+  // A build takes minutes. A run that started meanwhile must not get its workflow changed under it.
+  if (U.updating() && await U.running()) { process.exitCode = U.BUSY; return; }
+  console.log("4/5 Adding the swarm to T3 Code's workflows, and starting the panel's server");
+  // The panel starts the server from here. npx may clean up the folder this runs from.
+  const app = path.join(MNM, "app"), top = path.join(SRC, "..");
+  const from = U.updating() ? { commit: process.env.MNM_UPDATE, clean: true } : await U.sourceOf(top);
+  await U.swap(app, {
+    workflow: install, run: start,
+    fill(to) {
+      for (const f of path.resolve(top) === path.resolve(app) ? fs.readdirSync(app) : APP) fs.cpSync(path.join(top, f), path.join(to, f), { recursive: true });
+      if (path.resolve(top) !== path.resolve(app)) fs.writeFileSync(path.join(to, "installed.json"), JSON.stringify(from, null, 2));
+    },
+  });
+  const taught = teach();
+  if (taught.length) console.log(`  Agents that now know how to use MnM: ${taught.map((a) => a.split("/")[0] === ".config" ? "opencode" : a.slice(1)).join(", ")}`);
+
+  console.log("5/5 Putting the panel in its place");
+  if (fs.existsSync(built)) {
+    fs.rmSync(U.aside(), { recursive: true, force: true });
+    await U.move(built, U.aside());
+    fs.writeFileSync(stamp, JSON.stringify({ version, print, t3code }, null, 2));
+  }
+  if (!U.updating()) U.showPanel();
+  U.settled();
 
   const menu = process.platform === "darwin" ? "" : " (tap Alt to see the menu)";
   const left = [`In T3 Code choose View > Use Custom Frontend${menu}, paste this folder, then click Trust and Use:\n     ${dist}`];
