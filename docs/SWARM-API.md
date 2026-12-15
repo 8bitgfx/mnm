@@ -33,7 +33,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 
 | Route | Does |
 | :--- | :--- |
-| `GET /api/health` | `{ ok, version, build, news }`. `news` is the one line to show about updates, or null |
+| `GET /api/health` | `{ ok, version, build, news, workflows }`. `news` is the one line to show about updates, or null. `workflows` is false while Workflows is off in T3 Code, null when nobody can tell |
 | `POST /api/quit` | Stops the server, so that an update can start the new one |
 | `GET /api/runs` | `[{ id, runId, goal, project, startedAt, endedAt, phase, ok, waiting, mode }]`, newest first. `waiting` counts the questions still open |
 | `GET /api/runs/:id` | `{ id, events }` |

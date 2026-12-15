@@ -37,7 +37,8 @@ const enc = encodeURIComponent;
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
 export const api = {
-  health: (base: string) => call<{ version?: string; news?: string | null }>(base, "/api/health"),
+  health: (base: string) =>
+    call<{ version?: string; news?: string | null; workflows?: boolean | null }>(base, "/api/health"),
   runs: (base: string) => call<RunSummary[]>(base, "/api/runs"),
   run: (base: string, id: string) =>
     call<{ id: string; events: SwarmEvent[] }>(base, `/api/runs/${enc(id)}`),
