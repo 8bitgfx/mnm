@@ -21,6 +21,7 @@ const PARTS: ReadonlyArray<Part> = [
   { name: "Debate the plan", about: "Others try to find holes in it", get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
   { name: "Hidden tests", about: "Catch work that only looks done", get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
   { name: "Managers check their part", about: "And order one round of fixes", get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
+  { name: "Beat the score", about: "When the goal is a number", get: (c) => c.improve, set: (improve) => ({ improve }) },
   { name: "Final review", about: "Fresh eyes look for mistakes", get: (c) => c.review, set: (review) => ({ review }) },
 ];
 

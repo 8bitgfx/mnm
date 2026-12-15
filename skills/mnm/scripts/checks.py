@@ -6,7 +6,8 @@ audit.py covers ML data. These checks wrap the community tools each field alread
 JSONL receipts, so ledger.py can gate on them. Python 3.9+ stdlib only.
 
 Subcommands:
-  checks.py lean-check    --project DIR --file Proofs.lean --theorems main_thm,lemma2 [--allow-axioms Lean.ofReduceBool] [--lean-cmd "lake env lean"] [--audit-log ...]
+  checks.py lean-check    --project DIR --file Proofs.lean --theorems main_thm,lemma2 [--allow-axioms Lean.ofReduceBool] [--lean-cmd "lake env lean"] [--expect "main_thm := <statement>"] [--audit-log ...]
+  checks.py counterexample --file claims.py [--target func] [--seconds 20] [--audit-log ...]   (functions with pre:/post: docstrings, solved by CrossHair)
   checks.py bench-compare --base base.json|txt --cand cand.json|txt [--goal min|max] [--min-effect 0.02] [--audit-log ...]
   checks.py equivalence   --base out_a --cand out_b [--field out] [--rtol 1e-9] [--atol 0] [--audit-log ...]
   checks.py power         --effect 0.3 [--n 40] [--alpha 0.05] [--power 0.8] [--design two-sample|paired] [--audit-log ...]
@@ -27,6 +28,7 @@ import math
 import os
 import random
 import re
+import secrets
 import shlex
 import shutil
 import statistics
@@ -68,6 +70,46 @@ def _theorem_statements(src: str, names: Sequence[str]) -> dict:
     return out
 
 
+_LEAN_TOKEN = re.compile(
+    r"«[^»\n]*»"                                   # a quoted name: def «/-» is a name, not a comment
+    r'|(?<![\w.])r(?P<h>#*)"[\s\S]*?"(?P=h)'         # a raw string
+    r'|"(?:\\[\s\S]|[^"\\])*"'
+    r"|(?<![\w'!?»])'(?:\\[^\n]{1,8}?|[^\\'\n])'"   # a character: '"' does not open a string
+    r"|--[^\n]*|/-")
+
+
+def _lean_code(src: str) -> str:
+    """The source as Lean reads it, without comments, strings and quoted names, so nothing can hide in them."""
+    out, i = [], 0
+    while True:
+        m = _LEAN_TOKEN.search(src, i)
+        if not m:
+            return "".join(out) + src[i:]
+        out.append(src[i:m.start()] + " ")
+        i = m.end()
+        if m.group(0) == "/-":  # comments nest
+            depth = 1
+            while depth:
+                n = re.compile(r"/-|-/").search(src, i)
+                if not n:
+                    return "".join(out)
+                depth += 1 if n.group(0) == "/-" else -1
+                i = n.end()
+
+
+# Ways to make a proof check pass without proving anything. Code that runs while Lean compiles can print a
+# forged report or change what the checking commands mean, so it has to live in another file.
+LEAN_LOOPHOLES = (
+    (r"\bsorry\b", "sorry"), (r"\badmit\b", "admit"),
+    (r"(?<![\w.])axiom\s", "new axiom declared"),
+    (r"debug\.skipKernelTC", "kernel type check disabled"),
+    (r"\bimplemented_by\b", "implemented_by swaps the checked definition"),
+    (r"#eval\b|(?<![\w.])(?:run_cmd|run_elab|run_meta|run_tac|initialize|builtin_initialize)\b|\bby_elab\b", "code that runs during the check: move it to another file"),
+    (r"(?<![\w.])(?:macro|macro_rules|syntax|declare_syntax_cat|elab|elab_rules|simproc|simproc_decl)\b(?!\s*:=)", "a macro or new syntax in the checked file: move it to another file"),
+    (r"#exit\b", "#exit hides the rest of the file"),
+)
+
+
 def cmd_lean_check(args: argparse.Namespace) -> None:
     project = Path(args.project).resolve()
     src_path = (project / args.file) if not Path(args.file).is_absolute() else Path(args.file)
@@ -86,17 +128,22 @@ def cmd_lean_check(args: argparse.Namespace) -> None:
         _emit(args, out)
         return
 
-    # Escape hatches that make a proof check pass without proving anything.
-    loopholes = []
-    code = re.sub(r"--[^\n]*|/-.*?-/", "", src, flags=re.S)
-    for pat, why in ((r"\bsorry\b", "sorry"), (r"\badmit\b", "admit"),
-                     (r"^\s*axiom\s+\w+", "new axiom declared"),
-                     (r"debug\.skipKernelTC", "kernel type check disabled"),
-                     (r"@\[implemented_by", "implemented_by swaps the checked definition")):
-        if re.search(pat, code, re.M):
-            loopholes.append(why)
+    code = _lean_code(src)
+    loopholes = [why for pat, why in LEAN_LOOPHOLES if re.search(pat, code)]
 
-    probe = src.rstrip() + "\n\n" + "\n".join(f"#print axioms {t}" for t in theorems) + "\n"
+    # What Lean says after a random marker is ours. Anything printed before it may be forged by the file itself.
+    marker = "mnm-" + secrets.token_hex(12)
+    expected = []
+    for e in args.expect or []:
+        name, sep, statement = e.partition(":=")
+        if not sep or name.strip() not in theorems or not statement.strip():
+            print(f"ERROR: --expect must be '<one of --theorems> := <statement>', got {e!r}", file=sys.stderr)
+            sys.exit(1)
+        expected.append((name.strip(), " ".join(statement.split())))
+    if expected:
+        out["expected"] = dict(expected)
+    probe = "\n".join([src.rstrip(), "", f'#print "{marker}"', *(f"#print axioms {t}" for t in theorems),
+                       *(f"example : ({s}) := @{n}" for n, s in expected), ""])
     fd, tmp = tempfile.mkstemp(suffix=".lean", prefix="_mnm_check_", dir=str(src_path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -115,20 +162,23 @@ def cmd_lean_check(args: argparse.Namespace) -> None:
             pass
 
     errors = [ln.strip() for ln in log.splitlines() if ": error" in ln][:10]
-    if "declaration uses 'sorry'" in log:
+    if re.search(r"declaration uses ['`]?sorry", log):
         loopholes.append("sorry (reported by Lean)")
+    before, found, report = log.partition(marker)
+    if not found and not errors:
+        errors.append("Lean never reached the end of the file, so nothing was checked")
     allowed = STANDARD_AXIOMS | {a.strip() for a in args.allow_axioms.split(",") if a.strip()}
     axioms, extra = {}, {}
     for t in theorems:
         short = re.escape(t)
-        m = re.search(rf"'{short}' depends on axioms: \[(.*?)\]", log, re.S)
+        m = re.search(rf"'{short}' depends on axioms: \[(.*?)\]", report, re.S)
         if m:
             used = [a.strip() for a in m.group(1).replace("\n", " ").split(",") if a.strip()]
             axioms[t] = used
             bad = [a for a in used if a not in allowed]
             if bad:
                 extra[t] = bad
-        elif re.search(rf"'{short}' does not depend on any axioms", log):
+        elif re.search(rf"'{short}' does not depend on any axioms", report):
             axioms[t] = []
         else:
             errors.append(f"no axiom report for '{t}' (unknown name?)")
@@ -140,6 +190,45 @@ def cmd_lean_check(args: argparse.Namespace) -> None:
     else:
         out.update(verdict="PASS", reason="Kernel-checked with standard axioms only. Still check that each statement says what the claim says.")
     _emit(args, out, {"source": str(src_path)})
+
+
+# ---------------------------------------------------------------- counterexample
+
+def cmd_counterexample(args: argparse.Namespace) -> None:
+    """CrossHair solves for an input that breaks a contract. Random tests miss rare ones, such as two keys that collide."""
+    src = Path(args.file).resolve()
+    out = {"check": "counterexample", "target": args.target or str(src), "seconds_per_condition": args.seconds}
+    if not src.exists():
+        print(f"ERROR: {src} not found", file=sys.stderr)
+        sys.exit(1)
+    # As a module, so that the command also works in a container that only sees this folder.
+    target = src.stem + (f".{args.target}" if args.target else "")
+    cmd = f"{args.crosshair_cmd} check --report_all --per_condition_timeout {args.seconds} {target}"
+    files = {"source": str(src)}
+    try:
+        proc = subprocess.run(cmd, shell=True, cwd=str(src.parent), capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=args.timeout, **NO_WINDOW)
+        log = (proc.stdout or "") + (proc.stderr or "")
+    except subprocess.TimeoutExpired:
+        out.update(verdict="INCONCLUSIVE", reason=f"CrossHair did not finish in {args.timeout}s")
+        _emit(args, out, files)
+        return
+    said = [m.groups() for m in re.finditer(r"^.*?:(\d+): (error|warning|info): (.*)$", log, re.M)]
+    broken = [f"line {n}: {t.strip()}" for n, kind, t in said if kind == "error"]
+    open_ = [f"line {n}: {t.strip()}" for n, kind, t in said if kind != "error" and not t.startswith("Confirmed over all paths")]
+    confirmed = len(said) - len(broken) - len(open_)
+    out.update(counterexamples=broken[:10], undecided=open_[:10], confirmed=confirmed)
+    if broken:
+        out.update(verdict="KILL", reason=f"Breaks on a concrete input: {broken[0]}")
+    elif not said:
+        why = log.strip().splitlines()[-1:] or ["it printed nothing"]
+        out.update(verdict="INCONCLUSIVE", reason=f"CrossHair checked nothing ({why[0][:200]}). The file needs functions with a contract "
+                   "(`pre:` and `post:` lines in the docstring). If the program itself is blocked or missing, run it in a container through --crosshair-cmd.")
+    elif open_:
+        out.update(verdict="INCONCLUSIVE", reason=f"No counterexample, but {len(open_)} of {len(said)} could not be decided. That is not a pass.")
+    else:
+        out.update(verdict="PASS", reason=f"All {confirmed} held on every path within their stated preconditions. This says nothing outside them, and it is not a general proof.")
+    _emit(args, out, files)
 
 
 # ---------------------------------------------------------------- bench-compare
@@ -768,11 +857,21 @@ def main() -> None:
     pl.add_argument("--project", default=".", help="Lake project root")
     pl.add_argument("--file", required=True, help="Lean file holding the theorems (relative to --project)")
     pl.add_argument("--theorems", required=True, help="Comma-separated theorem names to check")
+    pl.add_argument("--expect", action="append", help="'main_thm := <statement>': what the theorem must say, written by someone who did not write the proof. Repeatable")
     pl.add_argument("--allow-axioms", default="", help="Extra axioms to accept, e.g. Lean.ofReduceBool for native_decide")
     pl.add_argument("--lean-cmd", default="lake env lean")
     pl.add_argument("--timeout", type=int, default=900)
     pl.add_argument("--audit-log", default=None)
     pl.set_defaults(func=cmd_lean_check)
+
+    px = sub.add_parser("counterexample", help="Solve for an input that breaks a Python contract, with CrossHair")
+    px.add_argument("--file", required=True, help="Python file whose functions have `pre:` and `post:` lines in their docstring")
+    px.add_argument("--target", default=None, help="One function or class in that file")
+    px.add_argument("--seconds", type=int, default=20, help="Time for each condition")
+    px.add_argument("--crosshair-cmd", default="uvx --from crosshair-tool crosshair")
+    px.add_argument("--timeout", type=int, default=900)
+    px.add_argument("--audit-log", default=None)
+    px.set_defaults(func=cmd_counterexample)
 
     pb = sub.add_parser("bench-compare", help="Is the candidate really faster? Bootstrap CI on hyperfine JSON or raw samples")
     pb.add_argument("--base", required=True)

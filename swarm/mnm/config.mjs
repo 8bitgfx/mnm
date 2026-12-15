@@ -25,6 +25,7 @@ export const DEFAULTS = {
   council: { debate: true, effort: { quick: "medium", small: "medium", normal: "high" } }, // quick: Questioner and Scout; large jobs use effort.council
   harshTests: true, // hidden tests by another model family
   laneReview: true, // each manager checks its finished part
+  improve: true, // when the goal is a number, let several agents try to beat the score
   review: true, // reviewers read the finished work
   ask: true, // may ask the user questions; off means the team decides
   size: "auto", // or small, normal, large

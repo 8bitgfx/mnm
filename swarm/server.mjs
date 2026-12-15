@@ -36,7 +36,7 @@ const SCHEMA = {
   effort: { council: str(20), manager: str(20), worker: { easy: str(20), medium: str(20), hard: str(20) } },
   quotaFloor: { council: pct, manager: pct, worker: pct },
   providers: (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && typeof x === "boolean"),
-  freeModels: bool, harshTests: bool, laneReview: bool, review: bool, ask: bool, council: { debate: bool },
+  freeModels: bool, harshTests: bool, laneReview: bool, improve: bool, review: bool, ask: bool, council: { debate: bool },
   size: (v) => ["auto", "small", "normal", "large"].includes(v),
   only: list,
   off: (v) => Array.isArray(v) && v.length <= 2000 && v.every(str()),

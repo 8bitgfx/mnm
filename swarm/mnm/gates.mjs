@@ -43,19 +43,21 @@ export function detect(dir) {
 }
 
 /**
- * A check that passed on exactly these files needs no second run: same git tree, same command, same Node, nothing
- * uncommitted. Only passes are kept, for a week, so a failure is always looked at again.
+ * A check that passed on exactly these files needs no second run: same git tree, same command, same Node, same
+ * installed packages and .env files, nothing uncommitted. Passes are kept for a day. One failure on the same files
+ * cancels them for good: a check that fails now and then must never turn into a pass that sticks.
  */
 async function proven(dir, cmd) {
   const tree = await git(dir, "status", "--porcelain").then((s) => (s ? null : git(dir, "rev-parse", "HEAD^{tree}"))).catch(() => null);
   if (!tree) return { hit: false, keep() {} };
-  const at = path.join(home(), "passes", crypto.createHash("sha256").update(`${tree}|${cmd}|${process.version}|${process.platform}`).digest("hex").slice(0, 32));
+  const outside = ["node_modules/.package-lock.json", "node_modules/.modules.yaml", ...fs.readdirSync(dir).filter((f) => f.startsWith(".env")).sort()].map((f) => `${f}:${read(dir, f)}`).join("\n");
+  const at = path.join(home(), "passes", crypto.createHash("sha256").update(`${tree}|${cmd}|${process.version}|${process.platform}|${outside}`).digest("hex").slice(0, 32));
   let hit = false;
-  try { hit = Date.now() - fs.statSync(at).mtimeMs < 7 * 86400000; } catch {}
-  return { hit, keep() {
+  try { hit = Date.now() - fs.statSync(at).mtimeMs < 86400000 && !fs.existsSync(`${at}.failed`); } catch {}
+  return { hit, keep(ok) {
     fs.mkdirSync(path.dirname(at), { recursive: true });
-    for (const f of fs.readdirSync(path.dirname(at))) { const p = path.join(path.dirname(at), f); if (Date.now() - fs.statSync(p).mtimeMs > 7 * 86400000) fs.rmSync(p, { force: true }); }
-    fs.writeFileSync(at, cmd);
+    for (const f of fs.readdirSync(path.dirname(at))) { const p = path.join(path.dirname(at), f); try { if (Date.now() - fs.statSync(p).mtimeMs > 2 * 86400000) fs.rmSync(p, { force: true }); } catch {} }
+    fs.writeFileSync(ok ? at : `${at}.failed`, cmd);
   } };
 }
 
@@ -98,8 +100,9 @@ export function problems(out, dir = "") {
  * Runs every check. `known` says what failed before the swarm started: { check: names of its failing tests or lint problems, or null when
  * the output names none }. Those are reported, not blamed, but one that is only there now is. `expect` lists checks that must still be there.
  * `only` runs just the extra checks. `first` names the one that failed last time: it goes first, and if it still fails the rest can wait.
+ * `real` runs everything for real, whatever passed before: the finished work deserves that.
  */
-export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", timeout } = {}) {
+export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, timeout } = {}) {
   const { checks: all, setup } = detect(dir), checks = only ? [] : all;
   for (const s of setup) {
     if (s.unless && has(dir, s.unless)) continue;
@@ -111,8 +114,8 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
   const queue = [...checks, ...extra].sort((a, b) => (b.name === first) - (a.name === first));
   for (const c of queue) {
     const past = await proven(dir, c.cmd);
-    const r = past.hit ? { ok: true, out: "" } : await sh(c.cmd, dir, { timeout });
-    if (r.ok && !past.hit) past.keep();
+    const r = past.hit && !real ? { ok: true, out: "" } : await sh(c.cmd, dir, { timeout });
+    if (!r.ok || !past.hit) past.keep(r.ok);
     const names = r.ok ? [] : (/^(lint|types|build)$/.test(c.name) ? problems : failing)(r.out, dir), before = known[c.name];
     const fresh = before?.length && names.length ? names.filter((n) => !before.includes(n)) : [];
     results.push({ name: c.name, cmd: c.cmd, ok: r.ok, known: !r.ok && c.name in known && !fresh.length, failing: names.length ? names : null,

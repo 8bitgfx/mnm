@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { added, doubles, reach, search, symbols, twins } from "../mnm/code.mjs";
 import { runChecks } from "../mnm/gates.mjs";
-import { squeeze } from "../mnm/squeeze.mjs";
+import { matches, outline, seek, squeeze } from "../mnm/squeeze.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-code-"));
 process.env.MNM_HOME = path.join(tmp, "home");
@@ -86,4 +86,31 @@ test("a lint that already failed excuses its old problems, not new ones", async 
   assert.deepEqual(known, { lint: ["a.js: bad name"] });
   put(d, { "found.txt": "a.js:7:1: bad name" }); assert.ok((await runChecks(d, { known })).ok);
   put(d, { "found.txt": "a.js:7:1: bad name\na.js:9:1: bad name" }); assert.ok(!(await runChecks(d, { known })).ok);
+});
+
+test("a check that fails now and then never becomes a pass that sticks, and the finished work is checked for real", async () => {
+  const d = repo({ "x.txt": "flaky" }), log = path.join(tmp, "flaky"), at = log.replace(/\\/g, "/");
+  fs.writeFileSync(log, "");
+  const cmd = `node -e "fs.appendFileSync('${at}','x');process.exit(fs.readFileSync('${at}','utf8').length%2)"`;
+  const go = (o) => runChecks(d, { extra: [{ name: "c", cmd }], ...o }).then((r) => r.ok);
+  assert.deepEqual([await go(), await go(), await go(), await go()], [false, true, false, true]);
+  const e = repo({ "y.txt": "fine" }), ran = path.join(tmp, "real"), ok = { extra: [{ name: "c", cmd: `node -e "fs.appendFileSync('${ran.replace(/\\/g, "/")}','x')"` }] };
+  await runChecks(e, ok); await runChecks(e, ok); await runChecks(e, { ...ok, real: true });
+  assert.equal(fs.readFileSync(ran, "utf8"), "xx");
+});
+
+test("a shortened list of matches still names every file, JSON shows its make-up, and a log search finds the best lines", () => {
+  const out = Array.from({ length: 900 }, (_, i) => `src/f${i % 30}.js:${i}:const old = api(${i}); // ${"x".repeat(60)}`).join("\n"), short = matches(out, 4000);
+  assert.ok(short.length < 5000); assert.match(short, /900 lines in 30 files/);
+  for (let i = 0; i < 30; i++) assert.match(short, new RegExp(`src/f${i}\\.js \\(30\\)`));
+  assert.equal(matches("a.js:1:x"), "a.js:1:x");
+  assert.match(outline(JSON.stringify({ rows: Array.from({ length: 500 }, (_, i) => ({ id: i, name: "n" })) })), /rows: list of 500: \{ id: number, name: text \}[\s\S]*First 3 of 500 rows/);
+  assert.equal(outline("not json"), null);
+  assert.match(seek(`${"noise\n".repeat(50)}database refused\n${"the connection\n".repeat(300)}`, ["database", "connection"], 60), /^51: database refused/);
+});
+
+test("arrow functions over several lines and conftest fixtures are seen", async () => {
+  assert.equal(symbols("a.ts", "export const makePlan = (\n  a: string,\n  b: number,\n) => {\n  return a + b;\n};\n")[0]?.name, "makePlan");
+  const d = repo({ "lib.py": "x = 1", "tests/conftest.py": "import lib", "tests/test_a.py": "def test_a(db): pass", "other/test_b.py": "" });
+  assert.deepEqual((await reach(d, ["lib.py"])).filter((f) => f.includes("test_")), ["tests/test_a.py"]);
 });

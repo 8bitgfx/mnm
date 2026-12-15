@@ -13,7 +13,7 @@ const HEADS = {
   js: [/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([\w$]+)\s*(?:<[^(]*>)?\(/,
     /^\s*(?:export\s+)?(?:const|let|var)\s+([\w$]+)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*(?::\s*[^=]+)?=>|[\w$]+\s*=>|<[^(]*>\s*\()/,
     /^\s+(?:(?:public|private|protected|static|override|async|get|set)\s+)*\*?#?([\w$]+)\s*(?:<[^(]*>)?\([^;]*\)\s*(?::\s*[^{=;]+)?\{\s*(?:\/\/.*)?$/],
-  py: [/^\s*(?:async\s+)?def\s+(\w+)\s*\(/],
+  py: [/^\s*(?:async\s+)?def\s+(\w+)\s*(?:\[[^\]]*\])?\(/],
   go: [/^func\s+(?:\([^)]*\)\s*)?(\w+)\s*(?:\[[^\]]*\])?\(/],
   rs: [/^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+|async\s+|unsafe\s+)*fn\s+(\w+)/],
   lua: [/^\s*(?:local\s+)?function\s+([\w.:]+)\s*\(/, /^\s*(?:local\s+)?([\w.]+)\s*=\s*function\s*\(/],
@@ -64,7 +64,9 @@ export function symbols(file, text) {
   if (!lang || text.length > 600000) return [];
   const raw = text.split("\n"), lines = blank(text, lang).split("\n"), out = [];
   for (let i = 0; i < lines.length; i++) {
-    const name = HEADS[lang].map((re) => re.exec(lines[i])?.[1]).find(Boolean), type = name ? null : TYPES[lang].exec(lines[i])?.[1];
+    // An arrow function may list its parameters over several lines.
+    const head = lang === "js" && /=\s*(?:async\s*)?(?:<[^>]*>)?\([^)]*$/.test(lines[i]) ? lines.slice(i, i + 25).join(" ") : lines[i];
+    const name = HEADS[lang].map((re) => re.exec(head)?.[1]).find(Boolean), type = name ? null : TYPES[lang].exec(lines[i])?.[1];
     if ((!name && !type) || NOT_NAMES.has(name)) continue;
     const end = name ? endOf(lines, i, lang) : i;
     let d = i - 1; while (d >= 0 && /^\s*(\/\/|\/?\*|#|--|@)/.test(raw[d])) d--;
@@ -202,6 +204,8 @@ export async function reach(dir, changed) {
       }
     }
   }
+  // pytest hands a conftest.py to every test beside or below it, without an import.
+  for (const f of files.keys()) if (/(^|\/)conftest\.py$/.test(f)) for (const t of files.keys()) if (isTest(t) && t.startsWith(f.slice(0, -"conftest.py".length))) use(t, f);
   const seen = new Set(changed), queue = [...changed];
   for (const f of queue) for (const u of users.get(f) ?? []) if (!seen.has(u)) { seen.add(u); queue.push(u); }
   return queue.filter((f) => isTest(f) && files.has(f));

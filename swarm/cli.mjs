@@ -39,7 +39,7 @@ async function models() {
   console.log(Object.keys(aa).length ? `\nBenchmarks: ${credits().join("; ")}` : "\nNo benchmark data. Add a free Artificial Analysis key named AA_API_KEY.");
 }
 
-const PARTS = { questions: { ask: false }, debate: { council: { debate: false } }, tests: { harshTests: false }, checks: { laneReview: false }, review: { review: false }, free: { freeModels: false } };
+const PARTS = { questions: { ask: false }, debate: { council: { debate: false } }, tests: { harshTests: false }, checks: { laneReview: false }, review: { review: false }, score: { improve: false }, free: { freeModels: false } };
 
 async function start(args) {
   const flag = (name) => { const i = args.indexOf(name); if (i < 0) return null; const [, v] = args.splice(i, 2); if (!v) throw new Error(`${name} needs a value`); return v; };

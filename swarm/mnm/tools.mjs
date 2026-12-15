@@ -1,6 +1,6 @@
 // Programs the agents can count on. Setup downloads them into ~/.mnm/tools at fixed versions, so nothing global changes.
 // Each is tried once; one that can't run here (blocked, or no download for this computer) is left out and said out loud.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { home } from "./config.mjs";
@@ -8,7 +8,7 @@ import { sh } from "./shell.mjs";
 
 export const TOOLS = [
   { name: "rg", npm: "@vscode/ripgrep@1.18.0", file: "rg", use: "rg <pattern>: fast text search that skips ignored files" },
-  { name: "ast-grep", npm: "@ast-grep/cli@0.51.4", file: "ast-grep", use: "ast-grep run -p \"foo($A)\" -l ts [-r \"bar($A)\"]: finds or rewrites code by its shape, everywhere at once" },
+  { name: "ast-grep", npm: "@ast-grep/cli@0.51.4", file: "ast-grep", use: "ast-grep run -p \"foo($A)\" -l ts [-r \"bar($A)\"]: finds code by its shape. With -r and -U it changes every place at once: much cheaper than editing many files by hand" },
   { name: "oxlint", npm: "oxlint@1.98.0", js: "oxlint/bin/oxlint", use: "oxlint <files>: finds real mistakes in JavaScript and TypeScript, no setup needed" },
   { name: "ruff", pip: "ruff==0.17.7", file: "ruff", use: "ruff check <files>: the same for Python" },
   { name: "jscpd", npm: "jscpd@5.4.3", js: "jscpd/run-jscpd.js", use: "jscpd --ignore-identifiers --reporters ai --no-tips <folder>: copied code, in any language" },
@@ -24,8 +24,16 @@ export function ready() { try { return JSON.parse(fs.readFileSync(listFile(), "u
 export function use(name, args, cwd, { timeout = 120000 } = {}) {
   const t = ready().find((x) => x.name === name);
   if (!t) return Promise.resolve({ ok: false, code: -1, missing: true, out: `${name} is not available on this computer.` });
-  return new Promise((done) => execFile(t.run[0], [...t.run.slice(1), ...args], { cwd, timeout, windowsHide: true, maxBuffer: 1 << 26 }, (e, out, err) =>
-    done({ ok: !e, code: e ? (typeof e.code === "number" ? e.code : -1) : 0, out: `${out}${err}` })));
+  return new Promise((done) => {
+    // No input at all: given an open pipe, ripgrep without a folder waits for text on it forever.
+    const p = spawn(t.run[0], [...t.run.slice(1), ...args], { cwd, timeout, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const out = [], err = [];
+    let size = 0;
+    const add = (to) => (b) => { if ((size += b.length) < 1 << 26) to.push(b); };
+    p.stdout.on("data", add(out)); p.stderr.on("data", add(err));
+    p.on("error", (e) => done({ ok: false, code: -1, out: e.message }));
+    p.on("close", (code) => done({ ok: code === 0, code: code ?? -1, out: Buffer.concat([...out, ...err]).toString() + (code === null ? `\n[stopped after ${timeout / 1000}s]` : "") }));
+  });
 }
 
 function find(at, name) {

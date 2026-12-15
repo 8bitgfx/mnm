@@ -47,7 +47,8 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   const rows = full.length || !only.length ? full : able.filter((m) => m.quota.left > 0);
   for (const r of rows) {
     r.effort = pickEffort(r.efforts, wanted, r.quota && r.quota.left < floor * 2 ? 1 : 0);
-    r.own = record[`${r.id}|${difficulty}`] ?? null;
+    // Passing building jobs says nothing about judging work. Whoever judges is measured by how often a second reviewer agreed.
+    r.own = record[`${r.id}|${role === "worker" || difficulty === "hard" ? difficulty : "review"}`] ?? null;
     r.role = role;
     r.need = need;
     r.aa = benchmarksFor(aa, r.model, r.effort); // the listing for the reasoning level we will actually use
