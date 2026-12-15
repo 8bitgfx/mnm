@@ -39,6 +39,17 @@ export const matches = (pattern: string, model: string) =>
     "i",
   ).test(model);
 
+export const isOff = (config: SwarmConfig, id: string) =>
+  (config.off ?? []).some((p) => matches(p, id) || matches(p, slug(id)));
+
+/** The off list after switching one model of one provider. `ids` are all the models there are. */
+export function switchModel(off: ReadonlyArray<string>, ids: ReadonlyArray<string>, id: string, on: boolean): string[] {
+  if (!on) return [...new Set([...off, id])];
+  const hit = (p: string, m: string) => matches(p, m) || matches(p, slug(m));
+  // A pattern that covers more than this model keeps covering the others.
+  return [...new Set(off.flatMap((p) => (hit(p, id) ? ids.filter((m) => m !== id && hit(p, m)) : [p])))];
+}
+
 /** The role's list after switching one model. Patterns for models that aren't here now are kept. */
 export function toggleModel(
   list: ReadonlyArray<string>,
@@ -65,6 +76,8 @@ function mergeConfig<T>(old: T, change: DeepPartial<T>): T {
   return out as T;
 }
 
+export const providerOf = (m: { id: string; provider?: string }) => m.provider ?? m.id.split(":")[0] ?? "";
+
 export function Settings({ onClose }: { onClose: () => void }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const selectRun = useInspectorUi((s) => s.selectRun);
@@ -73,6 +86,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const runs = useInspectorData((s) => s.runs);
   const setConfig = useInspectorData((s) => s.setConfig);
   const [role, setRole] = useState<string | null>(null);
+  const [company, setCompany] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
   const save = (partial: DeepPartial<SwarmConfig>) => {
@@ -110,7 +124,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const usable = [
     ...new Map(
       models.models
-        .filter((m) => on.has(m.provider ?? m.id.split(":")[0] ?? ""))
+        .filter((m) => on.has(providerOf(m)) && !isOff(config, m.id))
         .map((m) => [slug(m.id), m] as const),
     ).values(),
   ];
@@ -148,21 +162,64 @@ export function Settings({ onClose }: { onClose: () => void }) {
 
       <h3 className="m-group">Your AIs, and the % you have left</h3>
       <div className="m-list">
-        {listed.map((p) => (
-          <div key={p.id} className="m-row">
-            <AiLogo model={p.id} size={34} />
-            <span className="grow">
-              {p.name}
-              {p.note ? <small>{p.note}</small> : null}
-            </span>
-            {p.quota ? <Gauge percent={Math.round(p.quota.left)} /> : null}
-            <Switch
-              on={on.has(p.id)}
-              label={p.name ?? p.id}
-              onChange={(v) => save({ providers: { [p.id]: v } })}
-            />
-          </div>
-        ))}
+        {listed.map((p) => {
+          const theirs = models.models.filter((m) => providerOf(m) === p.id);
+          const active = theirs.filter((m) => !isOff(config, m.id));
+          const open = company === p.id && on.has(p.id);
+          return (
+            <Fragment key={p.id}>
+              <div className="m-row">
+                <button
+                  type="button"
+                  className="m-open"
+                  aria-expanded={open}
+                  disabled={!on.has(p.id) || !theirs.length}
+                  onClick={() => setCompany(open ? null : p.id)}
+                >
+                  <AiLogo model={p.id} size={34} />
+                  <span className="grow">
+                    {p.name}
+                    {p.note ? <small>{p.note}</small> : null}
+                    {on.has(p.id) && theirs.length ? (
+                      <small>
+                        {active.length === theirs.length
+                          ? `${theirs.length} ${theirs.length === 1 ? "model" : "models"}`
+                          : `${active.length} of ${theirs.length} models on`}
+                      </small>
+                    ) : null}
+                  </span>
+                  {on.has(p.id) && theirs.length ? <ChevronRightIcon className="chev" /> : null}
+                </button>
+                {p.quota ? <Gauge percent={Math.round(p.quota.left)} /> : null}
+                <Switch
+                  on={on.has(p.id)}
+                  label={p.name ?? p.id}
+                  onChange={(v) => save({ providers: { [p.id]: v } })}
+                />
+              </div>
+              <div className="m-fold" data-open={open || undefined} inert={!open}>
+                <div>
+                  {theirs.map((m) => (
+                    <div key={m.id} className="m-row">
+                      <AiLogo model={m.id} size={26} />
+                      <span className="grow">
+                        {modelName(m.id)}
+                        {m.free ? <small>Free</small> : null}
+                      </span>
+                      <Switch
+                        on={active.includes(m)}
+                        label={modelName(m.id)}
+                        onChange={(v) =>
+                          save({ off: switchModel(config.off ?? [], models.models.map((x) => x.id), m.id, v) })
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Fragment>
+          );
+        })}
       </div>
 
       <h3 className="m-group">Who does what</h3>

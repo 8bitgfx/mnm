@@ -2,7 +2,7 @@
 import { useState, type CSSProperties } from "react";
 
 import { modelName } from "./brands";
-import { matches, POWER, sameEffort, slug } from "./Settings";
+import { isOff, matches, POWER, providerOf, sameEffort, slug } from "./Settings";
 import { Sheet } from "./Sheet";
 import { useInspectorData, useInspectorUi } from "./store";
 import type { RunOptions, SwarmConfig } from "./types";
@@ -57,10 +57,10 @@ export function Setup({ onClose }: { onClose: () => void }) {
 
   const off = new Set(models.providers.filter((p) => !p.enabled || config.providers[p.id] === false).map((p) => p.id));
   const listed = Object.values(config.roles).flat();
-  const here = [...new Set(models.models.filter((m) => !off.has(m.provider ?? m.id.split(":")[0] ?? "")).map((m) => slug(m.id)))];
+  const here = [...new Set(models.models.filter((m) => !off.has(providerOf(m)) && !isOff(config, m.id)).map((m) => slug(m.id)))];
   const free = new Set(models.models.filter((m) => m.free).map((m) => slug(m.id)));
   const usual = here.filter((m) => listed.some((p) => matches(p, m)) && (config.freeModels || !free.has(m)));
-  const on = new Set(options.only ?? usual);
+  const on = new Set(options.only?.filter((m) => here.includes(m)) ?? usual);
   // The usual ones and any picked by hand first; the rest only when asked for.
   const first = here.filter((m) => usual.includes(m) || on.has(m));
   const shown = all ? [...first, ...here.filter((m) => !first.includes(m))] : first;

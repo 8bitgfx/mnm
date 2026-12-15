@@ -39,6 +39,7 @@ const SCHEMA = {
   freeModels: bool, harshTests: bool, laneReview: bool, review: bool, ask: bool, council: { debate: bool },
   size: (v) => ["auto", "small", "normal", "large"].includes(v),
   only: list,
+  off: (v) => Array.isArray(v) && v.length <= 2000 && v.every(str()),
   workers: (v) => Number.isInteger(v) && v >= 1 && v <= 32,
   askTimeout: str(50),
 };
