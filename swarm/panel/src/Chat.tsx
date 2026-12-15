@@ -61,6 +61,12 @@ export function Chat(props: {
             {plainLine(e)}
           </Them>
         );
+      case "rule":
+        return (
+          <p key={key} className="m-when">
+            {plainLine(e)}
+          </p>
+        );
       case "steer":
         return <Me key={key}>{`To ${e.to === "all" ? "everyone" : e.to}: ${e.text}`}</Me>;
       case "reply":
