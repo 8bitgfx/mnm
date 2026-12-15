@@ -17,6 +17,8 @@ export interface Host {
   /** Follows T3 threads while it is on screen. Only there inside T3 Code. */
   readonly Follow?: ComponentType<{ threads: ReadonlyArray<string>; children: (now: ReadonlyMap<string, Activity>) => ReactNode }>;
   readonly hide?: () => void;
+  /** Takes the user to T3 Code's own switch for Workflows. Only there inside T3 Code. */
+  readonly openLabs?: () => void;
   /** Starts MnM's server. Only T3 Code can do that; a browser page can't. */
   readonly wake?: () => void;
   /** Opens T3 Code's own question about reading what is left of these AIs. Only there when some are unanswered. */
@@ -26,5 +28,10 @@ export interface Host {
 const None: Host = { projects: [], current: null, pickFolder: async () => null };
 export const HostContext = createContext<Host>(None);
 export const useHost = () => useContext(HostContext);
+
+/** T3 Code's window keeps its page in the hash, and scrolls to the setting named after the second #. */
+export const openLabs = () => {
+  location.hash = "#/settings/labs#workflows-beta";
+};
 
 export const folderName = (p: string) => p.split(/[\\/]/).findLast(Boolean) ?? p;

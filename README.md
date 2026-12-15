@@ -22,22 +22,13 @@
 
 ## Set it up
 
-You need [T3 Code](https://github.com/pingdotgg/t3code) 0.1.16 or newer, git and Node 22 or newer. Paste this into your agent:
-
-```text
-Set up the MnM swarm for me. Run this in the background, it can take 10 minutes:
-npx -y github:8bitgfx/mnm swarm setup
-Fix anything it complains about.
-Then tell me the steps it says only I can do.
-```
-
-Or run it yourself:
-
 ```bash
-npx -y github:8bitgfx/mnm swarm setup
+npx -y github:8bitgfx/mnm
 ```
 
-It ends with the one or two clicks only you can make. Run it again after a T3 Code update. Agents: read [AGENTS.md](AGENTS.md).
+Or tell your agent: "Install MnM from github.com/8bitgfx/mnm".
+It takes about a minute, says what is missing, and ends with the one thing to click in T3 Code. The panel asks the rest.
+Is something wrong? Add ` doctor` to the command.
 
 ## What to ask it
 

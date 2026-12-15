@@ -11,6 +11,9 @@ description: >-
 
 `MNM` below is: `{{MNM}}`
 
+Use `mnm-swarm` to hand a question or a build to a team; use the `mnm` skill for research you do yourself, step by step.
+`MNM doctor` says in its first line whether MnM is ready and which commit is installed.
+
 It spends the user's AI quota. Start a run when the user asks for it or has said you may, not on your own idea.
 
 | You need | Command | Takes |
