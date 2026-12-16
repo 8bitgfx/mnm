@@ -322,7 +322,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
 
   async function answer(req, res, id) {
     const { wait, choice, reason, always } = await body(req);
-    if (typeof wait !== "string" || !SAFE_ARG.test(wait)) fail(400, "wait must be the question's wait name");
+    if (typeof wait !== "string" || !wait || wait.startsWith("-")) fail(400, "wait must be the question's wait name"); // such as "question 1"
     if (typeof choice !== "string" || !choice || choice.length > 500) fail(400, "choice must be a non-empty string");
     if (reason != null && (typeof reason !== "string" || reason.length > 2000)) fail(400, "reason must be a string");
     const runId = t3Run(id), asked = readEvents(id).findLast((e) => e.type === "question" && e.wait === wait);
