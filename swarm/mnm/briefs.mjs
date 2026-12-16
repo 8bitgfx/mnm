@@ -231,7 +231,8 @@ ${TRY_IT}
 Return:
 ${DECISION}`;
 
-export const disprove = ({ goal, answers, decision, fresh = true }) => `${fresh ? "You are the Referee. Another AI answered the question below, and someone will act on it. Try to prove it wrong." : "The Lead changed the answer. Check this version the same way; what you already checked and didn't change still counts."}
+/** `only`: the numbers of the claims to check, when the others were already found true. */
+export const disprove = ({ goal, answers, decision, minutes, only, fresh = true }) => `${fresh ? "You are the Referee. Another AI answered the question below, and someone will act on it. You have one job: catch what is false in it." : `The Lead changed the answer. Check only ${only?.length ? `claim ${only.join(", ")}` : "what is new"}; the rest you already found true.`}
 
 # The question
 ${goal}
@@ -242,12 +243,18 @@ ${list(answers)}
 # The answer
 ${JSON.stringify(decision)}
 
-Test each claim yourself, in another way than the Lead did. A check that would also pass if the claim were false proves nothing: say so. For a claim from a source, open the source. Start with the claims that would change the decision if they were false. Your time is limited, so note each verdict as soon as you have it.
+You have ${minutes} minutes. Start with the claims the decision stands on. For each claim:
+1. Look at what the Lead shows for it: the check, the file, the source. Is it real, does it say that, and would it say something else if the claim were false?
+2. If so, it held. Go to the next claim.
+3. If you doubt it, run one quick test that could show it is false, two minutes at most. No answer from that? Then it is unclear. Go on.
+
+Don't redo the Lead's research, start long jobs, try other ideas or improve the answer: others do that. A right number in loose words holds; say in how what is loose. Stop when each claim has a verdict.
 ${TRY_IT}
 
-Return:
-- verdicts: one per claim, counted from 1, with n, state and how. held: you tested it or opened the source, and it is true. broken: you can show it is false. unclear: neither. How says what you did, with the number, file or URL.
-- missing: at most 3, only what would change the decision: an option that beats it, or a part of the question it doesn't answer. Usually none.`;
+Return verdicts: one per claim you checked, with n (its place in the answer, counted from 1), state, how and matters.
+- state: held (what is shown for it is real and shows it, or your test agrees), broken (you can show it is false) or unclear (neither).
+- how: what you looked at or ran, with the number, file or URL.
+- matters: only for broken. true if the decision would have to change because of it, false if it stands without this claim.`;
 
 /** For a Referee whose time ran out: what was tested already should count. */
 export const timeUp = "Your time is up. Test nothing more. Return the verdicts you have now: held or broken only for what you already tested, unclear for the rest, with \"time ran out\" as how.";
@@ -263,7 +270,7 @@ ${list(broken)}
 # What the user said meanwhile (these are decisions, not suggestions)
 ${list(changed)}
 
-Check each point yourself; the others can be wrong. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the decision has to change. If a claim the decision stands on is false, change the decision, don't reword the claim.
+Check each point yourself; the others can be wrong. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the decision has to change. If a claim the decision stands on is false, change the decision, don't reword the claim. Keep to what is listed here, and keep the text of every other claim word for word: what was already tested then still counts.
 ${TRY_IT}
 
 Return the whole answer again, plus rulings: one per numbered point with n, stance (agree: you changed the answer, refine: you changed it another way, dispute: it stays) and text: your reason in one sentence.

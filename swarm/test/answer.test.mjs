@@ -8,7 +8,7 @@ import { localFetch, sized, swarm } from "./fake-swarm.mjs";
 test("every question a run asks can be answered from the panel, with a button and in the user's own words", async () => {
   const sent = [], lead = ({ dir }) => ({ decision: "A", why: "w", claims: [], rejected: [], unsure: [], next: [], worktree: dir });
   const { events } = await swarm({
-    ...sized("small", [{ question: "Faster at what?", choices: ["Reading", "Writing"] }, { question: "Why that?", choices: ["Users wait"] }]), lead, referee: () => ({ verdicts: [], missing: [] }),
+    ...sized("small", [{ question: "Faster at what?", choices: ["Reading", "Writing"] }, { question: "Why that?", choices: ["Users wait"] }]), lead, referee: () => ({ verdicts: [] }),
   }, { "Faster at what?": "Reading", "Why that?": "You decide" }, { config: { mode: "plan" } });
   const asked = events.filter((e) => e.type === "question" && e.state === "open");
   assert.equal(asked.length, 2);

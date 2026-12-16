@@ -42,7 +42,7 @@ test("plan mode: an answer that is still wrong is decided again, until the same 
   const claims = (text) => ({ decision: `Use ${text}.`, why: "w", claims: [{ text, how: "h" }], rejected: [], unsure: [], next: [] });
   const run = (settle) => swarm({
     lead: ({ dir }) => ({ ...claims("A"), worktree: dir }), settle: ({ dir, name }) => ({ ...claims(settle(name)), worktree: dir, rulings: [] }),
-    referee: ({ brief }) => ({ verdicts: [{ n: 1, state: /Use C/.test(brief) ? "held" : "broken", how: "tried it" }], missing: [] }),
+    referee: ({ brief }) => ({ verdicts: [{ n: 1, state: /Use C/.test(brief) ? "held" : "broken", how: "tried it" }] }),
   }, {}, { config: { mode: "plan" }, options: { size: "large" } });
   const good = await run((name) => (name === "settle" ? "B" : "C"));
   assert.equal(good.out.ok, true, JSON.stringify(good.out)); assert.equal(good.out.answer.decision, "Use C.");

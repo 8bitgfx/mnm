@@ -11,7 +11,7 @@ const answer = { decision: "Use a plain sum.", why: "Short.", claims: [], reject
 test("plan mode leaves its notes for the next commit, a build commits them on its own branch, and both merge", async () => {
   const dir = project(), head = git(dir, "rev-parse", "HEAD");
   await setSharing(dir, true);
-  const plan = await swarm({ lead: ({ dir: worktree }) => ({ ...answer, worktree }), referee: () => ({ verdicts: [], missing: [] }) }, {}, { dir, config: { mode: "plan" } });
+  const plan = await swarm({ lead: ({ dir: worktree }) => ({ ...answer, worktree }), referee: () => ({ verdicts: [] }) }, {}, { dir, config: { mode: "plan" } });
   assert.match(plan.out.notes.join(), /go along with your next commit/);
   assert.equal(git(dir, "status", "--porcelain"), `?? ${FOLDER}/`);
   assert.equal(git(dir, "rev-parse", "HEAD"), head);

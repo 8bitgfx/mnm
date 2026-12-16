@@ -38,7 +38,7 @@ const ROLE: Record<string, string> = {
   Scout: "Looks for things that already exist",
   Lead: "Makes the plan and settles it",
   Reviewer: "Looks for bugs",
-  Referee: "Tries to prove the result wrong",
+  Referee: "Catches what is false",
   Judge: "Decides whether the code or the test is wrong",
   "Harsh test writer": "Writes tough tests to catch mistakes",
 };

@@ -8,7 +8,7 @@ import { startServer } from "../server.mjs";
 import { localFetch, lastRun, swarm } from "./fake-swarm.mjs";
 
 const lead = ({ dir }) => ({ decision: "Adopt option (d) at conf 0.35", why: "w", claims: [{ text: "A", how: "h", basis: "argued" }], rejected: [], unsure: [], next: [], worktree: dir });
-const referee = () => ({ verdicts: [], missing: [] }), answers = { "Round?": "You decide" };
+const referee = () => ({ verdicts: [] }), answers = { "Round?": "You decide" };
 const simple = { answer: "Save your money for now.", why: ["It already works."], sure: "Nobody double-checked it.", next: "Look at the pictures." };
 const of = (run) => jsonLines(readText(runFile(run))).filter((e) => e.type === "simple");
 

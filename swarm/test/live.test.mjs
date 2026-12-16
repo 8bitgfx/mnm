@@ -9,7 +9,7 @@ import { live } from "./live.mjs";
 import { rules } from "../mnm/rules.mjs";
 
 const lead = ({ dir }) => ({ worktree: dir, decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", how: "ran it" }], rejected: [], unsure: [], next: [] });
-const referee = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }], missing: [] });
+const referee = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] });
 const agents = { ...sized("small", [{ question: "Faster at what?", choices: ["Reading", "Writing"] }, { question: "Why that?", choices: ["Users wait"] }]), lead, referee };
 const OWN = "In my own words", THINK = { mode: "plan" };
 
