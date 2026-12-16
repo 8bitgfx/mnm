@@ -1,4 +1,4 @@
-// Raises MnM's version number in every place that has it: `npm run bump` (3.4.0 -> 3.4.1), `npm run bump minor` or `major`.
+// Raises MnM's version number in every place that has it: `npm run bump` (0.3.5 -> 0.3.6), `npm run bump minor` or `major`. Only with something new, see AGENTS.md.
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 
