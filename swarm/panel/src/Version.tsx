@@ -7,6 +7,31 @@ import type { UpdateState } from "./types";
 import { useMountEffect } from "./useMountEffect";
 import { versionLine } from "./uptodate";
 
+/** What the server says about an update. When a new panel waits for a restart, a button shows it right away. */
+export function News({ text }: { text: string }) {
+  const base = useInspectorUi((s) => s.baseUrl);
+  const [busy, setBusy] = useState(false);
+  if (!text.includes("Restart T3 Code")) return <p className="m-when">{text}</p>;
+  return (
+    <div className="m-row">
+      <small className="grow">A new version of this panel is ready.</small>
+      <button
+        type="button"
+        className="m-done"
+        style={{ flex: "none" }}
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          // T3 Code reloads its window when the new one is in place.
+          void api.showUpdate(base).catch(() => setBusy(false));
+        }}
+      >
+        {busy ? "One moment…" : "Show it now"}
+      </button>
+    </div>
+  );
+}
+
 export function Version() {
   const base = useInspectorUi((s) => s.baseUrl);
   const [state, setState] = useState<UpdateState | null>(null);
@@ -56,13 +81,12 @@ export function Version() {
       setBusy(false);
     }
   };
-  return (
+  const row = (
     <div className="m-row">
       <div className="grow" role="status">
         <small>{text}</small>
         {fix ? <code>{fix}</code> : null}
         {said ? <small>{said}</small> : null}
-        {restart ? <small>{restart}</small> : null}
       </div>
       {button ? (
         <button type="button" className="m-done" style={{ flex: "none" }} disabled={busy} onClick={() => void press()}>
@@ -70,5 +94,11 @@ export function Version() {
         </button>
       ) : null}
     </div>
+  );
+  return (
+    <>
+      {row}
+      {restart ? <News text={restart} /> : null}
+    </>
   );
 }

@@ -27,6 +27,7 @@ import { Tour } from "./FirstRun";
 import { showTour } from "./tour";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { Copy, Long, Ring, stepsOf } from "./ui";
+import { News } from "./Version";
 
 type Open = "chat" | "details" | "settings" | "issues" | "project" | "next" | Orb | { readonly crew: string } | null;
 
@@ -181,7 +182,7 @@ function Body() {
           </>
         ) : null}
         {!down && !loading && !begins && !isRunning(run) ? <Earlier shown={runId} /> : null}
-        {news && !down ? <p className="m-when">{news}</p> : null}
+        {news && !down ? <News text={news} /> : null}
       </div>
       {/* One thing at a time: the box for a job comes with the last step. */}
       {touring && at !== "go" ? null : <Compose runId={runId} onChooseProject={() => setSheet("project")} onSettings={() => setSheet("next")} />}

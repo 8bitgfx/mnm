@@ -55,6 +55,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `POST /api/setup/scores-key` | `{ key }` puts an Artificial Analysis key in MnM's vault and tries it: `{ works }`. Keys never come back out |
 | `GET /api/update` | `{ version, commit, installedAt, clean, installing, current, newer, why, failed, fix? }`. Asks nobody: `current` and `newer` are what the last look found, for a day. `commit` is null when nobody wrote it down, and then `fix` is the command that helps. `failed`: this `newer` didn't install before |
 | `POST /api/update/check` | Looks on GitHub and answers like `GET`. Installs nothing |
+| `POST /api/update/show` | Puts a new panel that waits for a restart in its place now; T3 Code reloads its window. `{ shown }` is false when none was waiting |
 | `POST /api/update` | Installs the newer version, after looking again. Answers 202. 409 says why not: a run is at its tests, MnM is busy, nothing newer, or this isn't the installed copy. The server is replaced on the way, so ask `GET` until `installing` is false |
 | `GET /api/improve` | `kind` is `problem`, `wish` or `rethink` (MnM looked at itself). `{ items: [{ id, kind, state, by, at, seen, text, url, why, stopped, title?, body?, diff?, print? }] }`: what was noted about MnM. `state` is `new`, `fixing`, `ready`, `sent` or `known`. `title`, `body` and `diff` are exactly what would be sent |
 | `POST /api/improve` | `{ text, wish?, project? }` notes what the user says about MnM. Answers like `GET` |

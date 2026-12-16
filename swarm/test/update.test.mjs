@@ -36,6 +36,19 @@ test("takes a newer commit of main whose checks passed, and nothing else", async
   await assert.rejects(U.check({ get: async () => { throw new Error("offline"); }, have: { commit: OLD, clean: true } }));
 });
 
+test("a version that passed is taken while a later one is still being checked, or didn't pass", async () => {
+  const MID = "c".repeat(40), LOW = "d".repeat(40), all = [LOW, MID, NEW].map((sha) => ({ sha }));
+  const hub = (how) => async (what) => (what.startsWith("git/ref") ? { object: { sha: NEW } } : what.startsWith("compare/") ? { status: "ahead", commits: all }
+    : { check_runs: [how[what.split("/")[1]] ?? { status: "in_progress" }] });
+  const take = async (how, over) => (await U.check({ get: hub(how), have: { commit: OLD, clean: true }, failed: null, ...over })).sha;
+  const broke = { status: "completed", conclusion: "failure" };
+  assert.equal(await take({ [MID]: passed, [LOW]: passed }), MID);
+  assert.equal(await take({ [NEW]: broke, [LOW]: passed }), LOW);
+  assert.equal(await take({ [NEW]: passed, [MID]: passed }), NEW);
+  assert.equal(await take({}), null);
+  assert.equal(await take({ [MID]: passed }, { failed: { sha: MID, tries: 3 } }), null);
+});
+
 test("stops trying a commit that failed three times, until there is another one or the user asks", async () => {
   assert.equal(await ask({ failed: { sha: NEW, tries: 2 } }), NEW);
   assert.equal(await ask({ failed: { sha: NEW, tries: 3 } }), null);
