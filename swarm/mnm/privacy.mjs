@@ -43,7 +43,35 @@ this those though thought thousand through tight time tiny title today together 
 ugly unclear under understand unexpected unfortunately unless until unusable update upper use used useful useless user usual usually vertical very view visible volume wait wake walk want warn
 warning was wasnt watch way weak week weird went were what whatever wheel when whenever where whether which while white who whole why wide wider width will window wish with within without
 woke wonder wont word work worse worst would wouldnt wrap write wrong yellow yes yesterday yet you your zoom crashed crashes stopped stopping cutting hanging hung nested nesting newest oldest
-linux mac macos windows github`;
+linux mac macos windows github
+ability able accept achieve act adapt adjust admit advantage advice advise affect afford afterwards agree agreement aim allow already among amount annual answered anybody
+anyway apparently apply approach argue arrange asked assume attempt attention attitude autumn average avoid aware balance base basically beat beginning behave behavior
+behaviour belong benefit billion bit blame block borrow both bother breathe bring brings broad brought build bunch calculate called calling came cancel careful carried carry
+case century certain certainly chance chaos charge chase cheap choice claim clean clearly clever combine coming comparison complaint completely concern conclusion condition
+confidence confirm connect consider constantly contain context continue contribute control conversation convince copy correct cost count cover create cure curious currently
+daily damage danger deal decade decision declare deep deeper define delay deliver demand deny deserve despite destroy detail determine develop difference different difficult
+direction directly dirty disagree discover discuss divide double doubt dozen earn easy effect effort eight eighteen eighth eighty either eleven empty encourage end ended enough
+ensure entirely equal estimate eventually everybody evidence exactly example except excuse exist expand expectation expensive experience explanation extremely face fact failure
+fair fairly false familiar fault favour fifteen fifth fifty fight fill final finally finished first five flaw force forgive form forty four fourteen fourth free fresh friday
+fully funny gain gather gave generally getting given giving goal gone got gradually guarantee guide habit half handle happened harm harmless hate help helped honest huge
+hundred hundreds hurry hurt ignored imagine immediately important impossible impression improvement include incomplete incorrect increase independent inform information insist
+instantly instead intend interest interesting introduce invent involve issue item itself judge justify keeping kept kind knew known lack large larger largest lead lean learned
+led left length lesson level lie likely limit listed logic long longer longest looked loose losing loss lost lots made mainly maintain making manage manner meant measure
+mention messy met method midnight million missed missing mix modern moment monday monthly mood mostly myself natural nearly necessary need needed negative neither neutral
+nightly nine nineteen ninety ninth nobody none noon normally notice noticed number obtain obvious obviously occasion occasionally offer often old one operate opinion
+opportunity order ordinary original otherwise ourselves outcome overall overcome owe paid part partial partly path pattern pause per perform permit persuade piece plan plenty
+point polite poor positive possible possibly practice pray predict preference prepare presence present pretend prevent previous price priority produce promise promised proof
+proper properly protect prove provide punish purpose put quality quantity quarter question raise ran rare rarely rate ratio reaction reader reading real realise reality realize
+reason receive recent recently recognise recognize recommend recover reduce refer reflect refused regret regularly reject relate relation relax relevant reliable rely remark
+repeated repeatedly replace replied represent request require rescue resist respect response rest reveal reward risk role ruin rule safe safety said sat satisfy saturday saw
+saying scale season second seek seemingly seen sense sensible sent sentence separate sequence series serious seriously serve set settle seven seventeen seventh seventy severe
+shallow shape shared sharp short shorten shorter sign similar simply single situation six sixteen sixth sixty size slightly smallest smart solid solution solve somebody somehow
+source special specific spend spent split spread spring stable stage standard started stayed steady step stood stopped story strategy strengthen strict strong strongly
+structure struggle style subject succeed success sudden suffer suitable sum summarise summarize summary summer sunday surely survive taken taking talked task telling temporary
+ten tend tendency tenth tested themselves third thirteen thirty thought thousands threaten three thursday tiny told took topic totally train treat tried triple trust truth
+tuesday turned twelve twenty two type typical unable understanding unfair unique unlike unlikely unnecessary unreliable unsafe useful usually vague valid value variety vary
+version versus via visible waited walked wander wanted warned warning waste wasted wasteful watched way wednesday weekend weekly weigh went whichever whoever whole whom whose
+winter won wonder worked worn worry worth written wrote yearly yourself zero`;
 /** Pieces of a text with their place: camelCase and letters next to digits are taken apart. */
 const pieces = (text) => [...text.matchAll(/\p{Lu}+(?!\p{Ll})\p{M}*|\p{Lu}?[\p{Ll}\p{Lo}\p{M}]+|\p{N}+/gu)].map((m) => ({ w: m[0].toLowerCase(), at: m.index, end: m.index + m[0].length }));
 const joined = (text) => pieces(text).map((p) => p.w).join("");
@@ -157,12 +185,16 @@ const ALLOWED_LINK = /^https:\/\/github\.com\/8bitgfx\/mnm(?:[/#?][\w/#?=.-]*)?$
 const IP = /\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-f]{1,4}:){4,}[0-9a-f:]*/gi;
 const MARK = /\[(?:name|link|email|folder|removed)\]/g;
 
+const runIds = () => { try { return new Set(fs.readdirSync(runsDir()).map((f) => f.replace(/\.jsonl$/, ""))); } catch { return new Set(); } };
+
 /** One line without keys, folders, addresses and names. `cut`: what kinds of things were in it. */
 export function clean(text, k, n = 600) {
   const cut = new Set();
   const put = (t, re, by) => t.replace(re, (m) => (by === "[link]" && ALLOWED_LINK.test(m) ? m : (cut.add(by), by)));
+  const runs = runIds();
   let out = String(text ?? "").normalize("NFKC").replace(/[\p{Cf}\p{Co}]/gu, "").replace(/\u001b\[[\d;]*m/g, "");
   for (const v of [...k.values].sort((a, b) => b.length - a.length)) if (out.includes(v)) { out = out.split(v).join("[removed]"); cut.add("[removed]"); }
+  out = out.replace(/\b(?:run )?([0-9a-f]{12})\b/g, (m, id) => (runs.has(id) ? "a run" : m)); // means nothing to anybody else
   const safe = scrub(out);
   for (const m of ["[folder]", "[removed]"]) if (safe.split(m).length > out.split(m).length) cut.add(m);
   out = put(put(put(safe, LINK, "[link]"), MAIL, "[email]"), IP, "[removed]");
@@ -207,7 +239,8 @@ export async function check(text, k, { cut = [], v = vocabulary() } = {}) {
   const odd = unknownWords(text, v);
   if (odd.length) unsure.push(`words MnM doesn't use itself: ${few(odd)}`);
   if (/\d{5,}|(?:\d[\s().-]?){7,}/.test(text)) unsure.push("a long number");
-  if (/[{};]|=>|==|\w\(\w*\)/.test(text)) unsure.push("it looks like code");
+  // A semicolon between two parts of a sentence is fine. One at the end of a statement isn't.
+  if (/[{}]|;(?! +[\p{L}"'])|=>|[^\s-]=|\s=\s|\w\(\w*\)/u.test(text)) unsure.push("it looks like code");
   const taken = cut.filter((c) => c !== "[folder]");
   if (taken.length) unsure.push(`something private was taken out of it (${taken.join(" ")}), so what is around it may say too much`);
   const said = k.said.map((s) => ` ${words(s).join(" ")} `);

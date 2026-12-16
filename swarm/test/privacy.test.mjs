@@ -39,6 +39,8 @@ test("a plain report about MnM goes through as it is", async () => {
     "mnm swarm wait never returned after the laptop went to sleep",
     "Please add a dark theme, and let me sort the history by project",
     "The answer card cuts off long text on my phone",
+    "Nothing was saved: the result had no draft, although over three million tokens were spent",
+    "The run ended early; all work was lost, and the cost was clearly wrong",
   ]) {
     const r = await judge(t);
     assert.deepEqual([r.stop, r.unsure], [[], []], t);
@@ -79,8 +81,19 @@ test("files and code of a project are refused, also for the user to say yes to",
 test("what it can't place is held: unknown words, other alphabets, encoded text, numbers, code, the goal of a run", async () => {
   for (const t of [
     "The panel stopped for Globotron", "the job about zebrafish genomes never ended", "Панель остановилась", "The pаnel stopped", "הפאנל נתקע", "It printed ZmpvcmQtbGVkZ2Vy and stopped", "it printed regdel drojf",
-    "call me on 054 123 45 67", "order 99120045 was lost", "it ran if (a) { b(); } twice", "I asked it to match every open order with the best price and it stopped",
+    "call me on 054 123 45 67", "order 99120045 was lost", "it ran if (a) { b(); } twice", "total = price; return total", "it ran a=1 first", "stop;go", "I asked it to match every open order with the best price and it stopped",
   ]) assert.ok(held(await judge(t)), t);
+});
+
+test("the name of a run says nothing to anybody else, so it is left out", async () => {
+  fs.mkdirSync(path.join(process.env.MNM_HOME, "runs"), { recursive: true });
+  const file = path.join(process.env.MNM_HOME, "runs/98ebc7cabb4f.jsonl");
+  fs.writeFileSync(file, "");
+  try {
+    const r = await judge("Asking for help started run 98ebc7cabb4f, and stop could not find it");
+    assert.equal(r.text, "Asking for help started a run, and stop could not find it"); assert.ok(!held(r));
+    assert.ok(held(await judge("it printed 98ebc7cabb40 and stopped")), "one that is no run of ours is still held");
+  } finally { fs.rmSync(file); }
 });
 
 test("nobody is called and nothing is linked on GitHub", async () => {

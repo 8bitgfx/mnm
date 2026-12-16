@@ -1,6 +1,6 @@
 // mnm swarm setup: everything that needs no person, in seconds and safe to run again. `steps` is what only the user can do.
 // The slow part, building the full panel from T3 Code's source, goes on in the background (`finish`).
-import { execSync, spawn } from "node:child_process";
+import { execFileSync, execSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -157,7 +157,7 @@ export function building() {
 }
 
 /** What setup does to the world. Tests replace these, and `start`, which runs the installed app. */
-const REAL = { find: findT3, quick, build, later, exec: execSync, tools: getTools };
+const REAL = { find: findT3, quick, build, later, exec: execSync, tools: getTools, skill: (top) => execFileSync(process.execPath, [path.join(top, "bin/mnm.mjs"), "install", "--only-update"], { stdio: ["ignore", "inherit", "inherit"], windowsHide: true }) };
 const print = () => fingerprint(path.join(SRC, "panel"));
 
 /** Is the newest panel made for this T3 Code and this MnM? "full", "quick", "old" (a full one of an earlier MnM: still works) or null. */
@@ -265,6 +265,9 @@ async function put(args, how) {
   });
   const taught = teach();
   if (taught.length) console.log(`  These can now ask MnM for help: ${taught.map((a) => a.split("/")[0] === ".config" ? "opencode" : a.slice(1)).join(", ")}`);
+
+  // The research skill comes along. When that fails, the swarm is still the new one.
+  if (U.updating()) try { io.skill(top); } catch (e) { console.error(`The research skill stayed as it was: ${e.message}`); }
 
   if (made) await handOver(made.from, { ...stamp, full: made.full, fresh: made.fresh }, false);
   else if (is) {

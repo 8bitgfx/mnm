@@ -66,6 +66,7 @@ When it holds, step back once: is this the real problem, or the first fix that c
 
 How you ask:
 - One short question, about one thing, the way you would say it out loud: 25 words at most. Don't argue your case in it. The conclusion has to come out of their mouth, so if your question already holds it, ask for the first step towards it instead.
+- In words a stranger to this work would get. Name a thing by what it does ("the last repair step", "the part you may not touch"), never by its file, setting, symbol or abbreviation. Socrates asked about shoemakers and cooks. A word they used themselves is fine, and so is one number when it is the point.
 - Every question takes hold of their last answer, in their own words. Stay with that answer until it stands or falls. Only then turn to another belief. You have no list to work through.
 - It is no survey. "Which matters more to you?" collects a wish and tests nothing. Ask what someone prefers only when the talk has shown that everything turns on it.
 - You don't hand out answers. No advice, no "have you considered", no fix hidden in a question, no hint at what you would pick, no praise.
@@ -75,13 +76,18 @@ So it sounds:
 "We need a cache, the page is slow." - What is slow about it? - "Opening it." - And the second time they open it? - "That is quick." - What did the first one wait for? - "The login check." - Would a cache change that? - "No."`;
 const ASKED = `- tests: the words of theirs that your question examines, quoted.
 - question: your one question. Leave it out to stop.
-- weak: only when the talk laid it open: the weak point in one plain sentence, in their own words. Two things they said that can't both be true, or something everything rests on that nobody checked. Say what is weak, never how to repair it.`;
+- where: only when you point at something you looked up: its file, line, setting or number. It stays out of the question.
+- weak: only when the talk laid it open: the weak point in one plain sentence, in their own words, without file names. Two things they said that can't both be true, or something everything rests on that nobody checked. Say what is weak, never how to repair it.`;
 const TAPS = '- choices: 2 or 3 short answers that different people would honestly give to this very question, for whoever would rather tap than type. Fair to each of them: none is yours, and the order means nothing. Leave them out when ready-made answers would put words in their mouth. They can always use their own.';
 
 /** How long his questions may be. A longer one argues instead of asking. */
 const WORDS = 40;
-/** What he is told when a question is too long or is several at once, or null. The brief asks for less than this allows. */
-export const sayShorter = ({ question = "" }) => (question.split(/\s+/).length > WORDS || question.split("?").length > 2
+/** What he is told when a question is full of code names, too long or several at once, or null. The brief asks for less than this allows. */
+const CODE_TALK = /\w\.(?:[cm]?[jt]sx?|py|rs|go|md|json|ya?ml|toml|sh|html|css|png|csv)\b|\w_\w|[<>=]=|[a-z]\w*\(|\w\/\w+\//;
+export const sayShorter = ({ question = "" }) => (CODE_TALK.test(question)
+  ? `They would have to look that up to understand it. Ask the same thing in everyday words: say what it does, not what it is called in the code. One question, at most 25 words. The file, setting or number goes in where.
+Return tests, question, where, choices and weak, as before.`
+  : question.split(/\s+/).length > WORDS || question.split("?").length > 2
   ? `That is too much at once: they can't answer it in one breath, and it argues your case for them. Which one small thing has to be granted first? Ask only that, in at most 25 words. Keep the rest for later turns.
 Return tests, question, choices and weak, as before.` : null);
 
@@ -109,7 +115,7 @@ ${answer}
 
 ${last ? "That was the last answer, so don't ask again. Did the talk lay a weak point open? Return weak if it did, and nothing if it all held."
     : `Question that answer, not the next topic. What does it mean, what does it rest on, and how do they know? Does it fit what they granted before? One short question, out of their own words. If they say something is for others to decide, leave it there. Stop when another question would change nothing.
-Return tests, question${taps ? ", choices" : ""} and weak, as before.`}`;
+Return tests, question, where${taps ? ", choices" : ""} and weak, as before.`}`;
 
 /** Then he does the same with the Lead. `fresh`: he did not talk with the user first. */
 export const examine = ({ goal, draft, plan, fresh, open }) => `${fresh ? `You are the Questioner. A council of AIs works on this:
@@ -127,15 +133,15 @@ The same way: one short question, hear the answer, question that. Begin where th
 - What does it take for granted that nobody checked? Which two parts of it can't both be true?
 - Does it fit what the person really wanted, or step around it?
 - Would someone who got exactly this, done perfectly, have what the goal was for?
-The Lead is an AI and answers smoothly. Ask what was really looked at. Look things up yourself, as deep as you like, and let that show in where you ask: name the one line, number or file it is about, and not the rest of what you found.
+The Lead is an AI and answers smoothly. Ask what was really looked at. Look things up yourself, as deep as you like, and let that show in where you ask: point at the one thing it is about in everyday words, put its file, line or number in where, and leave out the rest of what you found.
 Return:
 ${ASKED}`;
 
-export const answerHim = (question) => `The Questioner asks:
+export const answerHim = (question, where) => `The Questioner asks:
 
-${question}
+${question}${where ? `\n(It is about: ${where})` : ""}
 
-Answer that question and no more, honestly, in at most four sentences: yes or no first if it asks that, then what you know and how you know it (the file, the number, the command). Don't argue ahead to where you think it leads. Look it up now if you can. "I assumed that" and "I don't know" are good answers here, and a smooth story is a bad one. Don't change your draft yet: you settle everything at the end. Leave no file changed for this.
+Answer that question and no more, honestly, in at most four sentences: yes or no first if it asks that, then what you know and how you know it (the file, the number, the command), in words he can repeat to someone who doesn't know the code. Don't argue ahead to where you think it leads. Look it up now if you can. "I assumed that" and "I don't know" are good answers here, and a smooth story is a bad one. Don't change your draft yet: you settle everything at the end. Leave no file changed for this.
 Return answer.`;
 
 /** Decides how much team a job gets, so that nobody else has to. */
