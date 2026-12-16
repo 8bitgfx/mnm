@@ -41,6 +41,8 @@ const toEnd = (el: HTMLElement | null) => {
   if (!el || !box || (box.dataset.read && box.scrollHeight - box.scrollTop - box.clientHeight > 240)) return;
   box.dataset.read = "yes";
   el.scrollIntoView({ block: "end" });
+  // Long messages get their "Show all" a moment later.
+  requestAnimationFrame(() => el.isConnected && el.scrollIntoView({ block: "end" }));
 };
 
 const toWhom = (to: string) => (to === "all" ? "everyone" : to);

@@ -1,6 +1,6 @@
 // The one card under the swarm: a question, the latest news, or the result.
 import { ArrowUpIcon } from "lucide-react";
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { Answer } from "./Answer";
 import { Checking } from "./Checking";
@@ -8,14 +8,15 @@ import { Simple, useSimple, View } from "./Simple";
 import { SpendLine } from "./Spend";
 import { api } from "./api";
 import { modelName, paletteOf } from "./brands";
-import { workByModel } from "./cast";
+import { roleOf, workByModel } from "./cast";
 import { endedEarly } from "./ended";
 import { whyNot } from "./failed";
-import { formatDuration, plainLine } from "./plain";
+import { plainLine, roughly } from "./plain";
+import { refill } from "./refill";
 import { elapsedSeconds, jobCounts, openQuestions, type Question, type RunState } from "./reducer";
 import { useDraft, useInspectorData, useInspectorUi } from "./store";
 import type { SwarmEvent } from "./types";
-import { AiLogo, intoView, Long } from "./ui";
+import { AiLogo, Copy, intoView, Long } from "./ui";
 
 /** Answering this leaves it to the team. From the Questioner it also ends the talk. */
 const SKIP = "You decide";
@@ -44,9 +45,9 @@ function Ask({ q, runId }: { q: Question; runId: string }) {
   };
   const say = () => void (words.trim() && answer(OWN_WORDS, words.trim()));
   return (
-    <section className="m-card m-ask m-rise" aria-label="Question for you">
+    <section className="m-card m-ask m-rise" aria-label="Question for you" ref={intoView}>
       <p className="m-q">{q.title}</p>
-      <p className="m-sub" style={{ marginTop: 6 }}>No answer in {q.timeout ?? usual ?? "time"}? Then the team decides.</p>
+      <p className="m-sub" role="status" style={{ marginTop: 6 }}>{sent ? "Sent. The team goes on with it." : `No answer in ${q.timeout ?? usual ?? "time"}? Then the team decides.`}</p>
       <div className="m-stackv">
         {q.choices.filter((c) => c.value !== SKIP && c.value !== OWN_WORDS).map((c, i) => (
           <button
@@ -111,10 +112,10 @@ export const issuesOf = (run: RunState) => [
 
 export const gapsOf = (run: RunState) => asList(run.end?.unproven);
 
-function Result({ run, runId, onIssues }: { run: RunState; runId: string; onIssues: () => void }) {
+/** `early`: it was stopped, so its last words are why, not what came out. */
+function Result({ run, runId, early = false, onIssues }: { run: RunState; runId: string; early?: boolean; onIssues: () => void }) {
   const config = useInspectorData((s) => s.config);
   const simple = useSimple();
-  const [copied, setCopied] = useState(false);
   const { done, total } = jobCounts(run);
   const checks = run.gates.at(-1)?.results ?? [];
   const work = workByModel(run);
@@ -122,17 +123,17 @@ function Result({ run, runId, onIssues }: { run: RunState; runId: string; onIssu
   const issues = issuesOf(run).length;
   const gaps = gapsOf(run).length;
   const branch = run.branch;
-  const summary = typeof run.end?.summary === "string" ? run.end.summary : "";
+  const summary = !early && typeof run.end?.summary === "string" ? run.end.summary : "";
   return (
     <>
       {summary && config ? <View config={config} /> : null}
       {summary && simple ? <Simple run={run} runId={runId} short={summary} /> : null}
       {summary && !simple ? (
         <section className="m-card" aria-label="What was made">
-          <p>{summary}</p>
+          <Long lines={8}>{summary}</Long>
         </section>
       ) : null}
-      <SpendLine runId={runId} time={formatDuration(elapsedSeconds(run, 0)).replace(/ \d+s$/, "")} />
+      <SpendLine runId={runId} time={roughly(elapsedSeconds(run, 0))} />
       <section className="m-card m-tiles two" aria-label="Result">
         <div>
           <b>
@@ -179,24 +180,22 @@ function Result({ run, runId, onIssues }: { run: RunState; runId: string; onIssu
             See what wasn't checked
           </button>
         ) : null}
-        {branch ? (
-          <button
-            type="button"
-            className={issues ? "m-btn" : "m-btn main"}
-            onClick={() =>
-              void navigator.clipboard.writeText(branch).then(
-                () => setCopied(true),
-                () => {},
-              )
-            }
-          >
-            {copied ? "Copied" : "Copy branch name"}
-          </button>
-        ) : null}
+        {branch ? <Copy text={branch} name="Copy branch name" main={!issues && !early} /> : null}
       </div>
+      {branch ? <p className="m-note">{early ? "What was finished is on this branch." : "Your project is unchanged so far. To get the work in, ask your agent to merge this branch."}</p> : null}
     </>
   );
 }
+
+const Item = ({ model, who, children }: { model: string | null; who: string; children: ReactNode }) => (
+  <section className="m-card m-news m-rise">
+    <AiLogo model={model} size={42} />
+    <div style={{ minWidth: 0 }}>
+      <p>{who}</p>
+      {typeof children === "string" ? <p>{children}</p> : children}
+    </div>
+  </section>
+);
 
 export function News(props: {
   run: RunState;
@@ -210,11 +209,16 @@ export function News(props: {
   if (early) {
     return (
       <>
-        <section className="m-card m-rise" aria-label={early.title}>
+        <section className="m-card m-early m-rise" aria-label={early.title}>
           <p style={{ fontWeight: 600 }}>{early.title}</p>
-          <p className="m-sub" style={{ overflowWrap: "anywhere" }}>{early.text}</p>
+          <Long className="m-sub" lines={6}>{early.text}</Long>
+          {run.goal ? (
+            <button type="button" className="m-btn" style={{ marginTop: 14 }} onClick={(e) => refill(e.currentTarget, run.goal!, run.mode, run.project)}>
+              Put it back in the box
+            </button>
+          ) : null}
         </section>
-        {run.jobs.length ? <Result key={props.runId} run={run} runId={props.runId} onIssues={props.onIssues} /> : <SpendLine key={props.runId} runId={props.runId} time={formatDuration(elapsedSeconds(run, 0)).replace(/ \d+s$/, "")} />}
+        {run.jobs.length ? <Result key={props.runId} run={run} runId={props.runId} early onIssues={props.onIssues} /> : <SpendLine key={props.runId} runId={props.runId} time={roughly(elapsedSeconds(run, 0))} />}
       </>
     );
   }
@@ -224,19 +228,19 @@ export function News(props: {
   if (run.checking) return <Checking {...run.checking} />;
 
   const e = events.findLast((x) => (x.type === "said" && !x.quiet) || x.type === "debate" || x.type === "job");
-  if (!e) return null;
+  if (!e) {
+    // Nobody has said anything yet: say who is at work and on what, so that it doesn't look stuck.
+    const t = run.thinking.at(-1);
+    return t ? <Item key={t.who} model={t.model ?? null} who={t.who}>{roleOf(t.who)}</Item> : null;
+  }
   const who = e.type === "said" ? e.who : e.type === "debate" ? e.from : "";
   const model =
     e.type === "said" || e.type === "job"
       ? e.model
       : (run.said.findLast((s) => s.who === who) ?? run.thinking.find((t) => t.who === who))?.model;
   return (
-    <section className="m-card m-news m-rise" key={`${e.at}${e.type}`} aria-live="polite">
-      <AiLogo model={model ?? null} size={42} />
-      <div style={{ minWidth: 0 }}>
-        <p>{who || modelName(model)}</p>
-        <Long lines={3}>{plainLine(e)}</Long>
-      </div>
-    </section>
+    <Item key={`${e.at}${e.type}`} model={model ?? null} who={who || modelName(model)}>
+      <Long lines={3}>{plainLine(e)}</Long>
+    </Item>
   );
 }

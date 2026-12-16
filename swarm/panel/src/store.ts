@@ -2,7 +2,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { DEFAULT_BASE } from "./api";
-import { isSwarmEvent, reduceEvent, reduceEvents, emptyRun, type RunState } from "./reducer";
+import { reduceEvent, reduceEvents, emptyRun, type RunState } from "./reducer";
+import { tidy } from "./tidy";
 import { leave, type StepId, type Tour } from "./tour";
 import type { FirstRun, ModelsResponse, RunOptions, RunSummary, SwarmConfig, SwarmEvent } from "./types";
 
@@ -108,6 +109,8 @@ interface DataState {
   /** What there is to say about updates, if anything. */
   news: string | null;
   runs: RunSummary[];
+  /** The list of runs has come in once, so an empty one means that there are none. */
+  listed: boolean;
   /** A job that was just started and has not written its first line. */
   starting: string | null;
   /** Events of the run on screen, in order. */
@@ -143,6 +146,7 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   workflows: null,
   news: null,
   runs: [],
+  listed: false,
   starting: null,
   events: [],
   eventsRun: null,
@@ -155,18 +159,19 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   setWaking: (waking) => set({ waking }),
   setVersion: (version, news) => set({ version, news }),
   setWorkflows: (workflows) => set({ workflows }),
-  setRuns: (runs) => set({ runs }),
+  setRuns: (runs) => set({ runs, listed: true }),
   setStarting: (starting) => set({ starting }),
   loadRun: (id, raw) => {
-    const events = raw.filter(isSwarmEvent);
+    const events = raw.map(tidy).filter((e) => e !== null);
     seen = new Set(events.map(keyOf));
     // What was streamed while this was on its way isn't in it.
     if (get().eventsRun === id) events.push(...get().events.filter((e) => !seen.has(keyOf(e))));
     for (const e of events) seen.add(keyOf(e));
     set({ eventsRun: id, events, run: reduceEvents(events) });
   },
-  push: (runId, event) => {
-    if (!isSwarmEvent(event) || get().eventsRun !== runId) return false;
+  push: (runId, raw) => {
+    const event = tidy(raw);
+    if (!event || get().eventsRun !== runId) return false;
     const key = keyOf(event);
     if (seen.has(key)) return true;
     seen.add(key);

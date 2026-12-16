@@ -1,11 +1,12 @@
 // One place for every setting: those for every run, and what is different about the next one.
-import { CheckIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Group, Segment } from "./Choices";
 import { EveryRun } from "./EveryRun";
 import { useHost } from "./host";
-import { refreshFirstRun, refreshModels, showRun } from "./live";
+import { History } from "./History";
+import { refreshFirstRun, refreshModels } from "./live";
 import { NextRun } from "./NextRun";
 import { Sheet } from "./Sheet";
 import { useInspectorData, useInspectorUi } from "./store";
@@ -65,35 +66,8 @@ export function Settings({ first, onClose, onSetup, onChooseProject }: { first: 
 
       {scope === "every" && runs.length ? (
         <>
-          <Group name="History" />
-          <div className="m-list">
-            {runs.slice(0, 12).map((r, i) => (
-              <button
-                key={r.id}
-                type="button"
-                className="m-row"
-                onClick={() => {
-                  showRun(i === 0 ? null : r.id);
-                  onClose();
-                }}
-              >
-                <span
-                  className="m-badge flat"
-                  style={{
-                    background: !r.endedAt
-                      ? "var(--m-plan)"
-                      : r.ok
-                        ? "var(--m-green)"
-                        : "var(--m-orange)",
-                  }}
-                >
-                  {!r.endedAt ? null : r.ok ? <CheckIcon /> : <XIcon />}
-                </span>
-                <span className="grow m-one">{r.goal ?? "Untitled"}</span>
-                <ChevronRightIcon className="chev" />
-              </button>
-            ))}
-          </div>
+          <Group name="Earlier jobs" />
+          <History onPick={onClose} />
         </>
       ) : null}
       {version ? <p className="m-when">MnM {version}</p> : null}

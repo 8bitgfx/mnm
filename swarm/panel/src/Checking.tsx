@@ -16,15 +16,21 @@ const NAMES: Record<string, string> = {
 /** "under a minute", "4 min": whole minutes, so that it reads as calm as it is. */
 export function soFar(since: string, now: number): string {
   const min = Math.floor((now - Date.parse(since)) / 60000);
-  return min >= 1 ? `${min} min` : "under a minute";
+  return min >= 120 ? `${Math.floor(min / 60)} hours` : min >= 1 ? `${min} min` : "under a minute";
 }
 
-export function Checking({ since, checks }: { since: string; checks: ReadonlyArray<CheckStep> }) {
+/** The time now, again every ten seconds. */
+export function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
   useMountEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 10000);
     return () => clearInterval(timer);
   });
+  return now;
+}
+
+export function Checking({ since, checks }: { since: string; checks: ReadonlyArray<CheckStep> }) {
+  const now = useNow();
   return (
     <section className="m-card m-rise" aria-label="Checks">
       <p style={{ fontWeight: 600 }}>Testing the finished work</p>

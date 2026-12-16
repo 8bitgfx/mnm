@@ -209,6 +209,10 @@ export interface ModelSpend {
 export interface AgentSpend {
   readonly who: string;
   readonly model: string | null;
+  readonly tokens: number;
+  readonly cached: number;
+  readonly usd: number | null;
+  readonly missing: number;
   readonly context: { readonly used: number; readonly max: number | null } | null;
 }
 export interface Spend {

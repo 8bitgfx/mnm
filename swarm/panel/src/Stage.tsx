@@ -50,7 +50,7 @@ export function Stage(props: {
   const [over, setOver] = useState<string | null>(null);
   const peek = orbs.find((o) => o.key === over && o.name);
   return (
-    <div className="m-stage" data-mood={mood} data-testing={testing || undefined}>
+    <div className="m-stage" data-mood={mood} data-testing={testing || undefined} data-crowded={crowded || undefined}>
       <svg viewBox="0 0 100 100" aria-hidden>
         {orbs.filter((o) => o.state !== "ghost").map((o) => (
           <Flow key={o.key} d={spoke(o)} color={colorOf(o.model)} on={busy(o) && o !== to} />
@@ -66,15 +66,16 @@ export function Stage(props: {
       </svg>
       <div className="m-orbit">
         {orbs.map((o, i) => {
-          const size = o.big ? (crowded ? 44 : 54) : crowded ? 32 : 40;
+          // In a narrow panel they shrink along with the circle.
+          const size = o.big ? (crowded ? 44 : 54) : crowded ? 32 : 40, fit = `min(${size}px, ${size / 3.5}cqw)`;
           const style = {
             "--x": o.x,
             "--y": o.y,
             "--i": i,
             "--sweep": sweepOf(o.model),
             "--glow": colorOf(o.model),
-            width: size,
-            height: size,
+            width: fit,
+            height: fit,
           } as CSSProperties;
           if (o.state === "ghost") {
             return <span key={o.key} className="m-orb" data-state="ghost" style={style} title={o.name} />;
@@ -112,10 +113,13 @@ export function Stage(props: {
                     <XIcon />
                   </span>
                 ) : null}
-                <span className={o.big && !crowded ? "m-tag" : "m-tag small"}>
-                  {o.name && o.big && !crowded ? <b>{o.name}</b> : null}
-                  {modelName(o.model)}
-                </span>
+                {/* With so many the names would lie on top of each other. They show on hover and on a tap. */}
+                {crowded ? null : (
+                  <span className={o.big ? "m-tag" : "m-tag small"}>
+                    {o.name && o.big ? <b>{o.name}</b> : null}
+                    {modelName(o.model)}
+                  </span>
+                )}
               </span>
             </button>
           );

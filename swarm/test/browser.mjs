@@ -104,7 +104,7 @@ export async function open(url, { width = 490, height = 860 } = {}) {
       if (hit === false) { if (tries < 2) throw new Error(`"${name}" never got the click`); await page.click(name, { only, times }, tries - 1); }
     },
     async type(name, text) { await page.click(name, { only: "textarea, input" }); await send("Input.insertText", { text }); await wait(30); },
-    async key(key) { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: { Enter: 13, Escape: 27 }[key], ...(key === "Enter" && type === "keyDown" && { text: "\r" }) }); await wait(30); },
+    async key(key) { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: { Tab: 9, Enter: 13, Escape: 27, ArrowRight: 39 }[key], ...(key === "Enter" && type === "keyDown" && { text: "\r" }) }); await wait(30); },
     async shot(file) { fs.writeFileSync(file, Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64")); },
     async close() {
       const over = new Promise((ok) => p.once("exit", ok));

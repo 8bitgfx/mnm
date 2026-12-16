@@ -1,5 +1,5 @@
 // The panel's small building blocks.
-import { useId, useState, type CSSProperties } from "react";
+import { useId, useState, type CSSProperties, type ReactNode } from "react";
 
 import { brandOf } from "./brands";
 import type { Progress } from "./milestones";
@@ -128,20 +128,62 @@ export function Switch(props: { on: boolean; label: string; onChange: (on: boole
   );
 }
 
-/** Long text shows its first lines, and the rest on a tap. */
+/** Long text shows its first lines, and the rest on a tap. It measures, so the button is there only when something is hidden, at any width. */
 export function Long({ className = "", lines, children }: { className?: string; lines: number; children: string }) {
   const [open, setOpen] = useState(false);
-  const long = children.length + 42 * (children.split("\n").length - 1) > lines * 42;
+  const [cut, setCut] = useState(false);
+  const [watch] = useState(() => (el: HTMLElement | null) => {
+    if (!el) return;
+    const look = () => el.classList.contains("m-clamp") && el.clientHeight > 0 && setCut(el.scrollHeight > el.clientHeight + 2);
+    look();
+    const size = new ResizeObserver(look);
+    size.observe(el);
+    return () => size.disconnect();
+  });
   return (
     <>
-      <p className={`${className}${long && !open ? " m-clamp" : ""}`} style={{ WebkitLineClamp: lines }}>
+      <p ref={watch} className={`m-long ${className}${open ? "" : " m-clamp"}`} style={{ WebkitLineClamp: lines }}>
         {children}
       </p>
-      {long ? (
+      {cut ? (
         <button type="button" className="m-rest" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? "Show less" : "Show all"}
         </button>
       ) : null}
     </>
+  );
+}
+
+/** The first rows of a long list, and a button for the others. */
+export function Rows<T>({ all, first, row }: { all: ReadonlyArray<T>; first: number; row: (x: T, i: number) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <ul className="m-lines">{(open ? all : all.slice(0, first)).map(row)}</ul>
+      {all.length > first ? (
+        <button type="button" className="m-rest" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Show less" : `Show all ${all.length}`}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+/** Puts text on the clipboard, and says whether that worked. */
+export function Copy({ text, name, main = false }: { text: string; name: string; main?: boolean }) {
+  const [said, setSaid] = useState<string | null>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setSaid("Copied");
+    } catch {
+      setSaid("That didn't work. Try again.");
+    }
+    setTimeout(() => setSaid(null), 2500);
+  };
+  return (
+    <button type="button" className={main ? "m-btn main" : "m-btn"} onClick={() => void copy()}>
+      <span aria-live="polite">{said ?? name}</span>
+    </button>
   );
 }

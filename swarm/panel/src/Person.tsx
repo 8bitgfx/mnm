@@ -7,8 +7,8 @@ import { tokens } from "./activity";
 import type { RunState } from "./reducer";
 import { Say } from "./Say";
 import { Sheet } from "./Sheet";
-import { useSpend } from "./Spend";
-import { AiLogo } from "./ui";
+import { dollars, useSpend } from "./Spend";
+import { AiLogo, Long } from "./ui";
 
 function Talk({ who, busy, runId, talk }: { who: string; busy: boolean; runId: string; talk: RunState["talk"] }) {
   const said = talk.filter((t) => t.who === who || t.who === "all");
@@ -19,7 +19,7 @@ function Talk({ who, busy, runId, talk }: { who: string; busy: boolean; runId: s
         <div key={i} className={t.mine ? "m-msg me" : "m-msg"}>
           <div>
             {t.mine && t.from !== "The user" ? <small>{t.from}</small> : t.who === "all" ? <small>To everyone</small> : null}
-            <p>{t.text}</p>
+            <Long lines={8}>{t.text}</Long>
           </div>
         </div>
       ))}
@@ -47,6 +47,7 @@ export function Person({ orb, run, runId, onClose }: { orb: Orb; run: RunState; 
     orb.name ? (["Model", modelName(orb.model)] as const) : null,
     orb.seconds ? (["Time", formatDuration(orb.seconds)] as const) : null,
     used?.context ? (["Context", `${tokens(used.context.used)}${used.context.max ? ` of ${tokens(used.context.max)}` : ""}`] as const) : null,
+    used?.usd ? (["Worth at API prices", dollars(used.usd)] as const) : null,
     why ? (["Why this one", why] as const) : null,
   ].filter((r) => r !== null);
   return (
@@ -56,7 +57,11 @@ export function Person({ orb, run, runId, onClose }: { orb: Orb; run: RunState; 
         <p className="m-q">{orb.doing}</p>
         {orb.name ? <p className="m-sub">{standing(orb)}</p> : null}
       </div>
-      {orb.said ? <p>{orb.said}</p> : null}
+      {orb.said ? (
+        <div className="m-words">
+          <Long lines={6}>{orb.said}</Long>
+        </div>
+      ) : null}
       {rows.length ? (
         <div className="m-list">
           {rows.map(([name, value]) => (
