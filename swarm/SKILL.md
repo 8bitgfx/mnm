@@ -18,7 +18,7 @@ It spends the user's AI quota. Start a run when the user asks for it or has said
 
 | You need | Command | Takes |
 | :--- | :--- | :--- |
-| A decision, an explanation, research, "is this true?" | `MNM ask "<question>" --notes <file>` | 10 to 30 minutes; a large question 2 to 3 hours |
+| A decision, an explanation, research, "is this true?" | `MNM ask "<question>" --notes <file>` | usually minutes; a question much hangs on takes longer |
 | Something large made, mostly from scratch | `MNM build "<goal>" --notes <file>` | much longer |
 
 `ask` is the usual choice. Changing a few files yourself is faster than a build.

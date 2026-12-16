@@ -155,7 +155,7 @@ test("a Lead who runs out of time hands over the best answer so far instead of l
   const late = () => { throw new Error("the agent's turn was stopped: it was not done after 30m"); };
   const { out, t3, events } = await swarm({ lead: late, "lead so far": ({ dir }) => answer([claim("A")], { worktree: dir }), referee: held("held") }, {}, plan);
   const brief = (n) => t3.seen.find((s) => s.name === n).brief;
-  assert.match(brief("lead"), /You have 30 minutes\. Return before that/); assert.match(brief("lead so far"), /time is up/);
+  assert.doesNotMatch(brief("lead"), /30 minutes/); assert.match(brief("lead so far"), /time is up/);
   assert.equal(out.answer.decision, "Use A."); assert.match(out.unproven.join(), /The Lead ran out of time/);
   assert.equal(events.find((e) => e.type === "said" && e.who === "Lead").ok, true);
 });

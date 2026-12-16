@@ -184,8 +184,8 @@ const swarm = Effect.fn(function* (payload, run) {
     });
     const as = label === "Questioner" ? "question" : judging || JUDGES.includes(label) ? "judge" : "work";
     const first = o.after ? "" : standing(as) + B.notebook(start.book[o.book ?? "plan"]) + (judging ? "" : B.background(start.notes ?? payload.notes));
-    const limit = o.timeout ?? "30 minutes";
-    const text = brief + first + B.told(heard) + (config.plain && !o.say ? B.SAY : "") + B.inTime(limit);
+    const limit = o.timeout ?? "30 minutes"; // a safety net. Nobody is told, because a limit invites them to fill it
+    const text = brief + first + B.told(heard) + (config.plain && !o.say ? B.SAY : "");
     const anew = o.after ? B.takeOver(o.after.anew, o.after.value, text) : text; // for a model that has to take over
     let r = yield* turnOf(name, m, {
       brief: text, returns, timeout: limit,

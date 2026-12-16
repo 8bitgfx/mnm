@@ -125,7 +125,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     const o = { book: "judge", avoid: [lead.m.family], like: "manager" }, minutes = after ? 8 : 15;
     const only = d.claims.flatMap((c, i) => (known.get(c.text)?.state === "held" ? [] : [i + 1]));
     if (after && d.claims.length && !only.length) return { ...after, value: { verdicts: [] }, cut: false };
-    const r = yield* read(name, "reviewer", "Referee", B.disprove({ goal, answers, decision: without(d), minutes, only, fresh: !after }), Shape.Tested, { ...o, after, timeout: `${minutes} minutes`, late: B.timeUp });
+    const r = yield* read(name, "reviewer", "Referee", B.disprove({ goal, answers, decision: without(d), only, fresh: !after }), Shape.Tested, { ...o, after, timeout: `${minutes} minutes`, late: B.timeUp });
     if (r.value?.worktree) theirs.add(r.value.worktree);
     return r;
   });
@@ -171,7 +171,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   // Still something false in it that matters? The Lead decides again with what was just found, as long as that changes what is false.
   const falseNow = () => claims.filter((c) => c.state === "wrong" && !c.aside);
   const names = (cs) => cs.map((c) => c.text).join();
-  for (let n = 2, before = "", now = falseNow(); n <= (size === "large" ? 3 : 2) && d !== lead.value; n++) {
+  for (let n = 2, before = "", now = falseNow(); n <= 2 && d !== lead.value; n++) {
     const asked = yield* newDoubts(n);
     if (!asked.length && (!now.length || names(now) === before)) break;
     const s = yield* read(`settle ${n}`, "council", "Lead", B.redecide({ points: asked, broken: now.map((c) => `${c.text} (${c.how})`), changed: [] }), Shape.Final, { after: lead });

@@ -149,7 +149,7 @@ ${READ_ONLY}
 Return:
 - size: ${plan ? "small (one look or one quick test settles it), normal, or large (much hangs on it and it is hard to undo). When unsure, pick the smaller. Bigger means more waiting." : "small (one worker could finish it in a sitting: a few files, one concern), normal, or large (several parts that different people could build at once). When unsure, pick the smaller. Bigger means more agents and more waiting."}
 - why: one sentence on why that size.
-- reasoning: how hard the team should think. low: routine and easy to check. medium: ordinary work. high: tricky logic, many odd cases, or costly to get wrong. max: research, proofs or new algorithms, where one wrong step ruins the rest. Size says nothing about this: a small job can need max. When unsure, pick the higher.
+- reasoning: how hard the team should think. low: routine and easy to check. medium: ordinary work. high: tricky logic, many odd cases, or costly to get wrong. max: research, proofs or new algorithms, where one wrong step ruins the rest. ${plan ? "How much hangs on it is no reason for more: thinking harder mostly means waiting longer. max is only for a proof or a new algorithm. When unsure, pick the lower." : "Size says nothing about this: a small job can need max. When unsure, pick the higher."}
 
 ${PLAIN}`;
 
@@ -213,7 +213,7 @@ ${menu}`;
 
 const DECISION = `- decision: the answer in one or two short sentences, with what it costs if it costs anything, in words someone outside this work understands. Pick one. "It depends" is only an answer with the exact thing it depends on.
 - why: at most four short sentences.
-- claims: at most 6 statements the decision stands on, each one something that could turn out false. For each: text (one fact in one plain sentence of at most 25 words, with at most one or two numbers), how (what you ran, read or worked out; all other numbers, files and URLs go here), basis (measured: you ran or counted it; source: you read it somewhere; argued: you worked it out), and check if a command can test it: run from the project root, under two minutes, it ends with exit code 0 only if the claim is true. Put scripts for it in mnm-proof/. No check that passes whatever happens.
+- claims: at most 4 statements the decision stands on, each one something that could turn out false. For each: text (one fact in one plain sentence of at most 25 words, with at most one or two numbers), how (what you ran, read or worked out; all other numbers, files and URLs go here), basis (measured: you ran or counted it; source: you read it somewhere; argued: you worked it out), and check only where you already have a command that tests it: run from the project root, under two minutes, it ends with exit code 0 only if the claim is true (its scripts in mnm-proof/). Most claims need none: the file or page in how is enough, so write no script only to have one.
 - rejected: the other serious options, each with the one reason it lost.
 - unsure: what nobody here could show, and what would settle it. First what would change the decision.
 - next: at most 4 steps someone can do right away, one sentence each. A step that deletes, overwrites or publishes something, or spends money, starts with "Needs your OK:" and names the way that keeps everything, if there is one.
@@ -224,7 +224,7 @@ export const advise = ({ goal, left = [] }) => `You are the Lead of a small coun
 
 ${goal}
 
-Look at the project, measure or test what you can, and look up what you can't. Be quick: stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
+Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. Test only what could flip the decision and isn't known yet: one or two quick tests, never a study. Anything that takes longer than a few minutes to find out is not yours to run: it goes in next as the cheapest test, or in unsure. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
 Measure what the person will notice, in the form they get it. A number on a stand-in (a flat picture of a 3D model, a toy input) doesn't show it: check a few of the real thing too. If the answer changes code or a process, follow it to the end: does a later step undo it?
 ${left.length ? `\n# Left open by earlier runs (only if it matters here)\n${said(left)}\n` : ""}
 ${TRY_IT}
@@ -233,7 +233,7 @@ Return:
 ${DECISION}`;
 
 /** `only`: the numbers of the claims to check, when the others were already found true. */
-export const disprove = ({ goal, answers, decision, minutes, only, fresh = true }) => `${fresh ? "You are the Referee. Another AI answered the question below, and someone will act on it. You have one job: catch what is false in it." : `The Lead changed the answer. Check only ${only?.length ? `claim ${only.join(", ")}` : "what is new"}; the rest you already found true.`}
+export const disprove = ({ goal, answers, decision, only, fresh = true }) => `${fresh ? "You are the Referee. Another AI answered the question below, and someone will act on it. You have one job: catch what is false in it." : `The Lead changed the answer. Check only ${only?.length ? `claim ${only.join(", ")}` : "what is new"}; the rest you already found true.`}
 
 # The question
 ${goal}
@@ -244,7 +244,7 @@ ${list(answers)}
 # The answer
 ${JSON.stringify(decision)}
 
-You have ${minutes} minutes. Start with the claims the decision stands on. For each claim:
+Someone is waiting for this. Start with the claims the decision stands on. For each claim:
 1. Look at what the Lead shows for it: the check, the file, the source. Is it real, does it say that, and would it say something else if the claim were false?
 2. If so, it held. If it is true but carries less than the decision makes of it (rare, too small to notice, only shown on a stand-in), say that in but. Go to the next claim.
 3. If you doubt it, run one quick test that could show it is false, two minutes at most. No answer from that? Then it is unclear. Go on.
@@ -264,7 +264,6 @@ export const timeUp = "Your time is up. Test nothing more. Return the verdicts y
 
 /** Anybody else whose time ran out. Half an answer that says so is worth more than none. */
 export const handOver = "Your time is up. Start nothing new and wait for nothing. Return your best answer from what you know now, and say in it what you didn't get to check.";
-export const inTime = (limit) => `\n\nYou have ${limit}. Return before that, also when not everything is checked, and say what isn't.`;
 
 export const redecide = ({ points, broken, changed }) => `Settle your answer.
 
@@ -277,7 +276,7 @@ ${list(broken)}
 # What the user said meanwhile (these are decisions, not suggestions)
 ${list(changed)}
 
-Check each point yourself; the others can be wrong. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the decision has to change. If a claim the decision stands on is false, change the decision, don't reword the claim. Keep to what is listed here, and keep the text of every other claim word for word: what was already tested then still counts.
+Check each point yourself, the others can be wrong, but with a look, not a new study: this should take minutes. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the decision has to change. If a claim the decision stands on is false, change the decision, don't reword the claim. Keep to what is listed here, and keep the text of every other claim word for word: what was already tested then still counts.
 ${TRY_IT}
 
 Return the whole answer again, plus rulings: one per numbered point with n, stance (agree: you changed the answer, refine: you changed it another way, dispute: it stays) and text: your reason in one sentence.
