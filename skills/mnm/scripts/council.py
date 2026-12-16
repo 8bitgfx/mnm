@@ -51,13 +51,14 @@ import memory  # noqa: E402
 import packet  # noqa: E402
 import research  # noqa: E402
 from audit import write_receipt  # noqa: E402
-from jsonl import now, read_json  # noqa: E402
+from jsonl import now, read_json, write_json  # noqa: E402
 from quoting import STANDING, clip, fence  # noqa: E402
 from replies import (  # noqa: E402,F401  (the contracts and checks; some are here only so `council.X` keeps working)
     ANSWERS_NOTE, AS_VERDICT, CHART_NOTE, CONTRACTS, DEBATE_CONTRACT, DEBATE_VERDICT, GARBAGE, REFEREE_DEBATE_VERDICT,
     SEVERITY_ORDER, _answered_ids, _asked, _chat_errs, _ev, _goals, _quote_ok, _validate_chart, _validate_referee,
     chat_contract, mark_evidence, parse_contract, validate, validate_chat, validate_debate,
 )
+from watchdog import process_alive, run_bounded  # noqa: E402
 
 # Windows: a process without a console makes every console child (python, claude, codex) open a
 # visible window. CREATE_NO_WINDOW gives children a hidden console instead.
@@ -78,6 +79,7 @@ LAZY_STAGES = ("gate", "claim")  # with council_mode "lazy": Reviewer and Questi
 PROVIDER_NAME = {"anthropic": "Anthropic", "openai": "OpenAI", "google": "Google", "deepseek": "DeepSeek",
                  "qwen": "Qwen", "zhipu": "Zhipu", "moonshot": "Moonshot", "minimax": "MiniMax", "mistral": "Mistral",
                  "meta": "Meta", "xai": "xAI"}
+JOB_RE = re.compile(r"^c_[0-9a-f]{6,20}$")
 ROLE_TIMEOUT_S = int(os.environ.get("MNM_ROLE_TIMEOUT_S", "1500"))
 
 
@@ -91,17 +93,7 @@ def read_job(state_dir: Path, job: str) -> dict:
 
 def write_job(state_dir: Path, rec: dict) -> None:
     """Callers hold the job lock, so `rec` can't change while it is serialised."""
-    p = job_path(state_dir, rec["job"])
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f"{p.stem}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(rec, indent=2), encoding="utf-8")
-    for attempt in range(50):  # Windows refuses to replace a file another process has open
-        try:
-            os.replace(tmp, p)
-            return
-        except PermissionError:
-            time.sleep(0.1)
-    os.replace(tmp, p)
+    write_json(job_path(state_dir, rec["job"]), rec)
 
 
 # ---------------------------------------------------------------- prompt
@@ -319,10 +311,12 @@ def call_model(cli: str, model: str, prompt: str, project: Path, checks: bool = 
     try:
         cmd = cli_command(cli, model, project, out_file, checks)
         exe = shutil.which(cmd[0]) or cmd[0]
-        proc = subprocess.run([exe] + cmd[1:], input=prompt, capture_output=True, text=True, **NO_WINDOW,
-                              encoding="utf-8", errors="replace", timeout=ROLE_TIMEOUT_S, cwd=str(project), env=env)
+        try:
+            code, printed, errors = run_bounded([exe] + cmd[1:], ROLE_TIMEOUT_S, given=prompt, cwd=project, env=env)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"{cli} gave no answer within {ROLE_TIMEOUT_S // 60} minutes and was stopped") from None
         text = out_file.read_text(encoding="utf-8", errors="replace") if out_file.stat().st_size else ""
-        text = text or proc.stdout or ""
+        text = text or printed
         if not os.environ.get("MNM_COUNCIL_FAKE"):
             text, use = parse_usage(cli, text)
         else:
@@ -330,7 +324,7 @@ def call_model(cli: str, model: str, prompt: str, project: Path, checks: bool = 
         if usage is not None:  # chars/4 when the CLI reports nothing: rough, and marked as an estimate
             usage.update(use or {"in": len(prompt) // 4, "out": len(text) // 4, "cached": 0, "est": True})
         if not text.strip():
-            raise RuntimeError(f"{cli} returned nothing (exit {proc.returncode}): {(proc.stderr or '')[-400:]}")
+            raise RuntimeError(f"{cli} returned nothing (exit {code}): {errors[-400:]}")
         return text
     finally:
         try:
@@ -390,7 +384,7 @@ def _attempts(state_dir: Path, rec: dict, lock: threading.Lock, slot: dict, cli:
 
 def _post(state_dir: Path, who: str, model: str, text: str, evidence: str, reply_to: Optional[str] = None) -> Optional[str]:
     args = ["post", "--dir", str(state_dir), "--who", who, "--source-model", model, "--provenance", "subagent",
-            "--evidence", evidence, "--text", text or "(no message)"]
+            "--evidence", evidence, "--text=" + (text or "(no message)")]
     if reply_to:
         args += ["--reply-to", reply_to]
     try:
@@ -789,7 +783,54 @@ def escalate_why(rec: dict, lz: dict, rng=None) -> Optional[str]:
 
 
 def run_job(state_dir: Path, job: str) -> None:
+    """Run one council to its end. Whatever breaks, the job does not stay "running": everybody would wait for it."""
+    try:
+        _run_job(state_dir, job)
+    except Exception as e:
+        close_job(state_dir, job, f"{type(e).__name__}: {e}")
+        raise
+
+
+def close_job(state_dir: Path, job: str, why: str) -> dict:
+    """End a council that broke. Its verdict is INCOMPLETE, so nobody takes it for a review."""
     rec = read_job(state_dir, job)
+    if rec.get("status") != "running":
+        return rec
+    for slot in rec["roles"].values():
+        for s in (slot, slot.get("debate") or {}):
+            if s.get("status") == "running":
+                s.update(status="FAILED", phase="done", finished=now())
+                s["attempts"] = (s.get("attempts") or []) + [{"error": why}]
+    rec.update(status="done", finished=now(), error=why, verdict="INCOMPLETE")
+    write_job(state_dir, rec)
+    return rec
+
+
+def _age_s(rec: dict) -> float:
+    try:
+        return time.time() - datetime.strptime(rec["started"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return 0.0
+
+
+def settle(state_dir: Path, rec: dict) -> dict:
+    """The job, closed when the process that ran it is gone (the computer restarted, or somebody ended it)."""
+    if rec.get("status") != "running":
+        return rec
+    pid, age = rec.get("worker"), _age_s(rec)
+    gone = not process_alive(int(pid)) if pid else age > 120  # it writes its number as its first step
+    if gone or age > 6 * 3600:
+        try:
+            return close_job(state_dir, rec["job"], "the process that ran this council is gone; start it again")
+        except Exception:
+            pass
+    return rec
+
+
+def _run_job(state_dir: Path, job: str) -> None:
+    rec = read_job(state_dir, job)
+    rec["worker"] = os.getpid()
+    write_job(state_dir, rec)
     if rec.get("session"):
         os.environ["MNM_SESSION"] = rec["session"]  # role messages land in this council's session
     os.environ["MNM_TOPIC"] = topic_name(rec.get("topic"))  # the Questioner sees and examines this topic's questions
@@ -831,6 +872,7 @@ def run_job(state_dir: Path, job: str) -> None:
     finally:
         rec["status"] = "done"
         rec["finished"] = now()
+        rec.setdefault("verdict", "INCOMPLETE")
         write_job(state_dir, rec)
         for r in rec["roles"]:
             _py("chat.py", "agent", "--dir", str(state_dir), "--who", r, "--status", "idle", cwd=state_dir.parent)
@@ -867,7 +909,8 @@ def summary(rec: dict) -> dict:
                "stage=followup only when the answers changed something.")
         for x in rec.get("questions") or []:
             nxt += f"\n- {x['id']}: {x['q']}" + (f" (answered by the {x['answered_by']} in the debate)" if x.get("answered_by") else "")
-    return {"job": rec["job"], "stage": rec["stage"], "topic": topic_name(rec.get("topic")), "status": rec["status"], "verdict": rec.get("verdict"),
+    return {**({"error": rec["error"]} if rec.get("error") else {}),
+            "job": rec["job"], "stage": rec["stage"], "topic": topic_name(rec.get("topic")), "status": rec["status"], "verdict": rec.get("verdict"),
             "verdict_round1": rec.get("verdict_round1"), "referee": rec.get("referee"),
             "skipped": [r for r in (rec.get("lazy") or {}).get("pending") or [] if r not in rec["roles"]] or None,  # lazy council
             "debate": rec.get("debate_reason"), "next": nxt, "record_problems": rec.get("record_problems"),
@@ -879,7 +922,7 @@ def pending_jobs(state_dir: Path) -> List[dict]:
     out = []
     for p in sorted((state_dir / "council").glob("c_*.json")):
         try:
-            rec = read_json(p)
+            rec = settle(state_dir, read_json(p))
         except Exception:
             continue
         if rec.get("status") == "running":
@@ -936,7 +979,7 @@ def main() -> None:
         print(json.dumps(summary(rec), indent=2))
     else:
         if a.job:
-            print(json.dumps(summary(read_job(state_dir, a.job)), indent=2))
+            print(json.dumps(summary(settle(state_dir, read_job(state_dir, a.job))), indent=2))
         else:
             print(json.dumps([summary(r) for r in pending_jobs(state_dir)], indent=2))
 

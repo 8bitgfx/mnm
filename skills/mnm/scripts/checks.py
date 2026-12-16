@@ -24,6 +24,7 @@ Subcommands:
 import argparse
 import csv
 import hashlib
+import io
 import json
 import math
 import os
@@ -43,7 +44,8 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from audit import load_items, parse_float, read_floats, student_t_sf_two_sided, write_receipt  # noqa: E402
+from audit import load_items, parse_float, read_csv, read_floats, read_text, stop, text_lines, student_t_sf_two_sided, write_receipt  # noqa: E402
+from watchdog import run_bounded  # noqa: E402
 
 # Windows: a process without a console makes every console child (python, claude, codex) open a
 # visible window. CREATE_NO_WINDOW gives children a hidden console instead.
@@ -119,7 +121,7 @@ def cmd_lean_check(args: argparse.Namespace) -> None:
     if not src_path.exists():
         print(f"ERROR: {src_path} not found", file=sys.stderr)
         sys.exit(1)
-    src = src_path.read_text(encoding="utf-8")
+    src = read_text(src_path)
     out["statements"] = _theorem_statements(src, theorems)
 
     m = re.match(r'\s*"([^"]+)"|\s*(\S+)', args.lean_cmd)
@@ -129,8 +131,7 @@ def cmd_lean_check(args: argparse.Namespace) -> None:
         _emit(args, out)
         return
 
-    code = _lean_code(src)
-    loopholes = [why for pat, why in LEAN_LOOPHOLES if re.search(pat, code)]
+    loopholes = [why for pat, why in LEAN_LOOPHOLES if re.search(pat, _lean_code(src))]
 
     # What Lean says after a random marker is ours. Anything printed before it may be forged by the file itself.
     marker = "mnm-" + secrets.token_hex(12)
@@ -149,9 +150,8 @@ def cmd_lean_check(args: argparse.Namespace) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(probe)
-        proc = subprocess.run(f'{args.lean_cmd} "{tmp}"', shell=True, cwd=str(project), **NO_WINDOW,
-                              capture_output=True, text=True, timeout=args.timeout)
-        log = (proc.stdout or "") + (proc.stderr or "")
+        code, printed, errors = run_bounded(f'{args.lean_cmd} "{tmp}"', args.timeout, cwd=project)
+        log = printed + errors
     except subprocess.TimeoutExpired:
         out.update(verdict="INCONCLUSIVE", reason=f"Lean did not finish in {args.timeout}s")
         _emit(args, out, {"source": str(src_path)})
@@ -166,6 +166,10 @@ def cmd_lean_check(args: argparse.Namespace) -> None:
     if re.search(r"declaration uses ['`]?sorry", log):
         loopholes.append("sorry (reported by Lean)")
     before, found, report = log.partition(marker)
+    if not found and not errors and not loopholes and code != 0:  # Lean itself failed (no toolchain, out of memory): no word on the proof
+        out.update(verdict="INCONCLUSIVE", reason="Lean stopped before checking the file: " + ((log.strip().splitlines() or ["it printed nothing"])[-1])[:300])
+        _emit(args, out, {"source": str(src_path)})
+        return
     if not found and not errors:
         errors.append("Lean never reached the end of the file, so nothing was checked")
     allowed = STANDARD_AXIOMS | {a.strip() for a in args.allow_axioms.split(",") if a.strip()}
@@ -207,9 +211,8 @@ def cmd_counterexample(args: argparse.Namespace) -> None:
     cmd = f"{args.crosshair_cmd} check --report_all --per_condition_timeout {args.seconds} {target}"
     files = {"source": str(src)}
     try:
-        proc = subprocess.run(cmd, shell=True, cwd=str(src.parent), capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=args.timeout, **NO_WINDOW)
-        log = (proc.stdout or "") + (proc.stderr or "")
+        _, printed, errors = run_bounded(cmd, args.timeout, cwd=src.parent)
+        log = printed + errors
     except subprocess.TimeoutExpired:
         out.update(verdict="INCONCLUSIVE", reason=f"CrossHair did not finish in {args.timeout}s")
         _emit(args, out, files)
@@ -234,18 +237,22 @@ def cmd_counterexample(args: argparse.Namespace) -> None:
 
 # ---------------------------------------------------------------- bench-compare
 
-def _load_samples(path: str, name: Optional[str]) -> Tuple[List[float], str]:
+def _load_samples(path: str, name: Optional[str], flag: str) -> Tuple[List[float], str, int]:
+    """(the timings, what they are called, how many of those runs failed)"""
     p = Path(path)
-    text = p.read_text(encoding="utf-8")
-    if p.suffix.lower() == ".json":
-        data = json.loads(text)
-        results = data.get("results", [])  # hyperfine --export-json
-        if name:
-            results = [r for r in results if r.get("command") == name] or results
-        if not results or "times" not in results[0]:
-            raise ValueError(f"{path}: expected hyperfine JSON with results[].times")
-        return [float(x) for x in results[0]["times"]], results[0].get("command", p.stem)
-    return read_floats(path), p.stem
+    if p.suffix.lower() != ".json":
+        return read_floats(path), p.stem, 0
+    data = json.loads(read_text(p))
+    results = [r for r in (data.get("results") if isinstance(data, dict) else None) or [] if r.get("times")]  # hyperfine --export-json
+    if not results:
+        stop(f"{path}: expected hyperfine JSON with results[].times (hyperfine --export-json)")
+    names = ", ".join(f"'{r.get('command')}'" for r in results)
+    if name:
+        results = [r for r in results if r.get("command") == name]
+    if len(results) != 1:  # taking the first one would compare the wrong program
+        stop(f"{path} holds {names}: pick one with {flag}" + (f". There is {'no' if not results else 'more than one'} '{name}'" if name else ""))
+    times = [float(x) for x in results[0]["times"]]
+    return times, results[0].get("command") or p.stem, sum(c != 0 for c in results[0].get("exit_codes") or [])
 
 
 def _bootstrap_ratio(base: List[float], cand: List[float], higher_better: bool, n_boot: int, seed: int) -> Tuple[float, float, float]:
@@ -261,14 +268,13 @@ def _bootstrap_ratio(base: List[float], cand: List[float], higher_better: bool, 
 
 
 def cmd_bench_compare(args: argparse.Namespace) -> None:
-    base, bname = _load_samples(args.base, args.base_name)
-    cand, cname = _load_samples(args.cand, args.cand_name)
+    base, bname, bfailed = _load_samples(args.base, args.base_name, "--base-name")
+    cand, cname, cfailed = _load_samples(args.cand, args.cand_name, "--cand-name")
     higher_better = args.goal == "max"
     out = {"check": "bench_compare", "base": bname, "cand": cname, "goal": args.goal,
            "n_base": len(base), "n_cand": len(cand)}
-    if min(len(base), len(cand)) < 2 or min(min(base), min(cand)) <= 0:
-        print("ERROR: need >= 2 positive samples per side.", file=sys.stderr)
-        sys.exit(1)
+    if min(len(base), len(cand)) < 2 or not all(0 < x < math.inf for x in base + cand):
+        stop("need >= 2 samples per side, each a number above 0")
     cv = {k: statistics.stdev(v) / statistics.mean(v) for k, v in (("base", base), ("cand", cand))}
     speedup, lo, hi = _bootstrap_ratio(base, cand, higher_better, args.boot, args.seed)
     out.update(median_base=statistics.median(base), median_cand=statistics.median(cand),
@@ -277,7 +283,10 @@ def cmd_bench_compare(args: argparse.Namespace) -> None:
     notes = []
     if max(cv.values()) > 0.10:
         notes.append("noisy runs (CV > 10%): pin CPU frequency, close other work, add --warmup, raise runs")
-    if min(len(base), len(cand)) < 10:
+    if bfailed or cfailed:  # a program that crashes at once looks very fast
+        verdict = "INCONCLUSIVE"
+        notes.append(f"{bfailed} base and {cfailed} candidate runs ended with an error: time runs that work")
+    elif min(len(base), len(cand)) < 10:
         verdict = "INCONCLUSIVE"
         notes.append("fewer than 10 runs per side")
     elif lo > 1.0 + args.min_effect:
@@ -298,12 +307,19 @@ def cmd_bench_compare(args: argparse.Namespace) -> None:
 NUM_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
 
+WHOLE = re.compile(r"^[-+]?\d+$")
+
+
 def _same(a: str, b: str, rtol: float, atol: float) -> bool:
     if a == b:
         return True
     if NUM_RE.sub("#", a) != NUM_RE.sub("#", b):
         return False
     for x, y in zip(NUM_RE.findall(a), NUM_RE.findall(b)):
+        if x == y:
+            continue
+        if rtol < 1e-6 and atol < 1 and WHOLE.match(x) and WHOLE.match(y) and int(x) != int(y):
+            return False  # an id, a count or a hash: 12345678901 and 12345678902 are not rounding
         fx, fy = float(x), float(y)
         if not (abs(fx - fy) <= atol + rtol * abs(fy) or (math.isnan(fx) and math.isnan(fy))):
             return False
@@ -314,8 +330,24 @@ def cmd_equivalence(args: argparse.Namespace) -> None:
     base = load_items(args.base, args.field)
     cand = load_items(args.cand, args.field)
     out = {"check": "equivalence", "n_base": len(base), "n_cand": len(cand), "rtol": args.rtol, "atol": args.atol}
+    if not base and not cand:
+        out.update(verdict="INCONCLUSIVE", reason="Both outputs are empty, so nothing was compared")
+        _emit(args, out, {"base": args.base, "cand": args.cand})
+        return
+    if args.field and not any(x.strip() for _, x in base + cand):
+        out.update(verdict="INCONCLUSIVE", reason=f"Every '{args.field}' is empty, so nothing was compared")
+        _emit(args, out, {"base": args.base, "cand": args.cand})
+        return
+    bids, cids = [i for i, _ in base], [i for i, _ in cand]
+    if bids != cids and len(set(bids)) == len(bids) and set(bids) == set(cids):  # the same items in another order
+        by_id = dict(cand)
+        cand = [(i, by_id[i]) for i in bids]
     mismatches = []
-    if len(base) != len(cand):
+    if bids != cids and Path(args.base).is_dir() and Path(args.cand).is_dir():  # a file's name is part of the output
+        only = sorted(set(bids) ^ set(cids))
+        mismatches += [{"item": f, "base": "there" if f in bids else "missing", "cand": "there" if f in cids else "missing"} for f in only]
+        base, cand = [x for x in base if x[0] in cids], [x for x in cand if x[0] in bids]
+    elif len(base) != len(cand):
         mismatches.append({"item": "count", "base": len(base), "cand": len(cand)})
     for (bid, b), (cid, c) in zip(base, cand):
         if not _same(b.strip(), c.strip(), args.rtol, args.atol):
@@ -351,18 +383,56 @@ def _phi(x: float) -> float:
     return 0.5 * (1 + math.erf(x / math.sqrt(2)))
 
 
+def _t_crit(alpha: float, df: int) -> float:
+    """The |t| that chance passes with probability alpha."""
+    lo, hi = 0.0, 1.0
+    while student_t_sf_two_sided(hi, df) > alpha:
+        lo, hi = hi, hi * 2
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if student_t_sf_two_sided(mid, df) > alpha else (lo, mid)
+    return hi
+
+
+def _t_power(d: float, n: int, per_group: float, alpha: float) -> float:
+    """Power of the two-sided t-test with n per group. The normal shortcut promises too much when n is small: for d = 2 it
+    asks for 4 per group where 6 are needed."""
+    df = int(per_group) * (n - 1)
+    if df < 1:
+        return 0.0
+    shift = d * math.sqrt(n / per_group)
+    if df > 5000:
+        return _phi(shift - _z(1 - alpha / 2))
+    crit = _t_crit(alpha, df)
+    # average over s, the sample's standard deviation relative to the true one
+    log_c = math.log(2) + df / 2 * math.log(df / 2) - math.lgamma(df / 2)
+    reach = 8 / math.sqrt(2 * df)
+    a, b, steps = max(1e-9, 1 - reach), 1 + reach, 400
+    total = 0.0
+    for i in range(steps + 1):
+        s = a + (b - a) * i / steps
+        weight = 1 if i in (0, steps) else 4 if i % 2 else 2
+        total += weight * math.exp(log_c + (df - 1) * math.log(s) - df * s * s / 2) * (_phi(shift - crit * s) + _phi(-shift - crit * s))
+    return min(1.0, total * (b - a) / steps / 3)
+
+
 def cmd_power(args: argparse.Namespace) -> None:
     d = abs(args.effect)
-    if d <= 0:
-        print("ERROR: --effect must be a non-zero standardized effect (Cohen's d).", file=sys.stderr)
-        sys.exit(1)
+    if not 0 < d < math.inf:
+        stop("--effect must be a non-zero standardized effect (Cohen's d).")
+    if not (0 < args.alpha < 1 and args.alpha < args.power < 1):
+        stop("--alpha and --power are shares between 0 and 1, and the power is above alpha (0.05 and 0.8)")
+    if args.n is not None and args.n < 1:
+        stop("--n is the number of samples per group, 1 or more")
     za, zb = _z(1 - args.alpha / 2), _z(args.power)
     per_group = 2.0 if args.design == "two-sample" else 1.0
-    n_req = math.ceil(per_group * ((za + zb) / d) ** 2)
+    n_req = max(2, math.ceil(per_group * ((za + zb) / d) ** 2))
+    while _t_power(d, n_req, per_group, args.alpha) < args.power:
+        n_req += 1
     out = {"check": "power", "design": args.design, "effect_d": d, "alpha": args.alpha,
            "target_power": args.power, "n_required_per_group": n_req}
     if args.n:
-        achieved = _phi(d * math.sqrt(args.n / per_group) - za)
+        achieved = _t_power(d, args.n, per_group, args.alpha)
         out["n"] = args.n
         out["achieved_power"] = round(achieved, 4)
         if achieved < args.power:
@@ -379,9 +449,8 @@ def cmd_power(args: argparse.Namespace) -> None:
 def cmd_multitest(args: argparse.Namespace) -> None:
     ps = read_floats(args.pvals)
     m = len(ps)
-    if m == 0:
-        print("ERROR: no p-values.", file=sys.stderr)
-        sys.exit(1)
+    if m == 0 or not all(0 <= p <= 1 for p in ps):
+        stop("need p-values, each between 0 and 1")
     order = sorted(range(m), key=lambda i: ps[i])
     adj = [0.0] * m
     if args.method == "holm":
@@ -403,7 +472,8 @@ def cmd_multitest(args: argparse.Namespace) -> None:
     if adj_sig < raw_sig:
         out.update(verdict="QUALIFY_CLAIM", reason=f"{raw_sig - adj_sig} of {raw_sig} raw wins do not survive {args.method} correction")
     else:
-        out.update(verdict="PASS", reason="Every raw win survives correction")
+        out.update(verdict="PASS", reason="Every raw win survives correction" if raw_sig else
+                   f"None of the {m} tests is significant, so there is no win to correct")
     _emit(args, out, {"pvals": args.pvals})
 
 
@@ -412,18 +482,16 @@ def cmd_multitest(args: argparse.Namespace) -> None:
 def cmd_cluster_ci(args: argparse.Namespace) -> None:
     """CI of a mean when items come in groups (per patient, prompt, machine): resample whole groups, not items."""
     groups, dropped = {}, 0
-    with open(args.data, newline="", encoding="utf-8-sig") as fh:
-        reader = csv.DictReader(fh)
-        missing = {args.value, args.group} - set(reader.fieldnames or [])
-        if missing:
-            print(f"ERROR: no column {', '.join(sorted(missing))} in {args.data}", file=sys.stderr)
-            sys.exit(1)
-        for row in reader:
-            v, g = parse_float(row[args.value]), (row[args.group] or "").strip()
-            if v is None or not g:
-                dropped += 1
-            else:
-                groups.setdefault(g, []).append(v)
+    fields, rows = read_csv(args.data)
+    missing = {args.value, args.group} - set(fields)
+    if missing:
+        stop(f"no column {', '.join(sorted(missing))} in {args.data}")
+    for row in rows:
+        v, g = parse_float(row[args.value]), (row[args.group] or "").strip()
+        if v is None or not g:
+            dropped += 1
+        else:
+            groups.setdefault(g, []).append(v)
     if not groups:
         print("ERROR: no row has both a number and a group.", file=sys.stderr)
         sys.exit(1)
@@ -435,6 +503,12 @@ def cmd_cluster_ci(args: argparse.Namespace) -> None:
 
     reps = sorted(mean(rng.choices(parts, k=len(parts))) for _ in range(args.boot))
     point, lo, hi = mean(parts), reps[int(0.025 * args.boot)], reps[int(0.975 * args.boot) - 1]
+    if len(parts) > 1:  # with few groups the bootstrap interval is too narrow, so never narrower than the t interval
+        avgs = [s / n for s, n in parts]
+        weights = [n / sum(n for _, n in parts) for _, n in parts]
+        g = len(parts)
+        half = _t_crit(0.05, g - 1) * math.sqrt(g / (g - 1) * sum((w * (a - point)) ** 2 for w, a in zip(weights, avgs)))
+        lo, hi = min(lo, point - half), max(hi, point + half)
     out = {"check": "cluster_ci", "n_items": sum(n for _, n in parts), "n_groups": len(parts), "n_dropped": dropped,
            "mean": point, "ci95": [lo, hi], "null": args.null, "goal": args.goal}
     above, below = lo > args.null, hi < args.null
@@ -455,11 +529,10 @@ def _read_columns(path: str) -> List[List[float]]:
     """A CSV of numbers, one column per series and one row per time step. A header row, and any row with a missing or
     non-numeric cell, is dropped, so every series covers the same steps."""
     rows = []
-    with open(path, newline="", encoding="utf-8") as fh:
-        for raw in csv.reader(fh):
-            vals = [parse_float(c) for c in raw]
-            if raw and all(v is not None for v in vals):
-                rows.append(vals)
+    for raw in csv.reader(io.StringIO(read_text(path), newline="")):
+        vals = [parse_float(c) for c in raw]
+        if raw and all(v is not None for v in vals):
+            rows.append(vals)
     if not rows:
         return []
     width = max(set(len(r) for r in rows), key=lambda w: sum(len(r) == w for r in rows))
@@ -533,7 +606,7 @@ def cmd_neff(args: argparse.Namespace) -> None:
     if not (-1 / max(k - 1, 1) <= rho <= 1):
         print(f"ERROR: rho {rho} is not a feasible mean correlation for {k} series.", file=sys.stderr)
         sys.exit(1)
-    k_eff = k / (1 + (k - 1) * rho)
+    k_eff = k / (1 + (k - 1) * max(0.0, rho))  # series that move against each other don't make more than k, and don't undo the overlap
     n_raw = n * k
     n_eff = max(1.0, min(float(n_raw), (n / factor) * k_eff))
     out = {"check": "neff", "n_rows": n_raw, "horizon": args.horizon, "series": k, "rho": round(rho, 4),
@@ -712,7 +785,7 @@ def cmd_referee_anchor(args: argparse.Namespace) -> None:
         return
     base = Path(args.batch).parent
     results = []
-    for line in Path(args.batch).read_text(encoding="utf-8").splitlines():
+    for line in text_lines(args.batch):
         if not line.strip():
             continue
         item = json.loads(line)
@@ -740,19 +813,21 @@ def cmd_referee_anchor(args: argparse.Namespace) -> None:
 
 def _run_tool(cmd: str, timeout: int) -> dict:
     try:
-        proc = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout, **NO_WINDOW)
+        code, printed, errors = run_bounded(cmd, timeout)
     except subprocess.TimeoutExpired:
         return {"verdict": "INCONCLUSIVE", "reason": f"timed out after {timeout}s"}
-    lines = [ln for ln in (proc.stdout or "").strip().splitlines() if ln.strip()]
+    lines = [ln for ln in printed.strip().splitlines() if ln.strip()]
     for ln in reversed(lines):
         try:
             res = json.loads(ln)
         except Exception:
             continue
         if isinstance(res, dict) and res.get("verdict") in CUSTOM_VERDICTS:
+            if res["verdict"] == "PASS" and code != 0:
+                return {"verdict": "INCONCLUSIVE", "reason": f"the tool said PASS and then failed (exit code {code})", "stderr": errors[-400:]}
             return res
     return {"verdict": "INCONCLUSIVE", "reason": "tool printed no JSON line with a PASS/WARN/KILL/INCONCLUSIVE verdict",
-            "exit_code": proc.returncode, "stderr": (proc.stderr or "")[-400:]}
+            "exit_code": code, "stderr": errors[-400:]}
 
 
 INTERPRETER = re.compile(r"^(python[\d.]*|py|node|deno|bun|ruby|perl|rscript|julia|bash|sh|pwsh|powershell|cmd)(\.exe)?$", re.I)

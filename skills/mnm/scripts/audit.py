@@ -17,16 +17,19 @@ Subcommands:
 """
 
 import argparse
+import bisect
 import csv
 import hashlib
+import io
 import json
 import math
+import random
 import re
 import sys
 import zlib
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -39,9 +42,53 @@ DATE_RE = re.compile(
 TIME_COL_HINT_RE = re.compile(r"(?:^|_)(?:date|time|timestamp|ts|created|updated|epoch|day|week|month|year)(?:$|_)", re.I)
 
 
+csv.field_size_limit(2 ** 31 - 1)  # the default refuses a cell over 128 KB, such as a long document
+
+
+def stop(msg: str) -> None:
+    print(f"ERROR: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def read_text(path) -> str:
+    """A text file however Windows tools saved it: UTF-8 with or without a byte order mark, UTF-16 (PowerShell's `>`), or an
+    old code page. Nothing is dropped, so two different files never look the same."""
+    raw = Path(path).read_bytes()
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16")
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1")
+
+
+def text_lines(path) -> List[str]:
+    """Lines as editors count them. str.splitlines also breaks at characters that may stand inside a line (U+2028)."""
+    return read_text(path).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def read_csv(path) -> Tuple[List[str], List[dict]]:
+    reader = csv.DictReader(io.StringIO(read_text(path), newline=""))
+    return [c for c in (reader.fieldnames or [])], list(reader)
+
+
 def read_floats(path: str) -> List[float]:
-    raw = Path(path).read_text(encoding="utf-8").strip().replace(",", "\n").splitlines()
-    return [float(x.strip()) for x in raw if x.strip()]
+    """Numbers, one per line or separated by commas. Anything else stops the check: a NaN in a comparison would answer
+    "not significant" instead of "broken"."""
+    lines = [ln.strip() for ln in text_lines(path) if ln.strip()]
+    if len(lines) > 1 and all(re.fullmatch(r"-?\d+,\d+", ln) for ln in lines):
+        stop(f"{path}: is `{lines[0]}` one number or two? Write decimals with a point, and one number per line.")
+    out = []
+    for i, ln in enumerate(lines, 1):
+        for x in filter(None, (t.strip() for t in ln.split(","))):
+            try:
+                v = float(x)
+            except ValueError:
+                stop(f"{path}, line {i}: `{x[:40]}` is not a number. The file holds numbers only, no header.")
+            if not math.isfinite(v):
+                stop(f"{path}, line {i}: {x} is not a finite number. Find out why it is there before you compare anything.")
+            out.append(v)
+    return out
 
 
 def parse_float(val: Optional[str]) -> Optional[float]:
@@ -267,14 +314,20 @@ def student_t_sf_two_sided(t_stat: float, df: int) -> float:
     return max(0.0, min(1.0, betainc(0.5 * df, 0.5, x)))
 
 
+def _cell(v: Optional[str]) -> str:
+    """One cell for comparing rows. Tools save the same number as 1, 1.0 or 1e0; whole numbers and ids such as 007 stay as they are."""
+    s = (v or "").strip()
+    if re.fullmatch(r"[-+]?(\d+\.\d*|\.\d+|\d+(?=[eE]))([eE][-+]?\d+)?", s):
+        return f"{float(s) + 0.0:.15g}"
+    return s
+
+
 def cmd_duplicates(args: argparse.Namespace) -> None:
     drop = {c.strip() for c in (args.drop_cols or "").split(",") if c.strip()}
 
     def load(path: str) -> Tuple[List[str], List[dict]]:
-        with open(path, "r", encoding="utf-8", newline="") as f:
-            reader = csv.DictReader(f)
-            fields = [c for c in (reader.fieldnames or []) if c not in drop]
-            return fields, list(reader)
+        fields, rows = read_csv(path)
+        return [c for c in fields if c not in drop], rows
 
     tr_fields, tr_rows = load(args.train)
     va_fields, va_rows = load(args.val)
@@ -298,8 +351,8 @@ def cmd_duplicates(args: argparse.Namespace) -> None:
     def hash_rows(rows: List[dict]) -> List[str]:
         hashes = []
         for row in rows:
-            key = "\x1f".join((row.get(c) or "").strip() for c in common_cols)
-            hashes.append(hashlib.blake2b(key.encode("utf-8"), digest_size=12).hexdigest())
+            key = "\x1f".join(_cell(row.get(c)) for c in common_cols)
+            hashes.append(hashlib.blake2b(key.encode("utf-8", "replace"), digest_size=12).hexdigest())
         return hashes
 
     tr_hashes = hash_rows(tr_rows)
@@ -335,17 +388,16 @@ def cmd_groups(args: argparse.Namespace) -> None:
 
     def load_groups(path: str) -> List[str]:
         if path.lower().endswith(".jsonl"):
-            rows = [json.loads(ln) for ln in Path(path).read_text(encoding="utf-8").splitlines() if ln.strip()]
+            rows = [json.loads(ln) for ln in text_lines(path) if ln.strip()]
             if rows and not any(isinstance(r, dict) and col in r for r in rows):
                 print(f"ERROR: group field '{col}' not found in {path}", file=sys.stderr)
                 sys.exit(1)
-            return [str(r.get(col, "")).strip() if isinstance(r, dict) else "" for r in rows]
-        with open(path, "r", encoding="utf-8", newline="") as f:
-            reader = csv.DictReader(f)
-            if not reader.fieldnames or col not in reader.fieldnames:
-                print(f"ERROR: group column '{col}' not found in {path}", file=sys.stderr)
-                sys.exit(1)
-            return [(r.get(col) or "").strip() for r in reader]
+            got = [r.get(col) if isinstance(r, dict) else None for r in rows]
+            return ["" if g is None else str(g).strip() for g in got]  # null is no group, not a group named None
+        fields, rows = read_csv(path)
+        if col not in fields:
+            stop(f"group column '{col}' not found in {path}")
+        return [(r.get(col) or "").strip() for r in rows]
 
     tr_g = load_groups(args.train)
     va_g = load_groups(args.val)
@@ -385,12 +437,10 @@ def cmd_tuned_on(args: argparse.Namespace) -> None:
     """Were any of the items behind a reported result also used to tune it?"""
     def items(path: str) -> set:
         if path.lower().endswith(".csv"):
-            with open(path, "r", encoding="utf-8-sig", newline="") as f:
-                reader = csv.DictReader(f)
-                if args.field not in (reader.fieldnames or []):
-                    print(f"ERROR: {path} needs --field with one of its columns: {', '.join(reader.fieldnames or [])}", file=sys.stderr)
-                    sys.exit(1)
-                return {(r[args.field] or "").strip() for r in reader} - {""}
+            fields, rows = read_csv(path)
+            if args.field not in fields:
+                stop(f"{path} needs --field with one of its columns: {', '.join(fields)}")
+            return {(r[args.field] or "").strip() for r in rows} - {""}
         return {text.strip() for _, text in load_items(path, args.field)} - {""}
 
     tuned, evaluated = items(args.tuned), items(args.eval)
@@ -408,8 +458,7 @@ def cmd_tuned_on(args: argparse.Namespace) -> None:
 
 
 def load_rows_with_target(args: argparse.Namespace) -> List[dict]:
-    with open(args.csv, "r", encoding="utf-8", newline="") as f:
-        rows = list(csv.DictReader(f))
+    rows = read_csv(args.csv)[1]
     if not rows or args.target not in rows[0]:
         print(f"ERROR: target column '{args.target}' not found in {args.csv}", file=sys.stderr)
         sys.exit(1)
@@ -468,14 +517,27 @@ def cmd_leak_scan(args: argparse.Namespace) -> None:
         y_cat = None
         y_num = [float(v) for v in y_parsed]
 
-    cols = [c for c in rows[0].keys() if c != args.target]
+    cols = [c for c in rows[0].keys() if c is not None and c != args.target]  # None: a row with more cells than the header
     flagged = []
+    tests: Dict[str, Tuple[Callable, list]] = {}  # how to score a flagged feature again, with the target shuffled
     high_card_skipped = []
     scanned = 0
 
     for col in cols:
         vals_raw = [(rows[i].get(col) or "").strip() for i in valid_idx]
         non_missing = [idx for idx, v in enumerate(vals_raw) if v and v.lower() not in ("nan", "na", "null", "none")]
+        # An empty cell can give the answer away too: `refund_date` is only filled in for fraud.
+        if min(len(non_missing), len(vals_raw) - len(non_missing)) >= 3:
+            there = set(non_missing)
+            is_there = [i in there for i in range(len(vals_raw))]
+            gap = (lambda ys, x=is_there: theils_u(x, ys)[0]) if y_cat is not None else (lambda ys, x=is_there: eta_squared(x, ys)[0])
+            ys_all = y_cat if y_cat is not None else y_num
+            if gap(ys_all) >= args.mi_threshold:
+                flagged.append({"feature": col, "kind": "missing_values", "metric": "theils_u" if y_cat is not None else "eta_squared",
+                                "score": round(gap(ys_all), 5)})
+                tests[col] = (gap, ys_all)
+                scanned += 1
+                continue
         if len(non_missing) < 10:
             continue
 
@@ -518,6 +580,10 @@ def cmd_leak_scan(args: argparse.Namespace) -> None:
             thresh = args.mi_threshold if best_metric in ("binned_theils_u", "binned_eta_sq") else args.threshold
             if best_score >= thresh:
                 flagged.append({"feature": col, "kind": "numeric", "metric": best_metric, "score": round(best_score, 5)})
+                tests[col] = ({"univariate_auc": lambda ys, x=xs: max(a := roc_auc_binary(x, ys), 1.0 - a),
+                               "binned_theils_u": lambda ys, x=xb: theils_u(x, ys)[0],
+                               "abs_pearson": lambda ys, x=xs: abs(pearson(x, ys)),
+                               "binned_eta_sq": lambda ys, x=xb: eta_squared(x, ys)[0]}[best_metric], ys_sub)
         else:
             xs_cat = [vals_raw[i] for i in non_missing]
             uniq_ratio = len(set(xs_cat)) / len(xs_cat)
@@ -528,6 +594,7 @@ def cmd_leak_scan(args: argparse.Namespace) -> None:
                     high_card_skipped.append(col)
                 elif u_val >= args.mi_threshold:
                     flagged.append({"feature": col, "kind": "categorical", "metric": "theils_u", "score": round(u_val, 5), "coverage": round(cov, 3)})
+                    tests[col] = (lambda ys, x=xs_cat: theils_u(x, ys)[0], ys_sub)
             elif y_num is not None:
                 ys_sub = [y_num[i] for i in non_missing]
                 e2, cov = eta_squared(xs_cat, ys_sub, min_group_size=2)
@@ -535,9 +602,15 @@ def cmd_leak_scan(args: argparse.Namespace) -> None:
                     high_card_skipped.append(col)
                 elif e2 >= args.mi_threshold:
                     flagged.append({"feature": col, "kind": "categorical", "metric": "eta_squared", "score": round(e2, 5), "coverage": round(cov, 3)})
+                    tests[col] = (lambda ys, x=xs_cat: eta_squared(x, ys)[0], ys_sub)
 
     flagged.sort(key=lambda d: d["score"], reverse=True)
-    if scanned == 0:
+    for f in flagged:
+        by_luck = _by_luck(*tests[f["feature"]], f["score"])
+        if by_luck * scanned > 0.05:  # one positive among 12 rows sits at the top of every sixth column
+            f["chance"] = f"a shuffled target scores this high in {by_luck:.1%} of tries, and {scanned} features were scanned"
+    sure = [f for f in flagged if "chance" not in f]
+    if scanned == 0 or (flagged and not sure):
         verdict = "INCONCLUSIVE"
     else:
         verdict = "KILL" if flagged else "PASS"
@@ -553,7 +626,23 @@ def cmd_leak_scan(args: argparse.Namespace) -> None:
         "flagged": flagged,
         "verdict": verdict,
     }
+    if verdict == "INCONCLUSIVE" and flagged:
+        out["reason"] = "Too few rows to tell these features from luck. Look at each one, or scan again with more rows."
     finish(args, out, {"csv": args.csv}, fail_on=("KILL", "INCONCLUSIVE"))
+
+
+def _by_luck(score: Callable, ys: Sequence, seen: float, rounds: int = 1000) -> float:
+    """How often a shuffled target scores as high as the real one. Only few rows, or few of the rarer class, can do that by luck."""
+    classes = Counter(ys)
+    if len(ys) > 200 and (len(classes) > 20 or min(classes.values()) >= 10):
+        return 0.0
+    rounds = max(20, min(rounds, 400_000 // len(ys)))
+    rng, ys = random.Random(0), list(ys)
+    hits = 0
+    for _ in range(rounds):
+        rng.shuffle(ys)
+        hits += score(ys) >= seen - 1e-5
+    return hits / rounds
 
 
 def _categorical_lag1_stickiness(vals: Sequence[str]) -> Optional[float]:
@@ -594,7 +683,7 @@ def cmd_temporal(args: argparse.Namespace) -> None:
     numeric_features_checked = 0
     time_or_order_cols = []
 
-    cols = [c for c in rows[0].keys() if c != args.target]
+    cols = [c for c in rows[0].keys() if c is not None and c != args.target]
     for col in cols:
         raw_col = [(r.get(col) or "").strip() for r in rows]
         nonempty = [s for s in raw_col if s]
@@ -691,8 +780,9 @@ def cmd_calibration(args: argparse.Namespace) -> None:
     ll /= n
     brier /= n
 
-    bins = args.bins
+    bins = max(1, args.bins)
     ece = 0.0
+    spread = []  # per bin: its share of the rows, and how far its hit rate strays when every probability is right
     for b in range(bins):
         lo = b / bins
         hi = (b + 1) / bins
@@ -702,6 +792,11 @@ def cmd_calibration(args: argparse.Namespace) -> None:
         avg_p = sum(p[i] for i in idxs) / len(idxs)
         avg_y = sum(y[i] for i in idxs) / len(idxs)
         ece += (len(idxs) / n) * abs(avg_p - avg_y)
+        spread.append((len(idxs) / n, math.sqrt(sum(p[i] * (1 - p[i]) for i in idxs)) / len(idxs)))
+    # Few rows give an ECE above zero even for perfect probabilities, so compare it with what those would give.
+    rng = random.Random(0)
+    by_luck = sorted(sum(w * abs(rng.gauss(0, sd)) for w, sd in spread) for _ in range(2000))[1899]
+    off = ece > by_luck + 1e-9 and ece > 0.01
 
     order = sorted(range(n), key=lambda i: p[i])
     k = max(1, int(0.05 * n))
@@ -718,9 +813,12 @@ def cmd_calibration(args: argparse.Namespace) -> None:
         "brier": round(brier, 6),
         "roc_auc": round(auc, 6) if auc is not None else None,
         "ece": round(ece, 6),
+        "ece_if_calibrated_95pct": round(by_luck, 6),
         "bottom_5pct_bias": round(lo_bias, 6),
         "top_5pct_bias": round(hi_bias, 6),
-        "verdict": "OK",
+        "verdict": "WARN" if off else "OK",
+        "reason": "The probabilities are off by more than luck explains: recalibrate, or don't read them as probabilities" if off else
+                  f"The error is within what {n} rows show for perfect probabilities. That is no proof of calibration when rows are few",
     }
     finish(args, out, {"y_true": args.y_true, "y_prob": args.y_prob})
 
@@ -732,7 +830,9 @@ def cmd_significance(args: argparse.Namespace) -> None:
         print("ERROR: base and cand loss files must have equal length >= 5.", file=sys.stderr)
         sys.exit(1)
 
-    d = [ai - bi for ai, bi in zip(a, b)]
+    higher = args.goal == "max"
+    d = [bi - ai if higher else ai - bi for ai, bi in zip(a, b)]
+    gain_key = "mean_gain_cand_minus_base" if higher else "mean_gain_base_minus_cand"
     n = len(d)
     mean_d = sum(d) / n
     centered = [x - mean_d for x in d]
@@ -748,27 +848,30 @@ def cmd_significance(args: argparse.Namespace) -> None:
             cov = sum(centered[t] * centered[t - h] for t in range(h, n)) / n
             var_hat += 2.0 * w * cov
 
-    if var_hat <= 1e-18:
-        if abs(mean_d) <= 1e-15:
+    size = max(max(map(abs, a)), max(map(abs, b)))  # rounding noise grows with the numbers themselves
+    if max(map(abs, centered)) <= 1e-12 * size:
+        if abs(mean_d) <= 1e-12 * size:
             t_stat = 0.0
             p_val = 1.0
             verdict = "NOT_SIGNIFICANT"
-        else:
+        else:  # the same gain every time: a t-test divides by zero here, so count signs; n equal signs happen by luck in 2 of 2^n
             t_stat = float("inf") if mean_d > 0 else float("-inf")
-            p_val = 0.0
-            verdict = "SIGNIFICANT_WIN" if mean_d > 0 else "SIGNIFICANT_LOSS"
+            p_val = 2.0 ** (1 - n)
+            verdict = "NOT_SIGNIFICANT" if p_val >= 0.05 else "SIGNIFICANT_WIN" if mean_d > 0 else "SIGNIFICANT_LOSS"
         out = {
             "check": "paired_diebold_mariano_hln",
             "n": n,
             "df": n - 1,
             "hac_lag": lag,
-            "mean_gain_base_minus_cand": round(mean_d, 6),
+            gain_key: float(f"{mean_d:.6g}"),
             "se": 0.0,
             "t_stat": "inf" if math.isinf(t_stat) and t_stat > 0 else ("-inf" if math.isinf(t_stat) else round(t_stat, 4)),
             "two_sided_p": round(p_val, 6),
             "note": "ZERO_VARIANCE_DIFF",
             "verdict": verdict,
         }
+        if mean_d:
+            out["reason"] = "Every pair differs by the same amount. Check that the runs really differ; p is the sign test's"
         finish(args, out, {"base": args.base, "cand": args.cand})
         return
 
@@ -786,21 +889,24 @@ def cmd_significance(args: argparse.Namespace) -> None:
         "n": n,
         "df": n - 1,
         "hac_lag": lag,
-        "mean_gain_base_minus_cand": round(mean_d, 6),
-        "se": round(se, 6),
+        gain_key: float(f"{mean_d:.6g}"),
+        "se": float(f"{se:.6g}"),
         "t_stat": round(t_stat, 4),
         "z_stat": round(t_stat, 4),
         "two_sided_p": round(p_val, 6),
         "verdict": "SIGNIFICANT_WIN" if (mean_d > 0 and p_val < 0.05) else ("SIGNIFICANT_LOSS" if (mean_d < 0 and p_val < 0.05) else "NOT_SIGNIFICANT"),
     }
+    r1 = pearson(d[:-1], d[1:])
+    if lag == 0 and n >= 20 and r1 > 2 / math.sqrt(n):
+        out["warning"] = (f"Neighbouring differences move together (r={r1:.2f}), so these are fewer than {n} independent rows. "
+                          "If the order means something (time, the same document), use --hac-lag or checks.py cluster-ci")
     finish(args, out, {"base": args.base, "cand": args.cand})
 
 
 def cmd_suite_check(args: argparse.Namespace) -> None:
-    deltas = [float(x.strip()) for x in args.deltas.split(",") if x.strip()]
-    if not deltas:
-        print("ERROR: provide comma-separated gains (positive = improvement).", file=sys.stderr)
-        sys.exit(1)
+    deltas = [parse_float(x) for x in args.deltas.split(",") if x.strip()]
+    if not deltas or None in deltas:
+        stop("provide comma-separated gains (positive = improvement). Every task needs a number: a failed task is a loss, not a gap.")
     n = len(deltas)
     wins = sum(1 for x in deltas if x > args.eps)
     losses = sum(1 for x in deltas if x < -args.eps)
@@ -863,27 +969,40 @@ def load_items(path: str, field: Optional[str] = None) -> List[Tuple[str, str]]:
     """Return (item_id, text) pairs from a .jsonl file, a text file (one item per line) or a directory (one item per file).
 
     Any modality works if it is exported as text first: prompts, code, captions, perceptual hashes, SMILES, token ids.
+    A file that is not text counts by its content hash: it matches only an identical file.
     """
     pth = Path(path)
     if pth.is_dir():
         files = sorted(f for f in pth.rglob("*") if f.is_file())
-        return [(str(f.relative_to(pth)), f.read_text(encoding="utf-8", errors="replace")) for f in files]
+        return [(f.relative_to(pth).as_posix(), _file_item(f)) for f in files]
     items: List[Tuple[str, str]] = []
     if pth.suffix.lower() == ".jsonl":
-        for i, line in enumerate(pth.read_text(encoding="utf-8").splitlines()):
+        found = False
+        for i, line in enumerate(text_lines(pth)):
             if not line.strip():
                 continue
             rec = json.loads(line)
             if field:
-                val = rec.get(field, "")
+                found = found or (isinstance(rec, dict) and field in rec)
+                val = rec.get(field) if isinstance(rec, dict) else None
+                val = "" if val is None else val
             else:
                 val = rec if isinstance(rec, str) else json.dumps(rec, sort_keys=True)
             items.append((str(rec.get("id", i)) if isinstance(rec, dict) else str(i), val if isinstance(val, str) else json.dumps(val, sort_keys=True)))
+        if field and items and not found:  # every item would be empty, and empty items all look the same
+            stop(f"no record in {path} has a field '{field}'")
         return items
-    for i, line in enumerate(pth.read_text(encoding="utf-8").splitlines()):
+    for i, line in enumerate(text_lines(pth)):
         if line.strip():
             items.append((str(i), line))
     return items
+
+
+def _file_item(path: Path) -> str:
+    raw = path.read_bytes()
+    if b"\0" in raw and raw[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+        return "binary file " + hashlib.sha256(raw).hexdigest().translate(str.maketrans("0123456789", "ghijklmnop"))  # no digits: not a number to compare
+    return read_text(path)
 
 
 def _normalize(text: str) -> str:
@@ -892,8 +1011,8 @@ def _normalize(text: str) -> str:
 
 def _shingles(text: str, n: int) -> set:
     if len(text) <= n:
-        return {zlib.crc32(text.encode("utf-8"))}
-    return {zlib.crc32(text[i:i + n].encode("utf-8")) for i in range(len(text) - n + 1)}
+        return {zlib.crc32(text.encode("utf-8", "replace"))}
+    return {zlib.crc32(text[i:i + n].encode("utf-8", "replace")) for i in range(len(text) - n + 1)}
 
 
 def cmd_near_dup(args: argparse.Namespace) -> None:
@@ -901,6 +1020,8 @@ def cmd_near_dup(args: argparse.Namespace) -> None:
     va = load_items(args.val, args.field)
     files = {"train": args.train, "val": args.val}
     hashed = files if all(Path(f).is_file() for f in files.values()) else None  # a folder has no single hash
+    empty = sum(not t.strip() for _, t in tr + va)  # an empty answer is in both splits without having leaked
+    tr, va = [x for x in tr if x[1].strip()], [x for x in va if x[1].strip()]
     if not tr or not va:
         out = {"check": "near_dup", "train_items": len(tr), "val_items": len(va), "verdict": "INCONCLUSIVE", "reason": "Empty split or missing --field"}
         finish(args, out, hashed, fail_on=("INCONCLUSIVE",))
@@ -908,33 +1029,46 @@ def cmd_near_dup(args: argparse.Namespace) -> None:
 
     tr_norm = [_normalize(t) for _, t in tr]
     va_norm = [_normalize(t) for _, t in va]
-    tr_exact = {hashlib.blake2b(t.encode("utf-8"), digest_size=12).hexdigest() for t in tr_norm}
+    tr_exact = set(tr_norm)
 
-    # Bottom-k sketches find candidates; exact Jaccard on full shingle sets confirms them.
+    # Bottom-k sketches find candidates; exact Jaccard on full shingle sets confirms them. Pieces that many items share,
+    # such as a long instruction above every prompt, say nothing about a copy: they stay out of the sketch, and out of the
+    # comparison when they make up most of an item.
     k = 32
     tr_sh = [_shingles(t, args.ngram) for t in tr_norm]
+    shared_by = Counter(h for sh in tr_sh for h in sh)
+    cap = max(50, len(tr) // 100)
+    own = lambda sh: {h for h in sh if shared_by.get(h, 0) <= cap}
+    sketch = lambda sh: sorted(h for h in sh if 0 < shared_by.get(h, 0) <= cap)[:k]
     postings: Dict[int, List[int]] = defaultdict(list)
     for idx, sh in enumerate(tr_sh):
-        for h in sorted(sh)[:k]:
+        for h in sketch(sh):
             postings[h].append(idx)
-    cap = max(50, len(tr) // 100)  # skip boilerplate sketch values shared by many items
+    by_size = sorted(range(len(tr_sh)), key=lambda i: len(tr_sh[i]))
+    sizes = [len(tr_sh[i]) for i in by_size]
 
     exact_hits, near_hits, examples = 0, 0, []
     for (vid, _), vt in zip(va, va_norm):
-        if hashlib.blake2b(vt.encode("utf-8"), digest_size=12).hexdigest() in tr_exact:
+        if vt in tr_exact:
             exact_hits += 1
             if len(examples) < 5:
                 examples.append({"val": vid, "similarity": 1.0})
             continue
         vs = _shingles(vt, args.ngram)
         counts: Counter = Counter()
-        for h in sorted(vs)[:k]:
-            plist = postings.get(h)
-            if plist and len(plist) <= cap:
-                counts.update(plist)
+        for h in sketch(vs):
+            counts.update(postings.get(h, ()))
+        close = [idx for idx, _ in counts.most_common(20)]
+        mine = own(vs)
+        most_shared = len(mine) < 0.5 * len(vs)
+        if most_shared and len(mine) < args.ngram:  # nothing of its own: one of many copies, so compare those of its length
+            at = bisect.bisect_left(sizes, len(vs))
+            close, most_shared = by_size[max(0, at - 100):at + 100], False
+        if most_shared:
+            vs = mine
         best, best_idx = 0.0, None
-        for idx, _ in counts.most_common(20):
-            ts = tr_sh[idx]
+        for idx in close:
+            ts = own(tr_sh[idx]) if most_shared else tr_sh[idx]
             j = len(vs & ts) / len(vs | ts)
             if j > best:
                 best, best_idx = j, idx
@@ -952,6 +1086,7 @@ def cmd_near_dup(args: argparse.Namespace) -> None:
         "val_items": len(va),
         "exact_overlap": exact_hits,
         "near_overlap": near_hits,
+        "empty_items_skipped": empty,
         "val_overlap_pct": round(pct, 4),
         "threshold_jaccard": args.threshold,
         "char_ngram": args.ngram,
@@ -995,7 +1130,13 @@ def _agreement(a: List[str], b: List[str], numeric: bool) -> float:
 
 def cmd_judge_agreement(args: argparse.Namespace) -> None:
     def lines(path: str) -> List[str]:
-        return [ln.strip() for ln in Path(path).read_text(encoding="utf-8").splitlines() if ln.strip()]
+        out = [ln.strip() for ln in text_lines(path)]
+        while out and not out[-1]:
+            out.pop()
+        gap = next((i for i, ln in enumerate(out, 1) if not ln), None)
+        if gap:  # dropping it would shift every later line and compare different items
+            stop(f"{path}: line {gap} is empty. Give every item a line, and leave out an unscored item in all files.")
+        return out
 
     judge, human = lines(args.judge), lines(args.human)
     human2 = lines(args.human2) if args.human2 else None
@@ -1004,8 +1145,7 @@ def cmd_judge_agreement(args: argparse.Namespace) -> None:
         files["human2"] = args.human2
     n = len(judge)
     if n != len(human) or (human2 is not None and len(human2) != n):
-        print("ERROR: judge and human files must have the same number of non-empty lines, in the same item order.", file=sys.stderr)
-        sys.exit(1)
+        stop("judge and human files must have the same number of lines, in the same item order.")
 
     numeric = all(parse_float(x) is not None for x in judge + human + (human2 or []))
     stat = "spearman" if numeric else "cohen_kappa"
@@ -1016,6 +1156,12 @@ def cmd_judge_agreement(args: argparse.Namespace) -> None:
         z = math.atanh(max(-0.999999, min(0.999999, judge_h)))
         se = 1.0 / math.sqrt(n - 3)
         out["judge_vs_human_95ci"] = [round(math.tanh(z - 1.96 * se), 4), round(math.tanh(z + 1.96 * se), 4)]
+    elif not numeric and n:
+        po = sum(x == y for x, y in zip(judge, human)) / n
+        chance = sum(c * Counter(human)[k] for k, c in Counter(judge).items()) / (n * n)
+        if chance < 1:
+            se = math.sqrt(po * (1 - po) / n) / (1 - chance)
+            out["judge_vs_human_95ci"] = [round(max(-1.0, judge_h - 1.96 * se), 4), round(min(1.0, judge_h + 1.96 * se), 4)]
 
     if human2 is not None:
         ceiling = _agreement(human, human2, numeric)
@@ -1042,6 +1188,8 @@ def cmd_judge_agreement(args: argparse.Namespace) -> None:
             verdict, reason = "KILL", "Judge disagrees with humans; optimising it optimises the wrong thing"
     if n < 30:
         verdict, reason = "INCONCLUSIVE", f"Only {n} items; label at least 30 (50-100 recommended)"
+    elif len(set(judge) | set(human)) == 1:
+        verdict, reason = "INCONCLUSIVE", "Every item got the same label, so this can't show a judge that always says that. Add items of the other kinds"
     out["verdict"] = verdict
     out["reason"] = reason
     finish(args, out, files)
@@ -1101,6 +1249,7 @@ def main() -> None:
     ps = sub.add_parser("significance", help="Paired HLN Diebold-Mariano Student-t test with optional Newey-West HAC lag")
     ps.add_argument("--base", required=True)
     ps.add_argument("--cand", required=True)
+    ps.add_argument("--goal", choices=["min", "max"], default="min", help="min for losses (default), max for scores such as accuracy")
     ps.add_argument("--hac-lag", type=int, default=0)
     ps.add_argument("--audit-log", default=None)
     ps.set_defaults(func=cmd_significance)
@@ -1128,7 +1277,12 @@ def main() -> None:
     pj.add_argument("--audit-log", default=None)
     pj.set_defaults(func=cmd_judge_agreement)
 
-    args = p.parse_args()
+    argv = sys.argv[1:]
+    for i, x in enumerate(argv[:-1]):  # argparse takes "-0.01,0.02" for an unknown option
+        if x == "--deltas" and not argv[i + 1].startswith("--"):
+            argv[i:i + 2] = [f"--deltas={argv[i + 1]}"]
+            break
+    args = p.parse_args(argv)
     args.func(args)
 
 

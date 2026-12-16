@@ -12,6 +12,8 @@ import shutil
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+import jsonl
+
 
 def config_path() -> Path:
     """Read on every use, so a process that sets MNM_CONFIG after importing this module still gets it."""
@@ -64,15 +66,23 @@ NEEDS_USER = (
 
 def load() -> dict:
     try:
-        return json.loads(config_path().read_text(encoding="utf-8"))
+        cfg = json.loads(config_path().read_text(encoding="utf-8-sig"))  # Notepad and PowerShell put a mark in front
     except Exception:
         return {}
+    return cfg if isinstance(cfg, dict) else {}
 
 
 def save(cfg: dict) -> None:
     path = config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    try:
+        readable = isinstance(json.loads(path.read_text(encoding="utf-8-sig")), dict)
+    except FileNotFoundError:
+        readable = True
+    except ValueError:
+        readable = False
+    if not readable:  # a typo made load() see no settings; keep the user's own text beside the new file
+        shutil.copy2(path, path.with_name(path.name + ".broken"))
+    jsonl.write_json(path, cfg)
 
 
 def installed_clis() -> List[str]:
@@ -102,7 +112,7 @@ def frontier_models(cfg: Optional[dict] = None) -> List[str]:
     if own:
         return list(own)
     try:
-        picked = json.loads((config_path().parent / "swarm.json").read_text(encoding="utf-8"))["roles"]["reviewer"]
+        picked = json.loads((config_path().parent / "swarm.json").read_text(encoding="utf-8-sig"))["roles"]["reviewer"]
     except Exception:
         return []
     return [m for m in picked if isinstance(m, str) and m and "*" not in m] if isinstance(picked, list) else []

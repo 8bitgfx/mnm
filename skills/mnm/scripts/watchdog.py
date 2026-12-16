@@ -234,6 +234,27 @@ def run_command(cmd: str, timeout: float, keep_errors: bool = False) -> Tuple[Op
         return None, str(e)
 
 
+def run_bounded(cmd, timeout: float, given: Optional[str] = None, cwd=None, env: Optional[dict] = None) -> Tuple[int, str, str]:
+    """Run a command (a list, or one line for the shell): (exit code, output, errors). Raises TimeoutExpired once `timeout` is
+    over and ends everything it started. subprocess.run would go on waiting for ever on Windows, because a program behind
+    a .cmd file outlives it and keeps the pipes open. So input and output are files here."""
+    with tempfile.TemporaryFile() as stdin, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        stdin.write((given or "").encode("utf-8", "replace"))
+        stdin.seek(0)
+        proc = subprocess.Popen(cmd, shell=isinstance(cmd, str), stdin=stdin, stdout=out, stderr=err,
+                                cwd=str(cwd) if cwd else None, env=env, **NO_WINDOW, **OWN_GROUP)
+        try:
+            code = proc.wait(timeout=timeout)
+        except BaseException:
+            kill_tree(proc)
+            raise
+        texts = []
+        for f in (out, err):
+            f.seek(0)
+            texts.append(f.read().decode("utf-8", "replace").replace("\r\n", "\n"))
+        return code, texts[0], texts[1]
+
+
 class LogTail:
     """The new lines of a log that is still being written. A missing or rewritten file is fine."""
 

@@ -47,4 +47,4 @@ When the user wants the swarm or its panel, run `npx -y github:8bitgfx/mnm swarm
 - `browser`: open it in the system browser.
 - `off`: don't start it. Keep logging to `.mnm` as usual.
 
-To open it from a phone or another machine on a trusted network, add `--bind 0.0.0.0` to the start command.
+To open it from a phone or another machine on a trusted network, add `--bind 0.0.0.0` to the start command. It prints a link with a key for that device; whoever has the link can write as the user.

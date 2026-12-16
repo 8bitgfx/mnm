@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 SKILL_DIR = SCRIPTS_DIR.parent
@@ -28,10 +28,12 @@ if str(SCRIPTS_DIR) not in sys.path:
 import asks  # noqa: E402
 import council  # noqa: E402
 import guard  # noqa: E402
+import jsonl  # noqa: E402
 import memory  # noqa: E402
 import mnmconfig  # noqa: E402
 import packet  # noqa: E402
 import sessions  # noqa: E402
+from watchdog import run_bounded  # noqa: E402
 
 # Windows: a process without a console makes every console child (python, claude, codex) open a
 # visible window. CREATE_NO_WINDOW gives children a hidden console instead.
@@ -108,6 +110,28 @@ TOOLS = [
 ]
 
 
+def words(args) -> List[str]:
+    """The arguments of a script. Some hosts hand the list over as one JSON text, some models write numbers in it."""
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            pass
+    if not isinstance(args, list):
+        raise RuntimeError('args is a list of words, e.g. ["status"]')
+    return [str(x) for x in args]
+
+
+def flag(args: List[str], name: str) -> Optional[str]:
+    """The value given for --name, as `--name x` or `--name=x`; None when it is not there."""
+    for i, x in enumerate(args):
+        if x == name:
+            return args[i + 1] if i + 1 < len(args) else ""
+        if x.startswith(name + "="):
+            return x[len(name) + 1:]
+    return None
+
+
 class Server:
     def __init__(self) -> None:
         self.out_lock = threading.Lock()
@@ -174,12 +198,13 @@ class Server:
     def run_script(self, script: str, args: list, timeout: int = 1800) -> str:
         if any(self.is_config(str(a)) for a in args):  # e.g. --audit-log; the config names commands MnM runs
             raise RuntimeError("MnM's config is the user's: no tool writes it. Ask the user to change it.")
-        proc = subprocess.run([sys.executable, str(SCRIPTS_DIR / script)] + [str(a) for a in args], **NO_WINDOW,
-                              capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
-                              cwd=str(self.project()), timeout=timeout)
-        out = (proc.stdout or "").strip()
-        if proc.returncode != 0:
-            out += f"\n[exit {proc.returncode}] {(proc.stderr or '').strip()[-1500:]}"
+        try:
+            code, printed, errors = run_bounded([sys.executable, str(SCRIPTS_DIR / script)] + [str(a) for a in args], timeout, cwd=self.project())
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"{script} did not finish in {timeout} s and was stopped.") from None
+        out = printed.strip()
+        if code != 0:
+            out += f"\n[exit {code}] {errors.strip()[-1500:]}"
         return out or "(no output)"
 
     # ---------------------------------------------------------- models
@@ -257,7 +282,6 @@ class Server:
     def t_start(self, a: dict) -> str:
         st = self.state()
         st.mkdir(parents=True, exist_ok=True)
-        meta = guard._load(st / "project.json", {})
         goal = str(a.get("goal") or "").strip()
         how = a.get("session") or "auto"
         cur = sessions.get(st, self.session) if self.session else None
@@ -274,11 +298,11 @@ class Server:
                                   mode=a.get("mode"), domains=a.get("domains") or None) or cur
             fresh = False
         self.use_session(cur["id"])
-        meta.update({"title": cur.get("title") or (goal or "MnM")[:120], "goals": cur.get("goals") or [],
-                     "mode": a.get("mode"), "domains": a.get("domains") or [], "session": cur["id"]})
-        if a.get("ledger"):
-            meta["ledger"] = a["ledger"]
-        (st / "project.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        with jsonl.editing(st / "project.json") as meta:
+            meta.update({"title": cur.get("title") or (goal or "MnM")[:120], "goals": cur.get("goals") or [],
+                         "mode": a.get("mode"), "domains": a.get("domains") or [], "session": cur["id"]})
+            if a.get("ledger"):
+                meta["ledger"] = a["ledger"]
         guard.adopt_pending(st)
         self.save_goal(st, goal, str(a.get("why") or ""))
         panel = self.open_panel()
@@ -342,9 +366,11 @@ class Server:
             if not running:
                 return "No council is running."
             job = running[-1]["job"]
+        if not council.JOB_RE.match(str(job)) or not council.job_path(st, job).exists():
+            raise RuntimeError(f"There is no council {job}. Leave the job out to wait for the one that runs.")
         deadline = time.time() + min(int(a.get("timeout_s") or self.max_wait()), self.max_wait())
         while True:
-            rec = council.read_job(st, job)
+            rec = council.settle(st, council.read_job(st, job))
             if rec.get("status") == "done" or time.time() > deadline:
                 break
             time.sleep(3)
@@ -381,50 +407,52 @@ class Server:
         return json.dumps({"answer": ans.get("value"), "note": ans.get("note") or None, "from": rec["id"]})
 
     def t_reply(self, a: dict) -> str:
-        args = ["post", "--dir", str(self.state()), "--who", "builder", "--text", a["text"]]
+        args = ["post", "--dir", str(self.state()), "--who", "builder", "--text=" + str(a["text"])]
         if a.get("reply_to"):
             args += ["--reply-to", a["reply_to"]]
         return "Posted " + self.run_script("chat.py", args, timeout=30)
 
     def t_check(self, a: dict) -> str:
-        args = list(a["args"])
+        args = words(a["args"])
         for x in args:  # `custom --cmd` runs a shell command: the guard's rules for the shell hold here too
             why = guard.on_pretool({"tool_name": "mnm_check", "tool_input": {"command": str(x)}, "cwd": str(self.project())}, self.state())
             if why:
                 raise RuntimeError(why)
-        if "--audit-log" not in args:
+        if flag(args, "--audit-log") is None:
             args += ["--audit-log", str(self.state() / "audits.jsonl")]
         return self.run_script("audit.py" if a["tool"] == "audit" else "checks.py", args)
 
     def t_ledger(self, a: dict) -> str:
-        args = list(a["args"])
+        args = words(a["args"])
+        file = flag(args, "--file")
+        if args and args[0] in ("log", "status", "report") and file is None:  # the project's ledger, whatever it is called
+            file = guard._load(self.state() / "project.json", {}).get("ledger")
+            args += ["--file", file] if file else []
         if args and args[0] in ("init", "log"):
-            if "--audit-log" not in args:
+            if flag(args, "--audit-log") is None:
                 args += ["--audit-log", str(self.state() / "audits.jsonl")]
-            if args[0] == "log" and "--chat-dir" not in args:
+            if args[0] == "log" and flag(args, "--chat-dir") is None:
                 args += ["--chat-dir", str(self.state())]
-        if args and args[0] == "init" and "--file" in args:
-            meta = guard._load(self.state() / "project.json", {})
-            meta["ledger"] = args[args.index("--file") + 1]
-            self.state().mkdir(parents=True, exist_ok=True)
-            (self.state() / "project.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        if args and args[0] == "init":
+            with jsonl.editing(self.state() / "project.json") as meta:
+                meta["ledger"] = file or "experiments.tsv"
         return self.run_script("ledger.py", args)
 
     def t_memory(self, a: dict) -> str:
-        args = list(a["args"])
-        if "--dir" not in args and args:
+        args = words(a["args"])
+        if flag(args, "--dir") is None and args:
             args[1:1] = ["--dir", str(self.state())]
         if args and args[0] == "add":  # the caller is the Builder, whatever it writes; argparse takes the last --who
             named = [str(v).strip().lower() for f, v in zip(args, args[1:]) if f == "--who"] + [str(x)[6:].lower() for x in args if str(x).startswith("--who=")]
             args += ["--who", "user" if named[-1:] == ["user"] else "builder"]
-        if args and args[0] == "packet" and "--ledger" not in args:
+        if args and args[0] == "packet" and flag(args, "--ledger") is None:
             led = guard._load(self.state() / "project.json", {}).get("ledger")
             args += ["--ledger", str(self.project() / led)] if led else []
         return self.run_script("memory.py", args)
 
     def t_research(self, a: dict) -> str:
-        args = list(a["args"])
-        if "--dir" not in args and args:
+        args = words(a["args"])
+        if flag(args, "--dir") is None and args:
             args[1:1] = ["--dir", str(self.state())]
         return self.run_script("research.py", args)
 
@@ -501,6 +529,8 @@ class Server:
                 msg = json.loads(line)
             except Exception:
                 continue
+            if not isinstance(msg, dict):
+                continue
             try:
                 self.handle(msg)
             except Exception as e:
@@ -509,6 +539,7 @@ class Server:
 
 
 if __name__ == "__main__":
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    for stream, errors in ((sys.stdin, "replace"), (sys.stdout, "strict")):  # hosts speak UTF-8, also on Windows
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors=errors)
     Server().serve()

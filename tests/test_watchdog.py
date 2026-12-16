@@ -441,7 +441,8 @@ class TestHonestyChecks(ProjectTestCase):
         self.assertIn("AUDIT_KILL_PRESENT(tuning_overlap)", run_py(LEDGER, "log", "--exp", "e2", "--metric-val", "2", *win).stdout)
         (self.proj / "eval.txt").write_text("d\ne\n", encoding="utf-8")
         self.assertEqual(run_json(AUDIT, *args)["verdict"], "PASS")
-        self.assertIn("[KEEP]", run_py(LEDGER, "log", "--exp", "e3", "--metric-val", "3", *win).stdout)
+        self.assertIn("[BASELINE]", run_py(LEDGER, "log", "--exp", "e3", "--metric-val", "3", *win).stdout, "e1 was tuned on its test, so it sets no bar")
+        self.assertIn("[KEEP]", run_py(LEDGER, "log", "--exp", "e4", "--metric-val", "4", *win).stdout)
 
     def test_tuned_on_csv_needs_its_id_column(self):
         for name in ("t", "e"):

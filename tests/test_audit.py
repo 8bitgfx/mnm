@@ -8,6 +8,8 @@ from pathlib import Path
 
 from helpers import AUDIT, LEDGER, run_json, run_py
 
+import ledger
+
 
 class TestTableAudits(unittest.TestCase):
     def test_duplicates_counts_affected_rows_and_column_order_independent(self):
@@ -200,3 +202,130 @@ class TestAnyModalityAudits(unittest.TestCase):
             run_py(AUDIT, "judge-agreement", "--judge", str(p / "good.txt"), "--human", str(p / "human.txt"), "--audit-log", log)
             r2 = run_py(LEDGER, "log", "--file", tsv, "--exp", "e2", "--metric-val", "0.6", "--scale", "full", "--n-seeds", "3", "--wall-s", "1", "--hypothesis", "lora r16", "--audit-log", log)
             self.assertNotIn("AUDIT_KILL_PRESENT", r2.stdout)
+
+
+class TestKnownAnswers(unittest.TestCase):
+    """Small cases whose right answer is known. Each one was answered wrongly before."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.p = Path(tmp.name)
+
+    def file(self, name, data, encoding="utf-8"):
+        f = self.p / name
+        f.write_text(data if isinstance(data, str) else "\n".join(map(str, data)) + "\n", encoding=encoding)
+        return str(f)
+
+    def compare(self, base, cand, *args):
+        return run_json(AUDIT, "significance", "--base", self.file("base.txt", base), "--cand", self.file("cand.txt", cand), *args)
+
+    def refused(self, *args):
+        r = run_py(AUDIT, *args, check=False)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("ERROR:", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        return r.stderr
+
+    def test_significance_with_a_constant_difference_and_with_tiny_numbers(self):
+        five = self.compare([1, 2, 3, 4, 5], [0.5, 1.5, 2.5, 3.5, 4.5])
+        self.assertEqual((five["verdict"], five["two_sided_p"]), ("NOT_SIGNIFICANT", 0.0625), "5 equal signs: 2 in 32 by luck")
+        self.assertEqual(self.compare(range(1, 9), [x - 0.5 for x in range(1, 9)])["verdict"], "SIGNIFICANT_WIN")
+        rng = random.Random(3)
+        noise = self.compare([rng.gauss(0, 1) * 1e-10 for _ in range(30)], [rng.gauss(0, 1) * 1e-10 for _ in range(30)])
+        self.assertEqual(noise["verdict"], "NOT_SIGNIFICANT", "noise stays noise at a small scale")
+        self.assertNotIn("note", noise)
+
+    def test_significance_for_scores_where_higher_is_better(self):
+        rng = random.Random(1)
+        base = [rng.gauss(0.8, 0.01) for _ in range(30)]
+        cand = [x + 0.05 + rng.gauss(0, 0.01) for x in base]
+        self.assertEqual(self.compare(base, cand, "--goal", "max")["verdict"], "SIGNIFICANT_WIN")
+        self.assertEqual(self.compare(base, cand)["verdict"], "SIGNIFICANT_LOSS", "the default stays: lower is better")
+
+    def test_significance_warns_when_neighbours_move_together(self):
+        rng, walk = random.Random(5), [0.0]
+        for _ in range(60):
+            walk.append(0.9 * walk[-1] + rng.gauss(0, 1))
+        self.assertIn("warning", self.compare(walk, [0.0] * len(walk)))
+        self.assertNotIn("warning", self.compare([rng.gauss(0, 1) for _ in range(60)], [0.0] * 60))
+
+    def test_broken_numbers_stop_the_check_and_say_where(self):
+        ok = self.file("ok.txt", range(1, 7))
+        self.assertIn("line 3", self.refused("significance", "--base", self.file("nan.txt", [1, 2, "nan", 4, 5, 6]), "--cand", ok))
+        self.assertIn("not a number", self.refused("significance", "--base", self.file("head.txt", ["loss", 1, 2, 3, 4, 5]), "--cand", ok))
+        self.assertIn("point", self.refused("significance", "--base", self.file("comma.txt", ["0,5", "0,6", "0,7"]), "--cand", ok))
+        self.refused("suite-check", "--deltas", "0.1,nan,0.2")
+
+    def test_suite_check_takes_a_loss_in_front(self):
+        self.assertEqual(run_py(AUDIT, "suite-check", "--deltas", "-0.01,0.02,0.03", check=False).returncode, 0)
+
+    def test_files_as_windows_tools_save_them(self):
+        utf16 = self.file("b.txt", range(1, 7), "utf-16")
+        self.assertEqual(run_json(AUDIT, "significance", "--base", utf16, "--cand", utf16)["verdict"], "NOT_SIGNIFICANT")
+        dup = run_json(AUDIT, "duplicates", "--train", self.file("t.csv", "x,y\n1,2\n3,4\n", "utf-8-sig"), "--val", self.file("v.csv", "x,y\n1.0,2.0\n9,9\n"))
+        self.assertEqual((dup["verdict"], dup["exact_overlap_rows"]), ("KILL", 1), "1 and 1.0 are the same row")
+        ids = run_json(AUDIT, "duplicates", "--train", self.file("t.csv", "id\n007\n"), "--val", self.file("v.csv", "id\n7\n"))
+        self.assertEqual(ids["verdict"], "PASS", "the ids 007 and 7 are two")
+
+    def test_leak_scan_sees_a_cell_that_is_only_filled_for_one_class(self):
+        rng = random.Random(2)
+        rows = [f"{'2024-01-0' + str(rng.randint(1, 9)) if i % 3 == 0 else ''},{rng.random():.4f},{int(i % 3 == 0)}" for i in range(90)]
+        leak = run_json(AUDIT, "leak-scan", "--csv", self.file("l.csv", ["refund_date,amount,fraud"] + rows), "--target", "fraud")
+        self.assertEqual(leak["verdict"], "KILL")
+        self.assertEqual([(f["feature"], f["kind"]) for f in leak["flagged"]], [("refund_date", "missing_values")])
+
+    def test_leak_scan_calls_luck_on_twelve_rows_undecided_never_clean(self):
+        csv_file = self.file("t.csv", ["a,b,y"] + [f"{i},{(i * 7) % 12},{int(i == 11)}" for i in range(12)])  # `a` is highest on the one positive row
+        log = str(self.p / "audits.jsonl")
+        r = run_py(AUDIT, "leak-scan", "--csv", csv_file, "--target", "y", "--audit-log", log, check=False)
+        tiny = json.loads(r.stdout)
+        self.assertEqual(tiny["verdict"], "INCONCLUSIVE")
+        self.assertIn("chance", tiny["flagged"][0])
+        run_py(AUDIT, "duplicates", "--train", self.file("a.csv", "x\n1\n"), "--val", self.file("b.csv", "x\n2\n"), "--audit-log", log)
+        self.assertEqual(ledger.verify_audit_log(log)[0], "MISSING", "another check that passed does not settle it")
+
+    def test_leak_scan_survives_a_row_with_a_cell_too_many(self):
+        wide = ["a,y"] + [f"{i},0,extra" for i in range(30)] + [f"{i + 30},1" for i in range(30)]
+        self.assertEqual(run_json(AUDIT, "leak-scan", "--csv", self.file("w.csv", wide), "--target", "y")["verdict"], "KILL")
+
+    def test_calibration_can_fail(self):
+        rng = random.Random(4)
+        probs = [rng.random() for _ in range(2000)]
+        hits = self.file("y.txt", [int(rng.random() < p) for p in probs])
+        self.assertEqual(run_json(AUDIT, "calibration", "--y-true", hits, "--y-prob", self.file("good.txt", probs))["verdict"], "OK")
+        sure = self.file("bad.txt", [min(0.999, max(0.001, 0.5 + 3 * (p - 0.5))) for p in probs])
+        self.assertEqual(run_json(AUDIT, "calibration", "--y-true", hits, "--y-prob", sure)["verdict"], "WARN")
+
+    def test_near_dup_finds_a_copy_under_a_long_instruction_and_among_many_copies(self):
+        rng = random.Random(6)
+        item = lambda words=20: " ".join("".join(rng.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(7)) for _ in range(words))
+        scan = lambda t, v: json.loads(run_py(AUDIT, "near-dup", "--train", self.file("t.txt", t), "--val", self.file("v.txt", v), check=False).stdout)
+        rule, train, val = item(600) + " ", [item() for _ in range(100)], [item() for _ in range(20)]
+        for n in (60, 100):  # the same instruction stands above every item
+            under = lambda items: [rule + x for x in items]
+            self.assertEqual(scan(under(train[:n]), under(val))["near_overlap"], 0, "sharing the instruction is no copy")
+            self.assertEqual(scan(under(train[:n]), under(val + [train[3][:-3] + "zzz"]))["near_overlap"], 1, "a copied item under it is one")
+        self.assertEqual(scan([train[0]] * 80 + train[1:50], val + [train[0][:-3] + "zzz"])["near_overlap"], 1, "copied from an item that is there 80 times")
+
+    def test_items_without_the_field_or_without_text(self):
+        a, b = self.file("a.jsonl", '{"q": "one"}\n'), self.file("b.jsonl", '{"q": "two"}\n')
+        self.assertIn("field 'text'", self.refused("near-dup", "--train", a, "--val", b, "--field", "text"))
+        null = self.file("g.jsonl", '{"g": null}\n{"g": "u1"}\n'), self.file("h.jsonl", '{"g": null}\n{"g": "u2"}\n')
+        self.assertEqual(run_json(AUDIT, "groups", "--train", null[0], "--val", null[1], "--group-col", "g")["overlap_groups"], 0)
+
+    def test_files_that_are_no_text_match_only_themselves(self):
+        for split, body in (("tr", b"\x00\xff\xfe\xfd" * 20), ("va", b"\x00\xfa\xfb\xfc" * 20)):  # both read as the same replacement characters
+            (self.p / split).mkdir()
+            (self.p / split / "x.bin").write_bytes(body)
+        r = run_py(AUDIT, "near-dup", "--train", str(self.p / "tr"), "--val", str(self.p / "va"), check=False)
+        self.assertEqual(json.loads(r.stdout)["verdict"], "PASS")
+
+    def test_judge_agreement_keeps_the_lines_aligned_and_wants_both_labels(self):
+        yes = self.file("yes.txt", ["yes"] * 40)
+        self.assertEqual(run_json(AUDIT, "judge-agreement", "--judge", yes, "--human", yes)["verdict"], "INCONCLUSIVE")
+        loose = self.file("a.txt", ["yes", "no"] * 16), self.file("b.txt", ["yes", "no"] * 11 + ["no", "yes"] * 5)
+        few = run_json(AUDIT, "judge-agreement", "--judge", loose[0], "--human", loose[1])
+        self.assertLess(few["judge_vs_human_95ci"][0], few["judge_vs_human"])
+        gap = self.file("gap.txt", ["yes", "", "no"] * 14)
+        self.assertIn("line 2", self.refused("judge-agreement", "--judge", gap, "--human", gap))

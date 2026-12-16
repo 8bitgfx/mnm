@@ -180,3 +180,47 @@ class TestSessionHooks(ProjectTestCase):
         r = subprocess.run([sys.executable, "-c", code, str(SCRIPTS_DIR)], capture_output=True, text=True, cwd=str(fresh),
                            env=dict(self.env, MNM_PROJECT_DIR=str(fresh)), stdin=subprocess.DEVNULL)
         self.assertIn('The user\'s words: "use mnm, the importer is too slow, our nightly job dies"', r.stdout, r.stderr[-800:])
+
+
+class TestQuietWhereNoResearchIsDone(ProjectTestCase):
+    def setUp(self):
+        super().setUp()
+        self.set_models(["codex:gpt-test"])
+        self.fresh = self.root / "elsewhere"
+        self.fresh.mkdir()
+
+    def prompt(self, cwd, text, sid="a"):
+        return self.py(GUARD, "prompt", stdin=json.dumps({"cwd": str(cwd), "session_id": sid, "prompt": text})).stdout.strip()
+
+    def test_talk_about_mnm_gets_no_rules(self):
+        for i, text in enumerate(("fix the mnm panel", "improve MnM", "what is mnm", "ask mnm whether we need a cache", "start the MnM swarm",
+                                  "look at D:/code/mnm/bin", "npx github:8bitgfx/mnm doctor", "MnM's hook is too long")):
+            self.assertEqual(self.prompt(self.fresh, text, f"s{i}"), "", text)
+
+    def test_a_request_for_research_gets_a_few_lines(self):
+        for i, text in enumerate(("use mnm for this", "/mnm prove that x is even", "use mnm, update the benchmark", "with mnm, fix the slow parser",
+                                  "Make No Mistake: is this proof right?")):
+            said = self.prompt(self.fresh, text, f"s{i}")
+            self.assertIn("mnm_start", said, text)
+            self.assertLess(len(said), 600, text)
+
+    def test_in_mnms_own_repository_only_the_chat_that_started_research_is_held(self):
+        for f in ("skills/mnm/scripts/guard.py", "bin/mnm.mjs"):
+            (self.proj / f).parent.mkdir(parents=True, exist_ok=True)
+            (self.proj / f).write_text("", encoding="utf-8")
+        self.mem("add", "--kind", "discovery", "--who", "builder", "--text", "the loop is slow")
+        self.assertEqual(self.prompt(self.proj, "go on with mnm"), "")
+        self.assertEqual(self.prompt(self.proj / "bin", "go on with mnm"), "")
+        self.assertEqual(self.guard("stop", last_assistant_message="done").strip(), "")
+        (self.state / "session.json").write_text(json.dumps({"mnm": {"s1": "s_00000000"}}), encoding="utf-8")
+        self.assertIn("block", self.guard("stop", last_assistant_message="done"))
+
+    def test_chats_that_start_together_all_stay_registered(self):
+        procs = []
+        for i in range(12):
+            p = subprocess.Popen([sys.executable, str(GUARD), "prompt"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env=self.env, cwd=str(self.proj), text=True)
+            p.stdin.write(json.dumps({"cwd": str(self.proj), "session_id": f"chat{i}", "prompt": "hello"}))
+            p.stdin.close()
+            procs.append(p)
+        self.assertEqual([p.wait() for p in procs], [0] * 12)
+        self.assertEqual(len(json.loads((self.state / "session.json").read_text(encoding="utf-8"))["sessions"]), 12)

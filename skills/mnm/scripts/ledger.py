@@ -17,13 +17,16 @@ Usage:
 
 import argparse
 import csv
+import hashlib
 import json
 import jsonl  # locked appends: council roles post in parallel
+import math
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -55,6 +58,7 @@ HEADER = [
 
 VALID_CHAMPION_DECISIONS = ("KEEP", "BASELINE")
 HARD_BLOCK_ALARMS = ("ZERO_WALL_CHEAT", "LOSES_TO_DUMMY")
+CROWN_STOPPERS = HARD_BLOCK_ALARMS + ("AUDIT_KILL_PRESENT", "NOT_FINITE")  # not even --force-decision crowns a run with one of these
 PROVISIONAL_ALARMS = (
     "OVERFIT_GAP",
     "SINGLE_SEED_FULL",
@@ -68,6 +72,7 @@ PROVISIONAL_ALARMS = (
 RANKING_KEYS = {"roc", "auc", "roc_auc", "pr", "pr_auc", "ap", "f1", "acc", "accuracy"}
 
 ALARM_ACTIONS = {
+    "NOT_FINITE": "the score is not a number: the run broke, find out why before the next one",
     "SURPRISE": "the result is outside the range you predicted before the run: run mnm_council gate before building on it",
     "STALL": "@scout check prior art and pivot, or ship current champion",
     "DIAGNOSTIC_DRIFT": "too many non-optimizing runs; turn findings into a concrete experiment or pivot",
@@ -100,6 +105,16 @@ def detect_git_sha(cwd=None) -> str:
         return f"{sha}*" if dirty else sha
     except Exception:
         return "nogit"
+
+
+def num(x: float, sign: str = "") -> str:
+    """A number for the ledger. Six decimals turned a loss of 0.0000004 into 0, so small ones keep their digits."""
+    return format(x, f"{sign}.6f" if x == 0 or not math.isfinite(x) or abs(x) >= 0.01 else f"{sign}.6g")
+
+
+def show(x: float, sign: str = "") -> str:
+    """The same, short, for a line people read."""
+    return format(x, f"{sign}.4f" if x == 0 or not math.isfinite(x) or abs(x) >= 0.01 else f"{sign}.4g")
 
 
 def is_better(new_val: float, best_val: float, goal: str, min_delta: float = 0.0) -> bool:
@@ -158,7 +173,8 @@ def verify_audit_log(audit_log_path: Optional[str], audit_id: Optional[str] = No
     """Verify actual audit.py JSONL receipts.
 
     Returns (status_code, detail_id):
-      ("VERIFIED", "aud_...") if at least one gate check (leak, equivalence, lean_check, custom_*) passed and none is KILL
+      ("VERIFIED", "aud_...") if at least one gate check (leak, equivalence, lean_check, custom_*) passed and none is KILL.
+                              With audit_id, that receipt must be the newest one of a gate check, and a PASS
       ("KILL", "check_name")  if the latest receipt for any gate check or judge_agreement is KILL
       ("MISSING", None)       if no audit log or no relevant PASS receipt exists
     """
@@ -187,21 +203,9 @@ def verify_audit_log(audit_log_path: Optional[str], audit_id: Optional[str] = No
     if not intact:
         return "KILL", f"tampered_audit_log(line {broken_at})"
 
-    if audit_id:
-        matching = [r for r in records if r.get("audit_id") == audit_id]
-        if not matching:
-            return "MISSING", None
-        rec = matching[-1]
-        v = rec.get("verdict", "")
-        if v == "KILL":
-            return "KILL", str(rec.get("check", "unknown"))
-        if v in ("PASS", "OK", "NO_LAG1_AUTOCORR_DETECTED"):
-            return "VERIFIED", audit_id
-        return "MISSING", None
-
     latest_by_check: Dict[str, dict] = {}
     for rec in records:
-        chk = rec.get("check")
+        chk = rec.get("check") if isinstance(rec, dict) else None
         if chk:
             latest_by_check[chk] = rec
 
@@ -210,15 +214,19 @@ def verify_audit_log(audit_log_path: Optional[str], audit_id: Optional[str] = No
     gate_checks = ["duplicates", "group_overlap", "leak_scan", "near_dup", "equivalence", "lean_check"]
     gate_checks += sorted(c for c in latest_by_check if c.startswith("custom_"))
     # A KILL on the judge means the metric itself can't be trusted.
-    for chk in gate_checks + ["judge_agreement", "tuning_overlap", "council"]:
+    for chk in gate_checks + ["judge_agreement", "tuning_overlap", "counterexample", "council"]:
         rec = latest_by_check.get(chk)
         if rec and rec.get("verdict") == "KILL":
             return "KILL", chk
+
+    if latest_by_check.get("leak_scan", {}).get("verdict") == "INCONCLUSIVE":  # a possible leak on few rows is not settled by another check
+        return "MISSING", None
 
     passed = [
         latest_by_check[chk]
         for chk in gate_checks
         if chk in latest_by_check and latest_by_check[chk].get("verdict") == "PASS"
+        and audit_id in (None, latest_by_check[chk].get("audit_id"))
     ]
     if passed:
         ids = ",".join(str(r.get("audit_id", "ok")) for r in passed[-2:])
@@ -228,7 +236,8 @@ def verify_audit_log(audit_log_path: Optional[str], audit_id: Optional[str] = No
 
 def best_at_scale(rows: List[dict], scale: str, goal: str) -> Optional[dict]:
     """The best valid KEEP/BASELINE row of one scale."""
-    valid = [r for r in rows if r.get("decision") in VALID_CHAMPION_DECISIONS and (r.get("scale") or "full") == scale]
+    valid = [r for r in rows if r.get("decision") in VALID_CHAMPION_DECISIONS and (r.get("scale") or "full") == scale
+             and math.isfinite(float(r["metric_val"]))]
     if not valid:
         return None
     return (min if goal == "min" else max)(valid, key=lambda r: float(r["metric_val"]))
@@ -293,7 +302,7 @@ def cmd_init(args: argparse.Namespace) -> None:
         "audit_log": args.audit_log,
         "looked_at": args.looked_at,
     }
-    mp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    jsonl.write_json(mp, meta)
     with open(tsv, "w", encoding="utf-8", newline="") as f:
         csv.writer(f, delimiter="\t").writerow(HEADER)
     print(
@@ -328,6 +337,8 @@ INFO_KINDS = ("ablation", "falsification", "diagnostic")  # runs that teach some
 
 def raw_decision(args: argparse.Namespace, best: Optional[dict], goal: str, threshold: float) -> Tuple[str, float]:
     """(decision, gain) from the metric alone, before any alarm. `best` is the champion of the same scale."""
+    if not math.isfinite(args.metric_val):  # NaN loses every comparison, so as a first run it would become the baseline
+        return "CRASH", 0.0
     if best is None:
         return ("INFO_GAIN" if args.kind in INFO_KINDS else "BASELINE"), 0.0
     best_val = float(best["metric_val"])
@@ -345,12 +356,14 @@ def run_alarms(args: argparse.Namespace, meta: dict, decision: str, audit_status
     """What is wrong with this run on its own: slow, fake, overfit, unaudited, not significant."""
     alarms = []
     goal, dummy_val, max_gap = meta["goal"], meta.get("dummy_val"), meta.get("max_gap")
+    if not math.isfinite(args.metric_val):
+        alarms.append(f"NOT_FINITE({args.metric_val})")
     if args.wall_s > float(meta["budget_s"]):
         alarms.append(f"SLOW({args.wall_s:.2f}s>{float(meta['budget_s']):.1f}s)")
     if decision in ("KEEP", "BASELINE") and args.wall_s < 0.001 and args.kind not in INFO_KINDS:
         alarms.append("ZERO_WALL_CHEAT")
     if (
-        decision not in ("BASELINE", "INFO_GAIN")
+        decision not in ("BASELINE", "INFO_GAIN", "CRASH")
         and dummy_val is not None
         and not is_better(args.metric_val, float(dummy_val), goal, 0.0)
     ):
@@ -403,6 +416,8 @@ def gated_decision(decision: str, alarms: List[str]) -> str:
     """Enforce integrity gates on final decision (invalid runs NEVER become KEEP champion)"""
     if decision in ("KEEP", "BASELINE") and any(a.startswith(HARD_BLOCK_ALARMS) for a in alarms):
         return "BLOCKED"
+    if decision == "BASELINE" and any(a.startswith("AUDIT_KILL_PRESENT") for a in alarms):
+        return "PROVISIONAL"  # later runs would be measured against a score that leaks
     if decision == "KEEP" and any(a.startswith(PROVISIONAL_ALARMS) for a in alarms):
         return "PROVISIONAL"
     return decision
@@ -439,6 +454,22 @@ def streak_alarms(rows: List[dict], decision: str, stall_limit: int) -> List[str
 
 
 def cmd_log(args: argparse.Namespace) -> None:
+    given = (("--wall-s", args.wall_s, 0, math.inf), ("--std", args.std, 0, math.inf), ("--p-value", args.p_value, 0, 1),
+             ("--n-seeds", args.n_seeds, 1, math.inf), ("--train-val", args.train_val, -math.inf, math.inf))
+    for flag, value, lo, hi in given:
+        if value is not None and not (math.isfinite(value) and lo <= value <= hi):
+            print(f"ERROR: {flag} {value} is not possible. Nothing was logged.", file=sys.stderr)
+            sys.exit(1)
+    args.git_sha = args.git_sha or detect_git_sha()
+    # Two runs that end together would both be measured against the old champion. The lock file stays out of the project.
+    with jsonl.locked(Path(tempfile.gettempdir()) / f"mnm-ledger-{hashlib.sha256(str(Path(args.file).resolve()).encode()).hexdigest()[:16]}"):
+        decision, alarms = log_run(args)
+    if args.chat_dir and alarms:
+        post_watchdog(args.chat_dir, args.exp, decision, alarms)
+
+
+def log_run(args: argparse.Namespace) -> Tuple[str, List[str]]:
+    """Judge one run against the ledger and add its row: (decision, alarms)."""
     meta, rows = load_meta_and_rows(args.file)
     goal = meta["goal"]
     min_delta = float(meta["min_delta"])
@@ -464,18 +495,20 @@ def cmd_log(args: argparse.Namespace) -> None:
     if calibration:
         alarms.append(calibration)
     if raw == "NOISE_REVERT":
-        alarms.append(f"UNDER_NOISE_FLOOR(+{delta:.4f}<{threshold:.4f})")
+        alarms.append(f"UNDER_NOISE_FLOOR(+{show(delta)}<{show(threshold)})")
 
-    decision = args.force_decision or gated_decision(raw, alarms)
+    decision = gated_decision(raw, alarms)
+    if args.force_decision and not (args.force_decision in VALID_CHAMPION_DECISIONS and any(a.startswith(CROWN_STOPPERS) for a in alarms)):
+        decision = args.force_decision
     alarms += streak_alarms(rows, decision, int(meta["stall_limit"]))
 
     alarm_str = "; ".join(alarms) if alarms else "OK"
     ts = jsonl.now()
-    git_sha = args.git_sha or detect_git_sha()
-    std_str = f"{args.std:.6f}" if args.std is not None else ""
-    tr_str = f"{args.train_val:.6f}" if args.train_val is not None else ""
-    sec_val_str = f"{sec_val:.6f}" if sec_val is not None else ""
-    pval_str = f"{args.p_value:.6f}" if args.p_value is not None else ""
+    git_sha = args.git_sha
+    std_str = num(args.std) if args.std is not None else ""
+    tr_str = num(args.train_val) if args.train_val is not None else ""
+    sec_val_str = num(sec_val) if sec_val is not None else ""
+    pval_str = num(args.p_value) if args.p_value is not None else ""
 
     row = [
         args.exp,
@@ -485,10 +518,10 @@ def cmd_log(args: argparse.Namespace) -> None:
         args.kind,
         str(args.n_seeds),
         args.hypothesis.replace("\t", " ").replace("\n", " "),
-        f"{args.metric_val:.6f}",
+        num(args.metric_val),
         std_str,
         tr_str,
-        f"{delta:+.6f}",
+        num(delta, "+"),
         f"{args.wall_s:.3f}",
         decision,
         alarm_str,
@@ -503,17 +536,16 @@ def cmd_log(args: argparse.Namespace) -> None:
     with open(args.file, "a", encoding="utf-8", newline="") as f:
         csv.writer(f, delimiter="\t").writerow(row)
 
-    std_disp = f"±{args.std:.4f}" if args.std is not None else ""
-    tr_disp = f" tr={args.train_val:.4f}" if args.train_val is not None else ""
+    std_disp = f"±{show(args.std)}" if args.std is not None else ""
+    tr_disp = f" tr={show(args.train_val)}" if args.train_val is not None else ""
     sec_disp = f" [{args.secondary}]" if args.secondary else ""
     p_disp = f" p={args.p_value:.4f}" if args.p_value is not None else ""
     print(
         f"[{decision}] {args.exp} ({args.scale}/{args.kind}, {args.n_seeds}s, {git_sha}) | "
-        f"{meta['metric']}={args.metric_val:.4f}{std_disp}{tr_disp}{sec_disp}{p_disp} "
-        f"(gain={delta:+.4f}) | wall={args.wall_s:.3f}s | WATCHDOG: {alarm_str}"
+        f"{meta['metric']}={show(args.metric_val)}{std_disp}{tr_disp}{sec_disp}{p_disp} "
+        f"(gain={show(delta, '+')}) | wall={args.wall_s:.3f}s | WATCHDOG: {alarm_str}"
     )
-    if args.chat_dir and alarms:
-        post_watchdog(args.chat_dir, args.exp, decision, alarms)
+    return decision, alarms
 
 
 def overview(rows: List[dict], goal: str) -> Tuple[Optional[dict], List[Tuple[str, dict]], float]:
@@ -535,19 +567,19 @@ def cmd_status(args: argparse.Namespace) -> None:
         sec = f" [{headline['secondary']}]" if headline.get("secondary") else ""
         print(
             f"Champion ({headline.get('scale', 'full')}): "
-            f"{headline['exp_id']} = {float(headline['metric_val']):.4f}{sec} ({headline['hypothesis']})"
+            f"{headline['exp_id']} = {show(float(headline['metric_val']))}{sec} ({headline['hypothesis']})"
         )
     for sc, b in others:
-        print(f"Best ({sc}): {b['exp_id']} = {float(b['metric_val']):.4f} ({b['hypothesis']})")
+        print(f"Best ({sc}): {b['exp_id']} = {show(float(b['metric_val']))} ({b['hypothesis']})")
 
     print("\nRecent runs:")
     for r in rows[-args.tail:]:
-        tr = f" tr={float(r['train_val']):.4f}" if r.get("train_val") else ""
-        std = f"±{float(r['metric_std']):.4f}" if r.get("metric_std") else ""
+        tr = f" tr={show(float(r['train_val']))}" if r.get("train_val") else ""
+        std = f"±{show(float(r['metric_std']))}" if r.get("metric_std") else ""
         alarm = r.get("alarms", "OK")
         print(
             f"  {r['exp_id']:12s} | {r.get('scale','full'):4s}/{r.get('kind','opt')[:4]:4s} | "
-            f"{float(r['metric_val']):.4f}{std}{tr} ({float(r['delta_vs_best']):+.4f}) | "
+            f"{show(float(r['metric_val']))}{std}{tr} ({show(float(r['delta_vs_best']), '+')}) | "
             f"{float(r['wall_s']):6.2f}s | {r['decision']:12s} | {alarm} | {r['hypothesis']}"
         )
 
@@ -559,29 +591,32 @@ def cmd_report(args: argparse.Namespace) -> None:
     print(f"### MnM ML Ledger (`{meta['metric']}`, `{goal}`, split `{meta.get('split_type', 'unspecified')}`)")
     if headline:
         sec = f", {headline['secondary']}" if headline.get("secondary") else ""
+        title = "Verified Champion" if (headline.get("leak_checked") or "").startswith("verified:") else "Champion, no audit passed yet"
         print(
-            f"- **Verified Champion (`{headline.get('scale', 'full')}`):** `{headline['exp_id']}` = "
-            f"`{float(headline['metric_val']):.4f}`{sec} ({headline['hypothesis']}, git `{headline.get('git_sha', '?')}`)"
+            f"- **{title} (`{headline.get('scale', 'full')}`):** `{headline['exp_id']}` = "
+            f"`{show(float(headline['metric_val']))}`{sec} ({headline['hypothesis']}, git `{headline.get('git_sha', '?')}`)"
         )
     for sc, b in others:
-        print(f"- **Best (`{sc}`):** `{b['exp_id']}` = `{float(b['metric_val']):.4f}` ({b['hypothesis']})")
+        print(f"- **Best (`{sc}`):** `{b['exp_id']}` = `{show(float(b['metric_val']))}` ({b['hypothesis']})")
     print(f"- **Runs:** {len(rows)} | **Total compute:** {total_wall:.2f}s | **Budget/run:** {meta['budget_s']}s\n")
     print("| Exp | Scale | Kind | Seeds | Val (±std) | Train | Secondary | p-val | Gain | Wall(s) | Decision | Alarm | Hypothesis |")
     print("| :--- | :--- | :--- | ---: | ---: | ---: | :--- | ---: | ---: | ---: | :--- | :--- | :--- |")
     for r in rows[-args.tail:]:
-        tr = f"{float(r['train_val']):.4f}" if r.get("train_val") else "-"
-        std = f" ±{float(r['metric_std']):.4f}" if r.get("metric_std") else ""
+        tr = f"{show(float(r['train_val']))}" if r.get("train_val") else "-"
+        std = f" ±{show(float(r['metric_std']))}" if r.get("metric_std") else ""
         sec = r.get("secondary") or "-"
         pv = f"{float(r['p_value']):.4f}" if r.get("p_value") else "-"
         alarm = r.get("alarms", "OK")
         print(
             f"| `{r['exp_id']}` | {r.get('scale','full')} | {r.get('kind','optimize')} | {r.get('n_seeds','1')} | "
-            f"{float(r['metric_val']):.4f}{std} | {tr} | {sec} | {pv} | {float(r['delta_vs_best']):+.4f} "
+            f"{show(float(r['metric_val']))}{std} | {tr} | {sec} | {pv} | {show(float(r['delta_vs_best']), '+')} "
             f"| {float(r['wall_s']):.2f} | `{r['decision']}` | {alarm} | {r['hypothesis']} |"
         )
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):  # a Windows pipe is not UTF-8, and the ± stopped the report
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(description="MnM experiment ledger + the 0-token Watchdog")
     sub = p.add_subparsers(dest="cmd", required=True)
 

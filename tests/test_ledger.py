@@ -1,5 +1,7 @@
 """ledger.py: which runs count, the watchdog's alarms, and the champion."""
 import csv
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +9,7 @@ from pathlib import Path
 from helpers import AUDIT, LEDGER, read_jsonl, run_py
 
 import ledger
+from audit import write_receipt
 
 
 class TestLedger(unittest.TestCase):
@@ -127,3 +130,60 @@ class TestWatchdogAutoPost(unittest.TestCase):
             self.assertEqual(msgs[0]["exp_id"], "e1")
             self.assertEqual(msgs[0]["provenance"], "deterministic_watchdog")
             self.assertIn("Platt", msgs[0]["text"])
+
+
+class TestRunsThatMayNotBeCrowned(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tsv = str(Path(tmp.name) / "runs.tsv")
+        self.alog = str(Path(tmp.name) / "audits.jsonl")
+        run_py(LEDGER, "init", "--file", self.tsv, "--metric", "loss", "--goal", "min", "--min-delta", "1e-9")
+
+    def args(self, exp, val, *more):
+        return ("log", "--file", self.tsv, "--exp", exp, "--metric-val", str(val), "--wall-s", "1", "--hypothesis", "x", *more)
+
+    def log(self, *a, **kw):
+        return run_py(LEDGER, *self.args(*a), **kw)
+
+    def receipt(self, check, verdict):
+        out = {"check": check, "verdict": verdict}
+        write_receipt(self.alog, out)
+        return out["audit_id"]
+
+    def test_a_broken_number_is_a_crash_not_the_baseline(self):
+        self.assertIn("[CRASH]", self.log("a", "nan").stdout)
+        self.assertIn("[BASELINE]", self.log("b", 0.5).stdout)
+        r = self.log("c", 0.4, "--p-value", "nan", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--p-value", r.stderr)
+
+    def test_small_losses_keep_their_digits(self):
+        self.log("a", 4e-7)
+        self.assertEqual(float(ledger.read_rows(self.tsv)[0]["metric_val"]), 4e-7)
+
+    def test_force_decision_does_not_crown_a_run_with_a_failed_audit(self):
+        self.receipt("leak_scan", "KILL")
+        self.assertNotIn("[KEEP]", self.log("a", 0.1, "--audit-log", self.alog, "--force-decision", "KEEP").stdout)
+        self.assertIn("[PROVISIONAL]", self.log("b", 0.2, "--audit-log", self.alog).stdout, "no baseline that leaks")
+
+    def test_one_receipt_id_proves_no_more_than_its_check(self):
+        good, power = self.receipt("leak_scan", "PASS"), self.receipt("power", "PASS")
+        self.assertEqual(ledger.verify_audit_log(self.alog, good)[0], "VERIFIED")
+        self.assertEqual(ledger.verify_audit_log(self.alog, power)[0], "MISSING", "a power calculation looks for no leak")
+        self.receipt("duplicates", "KILL")
+        self.assertEqual(ledger.verify_audit_log(self.alog, good)[0], "KILL")
+
+    def test_a_counterexample_blocks(self):
+        self.receipt("leak_scan", "PASS")
+        self.receipt("counterexample", "KILL")
+        self.assertEqual(ledger.verify_audit_log(self.alog), ("KILL", "counterexample"))
+
+    def test_the_report_calls_only_an_audited_run_verified(self):
+        self.log("a", 0.5)
+        self.assertNotIn("Verified Champion", run_py(LEDGER, "report", "--file", self.tsv).stdout)
+
+    def test_runs_that_end_together_make_one_baseline(self):
+        procs = [subprocess.Popen([sys.executable, str(LEDGER), *self.args(f"p{i}", 5)], stdout=subprocess.DEVNULL) for i in range(12)]
+        self.assertEqual([p.wait() for p in procs], [0] * 12)
+        self.assertEqual([r["decision"] for r in ledger.read_rows(self.tsv)].count("BASELINE"), 1)

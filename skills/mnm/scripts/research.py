@@ -138,13 +138,8 @@ def _meta(state_dir: Path) -> dict:
 def set_budget(state_dir: Path, budget: int, reserve: float = 0.2) -> dict:
     if budget < 0 or not 0 <= reserve < 1:
         raise ValueError("the budget is 0 (none) or more tokens, the reserve a share from 0 up to 1")
-    f = state_dir / "project.json"
-    meta = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}  # unreadable: stop, never overwrite it
-    meta.update(token_budget=budget, token_reserve=reserve)
-    state_dir.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_name(f"project.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    os.replace(tmp, f)
+    with jsonl.editing(state_dir / "project.json") as meta:
+        meta.update(token_budget=budget, token_reserve=reserve)
     return budget_state(state_dir)
 
 

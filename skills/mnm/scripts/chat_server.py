@@ -3,15 +3,18 @@
 
 Zero external dependencies. Serves one HTML page plus a small JSON API:
 - GET  /api/state         messages, members, live agent telemetry, typing, ledger
-- POST /api/user-message  a message from the user (lands in user_inbox.jsonl)
+- POST /api/user-message  a message from the user (lands in user_inbox.jsonl; needs the session token)
 - GET  /api/council?job=  one council job: every role's structured reply, debate, rejected attempts
 - POST /api/answer        the user's answer to an ask card (needs the session token)
 - POST /api/shutdown      stop the server (needs the session token)
+The page carries the session token, so only this computer gets it: a browser that reached us under a made-up name is
+refused (DNS rebinding), and another device needs the link with ?key= that chat.py prints.
 Each sender is shown by role with its model provider's logo. Watchdog alarms are
 posted by ledger.py and cost no tokens.
 """
 
 import argparse
+import ipaddress
 import json
 import jsonl  # locked appends: council roles post in parallel
 import os
@@ -25,7 +28,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Optional
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -133,7 +136,7 @@ def _start_replies(state_dir: Path, msg: dict, env: dict) -> None:
         return
     kw = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}  # hidden console
     subprocess.Popen([sys.executable, str(SCRIPTS_DIR / "council.py"), "chat", "--dir", str(state_dir),
-                      "--roles", ",".join(roles), "--msg", msg["id"], "--text", msg["text"]],
+                      "--roles", ",".join(roles), "--msg", msg["id"], "--text=" + msg["text"]],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      cwd=str(state_dir.parent), env=env, **kw)
 
@@ -316,7 +319,22 @@ class PanelServer(ThreadingHTTPServer):
         super().server_bind()
 
 
-def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list, token: str, require_token_all: bool):
+MAX_BODY = 5_000_000  # bytes of one request
+
+
+def local_name(host: str) -> bool:
+    """Is this Host header a name only this computer answers to, or a plain address? A web page can point its own domain at
+    127.0.0.1 and read the panel, but then the browser still sends that domain here."""
+    name = (urlparse("//" + host).hostname or "").rstrip(".").lower()
+    if name == "localhost" or name.endswith(".localhost"):
+        return True
+    try:
+        return bool(ipaddress.ip_address(name))
+    except ValueError:
+        return False
+
+
+def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list, token: str):
     rendered_html = HTML_PAGE.replace(
         "<script>",
         f"<script>window.__MNM_TOKEN__ = {json.dumps(token)};\n",
@@ -324,31 +342,48 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list,
     ).encode("utf-8")
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 30  # a connection that sends nothing gives its thread back
+
         def log_message(self, fmt, *args):
             pass
 
-        def _send(self, code: int, body: bytes, ctype: str):
+        def _send(self, code: int, body: bytes, ctype: str, cookie: bool = False):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            if cookie:
+                self.send_header("Set-Cookie", f"mnm_key={token}; HttpOnly; SameSite=Strict; Path=/")
             self.end_headers()
             self.wfile.write(body)
 
-        def _authorized(self, strict: bool) -> bool:
-            if not strict:
-                return True
-            hdr = self.headers.get("X-MnM-Token", "")
-            return bool(hdr) and secrets.compare_digest(hdr, token)
+        def _authorized(self) -> bool:
+            """Did this come from the panel's own page? Any web page can send a request here; only ours knows the token."""
+            return self._is_token(self.headers.get("X-MnM-Token", ""))
+
+        def _is_token(self, value: str) -> bool:
+            return bool(value) and secrets.compare_digest(value.encode("utf-8", "replace"), token.encode())
+
+        def _welcome(self, query: dict) -> bool:
+            """May this browser see the panel at all?"""
+            if ipaddress.ip_address(self.client_address[0].split("%")[0]).is_loopback:
+                return local_name(self.headers.get("Host", ""))
+            cookie = re.search(r"(?:^|;\s*)mnm_key=([\w-]+)", self.headers.get("Cookie", ""))
+            return self._is_token((query.get("key") or [""])[0]) or self._is_token(cookie.group(1) if cookie else "") or self._authorized()
 
         def do_GET(self):
             parsed = urlparse(self.path)
+            query = parse_qs(parsed.query)
+            if not self._welcome(query):
+                self._send(403, b"Open the link with ?key= that MnM printed.", "text/plain")
+                return
             if parsed.path in ("/", "/index.html"):
-                self._send(200, rendered_html, "text/html; charset=utf-8")
+                self._send(200, rendered_html, "text/html; charset=utf-8", cookie="key" in query)
                 return
             if parsed.path == "/api/state":
-                from urllib.parse import parse_qs
-                want = (parse_qs(parsed.query).get("session") or [None])[0]
+                want = (query.get("session") or [None])[0]
                 payload = json.dumps(read_state(state_dir, ledger_path, want)).encode("utf-8")
                 self._send(200, payload, "application/json; charset=utf-8")
                 return
@@ -356,8 +391,7 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list,
                 self._send(200, json.dumps({"dir": str(state_dir), "build": BUILD}).encode("utf-8"), "application/json")
                 return
             if parsed.path == "/api/council":
-                from urllib.parse import parse_qs
-                rec = council_detail(state_dir, (parse_qs(parsed.query).get("job") or [""])[0])
+                rec = council_detail(state_dir, (query.get("job") or [""])[0])
                 if rec is None:
                     self._send(404, b'{"error":"no such council"}', "application/json")
                     return
@@ -367,24 +401,33 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list,
 
         def do_POST(self):
             parsed = urlparse(self.path)
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 <= length <= MAX_BODY:
+                self.close_connection = True
+                self._send(413, b'{"error":"too large"}', "application/json")
+                return
+            raw = self.rfile.read(length)
+            # Every POST is token-checked: they speak for the user, save API keys, choose who reviews or stop the panel.
+            if not self._authorized():
+                self._send(403, b'{"error":"forbidden"}', "application/json")
+                return
             try:
                 data = json.loads(raw.decode("utf-8"))
             except Exception:
                 data = {}
+            data = data if isinstance(data, dict) else {}
 
             if parsed.path == "/api/user-message":
-                if not self._authorized(require_token_all):
-                    self._send(403, b'{"error":"forbidden"}', "application/json")
-                    return
                 text = str(data.get("text", "")).strip()
                 if text:
                     mentions = data.get("mentions") or [
                         m.lower() for m in MENTION_RE.findall(text)
                     ]
                     msg = {
-                        "id": f"u_{int(time.time()*1000)}",
+                        "id": f"u_{int(time.time()*1000)}_{secrets.token_hex(2)}",
                         "who": "user",
                         "text": text,
                         "time": time.strftime("%H:%M", time.localtime()),
@@ -404,10 +447,6 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list,
                 return
 
             if parsed.path == "/api/answer":
-                # Always token-checked: answers can save API keys and change which models review.
-                if not self._authorized(True):
-                    self._send(403, b'{"error":"forbidden"}', "application/json")
-                    return
                 try:
                     rec = asks_mod.answer(state_dir, str(data.get("id", "")), data.get("value"), str(data.get("note", "")))
                 except (KeyError, ValueError) as e:
@@ -420,9 +459,6 @@ def make_handler(state_dir: Path, ledger_path: Optional[Path], server_ref: list,
                 return
 
             if parsed.path == "/api/shutdown":
-                if not self._authorized(True):
-                    self._send(403, b'{"error":"forbidden"}', "application/json")
-                    return
                 self._send(200, b'{"ok":true}', "application/json")
                 threading.Thread(target=server_ref[0].shutdown, daemon=True).start()
                 return
@@ -446,14 +482,13 @@ def main():
 
     server_ref = []
     token = secrets.token_urlsafe(18)
-    require_token_all = args.bind not in ("127.0.0.1", "localhost", "::1")
     port = args.port
     httpd = None
     for candidate in range(port, port + 40):
         try:
             httpd = PanelServer(
                 (args.bind, candidate),
-                make_handler(state_dir, ledger_path, server_ref, token, require_token_all),
+                make_handler(state_dir, ledger_path, server_ref, token),
             )
             port = candidate
             break
@@ -473,7 +508,7 @@ def main():
         "state_dir": str(state_dir),
         "token": token,
     }
-    (state_dir / "server.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+    jsonl.write_json(state_dir / "server.json", info)
     print(f"MnM live at {info['url']} (pid={info['pid']})", flush=True)
     try:
         httpd.serve_forever()
