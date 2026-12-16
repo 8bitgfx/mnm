@@ -384,11 +384,11 @@ const swarm = Effect.fn(function* (payload, run) {
 
   // ===== 1. Questions: the Questioner questions the job, and the Dispatcher sizes it. The council drafts the plan meanwhile =====
 
-  const modes = config.council;
+  const modes = config.council, elsewhere = `node "${KIT}" --run ${id} elsewhere`;
 
   /** Looks for what already exists and what could help. Asks the user when it all looks pointless. */
   const scouting = Effect.gen(function* () {
-    const s = yield* read("scout", "manager", "Scout", B.scout(goal), Shape.Found, { avoid: others, effort: modes.effort.quick, timeout: "15 minutes" });
+    const s = yield* read("scout", "manager", "Scout", B.scout(goal, false, elsewhere), Shape.Found, { avoid: others, effort: modes.effort.quick, timeout: "15 minutes" });
     const no = s.value?.dealbreaker;
     const a = no
       ? yield* askUser("go anyway", `The Scout says this won't work or already exists: ${no} Build it anyway?`, ["Build it anyway", "Stop"])
@@ -491,7 +491,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const disputes = points.filter((p) => p.stance === "dispute");
   const wishes = yield* code("wishes", async () => told(id, "Lead"));
   if (changed.length || disputes.length || wishes.length) {
-    const s = yield* read("settle", "council", "Lead", B.settle({ points, changed }), Shape.Settled, { after: lead });
+    const s = yield* read("settle", "council", "Lead", B.settle({ points, changed, found: scout?.value?.found }), Shape.Settled, { after: lead });
     if (s.value?.lanes.length) {
       plan = { ...s.value, measure: s.value.measure ?? lead.value.measure };
       // Outside the step below, because a replay skips what happens inside one.
@@ -694,7 +694,9 @@ const swarm = Effect.fn(function* (payload, run) {
   const extra = evil.ok ? [{ name: "harsh tests", cmd: evil.command }] : [];
   const gate = (name) => code(`gate ${name}`, async () => {
     const left = evil.ok ? await R.plantEvil(main.dir, evil.head, dropped.map((d) => d.file)) : 0;
-    const g = await runChecks(main.dir, { known, expect: start.checks, extra: left ? extra : [], real: true });
+    const g = await runChecks(main.dir, { known, expect: start.checks, extra: left ? extra : [], real: true, tell: (checks) => log({
+      type: "checks", name, checks, plain: `Testing the finished work: ${checks.filter((c) => c.state === "ok" || c.state === "bad").length} of ${count(checks.length, "check")} done.`,
+    }) });
     const bad = g.results.filter((r) => !r.ok && !r.known).map((r) => r.name).join(", ");
     log({
       type: "gate", name, ok: g.ok,

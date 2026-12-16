@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as B from "./briefs.mjs";
 import { home, isAuto } from "./config.mjs";
+import { KIT } from "./kit.mjs";
 import * as N from "./notes.mjs";
 import { clip, count, short } from "./plan.mjs";
 import * as R from "./repo.mjs";
@@ -101,7 +102,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   });
   const [talked, { size, late }, early, scout] = yield* Effect.all([
     talk, sizing, auto ? Effect.succeed(null) : answering,
-    modes.debate && config.size !== "small" ? read("scout", "manager", "Scout", B.scout(goal, true), Shape.Found, { ...quick, avoid: others }) : Effect.succeed(null),
+    modes.debate && config.size !== "small" ? read("scout", "manager", "Scout", B.scout(goal, true, `node "${KIT}" --run ${id} elsewhere`), Shape.Found, { ...quick, avoid: others }) : Effect.succeed(null),
   ], { concurrency: 4 });
   const lead = late ?? early;
   const { answers, changed } = talked;
@@ -157,7 +158,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   points = [...talked.points, ...points, ...found.flat(), ...(yield* newDoubts(1))];
   const broken = claims.filter((c) => c.state === "wrong").map((c) => `${c.text} (${c.how})`);
   if (points.length || broken.length || changed.length || said.length) {
-    const s = yield* read("settle", "council", "Lead", B.redecide({ points, broken, changed }), Shape.Final, { after: lead });
+    const s = yield* read("settle", "council", "Lead", B.redecide({ points, broken, changed, found: scout?.value?.found }), Shape.Final, { after: lead });
     if (s.value) {
       d = s.value;
       answered(points, d.rulings);

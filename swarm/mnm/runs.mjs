@@ -18,3 +18,13 @@ export function board(run, lane) {
   const sent = jsonLines(readText(runFile(run))).filter((e) => e.type === "debate" && e.lanes && (!lane || e.lanes.includes(lane)));
   return [...new Set(sent.map((e) => `${e.from}: ${e.text}`))];
 }
+
+/** The folders of every project MnM has worked on, the newest first. */
+export function projects() {
+  let logs = [];
+  try { logs = fs.readdirSync(runsDir()).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(runsDir(), f)); } catch {}
+  return logs.flatMap((f) => {
+    const s = jsonLines(readText(f).split("\n", 5).join("\n")).find((e) => e.type === "start");
+    return s?.project ? [{ project: s.project, goal: s.goal ?? "", at: fs.statSync(f).mtimeMs }] : [];
+  }).sort((a, b) => b.at - a.at);
+}

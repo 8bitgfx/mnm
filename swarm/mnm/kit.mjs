@@ -6,6 +6,7 @@ import { cite } from "./cite.mjs";
 import * as C from "./code.mjs";
 import { home } from "./config.mjs";
 import { docs } from "./docs.mjs";
+import { elsewhere } from "./elsewhere.mjs";
 import { jsonLines, readText, sweep } from "./files.mjs";
 import { note, runFile } from "./runs.mjs";
 import { git, sh } from "./shell.mjs";
@@ -14,6 +15,7 @@ import { ready, use } from "./tools.mjs";
 
 export const KIT = fileURLToPath(import.meta.url).replace(/\\/g, "/");
 const HELP = `kit find <words>           functions and types that fit, with file and line
+kit elsewhere <words>      the same in the user's other projects, and what was learned there
 kit map [folder]           what each file defines
 kit same [base]            new functions that look like existing ones
 kit tests [base]           test files that reach what changed, nearest first
@@ -49,6 +51,10 @@ const COMMANDS = {
   async find(words) {
     const found = C.search(await C.index(await root()), words.join(" "), 10);
     say(found.map((s) => C.line(s) + (s.doc ? `  // ${s.doc.slice(0, 100)}` : "")), "Nothing like that here.");
+  },
+
+  async elsewhere(words) {
+    say(await elsewhere(await root(), words.join(" ")), "Nothing like that in the other projects.");
   },
 
   async map([folder = ""]) {

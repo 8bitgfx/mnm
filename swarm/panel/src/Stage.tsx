@@ -5,7 +5,7 @@ import { colorOf, modelName, sweepOf } from "./brands";
 import { standing, type Orb, type Talk } from "./cast";
 import type { Progress } from "./milestones";
 import { Peek } from "./Peek";
-import { AiLogo, Mark, Ring, Total } from "./ui";
+import { AiLogo, Mark, Ring, Scan, Total } from "./ui";
 
 const busy = (o: Orb) => o.state === "working" || o.state === "retrying";
 
@@ -39,16 +39,18 @@ export function Stage(props: {
   value: Progress;
   mood: "idle" | "busy" | "done" | "rest";
   talk?: Talk | null;
+  /** Code runs the checks now, so no AI moves. */
+  testing?: boolean;
   onPick: (key: string) => void;
 }) {
-  const { orbs, value, mood, talk, onPick } = props;
+  const { orbs, value, mood, talk, testing, onPick } = props;
   const from = talk && orbs.find((o) => o.key === talk.from), to = talk && orbs.find((o) => o.key === talk.to);
   const crowded = orbs.length > 12;
   const counted = mood !== "idle" && value.total !== null;
   const [over, setOver] = useState<string | null>(null);
   const peek = orbs.find((o) => o.key === over && o.name);
   return (
-    <div className="m-stage" data-mood={mood}>
+    <div className="m-stage" data-mood={mood} data-testing={testing || undefined}>
       <svg viewBox="0 0 100 100" aria-hidden>
         {orbs.filter((o) => o.state !== "ghost").map((o) => (
           <Flow key={o.key} d={spoke(o)} color={colorOf(o.model)} on={busy(o) && o !== to} />
@@ -56,6 +58,7 @@ export function Stage(props: {
         {from && to ? <Flow key={`${from.key} ${to.key}`} d={between(from, to)} color={colorOf(from.model)} on /> : null}
         <g className="m-rings">
           <Ring value={value} />
+          {testing ? <Scan /> : null}
           <Mark on={!counted} />
           {counted ? <Total value={value} /> : null}
         </g>

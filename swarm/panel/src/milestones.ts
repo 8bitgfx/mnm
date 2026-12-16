@@ -75,11 +75,14 @@ export function progress(run: RunState): Progress {
     const mine = all.filter((m) => m.part === part);
     return mine.length ? mine.filter((m) => m.state === "done").length / mine.length : 0;
   };
+  const checks = run.checking?.checks ?? [];
+  // The ring also moves while the checks run, by what they say themselves.
+  const part = checks.length ? checks.reduce((n, c) => n + (c.state === "ok" || c.state === "bad" ? 1 : (c.percent ?? 0) / 100), 0) / checks.length : 0;
   const known = run.mode === "plan" || run.lanes.length > 0;
   return {
     plan: share("plan"),
     build: run.mode === "plan" ? null : share("build"),
-    check: share("check"),
+    check: share("check") + part / Math.max(1, all.filter((m) => m.part === "check").length),
     done: all.filter((m) => m.state === "done").length,
     total: known && all.length ? all.length : null,
   };
