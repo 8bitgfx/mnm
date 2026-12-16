@@ -37,17 +37,18 @@ export function status(run) {
 }
 
 export function result(run) {
-  const { start, end } = look(run);
+  const { start, end, events } = look(run);
   if (!end) return `RUN ${run} is still going on.`;
+  const alone = list("Decided without the user, who gave no answer", events.filter((e) => e.type === "question" && e.unanswered).map((e) => e.title));
   const a = end.answer;
   if (a) {
     return `MNM ANSWER ${end.ok ? "" : "(PART OF IT DID NOT HOLD) "}${run}\n\n${a.decision}\n\n${a.why}\n${
       list("What it stands on", a.claims.map((c) => `[${STATE[c.state]}] ${c.text} (${c.how})`))}${
       list("Not chosen", a.rejected.map((r) => `${r.option}: ${r.why}`))}${list("Nobody could show", a.unsure)}${list("Next", a.next)}${
-      list("Careful", end.unproven)}${a.proof ? `\nThe tests behind it: ${a.proof}\n` : ""}`;
+      list("Careful", end.unproven)}${alone}${a.proof ? `\nThe tests behind it: ${a.proof}\n` : ""}`;
   }
   return `MNM ${end.ok ? "DONE" : "NOT FINISHED"} ${run}\n\n${end.summary}\n${end.branch ? `\nThe work is on the branch ${end.branch} in ${start?.project}. Nothing was merged.\n` : ""}${
-    list("Checks", end.checks)}${list("Unfinished", end.unfinished)}${list("Open problems", end.openFindings)}${list("Not proven", end.unproven)}${list("Notes", end.notes)}`;
+    list("Checks", end.checks)}${list("Unfinished", end.unfinished)}${list("Open problems", end.openFindings)}${list("Not proven", end.unproven)}${alone}${list("Notes", end.notes)}`;
 }
 
 /** Waits for the end, and mentions a question to the user once. */

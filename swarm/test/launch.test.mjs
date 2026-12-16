@@ -1,0 +1,63 @@
+// Starting a run from outside: the folder is one T3 Code knows, nothing starts by accident, and a run that never got going can be found.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { inT3, launch } from "../mnm/launch.mjs";
+import { git, project, sized, swarm, tmp } from "./fake-swarm.mjs";
+import * as F from "../mnm/follow.mjs";
+
+const same = (a, b) => assert.equal(fs.realpathSync.native(a), fs.realpathSync.native(b));
+const cli = (...a) => spawnSync(process.execPath, [path.resolve(import.meta.dirname, "../cli.mjs"), ...a], { encoding: "utf8", env: process.env, input: "" });
+
+test("a folder that T3 Code doesn't have yet is added first, and from a git worktree that is the main folder", async () => {
+  const dir = project(), copy = path.join(tmp, "copy"), asked = [];
+  git(dir, "worktree", "add", "-q", "--detach", copy);
+  const t3 = async (args) => { asked.push(args); return '{"runId":"0123456789abcdef"}'; };
+  const r = await launch({ project: copy, goal: "g" }, { t3 });
+  assert.equal(r.run, "456789abcdef");
+  assert.deepEqual(asked.map((a) => a.slice(0, 2).join(" ")), ["project add", "workflow start"]);
+  same(asked[0][2], dir); same(r.added, dir);
+  assert.equal(JSON.parse(asked[1].at(-1)).project, copy, "the question is still about the files in the copy");
+});
+
+test("a folder that is there already is fine, and any other trouble stops the start", async () => {
+  const dir = project(), says = (text) => async (args) => { if (args[0] === "project") throw new Error(text); return '{"runId":"abc"}'; };
+  assert.equal((await launch({ project: dir }, { t3: says("ProjectAlreadyExistsError: An active project already exists for 'x'.") })).added, null);
+  await assert.rejects(launch({ project: dir }, { t3: says("[02:11:31.531] ERROR (#2): SomeError: T3 Code is closed\n  at x") }), /^Error: T3 Code is closed$/);
+});
+
+test("--help and a mistyped option start nothing, nor does a folder without git", () => {
+  const help = cli("ask", "--help");
+  assert.match(help.stdout, /--user-away/); assert.equal(help.status, 0);
+  for (const [args, why] of [[["ask", "--user-awya", "Is it?"], /no option --user-awya. Nothing was started/], [["ask", "Is it?", "--project", tmp], /Nothing was started.*isn't a git project/]]) {
+    const r = cli(...args);
+    assert.equal(r.status, 1); assert.match(r.stderr, why); assert.doesNotMatch(r.stdout, /STARTED/);
+  }
+});
+
+test("a run without a log is looked up in T3 Code", async () => {
+  const t3 = async () => JSON.stringify([{ workflow: "mnm-swarm", runId: "a27eca67da971aaf398798ebc7cabb4f", status: "paused", detail: "no git" }, { workflow: "other", runId: "98ebc7cabb4f" }]);
+  assert.deepEqual(await inT3("98ebc7", { t3 }), { id: "a27eca67da971aaf398798ebc7cabb4f", run: "98ebc7cabb4f", status: "paused", detail: "no git" });
+  assert.equal(await inT3("zz", { t3 }), null);
+  assert.equal(await inT3("98", { t3: async () => { throw new Error("closed"); } }), null);
+});
+
+test("with the user away nothing waits for them, the Lead has to say what it took for granted, and the outcome lists the question", async () => {
+  let settled = "", asked = false;
+  const answer = { decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", how: "ran it" }], rejected: [], unsure: [], next: [] };
+  const { out, names, events } = await swarm({
+    ...sized("small", [{ question: "For whom?", choices: ["Me", "All"] }]),
+    lead: ({ dir }) => ({ ...answer, worktree: dir }),
+    settle: ({ dir, brief }) => { settled = brief; return { ...answer, worktree: dir, rulings: [{ n: 1, stance: "refine", text: "Taken as: me." }] }; },
+    referee: () => ({ verdicts: [{ n: 1, state: "held", how: "tried it" }], missing: [] }),
+  }, { "For whom?": () => { asked = true; return "All"; } }, { config: { mode: "plan" }, options: { away: true } });
+  assert.equal(asked, false); assert.equal(out.ok, true, JSON.stringify(out));
+  assert.ok(names.has?.("questioner") ?? [...names].includes("questioner"), "the Questioner still asks");
+  assert.match(settled, /"For whom\?" Nobody answered/);
+  const q = events.filter((e) => e.type === "question");
+  assert.deepEqual(q.map((e) => [e.state, e.unanswered]), [["answered", true]]);
+  const run = fs.readdirSync(path.join(process.env.MNM_HOME, "runs"))[0].slice(0, -6);
+  assert.match(F.result(run), /Decided without the user[^\n]*\n- For whom\?/);
+});

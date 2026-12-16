@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { home, loadConfig, merge, MNM } from "./mnm/config.mjs";
 import { jsonLines, readJson, readText } from "./mnm/files.mjs";
 import { all, alike, find, note, noted, parse, set } from "./mnm/improve.mjs";
-import { runName } from "./mnm/plan.mjs";
+import { launch } from "./mnm/launch.mjs";
 import { check, checkDiff, isTest, known } from "./mnm/privacy.mjs";
 import { readModels } from "./mnm/providers.mjs";
 import { rank } from "./mnm/router.mjs";
@@ -118,11 +118,9 @@ async function startFix(i, w) {
   await git(folder(i.id), "-c", "core.longpaths=true", "-c", "core.autocrlf=false", "clone", "--quiet", w.from, "mnm");
   await git(dir, "config", "core.autocrlf", "false");
   await git(dir, "config", "core.longpaths", "true");
-  const base = await git(dir, "rev-parse", "HEAD"), input = JSON.stringify({ project: dir, goal: JOB(i), options, from: "agent" });
-  const out = await w.t3(["workflow", "start", "mnm-swarm", "--json", "--key", `mnm-improve-${i.id}-${Date.now()}`, "--input", input]);
-  const id = /"(?:runId|id)"\s*:\s*"([^"]+)"/.exec(out)?.[1];
-  if (!id) throw new Error("T3 Code did not start the fix");
-  set(i.id, { state: "fixing", fix: { run: runName(id), base, at: new Date().toISOString() } });
+  const base = await git(dir, "rev-parse", "HEAD");
+  const { run } = await launch({ project: dir, goal: JOB(i), options, from: "agent" }, { t3: w.t3, key: `mnm-improve-${i.id}-${Date.now()}` });
+  set(i.id, { state: "fixing", fix: { run, base, at: new Date().toISOString() } });
   return true;
 }
 
@@ -154,6 +152,7 @@ async function prove(i, w) {
 async function finish(i, w) {
   const ended = jsonLines(readText(runFile(i.fix.run))).some((e) => e.type === "end");
   if (!ended && Date.now() - Date.parse(i.fix.at) < DAY) return;
+  await w.t3(["project", "remove", path.join(folder(i.id), "mnm"), "--force"]).catch(() => {}); // T3 Code's list is the user's
   try { set(i.id, { state: "new", fix: await prove(i, w) }); } catch (e) {
     set(i.id, { state: "new", fix: null, tried: e.message });
     gone(folder(i.id));

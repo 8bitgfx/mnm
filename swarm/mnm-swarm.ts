@@ -83,7 +83,7 @@ const swarm = Effect.fn(function* (payload, run) {
       kit: B.kit(KIT, ready(), id), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.root).map((r) => r.text)])],
     };
   });
-  const { root, main } = start;
+  const { root, main } = start, home = start.home ?? root; // `home` is the folder T3 Code knows; a run from before has none
   let { config } = start; // the Dispatcher fills in a reasoning level that was left to MnM
   // What the result tells the user, filled in along the way.
   const notes = [], unproven = [], unfinished = [], dropped = [], overruled = [];
@@ -132,7 +132,7 @@ const swarm = Effect.fn(function* (payload, run) {
    * to end. Whoever the user stopped stays stopped. `mark` says in the log who is at work. Returns the turn, with its model as `m`.
    */
   const turnOf = Effect.fn(function* (name, m, options, { role, anew, mark, ...o }) {
-    const { returns, timeout } = options, fresh = { project: root, title: o.label, workspace: copyOf(o.from ?? main.branch) };
+    const { returns, timeout } = options, fresh = { project: home, title: o.label, workspace: copyOf(o.from ?? main.branch) };
     let r = yield* agent.try(name, options), at = name;
     for (let n = 1; r.outcome !== "done" && n <= 4; n++) {
       const { why } = yield* code(`why ${name} ${n}`, async () => {
@@ -170,7 +170,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const anew = o.after ? B.takeOver(o.after.anew, o.after.value, text) : text; // for a model that has to take over
     const r = yield* turnOf(name, m, {
       brief: text, returns, timeout: o.timeout ?? "30 minutes",
-      ...(o.after ? { thread: o.after.thread } : { project: root, model: m.model, title: label, workspace: copyOf(main.branch) }),
+      ...(o.after ? { thread: o.after.thread } : { project: home, model: m.model, title: label, workspace: copyOf(main.branch) }),
     }, {
       role, label, anew, pick: o,
       mark: (by, step, thread, plain) => log({ type: "thinking", who: label, model: by.id, step, thread, plain: `${label}: ${plain}` }),
@@ -188,18 +188,21 @@ const swarm = Effect.fn(function* (payload, run) {
     return { m, label, thread: r.thread, value: ok ? r.value : null, reason: r.reason, anew };
   });
 
+  /** Questions nobody answered. What the result takes for granted there has to be said. */
+  const unheard = [];
   /** Null when nobody answered in time or the user left it to us. */
   const askUser = Effect.fn(function* (wait, question, options) {
     if (!config.ask) return null;
     const choices = [...new Set(options)];
     const e = { type: "question", id: slug(wait), wait, title: question, choices, timeout: config.askTimeout };
-    yield* code(`open ${wait}`, async () => log({ ...e, state: "open", plain: `Question for you: ${question}` }));
-    const a = Option.getOrNull(yield* ask(wait, { title: question, choices, timeout: config.askTimeout }));
+    if (!config.away) yield* code(`open ${wait}`, async () => log({ ...e, state: "open", plain: `Question for you: ${question}` }));
+    const a = config.away ? null : Option.getOrNull(yield* ask(wait, { title: question, choices, timeout: config.askTimeout }));
+    if (!a) unheard.push(question);
     const words = a?.choice === OWN_WORDS ? a.reason?.trim() : a?.choice;
     const skipped = !words || words === YOU_DECIDE;
     yield* code(`answered ${wait}`, async () => log({
       ...e, state: "answered", choice: skipped ? YOU_DECIDE : words, ...(!a && { unanswered: true }),
-      plain: !a ? "No answer came, so the team decides." : skipped ? "You left this one to the team." : `You answered: ${words}`,
+      plain: !a ? (config.away ? `The user is away, so the team decides: ${question}` : "No answer came, so the team decides.") : skipped ? "You left this one to the team." : `You answered: ${words}`,
     }));
     return skipped ? null : { choice: words, reason: a.choice === OWN_WORDS ? undefined : a.reason };
   });
@@ -229,7 +232,13 @@ const swarm = Effect.fn(function* (payload, run) {
       turn: turn?.value ? turn : null, open: heard.length < said.length,
       answers: said.map((x) => `${x.question} ${x.answer ?? "Not answered: the team decides."}`),
       changed: heard.map((x) => `${x.question} ${x.answer}`),
-      points: laidOpen("what the goal rests on", heard.length ? turn.value.weak : ""),
+      points: [
+        ...laidOpen("what the goal rests on", heard.length ? turn.value.weak : ""),
+        ...said.filter((x) => unheard.includes(x.question)).map((x) => ({
+          from: "MnM", stance: "dispute", about: "a question the user didn't answer",
+          text: `"${x.question}" Nobody answered. Pick the most likely answer, say which one you took, and say what would change with another.`,
+        })),
+      ],
     };
   });
 
@@ -295,7 +304,7 @@ const swarm = Effect.fn(function* (payload, run) {
         mark: (by, step, thread, plain) => log({ ...event, model: by.id, step, thread, state: "working", text: "", plain: `${label}: ${plain}` }),
       });
       let turn = yield* turnOf(`${name} ${round}`, m, {
-        project: root, model: m.model, title: label, returns: Shape.Work, timeout: "45 minutes", brief: full, workspace: copyOf(target.branch),
+        project: home, model: m.model, title: label, returns: Shape.Work, timeout: "45 minutes", brief: full, workspace: copyOf(target.branch),
       }, see(full));
       let failed = "";
       for (let n = 0; n < 2; n++) {
@@ -568,7 +577,7 @@ const swarm = Effect.fn(function* (payload, run) {
       mark: (by, step, thread, plain) => log({ type: "thinking", who, model: by.id, step, thread, plain: `${who}: ${plain}` }),
     });
     let r = yield* turnOf("breaker", m, {
-      project: root, model: m.model, title: who, returns: Shape.Evil, timeout: "45 minutes", brief, workspace: copyOf(main.branch),
+      project: home, model: m.model, title: who, returns: Shape.Evil, timeout: "45 minutes", brief, workspace: copyOf(main.branch),
     }, see(brief));
     /** `weak`: the feature doesn't exist yet, so tests that pass now prove nothing. */
     const gather = async () => {
@@ -758,7 +767,7 @@ const swarm = Effect.fn(function* (payload, run) {
         }));
         const brief = B.attempt({ goal, contract, ruler, best: show(best), table, angle }) + standing();
         const turn = yield* turnOf(name, who, {
-          project: root, model: who.model, title: label, returns: Shape.Work, timeout: "45 minutes", brief, workspace: copyOf(main.branch),
+          project: home, model: who.model, title: label, returns: Shape.Work, timeout: "45 minutes", brief, workspace: copyOf(main.branch),
         }, {
           role: "manager", label, anew: brief, pick: { difficulty: "hard" },
           mark: (by, step, thread, plain) => log({ type: "job", job: name, lane: "council", label, model: by.id, difficulty: "hard", step, thread, state: "working", text: angle, plain }),

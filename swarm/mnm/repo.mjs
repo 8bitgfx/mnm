@@ -49,7 +49,7 @@ export async function open(project, run, { asIs = false } = {}) {
   const dirty = lines(await unsaved(root)).length;
   // `stash create` makes a commit of the changes and leaves the folder, the index and the stash list alone.
   const now = asIs && dirty ? await git(root, ...ME, "stash", "create").catch(() => "") : "";
-  return { root, base, dirty, trees: await copies(root), state: await state(root), main: await branch(root, run, "main", now || base) };
+  return { root, home: await homeOf(root), base, dirty, trees: await copies(root), state: await state(root), main: await branch(root, run, "main", now || base) };
 }
 
 export function branch(root, run, name, from) {
@@ -69,6 +69,11 @@ export function branch(root, run, name, from) {
 }
 
 const copies = async (root) => lines(await git(root, "worktree", "list", "--porcelain")).filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
+/** The project's main folder, also from one of its git worktrees: the one T3 Code has on its list. */
+export async function homeOf(project) {
+  const root = await rootOf(project), first = (await git(root, "worktree", "list", "--porcelain")).split(/\r?\n\r?\n/)[0].split(/\r?\n/);
+  return first.includes("bare") ? root : first[0].slice(9);
+}
 /** Changes when anything in the user's own folder does. */
 export const state = async (root) => `${await git(root, "rev-parse", "HEAD")}\n${await unsaved(root)}`;
 /** The project's files with their git ids, so a note can tell whether its files changed. */

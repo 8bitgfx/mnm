@@ -57,7 +57,7 @@ test("a run's own settings are checked before it starts, and go along with it", 
   fs.mkdirSync(caches);
   fs.writeFileSync(path.join(caches, "c.json"), JSON.stringify({ enabled: true, status: "ready", instanceId: "c", models: [{ slug: "claude-opus-5-5" }] }));
   process.env.MNM_T3_CACHES = caches;
-  const own = await startServer(0, { t3: async (a) => { sent.push(JSON.parse(a.at(-1))); return "ok"; } });
+  const own = await startServer(0, { t3: async (a) => { if (a[0] === "workflow") sent.push(JSON.parse(a.at(-1))); return '{"runId":"r1"}'; } });
   const project = repo({ a: "1" });
   const start = (options) => fetch(`http://127.0.0.1:${own.address().port}/api/runs`, { method: "POST", headers: { "X-MnM": "1" }, body: JSON.stringify({ project, goal: "g", options }) }).then((r) => r.status);
   assert.equal(await start({ only: ["nobody"] }), 400);
@@ -69,8 +69,8 @@ test("a run's own settings are checked before it starts, and go along with it", 
 });
 
 test("a job that can't start says why", async () => {
-  let says = "ok";
-  const own = await startServer(0, { t3: async () => { if (says !== "ok") throw new Error(says); return says; } });
+  let says = null;
+  const own = await startServer(0, { t3: async () => { if (says) throw new Error(says); return '{"runId":"r1"}'; } });
   const start = (project) => fetch(`http://127.0.0.1:${own.address().port}/api/runs`, { method: "POST", headers: { "X-MnM": "1" }, body: JSON.stringify({ project, goal: "g" }) }).then(async (r) => [r.status, await r.json()]);
   assert.deepEqual(await start(folder({ a: "1" })), [400, { error: "This folder isn't a git project. Choose another one.", advice: true }]);
   const bare = folder({ a: "1" });

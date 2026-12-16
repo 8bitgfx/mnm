@@ -45,7 +45,7 @@ Don't edit the files a build is about while it runs: its work comes on a branch 
 - `MNM stop <id>` ends it. Only for a run you started, or when the user asks.
 
 Pass on what the user wants or what you found out. Nothing you say makes the judges less strict.
-Questions from the team are for the user, in the MnM panel. Tell the user one is waiting. Don't answer it.
+Questions from the team are for the user, in the MnM panel. Tell the user one is waiting. Don't answer it. When they can't answer (asleep, away), start with `--user-away`: the team doesn't wait, and the outcome names every question it settled without them.
 
 ## Something wrong with MnM itself?
 
