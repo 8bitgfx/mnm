@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { home, loadConfig, MNM, t3Home } from "./mnm/config.mjs";
 import * as F from "./mnm/follow.mjs";
 import * as N from "./mnm/notes.mjs";
+import { awake } from "./mnm/local.mjs";
 import { readModels } from "./mnm/providers.mjs";
 import { menu, rank } from "./mnm/router.mjs";
 import { addRule, removeRule, rules as standing, USER } from "./mnm/rules.mjs";
@@ -39,7 +40,7 @@ async function uninstall() {
 }
 
 async function models() {
-  const config = loadConfig(), all = readModels(), aa = await loadBenchmarks(), record = readRecord();
+  const config = loadConfig(), all = await awake(readModels()), aa = await loadBenchmarks(), record = readRecord();
   for (const [role, difficulty] of [["council"], ["manager"], ["worker", "easy"], ["worker", "medium"], ["worker", "hard"]]) {
     console.log(`\n${role}${difficulty ? `, ${difficulty} jobs` : ""}`);
     console.log(menu(rank({ role, difficulty, config, models: all, aa, record })) || "  none available");
@@ -85,7 +86,7 @@ async function start(args, mode) {
   if (odd) throw new Error(`--off doesn't know "${odd}". It takes ${Object.keys(PARTS).join(", ")}`);
   const picked = Object.assign({}, mode && { mode }, ...off.map((x) => PARTS[x]), only && { only: commas(only) }, size && { size }, away && { away },
     without && { off: [...loadConfig().off, ...commas(without)] });
-  const options = Object.keys(picked).length ? (await import("./server.mjs")).runOptions(picked) : undefined;
+  const options = Object.keys(picked).length ? await (await import("./server.mjs")).runOptions(picked) : undefined;
   const goal = args.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
   if (!goal) throw new Error(`Say what you want: ${MNM} ask "<question>" | build "<goal>" [--project <folder>]`);
   await startable(project).catch((e) => { throw new Error(`Nothing was started. ${project}: ${e.message}${named ? "" : " Name it with --project <folder>."}`); });

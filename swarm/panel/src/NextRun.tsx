@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { modelName } from "./brands";
 import { Group, Reasoning, Segment, Steps } from "./Choices";
-import { change, isOff, matches, providerOf, sameEffort, SIZE_INFO, SIZES, slug } from "./options";
+import { allows, change, isOff, providerOf, sameEffort, SIZE_INFO, SIZES, slug } from "./options";
 import { useInspectorUi } from "./store";
 import type { ModelsResponse, RunOptions, SwarmConfig } from "./types";
 import { AiLogo } from "./ui";
@@ -17,7 +17,7 @@ export function NextRun({ models, config }: { models: ModelsResponse; config: Sw
   const listed = Object.values(config.roles).flat();
   const here = [...new Set(models.models.filter((m) => !off.has(providerOf(m)) && !isOff(config, m.id)).map((m) => slug(m.id)))];
   const free = new Set(models.models.filter((m) => m.free).map((m) => slug(m.id)));
-  const usual = here.filter((m) => listed.some((p) => matches(p, m)) && (config.freeModels || !free.has(m)));
+  const usual = here.filter((m) => models.models.some((x) => slug(x.id) === m && allows(listed, x)) && (config.freeModels || !free.has(m)));
   const on = new Set(options.only?.filter((m) => here.includes(m)) ?? usual);
   // The usual ones and any picked by hand first; the rest only when asked for.
   const first = here.filter((m) => usual.includes(m) || on.has(m));

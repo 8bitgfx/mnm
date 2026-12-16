@@ -132,6 +132,13 @@ export const matches = (pattern: string, model: string) =>
     "i",
   ).test(model);
 
+/** Whether a role's list names this model. One on the user's own computer has to be named itself: "*deepseek*" doesn't mean it. */
+export const allows = (list: ReadonlyArray<string>, m: { id: string; local?: string }) =>
+  list.some((p) => !(m.local && p.startsWith("*")) && (matches(p, slug(m.id)) || matches(p, m.id)));
+
+/** What to say under a model's name, or null. */
+export const about = (m: { free?: boolean; local?: string }) => (m.local ? `On your computer${m.local === "off" ? ", switched off now" : ""}` : m.free ? "Free" : null);
+
 export const isOff = (config: SwarmConfig, id: string) =>
   (config.off ?? []).some((p) => matches(p, id) || matches(p, slug(id)));
 
@@ -148,8 +155,10 @@ export function toggleModel(
   list: ReadonlyArray<string>,
   models: ReadonlyArray<string>,
   model: string,
+  allowed = list.some((p) => matches(p, model)),
 ): string[] {
-  if (!list.some((p) => matches(p, model))) return [...list, model];
+  if (!allowed) return [...list, model];
+  if (list.includes(model)) return list.filter((p) => p !== model);
   const next = list.flatMap((p) => {
     const hits = models.filter((m) => matches(p, m));
     return hits.includes(model) ? hits.filter((m) => m !== model) : [p];

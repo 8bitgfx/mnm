@@ -105,7 +105,7 @@ export function readModels({ dir = cacheDir(), now = Date.now(), used = false } 
       out.push({
         id: `${instanceId}:${m.slug}`, instanceId, provider: p.displayName ?? p.name ?? instanceId, model: m.slug, name: m.name ?? m.slug, family: familyOf(m.slug),
         effortId: opt?.id ?? null, efforts: (opt?.options ?? []).map((o) => o.id),
-        quota: quotaFor(p.usageLimits, m.slug, now), free: !!local || /-free$/.test(m.slug), ...(local && { local }), ...(off[instanceId] && { until: off[instanceId] }),
+        quota: quotaFor(p.usageLimits, m.slug, now), free: !local && /-free$/.test(m.slug), ...(local && { local }), ...(off[instanceId] && { until: off[instanceId] }),
       });
     }
   }

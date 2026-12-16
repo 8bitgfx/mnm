@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { asText, sureness } from "./src/Answer";
+import { modelName } from "./src/brands";
 import { activityOf, tokens } from "./src/activity";
 import { cast, headline, standing } from "./src/cast";
 import { milestones, progress } from "./src/milestones";
@@ -12,7 +13,7 @@ import { DEFAULTS, LEVELS as SWARM_LEVELS } from "../mnm/config.mjs";
 import { ApiError } from "./src/api";
 import { endedEarly } from "./src/ended";
 import { whyNot, whyNotStarted } from "./src/failed";
-import { change, changesLabel, LEVELS, PARTS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
+import { about, allows, change, changesLabel, LEVELS, PARTS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { noAnswer } from "./src/plain";
 import { canSend, sentText, stateOf } from "./src/reports";
 import { NEW_JOB, resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
@@ -405,5 +406,20 @@ describe("what is easily lost", () => {
     assert.equal(whyNot(new ApiError(409, "The time was up, so the team decided")), "The time was up, so the team decided.");
     assert.equal(whyNot(new ApiError(500, "Server error: spawn")), "That didn't go through. Try again.");
     assert.equal(whyNot(new TypeError("fetch failed")), "That didn't go through. Try again.");
+  });
+});
+
+describe("a model on the user's own computer", () => {
+  const mini = { id: "opencode:llamacpp/deepseek-mini", local: "off" as const };
+  it("has a role only when it is named, and can be switched on and off there", () => {
+    assert.equal(allows(["*deepseek*"], mini), false);
+    assert.equal(allows(["*deepseek*"], { id: "opencode:x/deepseek-flash" }), true);
+    const on = toggleModel(["*deepseek*"], ["llamacpp/deepseek-mini"], "llamacpp/deepseek-mini", false);
+    assert.deepEqual(on, ["*deepseek*", "llamacpp/deepseek-mini"]);
+    assert.equal(allows(on, mini), true);
+    assert.deepEqual(toggleModel(on, ["llamacpp/deepseek-mini"], "llamacpp/deepseek-mini", true), ["*deepseek*"]);
+    assert.equal(about(mini), "On your computer, switched off now");
+    assert.equal(modelName("opencode:llamacpp/qwen3.5-9b"), "Qwen3.5 9B");
+    assert.equal(modelName("claude-opus-5-5"), "Opus 5.5");
   });
 });
