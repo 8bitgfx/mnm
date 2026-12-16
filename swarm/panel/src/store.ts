@@ -28,10 +28,13 @@ interface UiState {
   options: RunOptions;
   /** What is typed in the box, and not sent. */
   goal: string;
+  /** The same for the other boxes, by where it belongs. A question or a person can leave the screen while somebody types. */
+  drafts: Readonly<Record<string, string>>;
   /** The first-run screen, and the step it is at. */
   tour: Tour;
   tourAt: StepId | null;
   setGoal: (goal: string) => void;
+  setDraft: (key: string, text: string) => void;
   setTour: (tour: Tour, at?: StepId | null) => void;
   leaveTour: () => void;
   setOptions: (options: RunOptions) => void;
@@ -54,9 +57,12 @@ export const useInspectorUi = create<UiState>()(
       project: null,
       options: {},
       goal: "",
+      drafts: {},
       tour: "new",
       tourAt: null,
       setGoal: (goal) => set({ goal }),
+      setDraft: (key, text) =>
+        set(({ drafts: { [key]: _, ...others } }) => ({ drafts: text ? Object.fromEntries([...Object.entries(others).slice(-19), [key, text]]) : others })),
       setTour: (tour, tourAt = null) => set({ tour, tourAt }),
       leaveTour: () => set((s) => ({ tour: leave(s.tour, s.tourAt) })),
       setOptions: (options) => set({ options }),
@@ -67,19 +73,28 @@ export const useInspectorUi = create<UiState>()(
     }),
     {
       name: "mnm.swarm-inspector.v2",
-      partialize: ({ open, width, selectedRun, baseUrl, project, options, tour, tourAt }) => ({
+      partialize: ({ open, width, selectedRun, baseUrl, project, options, goal, drafts, tour, tourAt }) => ({
         open,
         width,
         selectedRun: selectedRun === NEW_JOB ? null : selectedRun,
         baseUrl,
         project,
         options,
+        goal,
+        drafts,
         tour,
         tourAt,
       }),
     },
   ),
 );
+
+/** Like useState, for text that must not get lost. `key` says which box it is. */
+export function useDraft(key: string): [string, (text: string) => void] {
+  const text = useInspectorUi((s) => s.drafts[key] ?? "");
+  const setDraft = useInspectorUi((s) => s.setDraft);
+  return [text, (t) => setDraft(key, t)];
+}
 
 export type ServerStatus = "unknown" | "up" | "down";
 
@@ -93,6 +108,8 @@ interface DataState {
   /** What there is to say about updates, if anything. */
   news: string | null;
   runs: RunSummary[];
+  /** A job that was just started and has not written its first line. */
+  starting: string | null;
   /** Events of the run on screen, in order. */
   events: SwarmEvent[];
   eventsRun: string | null;
@@ -106,6 +123,7 @@ interface DataState {
   setVersion: (version: string | null, news: string | null) => void;
   setWorkflows: (on: boolean | null) => void;
   setRuns: (runs: RunSummary[]) => void;
+  setStarting: (id: string | null) => void;
   /** Replace the events of a run (initial load and reconnect). */
   loadRun: (id: string, events: SwarmEvent[]) => void;
   /** Add one streamed event. Returns false when the run on screen is another run. */
@@ -125,6 +143,7 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   workflows: null,
   news: null,
   runs: [],
+  starting: null,
   events: [],
   eventsRun: null,
   run: emptyRun,
@@ -137,9 +156,13 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   setVersion: (version, news) => set({ version, news }),
   setWorkflows: (workflows) => set({ workflows }),
   setRuns: (runs) => set({ runs }),
+  setStarting: (starting) => set({ starting }),
   loadRun: (id, raw) => {
     const events = raw.filter(isSwarmEvent);
     seen = new Set(events.map(keyOf));
+    // What was streamed while this was on its way isn't in it.
+    if (get().eventsRun === id) events.push(...get().events.filter((e) => !seen.has(keyOf(e))));
+    for (const e of events) seen.add(keyOf(e));
     set({ eventsRun: id, events, run: reduceEvents(events) });
   },
   push: (runId, event) => {
@@ -154,9 +177,9 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   setConfig: (config) => set({ config }),
 }));
 
-/** The run the panel shows: the chosen one, else the newest. None for a new job. */
-export function resolveRunId(selected: string | null, runs: ReadonlyArray<RunSummary>) {
-  if (selected === NEW_JOB) return null;
+/** The run the panel shows: the chosen one, else the newest. None for a new job, and for one that is only starting. */
+export function resolveRunId(selected: string | null, runs: ReadonlyArray<RunSummary>, starting: string | null = null) {
+  if (selected === NEW_JOB || (selected && selected === starting)) return null;
   if (selected && runs.some((r) => r.id === selected)) return selected;
   return runs[0]?.id ?? null;
 }
@@ -164,5 +187,5 @@ export function resolveRunId(selected: string | null, runs: ReadonlyArray<RunSum
 export function useActiveRunId(): string | null {
   const selected = useInspectorUi((s) => s.selectedRun);
   const runs = useInspectorData((s) => s.runs);
-  return resolveRunId(selected, runs);
+  return resolveRunId(selected, runs, useInspectorData((s) => s.starting));
 }

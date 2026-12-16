@@ -39,4 +39,8 @@ export const openProviders = () => {
   location.hash = "#/settings/providers";
 };
 
+/** One folder can be written in two ways on Windows: git says C:/a, the folder window C:\a. */
+const place = (p: string | null) => (p && /^[a-z]:/i.test(p) ? p.replaceAll("\\", "/").toLowerCase() : p);
+export const sameFolder = (a: string | null, b: string | null) => place(a) === place(b);
+
 export const folderName = (p: string) => p.split(/[\\/]/).findLast(Boolean) ?? p;

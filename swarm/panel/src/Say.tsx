@@ -3,26 +3,29 @@ import { ArrowUpIcon } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "./api";
-import { useInspectorUi } from "./store";
-import { Switch } from "./ui";
+import { whyNot } from "./failed";
+import { useDraft, useInspectorUi } from "./store";
+import { intoView, Switch } from "./ui";
 
 /** `to` is a name, or "all". `note` says when they read it. */
 export function Say({ to, name, runId, note }: { to: string; name: string; runId: string; note: string }) {
   const base = useInspectorUi((s) => s.baseUrl);
-  const [text, setText] = useState("");
+  const [text, setText] = useDraft(`${runId} to ${to}`);
   const [always, setAlways] = useState(false);
-  const [state, setState] = useState<"" | "sending" | "failed">("");
+  const [state, setState] = useState<"" | "sending">("");
+  const [error, setError] = useState("");
   const send = async () => {
     if (!text.trim() || state === "sending") return;
     setState("sending");
+    setError("");
     try {
       await api.tell(base, runId, to, text.trim(), always);
       setText("");
       setAlways(false);
-      setState("");
-    } catch {
-      setState("failed");
+    } catch (e) {
+      setError(whyNot(e));
     }
+    setState("");
   };
   return (
     <>
@@ -35,6 +38,7 @@ export function Say({ to, name, runId, note }: { to: string; name: string; runId
       >
         <textarea
           rows={1}
+          maxLength={5000}
           aria-label={`Message ${name}`}
           placeholder={`Message ${name}`}
           value={text}
@@ -58,9 +62,13 @@ export function Say({ to, name, runId, note }: { to: string; name: string; runId
           <Switch on={always} label="Always" onChange={setAlways} />
         </div>
       ) : null}
-      <p className="m-note" role={state === "failed" ? "alert" : undefined}>
-        {state === "failed" ? "That didn't go through. Try again." : note}
-      </p>
+      {error ? (
+        <p className="m-err" role="alert" ref={intoView}>
+          {error}
+        </p>
+      ) : (
+        <p className="m-note">{note}</p>
+      )}
     </>
   );
 }

@@ -12,8 +12,7 @@ import { AiLogo } from "./ui";
 
 function Talk({ who, busy, runId, talk }: { who: string; busy: boolean; runId: string; talk: RunState["talk"] }) {
   const said = talk.filter((t) => t.who === who || t.who === "all");
-  // Nobody answers what was said to everyone.
-  const waiting = !busy && talk.findLast((t) => t.who === who)?.mine === true;
+  const waiting = talk.findLast((t) => t.who === who)?.asked === true;
   return (
     <>
       {said.map((t, i) => (

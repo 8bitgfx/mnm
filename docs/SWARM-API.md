@@ -17,8 +17,8 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `thread` | `step, thread`. The T3 thread of a step, added by the server as soon as its agent started |
 | `recall` | `who, notes, found`. What somebody got from the notebook, and existing code that may fit |
 | `saved` | `what, from, to`. A helper shortened a long output, in characters |
-| `steer` | `from, to` (a name or `all`), `text`. The user or their agent told the team something |
-| `reply` | `who, model, text`. An AI's answer to that |
+| `steer` | `from, to` (a name or `all`), `text, reply?` (true: they were free, so a `reply` follows). The user or their agent told the team something |
+| `reply` | `who, model, text`. An AI's answer to that, or a sentence saying that none came |
 | `rule` | `id, text`. Something the user said is kept for every run of this project |
 | `wait` | `state` (`waiting`, `over`, `gave up`), `until?` (ISO time), `why?` (`limit`: the run waits by itself, `paused`: T3 paused it), `who?`. The run stands still, or goes on again |
 | `resumed` | A paused run was set going again |
@@ -46,7 +46,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `POST /api/runs/:id/tell` | `{ to, text, always? }` messages one AI or `all`. `always` keeps it as a rule. To the Questioner while his question is open, it is the answer to that question. Answers 202; what comes back arrives as a `reply` event |
 | `POST /api/runs/:id/cancel` | Cancels it |
 | `POST /api/runs/:id/resume` | Sets a paused run going now |
-| `POST /api/runs/:id/answer` | `{ wait, choice, reason?, always? }` answers a question |
+| `POST /api/runs/:id/answer` | `{ wait, choice, reason?, always? }` answers a question. 400 when `choice` is none of its choices, 409 when nobody reads the answer any more: the time was up, it was answered, or the run is over |
 | `GET /api/rules?project=<folder>` | `{ project, rules: [{ id, text, at }] }`, oldest first |
 | `POST /api/rules`, `POST /api/rules/remove` | `{ project, text }` adds a rule, `{ project, id }` removes one. Both return the new list |
 | `GET /api/models` | `{ providers: [{ id, name, enabled, quota: { left, resetsAt, label } \| null }], models: [{ id, name, provider, family, free, efforts, quota, benchmarks, record }], picks: { council, manager, easy, medium, hard } }`. Each pick list is the ranked shortlist: `[{ id, score, effort, why }]` |

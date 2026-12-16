@@ -1,4 +1,7 @@
 // Starts a run in T3 Code, and finds one there that never got far enough to write a log of its own.
+import fs from "node:fs";
+import path from "node:path";
+import { home } from "./config.mjs";
 import { runName } from "./plan.mjs";
 import { homeOf } from "./repo.mjs";
 import { t3Async } from "./t3.mjs";
@@ -14,10 +17,23 @@ async function register(folder, t3) {
   }
 }
 
+/** A command on Windows holds about 32,000 characters, so long notes travel as a file. Those of earlier runs are cleared away. */
+const LONG = 4000, KEPT_MS = 30 * 86400e3;
+function hand({ notes, ...input }, key) {
+  if (!(notes?.length > LONG)) return { ...input, ...(notes && { notes }) };
+  const dir = path.join(home(), "notes"), file = path.join(dir, `${key}.md`);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of fs.readdirSync(dir)) try { if (Date.now() - fs.statSync(path.join(dir, f)).mtimeMs > KEPT_MS) fs.rmSync(path.join(dir, f)); } catch {}
+  fs.writeFileSync(file, notes);
+  return { ...input, notesFile: file };
+}
+
 /** `input` is what the workflow gets: { project, goal, options, notes, from }. `added`: the folder that T3 Code didn't have yet. */
 export async function launch(input, { t3 = t3Async, key = `mnm-${Date.now()}` } = {}) {
   const folder = await homeOf(input.project), added = await register(folder, t3);
-  const out = await t3(["workflow", "start", "mnm-swarm", "--json", "--key", key, "--input", JSON.stringify(input)]);
+  const out = await t3(["workflow", "start", "mnm-swarm", "--json", "--key", key, "--input", JSON.stringify(hand(input, key))]).catch((e) => {
+    throw /ENAMETOOLONG|E2BIG/.test(e.message) ? new Error("That is too long to start with. Say the question in short, and put the rest in a file in the project") : e;
+  });
   const id = /"(?:runId|id)"\s*:\s*"([^"]+)"/.exec(out)?.[1];
   if (!id) throw new Error(`T3 Code did not say which run it started: ${out.trim().slice(0, 300)}`);
   return { id, run: runName(id), added: added ? folder : null };

@@ -65,7 +65,7 @@ export const api = {
   saveScoresKey: (base: string, key: string) =>
     call<{ works: boolean }>(base, "/api/setup/scores-key", { method: "POST", ...json({ key }) }),
   start: (base: string, project: string, goal: string, options?: RunOptions, notes?: string) =>
-    call<unknown>(base, "/api/runs", { method: "POST", ...json({ project, goal, options, notes }) }),
+    call<{ run: string }>(base, "/api/runs", { method: "POST", ...json({ project, goal, options, notes }) }),
   /** `always`: it is a rule for every run of this project. */
   tell: (base: string, id: string, to: string, text: string, always = false) =>
     call<unknown>(base, `/api/runs/${enc(id)}/tell`, { method: "POST", ...json({ to, text, always }) }),

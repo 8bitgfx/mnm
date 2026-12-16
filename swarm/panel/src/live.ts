@@ -12,27 +12,46 @@ function base() {
   return useInspectorUi.getState().baseUrl;
 }
 
+const onScreen = () => resolveRunId(useInspectorUi.getState().selectedRun, data().runs, data().starting);
+
 export async function refreshRuns(): Promise<void> {
   const runs = await api.runs(base());
   data().setRuns(runs);
+  const { starting } = data();
+  if (!starting || !runs.some((r) => r.id === starting)) return;
+  data().setStarting(null);
+  if (useInspectorUi.getState().selectedRun === starting) useInspectorUi.getState().selectRun(null);
 }
 
 export async function loadActiveRun(): Promise<void> {
-  const id = resolveRunId(useInspectorUi.getState().selectedRun, data().runs);
+  const id = onScreen();
   if (!id) {
     data().loadRun("", []);
     return;
   }
   const res = await api.run(base(), id);
   // The user may have switched run while this was loading.
-  const current = resolveRunId(useInspectorUi.getState().selectedRun, data().runs);
-  if (current === id) data().loadRun(id, res.events);
+  if (onScreen() === id) data().loadRun(id, res.events);
 }
 
 /** Puts another run on screen. null is the newest, NEW_JOB an empty box. */
 export function showRun(id: string | null): void {
   useInspectorUi.getState().selectRun(id);
   void loadActiveRun().catch(() => {});
+}
+
+/** Puts a job on screen that was just started. It takes seconds until it writes anything, and they shouldn't look like nothing happened. */
+export async function showStarted({ run }: { run: string }): Promise<void> {
+  data().setStarting(run);
+  showRun(run);
+  // It may wait for a place in T3 Code, so don't keep the screen for it forever.
+  setTimeout(() => {
+    if (data().starting !== run) return;
+    data().setStarting(null);
+    if (useInspectorUi.getState().selectedRun === run) showRun(null);
+    data().setVersion(data().version, "Your job hasn't begun yet. It shows up here when it does.");
+  }, 60000);
+  await refreshRuns().then(loadActiveRun).catch(() => {});
 }
 
 export async function refreshModels(): Promise<void> {

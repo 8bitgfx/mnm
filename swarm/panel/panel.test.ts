@@ -11,11 +11,11 @@ import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
 import { DEFAULTS, LEVELS as SWARM_LEVELS } from "../mnm/config.mjs";
 import { ApiError } from "./src/api";
 import { endedEarly } from "./src/ended";
-import { whyNotStarted } from "./src/failed";
+import { whyNot, whyNotStarted } from "./src/failed";
 import { change, changesLabel, LEVELS, PARTS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { noAnswer } from "./src/plain";
 import { canSend, sentText, stateOf } from "./src/reports";
-import { NEW_JOB, resolveRunId } from "./src/store";
+import { NEW_JOB, resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
 import { emptyRoles, leave, placeOf, reviewersNow, reviewersPicked, showTour, stepsFor, suggest, usableModels } from "./src/tour";
 import type { FirstRun, ModelsResponse, Report, SwarmConfig, SwarmEvent, UpdateState } from "./src/types";
 import { versionLine } from "./src/uptodate";
@@ -375,5 +375,35 @@ describe("the simple version", () => {
     assert.deepEqual(s.simple, { answer: "Wait.", why: ["It works."], sure: "Fairly.", next: null });
     assert.equal(s.simpleTries, 2);
     assert.equal(reduceEvents([events[0]!, failed]).simple, null);
+  });
+});
+
+describe("what is easily lost", () => {
+  const runs = [{ id: "old" }] as never;
+  it("shows a job that is only starting, not the last one", () => {
+    assert.equal(resolveRunId("new1", runs, "new1"), null);
+    assert.equal(resolveRunId("old", runs, "new1"), "old", "another job can be looked at meanwhile");
+    assert.equal(headline(reduceEvents([]), false, false, true).title, "Starting");
+  });
+  it("keeps what was streamed while the rest was being fetched", () => {
+    const { loadRun, push } = useInspectorData.getState();
+    loadRun("r1", events.slice(0, 2));
+    push("r1", events[2]);
+    loadRun("r1", events.slice(0, 2));
+    assert.deepEqual(useInspectorData.getState().events, events.slice(0, 3));
+    loadRun("r2", events.slice(0, 1));
+    assert.equal(useInspectorData.getState().events.length, 1);
+  });
+  it("keeps drafts apart, and not forever", () => {
+    const { setDraft } = useInspectorUi.getState(), drafts = () => useInspectorUi.getState().drafts;
+    for (let i = 0; i < 30; i++) setDraft(`q${i}`, "x");
+    assert.equal(Object.keys(drafts()).length, 20);
+    setDraft("q29", "");
+    assert.equal("q29" in drafts(), false);
+  });
+  it("gives the reason of a refusal, and asks for another try after trouble", () => {
+    assert.equal(whyNot(new ApiError(409, "The time was up, so the team decided")), "The time was up, so the team decided.");
+    assert.equal(whyNot(new ApiError(500, "Server error: spawn")), "That didn't go through. Try again.");
+    assert.equal(whyNot(new TypeError("fetch failed")), "That didn't go through. Try again.");
   });
 });

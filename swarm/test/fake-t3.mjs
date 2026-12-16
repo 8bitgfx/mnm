@@ -9,11 +9,12 @@ import { Duration, Effect, Fiber, Option, Schedule, Schema } from "effect";
  * Results are stored by step name, as T3 does. With `replay`, the body is also cut off and run again from the top
  * every time an agent or a question finishes, which is what T3 does on every wait.
  * A sleep takes no time; `onSleep(name, ms)` can change the world meanwhile.
- * An answer is a choice, `{ choice, reason }`, or a function that resolves to one.
+ * An answer is a choice, `{ choice, reason }`, or a function that resolves to one. With `onAsk(name, options)`, that answers instead.
  */
-export function install({ agents, answers = {}, replay = false, onSleep = () => {} }) {
+export function install({ agents, answers = {}, replay = false, onSleep = () => {}, onAsk }) {
   const seen = [], slept = [], names = new Set(), threads = new Map(), journal = new Map();
-  let flow, active = 0, peak = 0, wake = () => {}, replays = 0;
+  let flow, active = 0, peak = 0, wake = () => {}, replays = 0, cancel;
+  const cancelled = new Promise((r) => { cancel = (reason) => r({ cancelled: true, reason }); });
   const decode = (schema, v) => Schema.decodeUnknownPromise(schema)(v);
   const stored = (name, run, waits) => Effect.suspend(() => {
     if (names.has(name)) throw new Error(`step name used twice: ${name}`);
@@ -53,8 +54,8 @@ export function install({ agents, answers = {}, replay = false, onSleep = () => 
     step: (name, _o, effect) => stored(name, () => Effect.runPromise(effect)),
     agent: Object.assign(() => { throw new Error("use agent.try"); }, { try: tryAgent }),
     ask: (name, o) => stored(name, async () => {
-      let a = answers[o.title];
-      if (typeof a === "function") a = await a();
+      let a = onAsk ? onAsk(name, o) : answers[o.title];
+      a = await (typeof a === "function" ? a() : a);
       return a ? Option.some(typeof a === "string" ? { choice: a } : a) : Option.none();
     }, true),
     sleep: (name, ms) => stored(`sleep ${name}`, async () => { slept.push({ name, ms }); await onSleep(name, ms); }, true),
@@ -62,14 +63,19 @@ export function install({ agents, answers = {}, replay = false, onSleep = () => 
     stop: (reason) => Effect.fail(new Error(`stopped: ${reason}`)),
   };
   return {
-    seen, slept, peak: () => peak, replays: () => replays,
+    seen, slept, cancel, peak: () => peak, replays: () => replays,
     run: async (payload, id) => {
       try {
         for (;;) {
           names.clear();
           const fiber = Effect.runFork(flow.body(payload, { id }));
           const again = new Promise((r) => { if (replay) wake = () => r("again"); });
-          const out = await Promise.race([again, Effect.runPromise(Fiber.join(fiber)).then((value) => ({ value }))]);
+          const out = await Promise.race([cancelled, again, Effect.runPromise(Fiber.join(fiber)).then((value) => ({ value }))]);
+          if (out.cancelled) {
+            await Effect.runPromise(Fiber.interrupt(fiber));
+            await Effect.runPromise(flow.options.onEnd(payload, { id, outcome: "cancelled", reason: out.reason }));
+            return null;
+          }
           if (out !== "again") {
             const value = await decode(flow.options.returns, out.value);
             await Effect.runPromise(flow.options.onEnd(payload, { id, outcome: "completed" }));

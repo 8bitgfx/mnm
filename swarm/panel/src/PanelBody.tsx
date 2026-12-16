@@ -33,6 +33,8 @@ export function PanelBody() {
   const models = useInspectorData((s) => s.models);
   const down = useInspectorData((s) => s.server === "down");
   const waking = useInspectorData((s) => s.waking);
+  const starting = useInspectorData((s) => s.starting);
+  const selected = useInspectorUi((s) => s.selectedRun);
   const off = useInspectorData((s) => s.workflows === false);
   const news = useInspectorData((s) => s.news);
   const setProject = useInspectorUi((s) => s.setProject);
@@ -47,7 +49,7 @@ export function PanelBody() {
   const runId = useActiveRunId();
   const orbs = cast(run, models);
   const value = progress(run);
-  const { title, sub } = headline(run, down, waking);
+  const { title, sub } = headline(run, down, waking, starting !== null && starting === selected);
   const close = () => setSheet(null);
   const setUp = () => {
     const { tourAt, setTour } = useInspectorUi.getState();

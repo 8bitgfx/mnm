@@ -135,6 +135,7 @@ async function say(args) {
 async function halt([id]) {
   const r = await known(id), { run } = r, t3Id = r.id ?? F.look(run).start?.runId;
   if (!id || !t3Id) throw new Error(`${MNM} stop <run>`);
+  if (!r.id && F.look(run).end) return console.log(`${run} is over already. Nothing to stop.`);
   t3(["workflow", "cancel", t3Id, "--reason", "Stopped from the command line"]);
   console.log(`STOPPED ${run}`);
 }
