@@ -86,7 +86,7 @@ export function talking(run: RunState): Talk | null {
 }
 
 /** Everyone who has spoken or is thinking, newest word each. */
-function speakers(run: RunState): Draft[] {
+export function speakers(run: RunState): Draft[] {
   const all = new Map<string, Draft>();
   for (const s of run.said) {
     all.set(s.who, {

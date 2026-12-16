@@ -152,7 +152,7 @@ click("a narrow panel: the price stays on one line, and a tap shows who made a m
   await page.click("What this run used");
   await page.says("2 AIs");
   assert.equal(await page.seen("Harsh test writer"), false, "only on demand");
-  await page.click("GPT 5.6 Sol", { only: ".m-who summary" });
+  await page.click("GPT 5.6 Sol", { only: ".m-model" });
   await page.sees("Harsh test writer");
   await page.click("Done");
   // What is long can be opened, and what is short has no button that does nothing.

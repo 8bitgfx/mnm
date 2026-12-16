@@ -400,18 +400,55 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-facts div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 14px; }
 .m-facts dt { color: var(--m-dim); }
 .m-facts dd { margin: 0; text-align: right; }
-/* Who ran on a model, under its sum */
-.m-who { flex: 1; min-width: 0; }
-.m-who > summary { cursor: pointer; list-style: none; }
-.m-who > summary::-webkit-details-marker { display: none; }
-.m-who svg, .m-lines small svg { display: inline; width: 13px; height: 13px; margin: -2px 0 0 2px; transition: rotate 0.25s var(--m-ease); }
-.m-who[open] > summary svg { rotate: 90deg; }
-.m-who > ul { margin: 6px 0 4px; padding: 0; list-style: none; animation: m-fade 0.25s; }
-.m-who > ul > li { padding: 3px 0; font-size: 14px; color: var(--m-dim); font-variant-numeric: tabular-nums; }
-.m-who > ul span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.m-who > ul span:last-child { flex: none; }
-.m-fill { display: block; height: 4px; margin-top: 5px; border-radius: 2px; overflow: hidden; background: var(--m-fill); }
-.m-fill i { display: block; height: 100%; background: var(--m-dim); }
+/* Cost: one bar coloured by model, the models under it, and who ran on one of them after a tap */
+.m-share { display: flex; gap: 2px; height: 32px; border-radius: var(--m-r-in); overflow: hidden; }
+.m-share > i { display: grid; place-items: center; flex: 0 1 0; min-width: 4px; overflow: hidden; cursor: pointer; transition: opacity 0.2s; }
+.m-share[data-open] > i:not([data-on]) { opacity: 0.35; }
+.m-models { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; gap: 2px 6px; margin: 8px -8px 0; }
+.m-model { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 6px 8px; border: 0; border-radius: var(--m-r-in); background: none; text-align: left; transition: background 0.2s; }
+.m-model:hover, .m-model[aria-expanded="true"] { background: var(--m-fill); }
+.m-model > i { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 3px; }
+.m-model > span { min-width: 0; line-height: 1.3; }
+.m-model b, .m-model small { display: block; }
+.m-model b { font-size: 14px; font-weight: 600; }
+.m-model[aria-expanded="true"] b { white-space: normal; }
+.m-model small { font-size: 13px; color: var(--m-dim); font-variant-numeric: tabular-nums; }
+.m-who { grid-column: 1 / -1; margin: 2px 0 6px; padding: 4px 8px 4px 26px; list-style: none; animation: m-fade 0.25s; }
+.m-who > li { padding: 3px 0; font-size: 14px; color: var(--m-dim); font-variant-numeric: tabular-nums; }
+.m-who span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.m-who span:last-child { flex: none; }
+.m-who > li:last-child:not(:only-child) { margin-top: 4px; padding-top: 7px; border-top: 1px solid var(--m-line); }
+.m-note.small { font-size: 13px; }
+
+/* Team */
+.m-team-head { display: flex; justify-content: space-between; gap: 12px; margin: 4px 2px 8px !important; font-weight: 600; }
+.m-team-head span { font-size: 14px; font-weight: 400; color: var(--m-dim); }
+.m-team-head.sub { margin: 14px 2px 6px !important; font-size: 14px; }
+/* Small groups share a row. */
+.m-crews { container-type: inline-size; margin-bottom: 12px; }
+.m-team { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.m-team + .m-team { margin-top: 8px; }
+.m-crew { grid-column: span var(--wide); min-width: 0; padding: 8px 0 6px; border-radius: var(--m-r); background: var(--m-card); }
+.m-crew h3 { padding: 0 8px 4px; font-size: 12px; font-weight: 500; color: var(--m-dim); }
+.m-crew > div { display: grid; grid-template-columns: repeat(var(--wide), minmax(0, 1fr)); }
+.m-crew > .m-rest { margin: 0; padding: 4px 8px; }
+.m-mate { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 7px 4px 5px; border: 0; border-radius: var(--m-r-in); background: none; text-align: center; transition: background 0.2s, scale 0.15s var(--m-ease); }
+.m-mate:hover { background: var(--m-fill); }
+.m-mate:active { scale: 0.96; }
+.m-mate .face { position: relative; display: block; flex: none; width: 36px; height: 36px; margin-bottom: 6px; }
+.m-mate .face[data-busy]::before { content: ""; position: absolute; inset: -4px; padding: 2px; border-radius: 24%; background: conic-gradient(from var(--spin), var(--sweep)); mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box; animation: m-sweep 2.4s linear infinite; }
+.m-mate .m-badge { --m-bg: var(--m-card); right: -6px; top: -5px; width: 16px; height: 16px; border-radius: 4px; box-shadow: 0 0 0 2px var(--m-bg); animation: none; }
+.m-mate .m-badge svg { width: 10px; height: 10px; }
+.m-mate .m-badge .lucide-shield-check { width: 12px; height: 12px; }
+.m-mate .m-badge path { animation: none; }
+.m-mate b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; font-size: 12px; font-weight: 500; line-height: 1.35; }
+.m-mate small { max-width: 100%; font-size: 11px; line-height: 1.4; color: var(--m-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.m-mate .folder { display: grid; grid-template-columns: 14px 14px; place-content: center; gap: 3px; border-radius: 20%; background: var(--m-fill); }
+@container (max-width: 330px) {
+  .m-crew h3 { padding: 0 5px 4px 7px; font-size: 11px; }
+  .m-mate { padding-inline: 1px; }
+  .m-mate b { font-size: 11px; letter-spacing: -0.01em; }
+}
 .m-note.left { text-align: left; }
 
 /* A result: what came out, how sure it is, and what it used */
