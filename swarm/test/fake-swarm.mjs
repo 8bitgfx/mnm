@@ -68,6 +68,7 @@ export async function swarm(over, answers, o = {}) {
   const t3 = install({ agents: script(over), answers, replay: o.replay, onSleep: o.onSleep });
   await import(`../mnm-swarm.ts?${++n}`);
   const dir = o.dir ?? project();
+  o.before?.(`run-${n}`);
   const out = await t3.run({ project: dir, goal: "Add numbers", ...(o.options ? { options: o.options } : {}), ...o.payload }, `run-${n}`);
   return { out, t3, dir, events: lastRun(), names: t3.seen.map((s) => s.name), show: (f) => git(dir, "show", `${out.branch}:${f}`) };
 }

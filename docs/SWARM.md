@@ -191,6 +191,7 @@ Plain code decides, not an agent's word.
 - Hidden tests are written by another AI that never sees the code, and are put back as written before each check.
 - Whoever found a problem decides whether it is gone, not whoever fixed it.
 - If a planned check could not happen (a reviewer crashed, every hidden test was dropped, no test ran), the run says so in `unproven` and is not called checked.
+- One hidden test that asks for something nobody promised is dropped alone; the rest of its file still counts. Hidden tests that can't run on this computer are named in `unproven`.
 - Code points reviewers at what it noticed: earlier tests that were edited, promises no hidden test covers, and lines that no test notices when they change.
 
 Agents run with T3 Code's own permissions, so "read only" and "stay in your copy" are instructions, not a sandbox. Code refuses work from any folder but an agent's own copy, and tells you if your folder changed during a run.

@@ -77,6 +77,7 @@ swarm/
 Good to know before you edit:
 
 - **T3 replays the workflow from the top after every wait.** Anything that reads or changes the world goes in a `code(name, ...)` step with its own name. Renaming a step breaks runs that are under way.
+- **T3 starts a step again when it is cut off**, while the first one still runs. `once` in `runs.mjs` gives both the same result, so a check or a merge never happens twice.
 - **`swarm/mnm/` stays flat.** Install copies it file by file next to the workflow.
 - **Code decides, agents advise.** Merging, checking, scoring and "done" are never left to an AI.
 - **The panel inside T3 Code comes twice.** The quick one is T3 Code's own frontend, copied on the user's computer, with `panel.html` added: seconds. The full one is built from T3 Code's source in the background: it also sees T3's threads and wakes the server. `~/.mnm/t3-panel.json` says which is there. Never put a ready-made frontend online: T3 Code's trademark policy doesn't allow copies with its name and logo.

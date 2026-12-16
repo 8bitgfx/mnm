@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { git, repo, tmp } from "./repos.mjs";
 
 process.env.MNM_HOME = path.join(tmp, "home");
-const { branch } = await import("../mnm/repo.mjs");
+const { branch, inspect, mergeInto } = await import("../mnm/repo.mjs");
 const { git: ours } = await import("../mnm/shell.mjs");
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -30,4 +30,22 @@ test("a copy whose folder was deleted is made again", async () => {
   fs.rmSync(one.dir, { recursive: true, force: true });
   const two = await branch(root, "r2", "main", "HEAD");
   assert.equal(git(two.dir, "rev-parse", "--abbrev-ref", "HEAD"), one.branch);
+});
+
+test("work that was merged just before T3 Code closed still counts, and a merge that changes no file is finished", async () => {
+  const root = repo({ "a.js": "1", "b.js": "1" }), main = await branch(root, "r3", "main", "HEAD"), copy = path.join(tmp, "copy");
+  git(root, "worktree", "add", "-q", "--detach", copy, main.branch);
+  const look = () => inspect(root, copy, main.branch, "work", {});
+  assert.match((await look()).problem, /Nothing was changed/);
+  fs.writeFileSync(path.join(copy, "a.js"), "2");
+  assert.ok((await mergeInto(main.dir, (await look()).head, "m")).ok);
+  assert.equal((await look()).ok, true);
+  // Newer work in the same place: the agent keeps its own side, so the merge itself changes nothing.
+  fs.writeFileSync(path.join(main.dir, "a.js"), "3"); git(main.dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "newer");
+  fs.writeFileSync(path.join(copy, "a.js"), "4");
+  const clash = await mergeInto(main.dir, (await look()).head, "m");
+  assert.equal(clash.conflict, true);
+  assert.throws(() => git(copy, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "--no-commit", main.branch));
+  fs.writeFileSync(path.join(copy, "a.js"), "4");
+  assert.ok((await mergeInto(main.dir, (await look()).head, "m")).ok);
 });
