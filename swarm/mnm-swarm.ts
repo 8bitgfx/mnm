@@ -23,7 +23,7 @@ import { awake } from "./mnm/local.mjs";
 import { pause, readModels } from "./mnm/providers.mjs";
 import * as R from "./mnm/repo.mjs";
 import { choose, kindOf, menu, rank } from "./mnm/router.mjs";
-import { rules as standingRules } from "./mnm/rules.mjs";
+import { rules as standingRules, spoken } from "./mnm/rules.mjs";
 import { explain, explainLater, outcomeOf } from "./mnm/explain.mjs";
 import { readText } from "./mnm/files.mjs";
 import { board, note, version } from "./mnm/runs.mjs";
@@ -97,7 +97,7 @@ const swarm = Effect.fn(function* (payload, run) {
     recalled("The council", book.plan);
     return {
       ...repo, notes: payload.notesFile ? readText(payload.notesFile) : payload.notes, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
-      kit: B.kit(KIT, ready(), id), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.root).map((r) => r.text)])],
+      kit: B.kit(KIT, ready(), id), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.root).map(spoken)])],
     };
   });
   const { root, main } = start, home = start.home ?? root; // `home` is the folder T3 Code knows; a run from before has none
@@ -256,7 +256,7 @@ const swarm = Effect.fn(function* (payload, run) {
       const answer = a && `${a.choice}${a.reason ? ` (${a.reason})` : ""}`;
       said.push({ question, answer });
       if (!a) break;
-      yield* code(`note answer ${n}`, async () => jot({ kind: "decision", text: `${question} ${a.choice}`, why: a.reason, by: "the user", proven: true }));
+      yield* code(`note answer ${n}`, async () => jot({ kind: "decision", text: `"${a.choice}", when asked: ${question}`, why: a.reason, by: "the user", proven: true }));
       const next = yield* read(`questioner ${n + 1}`, "manager", "Questioner", B.why({ answer, last: n === TURNS.user, taps: true }), Shape.Ask, { ...o, after: turn });
       if (!next.value) break;
       turn = next;
@@ -325,15 +325,15 @@ const swarm = Effect.fn(function* (payload, run) {
       const why = round ? `The first try failed, so a stronger model took over. ${m.why}` : m.why;
       let event = { type: "job", job: name, lane, label, model: m.id, difficulty: level, why };
       // Messages are read here, inside a step, so a replay sees the same ones.
-      const { t0, news, heard, book, near } = yield* code(`clock ${name} ${round}`, async () => {
+      const { t0, news, heard, book, near, cmds } = yield* code(`clock ${name} ${round}`, async () => {
         log({ ...event, step: `${name} ${round}`, state: "working", text: "", plain: `Working on: ${label}.` });
         const book = N.recall(root, { as: "build", text: label, files, blobs: await R.blobs(target.dir), size: 900 });
         const near = await similar(target.dir, `${label} ${brief.split("\n\n# ")[0]}`).catch(() => []);
         recalled(label, book, near);
-        return { t0: Date.now(), news: board(id, lane), heard: told(id, label), book, near };
+        return { t0: Date.now(), news: board(id, lane), heard: told(id, label), book, near, cmds: detect(target.dir).checks };
       });
       const before = round && problem ? B.failed(problem) : "";
-      const full = brief + B.exists(near) + standing() + B.notebook(book) + B.news(news) + B.told(heard) + before;
+      const full = brief + B.gate(cmds) + B.exists(near) + standing() + B.notebook(book) + B.news(news) + B.told(heard) + before;
       const see = (anew) => ({
         role: round ? "manager" : "worker", label, anew, from: target.branch, pick: { difficulty: level, ...(round && { need: "worker/hard" }) },
         mark: (by, step, thread, plain) => log({ ...event, model: by.id, step, thread, state: "working", text: "", plain: `${label}: ${plain}` }),
@@ -612,7 +612,9 @@ const swarm = Effect.fn(function* (payload, run) {
   const breaking = Effect.gen(function* () {
     const who = "Harsh test writer", how = { need: "tests", avoid: [lead.m.family] };
     const m = yield* pick("breaker", "manager", { ...how, who });
-    const brief = B.breaker({ goal, contract, acceptance, checks: start.checks }) + standing() + B.notebook(start.book.judge);
+    // What was decided after the contract was settled counts too: a test for what was dropped can never pass.
+    const heard = yield* code("told breaker", async () => told(id, who, true));
+    const brief = B.breaker({ goal, contract, acceptance, checks: start.checks }) + standing() + B.notebook(start.book.judge) + B.told(heard);
     const see = (anew) => ({
       role: "manager", label: who, anew, pick: how,
       mark: (by, step, thread, plain) => log({ type: "thinking", who, model: by.id, step, thread, plain: `${who}: ${plain}` }),

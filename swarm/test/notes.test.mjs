@@ -78,3 +78,18 @@ test("the same trap noted twice in other words is told once", () => {
   for (const text of ["Tests need unittest TestCase classes because discover ignores plain pytest functions", "Plain pytest functions are ignored by discover, so tests need unittest TestCase classes here"]) write(p, { kind: "gotcha", text, files: ["tests/test_a.py"], by: "a builder", run: "r1" });
   assert.equal(recall(p, { as: "build", text: "tests", files: ["tests/test_a.py"] }).split("\n").length, 1);
 });
+
+test("what a builder believed about MnM's own checks ends with that version of MnM, and everything about the project stays", () => {
+  const p = project(), at = { kind: "gotcha", files: ["tests/test_a.py"], by: "a builder", run: "r1" }, installed = (commit) => fs.writeFileSync(path.join(dir, "app/installed.json"), JSON.stringify({ commit }));
+  const told = (where) => recall(where, { as: "build", text: "torch tests", files: at.files });
+  fs.mkdirSync(path.join(dir, "app"), { recursive: true });
+  try {
+    installed("a".repeat(40));
+    for (const text of ["The swarm's checks reject any test skip, also a torch guard", "Importing torch twice in one test process crashes"]) write(p, { ...at, text });
+    assert.match(told(p), /any test skip/); assert.match(told(p), /crashes/);
+    installed("b".repeat(40));
+    assert.doesNotMatch(told(p), /any test skip/); assert.match(told(p), /crashes/);
+    fs.mkdirSync(path.join(p, "swarm/mnm"), { recursive: true }); fs.writeFileSync(path.join(p, "swarm/mnm/notes.mjs"), "");
+    assert.match(told(p), /any test skip/, "in MnM's own project that is knowledge about the project");
+  } finally { fs.rmSync(path.join(dir, "app"), { recursive: true }); }
+});

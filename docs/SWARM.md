@@ -245,7 +245,7 @@ When the Scout finds a project that would really help, you get a question with i
 
 ## Notebook
 
-Each project has one. Code writes down your goal and answers, the Lead's rulings, what nobody could get working, what is still open, dropped tests, false alarms and how each run ended. A builder may add one trap it hit, which stays marked as unchecked. Nobody gets the whole book: planners and builders get the few notes that fit their job, and the same thing said twice is told once. What an earlier council answered never reaches builders, and planners get only the latest answer, marked as something to judge anew. Those who judge the work only see what you said, so a builder can't talk them round.
+Each project has one. Code writes down your goal and answers, the Lead's rulings, what nobody could get working, what is still open, dropped tests, false alarms and how each run ended. A builder may add one trap it hit, which stays marked as unchecked. Nobody gets the whole book: planners and builders get the few notes that fit their job, and the same thing said twice is told once. What an earlier council answered never reaches builders, and planners get only the latest answer, marked as something to judge anew. What a builder noted about MnM's own checks ends with that version of MnM, because the checks change with it. Those who judge the work only see what you said, so a builder can't talk them round.
 
 `mnm swarm notes [<folder>]` prints it, `--forget <id>` removes a note.
 
