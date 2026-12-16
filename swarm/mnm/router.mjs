@@ -10,7 +10,7 @@ const WEIGHTS = {
   council: { quality: 0.92, speed: 0.04, cost: 0.04 },
   manager: { quality: 0.75, speed: 0.1, cost: 0.15 },
   quick: { quality: 0.4, speed: 0.3, cost: 0.3 }, // the Dispatcher: one look and one word
-  search: { quality: 0.7, speed: 0.12, cost: 0.18 }, // the Scout
+  search: { quality: 0.7, speed: 0.12, cost: 0.18 }, // the Scout. He reads a lot, so a worker does it, and the Lead checks what he brings
   tests: { quality: 0.7, speed: 0.1, cost: 0.2 }, // writes a lot, but a wrong test costs a ruling and a round of checks
   plain: { quality: 0.5, speed: 0.2, cost: 0.3 }, // the Explainer, when no local model is on
   "worker/easy": { quality: 0.4, speed: 0.2, cost: 0.4 },
@@ -65,7 +65,7 @@ export const kindOf = (role) => ({ reviewer: "council", explainer: "worker" })[r
  * benchmarks.mjs): it defaults to the role, and "quick", "search", "tests" and "plain" are for the Dispatcher, the Scout, the harsh test writer and the Explainer.
  */
 export function rank({ role, difficulty = "medium", need, models, config, aa = {}, record = {}, avoidFamilies = [], exclude = [] }) {
-  const names = config.roles[role], allow = names.map(glob);
+  const names = config.roles[role], allow = names.map(glob), asked = role;
   role = kindOf(role);
   const floor = config.quotaFloor[role];
   need ??= needOf(role, difficulty);
@@ -91,6 +91,10 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   const able = (listed.length || !only.length ? listed : usable.map((m) => ({ ...m, order: 0 }))).filter((m) => !not.includes(m.model));
   const full = able.filter((m) => !m.quota || m.quota.left >= floor);
   const rows = full.length || !only.length ? full : able.filter((m) => m.quota.left > 0);
+  // Searching and trying things out writes none of the project's code. Where no worker model is switched on or free, a manager's does it, so a setup with one big model works too.
+  if (!rows.length && asked === "worker" && (need === "search" || config.mode === "plan")) {
+    return rank({ role: "manager", difficulty, need, models, config: { ...config, effort: { ...effort, manager: wanted } }, aa, record, avoidFamilies, exclude });
+  }
   for (const r of rows) {
     // A free model that lacks the level thinks longer instead of shorter: that costs nothing, and a job that comes back does.
     r.effort = r.free ? pickEffort(r.efforts, wanted, 0, true) : pickEffort(r.efforts, wanted, r.quota && r.quota.left < floor * 2 ? 1 : 0);

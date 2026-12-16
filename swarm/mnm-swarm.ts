@@ -404,7 +404,7 @@ const swarm = Effect.fn(function* (payload, run) {
 
   /** Looks for what already exists and what could help. Asks the user when it all looks pointless. */
   const scouting = Effect.gen(function* () {
-    const s = yield* read("scout", "manager", "Scout", B.scout(goal, false, elsewhere), Shape.Found, { need: "search", avoid: others, effort: modes.effort.quick, timeout: "15 minutes" });
+    const s = yield* read("scout", "worker", "Scout", B.scout(goal, false, elsewhere), Shape.Found, { need: "search", avoid: others, timeout: "15 minutes" });
     const no = s.value?.dealbreaker;
     const a = no
       ? yield* askUser("go anyway", `The Scout says this won't work or already exists: ${no} Build it anyway?`, ["Build it anyway", "Stop"])
@@ -419,30 +419,24 @@ const swarm = Effect.fn(function* (payload, run) {
     return { ...s, tools, stop: a?.choice === "Stop" ? no : "" };
   });
 
-  /** The draft is questioned by the Questioner and held against the facts by the Scout, for the Lead to settle. */
-  const challenge = Effect.fn(function* (lead, draft, scout, talked) {
-    const checking = scout?.value && scout.thread
-      ? read("stance Scout", "manager", "Scout", B.stance(draft), Shape.Stances, { after: scout, timeout: "10 minutes" }) : Effect.succeed(null);
-    const [facts, weak] = yield* Effect.all([checking, examine(lead, draft, talked)], { concurrency: 2 });
-    const points = [...(facts?.value?.stances ?? []).slice(0, 4).map((p) => ({ from: "Scout", ...p })), ...weak];
-    const verb = { agree: "agrees with", dispute: "disagrees with", refine: "wants to improve" };
-    yield* code("log debate", async () => points.forEach((p) => log({
-      type: "debate", to: "Lead", ...p,
-      plain: p.from === "Scout" ? `The Scout ${verb[p.stance]} the plan on ${p.about}.` : `The Questioner found a weak point: ${p.text}`,
-    })));
-    return points.filter((p) => p.stance !== "agree");
+  /** The draft is questioned by the Questioner, for the Lead to settle. */
+  const challenge = Effect.fn(function* (lead, draft, talked) {
+    const points = yield* examine(lead, draft, talked);
+    yield* code("log debate", async () => points.forEach((p) => log({ type: "debate", to: "Lead", ...p, plain: `The Questioner found a weak point: ${p.text}` })));
+    return points;
   });
 
-  /** The size of the job and how hard to think, where the user left that open. */
+  /** The size of the job and how hard to think, where the user left that open, and whether anything is worth looking up. */
   const dispatch = Effect.gen(function* () {
     const set = config.size !== "auto", auto = isAuto(config);
-    const d = set && !auto ? {} : yield* read("dispatcher", "manager", "Dispatcher", B.dispatcher(goal, config.mode === "plan"), Shape.Dispatch, {
+    const d = config.size === "small" && !auto ? {} : yield* read("dispatcher", "manager", "Dispatcher", B.dispatcher(goal, config.mode === "plan"), Shape.Dispatch, {
       need: "quick", effort: "medium", timeout: "5 minutes",
     });
     const level = d.value?.reasoning ?? "high";
     config = withLevel(config, level);
     const why = set ? "You set the size." : d.value?.why ?? "Nobody could size it, so it is treated as normal.";
-    return { size: set ? config.size : d.value?.size ?? "normal", why: `${why}${auto ? ` Reasoning level: ${level}.` : ""}` };
+    const size = set ? config.size : d.value?.size ?? "normal", search = size !== "small" && d.value?.search !== false;
+    return { size, search, why: `${why}${auto ? ` Reasoning level: ${level}.` : ""}${size !== "small" && !search ? " There is nothing to look up, so no Scout." : ""}` };
   });
 
   /** How it ended, so that anybody gets it. Null when the user turned that off or no AI is free. */
@@ -454,7 +448,7 @@ const swarm = Effect.fn(function* (payload, run) {
   }
 
   /** The Lead drafts the plan while the Scout looks around. A small job gets only the Lead. */
-  const planning = Effect.fn(function* (size) {
+  const planning = Effect.fn(function* (size, search) {
     const menus = yield* code("shortlists", async () => ({
       manager: menu(await ranked(config, "manager")), easy: menu(await ranked(config, "worker", "easy")),
       medium: menu(await ranked(config, "worker", "medium")), hard: menu(await ranked(config, "worker", "hard")),
@@ -464,8 +458,8 @@ const swarm = Effect.fn(function* (payload, run) {
       checks: start.checks, missing: start.missing, menu: menus.manager,
     }) + B.workerMenus(menus), Shape.Plan);
 
-    if (size === "small") return { menus, lead: yield* draft([]) };
-    // With a debate, the Scout holds the draft against the facts. Without one, the Lead has to wait for them.
+    if (!search) return { menus, lead: yield* draft([]) };
+    // With a debate, the Lead settles the plan once more and hears then what the Scout found. Without one, it has to wait for that.
     if (!modes.debate) {
       const scout = yield* scouting;
       return { menus, scout, lead: yield* draft(scout.value?.found ?? []) };
@@ -478,14 +472,14 @@ const swarm = Effect.fn(function* (payload, run) {
     yield* phase("questions", "Looking at your project and working out what to ask you.");
     // The draft doesn't wait for the talk with the user. What they said reaches the Lead when both are done.
     const [talked, council] = yield* Effect.all([talk, Effect.gen(function* () {
-      const { size, why } = yield* dispatch;
+      const { size, search, why } = yield* dispatch;
       yield* phase("plan", `This looks like a ${size} job. ${why}`, { size, why });
-      return { ...(yield* planning(size)), size };
+      return { ...(yield* planning(size, search)), size };
     })], { concurrency: 2 });
     const { size, lead, scout } = council, points = [...talked.points];
-    if (size !== "small" && modes.debate && lead.value && !scout.stop) {
+    if (size !== "small" && modes.debate && lead.value && !scout?.stop) {
       const { plain, ...draft } = lead.value;
-      points.push(...(yield* challenge(lead, draft, scout, talked)));
+      points.push(...(yield* challenge(lead, draft, talked)));
     }
     return { ...council, points, answers: talked.answers, changed: [...(scout?.tools ?? []), ...talked.changed] };
   });
@@ -506,7 +500,8 @@ const swarm = Effect.fn(function* (payload, run) {
   let plan = lead.value;
   const disputes = points.filter((p) => p.stance === "dispute");
   const wishes = yield* code("wishes", async () => told(id, "Lead"));
-  if (changed.length || disputes.length || wishes.length) {
+  const news = modes.debate && scout?.value?.found?.length > 0; // the draft was written without it
+  if (changed.length || disputes.length || wishes.length || news) {
     const s = yield* read("settle", "council", "Lead", B.settle({ points, changed, found: scout?.value?.found }), Shape.Settled, { after: lead });
     if (s.value?.lanes.length) {
       plan = { ...s.value, measure: s.value.measure ?? lead.value.measure, way: s.value.way ?? lead.value.way, leave: s.value.leave ?? lead.value.leave };
@@ -527,8 +522,7 @@ const swarm = Effect.fn(function* (payload, run) {
     }
   }
   const settled = plan !== lead.value;
-  const refined = points.filter((p) => p.stance === "refine").map((p) => `${p.about}: ${p.text}`);
-  const contract = contractOf(plan, settled ? [] : changed, settled ? [] : refined);
+  const contract = contractOf(plan, settled ? [] : changed);
   const { acceptance, way } = plan;
   /** Why the Lead leaves a step out on this job, or undefined. The project's checks and the review can't be left out. */
   const without = (step) => plan.leave?.find((l) => l.step === step)?.why;

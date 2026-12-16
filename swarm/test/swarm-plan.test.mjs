@@ -103,18 +103,29 @@ test("a dispute is settled by the Lead with a reason, and the settled plan is wh
   const decide = () => { const at = path.join(process.env.MNM_HOME, "runs"), last = fs.readdirSync(at).filter((f) => /^run-\d+\./.test(f)).sort((a, b) => Number(b.match(/\d+/)) - Number(a.match(/\d+/)))[0]; note(last.slice(0, -6), { type: "steer", from: "The user", to: "Lead", text: "Whole numbers only" }); };
   const over = {
     ...sized("normal"),
-    "stance Scout": () => ({ stances: [{ about: "add", stance: "dispute", text: "it must take strings" }, { about: "file", stance: "agree", text: "fine" }] }),
+    examine: () => ({ weak: "it must take strings" }),
     settle: () => (decide(), { ...plan, contract: "SETTLED", rulings: [{ n: 1, stance: "agree", text: "true, changed" }] }),
   };
   const { out, t3, events } = await swarm(over);
   assert.equal(out.ok, true, JSON.stringify(out));
-  assert.deepEqual(events.filter((e) => e.type === "debate").map((e) => [e.from, e.to, e.stance]), [["Scout", "Lead", "dispute"], ["Scout", "Lead", "agree"], ["Lead", "Scout", "agree"]]);
+  assert.deepEqual(events.filter((e) => e.type === "debate").map((e) => [e.from, e.to, e.stance]), [["Questioner", "Lead", "dispute"], ["Lead", "Questioner", "agree"]]);
   assert.match(t3.seen.find((s) => s.name === "1-core add 0").brief, /SETTLED/);
   assert.match(t3.seen.find((s) => s.name === "breaker").brief, /The user to Lead: Whole numbers only/, "said after the contract was settled, and a test for what was dropped can never pass");
-  // Without a dispute the Lead isn't asked again, and an improvement joins the contract.
-  const calm = await swarm({ ...over, "stance Scout": () => ({ stances: [{ about: "add", stance: "refine", text: "round to cents" }] }) });
-  assert.ok(!calm.names.includes("settle"));
-  assert.match(calm.t3.seen.find((s) => s.name === "breaker").brief, /round to cents/);
+  // Without a dispute the Lead isn't asked again.
+  assert.ok(!(await swarm({ ...over, examine: () => ({}) })).names.includes("settle"));
+});
+
+test("the Scout only goes out when there is something to look up, once, and what he found reaches the Lead", async () => {
+  const size = (search) => ({ dispatcher: () => ({ size: "normal", why: "Because.", search, reasoning: "high" }), scout: () => ({ found: [{ what: "Repo: sums", where: "https://example.com/sums", effect: "adds big numbers" }] }) });
+  const off = await swarm(size(false));
+  assert.ok(!off.names.some((n) => /scout/i.test(n)) && off.names.includes("examine 1"));
+  const on = await swarm(size(true));
+  assert.equal(on.names.filter((n) => /scout/i.test(n)).length, 1);
+  assert.match(on.t3.seen.find((s) => s.name === "settle").brief, /Repo: sums \(https:\/\/example.com\/sums\)/);
+  for (const search of [false, true]) {
+    const asked = await swarm({ ...size(search), lead: ({ dir }) => ({ decision: "Use A.", why: "w", claims: [], rejected: [], unsure: [], next: [], worktree: dir }) }, {}, { config: { mode: "plan" } });
+    assert.equal(asked.out.ok, true); assert.equal(asked.names.filter((n) => /scout/i.test(n)).length, search ? 1 : 0);
+  }
 });
 
 test("the Scout's find is downloaded only when the user says yes, and builders are told what already exists", async () => {

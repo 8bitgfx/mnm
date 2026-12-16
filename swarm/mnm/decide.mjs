@@ -89,21 +89,22 @@ const without = ({ plain, rulings, worktree, tests, ...d }) => d;
 const HELPERS = 3; // experiments at once
 
 export const decide = ({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, others, early: tellEarly }) => Effect.gen(function* () {
-  const { root, main, config } = start, modes = config.council, quick = { effort: modes.effort.quick, timeout: "10 minutes" };
+  const { root, main, config } = start, modes = config.council;
   const unproven = [], notes = [];
 
   yield* phase("questions", "Finding out what you really need to know, and looking for an answer.");
-  // Nobody waits for the user: the Lead and the Scout start at once. Only a reasoning level left to MnM has to be picked first.
+  // Nobody waits for the user: the Lead starts at once, and the Scout when the Dispatcher says there is something to look up. Only a reasoning level left to MnM has to be picked first.
   const auto = isAuto(config);
   // Each of these runs once, and whoever needs it waits only for that one.
   const talking = yield* Effect.cached(talk);
   const sizing = yield* Effect.cached(Effect.gen(function* () {
-    const { size, why } = yield* dispatch;
+    const { size, search, why } = yield* dispatch;
     yield* phase("plan", `This looks like a ${size} question. ${why}`, { size, why });
-    return size;
+    return { size, search: search && modes.debate };
   }));
-  const scouting = yield* Effect.cached(modes.debate && config.size !== "small"
-    ? read("scout", "manager", "Scout", B.scout(goal, true, `node "${KIT}" --run ${id} elsewhere`), Shape.Found, { ...quick, need: "search", avoid: others }) : Effect.succeed(null));
+  const scouting = yield* Effect.cached(Effect.gen(function* () {
+    return !(yield* sizing).search ? null : yield* read("scout", "worker", "Scout", B.scout(goal, true, `node "${KIT}" --run ${id} elsewhere`), Shape.Found, { need: "search", avoid: others, timeout: "10 minutes" });
+  }));
   const answering = yield* Effect.cached(Effect.gen(function* () {
     if (auto) yield* sizing;
     const lead = yield* read("lead", "council", "Lead", B.advise({ goal, left: start.left.map((x) => x.text) }), Shape.Decision);
@@ -148,8 +149,8 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     yield* sizing; // the stages stay in order for whoever looks
     yield* phase("review", "Someone else is trying to prove the answer wrong.");
     const arguing = Effect.gen(function* () {
-      const [size, talked, scout] = [yield* sizing, yield* talking, yield* scouting];
-      return size === "small" || !modes.debate ? [] : yield* challenge(lead, without(lead.value), scout, talked);
+      const [{ size }, talked] = [yield* sizing, yield* talking];
+      return size === "small" || !modes.debate ? [] : yield* challenge(lead, without(lead.value), talked);
     });
     return yield* Effect.all([test("first", lead.value), referee("referee", lead, lead.value), arguing, tries(lead)], { concurrency: 4 });
   });
@@ -170,7 +171,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   const answered = (asked, rulings) => asked.forEach((p, i) => p.claim && doubts.set(p.claim, rulings.some((r) => r.n === i + 1 && r.stance !== "dispute")));
   points = [...talked.points, ...points, ...found.flat(), ...(yield* newDoubts(1))];
   const broken = claims.filter((c) => c.state === "wrong").map((c) => `${c.text} (${c.how})`);
-  if (points.length || broken.length || changed.length || said.length) {
+  if (points.length || broken.length || changed.length || said.length || scout?.value?.found?.length) {
     const s = yield* read("settle", "council", "Lead", B.redecide({ points, broken, changed, found: scout?.value?.found }), Shape.Final, { after: lead });
     if (s.value) {
       d = s.value;

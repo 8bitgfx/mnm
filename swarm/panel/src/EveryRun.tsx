@@ -28,7 +28,7 @@ const ROLES_INFO: Info = {
   choices: [
     ["Council", "The Lead, who plans the work and settles the answer."],
     ["Reviewers", REVIEWERS_INFO.text],
-    ["Managers", "The Questioner, the Scout and the Dispatcher. In a build also those who split parts into tasks, check them, write the hidden tests, try to beat a score and take over a failed task."],
+    ["Managers", "The Questioner and the Dispatcher. In a build also those who split parts into tasks, check them, write the hidden tests, try to beat a score and take over a failed task."],
     ["Workers", "Do the tasks, and fix what the checks and the reviewers find."],
     ["Explainer", "Says the outcome in plain words. Pick nobody and MnM takes a model on your own computer when one is on, or else a cheap worker."],
   ],

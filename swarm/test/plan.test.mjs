@@ -13,8 +13,8 @@ test("jobs come after what they need, double names get their own key, and a circ
 });
 
 test("what came after the plan joins the contract, with who wins", () => {
-  assert.equal(contractOf({ contract: "C" }, [], []), "C");
-  assert.match(contractOf({ contract: "C" }, ["blue"], ["round"]), /^C\n\nThe user decided .*\n- blue\n\nDetails from the council .*\n- round$/);
+  assert.equal(contractOf({ contract: "C" }, []), "C");
+  assert.match(contractOf({ contract: "C" }, ["blue"]), /^C\n\nThe user decided .*\n- blue$/);
   assert.equal(runName("WF_0123456789-abc"), "23456789-abc");
   const at = (line, o) => ({ file: "a.js", line, ...o });
   assert.ok(sameFinding(at(1), at(4)) && !sameFinding(at(1), at(5)) && !sameFinding(at(0, { missing: true }), at(0)));

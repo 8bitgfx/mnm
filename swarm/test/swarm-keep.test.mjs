@@ -104,7 +104,7 @@ test("the writer of the hidden tests hears what was said since the plan, and a j
   const { t3 } = await swarm({
     ...sized("normal"), lead: plan(lane("x", [task("add"), task("base"), task("top", { needs: ["base"] })])),
     "1-x": ({ name, dir }) => { if (/ base/.test(name)) throw new Error("crashed"); return file(dir, `src/${name.split(" ")[1]}.js`); },
-    stance: () => { note(process.env.MNM_TEST_RUN, { type: "steer", from: "The user", to: "Lead", text: "The corrected score decides." }); return { stances: [] }; },
+    examine: () => { note(process.env.MNM_TEST_RUN, { type: "steer", from: "The user", to: "Lead", text: "The corrected score decides." }); return {}; },
   }, {}, { before: (id) => (process.env.MNM_TEST_RUN = id) });
   const brief = (n) => t3.seen.find((s) => s.name === n).brief;
   assert.match(brief("breaker"), /The corrected score decides/);
