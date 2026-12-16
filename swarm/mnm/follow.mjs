@@ -1,7 +1,7 @@
 // Following a run from outside, for another agent or a person in a terminal: what is going on, and what came out.
 import fs from "node:fs";
 import { jsonLines, readText } from "./files.mjs";
-import { clip } from "./plan.mjs";
+import { short } from "./plan.mjs";
 import { runFile, runsDir } from "./runs.mjs";
 import { people } from "./talk.mjs";
 
@@ -9,12 +9,16 @@ const list = (title, xs) => (xs?.length ? `\n${title}\n${xs.map((x) => `- ${x}`)
 /** For a run from before claims had a `mark`. */
 const STATE = { checked: "held when tested", wrong: "FALSE", unsure: "not shown" };
 
-/** The full id from its beginning or the whole. Without one: the newest run. */
-export function findRun(id) {
+/** Every run there is, newest first. */
+const runs = () => {
   let files = [];
   try { files = fs.readdirSync(runsDir()).filter((f) => f.endsWith(".jsonl")); } catch {}
-  const runs = files.map((f) => ({ id: f.slice(0, -6), at: fs.statSync(runFile(f.slice(0, -6))).mtimeMs })).sort((a, b) => b.at - a.at);
-  const hit = id ? runs.filter((r) => r.id.startsWith(id)) : runs.slice(0, 1);
+  return files.map((f) => ({ id: f.slice(0, -6), at: fs.statSync(runFile(f.slice(0, -6))).mtimeMs })).sort((a, b) => b.at - a.at);
+};
+
+/** The full id from its beginning or the whole. Without one: the newest run. */
+export function findRun(id) {
+  const hit = id ? runs().filter((r) => r.id.startsWith(id)) : runs().slice(0, 1);
   if (hit.length !== 1) throw new Error(id ? `${hit.length ? "More than one run starts" : "No run starts"} with ${id}` : "No runs yet");
   return hit[0].id;
 }
@@ -28,13 +32,25 @@ export function look(run) {
   };
 }
 
+const clock = (at) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** Without an id: the newest runs, one line each. */
+export function overview() {
+  const rows = runs().slice(0, 8).map(({ id, at }) => {
+    const { start, end, phase, open } = look(id);
+    const how = end ? (end.ok ? "ended" : "ended, not everything held") : `going on (${phase ?? "starting"})${open.length ? ", a question waits for the user" : ""}`;
+    return `${id}  ${how}, last news ${new Date(at).toLocaleDateString("sv-SE")} ${clock(at)}: ${short(start?.goal, 80).split("\n")[0]}`;
+  });
+  return rows.length ? `${list("MNM RUNS", rows).trim()}\n\nMore about one: status <run>. What came out: result <run>.` : "No runs yet.";
+}
+
 export function status(run) {
   const { start, end, phase, open, events } = look(run);
   if (end) return result(run);
   const busy = people(run).filter((p) => p.busy).map((p) => `${p.who} (${p.model})`);
-  return `RUN ${run}: ${phase ?? "starting"}. ${clip(start?.goal, 120)}\n${list("At work", busy)}${
-    list("Waiting for the user, in the MnM panel", open.map((q) => `${q.title} [${q.choices.join(" / ")}]`))}${
-    list("Latest", events.filter((e) => e.plain).slice(-6).map((e) => e.plain))}`;
+  return `RUN ${run}: ${phase ?? "starting"}. ${short(start?.goal, 120)}\n${list("At work", busy)}${
+    list("Waiting for the user, in the MnM panel", open.map((q) => `${q.title} [${q.choices.join(" / ")}]`)) || "\nNo question is waiting for the user.\n"}${
+    list("Latest, oldest first", events.filter((e) => e.plain).slice(-6).map((e) => `${clock(e.at)} ${e.plain}`))}`;
 }
 
 const mark = (c) => c.mark ?? STATE[c.state];
@@ -57,8 +73,8 @@ export function result(run, full = false) {
     const careful = list("Careful", end.unproven?.filter((u) => !a.claims.some((c) => u === `Not shown: ${c.text}`)));
     if (!full) {
       return `${top}${a.claims.length ? `\nThe claims it stands on: ${tally(a.claims)}.\n` : ""}${
-        list("This turned out false", a.claims.filter((c) => c.state === "wrong").map((c) => `${c.text} (${clip(c.how, 200)})`))}${
-        list("What could change it", a.unsure.slice(0, 2).map((t) => clip(t, 240)))}${list("Next", a.next.map((t) => clip(t, 240)))}${careful}${alone}
+        list("This turned out false", a.claims.filter((c) => c.state === "wrong").map((c) => `${c.text} (${short(c.how, 200)})`))}${
+        list("What could change it", a.unsure.slice(0, 2).map((t) => short(t, 240)))}${list("Next", a.next.map((t) => short(t, 240)))}${careful}${alone}
 Each claim and how it was tested, what was not chosen and why: \`result ${run} --full\`\n`;
     }
     return `${top}${

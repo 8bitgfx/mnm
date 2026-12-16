@@ -5,6 +5,13 @@ export const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/
 /** A run's short name, from T3's id. Its log and its branches are named after it. */
 export const runName = (id) => slug(id).slice(-12).replace(/^-/, "");
 export const clip = (s, n = 300) => String(s ?? "").slice(0, n);
+/** Like `clip`, but for people: it ends after a whole sentence, or else after a whole word with a sign that there is more. */
+export function short(s, n = 300) {
+  const t = String(s ?? "").trim();
+  if (t.length <= n) return t;
+  const cut = t.slice(0, n), end = [...cut.matchAll(/[.!?](?=\s)/g)].at(-1)?.index ?? -1;
+  return end >= n / 4 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.search(/\s\S*$/) > 0 ? cut.search(/\s\S*$/) : n)} …`;
+}
 export const count = (n, what) => `${n || "no"} ${what}${n === 1 ? "" : "s"}`;
 
 /** Sorts tasks so each comes after what it needs, and gives each a unique key. A circular need is dropped, not waited on. */

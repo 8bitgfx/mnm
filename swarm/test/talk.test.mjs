@@ -28,7 +28,8 @@ test("someone free answers in their own thread, someone busy reads it later, a w
 });
 
 test("a run can be followed by the start of its id, and the outcome names what did not hold", async () => {
-  assert.match(F.status("r1"), /At work\n- Scout/);
+  assert.match(F.status("r1"), /At work\n- Scout[^]*No question is waiting/);
+  assert.match(F.overview(), /^MNM RUNS\n- r1  going on \(starting\), last news [\d-]+ \d\d:\d\d: g\n/);
   note("r1", { type: "question", id: "q", title: "Which?", choices: ["A", "B"], state: "open" });
   const said = [], waiting = F.wait("r1", (t) => said.push(t), 5);
   await new Promise((r) => setTimeout(r, 40));

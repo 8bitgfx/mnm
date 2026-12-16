@@ -216,7 +216,7 @@ const DECISION = `- decision: the answer in one or two short sentences, with wha
 - claims: at most 6 statements the decision stands on, each one something that could turn out false. For each: text (one fact in one plain sentence of at most 25 words, with at most one or two numbers), how (what you ran, read or worked out; all other numbers, files and URLs go here), basis (measured: you ran or counted it; source: you read it somewhere; argued: you worked it out), and check if a command can test it: run from the project root, under two minutes, it ends with exit code 0 only if the claim is true. Put scripts for it in mnm-proof/. No check that passes whatever happens.
 - rejected: the other serious options, each with the one reason it lost.
 - unsure: what nobody here could show, and what would settle it. First what would change the decision.
-- next: at most 4 steps someone can do right away, one sentence each.
+- next: at most 4 steps someone can do right away, one sentence each. A step that deletes, overwrites or publishes something, or spends money, starts with "Needs your OK:" and names the way that keeps everything, if there is one.
 - worktree: the output of \`git rev-parse --show-toplevel\`.`;
 const TRY_IT = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/, so try things out there: a quick test beats an opinion. Don't commit, push, switch branches or touch other folders.";
 
@@ -225,6 +225,7 @@ export const advise = ({ goal, left = [] }) => `You are the Lead of a small coun
 ${goal}
 
 Look at the project, measure or test what you can, and look up what you can't. Be quick: stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
+Measure what the person will notice, in the form they get it. A number on a stand-in (a flat picture of a 3D model, a toy input) doesn't show it: check a few of the real thing too. If the answer changes code or a process, follow it to the end: does a later step undo it?
 ${left.length ? `\n# Left open by earlier runs (only if it matters here)\n${said(left)}\n` : ""}
 ${TRY_IT}
 
@@ -245,16 +246,18 @@ ${JSON.stringify(decision)}
 
 You have ${minutes} minutes. Start with the claims the decision stands on. For each claim:
 1. Look at what the Lead shows for it: the check, the file, the source. Is it real, does it say that, and would it say something else if the claim were false?
-2. If so, it held. Go to the next claim.
+2. If so, it held. If it is true but carries less than the decision makes of it (rare, too small to notice, only shown on a stand-in), say that in but. Go to the next claim.
 3. If you doubt it, run one quick test that could show it is false, two minutes at most. No answer from that? Then it is unclear. Go on.
 
 Don't redo the Lead's research, start long jobs, try other ideas or improve the answer: others do that. A right number in loose words holds; say in how what is loose. Stop when each claim has a verdict.
 ${TRY_IT}
 
-Return verdicts: one per claim you checked, with n (its place in the answer, counted from 1), state, how and matters.
+Return verdicts: one per claim you checked, with n (its place in the answer, counted from 1), state, how, but and matters.
 - state: held (what is shown for it is real and shows it, or your test agrees), broken (you can show it is false) or unclear (neither).
 - how: what you looked at or ran, with the number, file or URL.
-- matters: only for broken. true if the decision would have to change because of it, false if it stands without this claim.`;
+- but: only for held, and only when it could change the decision: one sentence with the number. The Lead has to answer it.
+- matters: only for broken. true if the decision would have to change because of it, false if it stands without this claim.
+Also worktree: the output of \`git rev-parse --show-toplevel\`, so that the scripts you name are kept.`;
 
 /** For a Referee whose time ran out: what was tested already should count. */
 export const timeUp = "Your time is up. Test nothing more. Return the verdicts you have now: held or broken only for what you already tested, unclear for the rest, with \"time ran out\" as how.";
@@ -304,6 +307,7 @@ You are still the Scout: you bring facts, not opinions. Hold it against what exi
 - Does it rebuild something that is already there, here or in a package?
 - Does it lean on something that isn't so: a function, version, limit, paper or number? Open it and look.
 - Has somebody tried this before, and what came of it?
+- Does something that runs later undo or overwrite what it adds?
 Whether the plan is wise is for others to ask. Return stances: at most 4, only on points that matter.
 - about: the plan point, in a few words
 - stance: dispute (a fact says otherwise, or it exists already), refine (right idea, and here is an exact improvement) or agree (a risky choice that you checked and found right)

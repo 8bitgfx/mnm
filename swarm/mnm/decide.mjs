@@ -5,7 +5,7 @@ import path from "node:path";
 import * as B from "./briefs.mjs";
 import { home, isAuto } from "./config.mjs";
 import * as N from "./notes.mjs";
-import { clip, count } from "./plan.mjs";
+import { clip, count, short } from "./plan.mjs";
 import * as R from "./repo.mjs";
 import * as Shape from "./schemas.mjs";
 import { FOLDER, share } from "./share.mjs";
@@ -34,6 +34,27 @@ export async function prove(root, decision, mine, keep) {
   return { ran, said, problem: "", proof: fs.existsSync(from) ? keep : undefined };
 }
 
+const SMALL = 1e6, ALL = 5e7;
+/**
+ * Keeps what the Referee made, too: somebody will look for the scripts a verdict names. Only small files, because the rest is
+ * data that a script makes again. A name the Lead used as well goes in referee/.
+ */
+export async function keepScripts(root, worktree, mine, keep) {
+  let dir, total = 0;
+  try { dir = path.join(await R.ownCopy(root, worktree, mine), "mnm-proof"); } catch { return 0; }
+  if (!fs.existsSync(dir)) return 0;
+  let n = 0;
+  for (const f of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    const from = path.join(f.parentPath, f.name), rel = path.relative(dir, from), size = f.isFile() ? fs.statSync(from).size : Infinity;
+    if (size > SMALL || total + size > ALL || /(^|[\\/])(__pycache__|node_modules)[\\/]/.test(rel)) continue;
+    const there = path.join(keep, rel), to = fs.existsSync(there) && !fs.readFileSync(there).equals(fs.readFileSync(from)) ? path.join(keep, "referee", rel) : there;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(from, to);
+    total += size; n++;
+  }
+  return n;
+}
+
 const BASIS = { measured: "measured once, not confirmed by anyone else", source: "from a source, not confirmed by anyone else", argued: "only argued, not tested" };
 
 /**
@@ -55,17 +76,17 @@ export function weigh(claims, ran, verdicts) {
   return claims.map((c, i) => {
     const v = verdicts.find((x) => x.n === i + 1);
     const state = ran[i] === false || v?.state === "broken" ? "wrong" : v?.state === "held" ? "checked" : "unsure";
-    const how = ran[i] === false ? `Its own check failed: ${c.check}` : (v?.state === "unclear" ? `${c.how} The Referee could not settle it: ${v.how}` : v?.how ?? c.how);
+    const how = ran[i] === false ? `Its own check failed: ${c.check}` : (v?.state === "unclear" ? `${c.how} The Referee could not settle it: ${v.how}` : v ? `${v.how}${v.state === "held" && v.but ? ` But: ${v.but}` : ""}` : c.how);
     const mark = { checked: "held when tested", wrong: "FALSE" }[state] ?? (ran[i] ? "passed its own test, not confirmed by anyone else" : BASIS[c.basis] ?? "not shown");
     // Wrong, but the Referee found that the decision stands without it.
     const aside = state === "wrong" && v?.state === "broken" && v.matters === false;
-    return { text: c.text, state, mark: aside ? `${mark}, but the decision doesn't rest on it` : mark, how, ...(c.check && { check: c.check }), ...(aside && { aside }) };
+    return { text: c.text, state, mark: aside ? `${mark}, but the decision doesn't rest on it` : mark, how, ...(c.check && { check: c.check }), ...(aside && { aside }), ...(state === "checked" && v.but && { but: v.but }) };
   });
 }
 
 const without = ({ plain, rulings, worktree, ...d }) => d;
 
-export const decide = ({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply }) => Effect.gen(function* () {
+export const decide = ({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, early: tellEarly }) => Effect.gen(function* () {
   const { root, main, config } = start, modes = config.council, quick = { effort: modes.effort.quick, timeout: "10 minutes" };
   const unproven = [], notes = [];
 
@@ -84,9 +105,10 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   const lead = late ?? early;
   const { answers, changed } = talked;
   if (!lead.value) return { failed: `No answer: ${lead.reason ?? "the Lead returned nothing"}` };
+  yield* tellEarly(lead.value);
 
   yield* phase("review", "Someone else is trying to prove the answer wrong.");
-  const keep = proofDir(id), known = new Map();
+  const keep = proofDir(id), known = new Map(), theirs = new Set(); // where the Referee worked
   const test = (name, d) => code(`prove ${name}`, async () => {
     log({ type: "draft", decision: d.decision, why: d.why, plain: "The Lead has an answer. It is being tested now." });
     const p = await prove(root, d, start.trees, keep), n = p.ran.filter((x) => x !== null).length;
@@ -104,9 +126,11 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     const only = d.claims.flatMap((c, i) => (known.get(c.text)?.state === "held" ? [] : [i + 1]));
     if (after && d.claims.length && !only.length) return { ...after, value: { verdicts: [] }, cut: false };
     const r = yield* read(name, "reviewer", "Referee", B.disprove({ goal, answers, decision: without(d), minutes, only, fresh: !after }), Shape.Tested, { ...o, after, timeout: `${minutes} minutes` });
+    if (r.value?.worktree) theirs.add(r.value.worktree);
     if (r.value || !r.thread || !/was not done after/.test(r.reason)) return r;
     // Out of time. What was tested by then still counts, so ask for that.
     const rest = yield* read(`${name} so far`, "reviewer", "Referee", B.timeUp, Shape.Tested, { ...o, after: r, timeout: "5 minutes" });
+    if (rest.value?.worktree) theirs.add(rest.value.worktree);
     return rest.value ? { ...rest, cut: true } : r;
   });
   const judged = (d) => weigh(d.claims, ran.ran, recall(known, d.claims, checker));
@@ -116,12 +140,22 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
 
   let d = lead.value, claims = judged(d);
   const said = yield* code("wishes", async () => told(id, "Lead"));
-  points = [...talked.points, ...points];
+  // True, but it carries less than the decision makes of it: the Lead has to say whether the decision still follows.
+  const doubts = new Map(); // claim text -> answered
+  const newDoubts = (n) => code(`doubts ${n}`, async () => claims.filter((c) => c.but && !doubts.has(c.text)).map((c) => {
+    const p = { from: "Referee", stance: "dispute", about: "how much a claim carries", text: `"${c.text}" is true, but ${c.but} Does the decision still follow?`, claim: c.text };
+    const { claim, ...e } = p;
+    log({ type: "debate", to: "Lead", ...e, plain: `The Referee has a doubt: ${c.but}` });
+    return p;
+  }));
+  const answered = (asked, rulings) => asked.forEach((p, i) => p.claim && doubts.set(p.claim, rulings.some((r) => r.n === i + 1 && r.stance !== "dispute")));
+  points = [...talked.points, ...points, ...(yield* newDoubts(1))];
   const broken = claims.filter((c) => c.state === "wrong").map((c) => `${c.text} (${c.how})`);
   if (points.length || broken.length || changed.length || said.length) {
     const s = yield* read("settle", "council", "Lead", B.redecide({ points, broken, changed }), Shape.Final, { after: lead });
     if (s.value) {
       d = s.value;
+      answered(points, d.rulings);
       yield* code("log rulings", async () => s.value.rulings.forEach((r) => {
         const p = points[r.n - 1], kept = r.stance === "dispute";
         if (p) {
@@ -141,10 +175,13 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   // Still something false in it that matters? The Lead decides again with what was just found, as long as that changes what is false.
   const falseNow = () => claims.filter((c) => c.state === "wrong" && !c.aside);
   const names = (cs) => cs.map((c) => c.text).join();
-  for (let n = 2, before = "", now = falseNow(); now.length && names(now) !== before && n <= (size === "large" ? 3 : 2) && d !== lead.value; n++) {
-    const s = yield* read(`settle ${n}`, "council", "Lead", B.redecide({ points: [], broken: now.map((c) => `${c.text} (${c.how})`), changed: [] }), Shape.Final, { after: lead });
+  for (let n = 2, before = "", now = falseNow(); n <= (size === "large" ? 3 : 2) && d !== lead.value; n++) {
+    const asked = yield* newDoubts(n);
+    if (!asked.length && (!now.length || names(now) === before)) break;
+    const s = yield* read(`settle ${n}`, "council", "Lead", B.redecide({ points: asked, broken: now.map((c) => `${c.text} (${c.how})`), changed: [] }), Shape.Final, { after: lead });
     if (!s.value) break;
     d = s.value;
+    answered(asked, d.rulings);
     [ran, checker] = yield* Effect.all([
       test(`last ${n}`, d), referee(`referee again ${n}`, d, checker.thread ? checker : undefined),
     ], { concurrency: 2 });
@@ -159,13 +196,18 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   // The claims themselves say how far each was shown, so here it is only how many.
   if (open.length) unproven.push(`${open.length} of ${count(claims.length, "claim")} not confirmed by anyone else.`);
   const wrong = claims.filter((c) => c.state === "wrong").map((c) => `${c.text} (${c.how})`);
+  for (const c of claims) if (c.but && !doubts.get(c.text)) unproven.push(`True, but it may carry less than the decision makes of it: ${short(c.but, 240)}`);
   const beside = claims.filter((c) => c.aside).length;
   if (beside) unproven.push(`${count(beside, "claim")} turned out false, but the decision doesn't rest on ${beside === 1 ? "it" : "them"}.`);
+
+  // Last, so that the Lead's scripts are there already.
+  const scripts = yield* code("keep scripts", async () => { let n = 0; for (const t of theirs) n += await keepScripts(root, t, start.trees, keep); return n; });
+  const proof = ran.proof ?? (scripts ? keep : undefined);
 
   const ok = !falseNow().length;
   const simple = yield* simply({ ok, unproven, answer: { ...d, claims } });
   return yield* code("finish", async () => {
-    const answer = { decision: d.decision, why: d.why, claims: claims.map(({ aside, ...c }) => c), rejected: d.rejected, unsure: d.unsure, next: d.next, ...(ran.proof && { proof: ran.proof }) };
+    const answer = { decision: d.decision, why: d.why, claims: claims.map(({ aside, but, ...c }) => c), rejected: d.rejected, unsure: d.unsure, next: d.next, ...(proof && { proof }) };
     const out = {
       branch: "", ok, summary: d.decision, size: "", checks: claims.map((c) => `${c.text}: ${c.mark}`), unfinished: [], droppedTests: [],
       openFindings: wrong, notes, unproven, answer,

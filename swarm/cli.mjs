@@ -235,7 +235,7 @@ const COMMANDS = {
   improve: async (args) => (await import("./improve.mjs")).improve(args, { save: (await import("./server.mjs")).saveConfig }),
   uninstall, tools, models, notes, rules, wait, tell: say, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"),
-  status: show(F.status), result: (args) => { const full = args.includes("--full"); return show(async (run) => F.result(run, full) + await used(run, full))(args.filter((a) => a !== "--full")); },
+  status: (args) => (args.length ? show(F.status)(args) : console.log(F.overview())), result: (args) => { const full = args.includes("--full"); return show(async (run) => F.result(run, full) + await used(run, full))(args.filter((a) => a !== "--full")); },
 };
 
 const [cmd = "", ...rest] = process.argv.slice(2).filter((a, i) => !(i === 0 && a === "swarm"));
