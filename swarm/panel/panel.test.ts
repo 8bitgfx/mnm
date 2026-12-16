@@ -382,6 +382,7 @@ describe("the panel says what really happens", () => {
   it("only says up to date when somebody looked", () => {
     const s: UpdateState = { commit: "abcdef1234", installedAt: "2026-12-10T12:00:00Z", clean: true, installing: false, current: false, newer: null, why: null, failed: false };
     assert.deepEqual(versionLine(s), { text: "Installed: abcdef1, 10 Dec 2026.", button: "Check now" });
+    assert.equal(versionLine({ ...s, version: "3.4.0" }).text, "Installed: 3.4.0 (abcdef1), 10 Dec 2026.");
     assert.deepEqual(versionLine({ ...s, current: true }), { text: "Installed: abcdef1, 10 Dec 2026. Up to date.", button: "Check now" });
     assert.deepEqual(versionLine({ ...s, newer: "b" }), { text: "Installed: abcdef1, 10 Dec 2026. A new version is available.", button: "Update now" });
     assert.match(versionLine({ ...s, commit: null, fix: "run me" }).text, /unknown/);

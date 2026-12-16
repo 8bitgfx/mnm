@@ -276,6 +276,7 @@ function body(req) {
 }
 
 const version = () => JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+const installedNow = (update) => ({ ...update.state(), version: version() });
 const isFolder = (p) => typeof p === "string" && p !== "" && fs.existsSync(p) && fs.statSync(p).isDirectory();
 
 export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4000, 10000, 20000], update = updates } = {}) {
@@ -406,15 +407,15 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     "PUT /api/config": async (req, res) => send(res, 200, saveConfig(await body(req))),
     "GET /api/setup": (req, res) => send(res, 200, firstRun()),
     "POST /api/setup/scores-key": scoresKey,
-    "GET /api/update": (req, res) => send(res, 200, update.state()),
+    "GET /api/update": (req, res) => send(res, 200, installedNow(update)),
     // Only looks. Installing is a request of its own.
     "POST /api/update/check": async (req, res) => {
       await update.ask({ again: true }).catch((e) => fail(502, e.message));
-      send(res, 200, update.state());
+      send(res, 200, installedNow(update));
     },
     "POST /api/update": async (req, res) => {
       await update.updateNow({ t3 }).catch((e) => fail(e.status ?? 502, e.message));
-      send(res, 202, update.state());
+      send(res, 202, installedNow(update));
     },
     "GET /api/improve": (req, res) => send(res, 200, view()),
     "POST /api/improve": feedback,

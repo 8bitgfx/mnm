@@ -379,6 +379,8 @@ export interface FirstRun {
 
 /** Which version is installed, and what is known about a newer one. */
 export interface UpdateState {
+  /** The number people know it by, like 3.4.0. Older servers don't send it. */
+  readonly version?: string;
   readonly commit: string | null;
   readonly installedAt: string | null;
   /** False when it was installed from a folder with changes of its own. */

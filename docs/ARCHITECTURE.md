@@ -11,7 +11,7 @@ Two tools that share a name and a goal, and no code at run time. Each can be cha
 | Tests | `swarm/test/`, `swarm/panel/panel.test.ts` | `tests/` |
 | User guide | [SWARM.md](SWARM.md) | [SKILL.md](../skills/mnm/SKILL.md), [HOSTS.md](HOSTS.md) |
 
-Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`), `bin/setup.mjs` (`mnm` without arguments: both tools, as far as they fit this computer), `brand/` (logo, colours), `docs/`, `hooks/` and `.claude-plugin/` (the skill as a Claude Code plugin).
+Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`), `bin/setup.mjs` (`mnm` without arguments: both tools, as far as they fit this computer), `bin/bump.mjs` (`npm run bump` raises the version everywhere), `brand/` (logo, colours), `docs/`, `hooks/` and `.claude-plugin/` (the skill as a Claude Code plugin).
 
 ## I want to change...
 

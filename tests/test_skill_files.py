@@ -1,7 +1,11 @@
 """The skill's Markdown: size budgets, required files and links."""
 import json
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 from helpers import REPO_ROOT, SKILL_DIR
 
@@ -44,6 +48,22 @@ class TestSkillFiles(unittest.TestCase):
                 self.assertTrue((md.parent / target).exists(), f"Broken link {target} in {md}")
             text = md.read_text(encoding="utf-8")
             self.assertIsNone(re.search(r"\bwake the\b|SKILL\.md#startup|Config step 0|Startup below", text, re.I), f"{md}: reviews go through mnm_council")
+
+    def test_bump_raises_the_version_in_every_place_or_in_none(self):
+        files = ["package.json", ".claude-plugin/plugin.json", "skills/mnm/scripts/mcp_server.py", "README.md"]
+        with tempfile.TemporaryDirectory() as tmp:
+            for f in files + ["bin/bump.mjs"]:
+                (Path(tmp) / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(REPO_ROOT / f, Path(tmp) / f)
+            old = json.loads((Path(tmp) / "package.json").read_text(encoding="utf-8"))["version"]
+            major, minor, _ = old.split(".")
+            new = f"{major}.{int(minor) + 1}.0"
+            subprocess.run(["node", str(Path(tmp) / "bin/bump.mjs"), "minor"], check=True, capture_output=True)
+            for f in files:
+                self.assertIn(new, (Path(tmp) / f).read_text(encoding="utf-8"), f)
+            (Path(tmp) / "README.md").write_text("no number", encoding="utf-8")
+            self.assertNotEqual(subprocess.run(["node", str(Path(tmp) / "bin/bump.mjs")], capture_output=True).returncode, 0)
+            self.assertIn(new, (Path(tmp) / "package.json").read_text(encoding="utf-8"))
 
     def test_one_version_everywhere(self):
         version = json.loads((REPO_ROOT / "package.json").read_text(encoding="utf-8"))["version"]
