@@ -36,7 +36,7 @@ export async function live({ agents = {}, reply = () => "Noted.", slow = 0, serv
     const t3 = install({
       replay: true,
       agents: async (c) => { if (held.has(c.name)) await new Promise((ok) => waiting.set(c.name, ok)); return play(c); },
-      onAsk: (name, o) => new Promise((ok) => r.waits.set(name, { choices: o.choices, answer: (a) => { r.waits.delete(name); ok(a); } })),
+      onAsk: async (name, o) => { const early = r.kept.get(name); if (o.choices.includes(early?.choice)) return early; return new Promise((ok) => r.waits.set(name, { choices: o.choices, answer: (a) => { r.waits.delete(name); ok(a); } })); },
     });
     r.t3 = t3;
     await import(`../mnm-swarm.ts?live${++n}`);
@@ -55,7 +55,7 @@ export async function live({ agents = {}, reply = () => "Noted.", slow = 0, serv
     if (what !== "workflow") return say(1, "Unknown command");
     if (how === "list") return say(0, [...runs.values()].filter((x) => !args.includes("--status") || x.status === flag(args, "--status")).map(row));
     if (how === "start") {
-      const next = { id: `run_${crypto.randomUUID()}`, status: "running", input: JSON.parse(flag(args, "--input")), waits: new Map() };
+      const next = { id: `run_${crypto.randomUUID()}`, status: "running", input: JSON.parse(flag(args, "--input")), waits: new Map(), kept: new Map() };
       runs.set(next.id, next);
       void begin(next);
       return say(0, { run: row(next), steps: [] });
@@ -63,7 +63,7 @@ export async function live({ agents = {}, reply = () => "Noted.", slow = 0, serv
     if (how === "signal") {
       const to = runs.get(flag(args, "--run")), wait = to?.waits.get(flag(args, "--wait")), value = JSON.parse(id);
       if (!to) return say(1, "No such run");
-      if (!wait) return say(0, "Kept until a run waits for it.");
+      if (!wait) { to.kept.set(flag(args, "--wait"), value); return say(0, "Kept until a run waits for it."); }
       if (!wait.choices.includes(value.choice)) return say(1, `The value does not fit what ${flag(args, "--wait")} waits for.`);
       wait.answer(value);
       return say(0, "Delivered.");
