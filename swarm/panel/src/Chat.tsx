@@ -1,20 +1,26 @@
 import type { ReactNode } from "react";
 
 import { modelName } from "./brands";
-import { noAnswer, phaseLabel, plainLine } from "./plain";
+import { debateText, noAnswer, phaseLabel, plainLine, talkOf } from "./plain";
 import { isRunning, type RunState } from "./reducer";
 import { Say } from "./Say";
 import type { SwarmEvent } from "./types";
 import { Sheet } from "./Sheet";
-import { AiLogo } from "./ui";
+import { AiLogo, Long } from "./ui";
 
-function Them({ who, model, children }: { who: string; model: string | null; children: ReactNode }) {
+/** How many lines of a message show before the rest is a tap away. */
+const LINES = 8;
+const Text = ({ children }: { children: ReactNode }) => (typeof children === "string" ? <Long lines={LINES}>{children}</Long> : <p>{children}</p>);
+
+/** `to`: whom it was said to. `about`: the question it answers. */
+function Them({ who, model, to, about, children }: { who: string; model: string | null; to?: string | undefined; about?: string | undefined; children: ReactNode }) {
   return (
     <div className="m-msg">
       <AiLogo model={model} size={30} />
       <div>
-        <small>{who}</small>
-        <p>{children}</p>
+        <small>{to ? `${who} to ${to}` : who}</small>
+        {about ? <blockquote className="m-clamp" style={{ WebkitLineClamp: 2 }}>{about}</blockquote> : null}
+        <Text>{children}</Text>
       </div>
     </div>
   );
@@ -23,7 +29,7 @@ function Me({ children }: { children: ReactNode }) {
   return (
     <div className="m-msg me">
       <div>
-        <p>{children}</p>
+        <Text>{children}</Text>
       </div>
     </div>
   );
@@ -47,7 +53,7 @@ export function Chat(props: {
   onClose: () => void;
 }) {
   const modelOf = (who: string) => props.run.said.findLast((s) => s.who === who)?.model ?? null;
-  const row = (e: SwarmEvent, key: string) => {
+  const row = (e: SwarmEvent, key: string, i: number) => {
     switch (e.type) {
       case "phase":
         return (
@@ -67,16 +73,18 @@ export function Chat(props: {
             <Me key={key}>{e.choice}</Me>
           ) : null
         ) : (
-          <Them key={key} who="Questioner" model={modelOf("Questioner")}>
+          <Them key={key} who="Questioner" model={modelOf("Questioner")} to="you">
             {e.title}
           </Them>
         );
-      case "said":
+      case "said": {
+        const talk = talkOf(props.events, i);
         return e.quiet ? null : (
-          <Them key={key} who={e.who} model={e.model ?? null}>
+          <Them key={key} who={e.who} model={e.model ?? null} to={talk?.to} about={talk?.question}>
             {plainLine(e)}
           </Them>
         );
+      }
       case "rule":
         return (
           <p key={key} className="m-when">
@@ -95,12 +103,14 @@ export function Chat(props: {
             {e.text}
           </Them>
         );
-      case "debate":
-        return (
-          <Them key={key} who={e.from} model={modelOf(e.from)}>
-            {plainLine(e)}
+      case "debate": {
+        const text = debateText(e, props.events.slice(0, i));
+        return text ? (
+          <Them key={key} who={e.from} model={modelOf(e.from)} to={e.to}>
+            {text}
           </Them>
-        );
+        ) : null;
+      }
       case "job":
         return e.state === "done" || e.state === "failed" ? (
           <Them key={key} who={modelName(e.model)} model={e.model ?? null}>
@@ -120,7 +130,7 @@ export function Chat(props: {
     >
       {props.events.length || props.run.thinking.length ? (
         <>
-          {props.events.map((e, i) => row(e, `${e.at}-${i}`))}
+          {props.events.map((e, i) => row(e, `${e.at}-${i}`, i))}
           {props.run.thinking.map((t) => (
             <Them key={t.who} who={t.who} model={t.model ?? null}>
               <span className="m-typing" role="status" aria-label={`${t.who} is thinking`}>

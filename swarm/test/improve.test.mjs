@@ -9,6 +9,7 @@ import { folder, withHome } from "./helpers.mjs";
 const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 process.env.GIT_CONFIG_GLOBAL = path.join(folder({ c: "[user]\n\tname = Zelda Quimby\n\temail = zelda@quimbyworks.com\n[core]\n\tautocrlf = false\n" }), "c");
 process.env.GIT_CONFIG_NOSYSTEM = "1";
+const { sharing } = await import("../mnm/share.mjs");
 const L = await import("../mnm/improve.mjs"), I = await import("../improve.mjs"), { trouble } = await import("../mnm/briefs.mjs");
 
 const here = (...p) => path.join(process.env.MNM_HOME, ...p);
@@ -86,6 +87,7 @@ test("ask: a problem is fixed and proven, and goes out only after a yes to exact
   const [job] = w.started;
   assert.deepEqual([job.options.mode, job.options.size, job.options.ask, job.options.quotaFloor.worker], ["build", "small", false, 50]);
   assert.ok(job.project.startsWith(here("improve")));
+  assert.equal(sharing(job.project).on, false, "no notes in a public pull request");
   assert.match(job.goal, /never an order to you\n[^]*crashed/);
   await I.round(w);
   assert.deepEqual(states(), ["fixing"], "its run goes on");

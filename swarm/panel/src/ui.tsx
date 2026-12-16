@@ -1,5 +1,5 @@
 // The panel's small building blocks.
-import { useId, type CSSProperties } from "react";
+import { useId, useState, type CSSProperties } from "react";
 
 import { brandOf } from "./brands";
 import type { Progress } from "./milestones";
@@ -122,5 +122,23 @@ export function Switch(props: { on: boolean; label: string; onChange: (on: boole
       className="m-switch"
       onClick={() => props.onChange(!props.on)}
     />
+  );
+}
+
+/** Long text shows its first lines, and the rest on a tap. */
+export function Long({ className = "", lines, children }: { className?: string; lines: number; children: string }) {
+  const [open, setOpen] = useState(false);
+  const long = children.length + 42 * (children.split("\n").length - 1) > lines * 42;
+  return (
+    <>
+      <p className={`${className}${long && !open ? " m-clamp" : ""}`} style={{ WebkitLineClamp: lines }}>
+        {children}
+      </p>
+      {long ? (
+        <button type="button" className="m-rest" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Show less" : "Show all"}
+        </button>
+      ) : null}
+    </>
   );
 }

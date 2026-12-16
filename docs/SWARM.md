@@ -30,7 +30,7 @@ Four jobs can run side by side: tap **Another job**. More wait in line. Each bui
 The panel opens with four short steps instead of the empty circle, each with a picture that changes as you tap. Each has an answer picked already, so pressing **Next** all the way leaves you well set up:
 
 0. Only while something is missing in T3 Code: Workflows, and the permission to see your limits. The tick comes by itself.
-1. Which AIs MnM may use. Free models start switched off here, because their makers may train on your code.
+1. Which AIs MnM may use. Free models are on. Their makers may train on what you send, so switch them off here for private code.
 2. Who checks the work, best from two companies. Pressing Next makes the models on screen your own pick, which the research skill uses too.
 3. Good habits, all on: answers in plain words, questions for you, updates by itself, and helping to improve MnM. Nothing is sent about that before you have read it. Have a free [Artificial Analysis](https://artificialanalysis.ai/data-api) key? It makes for better model picking, and goes into MnM's vault.
 4. Something to start with. It fills the box and sends nothing.
@@ -243,10 +243,10 @@ Each project has one. Code writes down your goal and answers, the Lead's rulings
 
 ### Share notes in the repo
 
-Two computers, or a friend on the same project? Turn on **Share notes in this repo** in Settings, or `mnm swarm notes <folder> --share on`. It is off until you do, and counts for one project on one computer.
+What MnM learns about a project goes along in its repo, for your other computer and for a friend. It is on until you turn off **Share notes in this repo** in Settings, or with `mnm swarm notes <folder> --share off`. That counts for one project on one computer. The first run that adds notes says so.
 
 - The notes go in `mnm-notes/`, a text file for each run and a line for each note. They travel with your normal commits, push and pull.
-- **Everyone who can open the repo can read them**: your goals and answers, what was decided and what failed, also from before you turned it on. Keys and folders of your computer are taken out first. That catches the usual kinds of keys, not every secret somebody could write in a goal.
+- **Everyone who can open the repo can read them**: your goals and answers, what was decided and what failed, also from runs before. So turn it off for a public repo, unless all of that may be read. Keys and folders of your computer are taken out first. That catches the usual kinds of keys, not every secret somebody could write in a goal.
 - MnM never commits to your branch. A build puts its notes on its own branch, with the work. Plan mode leaves them in your folder, for your next commit.
 - Notes that others shared are always read, also with the switch off. They are marked "from the repo" and "unchecked", never count as your word, and those who judge the work don't see them.
 - A note you remove with `--forget` is taken back for everyone, once that is pushed.

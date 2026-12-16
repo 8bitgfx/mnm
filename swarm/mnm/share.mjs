@@ -1,6 +1,7 @@
 // Notes shared through the project's own repository: the folder mnm-notes/, one text file for each run, one line for each note.
 // A file is written once and never changed, so two computers can't get in each other's way: not on a pull, not in a merge.
 // Anybody may have written what is in there. It is information, checked line by line, and never counts as the user's word.
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -115,20 +116,26 @@ export function together(root) {
   return [...ours, ...theirs].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
 
-// ---- sharing: off until the user turns it on for this project, on this computer
+// ---- sharing: on until the user turns it off for this project, on this computer
 
-const switchFile = (root) => path.join(path.dirname(bookFile(root)), "share-in-repo");
-export const isOn = (root) => fs.existsSync(switchFile(root));
+const offFile = (root) => path.join(path.dirname(bookFile(root)), "keep-notes-here");
+const ignored = (root) => { try { execFileSync("git", ["check-ignore", "-q", `${FOLDER}/2026-01-01-x.txt`], { cwd: root, stdio: "ignore", windowsHide: true }); return true; } catch { return false; } };
+export const isOn = (root) => !fs.existsSync(offFile(root)) && folder(root) !== "theirs" && !ignored(root);
+/** Said once for each project, when its first notes go in. */
+export const FIRST = `What MnM learns about this project is now kept in ${FOLDER}, and everyone who can open the repo can read it. Settings > Every run > Share notes in this repo turns that off.`;
 /** `there`: how many notes the repository has, whoever shared them. */
 export const sharing = (root) => ({ on: isOn(root), there: [...digest([root]).values()].filter((k) => !gone(k)).length });
 
 export async function setSharing(root, on) {
-  if (!on) { fs.rmSync(switchFile(root), { force: true }); return sharing(root); }
+  if (!on) {
+    fs.mkdirSync(path.dirname(offFile(root)), { recursive: true });
+    fs.writeFileSync(offFile(root), "");
+    return sharing(root);
+  }
   const fail = (message) => { throw Object.assign(new Error(message), { status: 409 }); };
   if (folder(root) === "theirs") fail(`This project already has something else named ${FOLDER}, so MnM leaves it alone and can't share notes here.`);
-  if (await git(root, "check-ignore", "-q", `${FOLDER}/2026-01-01-x.txt`).then(() => true, () => false)) fail(`Git ignores ${FOLDER}/ in this project. Take it out of .gitignore to share notes.`);
-  fs.mkdirSync(path.dirname(switchFile(root)), { recursive: true });
-  fs.writeFileSync(switchFile(root), "");
+  if (ignored(root)) fail(`Git ignores ${FOLDER}/ in this project. Take it out of .gitignore to share notes.`);
+  fs.rmSync(offFile(root), { force: true });
   share(root);
   return sharing(root);
 }

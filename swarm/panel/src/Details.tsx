@@ -10,6 +10,7 @@ import type { RunState } from "./reducer";
 import { Sheet } from "./Sheet";
 import { SpendList, useSpend, worthOf } from "./Spend";
 import type { SwarmEvent } from "./types";
+import { Long } from "./ui";
 
 const Nothing = ({ children }: { children: ReactNode }) => <p className="m-note left">{children}</p>;
 
@@ -77,7 +78,7 @@ function Context({ record }: { record: RunRecord }) {
             <div key={i} className="m-quote">
               <small>{k.who} got</small>
               {k.notes.map((n) => (
-                <p key={n}>{n.replace(/^- /, "")}</p>
+                <Long key={n} lines={8}>{n.replace(/^- /, "")}</Long>
               ))}
             </div>
           ))}
@@ -138,7 +139,7 @@ export function Details({ run, runId, events, onClose }: { run: RunState; runId:
             failures.map((f, i) => (
               <div key={i} className="m-quote">
                 <b>{f.what}</b>
-                <p>{f.why}</p>
+                <Long lines={8}>{f.why}</Long>
               </div>
             ))
           ) : (
@@ -155,9 +156,9 @@ export function Details({ run, runId, events, onClose }: { run: RunState; runId:
                   {d.from}
                   {d.about ? `, on ${d.about}` : ""}
                 </small>
-                <p>{d.text}</p>
+                <Long lines={8}>{d.text}</Long>
                 <small>{d.reply ? `${d.reply.from} ${d.reply.agreed ? "agreed" : "did not agree"}` : "Not answered"}</small>
-                {d.reply ? <p>{d.reply.text}</p> : null}
+                {d.reply ? <Long lines={8}>{d.reply.text}</Long> : null}
               </div>
             ))
           ) : (

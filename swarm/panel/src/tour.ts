@@ -33,13 +33,8 @@ export function usableModels({ models, providers }: ModelsResponse, config: Swar
 }
 
 /** What we would pick where the user hasn't picked yet. Shown as picked, and saved only when they press Next. */
-export function suggest(first: FirstRun, config: SwarmConfig, models: ModelsResponse): Pick<DeepPartial<SwarmConfig>, "effort" | "freeModels"> {
-  const others = usableModels(models, { ...config, freeModels: false });
-  return {
-    ...(first.set.includes("effort") ? {} : { effort: LEVELS[0]!.effort }),
-    // With nothing but free models, switching those off would leave nobody.
-    ...(first.set.includes("freeModels") || !others.length ? {} : { freeModels: false }),
-  };
+export function suggest(first: FirstRun): Pick<DeepPartial<SwarmConfig>, "effort"> {
+  return first.set.includes("effort") ? {} : { effort: LEVELS[0]!.effort };
 }
 
 /** The reviewers as plain model names, best first, the way they are listed now. */

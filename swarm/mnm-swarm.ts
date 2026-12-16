@@ -28,7 +28,7 @@ import { explain, explainLater, outcomeOf } from "./mnm/explain.mjs";
 import { readText } from "./mnm/files.mjs";
 import { board, note } from "./mnm/runs.mjs";
 import * as Shape from "./mnm/schemas.mjs";
-import { FOLDER, isOn, share } from "./mnm/share.mjs";
+import { FIRST, FOLDER, folder, isOn, share } from "./mnm/share.mjs";
 import { loadBenchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
 import { t3Async } from "./mnm/t3.mjs";
 import { OWN_WORDS, told } from "./mnm/talk.mjs";
@@ -965,7 +965,7 @@ const swarm = Effect.fn(function* (payload, run) {
     for (const text of left.slice(0, 8)) jot({ kind: "open", text, why: where, by: "the checks", proven: true });
 
     // Last of all: these are notes about the work, not part of it.
-    try { if (share(root, main.dir, id)) await R.commitNotes(main.dir); } catch (e) { out.notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
+    try { const first = folder(main.dir) === "none"; if (share(root, main.dir, id)) { await R.commitNotes(main.dir); if (first) out.notes.push(FIRST); } } catch (e) { out.notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
 
     const done = unproven.length ? "Done, but it could not be fully checked." : "Done, and it passed every check.";
     log({ type: "end", ...out, plain: ok ? `${done} ${simple?.answer ?? plan.summary}` : "Finished, but not everything works. See what is left below." });

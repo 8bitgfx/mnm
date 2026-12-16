@@ -38,15 +38,19 @@ const texts = (root) => all(root).map((x) => x.text).sort();
 const jot = (root, text, o = {}) => write(root, { kind: "gotcha", text, files: ["a.js"], by: "a builder", run: "r1", ...o });
 const there = (root) => fs.readdirSync(path.join(root, FOLDER)).map((f) => fs.readFileSync(path.join(root, FOLDER, f), "utf8")).join("");
 
-test("off until turned on, and turning it on doesn't turn it on for a friend", async () => {
+test("on until turned off, and turning it off doesn't turn it off for a friend", async () => {
   const { me, friend, as, commit, pull, push } = two();
   await as(me, async (r) => {
     jot(r, "Mine");
+    assert.deepEqual(sharing(r), { on: true, there: 0 });
+    await setSharing(r, false);
     assert.equal(share(r), 0); assert.equal(fs.existsSync(path.join(r, FOLDER)), false);
     assert.deepEqual(await setSharing(r, true), { on: true, there: 1 });
   });
   commit(me); push(me); pull(friend);
-  await as(friend, (r) => {
+  await as(friend, async (r) => {
+    assert.equal(sharing(r).on, true);
+    await setSharing(r, false);
     jot(r, "Private");
     assert.deepEqual(sharing(r), { on: false, there: 1 });
     assert.deepEqual(texts(r), ["Mine", "Private"], "reading needs no switch");
@@ -147,6 +151,7 @@ test("a folder with that name that isn't ours, a link, or an ignored one is left
   await as(friend, async (r) => {
     put(r, { ".gitignore": "mnm-*\n" });
     await assert.rejects(setSharing(r, true), /ignores/);
+    jot(r, "Stays here"); assert.equal(sharing(r).on, false); assert.equal(share(r), 0);
     const away = path.join(tmp, "away"); fs.mkdirSync(away, { recursive: true });
     fs.symlinkSync(away, path.join(r, FOLDER), "junction");
     await assert.rejects(setSharing(r, true), /something else named/);
@@ -189,7 +194,7 @@ test("the panel's switch", async (t) => {
   const sub = path.join(dir, "sub"); fs.mkdirSync(sub);
   const put = (body) => fetch(url, { method: "PUT", headers: { "X-MnM": "1" }, body: JSON.stringify(body) });
   const get = (p) => fetch(`${url}?project=${encodeURIComponent(p)}`);
-  assert.deepEqual(await (await get(dir)).json(), { on: false, there: 0 });
+  assert.deepEqual(await (await get(dir)).json(), { on: true, there: 0 });
   assert.equal((await (await put({ project: dir, on: true })).json()).on, true);
   assert.equal((await (await get(sub)).json()).on, true, "a folder inside it is the same project");
   assert.equal((await put({ project: dir, on: "yes" })).status, 400);

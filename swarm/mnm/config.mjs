@@ -32,7 +32,7 @@ export const DEFAULTS = {
   workers: 4, // workers running at once, per manager
   askTimeout: "10 minutes", // planning goes on meanwhile; an unanswered question becomes "You decide"
   plain: true, // ask agents for an everyday-words sentence about what they did
-  simple: true, // results and chat answers so that a 14-year-old gets them; the details stay one tap away
+  simple: true, // results and chat answers in everyday words; the details stay one tap away
   // Each of these buys safety with time and quota. Small jobs skip the debate and the lane review anyway.
   council: { debate: true, effort: { quick: "medium" } }, // quick: Questioner and Scout, who shouldn't keep the rest waiting
   harshTests: true, // hidden tests by another model family

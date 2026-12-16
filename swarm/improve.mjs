@@ -10,6 +10,7 @@ import { home, loadConfig, merge, MNM } from "./mnm/config.mjs";
 import { jsonLines, readJson, readText } from "./mnm/files.mjs";
 import { all, alike, find, note, noted, parse, set } from "./mnm/improve.mjs";
 import { launch } from "./mnm/launch.mjs";
+import { setSharing } from "./mnm/share.mjs";
 import { check, checkDiff, isTest, known } from "./mnm/privacy.mjs";
 import { readModels } from "./mnm/providers.mjs";
 import { rank } from "./mnm/router.mjs";
@@ -118,6 +119,7 @@ async function startFix(i, w) {
   await git(folder(i.id), "-c", "core.longpaths=true", "-c", "core.autocrlf=false", "clone", "--quiet", w.from, "mnm");
   await git(dir, "config", "core.autocrlf", "false");
   await git(dir, "config", "core.longpaths", "true");
+  await setSharing(dir, false); // this becomes a public pull request, so no notes in it
   const base = await git(dir, "rev-parse", "HEAD");
   const { run } = await launch({ project: dir, goal: JOB(i), options, from: "agent" }, { t3: w.t3, key: `mnm-improve-${i.id}-${Date.now()}` });
   set(i.id, { state: "fixing", fix: { run, base, at: new Date().toISOString() } });
