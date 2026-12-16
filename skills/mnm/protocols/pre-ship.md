@@ -20,7 +20,7 @@ Freeze all choices before testing on new data, new inputs, other hardware, or a 
 ## 4. Significance
 
 Use the field's test:
-- ML losses: `audit.py significance --base base.txt --cand cand.txt [--hac-lag <lag>]`, and `audit.py suite-check --deltas ...` across tasks.
+- ML losses: `audit.py significance --base base.txt --cand cand.txt [--hac-lag <lag>]` (scores where higher is better: add `--goal max`), and `audit.py suite-check --deltas ...` across tasks.
 - Several items per person, prompt, document or machine: `checks.py cluster-ci --data deltas.csv --value <col> --group <col>`.
 - Performance: `checks.py bench-compare` with the whole CI above `1 + min_effect`.
 - Studies: effect sizes with intervals, `checks.py power` for any null result, `checks.py multitest` across outcomes.

@@ -29,10 +29,15 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 SERVER_SCRIPT = SCRIPTS_DIR / "chat_server.py"
 
 
-def atomic_write_json(path: Path, data: dict) -> None:
-    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+def edit(path: Path, change) -> None:
+    """Change a small panel file. Council roles write them at the same moment, and each keeps what the others wrote."""
+    try:
+        with jsonl.editing(path) as data:
+            change(data)
+    except (ValueError, TimeoutError):  # broken: it only says who is busy, so start it again
+        data = {}
+        change(data)
+        jsonl.write_json(path, data)
 
 
 def split_bubbles_safe(text: str) -> List[str]:
@@ -134,6 +139,12 @@ def open_browser(url: str) -> bool:
 
 
 def _announce(url: str, args) -> None:
+    try:
+        info = jsonl.read_json(Path(args.dir) / "server.json", tries=5)
+    except (OSError, ValueError):
+        info = {}
+    if info.get("bind") not in (None, "127.0.0.1", "localhost", "::1"):
+        print(f"From another device: http://<this computer's address>:{info['port']}/?key={info['token']} (whoever has this link can write as you)")
     if args.no_open or os.environ.get("MNM_NO_BROWSER"):
         print(f"MnM live at {url}")
     elif open_browser(url):
@@ -151,7 +162,7 @@ def cmd_start(args):
     }
     if args.ledger:
         meta["ledger_file"] = str(Path(args.ledger).resolve())
-    atomic_write_json(state_dir / "meta.json", meta)
+    jsonl.write_json(state_dir / "meta.json", meta)
 
     sfile = state_dir / "server.json"
     if sfile.exists():
@@ -259,10 +270,7 @@ def clear_typing(state_dir: Path, who: str) -> None:
     tfile = state_dir / "typing.json"
     if tfile.exists():
         try:
-            tdata = json.loads(tfile.read_text(encoding="utf-8"))
-            if who in tdata:
-                del tdata[who]
-                atomic_write_json(tfile, tdata)
+            edit(tfile, lambda t: t.pop(who, None))
         except Exception:
             pass
 
@@ -307,14 +315,7 @@ def cmd_post(args):
 def cmd_agent(args):
     state_dir = Path(args.dir).resolve()
     state_dir.mkdir(parents=True, exist_ok=True)
-    afile = state_dir / "agents.json"
-    data = {}
-    if afile.exists():
-        try:
-            data = json.loads(afile.read_text(encoding="utf-8"))
-        except Exception:
-            data = {}
-    rec = data.get(args.who, {})
+    rec = {}
     if args.model is not None:
         rec["model"] = args.model
     if args.provider is not None:
@@ -330,26 +331,14 @@ def cmd_agent(args):
     if args.tokens_out is not None:
         rec["tokens_out"] = args.tokens_out
     rec["updated_at"] = time.strftime("%H:%M", time.localtime())
-    data[args.who] = rec
-    atomic_write_json(afile, data)
+    edit(state_dir / "agents.json", lambda data: data.setdefault(args.who, {}).update(rec))
     print(f"Updated agent telemetry: {args.who}")
 
 
 def cmd_typing(args):
     state_dir = Path(args.dir).resolve()
     state_dir.mkdir(parents=True, exist_ok=True)
-    tfile = state_dir / "typing.json"
-    tdata = {}
-    if tfile.exists():
-        try:
-            tdata = json.loads(tfile.read_text(encoding="utf-8"))
-        except Exception:
-            tdata = {}
-    if args.off:
-        tdata.pop(args.who, None)
-    else:
-        tdata[args.who] = time.time()
-    atomic_write_json(tfile, tdata)
+    edit(state_dir / "typing.json", lambda t: t.pop(args.who, None) if args.off else t.update({args.who: time.time()}))
 
 
 def cmd_inbox(args):

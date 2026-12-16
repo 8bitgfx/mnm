@@ -136,7 +136,7 @@ class TestPerformance(unittest.TestCase):
 class TestStatistics(unittest.TestCase):
     def test_power_and_multitest(self):
         pw = run_json(CHECKS, "power", "--effect", "0.5")
-        self.assertEqual(pw["n_required_per_group"], 63)  # textbook: d=0.5, alpha=.05, power=.8 -> 63-64
+        self.assertEqual(pw["n_required_per_group"], 64)  # the t-test table: d=0.5, alpha=.05, power=.8
         under = run_json(CHECKS, "power", "--effect", "0.5", "--n", "20")
         self.assertEqual(under["verdict"], "UNDERPOWERED")
         with tempfile.TemporaryDirectory() as tmp:
@@ -322,3 +322,87 @@ class TestAgentMadeTools(unittest.TestCase):
             self.assertIn("no tool file that both fixtures share", v(c("a", "i"), c("b", "i")).stderr)
             self.assertIn("not in their flags", v(c("a", "--bad"), c("a", "--good")).stderr)
             self.assertIn("one plain command", v(c("a", "i") + " | cat", c("a", "j")).stderr)
+
+
+class TestKnownAnswers(unittest.TestCase):
+    """Small cases whose right answer is known. Each one was answered wrongly before."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.p = Path(tmp.name)
+
+    def file(self, name, data):
+        f = self.p / name
+        f.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+        return str(f)
+
+    def refused(self, *args):
+        r = run_py(CHECKS, *args, check=False)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("ERROR:", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        return r.stderr
+
+    def test_power_counts_the_small_sample(self):
+        need = lambda d, *a: run_json(CHECKS, "power", "--effect", d, *a)["n_required_per_group"]
+        self.assertEqual((need("2"), need("1"), need("0.8")), (6, 17, 26), "the tables for a two-sided t-test at 80%")
+        self.assertEqual(need("0.5", "--design", "paired"), 34)
+        one = run_json(CHECKS, "power", "--effect", "5", "--n", "1")
+        self.assertEqual(one["verdict"], "UNDERPOWERED", "one sample has no spread to test against")
+        self.refused("power", "--effect", "0.5", "--power", "1.5")
+
+    def test_bench_compare_never_times_another_program_than_the_one_named(self):
+        times = lambda m: [m + i / 1000 for i in range(12)]
+        two = self.file("two.json", {"results": [{"command": "old", "times": times(1)}, {"command": "new", "times": times(0.5)}]})
+        self.assertIn("'old', 'new'", self.refused("bench-compare", "--base", two, "--base-name", "odl", "--cand", two, "--cand-name", "new"))
+        self.assertIn("--cand-name", self.refused("bench-compare", "--base", two, "--base-name", "old", "--cand", two))
+
+    def test_bench_compare_refuses_a_crash_as_a_win(self):
+        times = lambda m: [m + i / 1000 for i in range(12)]
+        base = self.file("b.json", {"results": [{"command": "old", "times": times(1), "exit_codes": [0] * 12}]})
+        cand = self.file("c.json", {"results": [{"command": "new", "times": times(0.1), "exit_codes": [1] * 12}]})
+        self.assertEqual(run_json(CHECKS, "bench-compare", "--base", base, "--cand", cand)["verdict"], "INCONCLUSIVE")
+
+    def test_equivalence_tells_ids_from_rounding(self):
+        same = lambda a, b: run_json(CHECKS, "equivalence", "--base", self.file("a.txt", a), "--cand", self.file("b.txt", b))["verdict"]
+        self.assertEqual(same("id 12345678901\n", "id 12345678902\n"), "KILL")
+        self.assertEqual(same("x 0.1\n", "x 0.10000000000000002\n"), "PASS")
+        self.assertEqual(same("", ""), "INCONCLUSIVE", "nothing was compared")
+
+    def test_equivalence_of_folders_and_of_items_in_another_order(self):
+        for side, name in (("a", "x.txt"), ("b", "y.txt")):
+            (self.p / side).mkdir()
+            (self.p / side / name).write_text("same", encoding="utf-8")
+        self.assertEqual(run_json(CHECKS, "equivalence", "--base", str(self.p / "a"), "--cand", str(self.p / "b"))["verdict"], "KILL", "a file is missing")
+        a = self.file("a.jsonl", '{"id": "1", "out": "x"}\n{"id": "2", "out": "y"}\n')
+        b = self.file("b.jsonl", '{"id": "2", "out": "y"}\n{"id": "1", "out": "x"}\n')
+        self.assertEqual(run_json(CHECKS, "equivalence", "--base", a, "--cand", b, "--field", "out")["verdict"], "PASS")
+
+    def test_multitest_refuses_what_is_no_p_value(self):
+        for bad in ("0.01\n1.5\n", "-0.1\n0.2\n"):
+            self.refused("multitest", "--pvals", self.file("p.txt", bad))
+
+    def test_cluster_ci_with_few_groups_is_at_least_the_t_interval(self):
+        rng = random.Random(11)
+        avgs = [rng.gauss(0, 1) for _ in range(10)]
+        out = run_json(CHECKS, "cluster-ci", "--data", self.file("c.csv", "v,g\n" + "".join(f"{a},g{i}\n" for i, a in enumerate(avgs))), "--value", "v", "--group", "g")
+        mid, half = statistics.mean(avgs), 2.262 * statistics.stdev(avgs) / math.sqrt(10)  # t for 9 degrees of freedom
+        self.assertLessEqual(out["ci95"][0], mid - half * 0.999)
+        self.assertGreaterEqual(out["ci95"][1], mid + half * 0.999)
+
+    def test_neff_with_series_that_move_against_each_other(self):
+        out = run_json(CHECKS, "neff", "--n", "100", "--horizon", "5", "--series", "2", "--rho", "-0.9", "--t", "3")
+        self.assertEqual(out["n_eff"], 40.0, "they don't undo the overlap")
+        self.assertEqual(run_json(CHECKS, "neff", "--n", "100", "--series", "2", "--rho", "-1", "--t", "3")["n_eff"], 200.0)
+
+    def test_a_tool_that_says_pass_and_then_fails_has_not_passed(self):
+        tool = self.file("tool.py", 'import sys\nprint(\'{"verdict": "PASS"}\')\nsys.exit(3)\n')
+        self.assertEqual(checks._run_tool(f'"{sys.executable}" "{tool}"', 60)["verdict"], "INCONCLUSIVE")
+
+    def test_lean_that_never_started_is_no_verdict_on_the_proof(self):
+        self.file("P.lean", "theorem t : 1 = 1 := rfl\n")
+        lean = self.file("lean.py", "import sys\nsys.stderr.write('no default toolchain configured')\nsys.exit(1)\n")
+        out = run_json(CHECKS, "lean-check", "--project", str(self.p), "--file", "P.lean", "--theorems", "t", "--lean-cmd", f'"{sys.executable}" "{lean}"')
+        self.assertEqual(out["verdict"], "INCONCLUSIVE")
+        self.assertIn("toolchain", out["reason"])

@@ -1,10 +1,11 @@
-"""JSON lines: append safely when several MnM processes write the same file at once, and read them back.
+"""JSON files that several MnM processes use at once: append lines, change one file, and read them back.
 
 Council roles post in parallel, so two appends can interleave and leave a broken line on Windows.
 Each append holds an exclusive OS lock on a sidecar `.lock` file (msvcrt on Windows, flock elsewhere).
 """
 import json
 import os
+import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -80,6 +81,41 @@ def read_json(path, tries: int = 40):
             if not left:
                 raise
             time.sleep(0.05)
+
+
+def write_json(path, data) -> None:
+    """Replace one JSON file in a single step, so a reader or a crash never sees half of it. Every writer has its own
+    temporary file; Windows refuses the swap while somebody reads the old one, so it is tried again."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    for left in range(39, -1, -1):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if not left:
+                tmp.unlink()
+                raise
+            time.sleep(0.05)
+
+
+@contextmanager
+def editing(path, default=None) -> Iterator:
+    """Change one JSON file that other processes change too: `with editing(p) as data: data["x"] = 1`.
+    Nobody else writes in between, so no change is lost. A file that can't be read stops the change, never empties it."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with locked(path):
+        try:
+            data = read_json(path)
+        except FileNotFoundError:
+            data = {} if default is None else default
+        before = json.dumps(data)
+        yield data
+        if json.dumps(data) != before:
+            write_json(path, data)
 
 
 def append(path, records: Iterable[dict]) -> None:

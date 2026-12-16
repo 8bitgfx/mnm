@@ -1,10 +1,12 @@
 """council.py run from start to finish with fake_model.py as every reviewer."""
 import json
+import os
 import re
 import subprocess
 import sys
 import threading
 import time
+from unittest import mock
 
 from helpers import SCRIPTS_DIR, ProjectTestCase, read_jsonl
 
@@ -270,3 +272,46 @@ class TestQuestions(ProjectTestCase):
         self.assertEqual(r.returncode, 3, "the speed claim waits for the speed questions")
         res = self.run_council("claim", "c", "--topic", "optimization", env=env)
         self.assertEqual(res["topic"], "optimization", "another topic is not blocked by them")
+
+
+class TestACouncilAlwaysEnds(ProjectTestCase):
+    def job(self, **kw):
+        rec = {"job": "c_abcdef1234", "stage": "gate", "status": "running", "subject": "x", "started": council.now(),
+               "roles": {"reviewer": {"status": "running", "cli": "codex", "model": "m"}}, **kw}
+        council.write_job(self.state, rec)
+        return rec
+
+    def test_a_reviewer_that_never_answers_is_stopped_with_everything_it_started(self):
+        # Like codex.cmd: the program we start hands its pipes to a child, and the child hangs.
+        code = "import subprocess, sys; subprocess.run([sys.executable, '-c', 'import time; time.sleep(25)'])"
+        start = time.time()
+        with mock.patch.object(council, "cli_command", return_value=[sys.executable, "-c", code]), mock.patch.object(council, "ROLE_TIMEOUT_S", 2):
+            with self.assertRaises(Exception):
+                council.call_model("codex", "m", "prompt", self.proj)
+        self.assertLess(time.time() - start, 15)
+
+    def test_a_council_whose_process_died_is_closed_and_is_no_review(self):
+        self.set_models(["codex:gpt-test"])
+        self.mem("add", "--kind", "discovery", "--who", "builder", "--text", "the loop is slow")
+        dead = subprocess.Popen([sys.executable, "-c", ""])
+        dead.wait()
+        self.job(worker=dead.pid)
+        self.assertEqual(council.pending_jobs(self.state), [])
+        rec = council.read_job(self.state, "c_abcdef1234")
+        self.assertEqual((rec["status"], rec["verdict"], rec["roles"]["reviewer"]["status"]), ("done", "INCOMPLETE", "FAILED"))
+        stop = lambda text: json.loads(self.guard("stop", last_assistant_message=text) or "{}")
+        self.assertIn("nothing was reviewed", stop("All good.")["reason"])
+        self.assertIn("claim", stop("It is 2x faster.")["reason"])
+        self.assertEqual(stop("The council gave no valid reply, so this is UNREVIEWED."), {})
+
+    def test_a_council_that_works_is_left_alone(self):
+        self.assertEqual(council.settle(self.state, self.job(worker=os.getpid()))["status"], "running")
+        self.assertEqual(council.settle(self.state, self.job())["status"], "running", "it has only just begun")
+
+    def test_a_council_that_breaks_does_not_stay_running(self):
+        self.job()
+        with mock.patch.object(council, "_wave", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            council.run_job(self.state, "c_abcdef1234")
+        rec = council.read_job(self.state, "c_abcdef1234")
+        self.assertEqual((rec["status"], rec["verdict"]), ("done", "INCOMPLETE"))
+        self.assertIn("disk full", rec["error"])

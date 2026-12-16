@@ -21,8 +21,8 @@ import argparse
 import json
 import jsonl  # locked appends: council roles post in parallel
 import os
+import secrets
 import sys
-import threading
 import time
 from pathlib import Path
 from typing import List, Optional
@@ -34,7 +34,6 @@ import sessions  # noqa: E402
 import vault  # noqa: E402
 
 KINDS = ("confirm", "choice", "multi", "text", "secret", "models")
-_lock = threading.Lock()
 
 # Model names each CLI accepts, offered as one-click picks in the panel (the user can type any other).
 SUGGEST = {
@@ -49,27 +48,10 @@ def _path(state_dir: Path) -> Path:
 
 
 def load(state_dir: Path) -> dict:
-    for _ in range(10):
-        try:
-            return json.loads(_path(state_dir).read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {}
-        except (OSError, ValueError):
-            time.sleep(0.05)
-    return {}
-
-
-def _save(state_dir: Path, data: dict) -> None:
-    p = _path(state_dir)
-    tmp = p.with_name(f"asks.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    for _ in range(50):
-        try:
-            os.replace(tmp, p)
-            return
-        except PermissionError:
-            time.sleep(0.05)
-    os.replace(tmp, p)
+    try:
+        return jsonl.read_json(_path(state_dir), tries=10)
+    except (OSError, ValueError):
+        return {}
 
 
 def _post(state_dir: Path, msg: dict) -> None:
@@ -85,7 +67,7 @@ def create(state_dir: Path, kind: str, question: str, options: Optional[List[str
     if kind in ("choice", "multi") and not options:
         raise ValueError(f"A {kind} question needs options.")
     state_dir.mkdir(parents=True, exist_ok=True)
-    aid = f"a_{int(time.time() * 1000)}_{os.getpid()}"
+    aid = f"a_{int(time.time() * 1000)}_{os.getpid()}_{secrets.token_hex(2)}"
     rec = {"id": aid, "kind": kind, "question": question.strip(), "options": options or [],
            "name": name, "who": who, "status": "open", "created": time.time()}
     if sessions.tag():
@@ -99,10 +81,8 @@ def create(state_dir: Path, kind: str, question: str, options: Optional[List[str
         rec["clis"] = mnmconfig.installed_clis()
         rec["suggest"] = {c: SUGGEST.get(c, ["default"]) for c in rec["clis"]}
         rec["current"] = {"frontier": (cfg.get("models") or {}).get("frontier") or [], "routing": cfg.get("routing", "cross-family")}
-    with _lock:
-        data = load(state_dir)
+    with jsonl.editing(_path(state_dir)) as data:  # the panel saves an answer while an agent asks the next question
         data[aid] = rec
-        _save(state_dir, data)
     _post(state_dir, {"id": aid, "who": who, "text": rec["question"], "time": time.strftime("%H:%M"),
                       "provenance": "direct", "ask": aid})
     return rec
@@ -110,8 +90,7 @@ def create(state_dir: Path, kind: str, question: str, options: Optional[List[str
 
 def answer(state_dir: Path, aid: str, value, note: str = "") -> dict:
     """Called by the panel. Returns the public record (secrets never included)."""
-    with _lock:
-        data = load(state_dir)
+    with jsonl.editing(_path(state_dir)) as data:
         rec = data.get(aid)
         if not rec:
             raise KeyError("No such question.")
@@ -155,9 +134,7 @@ def answer(state_dir: Path, aid: str, value, note: str = "") -> dict:
             shown = text + (f": {note.strip()}" if note.strip() else "")
         rec["status"] = "answered"
         rec["answered"] = time.time()
-        data[aid] = rec
-        _save(state_dir, data)
-    msg = {"id": f"u_{int(time.time() * 1000)}", "who": "user", "text": shown, "time": time.strftime("%H:%M"),
+    msg = {"id": f"u_{int(time.time() * 1000)}_{secrets.token_hex(2)}", "who": "user", "text": shown, "time": time.strftime("%H:%M"),
            "provenance": "direct", "reply_to": aid, "answers": aid}
     _post(state_dir, msg)
     jsonl.append(state_dir / "user_inbox.jsonl", [msg])

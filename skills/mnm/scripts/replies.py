@@ -189,7 +189,16 @@ def parse_contract(text: str) -> Optional[dict]:
             return json.loads(b)
         except Exception:
             continue
-    return None
+    # No fence around it: the last whole JSON object still is the reply. Sending it back would cost a second full answer.
+    dec, last, i = json.JSONDecoder(), None, text.find("{")
+    while i != -1:
+        try:
+            obj, i = dec.raw_decode(text, i)
+            last = obj if isinstance(obj, dict) and obj else last
+        except ValueError:
+            i += 1
+        i = text.find("{", i)
+    return last
 
 
 def _evidence_ok(ev: str, project: Path, state_dir: Path) -> bool:
@@ -349,6 +358,13 @@ def _chat_errs(role: str, chat, allow_empty: bool = False) -> List[str]:
     return errs
 
 
+def _not_objects(items, what: str) -> List[str]:
+    """A list with plain strings in it goes back to the role with a reason; reading it used to end the whole review."""
+    if items is None or isinstance(items, list) and all(isinstance(x, dict) for x in items):
+        return []
+    return [f"`{what}` must be a list of JSON objects with the fields of the contract."]
+
+
 def _validate_chart(chart, project: Path, state_dir: Path, rec: Optional[dict]) -> List[str]:
     if chart is None:
         return []
@@ -374,6 +390,10 @@ def _validate_reviewer(data: dict, project: Path, state_dir: Path) -> List[str]:
     if data.get("verdict") not in REVIEWER_VERDICTS:
         errs.append("`verdict` must be KILL, FIX_FIRST, PASS or INCONCLUSIVE.")
     errs += _missing_errs(data)
+    if _not_objects(data.get("findings"), "findings"):
+        return errs + _not_objects(data.get("findings"), "findings")
+    if data.get("verdict") == "PASS" and any(f.get("severity") == "critical" for f in data.get("findings") or []):
+        errs.append("PASS with a critical finding is a contradiction: change the verdict or the severity.")
     for i, f in enumerate(data.get("findings") or []):
         if not (_evidence_ok(str(f.get("evidence", "")), project, state_dir) or _ran_ok(str(f.get("evidence", "")))):
             errs.append(f"finding {i + 1} ('{str(f.get('issue', ''))[:60]}') has no checkable evidence: "
@@ -441,7 +461,9 @@ def _followup_errs(qs: list, examined: Dict[str, dict], to_examine: List[str], s
 
 
 def _validate_scout(data: dict) -> List[str]:
-    errs = []
+    errs = _not_objects(data.get("findings"), "findings")
+    if errs:
+        return errs
     for i, f in enumerate(data.get("findings") or []):
         if not str(f.get("url", "")).startswith(("http://", "https://")):
             errs.append(f"finding {i + 1} ('{str(f.get('title', ''))[:60]}') has no URL.")

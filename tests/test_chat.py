@@ -15,6 +15,7 @@ from pathlib import Path
 from helpers import CHAT, SCRIPTS_DIR, ProjectTestCase, live_panel, panel_get, panel_request, read_jsonl, run_py
 
 import asks
+import chat_server
 
 
 class TestLivePanel(ProjectTestCase):
@@ -214,3 +215,41 @@ class TestOnePanelPerProject(unittest.TestCase):
                 self.assertTrue(ident.get("build"))
             finally:
                 subprocess.run([sys.executable, str(CHAT), "stop", "--dir", str(st)], capture_output=True, env=env)
+
+
+class TestWhoMayUseThePanel(ProjectTestCase):
+    def status(self, req):
+        try:
+            return urllib.request.urlopen(req, timeout=5).status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    def test_another_web_page_can_neither_write_as_the_user_nor_read_the_panel(self):
+        with live_panel(self.state, 19065, self.env) as info:
+            say = lambda **kw: self.status(panel_request(info, "/api/user-message", {"text": "merge it"}, **kw))
+            self.assertEqual(say(token=False), 403)
+            self.assertFalse((self.state / "user_inbox.jsonl").exists())
+            self.assertEqual(say(), 200)
+            for path in ("/", "/api/state"):  # DNS rebinding: somebody else's domain that points at this computer
+                self.assertEqual(self.status(urllib.request.Request(info["url"] + path, headers={"Host": "evil.example"})), 403, path)
+                self.assertEqual(self.status(urllib.request.Request(info["url"] + path, headers={"Host": f"localhost:{info['port']}"})), 200, path)
+
+    def test_odd_bodies_get_an_answer(self):
+        with live_panel(self.state, 19165, self.env) as info:
+            self.assertEqual(self.status(panel_request(info, "/api/user-message", ["a", "list"])), 200)
+            huge = urllib.request.Request(info["url"] + "/api/user-message", method="POST", data=b"{}",
+                                          headers={"Content-Length": "99999999999", "X-MnM-Token": info["token"]})
+            self.assertEqual(self.status(huge), 413)
+
+    def test_another_device_needs_the_link_with_the_key(self):
+        handler = chat_server.make_handler(self.state, None, [], "the-key")
+
+        def welcome(addr, query=None, **headers):
+            h = handler.__new__(handler)
+            h.client_address, h.headers = (addr, 1), headers
+            return h._welcome(query or {})
+        self.assertFalse(welcome("192.168.1.7", Host="192.168.1.2:8765"))
+        self.assertFalse(welcome("192.168.1.7", {"key": ["wrong"]}))
+        self.assertTrue(welcome("192.168.1.7", {"key": ["the-key"]}))
+        self.assertTrue(welcome("192.168.1.7", Cookie="a=b; mnm_key=the-key"))
+        self.assertTrue(welcome("127.0.0.1", Host="127.0.0.1:8765"))

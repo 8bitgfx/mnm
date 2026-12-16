@@ -10,6 +10,7 @@ import chat_server
 import council
 import mnmconfig
 import quoting
+import replies
 from audit import write_receipt
 
 
@@ -138,3 +139,21 @@ class TestPromptsAndCommands(ProjectTestCase):
         self.assertEqual(cmd[-2:], ["-m", "opencode/m-free"])
         raw = "\x1b[0m\n> plan · m-free\n\x1b[0m\n```json\n{\"verdict\": \"PASS\"}\n```"
         self.assertEqual(council.parse_contract(council.clean_opencode(raw)), {"verdict": "PASS"})
+
+
+class TestRepliesThatBreakTheForm(ProjectTestCase):
+    def test_json_without_a_fence_is_still_the_reply(self):
+        text = 'I looked at {this}. An example: {"verdict": "KILL"}\nMy reply:\n{"verdict": "PASS", "findings": [], "chat": ["ok"]}\nThat is all.'
+        self.assertEqual((replies.parse_contract(text) or {}).get("verdict"), "PASS")
+        self.assertIsNone(replies.parse_contract("no json at all { }"))
+
+    def test_findings_as_plain_strings_go_back_with_a_reason(self):
+        for role, data in (("reviewer", {"verdict": "FIX_FIRST", "findings": ["the timing is off"], "chat": ["x"]}),
+                           ("scout", {"findings": ["hyperfine exists"], "chat": ["x"]})):
+            self.assertIn("`findings` must be a list of JSON objects", " ".join(replies.validate(role, data, self.proj, self.state)), role)
+
+    def test_pass_with_a_critical_finding_is_sent_back(self):
+        data = {"verdict": "PASS", "findings": [{"issue": "leak", "evidence": "bench.py:1", "severity": "critical"}], "chat": ["x"]}
+        self.assertIn("contradiction", " ".join(replies.validate("reviewer", data, self.proj, self.state)))
+        data["findings"][0]["severity"] = "minor"
+        self.assertEqual(replies.validate("reviewer", data, self.proj, self.state), [])
