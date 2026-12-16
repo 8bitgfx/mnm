@@ -192,20 +192,28 @@ export interface SimpleEvent extends Base {
   readonly sure?: string;
   readonly next?: string;
 }
-export interface AgentSpend {
-  readonly who: string;
+/** What all the AIs on one model used together. */
+export interface ModelSpend {
   readonly model: string | null;
+  /** How many AIs ran on it. */
+  readonly used: number;
   /** Read again from the cache, which is cheap. */
   readonly cached: number;
   readonly tokens: number;
   /** Null when nobody lists a price for this model. */
   readonly usd: number | null;
-  readonly context: { readonly used: number; readonly max: number | null } | null;
   /** Its turns nobody counted. */
   readonly missing: number;
 }
+/** One AI of the run, for its own sheet. */
+export interface AgentSpend {
+  readonly who: string;
+  readonly model: string | null;
+  readonly context: { readonly used: number; readonly max: number | null } | null;
+}
 export interface Spend {
   readonly agents: ReadonlyArray<AgentSpend>;
+  readonly models: ReadonlyArray<ModelSpend>;
   readonly total: { readonly tokens: number; readonly usd: number; readonly priced: boolean };
   /** Turns nobody counted. */
   readonly missing: number;

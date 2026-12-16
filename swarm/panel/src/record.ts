@@ -32,6 +32,17 @@ export interface RunRecord {
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
+/** Every note once, with everyone who got it. One builder's id for it is left out. */
+export function notesOnce(knowledge: RunRecord["knowledge"]): { note: string; who: string[] }[] {
+  const by = new Map<string, Set<string>>();
+  for (const k of knowledge)
+    for (const n of k.notes) {
+      const note = n.replace(/^- /, "").replace(/, n_[0-9a-f]+(?=\])/, "").replace(/; changed since, check first(?=\))/, "");
+      by.set(note, (by.get(note) ?? new Set()).add(k.who));
+    }
+  return [...by].map(([note, who]) => ({ note, who: [...who] }));
+}
+
 export function recordOf(run: RunState, events: ReadonlyArray<SwarmEvent>): RunRecord {
   const receipts: Receipt[] = [];
   const failures: Failure[] = [];

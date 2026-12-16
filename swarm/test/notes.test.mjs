@@ -59,3 +59,22 @@ test("a folder reached by another name has the same notebook", () => {
   fs.mkdirSync(real); fs.symlinkSync(real, link, "junction");
   assert.equal(bookFile(link), bookFile(real));
 });
+
+test("builders don't hear what earlier councils concluded, and planners hear only the latest of it", () => {
+  const p = project(), by = "the council", at = { run: "r1", by };
+  write(p, { ...at, kind: "decision", text: "Wait and hold the training credits for the refiner" });
+  write(p, { ...at, run: "r2", kind: "decision", text: "Train the refiner in three stages with the credits" });
+  fs.writeFileSync(bookFile(p), fs.readFileSync(bookFile(p), "utf8").trim().split("\n").map((l, i) => JSON.stringify({ ...JSON.parse(l), at: `2026-01-0${i + 1}T00:00:00Z` })).join("\n") + "\n");
+  write(p, { kind: "decision", text: "Kept the plan on refiner training, although the Scout said no", by: "the Lead", run: "r2" });
+  write(p, { kind: "decision", text: "The refiner must keep the paint colours", by: "the user", run: "r1", proven: true });
+  write(p, { kind: "result", text: "Stopped before it was finished: refiner training", by: "the checks", run: "r3", proven: true });
+  const text = "refiner training credits", build = recall(p, { as: "build", text }), plan = recall(p, { as: "plan", text });
+  assert.match(build, /paint colours/); assert.doesNotMatch(build, /credits|Kept the plan/);
+  assert.match(plan, /judge it anew.*three stages/); assert.doesNotMatch(plan, /hold the training|Stopped before/);
+});
+
+test("the same trap noted twice in other words is told once", () => {
+  const p = project();
+  for (const text of ["Tests need unittest TestCase classes because discover ignores plain pytest functions", "Plain pytest functions are ignored by discover, so tests need unittest TestCase classes here"]) write(p, { kind: "gotcha", text, files: ["tests/test_a.py"], by: "a builder", run: "r1" });
+  assert.equal(recall(p, { as: "build", text: "tests", files: ["tests/test_a.py"] }).split("\n").length, 1);
+});
