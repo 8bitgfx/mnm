@@ -34,7 +34,7 @@ export const Settled = talk({ ...planned, rulings: list(S.Struct({ n: S.Number, 
 
 // ---- Plan mode: an answer instead of a build ----
 
-const Claim = S.Struct({ text: Text, how: Text, check: maybe(Text) });
+const Claim = S.Struct({ text: Text, how: Text, basis: maybe(S.Literals(["measured", "source", "argued"])), check: maybe(Text) });
 const decided = {
   decision: Text, why: Text, claims: list(Claim), rejected: list(S.Struct({ option: Text, why: Text })),
   unsure: list(Text), next: list(Text), worktree: Text,
@@ -45,7 +45,7 @@ export const Tested = talk({
   verdicts: list(S.Struct({ n: S.Number, state: S.Literals(["held", "broken", "unclear"]), how: Text })), missing: list(Text),
 });
 export const Answer = S.Struct({
-  decision: Text, why: Text, claims: list(S.Struct({ text: Text, state: S.Literals(["checked", "wrong", "unsure"]), how: Text, check: maybe(Text) })),
+  decision: Text, why: Text, claims: list(S.Struct({ text: Text, state: S.Literals(["checked", "wrong", "unsure"]), mark: Text, how: Text, check: maybe(Text) })),
   rejected: list(S.Struct({ option: Text, why: Text })), unsure: list(Text), next: list(Text), proof: maybe(Text),
 });
 

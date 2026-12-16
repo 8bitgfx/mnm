@@ -53,4 +53,4 @@ Note it: `MNM improve note "<what happened>" --did "<...>" --expected "<...>"`. 
 
 ## The outcome
 
-Give the user the decision first, then whatever is marked FALSE, not shown or not proven: never leave that out, and never call it proven. A build is on the branch it names; look at it with `git diff` and leave merging to the user.
+`MNM result <id>` is the short version; `--full` adds each claim, how it was tested and what was not chosen. Give the user the decision first, then whatever is marked FALSE, not confirmed or not proven: never leave that out, and never call it proven. A build is on the branch it names; look at it with `git diff` and leave merging to the user.

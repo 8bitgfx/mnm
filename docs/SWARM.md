@@ -47,7 +47,7 @@ Looking saves nothing: a step is saved when you press Next or change something i
 | You get | An answer, and what it stands on | A branch with the work |
 | Command | `mnm swarm ask` | `mnm swarm build` |
 
-In plan mode the Lead answers while the Questioner and the Scout look at the question from their side. Code runs the test that belongs to each claim, and a Referee from another AI family tries to prove the answer wrong. The Lead then settles what didn't hold, and the last version is tested again. Every claim ends up as held, wrong or not shown. Your project isn't changed; the test scripts are kept in `~/.mnm/proofs/<run>`. **Build this** hands the answer to the whole team.
+In plan mode the Lead answers while the Questioner and the Scout look at the question from their side. Code runs the test that belongs to each claim, and a Referee from another AI family tries to prove the answer wrong. The Lead then settles what didn't hold, and the last version is tested again. Every claim ends up as held, wrong, or not confirmed by anyone else, and then it says whether it was measured once, read in a source or only argued. A Referee who runs out of time hands over the verdicts he has, and a verdict stays with a claim that didn't change. Your project isn't changed; the test scripts are kept in `~/.mnm/proofs/<run>`. **Build this** hands the answer to the whole team.
 
 Settings > Every run > Default mode picks which of the two a new job starts as. `mnm swarm start` follows it, `ask` and `build` don't.
 
@@ -92,7 +92,7 @@ Setup teaches the agents on your computer a skill called `mnm-swarm`, so you can
 | `mnm swarm ask "<question>"`, `build "<goal>"` | Starts. `--notes <file>` hands over what is known, `--wait` waits for the outcome, `--wake` sends the agent's T3 Code thread a message when it ends |
 | `mnm swarm status [<run>]` | Who is at work and what is open |
 | `mnm swarm tell <run> [--to <name>] "<message>"` | Messages everyone, or one of them |
-| `mnm swarm wait <run>`, `result <run>` | The outcome, when it is there or right now. While a question is still being tested, `result` gives the draft. `wait --for 90` stops waiting after 90 minutes |
+| `mnm swarm wait <run>`, `result <run>` | The outcome, when it is there or right now. `result --full` adds each claim and how it was tested. While a question is still being tested, `result` gives the draft. `wait --for 90` stops waiting after 90 minutes |
 | `mnm swarm stop <run>` | Ends it |
 
 ## What a build does

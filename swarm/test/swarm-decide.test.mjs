@@ -46,10 +46,30 @@ test("a claim that fails its own test goes back to the Lead, and only the last a
 
 test("what nobody else could show is said out loud, and a false claim that stays is not an ok answer", async () => {
   const unsure = await swarm({ lead: ({ dir }) => answer([claim("A", "node -e 0"), claim("B")], { worktree: dir }), referee: held("unclear", "held") }, {}, plan);
-  assert.deepEqual([unsure.out.ok, unsure.out.unproven], [true, ["Not shown: A"]]);
+  assert.deepEqual([unsure.out.ok, unsure.out.unproven], [true, ["1 of 2 claims not confirmed by anyone else."]]);
+  assert.deepEqual(unsure.out.answer.claims.map((c) => c.mark), ["passed its own test, not confirmed by anyone else", "held when tested"]);
   const lead = ({ dir }) => answer([claim("A")], { worktree: dir });
   const wrong = await swarm({ lead, settle: (c) => ({ ...lead(c), rulings: [] }), referee: held("broken") }, {}, plan);
   assert.equal(wrong.out.ok, false); assert.equal(wrong.out.openFindings.length, 1);
+});
+
+test("a Referee who runs out of time hands over what he has, and a verdict stays with a claim that didn't change", async () => {
+  const late = () => { throw new Error("the agent's turn was stopped: it was not done after 45m"); };
+  const claims = [claim("A"), { ...claim("B"), basis: "measured" }, { ...claim("C"), basis: "argued" }];
+  const lead = ({ dir }) => answer(claims, { worktree: dir }), settle = (c) => ({ ...lead(c), rulings: [] });
+  const marks = ({ out }) => out.answer.claims.map((c) => c.mark);
+  // The first round finds A true and C false. The second one is cut off before it got to A.
+  const some = await swarm({
+    lead, settle: ({ dir }) => ({ ...answer([...claims.slice(0, 2), { ...claim("D"), basis: "argued" }], { worktree: dir }), rulings: [] }),
+    referee: held("held", "unclear", "broken"), "referee again": late, "referee again so far": held("unclear", "held", "unclear"),
+  }, {}, plan);
+  assert.match(some.t3.seen.find((s) => s.name === "referee again so far").brief, /time is up/);
+  assert.deepEqual(marks(some), ["held when tested", "held when tested", "only argued, not tested"]);
+  assert.match(some.out.answer.claims[0].how, /earlier round/);
+  // Nothing at all comes back the second time: what the first round found still counts, also what it found false.
+  const none = await swarm({ lead, settle, referee: held("held", "unclear", "broken"), "referee again": late, "referee again so far": late }, {}, plan);
+  assert.deepEqual(marks(none), ["held when tested", "measured once, not confirmed by anyone else", "FALSE"]);
+  assert.equal(none.out.ok, false);
 });
 
 test("a weak point the Questioner lays open reopens the answer, and unsaved changes are part of the question", async () => {

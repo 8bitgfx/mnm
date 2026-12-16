@@ -6,6 +6,7 @@ import { runFile, runsDir } from "./runs.mjs";
 import { people } from "./talk.mjs";
 
 const list = (title, xs) => (xs?.length ? `\n${title}\n${xs.map((x) => `- ${x}`).join("\n")}\n` : "");
+/** For a run from before claims had a `mark`. */
 const STATE = { checked: "held when tested", wrong: "FALSE", unsure: "not shown" };
 
 /** The full id from its beginning or the whole. Without one: the newest run. */
@@ -36,7 +37,12 @@ export function status(run) {
     list("Latest", events.filter((e) => e.plain).slice(-6).map((e) => e.plain))}`;
 }
 
-export function result(run) {
+const mark = (c) => c.mark ?? STATE[c.state];
+/** "3 held when tested, 1 only argued, not tested" */
+const tally = (claims) => [...Map.groupBy(claims, mark)].map(([m, cs]) => `${cs.length} ${m}`).join("; ");
+
+/** What came out. For an answer that is the short version, unless `full`: what to do, how sure it is and what could change it. */
+export function result(run, full = false) {
   const { start, end, events } = look(run);
   if (!end) {
     const d = events.findLast((e) => e.type === "draft");
@@ -45,10 +51,19 @@ export function result(run) {
   const alone = list("Decided without the user, who gave no answer", events.filter((e) => e.type === "question" && e.unanswered).map((e) => e.title));
   const a = end.answer;
   if (a) {
-    return `MNM ANSWER ${end.ok ? "" : "(PART OF IT DID NOT HOLD) "}${run}\n\n${a.decision}\n\n${a.why}\n${
-      list("What it stands on", a.claims.map((c) => `[${STATE[c.state]}] ${c.text} (${c.how})`))}${
+    const top = `MNM ANSWER ${end.ok ? "" : "(PART OF IT DID NOT HOLD) "}${run}\n\n${a.decision}\n\n${a.why}\n`;
+    // An older run lists the same claims once more.
+    const careful = list("Careful", end.unproven?.filter((u) => !a.claims.some((c) => u === `Not shown: ${c.text}`)));
+    if (!full) {
+      return `${top}${a.claims.length ? `\nThe claims it stands on: ${tally(a.claims)}.\n` : ""}${
+        list("This turned out false", a.claims.filter((c) => c.state === "wrong").map((c) => `${c.text} (${clip(c.how, 200)})`))}${
+        list("What could change it", a.unsure.slice(0, 2).map((t) => clip(t, 240)))}${list("Next", a.next.map((t) => clip(t, 240)))}${careful}${alone}
+Each claim and how it was tested, what was not chosen and why: \`result ${run} --full\`\n`;
+    }
+    return `${top}${
+      list("What it stands on", a.claims.map((c) => `[${mark(c)}] ${c.text} (${c.how})`))}${
       list("Not chosen", a.rejected.map((r) => `${r.option}: ${r.why}`))}${list("Nobody could show", a.unsure)}${list("Next", a.next)}${
-      list("Careful", end.unproven)}${alone}${a.proof ? `\nThe tests behind it: ${a.proof}\n` : ""}`;
+      careful}${alone}${a.proof ? `\nThe tests behind it: ${a.proof}\n` : ""}`;
   }
   return `MNM ${end.ok ? "DONE" : "NOT FINISHED"} ${run}\n\n${end.summary}\n${end.branch ? `\nThe work is on the branch ${end.branch} in ${start?.project}. Nothing was merged.\n` : ""}${
     list("Checks", end.checks)}${list("Unfinished", end.unfinished)}${list("Open problems", end.openFindings)}${list("Not proven", end.unproven)}${alone}${list("Notes", end.notes)}`;

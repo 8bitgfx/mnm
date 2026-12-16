@@ -174,7 +174,7 @@ export interface EndEvent extends Base {
 export interface Answer {
   readonly decision: string;
   readonly why: string;
-  readonly claims: ReadonlyArray<{ readonly text: string; readonly state: "checked" | "wrong" | "unsure"; readonly how: string }>;
+  readonly claims: ReadonlyArray<{ readonly text: string; readonly state: "checked" | "wrong" | "unsure"; readonly mark?: string; readonly how: string }>;
   readonly rejected: ReadonlyArray<{ readonly option: string; readonly why: string }>;
   readonly unsure: ReadonlyArray<string>;
   readonly next: ReadonlyArray<string>;

@@ -21,7 +21,7 @@ const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
  | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--user-away] [--wake] [--wait]\
- | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] | tell <run> [--to <name>] [--always] "<message>" | stop <run>\
+ | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | stop <run>\
  | notes [<folder>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
 
 function install() {
@@ -228,7 +228,7 @@ const COMMANDS = {
   improve: async (args) => (await import("./improve.mjs")).improve(args, { save: (await import("./server.mjs")).saveConfig }),
   uninstall, tools, models, notes, rules, wait, tell: say, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"),
-  status: show(F.status), result: show(F.result),
+  status: show(F.status), result: (args) => { const full = args.includes("--full"); return show((run) => F.result(run, full))(args.filter((a) => a !== "--full")); },
 };
 
 const [cmd = "", ...rest] = process.argv.slice(2).filter((a, i) => !(i === 0 && a === "swarm"));

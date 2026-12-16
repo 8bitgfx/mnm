@@ -26,7 +26,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `plan` | `summary, lanes: [{ id, title, goal, tasks?: [{ id, title, difficulty, needs }] }]` |
 | `job` | `job` (unique), `lane` (a lane id or `council`), `label, model, difficulty, state` (`working`, `retrying`, `done`, `failed`), `text, seconds?, thread?, why?` (why this model) |
 | `gate` | `name, ok, results: [{ name, ok, known?, cmd?, said?, failing? }], problem?`. `known`: it failed before this work too |
-| `end` | `branch, ok, summary` (why, when it ended early), `outcome?` (only then: T3 Code's word, such as `cancelled`), size, checks, unfinished, droppedTests, openFindings, notes, unproven, score?: { before, after, tries }`. In plan mode `branch` is empty and there is `answer: { decision, why, claims: [{ text, state, how }], rejected: [{ option, why }], unsure, next, proof? }`; `state` is `checked`, `wrong` or `unsure` |
+| `end` | `branch, ok, summary` (why, when it ended early), `outcome?` (only then: T3 Code's word, such as `cancelled`), size, checks, unfinished, droppedTests, openFindings, notes, unproven, score?: { before, after, tries }`. In plan mode `branch` is empty and there is `answer: { decision, why, claims: [{ text, state, mark, how }], rejected: [{ option, why }], unsure, next, proof? }`; `state` is `checked`, `wrong` or `unsure`; `mark` says it in words, such as "measured once, not confirmed by anyone else" or "only argued, not tested" |
 
 ## Local server
 

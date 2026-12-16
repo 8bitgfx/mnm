@@ -34,13 +34,30 @@ export async function prove(root, decision, mine, keep) {
   return { ran, said, problem: "", proof: fs.existsSync(from) ? keep : undefined };
 }
 
-/** What is known about each claim. Its author's own check is not enough: somebody else has to agree that it holds. */
+const BASIS = { measured: "measured once, not confirmed by anyone else", source: "from a source, not confirmed by anyone else", argued: "only argued, not tested" };
+
+/**
+ * The verdicts that count for these claims. One from an earlier round still counts for a claim that didn't change, when this
+ * round has none or ran out of time before it. `known` remembers them by the claim's text.
+ */
+export function recall(known, claims, { value, cut }) {
+  return claims.flatMap((c, i) => {
+    const now = value?.verdicts.find((v) => v.n === i + 1), old = known.get(c.text);
+    if (old && (!now || (cut && now.state === "unclear"))) return [{ ...old, n: i + 1, how: `Tested in an earlier round: ${old.how}` }];
+    if (now && now.state !== "unclear") known.set(c.text, now);
+    else if (now) known.delete(c.text);
+    return now ? [now] : [];
+  });
+}
+
+/** What is known about each claim. Its author's own check is not enough: somebody else has to agree that it holds. `mark` says it in words. */
 export function weigh(claims, ran, verdicts) {
   return claims.map((c, i) => {
     const v = verdicts.find((x) => x.n === i + 1);
     const state = ran[i] === false || v?.state === "broken" ? "wrong" : v?.state === "held" ? "checked" : "unsure";
-    const how = ran[i] === false ? `Its own check failed: ${c.check}` : v?.how ?? `Nobody else tested it. ${c.how}`;
-    return { text: c.text, state, how, ...(c.check && { check: c.check }) };
+    const how = ran[i] === false ? `Its own check failed: ${c.check}` : (v?.state === "unclear" ? `${c.how} The Referee could not settle it: ${v.how}` : v?.how ?? c.how);
+    const mark = { checked: "held when tested", wrong: "FALSE" }[state] ?? (ran[i] ? "passed its own test, not confirmed by anyone else" : BASIS[c.basis] ?? "not shown");
+    return { text: c.text, state, mark, how, ...(c.check && { check: c.check }) };
   });
 }
 
@@ -79,14 +96,20 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     }
     return p;
   });
-  const referee = (name, d, after) => read(name, "reviewer", "Referee", B.disprove({ goal, answers, decision: without(d), fresh: !after }), Shape.Tested, {
-    book: "judge", avoid: [lead.m.family], after, timeout: "45 minutes", // testing a large answer takes long, and a cut-off test is lost
+  const referee = Effect.fn(function* (name, d, after) {
+    const o = { book: "judge", avoid: [lead.m.family] };
+    const r = yield* read(name, "reviewer", "Referee", B.disprove({ goal, answers, decision: without(d), fresh: !after }), Shape.Tested, { ...o, after, timeout: "45 minutes" });
+    if (r.value || !r.thread || !/was not done after/.test(r.reason)) return r;
+    // Out of time. What was tested by then still counts, so ask for that.
+    const rest = yield* read(`${name} so far`, "reviewer", "Referee", B.timeUp, Shape.Tested, { ...o, after: r, timeout: "5 minutes" });
+    return rest.value ? { ...rest, cut: true } : r;
   });
+  const known = new Map(), judged = (d) => weigh(d.claims, ran.ran, recall(known, d.claims, checker));
   let [ran, checker, points] = yield* Effect.all([
     test("first", lead.value), referee("referee", lead.value), size === "small" || !modes.debate ? Effect.succeed([]) : challenge(lead, without(lead.value), scout, talked),
   ], { concurrency: 3 });
 
-  let d = lead.value, claims = weigh(d.claims, ran.ran, checker.value?.verdicts ?? []);
+  let d = lead.value, claims = judged(d);
   const said = yield* code("wishes", async () => told(id, "Lead"));
   const missing = (checker.value?.missing ?? []).slice(0, 3).map((text) => ({ from: "Referee", stance: "dispute", about: "what is missing", text }));
   points = [...talked.points, ...points, ...missing];
@@ -108,7 +131,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
       [ran, checker] = yield* Effect.all([
         test("last", d), referee("referee again", d, checker.thread ? checker : undefined),
       ], { concurrency: 2 });
-      claims = weigh(d.claims, ran.ran, checker.value?.verdicts ?? []);
+      claims = judged(d);
     } else unproven.push(`The Lead did not answer the objections: ${clip(points.map((p) => p.text).join("; "))}`);
   }
   // Still something false in it? The Lead decides again with what was just found, as long as that changes what is false.
@@ -121,24 +144,27 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     [ran, checker] = yield* Effect.all([
       test(`last ${n}`, d), referee(`referee again ${n}`, d, checker.thread ? checker : undefined),
     ], { concurrency: 2 });
-    claims = weigh(d.claims, ran.ran, checker.value?.verdicts ?? []);
+    claims = judged(d);
     before = names(now); now = falseNow();
   }
 
-  if (!checker.value) unproven.push(`Nobody could test the answer: ${clip(checker.reason, 120)}`);
+  const open = claims.filter((c) => c.state === "unsure");
+  if (!checker.value) unproven.push(`${open.length < claims.length ? "The last version was not tested as a whole" : "Nobody could test the answer"}: ${clip(checker.reason, 120)}`);
+  else if (checker.cut) unproven.push("The Referee ran out of time, so not everything was tested.");
   if (ran.problem) notes.push(`The claims' own tests could not run: ${ran.problem}`);
-  unproven.push(...claims.filter((c) => c.state === "unsure").map((c) => `Not shown: ${c.text}`));
+  // The claims themselves say how far each was shown, so here it is only how many.
+  if (open.length) unproven.push(`${open.length} of ${count(claims.length, "claim")} not confirmed by anyone else.`);
   const wrong = claims.filter((c) => c.state === "wrong").map((c) => `${c.text} (${c.how})`);
 
   return yield* code("finish", async () => {
     const ok = !wrong.length;
     const answer = { decision: d.decision, why: d.why, claims, rejected: d.rejected, unsure: d.unsure, next: d.next, ...(ran.proof && { proof: ran.proof }) };
     const out = {
-      branch: "", ok, summary: d.decision, size: "", checks: claims.map((c) => `${c.text}: ${c.state}`), unfinished: [], droppedTests: [],
+      branch: "", ok, summary: d.decision, size: "", checks: claims.map((c) => `${c.text}: ${c.mark}`), unfinished: [], droppedTests: [],
       openFindings: wrong, notes, unproven, answer,
     };
     const sure = ok && !unproven.length;
-    jot({ kind: "decision", text: d.decision, why: clip(`${d.why}${sure ? "" : ` Not shown: ${[...wrong, ...unproven].join("; ")}`}`, 600), by: "the council", proven: sure });
+    jot({ kind: "decision", text: d.decision, why: clip(`${d.why}${sure ? "" : ` Not shown: ${[...wrong, ...open.map((c) => c.text), ...unproven].join("; ")}`}`, 600), by: "the council", proven: sure });
     try { if (share(root, root, id)) notes.push(`New notes are in ${FOLDER}. They go along with your next commit.`); } catch (e) { notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
     log({ type: "phase", phase: "done", plain: "Finished." });
     log({ type: "end", ...out, plain: `${sure ? "" : ok ? "Not all of it could be shown. " : "Part of this did not hold. "}${d.decision}` });

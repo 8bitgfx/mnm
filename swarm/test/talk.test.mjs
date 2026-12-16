@@ -32,10 +32,13 @@ test("a run can be followed by the start of its id, and the outcome names what d
   note("r1", { type: "question", id: "q", title: "Which?", choices: ["A", "B"], state: "open" });
   const said = [], waiting = F.wait("r1", (t) => said.push(t), 5);
   await new Promise((r) => setTimeout(r, 40));
-  note("r1", { type: "end", ok: false, unproven: ["Not shown: Z"], answer: {
-    decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", state: "wrong", how: "it was slow" }], rejected: [], unsure: [], next: [],
+  note("r1", { type: "end", ok: false, unproven: ["Not shown: Z", "Nobody looked twice."], answer: {
+    decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", state: "wrong", mark: "FALSE", how: "it was slow" }, { text: "Z", state: "unsure", mark: "only argued, not tested", how: "a guess" }], rejected: [{ option: "B", why: "old" }], unsure: [], next: [],
   } });
   assert.equal(await waiting, false); assert.equal(said.length, 1);
-  assert.match(F.result("r1"), /PART OF IT DID NOT HOLD[\s\S]*Use A\.[\s\S]*\[FALSE\] A is fast[\s\S]*Not shown: Z/);
+  assert.match(F.result("r1"), /PART OF IT DID NOT HOLD[\s\S]*Use A\.[\s\S]*1 FALSE; 1 only argued[\s\S]*A is fast \(it was slow\)[\s\S]*Nobody looked twice[\s\S]*--full/);
+  assert.doesNotMatch(F.result("r1"), /a guess|Not B|- B:/);
+  const full = F.result("r1", true);
+  assert.match(full, /\[FALSE\] A is fast[\s\S]*\[only argued, not tested\] Z \(a guess\)[\s\S]*- B: old/); assert.doesNotMatch(full, /Not shown: Z/);
   assert.equal(F.findRun("r"), "r1"); assert.throws(() => F.findRun("zz"), /No run starts/);
 });

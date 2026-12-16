@@ -18,7 +18,7 @@ const MARK = {
 const points = (title: string, xs: ReadonlyArray<string>) => (xs.length ? `\n${title}\n${xs.map((x) => `- ${x}`).join("\n")}\n` : "");
 /** The same as text, to paste elsewhere or to hand to the builders. */
 export const asText = (a: Decision) =>
-  `${a.decision}\n\n${a.why}\n${points("Stands on:", a.claims.map((c) => `${c.text} (${MARK[c.state].label.toLowerCase()}: ${c.how})`))}${points("Not chosen:", a.rejected.map((r) => `${r.option}: ${r.why}`))}${points("Not shown:", a.unsure)}${points("Next:", a.next)}`;
+  `${a.decision}\n\n${a.why}\n${points("Stands on:", a.claims.map((c) => `${c.text} (${c.mark ?? MARK[c.state].label.toLowerCase()}: ${c.how})`))}${points("Not chosen:", a.rejected.map((r) => `${r.option}: ${r.why}`))}${points("Not shown:", a.unsure)}${points("Next:", a.next)}`;
 
 export function Answer({ answer, run }: { answer: Decision; run: RunState }) {
   const base = useInspectorUi((s) => s.baseUrl);
@@ -50,6 +50,7 @@ export function Answer({ answer, run }: { answer: Decision; run: RunState }) {
         <div className="m-list" style={{ marginTop: 12 }}>
           {answer.claims.map((c) => {
             const { Icon, color, label } = MARK[c.state];
+            const mark = c.state === "unsure" && c.mark ? `${c.mark.charAt(0).toUpperCase()}${c.mark.slice(1)}. ` : "";
             return (
               <div key={c.text} className="m-row">
                 <span className="m-badge flat" style={{ background: color }} role="img" aria-label={label}>
@@ -57,7 +58,10 @@ export function Answer({ answer, run }: { answer: Decision; run: RunState }) {
                 </span>
                 <span className="grow">
                   {c.text}
-                  <small>{c.how}</small>
+                  <small>
+                    {mark}
+                    {c.how}
+                  </small>
                 </span>
               </div>
             );
