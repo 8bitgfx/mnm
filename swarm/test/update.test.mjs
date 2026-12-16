@@ -16,6 +16,7 @@ const passed = { status: "completed", conclusion: "success" };
 const github = ({ status = "ahead", checks = [passed, passed], sha = NEW } = {}) => async (what) => {
   if (what.startsWith("git/ref")) return { object: { sha } };
   if (what.startsWith("compare/")) { if (status === 404) throw Object.assign(new Error("gone"), { status: 404 }); return { status }; }
+  if (what.startsWith("actions/")) return { workflow_runs: [] };
   return { check_runs: checks };
 };
 const ask = (over = {}, hub) => U.check({ get: github(hub), have: { commit: OLD, clean: true }, failed: null, ...over }).then((r) => r.sha);
@@ -39,6 +40,7 @@ test("takes a newer commit of main whose checks passed, and nothing else", async
 test("a version that passed is taken while a later one is still being checked, or didn't pass", async () => {
   const MID = "c".repeat(40), LOW = "d".repeat(40), all = [LOW, MID, NEW].map((sha) => ({ sha }));
   const hub = (how) => async (what) => (what.startsWith("git/ref") ? { object: { sha: NEW } } : what.startsWith("compare/") ? { status: "ahead", commits: all }
+    : what.startsWith("actions/") ? { workflow_runs: Object.keys(how).filter((k) => how[k] === passed).map((head_sha) => ({ head_sha })) }
     : { check_runs: [how[what.split("/")[1]] ?? { status: "in_progress" }] });
   const take = async (how, over) => (await U.check({ get: hub(how), have: { commit: OLD, clean: true }, failed: null, ...over })).sha;
   const broke = { status: "completed", conclusion: "failure" };
