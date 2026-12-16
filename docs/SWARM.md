@@ -55,9 +55,10 @@ Settings > Every run > Default mode picks which of the two a new job starts as. 
 - **Steps, not percentages.** The number in the ring is steps done of steps known, such as 4/9. Before there is a plan there is no number.
 - **Finished is not verified.** A grey tick means somebody is done. A green shield means the work passed a check that code or another AI ran. A red cross means it failed or didn't hold.
 - **Rest the pointer on an AI** to see its objective and the tool it is using right now (inside T3 Code).
-- **Details**, the list button on top, holds the steps, every check with its proof, what didn't work, who disagreed and how it ended, and what each AI used.
+- **Details**, the list button on top, holds the team, the cost, the steps, every check with its proof, what didn't work, and who disagreed and how it ended.
+- **Team.** Every AI of the run is a small tile, in groups by what they do: who decides, who asks and checks, who builds which part. The number is how long they have been at work, or what they were worth when they are done, or how long they took. Tap a tile for the model, tokens and context. A plus means it was at least that. Two jobs with the same name on the same model are counted as one, so they show their time.
 - **Simple or Full.** An outcome opens in plain words: what to do, why, how sure it is, what next. **Full** has every reason, how it was tested and what was not chosen. A cheap AI, the Explainer, writes the simple version from the finished answer; it decides nothing. Switch it off under Settings > Every run > Explain it simply. Who writes it: Settings > Models per role > Explainer.
-- **Tokens and cost.** For the whole run and for each model: tokens, and what they are worth at API prices. Tap a model to see who ran on it and what each of them used. With a subscription you don't pay that amount. The numbers are T3 Code's own.
+- **Cost.** One bar shows which model the money went to, at API prices. Tap a model to see who ran on it, what each of them used and its tokens. With a subscription you don't pay that amount. "From" means some of it has no count or no price. The numbers are T3 Code's own.
 - **Earlier jobs** are under a finished one, and at the end of Settings. Tap one to open it again.
 
 ## Talk to the team

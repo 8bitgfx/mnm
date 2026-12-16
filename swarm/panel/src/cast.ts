@@ -31,7 +31,7 @@ export interface Orb {
   /** Finished, and others are at work now. */
   readonly quiet: boolean;
 }
-const ALONE = { boss: null, nth: 0, lane: null, quiet: false } as const;
+export const ALONE = { boss: null, nth: 0, lane: null, quiet: false } as const;
 
 const ROLE: Record<string, string> = {
   Questioner: "Asks if this is the right question",
@@ -89,7 +89,7 @@ export function talking(run: RunState): Talk | null {
 }
 
 /** Everyone who has spoken or is thinking, newest word each. */
-function speakers(run: RunState): Orb[] {
+export function speakers(run: RunState): Orb[] {
   const all = new Map<string, Orb>();
   for (const s of run.said) {
     all.set(s.who, {

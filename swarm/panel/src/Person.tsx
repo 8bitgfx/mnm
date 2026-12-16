@@ -8,6 +8,7 @@ import type { RunState } from "./reducer";
 import { Say } from "./Say";
 import { Sheet } from "./Sheet";
 import { dollars, useSpend } from "./Spend";
+import { mates, usedBy } from "./mates";
 import { AiLogo, Long } from "./ui";
 
 function Talk({ who, busy, runId, talk }: { who: string; busy: boolean; runId: string; talk: RunState["talk"] }) {
@@ -42,12 +43,13 @@ function Talk({ who, busy, runId, talk }: { who: string; busy: boolean; runId: s
 export function Person({ orb, run, runId, onClose }: { orb: Orb; run: RunState; runId: string | null; onClose: () => void }) {
   const why = orb.why?.split(":")[0];
   const spend = useSpend(runId, !run.endedAt);
-  const used = spend?.agents.find((a) => a.who === orb.key && a.model === orb.model) ?? spend?.agents.find((a) => a.who === orb.to);
+  const used = usedBy(spend, mates(run, [], spend)).get(orb.key);
   const rows = [
     orb.name ? (["Model", modelName(orb.model)] as const) : null,
     orb.seconds ? (["Time", formatDuration(orb.seconds)] as const) : null,
+    used?.tokens ? (["Tokens", `${used.missing ? "from " : ""}${tokens(used.tokens)}`] as const) : null,
     used?.context ? (["Context", `${tokens(used.context.used)}${used.context.max ? ` of ${tokens(used.context.max)}` : ""}`] as const) : null,
-    used?.usd ? (["Worth at API prices", dollars(used.usd)] as const) : null,
+    used?.usd ? (["Worth at API prices", `${used.missing ? "from " : ""}${dollars(used.usd)}`] as const) : null,
     why ? (["Why this one", why] as const) : null,
   ].filter((r) => r !== null);
   return (

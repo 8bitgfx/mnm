@@ -1,6 +1,6 @@
 // What a run used: tokens and what they are worth, for each model and in total.
 import { ChevronRightIcon } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { tokens } from "./activity";
 import { api } from "./api";
@@ -38,67 +38,77 @@ export const dollars = (usd: number) => (usd > 0 && usd < 0.01 ? "<$0.01" : `$${
 const atLeast = ({ total, missing }: Spend) => missing > 0 || !total.priced;
 export const worthOf = (s: Spend) => `${atLeast(s) ? "from " : ""}${dollars(s.total.usd)}`;
 
-/** A tap on a model shows who ran on it, so that one dear job can't hide in the sum. */
-function Row({ a, spend, most }: { a: ModelSpend; spend: Spend; most: number }) {
-  const size = a.usd ?? 0;
-  const who = whoUsed(spend, a.model);
-  const many = who.length > 1;
-  const sum = (
-    <>
-      <span className="m-split">
-        <b>{modelName(a.model)}</b>
-        <b>{a.missing && !a.tokens ? "not counted" : a.usd === null ? "no price" : `${a.missing ? "from " : ""}${dollars(a.usd)}`}</b>
-      </span>
-      <small className="m-split">
-        <span>
-          {a.used === 1 && who[0] ? who[0].who : `${a.used} ${a.used === 1 ? "AI" : "AIs"}`}
-          {many ? <ChevronRightIcon /> : null}
-        </span>
-        {a.missing && !a.tokens ? null : <span>{tokens(a.tokens)} tokens</span>}
-      </small>
-      <span className="m-fill">
-        <i style={{ width: `${most ? Math.max(1, (size / most) * 100) : 0}%`, background: paletteOf(a.model)[0] }} />
-      </span>
-    </>
-  );
-  return (
-    <li>
-      <AiLogo model={a.model} size={30} />
-      {many ? (
-        <details className="m-who">
-          <summary>{sum}</summary>
-          <ul>
-            {who.map((w, i) => (
-              <li key={i} className="m-split">
-                <span>{w.who}</span>
-                <span>{w.usd === null ? `${tokens(w.tokens)} tokens` : dollars(w.usd)}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : (
-        <div>{sum}</div>
-      )}
-    </li>
-  );
+const apart = (a: string, b: string) => Math.hypot(...[1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)));
+/** A colour for each model that can be told from the others: its company's own, or the next of them when that is taken. */
+export function colorsOf(models: ReadonlyArray<string | null>): string[] {
+  const seen: string[] = [];
+  return models.map((model, i) => {
+    const all = paletteOf(model), color = all.find((c) => seen.every((s) => apart(c, s) > 60));
+    if (color) seen.push(color);
+    return color ?? `color-mix(in oklab, ${all[0]} ${Math.round(75 * 0.88 ** i)}%, var(--m-bg))`;
+  });
 }
 
+const valueOf = (a: ModelSpend) => (a.missing && !a.tokens ? "not counted" : a.usd === null ? "no price" : !a.usd && !a.missing ? "free" : `${a.missing ? "from " : ""}${dollars(a.usd)}`);
+
+/** One bar shows where the money went. A tap on a model shows who ran on it, so that one dear job can't hide in the sum. */
 export function SpendList({ spend }: { spend: Spend | null | undefined }) {
+  const [open, setOpen] = useState<number | null>(null);
   if (spend === undefined) return <p className="m-note left">Counting…</p>;
   if (!spend) return <p className="m-note left">T3 Code's token counts can't be read on this computer.</p>;
   if (!spend.models.length) return <p className="m-note left">Nothing was used yet.</p>;
-  const again = spend.models.reduce((n, a) => n + a.cached, 0) / (spend.total.tokens || 1);
+  const { models, total, missing } = spend;
+  const again = models.reduce((n, a) => n + a.cached, 0) / (total.tokens || 1);
+  const colors = colorsOf(models.map((a) => a.model));
+  // Where nothing costs anything, the tokens are the picture.
+  const size = (a: ModelSpend) => (total.usd ? (a.usd ?? 0) : a.tokens), sum = models.reduce((n, a) => n + size(a), 0);
+  const pick = (i: number) => setOpen(open === i ? null : i);
   return (
     <>
-      <ul className="m-lines">
-        {spend.models.map((a) => (
-          <Row key={a.model} a={a} spend={spend} most={Math.max(...spend.models.map((x) => x.usd ?? 0))} />
+      {sum ? (
+        <div className="m-share" data-open={open !== null || undefined} aria-hidden>
+          {models.map((a, i) =>
+            size(a) ? (
+              <i key={i} data-on={open === i || undefined} style={{ flexGrow: size(a) / sum, background: colors[i] }} onClick={() => pick(i)}>
+                {size(a) / sum > 0.1 ? <AiLogo model={a.model} size={20} /> : null}
+              </i>
+            ) : null,
+          )}
+        </div>
+      ) : null}
+      <div className="m-models">
+        {models.map((a, i) => (
+          <Fragment key={i}>
+            <button type="button" className="m-model" aria-expanded={open === i} title={modelName(a.model)} onClick={() => pick(i)}>
+              <i style={{ background: size(a) ? colors[i] : "var(--m-line)" }} />
+              <span>
+                <b>{modelName(a.model)}</b>
+                <small>
+                  {valueOf(a)} · {a.used}{"\u00a0"}{a.used === 1 ? "AI" : "AIs"}
+                </small>
+              </span>
+            </button>
+            {open === i ? (
+              <ul className="m-who">
+                {whoUsed(spend, a.model).map((w, n) => (
+                  <li key={n} className="m-split">
+                    <span>{w.who}</span>
+                    <span>{w.usd ? dollars(w.usd) : `${tokens(w.tokens)} tokens`}</span>
+                  </li>
+                ))}
+                <li className="m-split">
+                  <span>All of it</span>
+                  <span>{a.tokens ? `${a.missing ? "from " : ""}${tokens(a.tokens)} tokens` : "not counted"}</span>
+                </li>
+              </ul>
+            ) : null}
+          </Fragment>
         ))}
-      </ul>
-      <p className="m-note left">
-        This is what it would cost at API prices. With a subscription you don't pay it extra.
-        {again > 0.5 ? ` ${Math.round(again * 100)}% of the tokens are the AIs reading their own context again, which is cheap.` : ""}
-        {spend.missing ? ` ${spend.missing} ${spend.missing === 1 ? "turn has" : "turns have"} no count, so the real total is higher.` : ""}
+      </div>
+      <p className="m-note left small">
+        At API prices. With a subscription you don't pay it extra.
+        {again > 0.5 ? ` ${Math.round(again * 100)}% of the tokens are cheap re-reading.` : ""}
+        {missing ? ` ${missing} ${missing === 1 ? "turn has" : "turns have"} no count, so it is more.` : ""}
       </p>
     </>
   );
