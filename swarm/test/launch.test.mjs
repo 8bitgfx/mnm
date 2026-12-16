@@ -69,7 +69,8 @@ test("with the user away nothing waits for them, the Lead has to say what it too
   // The agent that started it gets one message: that it is over, with what came out.
   const sent = fs.readFileSync(path.join(process.env.MNM_HOME, "sent.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(sent.map((s) => s[0]), ["a1-b2"]);
-  assert.match(sent[0][1], /^From MnM, not from the user: run .* ended\.[^]*MNM ANSWER[^]*Use A\./);
+  assert.match(sent[0][1], /^From MnM, not from the user: run .* ended\.[^]*MNM ANSWER[^]*run is over[^]*answer now[^]*Use A\./);
+  assert.doesNotMatch(sent[0][1], /is open|can still change/);
   // While it was going on, the draft could be read, marked as one.
   note("r-draft", { type: "start", goal: "g" }); note("r-draft", events.find((e) => e.type === "draft"));
   assert.match(F.result("r-draft"), /still going on[^]*DRAFT[^]*Use A\./);
