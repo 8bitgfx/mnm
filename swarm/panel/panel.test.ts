@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { asText, sureness } from "./src/Answer";
 import { modelName } from "./src/brands";
 import { activityOf, tokens } from "./src/activity";
-import { cast, headline, standing, talking } from "./src/cast";
+import { cast, headline, standing, talking, type Orb } from "./src/cast";
 import { soFar } from "./src/Checking";
 import { milestones, progress } from "./src/milestones";
 import { notesOnce, recordOf } from "./src/record";
@@ -16,7 +16,10 @@ import { endedEarly } from "./src/ended";
 import { whyNot, whyNotStarted } from "./src/failed";
 import { about, allows, change, changesLabel, LEVELS, PARTS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
+import { arrange, NAME, type Scene } from "./src/seats";
 import { between } from "./src/Stage";
+// @ts-expect-error plain JavaScript, without types
+import { crowd } from "./dev/crowd.mjs";
 import { canSend, sentText, stateOf } from "./src/reports";
 import { NEW_JOB, resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
 import { emptyRoles, leave, placeOf, reviewersNow, reviewersPicked, showTour, stepsFor, suggest, usableModels } from "./src/tour";
@@ -110,7 +113,8 @@ describe("the stage and settings", () => {
       reduceEvents([...events.slice(0, 7), { at: t(7), type: "phase", phase: "build" }, { at: t(8), type: "thinking", who: "API manager", model: "m2" }]),
       null,
     );
-    assert.deepEqual(orbs.map((o) => o.state), ["working", "working", "ghost", "ghost"]);
+    assert.deepEqual(orbs.map((o) => [o.name, o.state]), [["API", "working"], ["t1", "ghost"], ["t2", "ghost"], ["Routes", "working"], ["UI", "part"]]);
+    assert.deepEqual(new Set(orbs.slice(1, 4).map((o) => o.boss)), new Set(["API manager"]));
   });
 
   it("switches one model off without dropping patterns for other models", () => {
@@ -237,7 +241,7 @@ describe("finished is not verified", () => {
     { at: t(3), type: "thread", step: "j 0", thread: "workflow:1" },
     { at: t(4), type: "job", job: "j", lane: "a", state: "done", checks },
   ];
-  const orb = (events: SwarmEvent[]) => cast(reduceEvents(events), null)[0]!;
+  const orb = (events: SwarmEvent[]) => cast(reduceEvents(events), null).find((o) => o.key === "j")!;
 
   it("only says passed when a check ran", () => {
     assert.equal(orb(job([])).verdict, null);
@@ -530,13 +534,60 @@ describe("what a model's number is made of", () => {
   });
 });
 
-describe("a build with many jobs", () => {
-  it("shows everyone who is at work, however much is still planned", () => {
-    const tasks = [...Array(25)].map((_, i) => ({ id: `t${i}`, title: `Task ${i}` }));
+describe("the seats on the stage", () => {
+  const look = (n: number, stage: string) => {
+    const run = reduceEvents(crowd(n, stage) as SwarmEvent[]), orbs = cast(run, null);
+    return { orbs, run, scene: arrange(orbs, run.mode) };
+  };
+  const all = [3, 4, 5, 6, 7, 10, 12, 18, 25, 33, 40, 60].flatMap((n) => ["build", "late", "over"].map((stage) => ({ n, stage, ...look(n, stage) })));
+  const who = (o: Orb) => o.state !== "ghost" && o.state !== "part";
+
+  it("count everybody, and drop nobody", () => {
+    for (const { n, stage, orbs, scene } of all) {
+      assert.equal(orbs.filter(who).length, n, `${n} ${stage}`);
+      assert.equal(scene.at.size + scene.more.reduce((k, m) => k + m.count, 0), orbs.length, `${n} ${stage}`);
+      if (n <= 40) assert.equal(scene.more.length, 0, `${n} ${stage} all fit`);
+    }
+  });
+  it("leave room for every logo and every name", () => {
+    for (const { n, stage, orbs, scene } of all) {
+      const box = [...[...scene.at].map(([key, p]) => ({ key, ...p })), ...scene.more.map((m) => ({ ...m, key: "more" }))].flatMap((p) => {
+        const o = orbs.find((x) => x.key === p.key), h = p.size / 2, wide = (o?.lane !== null ? NAME.lane : NAME.wide) / 2;
+        const logo = { of: p.key, l: p.x - h, r: p.x + h, t: p.y - h, b: p.y + h };
+        // The middle seats at the top and the bottom are for short names: a council role is never longer than "Questioner".
+        const half = o?.lane === null ? Math.min(wide, 1 + o.name.length * 0.95) : wide;
+        return o && !o.boss && scene.tall > 100 ? [logo, { of: p.key, l: p.x - half, r: p.x + half, t: p.y + h + 1, b: p.y + h + NAME.high }] : [logo];
+      });
+      for (const a of box) {
+        assert.ok(a.l >= 0 && a.r <= 100 && a.t >= 50 - scene.tall / 2 && a.b <= 50 + scene.tall / 2, `${n} ${stage}: ${a.of} is inside`);
+        for (const b of box) assert.ok(a.of === b.of || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t, `${n} ${stage}: ${a.of} and ${b.of}`);
+      }
+    }
+  });
+  it("stay the same when somebody joins", () => {
+    for (const n of [4, 5, 12, 25, 40]) {
+      const events = crowd(n, "over") as SwarmEvent[];
+      let was: Scene | null = null;
+      events.forEach((_, i) => {
+        const run = reduceEvents(events.slice(0, i + 1)), now = arrange(cast(run, null), run.mode);
+        // The one time it does move is when the first one gets people of their own, and the circle makes room.
+        if (was && was.tall === now.tall && was.at.size) for (const [key, p] of was.at) if (now.at.has(key)) assert.deepEqual(now.at.get(key), p, `${n}: ${key} moved at ${events[i]!.type}`);
+        was = now;
+      });
+    }
+  });
+  it("show everyone who is at work first, when a part is too big", () => {
+    const tasks = [...Array(60)].map((_, i) => ({ id: `t${i}`, title: `Task ${i}` }));
     const job = (i: number, state: string): SwarmEvent => ({ at: t(i + 3), type: "job", job: `t${i}`, lane: "a", label: `Task ${i}`, state });
-    const orbs = cast(reduceEvents([{ at: t(0), type: "start", goal: "g" }, { at: t(1), type: "plan", lanes: [{ id: "a", tasks }] }, { at: t(2), type: "phase", phase: "build" }, ...[0, 1, 2].map((i) => job(i, "working")), ...[3, 4].map((i) => job(i, "done"))]), null);
-    assert.equal(orbs.length, 14);
-    assert.deepEqual([orbs.filter((o) => o.state === "working").length, orbs.filter((o) => o.state === "done").length], [3, 2]);
+    const orbs = cast(reduceEvents([{ at: t(0), type: "start", goal: "g" }, { at: t(1), type: "plan", lanes: [{ id: "a", tasks }] }, { at: t(2), type: "phase", phase: "build" }, ...[50, 51, 52].map((i) => job(i, "working")), ...[3, 4].map((i) => job(i, "done"))]), null);
+    const scene = arrange(orbs, "build"), seen = orbs.filter((o) => scene.at.has(o.key));
+    assert.deepEqual([seen.filter((o) => o.state === "working").length, seen.filter((o) => o.state === "done").length], [3, 2]);
+    assert.equal(seen.length + scene.more[0]!.count, 61);
+  });
+  it("lets those who are finished step back, but not who leads or talks", () => {
+    const { orbs } = look(25, "build"), quiet = (key: string) => orbs.find((o) => o.key === key)!.quiet;
+    assert.deepEqual(["Questioner", "Scout", "Harsh test writer", "Email manager", "t0", "t16"].map(quiet), [true, true, false, false, true, false]);
+    assert.ok(look(25, "over").orbs.every((o) => !o.quiet));
   });
 });
 
