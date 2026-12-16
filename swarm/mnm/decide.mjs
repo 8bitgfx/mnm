@@ -88,7 +88,7 @@ export function weigh(claims, ran, verdicts) {
 const without = ({ plain, rulings, worktree, tests, ...d }) => d;
 const HELPERS = 3; // experiments at once
 
-export const decide = ({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, others, early: tellEarly }) => Effect.gen(function* () {
+export const decide = ({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, others }) => Effect.gen(function* () {
   const { root, main, config } = start, modes = config.council;
   const unproven = [], notes = [];
 
@@ -107,9 +107,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   }));
   const answering = yield* Effect.cached(Effect.gen(function* () {
     if (auto) yield* sizing;
-    const lead = yield* read("lead", "council", "Lead", B.advise({ goal, left: start.left.map((x) => x.text) }), Shape.Decision);
-    if (lead.value) yield* tellEarly(lead.value);
-    return lead;
+    return yield* read("lead", "council", "Lead", B.advise({ goal, left: start.left.map((x) => x.text) }), Shape.Decision);
   }));
 
   const keep = proofDir(id), known = new Map(), theirs = new Set(); // where the Referee and the helpers worked
@@ -138,9 +136,13 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   const tries = (lead) => Effect.all((lead.value.tests ?? []).slice(0, HELPERS).map((t, i) => Effect.gen(function* () {
     const r = yield* read(`try ${i + 1}`, "worker", `Helper ${i + 1}`, B.tryOut({ test: t, goal, decision: lead.value.decision }), Shape.Tried, { difficulty: "hard", timeout: "12 minutes", say: (v) => v.found });
     if (r.value?.worktree) theirs.add(r.value.worktree);
-    if (!r.value || r.value.result === "unclear") unproven.push(`An experiment settled nothing: ${short(t.ask, 160)}${r.value ? ` (${short(r.value.found, 200)})` : ""}`);
-    else if (r.value.result === "for") notes.push(`An experiment backs the answer: ${r.value.found}`);
-    return r.value?.result === "against" ? [{ from: `Helper ${i + 1}`, stance: "dispute", about: "an experiment", text: `${t.ask} ${r.value.found}` }] : [];
+    const { result = "unclear", weight, found } = r.value ?? {};
+    // A toy test can't speak against a method, and neither can it show that the method works.
+    const tiny = weight === "thin" && result !== "unclear";
+    if (tiny) unproven.push(`An experiment was too small to say: ${short(t.ask, 160)} (${short(found, 200)})`);
+    else if (result === "unclear") unproven.push(`An experiment settled nothing: ${short(t.ask, 160)}${found ? ` (${short(found, 200)})` : ""}`);
+    else if (result !== "against") notes.push(`${result === "less" ? "An experiment backs the answer, though less than hoped" : "An experiment backs the answer"}: ${found}`);
+    return result === "against" && !tiny ? [{ from: `Helper ${i + 1}`, stance: "dispute", about: "an experiment", text: `${t.ask} ${r.value.found}` }] : [];
   })), { concurrency: HELPERS });
   // The test of the answer starts as soon as there is one. The Scout looks around next to it. Only the Referee waits for what the user said.
   const testing = Effect.gen(function* () {

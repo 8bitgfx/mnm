@@ -240,6 +240,8 @@ const DECISION = `- decision: what to do, at most 40 words, in words someone out
 - unsure: what nobody here could show, and what would settle it. First what would change the decision.
 - next: what to do, in order, one step each: at most 4. If they asked for a plan or a design, this is the place for it: as many steps as it takes, each with its exact files, settings, numbers and stop conditions. A step that deletes, overwrites or publishes something, or spends money, starts with "Needs your OK:", says how much, and names the way that keeps everything, if there is one.
 - worktree: the output of \`git rev-parse --show-toplevel\`.`;
+/** Toy tests and near misses were taken for failures. It cuts both ways, so that it is no excuse either. */
+const WEIGH = "Weigh a result by what its test could show. A tiny test, such as a model trained on next to nothing, shows neither that a method fails nor that it works: that is too small to say. A result somewhat below what was hoped, but clearly better than what is there now, is a success: say by how much it missed.";
 const OWN_COPY = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/. Don't commit, push, switch branches or touch other folders.";
 const TRY_IT = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/, so try things out there: a quick test beats an opinion. Don't commit, push, switch branches or touch other folders.";
 
@@ -252,6 +254,7 @@ ${goal}
 
 Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. You decide; you don't build or run experiments. A look or a one-line command is fine. What could flip the decision and isn't known yet goes in tests: helpers run them right away, side by side, and you hear what speaks against your answer. What takes them longer than about ten minutes goes in next as the test that settles it best, or in unsure. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
 Measure what the person will notice, in the form they get it. A number on a stand-in (a flat picture of a 3D model, a toy input) doesn't show it: check a few of the real thing too. If the answer changes code or a process, follow it to the end: does a later step undo it?
+${WEIGH} So never drop an option over a toy test or a near miss.
 ${left.length ? `\n# Left open by earlier runs (only if it matters here)\n${said(left)}\n` : ""}
 ${OWN_COPY}
 
@@ -259,8 +262,8 @@ Return:
 ${DECISION}
 - tests: at most 3 experiments for the helpers, the one that could change most first. None is fine. A helper is fast and literal: it sees only what you write here, does exactly that and decides nothing itself. Open the files you name first, so that every path, function and option is real. For each:
   - ask: what to find out, as one question
-  - steps: what to do, in order, so exact that two people would do the same: the file and function, the command or the code to write, which inputs and how many, what to measure and how. No "check whether" or "try some".
-  - against: the result that speaks against your answer, as a number or a fact someone can see. Set it now, before anyone knows the result.
+  - steps: what to do, in order, so exact that two people would do the same: the file and function, the command or the code to write, which inputs and how many, what to measure and how, and what to compare it with. Big enough to show the effect; if that takes too long, it belongs in next. No "check whether" or "try some".
+  - against: the result that would change your answer, as a number or a fact someone can see, such as no better than what is there now. Not your hopes: what only misses those is no failure. Set it now, before anyone knows the result.
   - careful: only if there is one: the mistake that would give a wrong result here, and how to notice it.`;
 
 /** `only`: the numbers of the claims to check, when the others were already found true. */
@@ -280,6 +283,7 @@ Someone is waiting for this. Start with the claims the decision stands on. For e
 2. If so, it held. If it is true but carries less than the decision makes of it (rare, too small to notice, only shown on a stand-in), say that in but. Go to the next claim.
 3. If you doubt it, run one quick test that could show it is false, two minutes at most. No answer from that? Then it is unclear. Go on.
 
+${WEIGH} So a number that is a little off doesn't break a claim: it held, with the right number in how. And "this doesn't work", shown only by a toy test, is unclear.
 Don't redo the Lead's research, start long jobs, try other ideas or improve the answer: others do that. A right number in loose words holds; say in how what is loose. Stop when each claim has a verdict.
 ${TRY_IT}
 
@@ -320,7 +324,8 @@ ${TRY_IT}
 Put your script in mnm-proof/. Don't judge the rest of the answer.
 
 Return:
-- result: against (what is written above happened), for (it did not) or unclear
+- result: against (what is written above happened), for (it did not), less (it did not, but it fell short of what the answer hopes for) or unclear
+- weight: solid, or thin if the test was too small to show it either way (next to no data or training, a handful of cases, an effect within the noise)
 - found: the answer to the question, at most 40 words: the one or two numbers that settle it, and the script that shows them
 - worktree: the output of \`git rev-parse --show-toplevel\``;
 

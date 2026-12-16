@@ -32,7 +32,7 @@ Run it from the project folder, or add `--project <folder>`. `ask` sees the unsa
 ## Work alongside it
 
 1. Start the run. It prints `MNM RUN <id> STARTED`.
-2. In a T3 Code thread, start it with `--wake`: you get a message with the first answer while it is being tested, and one when it ends, so go on with your own work or finish your turn. Elsewhere, run `MNM wait <id> --for 90` as a background command, with fewer minutes than your shell allows. Exit code 2 means it is still going: run it again.
+2. In a T3 Code thread, start it with `--wake`: you get one message with the outcome when it ends, so go on with your own work or finish your turn. Elsewhere, run `MNM wait <id> --for 90` as a background command, with fewer minutes than your shell allows. Exit code 2 means it is still going: run it again.
 3. `MNM status <id>` says who is at work right now, and `MNM result <id>` gives a question's draft so far. Don't poll them. A draft is not the answer yet.
 
 While it runs, the question you handed over is open. Don't give the user your own yes or no on it, and don't agree to spend money on it: say that MnM is still testing it. What one AI of the council says in `status`, or anywhere before the end, is that AI's view and not MnM's: don't pass it on as "MnM thinks". If you said something earlier that the outcome contradicts, tell the user so in your first sentence.
