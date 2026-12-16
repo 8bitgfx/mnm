@@ -33,7 +33,7 @@ import { loadBenchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
 import { t3Async } from "./mnm/t3.mjs";
 import { OWN_WORDS, told } from "./mnm/talk.mjs";
 import { ready } from "./mnm/tools.mjs";
-import { wake, wakeEarly } from "./mnm/wake.mjs";
+import { wake } from "./mnm/wake.mjs";
 
 const { workflow, agent, ask, sleep, step, title, stop } = T3;
 
@@ -443,7 +443,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const simply = (end) => (config.simple ? explain({ run: id, goal, project: home, outcome: outcomeOf(end), code, pick: pickExplainer(config, code) }) : Effect.succeed(null));
 
   if (config.mode === "plan") {
-    const out = yield* decide({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, others, early: (d) => (payload.wake ? code("early answer", () => wakeEarly(payload.wake, id, d)) : Effect.void) });
+    const out = yield* decide({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, others });
     return out.failed ? yield* stop(out.failed) : out;
   }
 

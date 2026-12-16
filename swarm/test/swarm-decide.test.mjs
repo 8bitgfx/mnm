@@ -175,5 +175,12 @@ test("helpers run the Lead's experiments, and only a result against the answer g
   assert.doesNotMatch(t3.seen.find((s) => s.name === "referee").brief, /Four\?/);
   assert.match(out.notes.join(), /backs the answer: It took 3 ms/); assert.match(out.unproven.join(), /settled nothing: Three\?/);
   assert.ok(fs.existsSync(path.join(out.answer.proof, "against.mjs")));
+  // A toy test condemns nothing, and a near miss is no failure: neither makes the Lead think again.
+  const weak = await swarm({
+    lead, referee: held("held"), "try 1": ({ dir }) => ({ result: "against", weight: "thin", found: "Worse after 10 steps.", worktree: dir }),
+    "try 2": ({ dir }) => ({ result: "less", weight: "solid", found: "8% better, not 10%.", worktree: dir }), "try 3": tried("for", "Fine."),
+  }, { "Round?": "You decide" }, plan);
+  assert.ok(!weak.names.includes("settle"));
+  assert.match(weak.out.unproven.join(), /too small to say: One\? \(Worse after 10/); assert.match(weak.out.notes.join(), /less than hoped: 8% better/);
   assert.equal(events.find((e) => e.type === "said" && e.who === "Helper 1").role, "worker");
 });
