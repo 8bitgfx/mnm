@@ -9,7 +9,7 @@ import { git } from "./shell.mjs";
 import { stems } from "./words.mjs";
 
 const MOST = 12; // projects, the latest first
-const LEARNED = new Set(["decision", "deadend", "gotcha", "result"]);
+const LEARNED = new Set(["decision", "deadend", "gotcha", "result", "experiment"]);
 
 /** The repository behind a folder, the same for every copy of it. Null when there is none. */
 const repoOf = async (dir) => {

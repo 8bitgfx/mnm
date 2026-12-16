@@ -504,3 +504,21 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-pic-answer em { height: 5px; border-radius: 3px; background: var(--m-dim); opacity: 0.45; }
 .m-row > svg.lead { flex: none; width: 20px; height: 20px; color: var(--m-dim); }
 .m-split > b:last-child { flex: none; white-space: nowrap; }
+
+/* The library */
+.m-lib-door { margin-top: 12px; }
+.m-lib-groups { margin-top: 20px; }
+.m-lib-groups .m-list { margin: 0 -16px; background: none; }
+.m-two { -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.m-end { flex: none; width: 16px; height: 16px; color: var(--m-dim); }
+.m-nobody { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 20%; background: var(--m-fill); color: var(--m-dim); }
+.m-nobody svg { width: 14px; height: 14px; }
+.m-find { align-items: center; margin-bottom: 14px; padding: 6px 14px; }
+.m-find svg { flex: none; width: 16px; height: 16px; color: var(--m-dim); }
+.m-find input { flex: 1; min-width: 0; min-height: 34px; border: 0; outline: none !important; background: none; color: inherit; font: inherit; }
+.m-find input::placeholder { color: var(--m-dim); }
+.m-lib-title { margin-bottom: 14px !important; font-weight: 600; overflow-wrap: anywhere; }
+.m-lib-who { display: flex; align-items: center; gap: 10px; min-height: 30px; font-size: 14px; color: var(--m-dim); }
+.m-lib-who .m-end { margin: 0 5px; }
+.m-lib-body { margin-top: 14px; font-size: 14px; }
+.m-lib-files { margin: 0 2px !important; padding: 0 !important; list-style: none; font-size: 14px; color: var(--m-dim); overflow-wrap: anywhere; }

@@ -1,4 +1,5 @@
-// The project's notebook: goals, decisions, dead ends, gotchas and results, kept across jobs, runs and models.
+// The project's notebook: goals, plans, experiments, decisions, dead ends and results, kept across jobs, runs and models.
+// Each is one line, with a full text behind it where there is more to say, how it ended and what it came from. library.mjs opens them.
 // Code writes what it saw happen. An agent may only suggest a gotcha, and that stays marked as a claim.
 // Nobody reads the whole book: `recall` picks what fits the files and words of the job, within a size limit.
 import crypto from "node:crypto";
@@ -29,16 +30,33 @@ const now = () => new Date().toISOString();
 
 export const KINDS = {
   goal: "what the user wanted", decision: "decided", deadend: "tried, did not work", gotcha: "watch out", result: "how a run ended", open: "left open",
+  plan: "a plan", experiment: "an experiment", work: "work that was done", source: "found by a Scout", mistake: "a mistake a review found",
   rule: "the user's rule", // see rules.mjs; every agent gets these in full, so recall leaves them out
 };
+
+/** How something ended. */
+export const ENDS = { works: "works", less: "works less than hoped", failed: "failed", thin: "not tested enough to say", open: "left open" };
 
 /** The same note has the same id, whoever wrote it. */
 export const idOf = (kind, text) => `n_${hash(`${kind}|${text.toLowerCase()}`)}`;
 /** Everything ever written on this computer, also what was taken back. */
 export const history = (root) => jsonLines(readText(bookFile(root)));
 
+const MOST = 30000; // characters of one full text
+const textFile = (root, print) => path.join(path.dirname(bookFile(root)), "texts", `${print}.txt`);
+/** The full texts lie next to the book, so that reading the book stays quick. They never leave this computer. */
+function keepText(root, full) {
+  const text = String(full).trim().slice(0, MOST), print = hash(text, 16), at = textFile(root, print);
+  fs.mkdirSync(path.dirname(at), { recursive: true });
+  if (!fs.existsSync(at)) fs.writeFileSync(at, text);
+  return print;
+}
+/** Everything there is to say about a note, or "" when its line says it all. */
+export const fullText = (root, n) => (/^[0-9a-f]{16}$/.test(n.full ?? "") ? readText(textFile(root, n.full)) : "");
+
 /**
- * n: { kind, text, why?, files?, by, run, proven }. `proven` is for what code or the user established.
+ * n: { kind, text, why?, full?, files?, by, model?, run, proven, end?, from? }. `proven` is for what code or the user established.
+ * `end` is one of ENDS, `from` the ids of what it came from, `here` keeps it out of the repository.
  * The same note twice becomes one that was seen twice. `blobs` (file -> git id) shows later whether its files changed.
  */
 export function write(root, n, blobs = {}) {
@@ -49,13 +67,18 @@ export function write(root, n, blobs = {}) {
   const id = idOf(n.kind, text);
   fs.mkdirSync(path.dirname(bookFile(root)), { recursive: true });
   append(root, {
-    id, at: now(), kind: n.kind, text, why: flat(n.why, 300) || undefined, files, by: n.by, run: n.run, proven: !!n.proven,
+    id, at: now(), kind: n.kind, text, why: flat(n.why, 300) || undefined, files, by: n.by, model: n.model, run: n.run, proven: !!n.proven,
+    end: Object.hasOwn(ENDS, n.end ?? "") ? n.end : undefined, from: n.from?.length ? [...new Set(n.from)].filter((x) => x !== id).slice(0, 12) : undefined,
+    here: n.here || undefined, full: String(n.full ?? "").trim().length > text.length ? keepText(root, n.full) : undefined,
     blobs: Object.fromEntries(files.filter((f) => blobs[f]).map((f) => [f, blobs[f]])), mnm: version() ?? undefined,
   });
   return id;
 }
 
 export const forget = (root, id, why) => append(root, { op: "forget", id, why: flat(why, 200), at: now() });
+
+/** How something ended that was written down while it was still open. */
+export const ended = (root, id, end) => append(root, { op: "end", id, end, at: now() });
 
 /** An agent found out that a note is wrong. It stays, marked, until someone settles it: the agent may be the one who is wrong. */
 export const dispute = (root, id, why, by) => append(root, { op: "dispute", id, why: flat(why, 200), by, at: now() });
@@ -72,12 +95,14 @@ export function own(root) {
   for (const n of history(root)) {
     if (n.op === "forget") { book.delete(n.id); continue; }
     if (n.op === "dispute") { if (book.has(n.id)) book.get(n.id).disputed = `${n.why} (${n.by})`; continue; }
-    if (!KINDS[n.kind]) continue;
+    if (n.op === "end") { if (book.has(n.id) && Object.hasOwn(ENDS, n.end)) book.get(n.id).end = n.end; continue; }
+    if (!Object.hasOwn(KINDS, n.kind ?? "")) continue;
     const old = book.get(n.id);
     book.delete(n.id); // newest last
     // Replayed steps write the same note again: one run counts once.
     const runs = new Set([...(old?.runs ?? []), n.run]);
-    book.set(n.id, { ...n, disputed: old?.disputed, proven: n.proven || !!old?.proven, runs: [...runs], seen: runs.size });
+    const from = [...new Set([...(old?.from ?? []), ...(n.from ?? [])])];
+    book.set(n.id, { ...n, full: n.full ?? old?.full, end: n.end ?? old?.end, from, disputed: old?.disputed, proven: n.proven || !!old?.proven, runs: [...runs], seen: runs.size });
   }
   return [...book.values()];
 }
@@ -95,6 +120,15 @@ const SEES = {
   build: ["decision", "deadend", "gotcha"],
   judge: ["goal", "decision"],
 };
+/** What the library has for them on top of that. Nothing for those who judge: only what the user said. */
+const SHELF = { plan: ["plan", "experiment", "work", "source", "mistake", "open"], build: ["experiment", "work", "source", "mistake"], judge: [] };
+/** The one place that says who may see a note: in a brief, as a suggestion, or when they ask for it. Somebody unknown gets what a judge gets. */
+export function maySee(n, as, brief = false) {
+  const who = Object.hasOwn(SEES, as ?? "") ? as : "judge";
+  if (!SEES[who].includes(n.kind) && (brief ? !(who === "plan" && n.shared && n.kind === "open") : !SHELF[who].includes(n.kind))) return false;
+  // A builder has the plan of this run. Conclusions of earlier ones would only pull against it.
+  return who === "judge" ? n.by === "the user" && !n.shared : !(who === "build" && (isAnswer(n) || isRuling(n)));
+}
 
 /** Says nothing to anybody: a run that was stopped, a try that never started. */
 const EMPTY = /^Stopped before it was finished\b|: Nothing was changed\.?$/;
@@ -110,11 +144,11 @@ const isRuling = (n) => n.kind === "decision" && /^the Lead\b/.test(n.by ?? "");
 const alike = (a, b) => { const few = Math.min(a.size, b.size); return few > 3 && [...a].filter((w) => b.has(w)).length / few >= 0.6; };
 
 /** The notes that matter for a job, best first, as text of at most `size` characters. */
-export function recall(root, { as, text = "", files = [], blobs = null, size = 1800, skipRun } = {}) {
-  const book = all(root).filter((n) => (SEES[as].includes(n.kind) || (as === "plan" && n.shared && n.kind === "open")) && n.run !== skipRun && (as !== "judge" || n.by === "the user") && stands(n, root)
-    // A builder has the plan of this run. Conclusions of earlier ones would only pull against it.
-    && !(as === "build" && (isAnswer(n) || isRuling(n))));
-  if (!book.length) return "";
+export const recall = (root, o) => recalled(root, o).map((x) => x.line).join("\n");
+/** The same with the id of each, so that nobody is pointed to what is in their brief already: [{ id, line }]. */
+export function recalled(root, { as, text = "", files = [], blobs = null, size = 1800, skipRun } = {}) {
+  const book = all(root).filter((n) => maySee(n, as, true) && n.run !== skipRun && stands(n, root));
+  if (!book.length) return [];
   const want = words(`${text} ${files.join(" ")}`), mine = new Set(files.map(norm));
   const dirs = new Set([...mine].map((f) => path.posix.dirname(f)).filter((d) => d !== "."));
   const has = book.map((n) => words(`${n.text} ${n.why ?? ""} ${n.files.join(" ")}`));
@@ -144,11 +178,11 @@ export function recall(root, { as, text = "", files = [], blobs = null, size = 1
     const line = asLine(n, changed, as === "build");
     if (line.length + 1 > left) continue;
     left -= line.length + 1;
-    out.push(line);
+    out.push({ id: n.id, line });
     told.push({ kind: n.kind, words: mine });
   }
   if (answer && told[0]?.words === answer.words) out.push(out.shift());
-  return out.join("\n");
+  return out;
 }
 
 /** A builder also gets the note's id, to say which one is wrong. */

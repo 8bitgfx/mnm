@@ -48,6 +48,8 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `POST /api/runs/:id/cancel` | Cancels it |
 | `POST /api/runs/:id/resume` | Sets a paused run going now |
 | `POST /api/runs/:id/answer` | `{ wait, choice, reason?, always? }` answers a question. 400 when `choice` is none of its choices, 409 when nobody reads the answer any more: the time was up, it was answered, or the run is over |
+| `GET /api/library?project=<folder>` | `{ project, entries: [{ id, kind, end, text, why, by, model, run, at, files, proven, shared, disputed, from }] }`, newest first, at most 600, without the user's rules. `kind`: `goal`, `decision`, `deadend`, `gotcha`, `result`, `open`, `plan`, `experiment`, `work`, `source`, `mistake`. `end`: `works`, `less`, `failed`, `thin` (too small a test to say), `open` or null. `from`: ids of entries it came from |
+| `GET /api/library?project=<folder>&id=<id>` | `{ id, full, opened }`: the full text, and how often agents opened it. 404 when it is gone |
 | `GET /api/rules?project=<folder>` | `{ project, rules: [{ id, text, at }] }`, oldest first |
 | `POST /api/rules`, `POST /api/rules/remove` | `{ project, text }` adds a rule, `{ project, id }` removes one. Both return the new list |
 | `GET /api/models` | `{ providers: [{ id, name, enabled, quota: { left, resetsAt, label } \| null }], models: [{ id, name, provider, family, free, local?, efforts, quota, benchmarks, record }], picks: { council, manager, easy, medium, hard } }`. `local` is `on` or `off` for a model on the user's own computer. Each pick list is the ranked shortlist: `[{ id, score, effort, why }]` |
