@@ -2,7 +2,7 @@ import { ListChecksIcon, MessageCircleIcon, PanelRightCloseIcon, SettingsIcon } 
 import { useState } from "react";
 
 import { gapsOf, issuesOf, News } from "./Cards";
-import { cast, headline, type Orb } from "./cast";
+import { cast, headline, talking, type Orb } from "./cast";
 import { Chat } from "./Chat";
 import { Compose } from "./Compose";
 import { Details } from "./Details";
@@ -17,6 +17,8 @@ import { Settings } from "./Settings";
 import { Still } from "./Still";
 import { Sheet } from "./Sheet";
 import { Stage } from "./Stage";
+import { Group } from "./Choices";
+import { Examples } from "./Examples";
 import { Tour } from "./FirstRun";
 import { showTour } from "./tour";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
@@ -90,7 +92,8 @@ export function PanelBody() {
       <Jobs />
       {touring ? <Tour first={first} models={models} config={config} onEnd={() => setAsked(false)} /> : null}
       <div className="m-scroll m-main" hidden={touring}>
-        <Stage orbs={orbs} value={value} mood={down ? "rest" : mood} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} />
+        <div className="m-board" data-mood={down ? "rest" : mood}>
+        <Stage orbs={orbs} value={value} mood={down ? "rest" : mood} talk={talking(run)} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} />
         <p className="m-legend" data-on={run.startedAt ? "" : undefined} aria-hidden={!run.startedAt}>
           {stepsOf(value).map((s) => (
             <span key={s.key}>
@@ -99,6 +102,7 @@ export function PanelBody() {
             </span>
           ))}
         </p>
+        </div>
         {down ? (
           <section className="m-card">
             <p style={{ fontWeight: 600 }}>{waking ? "One moment" : "Wake it up"}</p>
@@ -130,6 +134,11 @@ export function PanelBody() {
           <>
             {run.still ? <Still still={run.still} runId={runId} /> : null}
             <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />
+          </>
+        ) : !starting && !runId ? (
+          <>
+            <Group name="Try one of these" />
+            <Examples />
           </>
         ) : null}
         {news && !down ? <p className="m-when">{news}</p> : null}
