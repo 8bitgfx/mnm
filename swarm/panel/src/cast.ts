@@ -1,9 +1,11 @@
-// Who is on stage, where they stand, and what the panel says. Pure.
+// Who is on stage, who works for whom, and what the panel says. Pure. Where they sit: seats.ts.
 import { endedEarly } from "./ended";
 import { jobCounts, openQuestions, type JobStatus, type RunState } from "./reducer";
+import { PARTS } from "./seats";
 import type { ModelsResponse } from "./types";
 
-export type OrbState = "ghost" | JobStatus;
+/** "stopped" was still at work when the run ended. A "ghost" is a planned job nobody has started, a "part" a piece of the build that has no manager of its own (yet). */
+export type OrbState = "ghost" | "part" | "stopped" | JobStatus;
 export interface Orb {
   readonly key: string;
   readonly name: string;
@@ -20,17 +22,16 @@ export interface Orb {
   readonly said: string | null;
   readonly why: string | null;
   readonly seconds: number | null;
-  /** Percent of the stage. */
-  readonly x: number;
-  readonly y: number;
+  /** The key of the one they work for, or null for somebody with a role of their own. */
+  readonly boss: string | null;
+  /** Their number among those who work for the same one. It never changes during a run. */
+  readonly nth: number;
+  /** Which part of the build they lead. */
+  readonly lane: number | null;
+  /** Finished, and others are at work now. */
+  readonly quiet: boolean;
 }
-type Draft = Omit<Orb, "x" | "y"> & { readonly lane?: string };
-
-const at = (d: Draft, turn: number, r: number): Orb => ({
-  ...d,
-  x: 50 + r * Math.sin(turn * 2 * Math.PI),
-  y: 50 - r * Math.cos(turn * 2 * Math.PI),
-});
+const ALONE = { boss: null, nth: 0, lane: null, quiet: false } as const;
 
 const ROLE: Record<string, string> = {
   Questioner: "Asks if this is the right question",
@@ -69,6 +70,8 @@ export function standing(o: Orb): string {
   if (o.state === "working") return "Working";
   if (o.state === "retrying") return "Fixing what the checks found";
   if (o.state === "failed") return "Could not finish";
+  if (o.state === "stopped") return "Stopped before it was finished";
+  if (o.state === "ghost") return "Not started yet";
   if (o.verdict === "passed") return "Finished, and its work passed the checks";
   if (o.verdict === "wrong") return "Finished, but part of its work didn't hold";
   return !o.big || makes(o.key) ? "Finished. Its work isn't confirmed" : "Finished";
@@ -86,10 +89,11 @@ export function talking(run: RunState): Talk | null {
 }
 
 /** Everyone who has spoken or is thinking, newest word each. */
-function speakers(run: RunState): Draft[] {
-  const all = new Map<string, Draft>();
+function speakers(run: RunState): Orb[] {
+  const all = new Map<string, Orb>();
   for (const s of run.said) {
     all.set(s.who, {
+      ...ALONE,
       key: s.who,
       name: shortName(s.who),
       to: s.who,
@@ -107,6 +111,7 @@ function speakers(run: RunState): Draft[] {
   for (const t of run.thinking) {
     const old = all.get(t.who);
     all.set(t.who, {
+      ...ALONE,
       key: t.who,
       name: shortName(t.who),
       to: t.who,
@@ -124,76 +129,92 @@ function speakers(run: RunState): Draft[] {
   return [...all.values()];
 }
 
-const RANK: Record<OrbState, number> = { working: 0, retrying: 0, failed: 1, done: 2, ghost: 3 };
-/** At most `n`, in the order they came: whoever is at work first, then the latest to finish, and only then what is still to come. */
-function most(all: ReadonlyArray<Draft>, n: number): Draft[] {
-  if (all.length <= n) return [...all];
-  const place = new Map(all.map((d, i) => [d, d.state === "ghost" ? i : -i]));
-  const keep = new Set(all.toSorted((a, b) => RANK[a.state] - RANK[b.state] || place.get(a)! - place.get(b)!).slice(0, n));
-  return all.filter((d) => keep.has(d));
-}
+/** Not an AI: it holds the place of a manager, and the name of the part. */
+const part = (key: string, name: string, lane: number | null): Orb => ({
+  ...ALONE,
+  key,
+  name,
+  lane,
+  to: null,
+  model: null,
+  state: "part",
+  verdict: null,
+  thread: null,
+  big: true,
+  doing: "One part of the work",
+  said: null,
+  why: null,
+  seconds: null,
+});
 
-/** Only those who matter now: the council while thinking, the builders while building. */
+/** Everyone who had a hand in it, each boss followed by those who work for them. */
 export function cast(run: RunState, models: ModelsResponse | null): Orb[] {
   if (!run.startedAt) return team(models);
-  const building = run.phase === "build" || run.phase === "join";
-  const inner = most(speakers(run).filter((s) => (building ? isManager(s.key) || s.state === "working" : !isManager(s.key))), 6);
+  const bosses = new Map<string, Orb>(), teams = new Map<string, Orb[]>();
+  const join = (boss: string, o: Orb, nth?: number) => {
+    const all = teams.get(boss) ?? [];
+    teams.set(boss, [...all, { ...o, boss, nth: nth ?? Math.max(-1, ...all.map((x) => x.nth)) + 1 }]);
+  };
+  const later: (() => void)[] = [];
+  let managers = run.mode === "build" ? run.lanes.length : 0;
+  for (const s of speakers(run)) {
+    const base = s.key.replace(/ \d+$/, "");
+    const known = run.lanes.findIndex((l) => l.id === laneOf(s.key, run));
+    const lane = !isManager(s.key) ? null : known >= 0 ? known : managers++;
+    if (base === "Helper" || (lane !== null && lane >= PARTS)) later.push(() => join("Lead", s));
+    else if (bosses.has(base)) later.push(() => join(base, s));
+    // The first of several reviewers sits in the Reviewer's seat, the others by them.
+    else bosses.set(base, { ...s, lane });
+  }
+  const bossOf = new Map<string, string>();
+  if (run.mode === "build") {
+    run.lanes.slice(0, PARTS).forEach((l, i) => {
+      const boss = [...bosses.values()].find((b) => b.lane === i) ?? part(`part ${l.id}`, l.title ?? l.id, i);
+      bosses.set(boss.key, boss);
+      bossOf.set(l.id, boss.key);
+    });
+  }
+  // A job takes the place its plan had, so nobody moves when it starts. What came on top of the plan follows after.
+  const jobs = new Set(run.jobs);
+  const over = run.endedAt !== null;
+  for (const l of run.mode === "build" ? run.lanes : []) {
+    (l.tasks ?? []).forEach((t, i) => {
+      const boss = bossOf.get(l.id), title = t.title ?? t.id ?? "A job";
+      const j = [...jobs].find((x) => (t.id && x.id === t.id) || (x.lane === l.id && x.label === title));
+      if (j) jobs.delete(j);
+      const orb = j ? worker(j, run) : over ? null : { ...part(`${l.id} ${title}`, title, null), state: "ghost" as const, big: false, doing: title };
+      if (orb) join(boss ?? "Lead", orb, boss ? i : undefined);
+    });
+  }
+  for (const j of jobs) {
+    const boss = bossOf.get(j.lane) ?? "Lead", planned = run.lanes.find((l) => l.id === j.lane)?.tasks?.length ?? 0;
+    const last = Math.max(-1, ...(teams.get(boss) ?? []).map((x) => x.nth));
+    join(boss, worker(j, run), Math.max(last + 1, bossOf.has(j.lane) ? planned : 0));
+  }
+  for (const add of later) add();
+  if (teams.has("Lead") && !bosses.has("Lead")) bosses.set("Lead", part("Lead", "Team", null));
 
-  const outer: Draft[] = run.jobs
-    .filter((j) => building || (!run.endedAt && (j.status === "working" || j.status === "retrying")))
-    .map((j): Draft => ({
-      key: j.id,
-      lane: j.lane,
-      name: j.label,
-      to: j.label,
-      model: j.model,
-      big: false,
-      state: j.status,
-      verdict: j.status === "done" && j.passed ? "passed" : null,
-      thread: j.thread ?? (j.step ? run.threads[j.step] : undefined) ?? null,
-      doing: j.label,
-      said: text(j.plain),
-      why: j.why,
-      seconds: j.seconds,
-    }));
-  if (building) {
-    const started = new Set(run.jobs.flatMap((j) => [`${j.lane} ${j.label}`, j.id]));
-    for (const lane of run.lanes) {
-      for (const t of lane.tasks ?? []) {
-        const title = t.title ?? t.id ?? "A job";
-        if (started.has(`${lane.id} ${title}`) || (t.id && started.has(t.id))) continue;
-        outer.push({
-          key: `${lane.id} ${title}`,
-          lane: lane.id,
-          name: title,
-          to: null,
-          model: null,
-          big: false,
-          state: "ghost",
-          verdict: null,
-          thread: null,
-          doing: title,
-          said: null,
-          why: null,
-          seconds: null,
-        });
-      }
-    }
-  }
-  // One circle, each builder right after its manager, so nobody overlaps.
-  const left = most(outer, 14);
-  const circle: Draft[] = [];
-  for (const boss of inner) {
-    const lane = laneOf(boss.key, run);
-    circle.push(boss);
-    for (let i = 0; i < left.length; ) {
-      if (lane && left[i]!.lane === lane) circle.push(left.splice(i, 1)[0]!);
-      else i++;
-    }
-  }
-  circle.push(...left);
-  return circle.map((d, i) => at(d, i / circle.length, circle.length > 7 ? 41 : 37));
+  // Who is finished steps back while others work. Whoever leads people at work, or is talked to, stays.
+  const talk = talking(run), busy = (o: Orb) => o.state === "working" || o.state === "retrying";
+  const rests = (o: Orb) => o.state === "stopped" || (!over && o.state === "done" && talk?.from !== o.key && talk?.to !== o.key && !(teams.get(o.key) ?? []).some(busy));
+  return [...bosses.values()].flatMap((b) => [b, ...(teams.get(b.key) ?? [])]).map((o) => ({ ...o, quiet: rests(o) }));
 }
+
+const worker = (j: RunState["jobs"][number], run: RunState): Orb => ({
+  ...ALONE,
+  key: j.id,
+  name: j.label,
+  to: j.label,
+  model: j.model,
+  big: false,
+  state: run.endedAt && (j.status === "working" || j.status === "retrying") ? "stopped" : j.status,
+  verdict: j.status === "done" && j.passed ? "passed" : null,
+  thread: j.thread ?? (j.step ? run.threads[j.step] : undefined) ?? null,
+  doing: j.label,
+  said: text(j.plain),
+  why: j.why,
+  seconds: j.seconds,
+});
 
 const laneOf = (who: string, run: RunState) => {
   const name = shortName(who).toLowerCase();
@@ -207,26 +228,21 @@ function team(models: ModelsResponse | null): Orb[] {
   const ids = [
     ...new Set(roles.flatMap((r) => (picks[r] ?? []).slice(0, 3).map((p) => p.id))),
   ].slice(0, 7);
-  return ids.map((id, i) =>
-    at(
-      {
-        key: id,
-        name: "",
-        to: null,
-        model: id,
-        big: true,
-        state: "done",
-        verdict: null,
-        thread: null,
-        doing: "Ready to work",
-        said: null,
-        why: null,
-        seconds: null,
-      },
-      i / ids.length,
-      36,
-    ),
-  );
+  return ids.map((id) => ({
+    ...ALONE,
+    key: id,
+    name: "",
+    to: null,
+    model: id,
+    big: true,
+    state: "done",
+    verdict: null,
+    thread: null,
+    doing: "Ready to work",
+    said: null,
+    why: null,
+    seconds: null,
+  }));
 }
 
 const TITLE: Record<string, string> = {

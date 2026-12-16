@@ -1,10 +1,12 @@
 // Development fixture: speaks the SWARM-API.md contract on 127.0.0.1:47821 with canned data.
 // FRESH=1 is a computer where nobody has used MnM: the first-run screen shows. Workflows goes on after WORKFLOWS ms.
 // Run: PORT=47822 SCENE=ask node swarm/panel/dev/mock-server.mjs   (SCENE: idle, plan, build, ask, done, failed, asking, deciding, decided)
+// CROWD=25 STAGE=build|late|over is a run with that many AIs.
 // VERSION: current (the default), newer, unknown or mixed is what Settings finds. REFUSE="text" refuses every new job with that text.
 import fs from "node:fs";
 import http from "node:http";
 import { DEFAULTS, merge } from "../../mnm/config.mjs";
+import { crowd } from "./crowd.mjs";
 
 const PORT = Number(process.env.PORT ?? 47821);
 const RUN = "2026-12-15T09-00-00-login";
@@ -86,7 +88,7 @@ const SCENES = ["idle", "plan", "ask", "build", "done"];
 const scene = SCENES.indexOf(process.env.SCENE ?? "build");
 const fresh = !!process.env.FRESH, began = Date.now(), set = new Set();
 let scoresKey = false;
-const events = fresh ? [] : process.env.SCENE === "asking" ? [...planMode.slice(0, 5), { at: t(62), type: "thinking", who: "Lead", model: O, step: "answer 1" }] : process.env.SCENE === "deciding" ? planMode : process.env.SCENE === "decided" ? [...planMode, ...decided] : process.env.SCENE === "failed" ? [...planMode.slice(0, 5), { at: t(70), type: "end", ok: false, outcome: "failed", branch: "", summary: "No answer: Claude and Codex both stopped halfway, and nobody else may lead." }] : script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
+const events = process.env.CROWD ? crowd(Number(process.env.CROWD), process.env.STAGE) : fresh ? [] : process.env.SCENE === "asking" ? [...planMode.slice(0, 5), { at: t(62), type: "thinking", who: "Lead", model: O, step: "answer 1" }] : process.env.SCENE === "deciding" ? planMode : process.env.SCENE === "decided" ? [...planMode, ...decided] : process.env.SCENE === "failed" ? [...planMode.slice(0, 5), { at: t(70), type: "end", ok: false, outcome: "failed", branch: "", summary: "No answer: Claude and Codex both stopped halfway, and nobody else may lead." }] : script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
 // The real defaults, with lists that fit the models above.
 let config = merge(DEFAULTS, {
   roles: { council: ["claude-opus-*", "gemini-*"], reviewer: ["claude-opus-*", "gemini-*"], manager: ["claude-sonnet-*", "gemini-*"], worker: ["*deepseek*", "*kimi*", "claude-sonnet-*", "gpt-*"] },
