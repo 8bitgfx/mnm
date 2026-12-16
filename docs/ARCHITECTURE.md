@@ -32,6 +32,7 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | a downloaded tool or its version | `swarm/mnm/tools.mjs` |
 | what the panel counts as progress | `swarm/panel/src/milestones.ts`; the proof behind a result is `record.ts` |
 | the circle of AIs and how it moves | Who is there and who talks to whom: `swarm/panel/src/cast.ts`. The lines and logos: `Stage.tsx`. The movement: `mnm.css`, under "The swarm". Only work moves |
+| the team and the cost in Details | Who is in which group, and which count is whose: `swarm/panel/src/crew.ts`. The tiles: `Team.tsx`. The cost bar: `Spend.tsx` |
 | the first-run screen | Steps and what is picked: `swarm/panel/src/tour.ts`. The screen: `FirstRun.tsx`, its pictures `Pictures.tsx`. What is still missing: `swarm/mnm/firstrun.mjs` |
 | what the panel says | Settings: `swarm/panel/src/options.ts`. Why a run ended: `ended.ts`. Why one didn't start: `failed.ts`. The version: `uptodate.ts`. Reports on MnM: `reports.ts` |
 | the swarm's panel | `swarm/panel/src/`. `PanelBody.tsx` is the whole screen |

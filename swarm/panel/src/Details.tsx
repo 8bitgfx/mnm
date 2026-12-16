@@ -1,14 +1,17 @@
-// What stands behind a result, folded away until you want it: steps, proof, failures, disagreements and context.
+// What stands behind a result: the team and what it used, then steps, proof, failures, disagreements and context, folded away until you want them.
 import { CheckIcon, MinusIcon, XIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { tokens } from "./activity";
 import { Fold } from "./Fold";
 import { milestones, type Milestone } from "./milestones";
 import { notesOnce, recordOf, type Receipt, type RunRecord } from "./record";
+import { Person } from "./Person";
 import type { RunState } from "./reducer";
 import { Sheet } from "./Sheet";
 import { SpendList, useSpend, worthOf } from "./Spend";
+import { mates, teamOf, usedBy } from "./crew";
+import { Team } from "./Team";
 import type { SwarmEvent } from "./types";
 import { Long, Rows } from "./ui";
 
@@ -101,8 +104,16 @@ export function Details({ run, runId, events, onClose }: { run: RunState; runId:
   const record = recordOf(run, events);
   const spend = useSpend(runId, !run.endedAt);
   const { receipts, failures, disputes } = record;
+  const all = mates(run, events, spend);
+  const [picked, setPicked] = useState<string | null>(null);
+  const person = all.find((m) => m.key === picked);
   return (
+    <>
     <Sheet title="Details" full onClose={onClose}>
+      {all.length ? <Team groups={teamOf(run, all)} used={usedBy(spend, all)} onPick={setPicked} /> : null}
+      <Fold name="Cost" start count={spend?.models.length ? `${tokens(spend.total.tokens)} tokens, ${worthOf(spend)}` : ""}>
+        {() => <SpendList spend={spend} />}
+      </Fold>
       <Fold name="Steps" count={`${steps.filter((s) => s.state === "done").length} of ${steps.length} done`} start={steps.length <= 12}>
         {() => (
           <ul className="m-lines">
@@ -114,9 +125,6 @@ export function Details({ run, runId, events, onClose }: { run: RunState; runId:
             ))}
           </ul>
         )}
-      </Fold>
-      <Fold name="Tokens and cost" count={spend?.models.length ? `${tokens(spend.total.tokens)}, worth ${worthOf(spend)}` : ""}>
-        {() => <SpendList spend={spend} />}
       </Fold>
       <Fold name="Checks and proof" count={receipts.length ? `${receipts.filter((r) => r.ok).length} of ${receipts.length} passed` : "none yet"}>
         {() =>
@@ -164,5 +172,7 @@ export function Details({ run, runId, events, onClose }: { run: RunState; runId:
         {() => <Context record={record} />}
       </Fold>
     </Sheet>
+    {person ? <Person orb={person} run={run} runId={runId} onClose={() => setPicked(null)} /> : null}
+    </>
   );
 }
