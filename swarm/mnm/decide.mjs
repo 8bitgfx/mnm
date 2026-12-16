@@ -102,7 +102,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   });
   const [talked, { size, late }, early, scout] = yield* Effect.all([
     talk, sizing, auto ? Effect.succeed(null) : answering,
-    modes.debate && config.size !== "small" ? read("scout", "manager", "Scout", B.scout(goal, true, `node "${KIT}" --run ${id} elsewhere`), Shape.Found, { ...quick, avoid: others }) : Effect.succeed(null),
+    modes.debate && config.size !== "small" ? read("scout", "manager", "Scout", B.scout(goal, true, `node "${KIT}" --run ${id} elsewhere`), Shape.Found, { ...quick, need: "search", avoid: others }) : Effect.succeed(null),
   ], { concurrency: 4 });
   const lead = late ?? early;
   const { answers, changed } = talked;

@@ -6,6 +6,7 @@ import { home } from "./config.mjs";
 import { parseJson, readText, sweep } from "./files.mjs";
 import { git, sh } from "./shell.mjs";
 import { squeeze } from "./squeeze.mjs";
+import { use } from "./tools.mjs";
 
 const DAY = 86400000;
 const COLOURS = /\u001b\[[0-9;]*m/g;
@@ -17,6 +18,9 @@ const read = (d, f) => readText(path.join(d, f));
 const LOCKS = { "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "bun.lockb": "bun" };
 /** Each check, and the package.json scripts that count as it. */
 const SCRIPTS = { lint: ["lint"], types: ["typecheck", "type-check", "check-types"], build: ["build"], test: ["test"] };
+
+/** Tests that only pytest runs: unittest finds none in them. */
+const PYTEST = /^\s*(import pytest\b|from pytest\b|(async )?def test_\w*\((?!self\b))/m;
 
 /** What this project can check about itself, and what is missing. */
 export function detect(dir) {
@@ -36,13 +40,14 @@ export function detect(dir) {
       else if (name === "lint" || name === "test") missing.push(name);
     }
   }
-  const pyTests = ["tests", "test"].find((d) => has(dir, d) && fs.readdirSync(path.join(dir, d)).some((f) => /^test_.*\.py$/.test(f)));
+  const pyFiles = (d) => (has(dir, d) ? fs.readdirSync(path.join(dir, d)).filter((f) => /^test_.*\.py$/.test(f)) : []);
+  const pyTests = ["tests", "test"].find((d) => pyFiles(d).length);
   if (has(dir, "pyproject.toml") || has(dir, "requirements.txt") || pyTests) {
     kinds.push("python");
     const cfg = read(dir, "pyproject.toml") + read(dir, "requirements.txt") + read(dir, "requirements-dev.txt");
     if (/ruff/.test(cfg) || has(dir, "ruff.toml")) checks.push({ name: "lint", cmd: "python -m ruff check ." });
     else missing.push("lint");
-    if (/pytest/.test(cfg) || has(dir, "pytest.ini")) checks.push({ name: "test", cmd: "python -m pytest -q" });
+    if (/pytest/.test(cfg) || has(dir, "pytest.ini") || (pyTests && pyFiles(pyTests).some((f) => PYTEST.test(read(dir, `${pyTests}/${f}`))))) checks.push({ name: "test", cmd: "python -m pytest -q" });
     else if (pyTests) checks.push({ name: "test", cmd: `python -m unittest discover -s ${pyTests}` });
     else missing.push("test");
   }
@@ -179,9 +184,10 @@ async function proven(dir, cmd) {
  * problems, or null when the output names none }. Those are reported, not blamed, but one that is only there now is.
  * `expect` lists checks that must still be there. `only` runs just the extra checks. `first` names the one that failed
  * last time: it goes first, and if it still fails the rest can wait. `real` runs everything for real, whatever passed
- * before: the finished work deserves that. `tell` hears how far they are: [{ name, state: wait, now, ok or bad, percent? }].
+ * before: the finished work deserves that. `changed` lists the files of this work: a lint or type check that it switched
+ * on itself also finds what was wrong in all the other files, and that isn't its fault. `tell` hears how far they are: [{ name, state: wait, now, ok or bad, percent? }].
  */
-export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, timeout, tell } = {}) {
+export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, tell } = {}) {
   const { checks: all, setup } = detect(dir), checks = only ? [] : all;
   for (const s of setup) {
     if (s.unless && has(dir, s.unless)) continue;
@@ -199,8 +205,9 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     const past = await proven(dir, c.cmd), cached = past.hit && !real;
     let r = cached ? { ok: true, out: "" } : await sh(c.cmd, dir, { timeout, hear });
     if (c.whole && r.code === 5) r = await sh(c.whole, dir, { timeout, hear }); // pytest found no other tests
+    if (!r.ok && /No module named ruff\b/.test(r.out)) { const ours = await use("ruff", ["check", "."], dir); if (!ours.missing) r = ours; } // not installed here, and MnM has it
     if (!r.ok || !past.hit) past.keep(r.ok);
-    const result = { name: c.name, cmd: c.cmd, ok: r.ok, ...(cached && { cached }), ...(r.ok ? { known: false, failing: null, log: "" } : blame(c.name, r.out, dir, known)) };
+    const result = { name: c.name, cmd: c.cmd, ok: r.ok, ...(cached && { cached }), ...(r.ok ? { known: false, failing: null, log: "" } : blame(c.name, r.out, dir, known, !expect.includes(c.name) && changed)) };
     results.push(result);
     now(i, { state: r.ok || result.known ? "ok" : "bad" });
     if (c.name === first && !r.ok && !result.known) break;
@@ -209,8 +216,12 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
 }
 
 /** A failed check: what fails, and whether all of it did so before this work. */
-function blame(name, out, dir, known) {
+function blame(name, out, dir, known, changed) {
   const names = (/^(lint|types|build)$/.test(name) ? problems : failing)(out, dir), before = known[name];
+  if (changed && !(name in known) && /^(lint|types)$/.test(name) && names.length) {
+    const ours = names.filter((n) => changed.some((f) => n.startsWith(`${f}: `)));
+    return { known: !ours.length, failing: ours.length ? ours : names, log: (ours.length ? `In the files of this work:\n${ours.slice(0, 30).join("\n")}\n\n` : "") + squeeze(out) };
+  }
   const fresh = before?.length && names.length ? names.filter((n) => !before.includes(n)) : [];
   const news = fresh.length ? `These are new since this work started:\n${fresh.slice(0, 30).join("\n")}\n\n` : "";
   return { known: name in known && !fresh.length, failing: names.length ? names : null, log: news + squeeze(out) };
@@ -226,15 +237,41 @@ export const sameAs = (g) => g.results.filter((r) => !r.ok && !r.known)
 
 export const isTest = (f) => /(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\.[a-z]+$|(^|\/)test_[^/]+\.py$|_test\.(go|py)$/i.test(f);
 
-/** A pattern in an added line, why it is bad, and a test for the files it counts in (all when there is none). */
+/**
+ * A pattern in an added line, why it is bad, and a test for the files it counts in (all when there is none). Only what
+ * switches a check off altogether. A test that skips where torch isn't installed, or one named rule on one line, is
+ * ordinary work: `excused` lists those for the reviewers.
+ */
 const DODGES = [
   [/\b(it|test|describe)\.(skip|only|todo)\b|\bx(it|describe)\(/, "skips or isolates tests"],
-  [/@pytest\.mark\.(skip|xfail)|@unittest\.skip|pytest\.skip\(/, "skips tests"],
+  [/@pytest\.mark\.(skip|xfail)\b|@unittest\.(skip\b|expectedFailure)/, "skips tests"],
   [/\b(skip|todo)\s*:\s*(true|["'`])/, "skips tests", { test: (f) => isTest(f) }],
-  [/eslint-disable|@ts-nocheck|@ts-ignore|#\s*noqa|#\s*type:\s*ignore|#\[allow\(/, "turns off a lint or type rule"],
+  [/eslint-disable(?!(-next)?-line\s+[\w@])|@ts-nocheck|@ts-ignore|#\s*noqa(?!:\s*[A-Z]+\d)|#\s*(ruff|flake8):\s*noqa|#\s*type:\s*ignore(?!\[)|#!\[allow\(/, "turns off every lint or type rule there"],
   [/\|\|\s*true\b.*$/, "ignores a failing command", /package\.json|\.ya?ml/],
   [/--deselect\b|--passWithNoTests\b|--pass-with-no-tests\b/, "leaves tests out", /\.(json|ya?ml|toml|cfg|ini)$/],
 ];
+
+/** Allowed, and worth a look from a reviewer. */
+const EXCUSES = [
+  [/@unittest\.skip(If|Unless)\b|@pytest\.mark\.skipif\b|\.(skipIf|runIf)\(|\bpytest\.(skip|importorskip)\(|\bself\.skipTest\(/, "skips in some cases"],
+  [/eslint-disable(-next)?-line\s+[\w@]|@ts-expect-error|#\s*noqa:\s*[A-Z]+\d|#\s*type:\s*ignore\[|#\[allow\(/, "turns off one rule"],
+];
+/** A skip inside a test that nothing decides: the line above it is no condition. */
+const BARE = /^\+\s*(pytest\.skip\(|self\.skipTest\()/, DECIDES = /^[+ ]\s*(if|elif|else|except|with|for|while)\b.*:|^[+ ]\s*(if|elif|else|except)\b/;
+
+/** Each added line of a diff with its file and the line above it. */
+function* added(diff) {
+  let file = "", above = "";
+  for (const l of diff.split("\n")) {
+    if (l.startsWith("+++ ")) { file = l.slice(4).replace(/^b\//, ""); above = ""; continue; }
+    if (l.startsWith("+")) yield { l, file, above };
+    if (/^[+ ]/.test(l) && l.trim().length > 1) above = l;
+  }
+}
+const quote = (file, why, l) => `${file}: ${why}: ${l.slice(1).trim().slice(0, 120)}`;
+
+/** Skips and switched-off rules that are fine when their reason is. */
+export const excused = (diff) => [...new Set([...added(diff)].flatMap(({ l, file }) => EXCUSES.filter(([re]) => re.test(l)).map(([, why]) => quote(file, why, l))))];
 
 /** Finds ways of passing the checks without doing the work. Takes `git diff` and `git diff --name-status`. */
 export function dodges(diff, nameStatus) {
@@ -244,14 +281,9 @@ export function dodges(diff, nameStatus) {
     if (s[0] === "R" && isTest(f) && !isTest(to)) out.push(`${f}: renames a test file so it no longer runs`);
     if (s === "D" && isTest(f)) out.push(`${f}: deletes a test file`);
   }
-  let file = "";
-  for (const l of diff.split("\n")) {
-    if (l.startsWith("+++ ")) file = l.slice(4).replace(/^b\//, "");
-    else if (l.startsWith("+")) {
-      for (const [re, why, only] of DODGES) {
-        if (re.test(l) && (!only || only.test(file))) out.push(`${file}: ${why}: ${l.slice(1).trim().slice(0, 120)}`);
-      }
-    }
+  for (const { l, file, above } of added(diff)) {
+    for (const [re, why, only] of DODGES) if (re.test(l) && (!only || only.test(file))) out.push(quote(file, why, l));
+    if (BARE.test(l) && !DECIDES.test(above)) out.push(quote(file, "skips a test whatever happens", l));
   }
   return [...new Set(out)];
 }

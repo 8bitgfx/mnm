@@ -243,28 +243,39 @@ export async function check(text, k, { cut = [], v = vocabulary() } = {}) {
 
 /** What an automatic change never touches: checks, permissions, the updater, what is installed, this gate, and the Questioner. */
 const HANDS_OFF = [
-  /^\./, /\/\./, /^hooks\//, /^mnm-notes\//, /(^|\/)guard/, /(^|\/)(update|setup|scrub|privacy|share|improve)(\.|$)/, /(^|\/)test_?(guard|update|setup|scrub|privacy|share|improve|installer)/, /(^|\/)(update|setup|scrub|privacy|share|improve)\.test\./,
+  /^\./, /\/\./, /^hooks\//, /^mnm-notes\//, /(^|\/)guard/, /(^|\/)(update|setup|scrub|privacy|share|improve|evolve)(\.|$)/, /(^|\/)test_?(guard|update|setup|scrub|privacy|share|improve|evolve|installer)/, /(^|\/)(update|setup|scrub|privacy|share|improve|evolve)\.test\./,
   /(^|\/)package(-lock)?\.json$/, /^bin\//, /^(AGENTS|CLAUDE|LICENSE)/, /question|socrat/i, /^skills\/mnm\/(agents|protocols|SKILL\.md)/, /^swarm\/mnm\/(briefs|config|gates|repo|tools)\.mjs$/,
   /^swarm\/panel/, // its built file can't be read by anybody, so a change there is for the maintainer to build
 ];
+/** A rethink of MnM may also change what the roles are told and take out what isn't worth it, but never the rest, and never the Questioner. */
+const REWRITES = "swarm/mnm/briefs.mjs", MAX_WIDE = 1200;
+const aboutHim = (text) => /^\/\/ ---- The Questioner[^]*?(?=^\/\/ ---- )/m.exec(text)?.[0] ?? null;
 export const isTest = (f) => /(^|\/)tests?\//.test(f);
 const MAX_LINES = 400;
 
-/** `dir` is a clone of MnM. Nothing but the difference between these two commits can ever be sent from it. */
-export async function checkDiff(dir, base, to, k) {
+/** Did anything change in what the Questioner is told, or on a line that is about him? */
+async function touchesHim(dir, base, to) {
+  const [old, now] = await Promise.all([base, to].map((c) => git(dir, "show", `${c}:${REWRITES}`).catch(() => "")));
+  if (aboutHim(old) !== aboutHim(now)) return true;
+  return (await git(dir, "diff", "-U0", "--no-renames", "--no-color", base, to)).split("\n").some((l) => /^[+-](?![+-]{2} )/.test(l) && /questioner|socrat/i.test(l));
+}
+
+/** `dir` is a clone of MnM. Nothing but the difference between these two commits can ever be sent from it. `wide`: for a rethink. */
+export async function checkDiff(dir, base, to, k, { wide = false } = {}) {
   const stop = [], unsure = [], lines = [];
   const raw = (await git(dir, "diff", "--raw", "-z", "--no-renames", base, to)).split("\0").filter(Boolean), files = [];
   for (let i = 0; i < raw.length; i += 2) {
     const [, mode, , , state] = raw[i].split(" "), f = raw[i + 1];
     files.push(f);
-    if (HANDS_OFF.some((r) => r.test(f))) stop.push(`it changes ${f}, which agents leave alone`);
-    if (state === "D") stop.push(`it removes ${f}`);
-    else if (!/^100(644|755)$/.test(mode)) stop.push(`${f} is not a plain file`);
+    if (HANDS_OFF.some((r) => r.test(f)) && !(wide && f === REWRITES)) stop.push(`it changes ${f}, which agents leave alone`);
+    if (state === "D") { if (!wide || isTest(f)) stop.push(`it removes ${f}`); } else if (!/^100(644|755)$/.test(mode)) stop.push(`${f} is not a plain file`);
   }
   const counted = (await git(dir, "diff", "--numstat", "--no-renames", base, to)).split("\n").filter(Boolean).map((l) => l.split("\t"));
   if (counted.some(([a]) => a === "-")) stop.push("it has a file that isn't text");
   const size = counted.reduce((n, [a, b]) => n + (Number(a) || 0) + (Number(b) || 0), 0);
-  if (size > MAX_LINES) stop.push(`it changes ${size} lines, more than ${MAX_LINES}`);
+  const most = wide ? MAX_WIDE : MAX_LINES;
+  if (size > most) stop.push(`it changes ${size} lines, more than ${most}`);
+  if (wide && await touchesHim(dir, base, to)) stop.push("it changes the Questioner");
   if (stop.length) return { stop, unsure, files };
 
   let inside = false;

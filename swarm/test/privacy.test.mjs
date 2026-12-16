@@ -151,3 +151,14 @@ test("agents don't change checks, permissions, the updater, the gate, the Questi
   assert.match(await stops({ [W]: "const one = 1;\n".repeat(500) }), /more than 400/);
   assert.match(await stops({}, (d) => { const id = git(d, "hash-object", "-w", "README.md"); git(d, "update-index", "--add", "--cacheinfo", `120000,${id},swarm/mnm/link.mjs`); git(d, "commit", "-qm", "link"); git(d, "checkout", "-q", "--", "."); fs.writeFileSync(path.join(d, "x.md"), "one\n"); }), /not a plain file/);
 });
+
+test("a rethink may change the prompts and take things out, but never the Questioner, a test or a check", async () => {
+  const wide = async (...a) => (await P.checkDiff(...change(...a), k, { wide: true })).stop.join(), briefs = "swarm/mnm/briefs.mjs";
+  assert.equal(await wide({ [briefs]: "export const one = 2;\n" }), "");
+  assert.match(await wide({ [briefs]: "// ---- The Questioner\nexport const one = 2;\n// ---- one\n" }), /Questioner/);
+  assert.match(await wide({ [W]: "export const one = 2; // the Questioner reads it once\n" }), /Questioner/);
+  assert.equal(await wide({ [W]: "const one = 1;\n".repeat(500) }), "");
+  assert.equal(await wide({}, (d) => fs.rmSync(path.join(d, W))), "");
+  assert.match(await wide({}, (d) => fs.rmSync(path.join(d, "swarm/test/words.test.mjs"))), /removes/);
+  for (const f of ["swarm/mnm/gates.mjs", "swarm/mnm/evolve.mjs", "swarm/mnm/privacy.mjs", "swarm/mnm/config.mjs", "swarm/panel.html"]) assert.match(await wide({ [f]: "one\n" }), /leave alone/, f);
+});

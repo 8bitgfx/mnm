@@ -8,7 +8,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 
 | type | fields |
 | :--- | :--- |
-| `start` | `mode` (`plan`, `build`), `steps` (the stages this run goes through), `goal, project, branch, runId` (T3 workflow run id) |
+| `start` | `mode` (`plan`, `build`), `steps` (the stages this run goes through), `goal, project, branch, runId` (T3 workflow run id), `version` (the commit of MnM) |
 | `phase` | `phase`: `questions`, `plan`, `build`, `join`, `test`, `review`, `done`. The `plan` phase adds `size` (`small`, `normal`, `large`) and `why` |
 | `thinking` | `who, model`. Someone started work; their `said` follows |
 | `said` | `who` (Questioner, Dispatcher, Scout, Lead, Reviewer, Referee, Judge, Harsh test writer, "<part> manager"), `role` (`council` or `manager`), `model, ok, text` (string or object), `thread?, quiet?` (shown elsewhere already) |
@@ -56,7 +56,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `GET /api/update` | `{ commit, installedAt, clean, installing, current, newer, why, failed, fix? }`. Asks nobody: `current` and `newer` are what the last look found, for a day. `commit` is null when nobody wrote it down, and then `fix` is the command that helps. `failed`: this `newer` didn't install before |
 | `POST /api/update/check` | Looks on GitHub and answers like `GET`. Installs nothing |
 | `POST /api/update` | Installs the newer version, after looking again. Answers 202. 409 says why not: a run is going, MnM is busy, nothing newer, or this isn't the installed copy. The server is replaced on the way, so ask `GET` until `installing` is false |
-| `GET /api/improve` | `{ items: [{ id, kind, state, by, at, seen, text, url, why, stopped, title?, body?, diff?, print? }] }`: what was noted about MnM. `state` is `new`, `fixing`, `ready`, `sent` or `known`. `title`, `body` and `diff` are exactly what would be sent |
+| `GET /api/improve` | `kind` is `problem`, `wish` or `rethink` (MnM looked at itself). `{ items: [{ id, kind, state, by, at, seen, text, url, why, stopped, title?, body?, diff?, print? }] }`: what was noted about MnM. `state` is `new`, `fixing`, `ready`, `sent` or `known`. `title`, `body` and `diff` are exactly what would be sent |
 | `POST /api/improve` | `{ text, wish?, project? }` notes what the user says about MnM. Answers like `GET` |
 | `POST /api/improve/send`, `/drop` | `{ id, print }` sends what the user saw, `{ id }` turns it down. 409 says why not |
 | `GET /api/config`, `PUT /api/config` | Settings from `swarm.json` merged over the defaults; `PUT` takes a partial object and returns the merged result |

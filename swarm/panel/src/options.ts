@@ -100,7 +100,7 @@ export const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute }> = [
   { name: "Auto", value: "auto" },
 ];
 export const CONTRIBUTE_INFO: Info = {
-  text: "Agents can report problems with MnM, and fix them in a copy of MnM. What is sent: a few sentences about MnM, the versions of MnM and Node, your kind of computer, and the change to MnM's own code. It goes to MnM's page on GitHub, where everybody can read it, under your own GitHub name. A check keeps the names, files and code of your projects out. A fix uses some of your AI limits. Sending needs GitHub's own tool, gh, installed and signed in.",
+  text: "Agents can report problems with MnM, fix them in a copy of MnM, and now and then make MnM itself better from the numbers of your last jobs. What is sent: a few sentences about MnM, the versions of MnM and Node, your kind of computer, and the change to MnM's own code. It goes to MnM's page on GitHub, where everybody can read it, under your own GitHub name. A check keeps the names, files and code of your projects out. A fix uses some of your AI limits. Sending needs GitHub's own tool, gh, installed and signed in.",
   choices: [
     ["Off", "Nothing is sent. Problems are only noted on this computer."],
     ["Ask me", "You read the finished text and change first. It is sent when you say yes."],

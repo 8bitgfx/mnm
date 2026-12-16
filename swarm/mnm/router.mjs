@@ -2,9 +2,13 @@
 import { withLevel } from "./config.mjs";
 import { LADDER, METRICS, SPEED, benchmarksFor, costUnit, evidence, groupUnit } from "./benchmarks.mjs";
 
+/** What counts for each kind of work. `quick`, `search` and `tests` are work of their own, done by a model from the managers' list. */
 const WEIGHTS = {
   council: { quality: 0.9, speed: 0.05, cost: 0.05 },
   manager: { quality: 0.6, speed: 0.15, cost: 0.25 },
+  quick: { quality: 0.25, speed: 0.35, cost: 0.4 }, // the Dispatcher: one look and one word
+  search: { quality: 0.5, speed: 0.2, cost: 0.3 }, // the Scout
+  tests: { quality: 0.5, speed: 0.15, cost: 0.35 }, // writes a lot, and the Judge catches a wrong test
   "worker/easy": { quality: 0.3, speed: 0.3, cost: 0.4 },
   "worker/medium": { quality: 0.45, speed: 0.25, cost: 0.3 },
   "worker/hard": { quality: 0.75, speed: 0.1, cost: 0.15 },
@@ -29,14 +33,14 @@ export const kindOf = (role) => ({ reviewer: "council", explainer: "worker" })[r
 /**
  * Every model this role may use now, best first. Each carries the numbers behind its rank.
  * `aa` is the merged benchmark data from loadBenchmarks(). `need` picks which benchmarks count (see NEEDS in
- * benchmarks.mjs): it defaults to the role, and "tests" is for the harsh test writer.
+ * benchmarks.mjs): it defaults to the role, and "quick", "search" and "tests" are for the Dispatcher, the Scout and the harsh test writer.
  */
 export function rank({ role, difficulty = "medium", need, models, config, aa = {}, record = {}, avoidFamilies = [], exclude = [] }) {
   const names = config.roles[role], allow = names.map(glob);
   role = kindOf(role);
   const floor = config.quotaFloor[role];
-  const w = WEIGHTS[needOf(role, difficulty)];
   need ??= needOf(role, difficulty);
+  const w = WEIGHTS[need];
   const { effort } = withLevel(config, "high"); // nobody has picked a level yet
   const wanted = role === "worker" ? effort.worker[difficulty] : effort[role];
   // Models the user picked by hand for this run. They win over the role lists: one that no role lists may do any job,
@@ -79,6 +83,8 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
     r.score = (w.quality * quality + w.speed * speed + w.cost * cheap) * (0.5 + 0.5 * pace) * (avoid ? 0.6 : 1);
     // Free and fast is not a reason to trust a model with hard work. Quality data or three passed jobs is.
     if ((r.free || r.local) && ev.q == null && need === "worker/hard" && (r.own?.passed ?? 0) < 3) r.score *= 0.6;
+    // Work that comes back is paid for twice, so free is no bargain when most of it does.
+    if (role === "worker" && r.own?.n >= 3) r.score *= clamp(0.4 + r.own.passed / r.own.n);
     r.parts = { quality, speed, cheap, fast, pace };
     r.why = why(r, ev, avoid);
   }

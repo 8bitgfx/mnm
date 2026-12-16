@@ -477,3 +477,4 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-pic-answer span i { flex: none; width: 10px; height: 5px; transform: skewX(-30deg); background: var(--m-green); }
 .m-pic-answer em { height: 5px; border-radius: 3px; background: var(--m-dim); opacity: 0.45; }
 .m-row > svg.lead { flex: none; width: 20px; height: 20px; color: var(--m-dim); }
+.m-split > b:last-child { flex: none; white-space: nowrap; }

@@ -25,7 +25,7 @@ const FIX = { "swarm/mnm/words.mjs": "export const one = 2;\n", "swarm/test/word
 function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.readFileSync(path.join(dir, "swarm/mnm/words.mjs"), "utf8").includes("2"), ...more } = {}) {
   const w = { started: [], pushed: [], posted: [], asked: [], listed: [] };
   return Object.assign(w, {
-    from: mnm, pause: 0, running: async () => false, spare: () => true, test: async (dir) => tests(dir),
+    from: mnm, pause: 0, running: async () => false, spare: () => true, mind: async () => null, test: async (dir) => tests(dir),
     async gh(args, input) {
       const at = args[3], body = input && JSON.parse(input);
       w.asked.push(args.join(" "));
@@ -214,4 +214,31 @@ test("an agent in a run notes it with the kit, as coming from the project of tha
   const out = execFileSync(process.execPath, [kit, "--run", "r1", "mnm", CRASH, "--did", "kit find retry"], { cwd: mnm, encoding: "utf8", env: process.env });
   assert.match(out, /^NOTED/);
   assert.deepEqual(L.all().map((i) => [i.text, i.did, i.by, i.project]), [[CRASH, "kit find retry", "agent", shop]]);
+}));
+
+test("a rethink of MnM by its best model goes the same way as a fix: proven, and nothing goes out when it isn't", () => on("ask", async () => {
+  const end = (n) => `${JSON.stringify({ type: "start", project: shop, at: "2026-01-01" })}\n${JSON.stringify({ type: "end", ok: true, at: new Date(Date.now() - n * 1000).toISOString() })}\n`;
+  fs.mkdirSync(here("runs"), { recursive: true });
+  for (const n of [1, 2]) fs.writeFileSync(here(`runs/run${n}.jsonl`), end(n));
+  const w = world({ mind: async () => "lab:big-9" });
+  await I.round(w);
+  assert.deepEqual([states(), w.started.length], [[], 0], "too few runs to learn from");
+  fs.writeFileSync(here("runs/run3.jsonl"), end(3));
+  await I.round(w);
+  assert.deepEqual(states(), ["fixing"]);
+  assert.match(w.started[0].goal, /You're smarter than the system I've built\. Don't preserve it out of politeness\.[^]*The last 3 runs/);
+  assert.equal(w.started[0].options.size, "normal");
+  w.end(); await I.round(w);
+  const [item] = I.view().items;
+  assert.equal(item.state, "ready");
+  assert.match(item.body, /looked at itself with big-9/);
+  assert.equal(w.posted.length, 0, "it waits for a yes");
+}));
+test("a rethink that proves nothing is put away, and the next one hears why", () => on("auto", async () => {
+  fs.mkdirSync(here("runs"), { recursive: true });
+  for (const n of [1, 2, 3]) fs.writeFileSync(here(`runs/run${n}.jsonl`), `${JSON.stringify({ type: "start", project: shop })}\n${JSON.stringify({ type: "end", ok: true, at: "2026-01-01" })}\n`);
+  const w = world({ fix: null, mind: async () => "lab:big-9" });
+  await I.round(w); w.end(); await I.round(w); await I.round(w);
+  assert.deepEqual([states(), w.posted, w.started.length], [["dropped"], [], 1]);
+  assert.match(L.all()[0].tried, /could not/);
 }));

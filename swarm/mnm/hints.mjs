@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { doubles, index, line, search } from "./code.mjs";
 import { readJson } from "./files.mjs";
-import { detect, isTest, touched } from "./gates.mjs";
+import { detect, excused, isTest, touched } from "./gates.mjs";
 import { EVIL } from "./repo.mjs";
 import { git } from "./shell.mjs";
 import { use } from "./tools.mjs";
@@ -28,7 +28,8 @@ export async function changedChecks(dir, base) {
 export async function hints(dir, base) {
   const files = (await git(dir, "diff", "--name-only", "--diff-filter=d", `${base}..HEAD`, ...NOT_EVIL)).split("\n").filter(Boolean);
   const twice = (await doubles(dir, base, 6)).map((t) => `These two look like the same job written twice: ${line(t.a)} AND ${line(t.b)}`);
-  const out = [...await leaks(dir, files), ...await pasted(dir, base, files), ...twice];
+  const soft = excused(await git(dir, "diff", `${base}..HEAD`, ...NOT_EVIL)).slice(0, 12).map((x) => `Is there a good reason for this? ${x}`);
+  const out = [...soft, ...await leaks(dir, files), ...await pasted(dir, base, files), ...twice];
   // When the project has no linter, ours looks at the changed files.
   return detect(dir).checks.some((c) => c.name === "lint") ? out : [...out, ...await mistakes(dir, files)];
 }

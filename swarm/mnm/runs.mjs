@@ -2,10 +2,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { home } from "./config.mjs";
-import { jsonLines, readText } from "./files.mjs";
+import { jsonLines, readJson, readText } from "./files.mjs";
 
 export const runsDir = () => path.join(home(), "runs");
 export const runFile = (run) => path.join(runsDir(), `${run}.jsonl`);
+
+/** The commit of MnM that is installed, so that its runs can be compared with those of later versions. */
+export const version = () => readJson(path.join(home(), "app/installed.json"))?.commit ?? null;
 
 /** Adds one event. Every event gets the time. */
 export function note(run, event) {

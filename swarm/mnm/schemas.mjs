@@ -26,6 +26,7 @@ const Task = S.Struct({
 const planned = {
   summary: Text, contract: Text, acceptance: list(Text),
   lanes: list(S.Struct({ id: Text, title: Text, goal: Text, manager: Text, tasks: list(Task) })),
+  way: maybe(Text), leave: maybe(list(S.Struct({ step: S.Literals(["manager check", "hidden tests"]), why: Text }))),
   measure: maybe(S.Struct({ command: Text, better: S.Literals(["higher", "lower"]), files: list(Text), target: maybe(S.Number) })),
 };
 export const Plan = talk(planned);
@@ -60,7 +61,7 @@ const posts = maybe(list(S.Struct({ to: Text, text: Text })));
 export const Split = talk({ tasks: list(Task), posts });
 export const Checked = talk({ fixes: list(Task), posts });
 export const Work = S.Struct({
-  worktree: Text, summary: Text, tell: maybe(Text), learned: maybe(Text),
+  worktree: Text, summary: Text, already: maybe(Text), tell: maybe(Text), learned: maybe(Text),
   wrong: maybe(list(S.Struct({ note: Text, proof: Text }))), blocked: maybe(Text),
 });
 
