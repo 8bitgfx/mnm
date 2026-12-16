@@ -9,7 +9,7 @@ import { git, project, sized, swarm, write } from "./fake-swarm.mjs";
 
 const claim = (text, check) => ({ text, how: "ran it", ...(check && { check }) });
 const answer = (claims, o = {}) => ({ decision: "Use A.", why: "It is faster.", claims, rejected: [{ option: "B", why: "slow" }], unsure: [], next: ["Switch to A"], ...o });
-const held = (...states) => () => ({ verdicts: states.map((state, i) => ({ n: i + 1, state, how: "tried it" })), missing: [] });
+const held = (...states) => () => ({ verdicts: states.map((state, i) => ({ n: i + 1, state, how: "tried it" })) });
 const plan = { config: { mode: "plan" } };
 
 test("a quick question: the Lead answers, the Referee tests it, nobody builds and nothing is left behind", async () => {
@@ -104,5 +104,24 @@ test("with an automatic reasoning level, the Dispatcher's pick counts for the Le
     ...sized("small", [], "max"), lead: ({ dir }) => answer([claim("A")], { worktree: dir }), referee: held("held"),
   }, {}, { config: { mode: "plan", effort } });
   const level = (name) => t3.seen.find((s) => s.name === name).model.options?.[0].value;
-  assert.deepEqual([level("lead"), level("referee")], ["max", "max"]);
+  assert.deepEqual([level("lead"), level("referee")], ["max", "high"]);
+});
+
+test("the Referee only looks for what is false: what held is not tested again, and a side claim that is wrong starts no new round", async () => {
+  const lead = ({ dir }) => answer([claim("A"), claim("B")], { worktree: dir });
+  const broken = (n, matters) => ({ n, state: "broken", how: "tried it", matters });
+  const again = await swarm({
+    lead, settle: ({ dir }) => ({ ...answer([claim("A"), claim("C")], { worktree: dir }), rulings: [] }),
+    referee: () => ({ verdicts: [{ n: 1, state: "held", how: "tried it" }, broken(2, true)] }), "referee again": () => ({ verdicts: [broken(2, false)] }),
+  }, {}, plan);
+  assert.match(again.t3.seen.find((s) => s.name === "referee again").brief, /Check only claim 2;/);
+  assert.ok(!again.names.includes("settle 2"), again.names.join()); assert.equal(again.out.ok, true);
+  assert.deepEqual(again.out.answer.claims.map((c) => c.state), ["checked", "wrong"]);
+  assert.match(again.out.unproven.join(), /1 claim turned out false, but the decision doesn't rest on it/);
+  // Nothing is left to check when the Lead only took the false claim out.
+  const out = await swarm({
+    lead, settle: ({ dir }) => ({ ...answer([claim("A")], { worktree: dir }), rulings: [] }),
+    referee: () => ({ verdicts: [{ n: 1, state: "held", how: "tried it" }, broken(2, true)] }),
+  }, {}, plan);
+  assert.ok(!out.names.includes("referee again")); assert.deepEqual([out.out.ok, out.out.unproven], [true, []]);
 });

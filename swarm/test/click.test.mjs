@@ -8,7 +8,7 @@ import { project, sized } from "./fake-swarm.mjs";
 import { live } from "./live.mjs";
 
 const lead = ({ dir }) => ({ worktree: dir, decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", how: "ran it" }], rejected: [], unsure: [], next: [] });
-const referee = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }], missing: [] });
+const referee = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] });
 const agents = { ...sized("small", [{ question: "Faster at what?", choices: ["Reading", "Writing"] }, { question: "Why that?", choices: ["Users wait"] }]), lead, referee };
 const ASK = "What should they find out?", OWN = "In my own words";
 let fresh = true;

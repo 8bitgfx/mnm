@@ -118,7 +118,7 @@ const swarm = Effect.fn(function* (payload, run) {
     for (let n = 0, blind = 0; ; n++) {
       const tag = n ? `${name} after wait ${n}` : name;
       const c = yield* code(`pick ${tag}`, async () => {
-        const rows = await ranked(config, role, o.difficulty, o.avoid, o.exclude, o.effort, o.need);
+        const rows = await ranked(config, role, o.difficulty, o.avoid, o.exclude, o.effort ?? config.effort[o.like], o.need);
         const c = choose(rows, o.wanted);
         if (!c) {
           const free = o.now ? null : P.freeAgain({ role, difficulty: o.difficulty, config, exclude: o.exclude, models: readModels({ used: true }) });

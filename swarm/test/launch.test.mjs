@@ -57,7 +57,7 @@ test("with the user away nothing waits for them, the Lead has to say what it too
     ...sized("small", [{ question: "For whom?", choices: ["Me", "All"] }]),
     lead: ({ dir }) => ({ ...answer, worktree: dir }),
     settle: ({ dir, brief }) => { settled = brief; return { ...answer, worktree: dir, rulings: [{ n: 1, stance: "refine", text: "Taken as: me." }] }; },
-    referee: () => ({ verdicts: [{ n: 1, state: "held", how: "tried it" }], missing: [] }),
+    referee: () => ({ verdicts: [{ n: 1, state: "held", how: "tried it" }] }),
   }, { "For whom?": () => { asked = true; return "All"; } }, { config: { mode: "plan" }, options: { away: true }, payload: { wake: "a1-b2" } });
   assert.equal(asked, false); assert.equal(out.ok, true, JSON.stringify(out));
   assert.ok(names.has?.("questioner") ?? [...names].includes("questioner"), "the Questioner still asks");

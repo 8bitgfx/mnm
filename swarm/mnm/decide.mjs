@@ -57,7 +57,9 @@ export function weigh(claims, ran, verdicts) {
     const state = ran[i] === false || v?.state === "broken" ? "wrong" : v?.state === "held" ? "checked" : "unsure";
     const how = ran[i] === false ? `Its own check failed: ${c.check}` : (v?.state === "unclear" ? `${c.how} The Referee could not settle it: ${v.how}` : v?.how ?? c.how);
     const mark = { checked: "held when tested", wrong: "FALSE" }[state] ?? (ran[i] ? "passed its own test, not confirmed by anyone else" : BASIS[c.basis] ?? "not shown");
-    return { text: c.text, state, mark, how, ...(c.check && { check: c.check }) };
+    // Wrong, but the Referee found that the decision stands without it.
+    const aside = state === "wrong" && v?.state === "broken" && v.matters === false;
+    return { text: c.text, state, mark: aside ? `${mark}, but the decision doesn't rest on it` : mark, how, ...(c.check && { check: c.check }), ...(aside && { aside }) };
   });
 }
 
@@ -84,7 +86,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   if (!lead.value) return { failed: `No answer: ${lead.reason ?? "the Lead returned nothing"}` };
 
   yield* phase("review", "Someone else is trying to prove the answer wrong.");
-  const keep = proofDir(id);
+  const keep = proofDir(id), known = new Map();
   const test = (name, d) => code(`prove ${name}`, async () => {
     log({ type: "draft", decision: d.decision, why: d.why, plain: "The Lead has an answer. It is being tested now." });
     const p = await prove(root, d, start.trees, keep), n = p.ran.filter((x) => x !== null).length;
@@ -96,23 +98,25 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     }
     return p;
   });
+  // The Referee looks for what is false and does no research of its own, so this is short, and a claim that held is not tested again.
   const referee = Effect.fn(function* (name, d, after) {
-    const o = { book: "judge", avoid: [lead.m.family] };
-    const r = yield* read(name, "reviewer", "Referee", B.disprove({ goal, answers, decision: without(d), fresh: !after }), Shape.Tested, { ...o, after, timeout: "45 minutes" });
+    const o = { book: "judge", avoid: [lead.m.family], like: "manager" }, minutes = after ? 8 : 15;
+    const only = d.claims.flatMap((c, i) => (known.get(c.text)?.state === "held" ? [] : [i + 1]));
+    if (after && d.claims.length && !only.length) return { ...after, value: { verdicts: [] }, cut: false };
+    const r = yield* read(name, "reviewer", "Referee", B.disprove({ goal, answers, decision: without(d), minutes, only, fresh: !after }), Shape.Tested, { ...o, after, timeout: `${minutes} minutes` });
     if (r.value || !r.thread || !/was not done after/.test(r.reason)) return r;
     // Out of time. What was tested by then still counts, so ask for that.
     const rest = yield* read(`${name} so far`, "reviewer", "Referee", B.timeUp, Shape.Tested, { ...o, after: r, timeout: "5 minutes" });
     return rest.value ? { ...rest, cut: true } : r;
   });
-  const known = new Map(), judged = (d) => weigh(d.claims, ran.ran, recall(known, d.claims, checker));
+  const judged = (d) => weigh(d.claims, ran.ran, recall(known, d.claims, checker));
   let [ran, checker, points] = yield* Effect.all([
     test("first", lead.value), referee("referee", lead.value), size === "small" || !modes.debate ? Effect.succeed([]) : challenge(lead, without(lead.value), scout, talked),
   ], { concurrency: 3 });
 
   let d = lead.value, claims = judged(d);
   const said = yield* code("wishes", async () => told(id, "Lead"));
-  const missing = (checker.value?.missing ?? []).slice(0, 3).map((text) => ({ from: "Referee", stance: "dispute", about: "what is missing", text }));
-  points = [...talked.points, ...points, ...missing];
+  points = [...talked.points, ...points];
   const broken = claims.filter((c) => c.state === "wrong").map((c) => `${c.text} (${c.how})`);
   if (points.length || broken.length || changed.length || said.length) {
     const s = yield* read("settle", "council", "Lead", B.redecide({ points, broken, changed }), Shape.Final, { after: lead });
@@ -134,8 +138,8 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
       claims = judged(d);
     } else unproven.push(`The Lead did not answer the objections: ${clip(points.map((p) => p.text).join("; "))}`);
   }
-  // Still something false in it? The Lead decides again with what was just found, as long as that changes what is false.
-  const falseNow = () => claims.filter((c) => c.state === "wrong");
+  // Still something false in it that matters? The Lead decides again with what was just found, as long as that changes what is false.
+  const falseNow = () => claims.filter((c) => c.state === "wrong" && !c.aside);
   const names = (cs) => cs.map((c) => c.text).join();
   for (let n = 2, before = "", now = falseNow(); now.length && names(now) !== before && n <= (size === "large" ? 3 : 2) && d !== lead.value; n++) {
     const s = yield* read(`settle ${n}`, "council", "Lead", B.redecide({ points: [], broken: now.map((c) => `${c.text} (${c.how})`), changed: [] }), Shape.Final, { after: lead });
@@ -155,11 +159,13 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   // The claims themselves say how far each was shown, so here it is only how many.
   if (open.length) unproven.push(`${open.length} of ${count(claims.length, "claim")} not confirmed by anyone else.`);
   const wrong = claims.filter((c) => c.state === "wrong").map((c) => `${c.text} (${c.how})`);
+  const beside = claims.filter((c) => c.aside).length;
+  if (beside) unproven.push(`${count(beside, "claim")} turned out false, but the decision doesn't rest on ${beside === 1 ? "it" : "them"}.`);
 
-  const ok = !wrong.length;
+  const ok = !falseNow().length;
   const simple = yield* simply({ ok, unproven, answer: { ...d, claims } });
   return yield* code("finish", async () => {
-    const answer = { decision: d.decision, why: d.why, claims, rejected: d.rejected, unsure: d.unsure, next: d.next, ...(ran.proof && { proof: ran.proof }) };
+    const answer = { decision: d.decision, why: d.why, claims: claims.map(({ aside, ...c }) => c), rejected: d.rejected, unsure: d.unsure, next: d.next, ...(ran.proof && { proof: ran.proof }) };
     const out = {
       branch: "", ok, summary: d.decision, size: "", checks: claims.map((c) => `${c.text}: ${c.mark}`), unfinished: [], droppedTests: [],
       openFindings: wrong, notes, unproven, answer,
