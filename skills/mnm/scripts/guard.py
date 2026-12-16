@@ -242,7 +242,7 @@ def on_prompt(payload: dict, state: Optional[Path]) -> Optional[str]:
         return None
     if not state and AGENT_PROMPT.match(prompt):
         return None
-    ctx = RULES if state else RULES.replace("MnM is active in this project.", "You mentioned MnM. If you use it here:", 1)
+    ctx = RULES if state else RULES.replace("MnM is active in this project.", "You mentioned MnM. This is only for you if the user wants research done with the mnm skill. If they talk about MnM itself, or mean the swarm (the mnm-swarm skill), ignore it. Otherwise:", 1)
     if not mnmconfig.models_chosen():
         ctx += "\n\nMODELS NOT SET. Before anything else: " + mnmconfig.needs_user_message()
     rec = prompt_record(prompt, sid)

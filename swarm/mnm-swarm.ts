@@ -239,7 +239,9 @@ const swarm = Effect.fn(function* (payload, run) {
     return skipped ? null : { choice: words, reason: a.choice === OWN_WORDS ? undefined : a.reason };
   });
 
-  const asking = { effort: config.council.effort.quick, timeout: "10 minutes", redo: B.sayShorter, say: (v) => v.question ?? v.weak ?? "I have no more questions." };
+  // Whoever looks at the Lead's work thinks like another AI where there is one: the same one has the same blind spots.
+  const leads = yield* code("who leads", async () => choose(await ranked(config, "council"))?.family ?? null), others = leads ? [leads] : [];
+  const asking = { avoid: others, effort: config.council.effort.quick, timeout: "10 minutes", redo: B.sayShorter, say: (v) => v.question ?? v.weak ?? "I have no more questions." };
   const laidOpen = (about, weak) => (weak ? [{ from: "Questioner", stance: "dispute", about, text: weak }] : []);
 
   /** The Questioner talks with the user: a question, their answer, why about that answer. Ends when they stop, or he does. */
@@ -280,7 +282,7 @@ const swarm = Effect.fn(function* (payload, run) {
     let turn = yield* read("examine 1", "manager", "Questioner", brief, Shape.Ask, { ...asking, ...(talked.turn && { after: talked.turn }) });
     for (let n = 1; n <= TURNS.lead && turn.value?.question; n++) {
       const { question } = turn.value;
-      const a = yield* read(`answer ${n}`, "council", "Lead", B.answerHim(question), Shape.Reply, { after: lead, timeout: "10 minutes", say: (v) => v.answer });
+      const a = yield* read(`answer ${n}`, "council", "Lead", B.answerHim(question, turn.value.where), Shape.Reply, { after: lead, timeout: "10 minutes", say: (v) => v.answer });
       if (!a.value) return laidOpen("a question nobody answered", question);
       const next = yield* read(`examine ${n + 1}`, "manager", "Questioner", B.why({ answer: a.value.answer, last: n === TURNS.lead }), Shape.Ask, { ...asking, after: turn });
       if (!next.value) break;
@@ -386,7 +388,7 @@ const swarm = Effect.fn(function* (payload, run) {
 
   /** Looks for what already exists and what could help. Asks the user when it all looks pointless. */
   const scouting = Effect.gen(function* () {
-    const s = yield* read("scout", "manager", "Scout", B.scout(goal), Shape.Found, { effort: modes.effort.quick, timeout: "15 minutes" });
+    const s = yield* read("scout", "manager", "Scout", B.scout(goal), Shape.Found, { avoid: others, effort: modes.effort.quick, timeout: "15 minutes" });
     const no = s.value?.dealbreaker;
     const a = no
       ? yield* askUser("go anyway", `The Scout says this won't work or already exists: ${no} Build it anyway?`, ["Build it anyway", "Stop"])
@@ -431,7 +433,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const simply = (end) => (config.simple ? explain({ run: id, goal, project: home, outcome: outcomeOf(end), code, pick: pickExplainer(config) }) : Effect.succeed(null));
 
   if (config.mode === "plan") {
-    const out = yield* decide({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, early: (d) => (payload.wake ? code("early answer", () => wakeEarly(payload.wake, id, d)) : Effect.void) });
+    const out = yield* decide({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, others, early: (d) => (payload.wake ? code("early answer", () => wakeEarly(payload.wake, id, d)) : Effect.void) });
     return out.failed ? yield* stop(out.failed) : out;
   }
 

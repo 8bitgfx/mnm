@@ -92,7 +92,7 @@ async function start(args, mode) {
   await startable(project).catch((e) => { throw new Error(`Nothing was started. ${project}: ${e.message}${named ? "" : " Name it with --project <folder>."}`); });
   const { run, added } = await launch({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }), ...(wake && { wake }) });
   if (added) console.log(`Added ${added} to the projects in T3 Code. Agents can only work in those.`);
-  console.log(`MNM RUN ${run} STARTED. The user can follow it in the MnM panel in T3 Code. The outcome: ${MNM} wait ${run}`);
+  console.log(`MNM RUN ${run} STARTED. The user can follow it in the MnM panel in T3 Code. The outcome: ${MNM} wait ${run}\nUntil then the question is open: don't answer it for the user yourself.`);
   if (wake) console.log("This thread gets a message when it ends, so you can finish your turn.");
   if (waits) await wait([run]);
 }

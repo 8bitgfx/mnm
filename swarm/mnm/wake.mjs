@@ -8,7 +8,7 @@ const isThread = (thread) => typeof thread === "string" && /^[\w:%.-]{1,600}$/.t
 /** The first answer, while others still test it, so that nobody waits an hour for what could start now. */
 export async function wakeEarly(thread, run, { decision }, t3 = t3Async) {
   if (!isThread(thread)) return;
-  const text = `From MnM, not from the user: run ${run} has a first answer, and others are testing it now.\n\n${short(decision, 600)}\n\nIt can still change, so don't report it as the answer. Start only what is free and easy to undo. Another message comes when the run ends.`;
+  const text = `From MnM, not from the user: run ${run} has a first answer, and others are testing it now.\n\n${short(decision, 600)}\n\nIt can still change, so don't report it as the answer, and don't tell the user yes or no on this question yourself before the run ends. If you already did, take it back now. Start only what is free and easy to undo. Another message comes when the run ends.`;
   await t3(["thread", "send", thread, text]).catch(() => {});
 }
 

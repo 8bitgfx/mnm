@@ -288,6 +288,17 @@ function smokeCheckScripts(pyBin) {
   return results;
 }
 
+/** For an update: the new skill goes wherever the old one is, and nothing else changes. The hooks already point at these files. */
+function cmdRefresh() {
+  for (const host of Object.values(HOSTS)) {
+    for (const target of host.targets()) {
+      if (!fs.existsSync(path.join(target, "SKILL.md"))) continue;
+      copyDir(SKILL_SRC, target);
+      console.log(`[ok] ${host.label}: the skill is up to date`);
+    }
+  }
+}
+
 /** `say` gets each line; without it they are printed, with what to do next. Returns what only the user can do. */
 function cmdInstall(agentFlag, dryRun, noHooks, scoped = false, say = null) {
   const tell = say ?? console.log;
@@ -609,6 +620,7 @@ if (known === "update") swarm(["update", ...process.argv.slice(3)]);
 else if (known === "swarm") await import("../swarm/cli.mjs");
 else if (o.cmd === "guard") runPython("guard.py", process.argv.slice(3));
 else if (o.cmd === "mcp") runPython("mcp_server.py", []);
+else if (o.cmd === "install" && process.argv.includes("--only-update")) cmdRefresh();
 else if (o.cmd === "install") cmdInstall(o.agent, o.dryRun, o.noHooks, o.scopedHooks || process.env.MNM_SCOPED_HOOKS === "1");
 else if (o.cmd === "uninstall") cmdUninstall(o.agent, o.dryRun);
 else if (o.cmd === "doctor") {

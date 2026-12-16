@@ -1,7 +1,7 @@
 // Whole runs: questions, the debate and the plan.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sayShorter } from "../mnm/briefs.mjs";
+import { answerHim, sayShorter } from "../mnm/briefs.mjs";
 import { git, project, script, sized, swarm, write } from "./fake-swarm.mjs";
 
 /** What each agent was told, by the name of its step. */
@@ -46,6 +46,10 @@ test("a question that is too long, or several at once, goes back to him before a
   assert.ok(!JSON.stringify(events).includes("Given all of this"));
   assert.equal(new Set(t3.seen.filter((s) => s.name.startsWith("questioner")).map((s) => s.thread)).size, 1);
   assert.equal(sayShorter({ question: "What do you mean by fast?" }), null); assert.equal(sayShorter({ weak: "Nobody looked." }), null);
+  // Names from the code belong in `where`, and the Lead still gets them.
+  for (const q of ["Why does finish_all.py run first?", "Is conf >= 0.35 right?", "Who calls repair_region()?"]) assert.match(sayShorter({ question: q }), /everyday words/, q);
+  for (const q of ["Is it faster than 3.5 seconds, e.g. on a phone?", "Did you check the last step and/or the first?"]) assert.equal(sayShorter({ question: q }), null, q);
+  assert.match(answerHim("Why does that step run first?", "finish.py:5"), /first\?\n\(It is about: finish\.py:5\)/);
 });
 
 test("the talk ends when the user stops it, and never goes on for ever", async () => {

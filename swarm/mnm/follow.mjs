@@ -50,7 +50,8 @@ export function status(run) {
   const busy = people(run).filter((p) => p.busy).map((p) => `${p.who} (${p.model})`);
   return `RUN ${run}: ${phase ?? "starting"}. ${short(start?.goal, 120)}\n${list("At work", busy)}${
     list("Waiting for the user, in the MnM panel", open.map((q) => `${q.title} [${q.choices.join(" / ")}]`)) || "\nNo question is waiting for the user.\n"}${
-    list("Latest, oldest first", events.filter((e) => e.plain).slice(-6).map((e) => `${clock(e.at)} ${e.plain}`))}`;
+    list("Latest, oldest first", events.filter((e) => e.plain).slice(-6).map((e) => `${clock(e.at)} ${e.plain}`))}
+These are single AIs at work, not MnM's answer. Until the run ends the question is open, so don't tell the user yes or no.\n`;
 }
 
 const mark = (c) => c.mark ?? STATE[c.state];

@@ -140,7 +140,12 @@ test("an update with the quick panel: no build, kept aside, the pinned commit; a
   await assert.rejects(update(c), /doesn't start/);
   assert.deepEqual([[panelNow(), commit()], c.index(), news()], [before, "before", null]);
   c.did.length = 0; c.io.start = start;
+  const skill = (host) => path.join(os.homedir(), host, "skills/mnm/SKILL.md");
+  fs.mkdirSync(path.dirname(skill(".claude")), { recursive: true }); fs.writeFileSync(skill(".claude"), "old");
+  fs.mkdirSync(path.join(os.homedir(), ".codex"), { recursive: true });
   await update(c);
+  assert.match(fs.readFileSync(skill(".claude"), "utf8"), /^---\nname: mnm/, "the research skill is updated where it is");
+  assert.equal(fs.existsSync(skill(".codex")), false, "and added nowhere");
   assert.deepEqual(c.did, ["quick", "tools", "workflow", "ui"]);
   assert.deepEqual([commit(), c.index()], [{ commit: NEW, clean: true }, "before"]);
   assert.match(news(), /Restart T3 Code/);

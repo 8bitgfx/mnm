@@ -87,7 +87,7 @@ export function weigh(claims, ran, verdicts) {
 const without = ({ plain, rulings, worktree, tests, ...d }) => d;
 const HELPERS = 3; // experiments at once
 
-export const decide = ({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, early: tellEarly }) => Effect.gen(function* () {
+export const decide = ({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, others, early: tellEarly }) => Effect.gen(function* () {
   const { root, main, config } = start, modes = config.council, quick = { effort: modes.effort.quick, timeout: "10 minutes" };
   const unproven = [], notes = [];
 
@@ -101,7 +101,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   });
   const [talked, { size, late }, early, scout] = yield* Effect.all([
     talk, sizing, auto ? Effect.succeed(null) : answering,
-    modes.debate && config.size !== "small" ? read("scout", "manager", "Scout", B.scout(goal, true), Shape.Found, quick) : Effect.succeed(null),
+    modes.debate && config.size !== "small" ? read("scout", "manager", "Scout", B.scout(goal, true), Shape.Found, { ...quick, avoid: others }) : Effect.succeed(null),
   ], { concurrency: 4 });
   const lead = late ?? early;
   const { answers, changed } = talked;

@@ -23,7 +23,7 @@ test("a quick question: the Lead answers, the Referee tests it, nobody builds an
   assert.ok(fs.existsSync(path.join(out.answer.proof, "a.mjs")));
   assert.deepEqual([...names].sort(), ["dispatcher", "lead", "questioner", "referee", "scout"]);
   const of = (name) => t3.seen.find((s) => s.name === name);
-  assert.notEqual(of("lead").model.instanceId, of("referee").model.instanceId);
+  for (const who of ["referee", "scout", "questioner"]) assert.notEqual(of(who).model.instanceId, of("lead").model.instanceId, `the ${who} is another AI than the Lead`);
   assert.match(of("questioner").brief, /You work like Socrates/);
   assert.equal(git(dir, "branch", "--list", "mnm/*"), "");
   assert.deepEqual(events.filter((e) => e.type === "phase").map((e) => e.phase), ["questions", "plan", "review", "done"]);
