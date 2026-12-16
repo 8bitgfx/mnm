@@ -45,6 +45,7 @@ const copyOf = (branch) => ({ type: "worktree", baseRef: branch, startFromOrigin
 const all = (effects) => Effect.all(effects, { concurrency: "unbounded" });
 /** They get every message to the team, so that a wish nobody followed is noticed. */
 const JUDGES = ["Reviewer", "Referee", "Judge"];
+const OUT_OF_TIME = /was not done after/; // how T3 Code says that an agent was stopped at its time limit
 const YOU_DECIDE = "You decide", USE_IT = "Yes, use it";
 /** How many questions the Questioner may ask each of them. He usually stops earlier. */
 const TURNS = { user: 5, lead: 8 };
@@ -183,17 +184,25 @@ const swarm = Effect.fn(function* (payload, run) {
     });
     const as = label === "Questioner" ? "question" : judging || JUDGES.includes(label) ? "judge" : "work";
     const first = o.after ? "" : standing(as) + B.notebook(start.book[o.book ?? "plan"]) + (judging ? "" : B.background(start.notes ?? payload.notes));
-    const text = brief + first + B.told(heard) + (config.plain && !o.say ? B.SAY : "");
+    const limit = o.timeout ?? "30 minutes";
+    const text = brief + first + B.told(heard) + (config.plain && !o.say ? B.SAY : "") + B.inTime(limit);
     const anew = o.after ? B.takeOver(o.after.anew, o.after.value, text) : text; // for a model that has to take over
     let r = yield* turnOf(name, m, {
-      brief: text, returns, timeout: o.timeout ?? "30 minutes",
+      brief: text, returns, timeout: limit,
       ...(o.after ? { thread: o.after.thread } : { project: home, model: m.model, title: label, workspace: copyOf(main.branch) }),
     }, {
       role, label, anew, pick: o,
       mark: (by, step, thread, plain) => log({ type: "thinking", who: label, model: by.id, step, thread, plain: `${label}: ${plain}` }),
     });
     m = r.m;
-    const redo = r.outcome === "done" && o.redo?.(r.value);
+    // Out of time. What they have by then still counts, so they hand it over in the same thread.
+    const cut = r.outcome !== "done" && r.thread?.threadId && OUT_OF_TIME.test(r.reason);
+    if (cut) {
+      const brief = o.late ?? B.handOver, rest = yield* turnOf(`${name} so far`, m, { thread: r.thread, brief, returns, timeout: "5 minutes" }, { role, label, anew: B.takeOver(anew, null, brief), pick: o, mark: () => {} });
+      if (rest.outcome === "done") r = rest;
+      m = rest.m;
+    }
+    const redo = r.outcome === "done" && !cut && o.redo?.(r.value);
     if (redo) {
       const again = yield* turnOf(`${name} shorter`, m, { thread: r.thread, brief: redo, returns, timeout: "5 minutes" }, { role, label, anew: B.takeOver(anew, r.value, redo), pick: o, mark: () => {} });
       if (again.outcome === "done") r = again;
@@ -208,7 +217,7 @@ const swarm = Effect.fn(function* (payload, run) {
         plain: ok ? o.say?.(r.value) ?? r.value.plain ?? `The ${label} is done.` : `The ${label} could not finish.`,
       });
     });
-    return { m, label, thread: r.thread, value: ok ? r.value : null, reason: r.reason, anew };
+    return { m, label, thread: r.thread, value: ok ? r.value : null, reason: r.reason, anew, ...(cut && ok && { cut: true }) };
   });
 
   /** Questions nobody answered. What the result takes for granted there has to be said. */
