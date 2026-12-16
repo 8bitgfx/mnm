@@ -160,6 +160,7 @@ ${READ_ONLY}
 
 Return:
 - size: ${plan ? "small (one look or one quick test settles it), normal, or large (much hangs on it and it is hard to undo). When unsure, pick the smaller. Bigger means more waiting." : "small (one worker could finish it in a sitting: a few files, one concern), normal, or large (several parts that different people could build at once). When unsure, pick the smaller. Bigger means more agents and more waiting."}
+- search: true only if finding something that already exists could change this: an open source project, a paper, a known proof, or work from the user's other projects. A Scout then goes looking, which takes time and money. false for anything that is settled inside this project: its own code, plan, settings, results, a fix, a text, or a choice of taste. When unsure: would an expert look this up first?
 - why: one sentence on why that size.
 - reasoning: how hard the team should think. low: routine and easy to check. medium: ordinary work. high: tricky logic, many odd cases, or costly to get wrong. max: research, proofs or new algorithms, where one wrong step ruins the rest. ${plan ? "How much hangs on it is no reason for more: thinking harder mostly means waiting longer. max is only for a proof or a new algorithm. When unsure, pick the lower." : "Size says nothing about this: a small job can need max. When unsure, pick the higher."}
 
@@ -174,10 +175,12 @@ Your only job is to find what already exists, so that nobody works out or builds
 2. Open source: repositories, packages and the platform's standard library. Open the repository itself: is it kept up, does the licence fit, does it really do this?
 3. Research: papers with a method or a measured result for this problem, also from fields that call it something else.
 4. Proven maths: theorems, known bounds, known solutions, and proofs that something can't be done. Give the exact statement and the conditions it needs, and say whether they hold here.
-Bring what speaks against the obvious way as readily as what speaks for it. Look up every paper and open every source: what you only remember doesn't count. You don't plan, judge, test or give opinions: others do that. Search the web if you can.
+Bring what speaks against the obvious way as readily as what speaks for it. Look up every paper and open every source: what you only remember doesn't count. Read the part that answers it (readme, licence, the function, the theorem), not the whole thing, and stop when more looking would change nothing. Search the web if you can.
+You don't answer the question, review the plan or the code, measure, plan or advise: others do that right now. What this job's own plan or code does, or does wrong, is not a find. A find is a thing somebody can open and use. Nothing useful out there? Return no finds: that is a good answer.
 ${READ_ONLY}
 
 Return:
+- plain, if asked for: which existing things you found, or "Nothing that helps here." Never what is good or bad about the plan.
 - found: at most 8 items, the most useful first. what: what it is, starting with its kind (Ours, Repo, Paper or Maths). where: a file path or URL you actually opened. effect: what can be taken from it as it is, and where it doesn't fit.
 - tools: at most 2 open source projects or packages that would clearly make this job better or faster than writing it ourselves, and that the project doesn't have yet. The user is asked before anything is downloaded. For each: name, url (you opened it), install (the exact command, with a version), and why in one everyday sentence. Only well-kept ones with a licence that allows this use. Usually none.
   Known good ones, when the job fits: a web page to click through: @playwright/cli (npm). Parsers, maths or state: fast-check (npm) or hypothesis (PyPI), which try inputs nobody thought of. Typed Python: ty (PyPI). A slow pytest suite: pytest-testmon (PyPI). Money or security logic: @stryker-mutator/core (npm) or cargo-mutants (Rust), which test the tests. Dead JavaScript code: fallow (npm). Postgres migrations: squawk-cli (npm). An OpenAPI file: @oasdiff/oasdiff (npm), and schemathesis (PyPI), which attacks the running API. Python logic with rare bad inputs: crosshair-tool (PyPI). Locks, leases or retries: @informalsystems/quint (npm), which tries every order of steps. GitHub workflows: zizmor (PyPI).
@@ -357,21 +360,6 @@ How to write:
 - No abbreviations, names of files, scripts, options or measures. No brackets and no lists inside a sentence.
 - At most one number in each sentence, and only when it helps: "about 1 in 7", not "14.54%".
 - Say it straight. No greeting, no "in short", no jokes.`;
-
-export const stance = (plan) => `This is the Lead's draft plan:
-
-${JSON.stringify(plan)}
-
-You are still the Scout: you only bring what exists. Search again, now for what this plan wants to do. ${READ_ONLY}
-- Is a part of it already there: here, in the user's other projects, in a package or a repository?
-- Did somebody publish this method, or one that beats it? What came of it?
-- Is there a theorem or known bound that settles a point, or that the plan goes against?
-- Does it lean on a paper, package, limit or number that says something else when you open it?
-Whether the plan is wise is for others to ask. Return stances: at most 4, only on points that matter.
-- about: the plan point, in a few words
-- stance: dispute (a source says otherwise, or it exists already), refine (right idea, and here is something that exists to use for it) or agree (a risky choice that a source backs)
-- text: one or two sentences with the file or URL you opened. A dispute without a source is noise. A refine goes to the builders as you write it, so be exact.
-No disputes is a fine result.`;
 
 /** What the Scout brought, for a Lead who answered before he was back. */
 const finds = (found) => (found?.length ? `# What the Scout found (check before relying on it; keep names and folders of the user's other projects out of what you write)

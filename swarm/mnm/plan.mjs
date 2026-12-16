@@ -36,10 +36,9 @@ export function order(tasks) {
  * The plan's contract with what came in after it. Nobody reviewed an improvement, so it fills gaps but can't overrule
  * the plan. What the user said can.
  */
-export function contractOf(plan, decided, refined) {
+export function contractOf(plan, decided) {
   const part = (title, xs) => (xs.length ? `\n\n${title}\n${xs.map((x) => `- ${flat(x, 600)}`).join("\n")}` : "");
-  return plan.contract + part("The user decided (this wins over anything above):", decided)
-    + part("Details from the council (where one contradicts the contract above, the contract wins):", refined);
+  return plan.contract + part("The user decided (this wins over anything above):", decided);
 }
 
 /** "file:line problem" */

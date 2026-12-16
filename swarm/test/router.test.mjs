@@ -28,6 +28,23 @@ test("each kind of work has its own weights: a quick look goes to a cheap model,
   assert.equal(best(0, 4), "claude-sonnet-5-5");
 });
 
+test("every setup has somebody for the Scout: a cheap model where there is one, else whoever the user allows", () => {
+  const all = { opus: model("c:claude-opus-5-5"), sonnet: model("c:claude-sonnet-5-5"), neon: model("g:gemini-4-neon"), hydrogen: model("g:gemini-4-hydrogen"), astra: model("x:gpt-astra-6.3"), sol: model("x:gpt-sol"), free: model("o:deepseek-flash-free") };
+  const scout = (names, config = {}, o = {}) => go({ role: "worker", need: "search", models: names.map((n) => all[n]), config: { ...DEFAULTS, ...config }, ...o })[0]?.model;
+  assert.equal(scout(["opus", "sonnet"]), "claude-sonnet-5-5"); // only Claude
+  assert.equal(scout(["neon", "hydrogen"]), "gemini-4-hydrogen"); // only Google
+  assert.equal(scout(["astra", "sol"]), "gpt-sol"); // only Codex
+  assert.equal(scout(["free"]), "deepseek-flash-free");
+  assert.equal(scout(["opus"]), "claude-opus-5-5"); // nothing cheap
+  assert.equal(scout(["opus", "sonnet"], { off: ["claude-sonnet-5-5"] }), "claude-opus-5-5");
+  assert.equal(scout(["opus", "sonnet", "neon"], { only: ["gemini-4-neon"] }), "gemini-4-neon"); // picked for this run
+  assert.equal(scout(["opus", "free"], { freeModels: false }), "claude-opus-5-5");
+  assert.equal(scout(["neon", "sonnet"], { providers: { c: false } }), "gemini-4-neon");
+  // The helpers of a question too, but code for the project is only written by workers.
+  assert.equal(go({ role: "worker", difficulty: "hard", models: [all.opus], config: { ...DEFAULTS, mode: "plan" } }).length, 1);
+  assert.equal(go({ role: "worker", difficulty: "hard", models: [all.opus], config: { ...DEFAULTS, mode: "build" } }).length, 0);
+});
+
 test("low quota also lowers the reasoning level", () => {
   const at = (left) => go({ role: "council", models: [model("claude:claude-opus-5-5", left)] })[0].effort;
   assert.equal(at(90), "max");

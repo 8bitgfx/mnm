@@ -48,7 +48,7 @@ export function script(over = {}) {
     scout: () => ({ found: [] }),
     lead: () => ({ summary: "Adds numbers.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes: [{ id: "core", title: "Core", goal: "add", manager: "", tasks: [task("add")] }] }),
     breaker: ({ dir }) => { write(dir, "tests/evil/add.test.js", evilTest("test('adds', () => assert.equal(add(2, 3), 5)); test('big', () => assert.equal(add(40, 2), 42));")); return { worktree: dir, summary: "tests", command: "node --test tests/evil/add.test.js" }; },
-    stance: () => ({ stances: [] }), lane: () => ({ fixes: [] }), cross: () => ({ verdicts: [] }), confirm: () => ({ verdicts: [] }),
+    lane: () => ({ fixes: [] }), cross: () => ({ verdicts: [] }), confirm: () => ({ verdicts: [] }),
     judge: () => ({ wrongTests: [], broken: ["add is missing"] }),
     reviewer: () => ({ verdict: "PASS", findings: [] }), referee: () => ({ verdict: "PASS", findings: [] }),
     work: ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: "add works" }; },
