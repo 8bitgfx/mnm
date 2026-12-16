@@ -136,9 +136,10 @@ Anything OpenCode can reach works: Ollama, LM Studio and vLLM are found by OpenC
 
 ## Updates
 
-MnM updates itself, and the research skill wherever it is installed. While T3 Code is open it looks on GitHub every hour, and installs the newest version once that version has passed its tests and no run is going on. Your settings, runs and notebooks stay.
+MnM updates itself, and the research skill wherever it is installed. While T3 Code is open it looks on GitHub every hour, and installs the newest version once that version has passed its tests. Your settings, runs and notebooks stay.
 
-- The panel says **New version ready. Restart T3 Code.** when there is a new panel to show. Nothing else needs a restart.
+- A job that is going on isn't in the way: it finishes with the version it started with, and new jobs get the new one. An update only waits while a job runs its tests, because T3 Code would start those again.
+- The panel says **MnM was updated. Restart T3 Code** when there is a new panel to show. Nothing else needs a restart.
 - If an update fails, the version you had keeps working. After three failed tries MnM waits for the next version, and the panel says what to do.
 - A copy installed from your own checkout is only updated when it had no changes of its own and main is ahead of it. It never goes backwards.
 - GitHub is only asked for public information. Nothing about you or your projects is sent.
@@ -169,7 +170,7 @@ It goes to [github.com/8bitgfx/mnm](https://github.com/8bitgfx/mnm), which is **
 
 **MnM rethinks itself.** At least once a week when there were three new jobs, and right away when a better AI appears that never looked at MnM, the best AI you have gets the numbers of your last jobs: time, worth and tokens of each role, how much of what it said was used, how often work came back. It is told what MnM's maker says: "You're smarter than the system I've built. Don't preserve it out of politeness." It makes the one change that helps most, which may also remove a step or a role. Only numbers about MnM are in there, nothing about your projects. The change is proved like any fix: every test passes, and a new test fails without it. If it can't show that, it is dropped, and the reason is kept for the next try. It never touches the Questioner, the checks, the updater, the gate or your settings. A change that is sent is a suggestion on GitHub: it reaches everybody once MnM's owner merges it.
 
-**Never too much:** one fix and two sends a day, three open at once, nothing during a run, and only with AIs that have half of their limit left. The same problem is sent once, and not at all when it is on GitHub already.
+**Never too much:** one fix and two sends a day, three open at once, nothing during a run or in the half hour after it, and only with AIs that have half of their limit left. The same problem is sent once, and not at all when it is on GitHub already.
 
 **The gate** is plain code, not an AI. It knows the names, remotes, files and `.env` values of the projects MnM has worked on, and your name, email and computer.
 

@@ -4,12 +4,13 @@ import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { home, loadConfig } from "./mnm/config.mjs";
+import { home, loadConfig, t3Home } from "./mnm/config.mjs";
 import { jsonLines, parseJson, readJson, readText } from "./mnm/files.mjs";
 import { gaveUp, waitsUntil } from "./mnm/persist.mjs";
 import { runFile, runsDir } from "./mnm/runs.mjs";
 import { git } from "./mnm/shell.mjs";
-import { t3Async } from "./mnm/t3.mjs";
+import { t3Async, workflowsOn } from "./mnm/t3.mjs";
+import { atWork } from "./mnm/versions.mjs";
 
 const REPO = "8bitgfx/mnm";
 const SETUP = `npx -y github:${REPO} swarm setup`;
@@ -17,7 +18,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const MINUTE = 60000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** How often the same commit may fail before MnM waits for the next one. */
 const TRIES = 3;
-/** What setup exits with when a run started meanwhile. Nobody's fault, so it isn't counted. */
+/** What setup exits with when it has to wait for something else. Nobody's fault, so it isn't counted. */
 export const BUSY = 75;
 /** Set while setup runs for an update: T3 Code is open then, and the user may be typing in it. */
 export const updating = () => !!process.env.MNM_UPDATE;
@@ -100,6 +101,23 @@ export async function running(t3 = t3Async) {
   return false;
 }
 
+/** When the T3 Code that is open now was started, in ms. 0: none is open. Null: nobody can tell. */
+function openSince() {
+  const now = readJson(path.join(t3Home(), "userdata/server-runtime.json"));
+  if (!Number.isInteger(now?.pid)) return null;
+  try { process.kill(now.pid, 0); } catch (e) { if (e.code !== "EPERM") return 0; }
+  return Date.parse(now.startedAt) || null;
+}
+
+/**
+ * Does an update have to wait for a moment? A run keeps the version it started with (mnm/versions.mjs), so one that is going on isn't in
+ * the way. Only while its own code is at work, such as a project's tests, because T3 Code would start that again.
+ */
+export async function inTheWay(t3 = t3Async) {
+  if (openSince() === 0 || workflowsOn() === false) return false; // nothing runs at all
+  return (await atWork(t3)) ?? running(t3);
+}
+
 // ---- installing it
 
 /** Held by a process that is gone, or for a day (Windows hands out process ids again), it no longer counts. */
@@ -174,9 +192,12 @@ export function showPanel() {
   return true;
 }
 
+/** T3 Code was closed and opened again since a new panel is waiting, but nobody saw it close. Then this is the moment to show it. */
+export const reopened = () => ready() && openSince() > fs.statSync(path.join(aside(), "index.html")).mtimeMs;
+
 /** The one line the panel shows about updates, or null. */
 export function news() {
-  if (ready()) return "New version ready. Restart T3 Code.";
+  if (ready()) return "MnM was updated. Restart T3 Code (close it and open it again) to see the new panel.";
   return readJson(failFile())?.tries >= TRIES ? `An update didn't install. Run this in a terminal: ${SETUP}` : null;
 }
 
@@ -221,9 +242,9 @@ function begin(sha, done = () => {}) {
   } catch { over(null); }
 }
 
-/** "Update now". Never while a run is going; setup looks once more before it replaces anything. */
+/** "Update now". Setup looks once more before it replaces anything. */
 export async function updateNow({ t3 = t3Async, look = () => ask({ again: true }), go = begin, mine = isInstalled } = {}) {
-  if (await running(t3)) sayNo("A job is going on. Try again when it has ended.");
+  if (await inTheWay(t3)) sayNo("A job is running its tests right now. Try again in a few minutes. You needn't wait until the job ends.");
   if (!mine()) sayNo("This MnM runs from a folder of its own, so it doesn't update itself.");
   if (installing || locked()) sayNo("MnM is busy with an update or a report. Try again in a few minutes.");
   const { sha, why } = await look();
@@ -233,7 +254,7 @@ export async function updateNow({ t3 = t3Async, look = () => ask({ again: true }
 
 // ---- when
 
-/** For the server: looks soon after the start, then every hour, and every five minutes while a run is in the way. */
+/** For the server: looks soon after the start, then every hour, and every five minutes while something is in the way. */
 export function watchForUpdates() {
   if (!isInstalled()) return;
   const later = (ms) => setTimeout(look, ms).unref();
@@ -242,7 +263,7 @@ export function watchForUpdates() {
     try {
       if (loadConfig().autoUpdate && !installing && !locked()) {
         const { sha } = await ask();
-        if (sha && await running()) next = 5 * MINUTE;
+        if (sha && await inTheWay()) next = 5 * MINUTE;
         else if (sha) return begin(sha, (code) => later(code === BUSY ? 5 * MINUTE : HOUR));
       }
     } catch {} // offline, or GitHub is busy: the next look is soon enough
@@ -256,9 +277,9 @@ export async function update(args) {
   const { sha, why } = await check({ again: true });
   console.log(sha ? `${why} (${sha.slice(0, 7)})` : why);
   if (!sha || args.includes("--check")) return;
-  const wait = () => { console.log("A run is going on, so nothing was changed. Run this again when it has ended."); process.exitCode = 1; };
+  const wait = () => { console.log("A job is running its tests right now, so nothing was changed. Run this again in a few minutes."); process.exitCode = 1; };
   if (locked()) return console.log("Another update is under way already.");
-  if (await running()) return wait();
+  if (await inTheWay()) return wait();
   const code = await install(sha);
   if (code === BUSY) return wait();
   if (code) throw new Error("The update didn't install. The version you had is still there.");
@@ -277,14 +298,16 @@ export async function swap(app, { fill, workflow, run = oldCli }) {
   gone(next); gone(old);
   fill(next);
   const had = exists(app, "swarm/cli.mjs");
+  let back;
   try {
-    workflow();
+    back = await workflow();
     if (exists(app)) await move(app, old);
     await move(next, app);
     run(app, "ui", "--background"); // from its new home: the folder this runs from may be gone tomorrow
   } catch (e) {
     if (exists(old)) { gone(app); await move(old, app); }
-    if (had) for (const args of [["install"], ["ui", "--background"]]) try { run(app, ...args); } catch {}
+    const again = typeof back === "function" ? () => back() : () => run(app, "install");
+    if (had) for (const f of [again, () => run(app, "ui", "--background")]) try { f(); } catch {}
     throw e;
   } finally { try { gone(next); gone(old); } catch {} }
 }

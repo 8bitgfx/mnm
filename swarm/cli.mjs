@@ -15,8 +15,9 @@ import { startable } from "./mnm/repo.mjs";
 import { runFile } from "./mnm/runs.mjs";
 import { FOLDER, setSharing, share, sharing } from "./mnm/share.mjs";
 import { credits, loadBenchmarks, readRecord } from "./mnm/scores.mjs";
-import { t3 } from "./mnm/t3.mjs";
+import { t3, t3Async } from "./mnm/t3.mjs";
 import { people, tell } from "./mnm/talk.mjs";
+import { place } from "./mnm/versions.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
@@ -25,13 +26,13 @@ const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>]
  | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | stop <run>\
  | notes [<folder>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
 
-function install() {
-  fs.mkdirSync(path.join(DIR, "mnm"), { recursive: true });
-  // Helpers first: T3 loads the workflow file as soon as it appears.
-  for (const f of fs.readdirSync(path.join(SRC, "mnm"))) fs.copyFileSync(path.join(SRC, "mnm", f), path.join(DIR, "mnm", f));
-  fs.copyFileSync(path.join(SRC, "../skills/mnm/scripts/vault.py"), path.join(DIR, "mnm", "vault.py"));
-  fs.copyFileSync(path.join(SRC, "mnm-swarm.ts"), path.join(DIR, "mnm-swarm.ts"));
+/** Returns what takes it back. */
+async function install() {
+  const helpers = Object.fromEntries(fs.readdirSync(path.join(SRC, "mnm")).map((f) => [f, path.join(SRC, "mnm", f)]));
+  helpers["vault.py"] = path.join(SRC, "../skills/mnm/scripts/vault.py");
+  const back = await place(DIR, { flow: path.join(SRC, "mnm-swarm.ts"), helpers }, t3Async);
   console.log(`MNM SWARM INSTALLED (${DIR})`);
+  return back;
 }
 
 async function uninstall() {
@@ -193,7 +194,8 @@ async function ui(args) {
   if (await healthy(port)) return console.log(`MNM SWARM PANEL SERVER ALREADY RUNNING (${url})`);
   if (args.includes("--background")) {
     fs.mkdirSync(home(), { recursive: true });
-    const log = fs.openSync(path.join(home(), "server.log"), "w"); // says why, if it ever stops
+    const file = path.join(home(), "server.log"); // says why, if it ever stops
+    const log = fs.openSync(file, fs.existsSync(file) && fs.statSync(file).size > 256 * 1024 ? "w" : "a"); // another one may be writing in it
     const args = [path.join(SRC, "server.mjs"), "--port", String(port)];
     spawn(process.execPath, args, { cwd: home(), detached: true, stdio: ["ignore", log, log], windowsHide: true }).unref();
     for (let i = 0; i < 30; i++) {
@@ -228,9 +230,9 @@ const COMMANDS = {
   finish: async () => { await (await import("./setup.mjs")).finish(); },
   doctor: async () => (await import("./doctor.mjs")).report(),
   update: async (args) => (await import("./update.mjs")).update(args),
-  install() {
-    install();
-    console.log("Turn on Settings > Labs > Workflows in T3 Code. After an update, restart T3 Code to load the new helpers.");
+  async install() {
+    await install();
+    console.log("Turn on Settings > Labs > Workflows in T3 Code.");
     console.log(`The panel: "${MNM} setup" puts it inside T3 Code, "${MNM} ui --background" serves it on http://127.0.0.1:47821`);
   },
   async ui(args) {
