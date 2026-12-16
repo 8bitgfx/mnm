@@ -82,6 +82,7 @@ test("the same trap noted twice in other words is told once", () => {
 test("what a builder believed about MnM's own checks ends with that version of MnM, and everything about the project stays", () => {
   const p = project(), at = { kind: "gotcha", files: ["tests/test_a.py"], by: "a builder", run: "r1" }, installed = (commit) => fs.writeFileSync(path.join(dir, "app/installed.json"), JSON.stringify({ commit }));
   const told = (where) => recall(where, { as: "build", text: "torch tests", files: at.files });
+  fs.mkdirSync(p, { recursive: true }); // before the first note: a folder that isn't there yet can get a longer name on Windows, and then another notebook
   fs.mkdirSync(path.join(dir, "app"), { recursive: true });
   try {
     installed("a".repeat(40));
