@@ -69,6 +69,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   yield* phase("review", "Someone else is trying to prove the answer wrong.");
   const keep = proofDir(id);
   const test = (name, d) => code(`prove ${name}`, async () => {
+    log({ type: "draft", decision: d.decision, why: d.why, plain: "The Lead has an answer. It is being tested now." });
     const p = await prove(root, d, start.trees, keep), n = p.ran.filter((x) => x !== null).length;
     if (n) {
       log({
@@ -79,7 +80,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     return p;
   });
   const referee = (name, d, after) => read(name, "reviewer", "Referee", B.disprove({ goal, answers, decision: without(d), fresh: !after }), Shape.Tested, {
-    book: "judge", avoid: [lead.m.family], after,
+    book: "judge", avoid: [lead.m.family], after, timeout: "45 minutes", // testing a large answer takes long, and a cut-off test is lost
   });
   let [ran, checker, points] = yield* Effect.all([
     test("first", lead.value), referee("referee", lead.value), size === "small" || !modes.debate ? Effect.succeed([]) : challenge(lead, without(lead.value), scout, talked),

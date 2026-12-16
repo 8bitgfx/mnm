@@ -70,7 +70,11 @@ export function install({ agents, answers = {}, replay = false, onSleep = () => 
           const fiber = Effect.runFork(flow.body(payload, { id }));
           const again = new Promise((r) => { if (replay) wake = () => r("again"); });
           const out = await Promise.race([again, Effect.runPromise(Fiber.join(fiber)).then((value) => ({ value }))]);
-          if (out !== "again") return await decode(flow.options.returns, out.value);
+          if (out !== "again") {
+            const value = await decode(flow.options.returns, out.value);
+            await Effect.runPromise(flow.options.onEnd(payload, { id, outcome: "completed" }));
+            return value;
+          }
           replays++;
           await Effect.runPromise(Fiber.interrupt(fiber));
         }

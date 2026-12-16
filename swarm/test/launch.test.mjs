@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { inT3, launch } from "../mnm/launch.mjs";
+import { note } from "../mnm/runs.mjs";
 import { git, project, sized, swarm, tmp } from "./fake-swarm.mjs";
 import * as F from "../mnm/follow.mjs";
 
@@ -52,7 +53,7 @@ test("with the user away nothing waits for them, the Lead has to say what it too
     lead: ({ dir }) => ({ ...answer, worktree: dir }),
     settle: ({ dir, brief }) => { settled = brief; return { ...answer, worktree: dir, rulings: [{ n: 1, stance: "refine", text: "Taken as: me." }] }; },
     referee: () => ({ verdicts: [{ n: 1, state: "held", how: "tried it" }], missing: [] }),
-  }, { "For whom?": () => { asked = true; return "All"; } }, { config: { mode: "plan" }, options: { away: true } });
+  }, { "For whom?": () => { asked = true; return "All"; } }, { config: { mode: "plan" }, options: { away: true }, payload: { wake: "a1-b2" } });
   assert.equal(asked, false); assert.equal(out.ok, true, JSON.stringify(out));
   assert.ok(names.has?.("questioner") ?? [...names].includes("questioner"), "the Questioner still asks");
   assert.match(settled, /"For whom\?" Nobody answered/);
@@ -60,4 +61,18 @@ test("with the user away nothing waits for them, the Lead has to say what it too
   assert.deepEqual(q.map((e) => [e.state, e.unanswered]), [["answered", true]]);
   const run = fs.readdirSync(path.join(process.env.MNM_HOME, "runs"))[0].slice(0, -6);
   assert.match(F.result(run), /Decided without the user[^\n]*\n- For whom\?/);
+  // The agent that started it hears once that it is over, with enough to know that this is not the whole outcome.
+  const sent = fs.readFileSync(path.join(process.env.MNM_HOME, "sent.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.equal(sent.length, 1); assert.equal(sent[0][0], "a1-b2");
+  assert.match(sent[0][1], /^From MnM, not from the user: run .* ended\.[^]*Read the whole outcome/);
+  // While it was going on, the draft could be read, marked as one.
+  note("r-draft", { type: "start", goal: "g" }); note("r-draft", events.find((e) => e.type === "draft"));
+  assert.match(F.result("r-draft"), /still going on[^]*DRAFT[^]*Use A\./);
+  assert.equal(await F.wait("r-draft", () => {}, 5, 20), null);
+});
+
+test("--wake outside a T3 Code thread starts nothing", () => {
+  const { T3CODE_THREAD_ID: _, ...env } = process.env;
+  const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, "../cli.mjs"), "ask", "Is it?", "--wake"], { encoding: "utf8", env, input: "" });
+  assert.match(r.stderr, /Nothing was started. --wake/);
 });

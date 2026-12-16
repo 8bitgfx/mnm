@@ -18,7 +18,7 @@ It spends the user's AI quota. Start a run when the user asks for it or has said
 
 | You need | Command | Takes |
 | :--- | :--- | :--- |
-| A decision, an explanation, research, "is this true?" | `MNM ask "<question>" --notes <file>` | minutes |
+| A decision, an explanation, research, "is this true?" | `MNM ask "<question>" --notes <file>` | 10 to 30 minutes; a large question 2 to 3 hours |
 | Something large made, mostly from scratch | `MNM build "<goal>" --notes <file>` | much longer |
 
 `ask` is the usual choice. Changing a few files yourself is faster than a build.
@@ -32,8 +32,8 @@ Run it from the project folder, or add `--project <folder>`. `ask` sees the unsa
 ## Work alongside it
 
 1. Start the run. It prints `MNM RUN <id> STARTED`.
-2. Run `MNM wait <id>` as a background command and go on with your own work. It ends when the run does, and prints the outcome.
-3. `MNM status <id>` says who is at work right now. Don't poll it.
+2. In a T3 Code thread, start it with `--wake`: you get a message when it ends, so go on with your own work or finish your turn. Elsewhere, run `MNM wait <id> --for 90` as a background command, with fewer minutes than your shell allows. Exit code 2 means it is still going: run it again.
+3. `MNM status <id>` says who is at work right now, and `MNM result <id>` gives a question's draft so far. Don't poll them. A draft is not the answer yet.
 
 Don't edit the files a build is about while it runs: its work comes on a branch of its own.
 

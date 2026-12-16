@@ -30,6 +30,7 @@ import { loadBenchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
 import { t3Async } from "./mnm/t3.mjs";
 import { told } from "./mnm/talk.mjs";
 import { ready } from "./mnm/tools.mjs";
+import { wake } from "./mnm/wake.mjs";
 
 const { workflow, agent, ask, sleep, step, title, stop } = T3;
 
@@ -938,12 +939,13 @@ const swarm = Effect.fn(function* (payload, run) {
 
 /** A run that is stopped or cancelled says so in its log and leaves no copies behind. */
 const onEnd = (payload, end) => io(async () => {
-  if (end.outcome === "completed") return;
   const id = runName(end.id), summary = end.reason ?? end.outcome;
+  if (end.outcome === "completed") return wake(payload.wake, id);
   note(id, {
     type: "end", branch: "", ok: false, outcome: end.outcome, summary, size: "", checks: [], unfinished: [], droppedTests: [], openFindings: [], notes: [], unproven: [],
     plain: `Stopped before it was finished. ${summary}`,
   });
+  await wake(payload.wake, id);
   await R.close(payload.project, id);
   const root = await R.rootOf(payload.project).catch(() => null);
   if (root) N.write(root, { kind: "result", text: `Stopped before it was finished: ${payload.goal}`, why: summary, by: "the checks", run: id, proven: true });
