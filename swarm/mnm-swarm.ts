@@ -1,5 +1,5 @@
 // MnM swarm: a council plans and reviews, managers split the work, cheap workers write it, plain code checks it.
-// Runs on T3 Code's workflow engine. Installed to ~/.t3/workflows/ with its helpers in ~/.t3/workflows/mnm/.
+// Runs on T3 Code's workflow engine. Installed to ~/.t3/workflows/ with its helpers beside it; mnm/versions.mjs keeps one folder for each version.
 //
 // T3 replays this body from the top after every wait, and answers each step it already ran from storage, by name.
 // So everything that reads or changes the world belongs inside a `code(name, ...)` step with a name of its own, and

@@ -177,6 +177,8 @@ describe("plan mode", () => {
     assert.equal(progress(reduceEvents(asked)).build, null);
     const done = reduceEvents([...asked, { at: t(5), type: "end", ok: true, branch: "", summary: "Decided", unproven: ["Ten users at once"], answer }]);
     assert.deepEqual(headline(done, false), { title: "Decided", sub: "Not everything is confirmed yet." });
+    const fell = { ...answer, claims: [...answer.claims, { text: "It is the fastest", state: "wrong" as const, how: "Timed both" }] };
+    assert.match(headline(reduceEvents([...asked, { at: t(5), type: "end", ok: true, branch: "", summary: "Decided", answer: fell }]), false).sub, /one of its reasons fell/);
     assert.match(asText(answer), /^Use SQLite[^]*held when tested: Timed it[^]*Not shown:\n- Ten users/);
   });
 

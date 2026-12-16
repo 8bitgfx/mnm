@@ -296,7 +296,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
               <div className="m-list">
                 <Habit icon={<MessageSquareTextIcon className="lead" />} name="Explain it simply" says="Short, no jargon. Details are one tap away" on={config.simple !== false} onChange={(simple) => tap({ simple })} />
                 <Habit icon={<CircleHelpIcon className="lead" />} name={ask.name} says="One at a time. No answer? Then the team decides" on={config.ask ?? true} onChange={(v) => tap(ask.set(v) as DeepPartial<SwarmConfig>)} />
-                <Habit icon={<RefreshCwIcon className="lead" />} name="Update by itself" says="Between jobs, never during one" on={config.autoUpdate !== false} onChange={(autoUpdate) => tap({ autoUpdate })} />
+                <Habit icon={<RefreshCwIcon className="lead" />} name="Update by itself" says="New versions come in on their own" on={config.autoUpdate !== false} onChange={(autoUpdate) => tap({ autoUpdate })} />
               </div>
               {config.contribute ? (
                 <>
