@@ -46,7 +46,7 @@ Looking saves nothing: a step is saved when you press Next or change something i
 | You get | An answer, and what it stands on | A branch with the work |
 | Command | `mnm swarm ask` | `mnm swarm build` |
 
-In plan mode the Lead answers while the Questioner and the Scout look at the question from their side. Code runs the test that belongs to each claim, and a Referee from another AI family catches what is false in it. He looks at what the Lead shows for each claim and does no research of his own, so he gets 15 minutes, and 8 for a later look. The Lead then settles what didn't hold, and only the claims that changed are checked again. A false claim the decision doesn't rest on is shown, but starts no new round. Every claim ends up as held, wrong, or not confirmed by anyone else, and then it says whether it was measured once, read in a source or only argued. A Referee who runs out of time hands over the verdicts he has, and a verdict stays with a claim that didn't change. Your project isn't changed; the test scripts are kept in `~/.mnm/proofs/<run>`. **Build this** hands the answer to the whole team.
+In plan mode the Lead answers while the Questioner and the Scout look at the question from their side. Code runs the test that belongs to each claim, and a Referee from another AI family catches what is false in it. He looks at what the Lead shows for each claim and does no research of his own, so he gets 15 minutes, and 8 for a later look. The Lead then settles what didn't hold, and only the claims that changed are checked again. A false claim the decision doesn't rest on is shown, but starts no new round. A claim that is true but carries less than the decision makes of it goes back to the Lead as a question, and the answer says so if he turns it down. The Referee's own small scripts are kept too. Every claim ends up as held, wrong, or not confirmed by anyone else, and then it says whether it was measured once, read in a source or only argued. A Referee who runs out of time hands over the verdicts he has, and a verdict stays with a claim that didn't change. Your project isn't changed; the test scripts are kept in `~/.mnm/proofs/<run>`. **Build this** hands the answer to the whole team.
 
 Settings > Every run > Default mode picks which of the two a new job starts as. `mnm swarm start` follows it, `ask` and `build` don't.
 
@@ -90,7 +90,7 @@ Setup teaches the agents on your computer a skill called `mnm-swarm`, so you can
 
 | Command | Does |
 | :--- | :--- |
-| `mnm swarm ask "<question>"`, `build "<goal>"` | Starts. `--notes <file>` hands over what is known, `--wait` waits for the outcome, `--wake` sends the agent's T3 Code thread a message when it ends |
+| `mnm swarm ask "<question>"`, `build "<goal>"` | Starts. `--notes <file>` hands over what is known, `--wait` waits for the outcome, `--wake` sends the agent's T3 Code thread a message with the first answer and one when it ends |
 | `mnm swarm status [<run>]` | Who is at work and what is open |
 | `mnm swarm tell <run> [--to <name>] "<message>"` | Messages everyone, or one of them |
 | `mnm swarm wait <run>`, `result <run>` | The outcome, when it is there or right now. `result --full` adds each claim and how it was tested. While a question is still being tested, `result` gives the draft. `wait --for 90` stops waiting after 90 minutes |

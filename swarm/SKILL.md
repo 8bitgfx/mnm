@@ -32,7 +32,7 @@ Run it from the project folder, or add `--project <folder>`. `ask` sees the unsa
 ## Work alongside it
 
 1. Start the run. It prints `MNM RUN <id> STARTED`.
-2. In a T3 Code thread, start it with `--wake`: you get a message when it ends, so go on with your own work or finish your turn. Elsewhere, run `MNM wait <id> --for 90` as a background command, with fewer minutes than your shell allows. Exit code 2 means it is still going: run it again.
+2. In a T3 Code thread, start it with `--wake`: you get a message with the first answer while it is being tested, and one when it ends, so go on with your own work or finish your turn. Elsewhere, run `MNM wait <id> --for 90` as a background command, with fewer minutes than your shell allows. Exit code 2 means it is still going: run it again.
 3. `MNM status <id>` says who is at work right now, and `MNM result <id>` gives a question's draft so far. Don't poll them. A draft is not the answer yet.
 
 Don't edit the files a build is about while it runs: its work comes on a branch of its own.

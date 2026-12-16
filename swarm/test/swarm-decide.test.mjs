@@ -125,3 +125,28 @@ test("the Referee only looks for what is false: what held is not tested again, a
   }, {}, plan);
   assert.ok(!out.names.includes("referee again")); assert.deepEqual([out.out.ok, out.out.unproven], [true, []]);
 });
+
+test("a claim that is true but carries little goes back to the Lead, and a doubt he turns down is said out loud", async () => {
+  const lead = ({ dir }) => answer([claim("A")], { worktree: dir });
+  const run = (stance) => swarm({
+    lead, settle: ({ dir, brief }) => { assert.match(brief, /"A" is true, but only 5 of 29 show it\. Does the decision still follow\?/); return { ...lead({ dir }), rulings: [{ n: Number(/(\d+)\. Referee/.exec(brief)[1]), stance, text: "Because." }] }; },
+    referee: () => ({ verdicts: [{ n: 1, state: "held", how: "counted it", but: "only 5 of 29 show it." }] }),
+  }, {}, plan);
+  const kept = await run("dispute"), changed = await run("agree");
+  assert.match(kept.out.unproven.join(), /may carry less than the decision makes of it: only 5 of 29/);
+  assert.match(kept.out.answer.claims[0].how, /But: only 5 of 29/);
+  assert.deepEqual(changed.out.unproven, []); assert.ok(!changed.names.includes("settle 2"));
+});
+
+test("the scripts a verdict names are kept with the Lead's, without writing over those", async () => {
+  const { out } = await swarm({
+    lead: ({ dir }) => { write(dir, "mnm-proof/a.mjs", "process.exit(0)"); return answer([claim("A", "node mnm-proof/a.mjs")], { worktree: dir }); },
+    referee: ({ dir }) => {
+      write(dir, "mnm-proof/a.mjs", "mine"); write(dir, "mnm-proof/r2.mjs", "own test"); write(dir, "mnm-proof/big.bin", "x".repeat(1000001));
+      return { verdicts: [{ n: 1, state: "held", how: "mnm-proof/r2.mjs" }], worktree: dir };
+    },
+  }, {}, plan);
+  const has = (f) => fs.existsSync(path.join(out.answer.proof, f)) && fs.readFileSync(path.join(out.answer.proof, f), "utf8");
+  assert.deepEqual([has("r2.mjs"), has("big.bin")], ["own test", false]);
+  assert.deepEqual([has("a.mjs"), has("referee/a.mjs")], ["process.exit(0)", "mine"]);
+});

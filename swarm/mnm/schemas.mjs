@@ -42,7 +42,7 @@ const decided = {
 export const Decision = talk(decided);
 export const Final = talk({ ...decided, rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })) });
 export const Tested = talk({
-  verdicts: list(S.Struct({ n: S.Number, state: S.Literals(["held", "broken", "unclear"]), how: Text, matters: maybe(S.Boolean) })),
+  verdicts: list(S.Struct({ n: S.Number, state: S.Literals(["held", "broken", "unclear"]), how: Text, but: maybe(Text), matters: maybe(S.Boolean) })), worktree: maybe(Text),
 });
 export const Answer = S.Struct({
   decision: Text, why: Text, claims: list(S.Struct({ text: Text, state: S.Literals(["checked", "wrong", "unsure"]), mark: Text, how: Text, check: maybe(Text) })),
