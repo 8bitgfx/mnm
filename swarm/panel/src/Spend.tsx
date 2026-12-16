@@ -8,10 +8,11 @@ import { modelName, paletteOf } from "./brands";
 import { Sheet } from "./Sheet";
 import { useInspectorUi } from "./store";
 import type { ModelSpend, Spend } from "./types";
+import { whoUsed } from "./tidy";
 import { AiLogo } from "./ui";
 import { useMountEffect } from "./useMountEffect";
 
-/** Looks now, and every 20 seconds while the run goes on. undefined: still looking. null: T3 Code's numbers can't be read. */
+/** Looks now, and every 20 seconds while the run goes on. After the end once more, because the last turn is counted a bit later. undefined: still looking. null: T3 Code's numbers can't be read. */
 export function useSpend(runId: string | null, live: boolean): Spend | null | undefined {
   const base = useInspectorUi((s) => s.baseUrl);
   const [spend, setSpend] = useState<Spend | null | undefined>(undefined);
@@ -20,39 +21,64 @@ export function useSpend(runId: string | null, live: boolean): Spend | null | un
     let on = true;
     const look = () => void api.spend(base, runId).then((s) => on && setSpend(s), () => on && setSpend((old) => old ?? null));
     look();
-    const timer = live ? setInterval(look, 20000) : null;
+    const timer = setInterval(() => {
+      look();
+      if (!live) clearInterval(timer);
+    }, 20000);
     return () => {
       on = false;
-      if (timer) clearInterval(timer);
+      clearInterval(timer);
     };
   });
   return spend;
 }
 
 export const dollars = (usd: number) => (usd > 0 && usd < 0.01 ? "<$0.01" : `$${usd.toFixed(usd < 100 ? 2 : 0)}`);
-/** "from $3" when part of it has no price or no count. */
-export const worthOf = ({ total, missing }: Spend) => `${missing || !total.priced ? "from " : ""}${dollars(total.usd)}`;
+/** Part of it has no price or no count. */
+const atLeast = ({ total, missing }: Spend) => missing > 0 || !total.priced;
+export const worthOf = (s: Spend) => `${atLeast(s) ? "from " : ""}${dollars(s.total.usd)}`;
 
-function Row({ a, most }: { a: ModelSpend; most: number }) {
+/** A tap on a model shows who ran on it, so that one dear job can't hide in the sum. */
+function Row({ a, spend, most }: { a: ModelSpend; spend: Spend; most: number }) {
   const size = a.usd ?? 0;
+  const who = whoUsed(spend, a.model);
+  const many = who.length > 1;
+  const sum = (
+    <>
+      <span className="m-split">
+        <b>{modelName(a.model)}</b>
+        <b>{a.missing && !a.tokens ? "not counted" : a.usd === null ? "no price" : `${a.missing ? "from " : ""}${dollars(a.usd)}`}</b>
+      </span>
+      <small className="m-split">
+        <span>
+          {a.used === 1 && who[0] ? who[0].who : `${a.used} ${a.used === 1 ? "AI" : "AIs"}`}
+          {many ? <ChevronRightIcon /> : null}
+        </span>
+        {a.missing && !a.tokens ? null : <span>{tokens(a.tokens)} tokens</span>}
+      </small>
+      <span className="m-fill">
+        <i style={{ width: `${most ? Math.max(1, (size / most) * 100) : 0}%`, background: paletteOf(a.model)[0] }} />
+      </span>
+    </>
+  );
   return (
     <li>
       <AiLogo model={a.model} size={30} />
-      <div>
-        <p className="m-split">
-          <b>{modelName(a.model)}</b>
-          <b>{a.missing && !a.tokens ? "not counted" : a.usd === null ? "no price" : `${a.missing ? "from " : ""}${dollars(a.usd)}`}</b>
-        </p>
-        <small className="m-split">
-          <span>
-            {a.used} {a.used === 1 ? "AI" : "AIs"}
-          </span>
-          {a.missing && !a.tokens ? null : <span>{tokens(a.tokens)} tokens</span>}
-        </small>
-        <div className="m-fill">
-          <i style={{ width: `${most ? Math.max(1, (size / most) * 100) : 0}%`, background: paletteOf(a.model)[0] }} />
-        </div>
-      </div>
+      {many ? (
+        <details className="m-who">
+          <summary>{sum}</summary>
+          <ul>
+            {who.map((w, i) => (
+              <li key={i} className="m-split">
+                <span>{w.who}</span>
+                <span>{w.usd === null ? `${tokens(w.tokens)} tokens` : dollars(w.usd)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : (
+        <div>{sum}</div>
+      )}
     </li>
   );
 }
@@ -66,7 +92,7 @@ export function SpendList({ spend }: { spend: Spend | null | undefined }) {
     <>
       <ul className="m-lines">
         {spend.models.map((a) => (
-          <Row key={a.model} a={a} most={Math.max(...spend.models.map((x) => x.usd ?? 0))} />
+          <Row key={a.model} a={a} spend={spend} most={Math.max(...spend.models.map((x) => x.usd ?? 0))} />
         ))}
       </ul>
       <p className="m-note left">
@@ -78,7 +104,7 @@ export function SpendList({ spend }: { spend: Spend | null | undefined }) {
   );
 }
 
-/** One line under a result. A tap shows which model used what. */
+/** One line under a result. A tap shows which model used what. The plus says "at least", in a place too small for words. */
 export function SpendLine({ runId, time }: { runId: string; time: string }) {
   const spend = useSpend(runId, false);
   const [open, setOpen] = useState(false);
@@ -94,14 +120,14 @@ export function SpendLine({ runId, time }: { runId: string; time: string }) {
           <span>Tokens</span>
         </div>
         <div>
-          <b>{spend ? worthOf(spend) : spend === null ? "?" : "…"}</b>
+          <b>{spend ? `${dollars(spend.total.usd)}${atLeast(spend) ? "+" : ""}` : spend === null ? "?" : "…"}</b>
           <span>
             Worth <ChevronRightIcon />
           </span>
         </div>
       </button>
       {open && spend ? (
-        <Sheet title={`${worthOf(spend)} in total`} onClose={() => setOpen(false)}>
+        <Sheet title={`${atLeast(spend) ? "At least " : ""}${dollars(spend.total.usd)} in total`} onClose={() => setOpen(false)}>
           <SpendList spend={spend} />
         </Sheet>
       ) : null}

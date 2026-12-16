@@ -10,7 +10,7 @@ import type { RunState } from "./reducer";
 import { Sheet } from "./Sheet";
 import { SpendList, useSpend, worthOf } from "./Spend";
 import type { SwarmEvent } from "./types";
-import { Long } from "./ui";
+import { Long, Rows } from "./ui";
 
 const Nothing = ({ children }: { children: ReactNode }) => <p className="m-note left">{children}</p>;
 
@@ -103,7 +103,7 @@ export function Details({ run, runId, events, onClose }: { run: RunState; runId:
   const { receipts, failures, disputes } = record;
   return (
     <Sheet title="Details" full onClose={onClose}>
-      <Fold name="Steps" count={`${steps.filter((s) => s.state === "done").length} done`} start>
+      <Fold name="Steps" count={`${steps.filter((s) => s.state === "done").length} of ${steps.length} done`} start={steps.length <= 12}>
         {() => (
           <ul className="m-lines">
             {steps.map((s, i) => (
@@ -121,11 +121,7 @@ export function Details({ run, runId, events, onClose }: { run: RunState; runId:
       <Fold name="Checks and proof" count={receipts.length ? `${receipts.filter((r) => r.ok).length} of ${receipts.length} passed` : "none yet"}>
         {() =>
           receipts.length ? (
-            <ul className="m-lines">
-              {receipts.toReversed().map((r, i) => (
-                <Proof key={receipts.length - i} r={r} />
-              ))}
-            </ul>
+            <Rows all={receipts.toReversed()} first={8} row={(r, i) => <Proof key={receipts.length - i} r={r} />} />
           ) : (
             <Nothing>Nothing was checked by running it yet.</Nothing>
           )

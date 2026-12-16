@@ -105,6 +105,17 @@ export function debateText(e: SwarmEvent, before: ReadonlyArray<SwarmEvent>): st
   return !text || line.includes(text) ? line : `${line}\n${text}`;
 }
 
+/** "14:02" for today, else "12 Dec". Empty when nobody knows. */
+export function when(at: string | null | undefined, now = Date.now()): string {
+  const d = new Date(at ?? NaN);
+  if (Number.isNaN(d.getTime())) return "";
+  if (d.toDateString() === new Date(now).toDateString()) return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(now - d.getTime() > 300 * 864e5 && { year: "numeric" }) });
+}
+
+/** Whole minutes or hours, for a result. */
+export const roughly = (seconds: number) => formatDuration(seconds).replace(/ \d+s$/, "");
+
 export function formatDuration(totalSeconds: number): string {
   const s = Math.max(0, Math.round(totalSeconds));
   const h = Math.floor(s / 3600);

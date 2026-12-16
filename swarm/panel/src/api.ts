@@ -1,4 +1,5 @@
-import type { Spend, FirstRun, ModelsResponse, Report, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
+import { tidySpend } from "./tidy";
+import type { FirstRun, ModelsResponse, Report, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
 
 export const DEFAULT_BASE = "http://127.0.0.1:47821";
 
@@ -74,7 +75,7 @@ export const api = {
     call<{ rules: Rule[] }>(base, "/api/rules", { method: "POST", ...json({ project, text }) }),
   removeRule: (base: string, project: string, id: string) =>
     call<{ rules: Rule[] }>(base, "/api/rules/remove", { method: "POST", ...json({ project, id }) }),
-  spend: (base: string, id: string) => call<Spend | null>(base, `/api/runs/${enc(id)}/spend`),
+  spend: (base: string, id: string) => call<unknown>(base, `/api/runs/${enc(id)}/spend`).then(tidySpend),
   explain: (base: string, id: string) => call<unknown>(base, `/api/runs/${enc(id)}/explain`, { method: "POST", ...json({}) }),
   resume: (base: string, id: string) => call<unknown>(base, `/api/runs/${enc(id)}/resume`, { method: "POST", ...json({}) }),
   pickFolder: (base: string, from: string | null) =>

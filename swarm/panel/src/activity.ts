@@ -81,4 +81,4 @@ export function activityOf(thread: ThreadRecord): Activity {
 
 /** 1,234 becomes "1.2k". */
 export const tokens = (n: number) =>
-  n < 1000 ? String(Math.round(n)) : n < 999_500 ? `${(n / 1000).toFixed(n < 9950 ? 1 : 0)}k` : `${(n / 1e6).toFixed(1)}M`;
+  n < 1000 ? String(Math.round(n)) : n < 999_500 ? `${(n / 1000).toFixed(n < 9950 ? 1 : 0)}k` : n < 999_500_000 ? `${(n / 1e6).toFixed(n < 99.5e6 ? 1 : 0)}M` : `${(n / 1e9).toFixed(1)}B`;

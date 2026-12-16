@@ -277,7 +277,8 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
         end: e,
         checking: null,
         thinking: [],
-        endedAt: at || s.endedAt,
+        // Never without a time, or it would look as if it went on.
+        endedAt: at || s.endedAt || s.lastAt || s.startedAt,
         ok: e.ok === true,
         phase: "done",
         branch: str(e.branch) ?? s.branch,
@@ -291,10 +292,6 @@ export function reduceEvents(events: ReadonlyArray<SwarmEvent>): RunState {
   let s = emptyRun;
   for (const e of events) s = reduceEvent(s, e);
   return s;
-}
-
-export function isSwarmEvent(v: unknown): v is SwarmEvent {
-  return !!v && typeof v === "object" && typeof (v as { type?: unknown }).type === "string";
 }
 
 export function jobCounts(s: RunState) {
