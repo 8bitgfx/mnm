@@ -20,7 +20,7 @@ import { note, runFile, runsDir } from "./mnm/runs.mjs";
 import { loadBenchmarks, readRecord, saveScoresKey } from "./mnm/scores.mjs";
 import { setSharing, sharing } from "./mnm/share.mjs";
 import { t3Async, workflowsOn } from "./mnm/t3.mjs";
-import { keep, tell } from "./mnm/talk.mjs";
+import { keep, OWN_WORDS, tell, waitingFor } from "./mnm/talk.mjs";
 import { spend } from "./mnm/spend.mjs";
 import { resume, watchRuns } from "./mnm/watch.mjs";
 import { drop, send as sendReport, view, watchForImprovements } from "./improve.mjs";
@@ -331,17 +331,23 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     // A choice somebody else wrote is no rule of the user's. What they typed themselves can be one.
     const typed = [asked.choices?.includes(choice) ? "" : choice, reason ?? ""].filter(Boolean).join("\n");
     if (typed) keep(id, USER, typed, always === true);
-    const signal = JSON.stringify({ choice, ...(reason ? { reason } : {}) });
-    const out = await t3(["workflow", "signal", signal, "--run", runId, "--wait", wait]);
-    send(res, 200, { ok: true, output: out.trim() });
+    send(res, 200, { ok: true, output: await deliver(runId, wait, choice, reason) });
   }
+  const deliver = async (runId, wait, choice, reason) =>
+    (await t3(["workflow", "signal", JSON.stringify({ choice, ...(reason ? { reason } : {}) }), "--run", runId, "--wait", wait])).trim();
 
   /** Says at once that the message was passed on. Their answer, if any, comes through the stream. */
   async function message(req, res, id) {
     const { to, text, always } = await body(req);
     if (typeof text !== "string" || !text.trim() || text.length > 5000) fail(400, "text must be a non-empty string");
     if (typeof to !== "string" || !to || to.length > 200) fail(400, "to must be a name, or all");
-    readEvents(id); // 404 when there is no such run
+    const asks = waitingFor(readEvents(id)); // 404 when there is no such run
+    // What the user says to the Questioner while he waits for an answer is the answer. They shouldn't have to say it twice.
+    if (asks && to.toLowerCase() === "questioner" && text.trim().length <= 2000) {
+      keep(id, USER, text.trim(), always === true);
+      await deliver(t3Run(id), asks.wait, OWN_WORDS, text.trim());
+      return send(res, 202, { ok: true, answered: asks.wait });
+    }
     const answer = tell(id, { to, text: text.trim(), always: always === true }, t3);
     answer.catch(() => {});
     // Long enough to hear that nobody has that name.

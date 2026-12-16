@@ -26,3 +26,21 @@ test("every question a run asks can be answered from the panel, with a button an
     assert.equal((await answer({ wait: "question 99", choice: "x" })).status, 404);
   } finally { server.closeAllConnections(); server.close(); }
 });
+
+test("what the user types to the Questioner while he waits is the answer; to anybody else it is a message", async () => {
+  const sent = [], q = { type: "question", id: "question-1", wait: "question 1", title: "Why?", choices: ["In my own words", "You decide"] };
+  const server = await startServer(0, { t3: async (a) => { sent.push(a); return "ok"; } });
+  const say = async (to, text) => (await localFetch(`http://127.0.0.1:${server.address().port}/api/runs/r-chat/tell`, { method: "POST", headers: { "X-MnM": "1" }, body: JSON.stringify({ to, text }) })).json();
+  try {
+    note("r-chat", { type: "start", goal: "g", project: "/p", runId: "run_2" });
+    for (const who of ["Questioner", "Scout"]) note("r-chat", { type: "said", who, model: "m", thread: `t-${who}`, text: "x" });
+    note("r-chat", { ...q, state: "open" });
+    assert.equal((await say("Questioner", "It must look the same")).answered, "question 1");
+    assert.deepEqual(sent[0], ["workflow", "signal", JSON.stringify({ choice: "In my own words", reason: "It must look the same" }), "--run", "run_2", "--wait", "question 1"]);
+    assert.equal((await say("Scout", "Look again")).answered, undefined);
+    note("r-chat", { ...q, state: "answered" });
+    assert.equal((await say("Questioner", "One more thing")).answered, undefined);
+    assert.match(sent.at(-1).at(-1), /You stay the Questioner: no advice and no opinion/);
+    assert.ok(!sent.slice(1).some((a) => a[0] === "workflow"));
+  } finally { server.closeAllConnections(); server.close(); }
+});

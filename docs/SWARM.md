@@ -185,10 +185,10 @@ Agents run with T3 Code's own permissions, so "read only" and "stay in your copy
 
 ## The Questioner
 
-He works like Socrates. He asks one question, hears the answer, and asks why about that answer. He goes on until the weak point lies open, and never says how to fix it or which answer he would pick.
+He works like Socrates: what do you believe, what do you mean by it, what does it rest on, and does that fit the rest of what you said? One short question at a time, each about your last answer, until it stands or falls. You find the weak point yourself, by answering. He never says how to fix it or which answer he would pick, and he takes no survey of what you would like. A question that is too long or asks several things at once goes back to him before anybody sees it.
 
-1. **With you**, while the Lead drafts. At most five questions, each one about what you just said. Tap an answer or use your own words.
-2. **With the Lead**, about the draft, at most four. Small jobs skip this one.
+1. **With you**, while the Lead drafts. At most five questions, each one about what you just said. Tap an answer or use your own words; typing to him in the chat counts as the answer too.
+2. **With the Lead**, about the draft, at most eight. Small jobs skip this one.
 3. The weak point goes to the Lead, who has to show that it holds or change the plan. If the Lead keeps the plan anyway, the reviewers are told to look there.
 
 You can read the whole talk in the panel.

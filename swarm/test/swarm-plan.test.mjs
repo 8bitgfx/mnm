@@ -1,6 +1,7 @@
 // Whole runs: questions, the debate and the plan.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { sayShorter } from "../mnm/briefs.mjs";
 import { git, project, script, sized, swarm, write } from "./fake-swarm.mjs";
 
 /** What each agent was told, by the name of its step. */
@@ -30,6 +31,21 @@ test("the Questioner asks the user one thing, then asks about the answer, until 
   assert.match(brief("reviewer"), /Faster for whom\? Readers/);
   assert.deepEqual(events.filter((e) => e.type === "question" && e.state === "answered").map((e) => e.choice), ["Readers", "A friend told me"]);
   assert.deepEqual(events.find((e) => e.type === "question").choices, ["Readers", "Writers", "In my own words", "You decide"]);
+});
+
+test("a question that is too long, or several at once, goes back to him before anybody sees it", async () => {
+  const long = `${"Given all of this and that, ".repeat(9)}why?`, seen = [];
+  const questioner = ({ name, brief }) => {
+    seen.push(name);
+    if (name === "questioner") return { question: long };
+    if (name === "questioner shorter") { assert.match(brief, /Which one small thing has to be granted first/); return { tests: "fast", question: "What is fast?" }; }
+    return name === "questioner 2" ? { question: "For whom? And when?" } : { question: "For whom?" };
+  };
+  const { events, t3 } = await swarm({ questioner }, { "What is fast?": "One second", "For whom?": "You decide" }, { replay: true });
+  assert.deepEqual(events.filter((e) => e.type === "question" && e.state === "open").map((e) => e.title), ["What is fast?", "For whom?"]);
+  assert.ok(!JSON.stringify(events).includes("Given all of this"));
+  assert.equal(new Set(t3.seen.filter((s) => s.name.startsWith("questioner")).map((s) => s.thread)).size, 1);
+  assert.equal(sayShorter({ question: "What do you mean by fast?" }), null); assert.equal(sayShorter({ weak: "Nobody looked." }), null);
 });
 
 test("the talk ends when the user stops it, and never goes on for ever", async () => {

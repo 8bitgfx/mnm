@@ -12,7 +12,7 @@ const talk = (fields) => S.Struct({ ...fields, plain: maybe(Text) });
 const Stance = S.Literals(["agree", "dispute", "refine"]);
 export const Dispatch = talk({ size: S.Literals(["small", "normal", "large"]), why: Text, reasoning: S.Literals(["low", "medium", "high", "max"]) });
 /** One turn of the Questioner: his next question, or the end of the talk. */
-export const Ask = talk({ question: maybe(Text), choices: maybe(list(Text)), weak: maybe(Text) });
+export const Ask = talk({ tests: maybe(Text), question: maybe(Text), choices: maybe(list(Text)), weak: maybe(Text) });
 export const Reply = talk({ answer: Text });
 export const Found = talk({
   found: list(S.Struct({ what: Text, where: Text, effect: Text })), dealbreaker: maybe(Text),

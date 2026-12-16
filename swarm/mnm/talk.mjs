@@ -7,12 +7,21 @@ import { remember, USER } from "./rules.mjs";
 import { note, runFile } from "./runs.mjs";
 import { t3Async } from "./t3.mjs";
 
+/** The choice that comes with the user's own text. */
+export const OWN_WORDS = "In my own words";
+
 const eventsOf = (run) => jsonLines(readText(runFile(run)));
 const forAll = ["all", "Lead"]; // what the Lead is told counts for everybody: the plan is theirs
 
 /** What was said to somebody so far. Those who judge the work get everything, so that nothing is quietly skipped. */
 export function told(run, who, everything = false) {
   return eventsOf(run).filter((e) => e.type === "steer" && (everything || e.to === who || forAll.includes(e.to))).map((e) => `${e.from} to ${e.to}: ${e.text}`);
+}
+
+/** The question of the Questioner's that the user has not answered yet, if there is one. */
+export function waitingFor(events) {
+  const last = new Map(events.filter((e) => e.type === "question" && /^question \d+$/.test(e.wait ?? "")).map((e) => [e.wait, e]));
+  return events.some((e) => e.type === "end") ? null : [...last.values()].find((e) => e.state === "open") ?? null;
 }
 
 /** Who can be talked to: name, model, thread when they have one, and whether they are at work. */
@@ -27,11 +36,11 @@ export function people(run) {
   return [...by.values()];
 }
 
-const ASK = (from, text) => `${from} says, while the work goes on:
+const ASK = (from, text, who) => `${from} says, while the work goes on:
 
 ${text}
 
-${loadConfig().simple ? "Answer so that a 14-year-old gets it: at most 3 short sentences, everyday words, no jargon, no names of files or measures unless they ask for them." : "Answer them in a few plain sentences."} Don't change any file for this, and stay in your role. Everyone it concerns gets this message too.`;
+${loadConfig().simple ? "Answer so that a 14-year-old gets it: at most 3 short sentences, everyday words, no jargon, no names of files or measures unless they ask for them." : "Answer them in a few plain sentences."} ${who === "Questioner" ? "You stay the Questioner: no advice and no opinion. If what they say leaves something to question, ask one short question about it. If not, or if they leave it to the team, say in one sentence, in their words, what you heard. " : ""}Don't change any file for this, and stay in your role. Everyone it concerns gets this message too.`;
 
 /** Keeps what the user said for later runs of the same project, when it is a rule. Never from anybody else. */
 export function keep(run, from, text, always) {
@@ -58,7 +67,7 @@ export async function tell(run, { from = USER, to = "all", text, always }, t3 = 
   note(run, { type: "steer", from, to: one?.who ?? "all", text, plain: `${from} told ${one ? `the ${one.who}` : "everyone"}: ${text}` });
   if (!one?.thread || (one.busy && !eventsOf(run).some((e) => e.type === "end"))) return null;
   // As JSON on one line it would lose the line breaks on Windows, so the message goes in as an argument without a shell.
-  const reply = (await t3(["thread", "send", "--wait", one.thread, ASK(from, text)], { timeout: 600000 })).trim();
+  const reply = (await t3(["thread", "send", "--wait", one.thread, ASK(from, text, one.who)], { timeout: 600000 })).trim();
   note(run, { type: "reply", who: one.who, model: one.model, text: reply, plain: reply });
   return reply;
 }
