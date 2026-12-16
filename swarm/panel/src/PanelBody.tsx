@@ -4,8 +4,11 @@ import { useState } from "react";
 import { gapsOf, issuesOf, News } from "./Cards";
 import { cast, headline, talking, type Orb } from "./cast";
 import { Chat } from "./Chat";
+import { soFar, useNow } from "./Checking";
 import { Compose } from "./Compose";
 import { Details } from "./Details";
+import { Guard } from "./Guard";
+import { Earlier } from "./History";
 import { useHost } from "./host";
 import { Jobs } from "./Jobs";
 import { refreshFirstRun } from "./live";
@@ -22,11 +25,28 @@ import { Examples } from "./Examples";
 import { Tour } from "./FirstRun";
 import { showTour } from "./tour";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
-import { Ring, stepsOf } from "./ui";
+import { Copy, Long, Ring, stepsOf } from "./ui";
 
 type Open = "chat" | "details" | "settings" | "issues" | "project" | "next" | Orb | null;
 
+const WAKE = "npx -y github:8bitgfx/mnm swarm ui --background";
+
+/** What goes on, and for how long already: a number that moves shows that it isn't stuck. */
+function Sub({ text, since }: { text: string; since: string | null }) {
+  const now = useNow();
+  const time = since && /working$/.test(text) && now - Date.parse(since) >= 60000 ? ` · ${soFar(since, now)}` : "";
+  return <p className="m-sub m-clamp">{text + time}</p>;
+}
+
 export function PanelBody() {
+  return (
+    <Guard>
+      <Body />
+    </Guard>
+  );
+}
+
+function Body() {
   const [sheet, setSheet] = useState<Open>(null);
   // Where the project list was opened from, to go back there.
   const [back, setBack] = useState<Open>(null);
@@ -48,10 +68,16 @@ export function PanelBody() {
   const at = useInspectorUi((s) => s.tourAt);
   const [asked, setAsked] = useState(false);
   const touring = !down && first !== null && models !== null && config !== null && showTour(tour, first.fresh, isRunning(run), asked);
-  const runId = useActiveRunId();
+  const active = useActiveRunId();
+  const loaded = useInspectorData((s) => s.eventsRun);
+  const listed = useInspectorData((s) => s.listed);
+  // While another run is on its way, the old one stays, under its own name, so a tap can't reach the wrong one.
+  const runId = active && loaded ? loaded : active;
+  const begins = starting !== null && starting === selected;
+  const loading = !down && !begins && (listed ? active !== null && loaded !== active && !run.startedAt : true);
   const orbs = cast(run, models);
   const value = progress(run);
-  const { title, sub } = headline(run, down, waking, starting !== null && starting === selected);
+  const { title, sub } = loading ? { title: "One moment", sub: "Looking at your jobs." } : headline(run, down, waking, begins);
   const close = () => setSheet(null);
   const setUp = () => {
     const { tourAt, setTour } = useInspectorUi.getState();
@@ -67,10 +93,12 @@ export function PanelBody() {
     <div className="m-panel">
       <div className="m-nav">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 key={touring ? "tour" : title} className="m-title m-one">
-            {touring ? "Set up MnM" : title}
-          </h2>
-          <p className="m-sub m-one">{touring ? (at === "go" ? (first.workflows === false ? "One switch is left." : "Your team is waiting.") : "Looks right? Just press Next.") : sub}</p>
+          <div role="status">
+            <h2 key={touring ? "tour" : title} className="m-title m-one">
+              {touring ? "Set up MnM" : title}
+            </h2>
+          </div>
+          <Sub since={isRunning(run) && !down ? run.startedAt : null} text={touring ? (at === "go" ? (first.workflows === false ? "One switch is left." : "Your team is waiting.") : "Looks right? Just press Next.") : sub} />
         </div>
         {run.startedAt ? (
           <button type="button" className="m-icon" aria-label="Details" title="Details" onClick={() => setSheet("details")}>
@@ -116,7 +144,10 @@ export function PanelBody() {
                   </button>
                 ) : null}
                 <p className="m-sub">{host.wake ? "Doesn't help? Paste this in a terminal:" : "Ask your agent to run this, or paste it in a terminal:"}</p>
-                <code>npx -y github:8bitgfx/mnm swarm ui --background</code>
+                <code>{WAKE}</code>
+                <div className="m-stackv">
+                  <Copy text={WAKE} name="Copy this line" />
+                </div>
               </>
             )}
           </section>
@@ -130,17 +161,24 @@ export function PanelBody() {
               </button>
             ) : null}
           </section>
-        ) : runId && run.startedAt ? (
-          <>
+        ) : null}
+        {/* What has ended can be read whether or not MnM is on. */}
+        {runId && run.startedAt && (!(down || off) || run.endedAt) ? (
+          <div key={runId} className="m-news-of">
             {run.still ? <Still still={run.still} runId={runId} /> : null}
-            <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />
-          </>
-        ) : !starting && !runId ? (
+            <div aria-live={run.endedAt ? "off" : "polite"}>
+              <Guard again={events.length}>
+                <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />
+              </Guard>
+            </div>
+          </div>
+        ) : !down && !off && !begins && !loading && !runId ? (
           <>
             <Group name="Try one of these" />
             <Examples />
           </>
         ) : null}
+        {!down && !loading && !begins && !isRunning(run) ? <Earlier shown={runId} /> : null}
         {news && !down ? <p className="m-when">{news}</p> : null}
       </div>
       {/* One thing at a time: the box for a job comes with the last step. */}
@@ -155,7 +193,8 @@ export function PanelBody() {
           }}
         />
       ) : null}
-      {sheet === "details" ? <Details run={run} runId={runId} events={events} onClose={close} /> : null}
+      <Guard key={typeof sheet === "string" ? sheet : sheet?.key} onClose={close}>
+      {sheet === "details" ? <Details key={runId} run={run} runId={runId} events={events} onClose={close} /> : null}
       {sheet === "chat" ? <Chat run={run} runId={runId} events={events} onClose={close} /> : null}
       {sheet === "settings" || sheet === "next" ? <Settings first={sheet === "next" ? "next" : "every"} onClose={close} onSetup={setUp} onChooseProject={() => {
         setBack(sheet);
@@ -164,15 +203,18 @@ export function PanelBody() {
       {sheet === "issues" ? (
         <Sheet title={issuesOf(run).length ? "Problems" : "Not checked"} onClose={close}>
           <div className="m-list">
-            {[...issuesOf(run), ...gapsOf(run)].map((t) => (
-              <div key={t} className="m-row">
-                <span className="grow">{t}</span>
+            {[...issuesOf(run), ...gapsOf(run)].map((t, i) => (
+              <div key={i} className="m-row">
+                <div className="grow">
+                  <Long lines={4}>{t}</Long>
+                </div>
               </div>
             ))}
           </div>
         </Sheet>
       ) : null}
       {person ? <Person orb={person} run={run} runId={runId} onClose={close} /> : null}
+      </Guard>
     </div>
   );
 }

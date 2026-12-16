@@ -14,10 +14,10 @@ export function Still({ still, runId }: { still: WaitEvent; runId: string }) {
   };
   return (
     <section className="m-card" role="status" style={{ marginBottom: 12 }}>
-      <p>{still.plain}</p>
+      <p>{still.plain || "It stands still for now."}</p>
       {still.why === "limit" ? null : (
         <button type="button" className="m-done" style={{ marginTop: 10 }} disabled={state === "busy"} onClick={() => void go()}>
-          Try now
+          {state === "busy" ? "One moment…" : "Try now"}
         </button>
       )}
       {state === "failed" ? (

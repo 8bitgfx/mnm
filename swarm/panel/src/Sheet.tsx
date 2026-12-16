@@ -82,9 +82,20 @@ export function Sheet(props: {
       <div
         ref={box}
         role="dialog"
+        aria-modal
         aria-label={props.title}
         tabIndex={-1}
         onKeyDown={(e) => {
+          if (e.key === "Tab") {
+            // Round and round inside the sheet, never to what lies under it.
+            const all = [...e.currentTarget.querySelectorAll<HTMLElement>("button, a, input, textarea, summary")].filter((x) => !x.hasAttribute("disabled") && x.tabIndex >= 0 && !x.closest("[inert]") && x.checkVisibility());
+            const edge = e.shiftKey ? all[0] : all.at(-1), at = document.activeElement;
+            if (all.length && (at === edge || (e.shiftKey && at === e.currentTarget))) {
+              e.preventDefault();
+              (e.shiftKey ? all.at(-1) : all[0])?.focus();
+            }
+            return;
+          }
           if (e.key !== "Escape") return;
           e.stopPropagation();
           close();
