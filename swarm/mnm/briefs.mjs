@@ -262,6 +262,10 @@ Also worktree: the output of \`git rev-parse --show-toplevel\`, so that the scri
 /** For a Referee whose time ran out: what was tested already should count. */
 export const timeUp = "Your time is up. Test nothing more. Return the verdicts you have now: held or broken only for what you already tested, unclear for the rest, with \"time ran out\" as how.";
 
+/** Anybody else whose time ran out. Half an answer that says so is worth more than none. */
+export const handOver = "Your time is up. Start nothing new and wait for nothing. Return your best answer from what you know now, and say in it what you didn't get to check.";
+export const inTime = (limit) => `\n\nYou have ${limit}. Return before that, also when not everything is checked, and say what isn't.`;
+
 export const redecide = ({ points, broken, changed }) => `Settle your answer.
 
 # What others said about it

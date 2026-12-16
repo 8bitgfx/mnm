@@ -125,13 +125,9 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     const o = { book: "judge", avoid: [lead.m.family], like: "manager" }, minutes = after ? 8 : 15;
     const only = d.claims.flatMap((c, i) => (known.get(c.text)?.state === "held" ? [] : [i + 1]));
     if (after && d.claims.length && !only.length) return { ...after, value: { verdicts: [] }, cut: false };
-    const r = yield* read(name, "reviewer", "Referee", B.disprove({ goal, answers, decision: without(d), minutes, only, fresh: !after }), Shape.Tested, { ...o, after, timeout: `${minutes} minutes` });
+    const r = yield* read(name, "reviewer", "Referee", B.disprove({ goal, answers, decision: without(d), minutes, only, fresh: !after }), Shape.Tested, { ...o, after, timeout: `${minutes} minutes`, late: B.timeUp });
     if (r.value?.worktree) theirs.add(r.value.worktree);
-    if (r.value || !r.thread || !/was not done after/.test(r.reason)) return r;
-    // Out of time. What was tested by then still counts, so ask for that.
-    const rest = yield* read(`${name} so far`, "reviewer", "Referee", B.timeUp, Shape.Tested, { ...o, after: r, timeout: "5 minutes" });
-    if (rest.value?.worktree) theirs.add(rest.value.worktree);
-    return rest.value ? { ...rest, cut: true } : r;
+    return r;
   });
   const judged = (d) => weigh(d.claims, ran.ran, recall(known, d.claims, checker));
   let [ran, checker, points] = yield* Effect.all([
@@ -192,6 +188,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   const open = claims.filter((c) => c.state === "unsure");
   if (!checker.value) unproven.push(`${open.length < claims.length ? "The last version was not tested as a whole" : "Nobody could test the answer"}: ${clip(checker.reason, 120)}`);
   else if (checker.cut) unproven.push("The Referee ran out of time, so not everything was tested.");
+  if (lead.cut && d === lead.value) unproven.push("The Lead ran out of time, so this is how far it got.");
   if (ran.problem) notes.push(`The claims' own tests could not run: ${ran.problem}`);
   // The claims themselves say how far each was shown, so here it is only how many.
   if (open.length) unproven.push(`${open.length} of ${count(claims.length, "claim")} not confirmed by anyone else.`);
