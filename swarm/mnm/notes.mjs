@@ -95,9 +95,19 @@ const SEES = {
   judge: ["goal", "decision"],
 };
 
+/** Says nothing to anybody: a run that was stopped, a try that never started. */
+const EMPTY = /^Stopped before it was finished\b|: Nothing was changed\.?$/;
+/** What other AIs concluded in a run of its own. Often overtaken since, so it isn't handed on like a fact. */
+const isAnswer = (n) => n.kind === "decision" && /^the council\b/.test(n.by ?? "");
+const isRuling = (n) => n.kind === "decision" && /^the Lead\b/.test(n.by ?? "");
+/** Two notes that say nearly the same. */
+const alike = (a, b) => { const few = Math.min(a.size, b.size); return few > 3 && [...a].filter((w) => b.has(w)).length / few >= 0.6; };
+
 /** The notes that matter for a job, best first, as text of at most `size` characters. */
 export function recall(root, { as, text = "", files = [], blobs = null, size = 1800, skipRun } = {}) {
-  const book = all(root).filter((n) => (SEES[as].includes(n.kind) || (as === "plan" && n.shared && n.kind === "open")) && n.run !== skipRun && (as !== "judge" || n.by === "the user"));
+  const book = all(root).filter((n) => (SEES[as].includes(n.kind) || (as === "plan" && n.shared && n.kind === "open")) && n.run !== skipRun && (as !== "judge" || n.by === "the user") && !EMPTY.test(n.text)
+    // A builder has the plan of this run. Conclusions of earlier ones would only pull against it.
+    && !(as === "build" && (isAnswer(n) || isRuling(n))));
   if (!book.length) return "";
   const want = words(`${text} ${files.join(" ")}`), mine = new Set(files.map(norm));
   const dirs = new Set([...mine].map((f) => path.posix.dirname(f)).filter((d) => d !== "."));
@@ -110,27 +120,34 @@ export function recall(root, { as, text = "", files = [], blobs = null, size = 1
     if (n.files.some((f) => mine.has(f))) score += 6;
     else if (n.files.some((f) => dirs.has(path.posix.dirname(f)))) score += 2;
     if (score > 0 || as !== "build") score += (n.proven ? 1 : 0) + Math.min(n.seen - 1, 3) * 0.7 + (i / book.length);
-    if (as !== "build" && (n.kind === "goal" || n.kind === "result") && i >= book.length - 6) score += 3; // a planner always sees where things stand
+    if (as !== "build" && (n.kind === "goal" || n.kind === "result") && i >= book.length - 4) score += 3; // a planner always sees where things stand
     if (as !== "build" && n.by === "the user") score += 2;
     if (changed) score *= 0.6;
     if (n.disputed) score *= 0.6;
     if (n.shared) score *= 0.8; // our own come first
-    return { n, gone, changed, score };
+    return { n, gone, changed, score, words: has[i] };
   }).filter((x) => x.score > 0.5 && !(x.gone && x.n.kind === "gotcha")).sort((a, b) => b.score - a.score);
-  const out = [];
+  const out = [], told = [], newest = scored.filter((x) => isAnswer(x.n)).reduce((a, x) => (!a || x.n.at > a.at ? x.n : a), null);
+  // Planners should know the latest answer for sure, but it comes last: it isn't where they start from.
+  const answer = scored.find((x) => x.n === newest), order = answer ? [answer, ...scored.filter((x) => x !== answer)] : scored;
   let left = size;
-  for (const { n, changed } of scored) {
+  for (const { n, changed, words: mine } of order) {
+    if (isAnswer(n) && n !== newest) continue; // a later answer took its place
+    if (as === "plan" && n.kind === "goal" && told.filter((t) => t.kind === "goal").length === 2) continue; // the rest is history
+    if (told.some((t) => t.kind === n.kind && alike(t.words, mine))) continue;
     const line = asLine(n, changed, as === "build");
     if (line.length + 1 > left) continue;
     left -= line.length + 1;
     out.push(line);
+    told.push({ kind: n.kind, words: mine });
   }
+  if (answer && told[0]?.words === answer.words) out.push(out.shift());
   return out.join("\n");
 }
 
 /** A builder also gets the note's id, to say which one is wrong. */
 function asLine(n, changed, withId) {
-  const tags = [KINDS[n.kind], n.seen > 1 && `${n.seen} runs`, !n.proven && "unchecked", n.shared && "from the repo", withId && n.id].filter(Boolean).join(", ");
+  const tags = [isAnswer(n) ? "what an earlier council thought, so judge it anew" : KINDS[n.kind], n.seen > 1 && `${n.seen} runs`, !n.proven && "unchecked", n.shared && "from the repo", withId && n.id].filter(Boolean).join(", ");
   const why = n.why ? ` Why: ${n.why}` : "", wrong = n.disputed ? ` BUT someone found this wrong: ${n.disputed}` : "";
   const files = n.files.length ? ` (${n.files.slice(0, 3).join(", ")}${changed ? "; changed since, check first" : ""})` : "";
   return `- [${tags}] ${n.text}${why}${wrong}${files} ${n.at.slice(0, 10)}`;

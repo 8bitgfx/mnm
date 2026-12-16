@@ -1,4 +1,4 @@
-// What a run used: tokens and what they are worth, for each AI and in total.
+// What a run used: tokens and what they are worth, for each model and in total.
 import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -7,7 +7,7 @@ import { api } from "./api";
 import { modelName, paletteOf } from "./brands";
 import { Sheet } from "./Sheet";
 import { useInspectorUi } from "./store";
-import type { AgentSpend, Spend } from "./types";
+import type { ModelSpend, Spend } from "./types";
 import { AiLogo } from "./ui";
 import { useMountEffect } from "./useMountEffect";
 
@@ -33,30 +33,25 @@ export const dollars = (usd: number) => (usd > 0 && usd < 0.01 ? "<$0.01" : `$${
 /** "from $3" when part of it has no price or no count. */
 export const worthOf = ({ total, missing }: Spend) => `${missing || !total.priced ? "from " : ""}${dollars(total.usd)}`;
 
-function Row({ a, most }: { a: AgentSpend; most: number }) {
+function Row({ a, most }: { a: ModelSpend; most: number }) {
   const size = a.usd ?? 0;
   return (
     <li>
       <AiLogo model={a.model} size={30} />
       <div>
         <p className="m-split">
-          <b>{a.who}</b>
+          <b>{modelName(a.model)}</b>
           <b>{a.missing && !a.tokens ? "not counted" : a.usd === null ? "no price" : `${a.missing ? "from " : ""}${dollars(a.usd)}`}</b>
         </p>
         <small className="m-split">
-          <span>{modelName(a.model)}</span>
+          <span>
+            {a.used} {a.used === 1 ? "AI" : "AIs"}
+          </span>
           {a.missing && !a.tokens ? null : <span>{tokens(a.tokens)} tokens</span>}
         </small>
         <div className="m-fill">
           <i style={{ width: `${most ? Math.max(1, (size / most) * 100) : 0}%`, background: paletteOf(a.model)[0] }} />
         </div>
-        {a.context ? (
-          <small>
-            Context: {a.context.max ? `${Math.round((a.context.used / a.context.max) * 100)}% full, ` : ""}
-            {tokens(a.context.used)}
-            {a.context.max ? ` of ${tokens(a.context.max)}` : ""} tokens
-          </small>
-        ) : null}
       </div>
     </li>
   );
@@ -65,13 +60,13 @@ function Row({ a, most }: { a: AgentSpend; most: number }) {
 export function SpendList({ spend }: { spend: Spend | null | undefined }) {
   if (spend === undefined) return <p className="m-note left">Counting…</p>;
   if (!spend) return <p className="m-note left">T3 Code's token counts can't be read on this computer.</p>;
-  if (!spend.agents.length) return <p className="m-note left">Nothing was used yet.</p>;
-  const again = spend.agents.reduce((n, a) => n + a.cached, 0) / (spend.total.tokens || 1);
+  if (!spend.models.length) return <p className="m-note left">Nothing was used yet.</p>;
+  const again = spend.models.reduce((n, a) => n + a.cached, 0) / (spend.total.tokens || 1);
   return (
     <>
       <ul className="m-lines">
-        {spend.agents.map((a) => (
-          <Row key={`${a.who} ${a.model}`} a={a} most={Math.max(...spend.agents.map((x) => x.usd ?? 0))} />
+        {spend.models.map((a) => (
+          <Row key={a.model} a={a} most={Math.max(...spend.models.map((x) => x.usd ?? 0))} />
         ))}
       </ul>
       <p className="m-note left">
@@ -83,13 +78,13 @@ export function SpendList({ spend }: { spend: Spend | null | undefined }) {
   );
 }
 
-/** One line under a result. A tap shows who used what. */
+/** One line under a result. A tap shows which model used what. */
 export function SpendLine({ runId, time }: { runId: string; time: string }) {
   const spend = useSpend(runId, false);
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="m-card m-tiles m-used" disabled={!spend?.agents.length} onClick={() => setOpen(true)} aria-label="What this run used">
+      <button type="button" className="m-card m-tiles m-used" disabled={!spend?.models.length} onClick={() => setOpen(true)} aria-label="What this run used">
         <div>
           <b>{time}</b>
           <span>Time</span>

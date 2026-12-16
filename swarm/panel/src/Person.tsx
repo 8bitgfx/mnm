@@ -7,7 +7,7 @@ import { tokens } from "./activity";
 import type { RunState } from "./reducer";
 import { Say } from "./Say";
 import { Sheet } from "./Sheet";
-import { dollars, useSpend } from "./Spend";
+import { useSpend } from "./Spend";
 import { AiLogo } from "./ui";
 
 function Talk({ who, busy, runId, talk }: { who: string; busy: boolean; runId: string; talk: RunState["talk"] }) {
@@ -46,8 +46,6 @@ export function Person({ orb, run, runId, onClose }: { orb: Orb; run: RunState; 
   const rows = [
     orb.name ? (["Model", modelName(orb.model)] as const) : null,
     orb.seconds ? (["Time", formatDuration(orb.seconds)] as const) : null,
-    used ? (["Tokens", used.missing && !used.tokens ? "Not counted" : tokens(used.tokens)] as const) : null,
-    used && (used.tokens || !used.missing) ? (["Worth", used.usd === null ? "No price known" : dollars(used.usd)] as const) : null,
     used?.context ? (["Context", `${tokens(used.context.used)}${used.context.max ? ` of ${tokens(used.context.max)}` : ""}`] as const) : null,
     why ? (["Why this one", why] as const) : null,
   ].filter((r) => r !== null);

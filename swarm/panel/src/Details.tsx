@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { tokens } from "./activity";
 import { Fold } from "./Fold";
 import { milestones, type Milestone } from "./milestones";
-import { recordOf, type Receipt, type RunRecord } from "./record";
+import { notesOnce, recordOf, type Receipt, type RunRecord } from "./record";
 import type { RunState } from "./reducer";
 import { Sheet } from "./Sheet";
 import { SpendList, useSpend, worthOf } from "./Spend";
@@ -74,12 +74,10 @@ function Context({ record }: { record: RunRecord }) {
       {notes.length ? (
         <details className="m-more">
           <summary>Read the notes</summary>
-          {notes.map((k, i) => (
-            <div key={i} className="m-quote">
-              <small>{k.who} got</small>
-              {k.notes.map((n) => (
-                <Long key={n} lines={8}>{n.replace(/^- /, "")}</Long>
-              ))}
+          {notesOnce(knowledge).map(({ note, who }) => (
+            <div key={note} className="m-quote">
+              <Long lines={8}>{note}</Long>
+              <small>{who.length > 2 ? `Read by ${who.length} AIs` : `Read by: ${who.join(", ")}`}</small>
             </div>
           ))}
         </details>
@@ -117,7 +115,7 @@ export function Details({ run, runId, events, onClose }: { run: RunState; runId:
           </ul>
         )}
       </Fold>
-      <Fold name="Tokens and cost" count={spend?.agents.length ? `${tokens(spend.total.tokens)}, worth ${worthOf(spend)}` : ""}>
+      <Fold name="Tokens and cost" count={spend?.models.length ? `${tokens(spend.total.tokens)}, worth ${worthOf(spend)}` : ""}>
         {() => <SpendList spend={spend} />}
       </Fold>
       <Fold name="Checks and proof" count={receipts.length ? `${receipts.filter((r) => r.ok).length} of ${receipts.length} passed` : "none yet"}>

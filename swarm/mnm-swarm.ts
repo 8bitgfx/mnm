@@ -109,7 +109,7 @@ const swarm = Effect.fn(function* (payload, run) {
 
   const jot = (n, blobs) => N.write(root, { run: id, ...n }, blobs);
   /** What every agent is told after its own brief. `as`: what a rule of the user's means for them. */
-  const standing = (as = "work") => B.ROLE + start.kit + B.rules(start.rules, as) + (as === "question" ? "" : B.trouble(KIT, id));
+  const standing = (as = "work") => B.ROLE + start.kit + B.rules(start.rules, as) + (as === "question" ? "" : B.BEST + B.trouble(KIT, id));
 
   /**
    * Picks a model with code, honouring an AI's choice when it is on the shortlist. When every AI for this job is at its

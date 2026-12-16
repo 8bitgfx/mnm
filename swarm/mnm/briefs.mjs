@@ -27,6 +27,8 @@ What can follow node "${file}" --run ${run}:
 ${tools.map((t) => `- ${t.use}`).join("\n")}
 The same change in many places: let ast-grep rewrite them all, then search once more to see that none is left.
 A tool you need isn't installed? That is no reason to skip the check or fake it: run a well-known one through npx or uvx. Install nothing system-wide.`;
+/** For everyone but the Questioner. The user keeps the say over money; nobody saves it for them unasked. */
+export const BEST = "\n\nAim for the best result. Don't make the work smaller, slower or weaker to save money, tokens, quota or time, and don't advise waiting for that reason: code watches the limits. A budget counts only where the goal or the user names one, and then it is there to be used well. An earlier run's worry about cost is not a rule. Spending the user's money still needs their yes.";
 /** For everyone but the Questioner, who only questions. */
 export const trouble = (file, run) => `\n\nIs something wrong with MnM itself, such as a helper that breaks? Note it in one line and go on with your job: node "${file}" --run ${run} mnm "<what happened>" --did "<what you did>" --expected "<what should have happened>". Only about MnM: no names, files or code of this project.`;
 export const exists = (xs) => (xs.length ? `\n\n# Already in the project, and maybe what you need (found by code, so check the fit). Reuse it instead of writing it again\n${list(xs)}` : "");
@@ -222,12 +224,12 @@ ${menu}`;
 
 // ---- Plan mode ----
 
-const DECISION = `- decision: the answer in one or two short sentences, with what it costs if it costs anything, in words someone outside this work understands. Pick one. "It depends" is only an answer with the exact thing it depends on.
+const DECISION = `- decision: the answer in one or two short sentences, in words someone outside this work understands. Pick one. "It depends" is only an answer with the exact thing it depends on.
 - why: at most four short sentences.
 - claims: at most 4 statements the decision stands on, each one something that could turn out false. For each: text (one fact in one plain sentence of at most 25 words, with at most one or two numbers), how (what you ran, read or worked out; all other numbers, files and URLs go here), basis (measured: you ran or counted it; source: you read it somewhere; argued: you worked it out), and check only where you already have a command that tests it: run from the project root, under two minutes, it ends with exit code 0 only if the claim is true (its scripts in mnm-proof/). Most claims need none: the file or page in how is enough, so write no script only to have one.
 - rejected: the other serious options, each with the one reason it lost.
 - unsure: what nobody here could show, and what would settle it. First what would change the decision.
-- next: at most 4 steps someone can do right away, one sentence each. A step that deletes, overwrites or publishes something, or spends money, starts with "Needs your OK:" and names the way that keeps everything, if there is one.
+- next: at most 4 steps someone can do right away, one sentence each. A step that deletes, overwrites or publishes something, or spends money, starts with "Needs your OK:", says how much, and names the way that keeps everything, if there is one.
 - worktree: the output of \`git rev-parse --show-toplevel\`.`;
 const OWN_COPY = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/. Don't commit, push, switch branches or touch other folders.";
 const TRY_IT = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/, so try things out there: a quick test beats an opinion. Don't commit, push, switch branches or touch other folders.";
@@ -239,7 +241,7 @@ export const advise = ({ goal, left = [] }) => `You are the Lead of a small coun
 
 ${goal}
 
-Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. You decide; you don't build or run experiments. A look or a one-line command is fine. What could flip the decision and isn't known yet goes in tests: helpers run them right away, side by side, and you hear what speaks against your answer. What takes them longer than about ten minutes goes in next as the cheapest test, or in unsure. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
+Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. You decide; you don't build or run experiments. A look or a one-line command is fine. What could flip the decision and isn't known yet goes in tests: helpers run them right away, side by side, and you hear what speaks against your answer. What takes them longer than about ten minutes goes in next as the test that settles it best, or in unsure. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
 Measure what the person will notice, in the form they get it. A number on a stand-in (a flat picture of a 3D model, a toy input) doesn't show it: check a few of the real thing too. If the answer changes code or a process, follow it to the end: does a later step undo it?
 ${left.length ? `\n# Left open by earlier runs (only if it matters here)\n${said(left)}\n` : ""}
 ${OWN_COPY}

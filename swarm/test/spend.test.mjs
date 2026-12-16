@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { note } from "../mnm/runs.mjs";
-import { inWords, line, priceOf, spend, worth } from "../mnm/spend.mjs";
+import { byModel, inWords, line, priceOf, spend, worth } from "../mnm/spend.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-spend-")), data = path.join(dir, "t3", "userdata");
 Object.assign(process.env, { MNM_HOME: path.join(dir, "mnm"), T3CODE_HOME: path.join(dir, "t3"), CLAUDE_CONFIG_DIR: path.join(dir, "claude") });
@@ -56,9 +56,16 @@ test("every AI's tokens, worth and context, also of a turn that was cut off; wha
   near(of("Lead").usd, 1000e-6 + 50 * 2e-6); // no price for the cache, so it counts in full
   assert.deepEqual([of("Referee").input, of("Referee").cached, of("Referee").written, of("Referee").output], [11, 100, 24, 8]);
   assert.deepEqual([of("Referee").context.used, of("Lead").context.used], [700, 500]);
-  assert.match(line(s.agents.find((a) => a.tokens === 0)), /tokens not counted, context 500/); // not "0 tokens, $0.00"
+  assert.match(line(s.models.find((m) => m.tokens === 0)), /1 AI: tokens not counted$/); // not "0 tokens, $0.00"
   assert.equal(s.missing, 1); assert.equal(s.total.tokens, 1050 + 143);
-  assert.match(inWords(s), /at least 1k tokens .*worth at least \$0\.00/); assert.match(line(of("Referee")), /^Referee \(c:big-1\): 143 tokens, \$0\.00, context 700 of 1k/);
+  assert.match(inWords(s), /at least 1k tokens .*worth at least \$0\.00/); assert.match(line(s.models.find((m) => m.model === "c:big-1")), /^c:big-1, 1 AI: 143 tokens, \$0\.00$/);
+});
+
+test("what was used is added up for each model, whoever ran on it", () => {
+  const a = (who, model, tokens, usd, missing = 0) => ({ who, model, tokens, cached: tokens / 2, usd, missing });
+  assert.deepEqual(byModel([a("Lead", "fast", 100, 1), a("Part one", "big", 50, 4, 1), a("Part two", "fast", 300, 2), a("Part three", "odd", 10, null)]), [
+    { model: "big", used: 1, tokens: 50, cached: 25, usd: 4, missing: 1 }, { model: "fast", used: 2, tokens: 400, cached: 200, usd: 3, missing: 0 }, { model: "odd", used: 1, tokens: 10, cached: 5, usd: null, missing: 0 },
+  ]);
 });
 
 test("without T3 Code's database there are no numbers, and nothing breaks", async () => {

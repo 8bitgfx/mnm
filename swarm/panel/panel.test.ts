@@ -7,7 +7,7 @@ import { activityOf, tokens } from "./src/activity";
 import { cast, headline, standing, talking } from "./src/cast";
 import { soFar } from "./src/Checking";
 import { milestones, progress } from "./src/milestones";
-import { recordOf } from "./src/record";
+import { notesOnce, recordOf } from "./src/record";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
 // @ts-expect-error plain JavaScript, without types
 import { DEFAULTS, LEVELS as SWARM_LEVELS } from "../mnm/config.mjs";
@@ -473,5 +473,15 @@ describe("who talks to whom on the stage", () => {
         assert.ok(Math.hypot(on(x0, cx, x1) - 50, on(y0, cy, y1) - 50) > 17, `${JSON.stringify([a, b])} at ${p}`);
       }
     }
+  });
+});
+
+describe("notes from earlier runs", () => {
+  it("shows each note once, however many AIs got it", () => {
+    const got = (who: string, ...notes: string[]) => ({ who, notes, found: [] });
+    assert.deepEqual(notesOnce([got("The council", "- [decided] Keep it"), got("One", "- [watch out, n_66ee] Mind the gap"), got("Two", "- [watch out, n_66ee] Mind the gap", "- [decided] Keep it")]), [
+      { note: "[decided] Keep it", who: ["The council", "Two"] },
+      { note: "[watch out] Mind the gap", who: ["One", "Two"] },
+    ]);
   });
 });

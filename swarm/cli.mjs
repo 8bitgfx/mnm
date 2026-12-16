@@ -109,7 +109,7 @@ const show = (how) => async ([id]) => { const r = await known(id); console.log(r
 /** What a run used, in one line, or with a line for each AI. */
 async function used(run, full) {
   const { spend, inWords, line } = await import("./mnm/spend.mjs"), s = await spend(run);
-  return s?.agents.length ? `\nUsed: ${inWords(s)}\n${full ? s.agents.map((a) => `- ${line(a)}\n`).join("") : ""}` : "";
+  return s?.agents.length ? `\nUsed: ${inWords(s)}\n${full ? s.models.map((m) => `- ${line(m)}\n`).join("") : ""}` : "";
 }
 
 async function wait(args) {
