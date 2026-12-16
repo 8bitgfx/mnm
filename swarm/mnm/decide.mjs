@@ -36,8 +36,8 @@ export async function prove(root, decision, mine, keep) {
 
 const SMALL = 1e6, ALL = 5e7;
 /**
- * Keeps what the Referee made, too: somebody will look for the scripts a verdict names. Only small files, because the rest is
- * data that a script makes again. A name the Lead used as well goes in referee/.
+ * Keeps what the Referee and the helpers made, too: somebody will look for the scripts a verdict names. Only small files, because the rest is
+ * data that a script makes again. A name that is taken goes in a folder of its own.
  */
 export async function keepScripts(root, worktree, mine, keep) {
   let dir, total = 0;
@@ -47,7 +47,7 @@ export async function keepScripts(root, worktree, mine, keep) {
   for (const f of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
     const from = path.join(f.parentPath, f.name), rel = path.relative(dir, from), size = f.isFile() ? fs.statSync(from).size : Infinity;
     if (size > SMALL || total + size > ALL || /(^|[\\/])(__pycache__|node_modules)[\\/]/.test(rel)) continue;
-    const there = path.join(keep, rel), to = fs.existsSync(there) && !fs.readFileSync(there).equals(fs.readFileSync(from)) ? path.join(keep, "referee", rel) : there;
+    const there = path.join(keep, rel), to = fs.existsSync(there) && !fs.readFileSync(there).equals(fs.readFileSync(from)) ? path.join(keep, path.basename(path.dirname(dir)), rel) : there;
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.copyFileSync(from, to);
     total += size; n++;
@@ -84,7 +84,8 @@ export function weigh(claims, ran, verdicts) {
   });
 }
 
-const without = ({ plain, rulings, worktree, ...d }) => d;
+const without = ({ plain, rulings, worktree, tests, ...d }) => d;
+const HELPERS = 3; // experiments at once
 
 export const decide = ({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, early: tellEarly }) => Effect.gen(function* () {
   const { root, main, config } = start, modes = config.council, quick = { effort: modes.effort.quick, timeout: "10 minutes" };
@@ -108,7 +109,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   yield* tellEarly(lead.value);
 
   yield* phase("review", "Someone else is trying to prove the answer wrong.");
-  const keep = proofDir(id), known = new Map(), theirs = new Set(); // where the Referee worked
+  const keep = proofDir(id), known = new Map(), theirs = new Set(); // where the Referee and the helpers worked
   const test = (name, d) => code(`prove ${name}`, async () => {
     log({ type: "draft", decision: d.decision, why: d.why, plain: "The Lead has an answer. It is being tested now." });
     const p = await prove(root, d, start.trees, keep), n = p.ran.filter((x) => x !== null).length;
@@ -130,9 +131,17 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     return r;
   });
   const judged = (d) => weigh(d.claims, ran.ran, recall(known, d.claims, checker));
-  let [ran, checker, points] = yield* Effect.all([
-    test("first", lead.value), referee("referee", lead.value), size === "small" || !modes.debate ? Effect.succeed([]) : challenge(lead, without(lead.value), scout, talked),
-  ], { concurrency: 3 });
+  /** The Lead's experiments, each by a cheap helper of its own. What speaks against the answer goes back to the Lead, the rest is only noted. */
+  const tries = Effect.all((lead.value.tests ?? []).slice(0, HELPERS).map((t, i) => Effect.gen(function* () {
+    const r = yield* read(`try ${i + 1}`, "worker", `Helper ${i + 1}`, B.tryOut({ test: t, goal, decision: lead.value.decision }), Shape.Tried, { difficulty: "medium", timeout: "12 minutes", say: (v) => v.found });
+    if (r.value?.worktree) theirs.add(r.value.worktree);
+    if (!r.value || r.value.result === "unclear") unproven.push(`An experiment settled nothing: ${short(t.ask, 160)}${r.value ? ` (${short(r.value.found, 200)})` : ""}`);
+    else if (r.value.result === "for") notes.push(`An experiment backs the answer: ${r.value.found}`);
+    return r.value?.result === "against" ? [{ from: `Helper ${i + 1}`, stance: "dispute", about: "an experiment", text: `${t.ask} ${r.value.found}` }] : [];
+  })), { concurrency: HELPERS });
+  let [ran, checker, points, found] = yield* Effect.all([
+    test("first", lead.value), referee("referee", lead.value), size === "small" || !modes.debate ? Effect.succeed([]) : challenge(lead, without(lead.value), scout, talked), tries,
+  ], { concurrency: 4 });
 
   let d = lead.value, claims = judged(d);
   const said = yield* code("wishes", async () => told(id, "Lead"));
@@ -145,7 +154,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     return p;
   }));
   const answered = (asked, rulings) => asked.forEach((p, i) => p.claim && doubts.set(p.claim, rulings.some((r) => r.n === i + 1 && r.stance !== "dispute")));
-  points = [...talked.points, ...points, ...(yield* newDoubts(1))];
+  points = [...talked.points, ...points, ...found.flat(), ...(yield* newDoubts(1))];
   const broken = claims.filter((c) => c.state === "wrong").map((c) => `${c.text} (${c.how})`);
   if (points.length || broken.length || changed.length || said.length) {
     const s = yield* read("settle", "council", "Lead", B.redecide({ points, broken, changed }), Shape.Final, { after: lead });
