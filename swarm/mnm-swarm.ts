@@ -29,7 +29,7 @@ import * as Shape from "./mnm/schemas.mjs";
 import { FOLDER, isOn, share } from "./mnm/share.mjs";
 import { loadBenchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
 import { t3Async } from "./mnm/t3.mjs";
-import { told } from "./mnm/talk.mjs";
+import { OWN_WORDS, told } from "./mnm/talk.mjs";
 import { ready } from "./mnm/tools.mjs";
 import { wake } from "./mnm/wake.mjs";
 
@@ -43,9 +43,9 @@ const copyOf = (branch) => ({ type: "worktree", baseRef: branch, startFromOrigin
 const all = (effects) => Effect.all(effects, { concurrency: "unbounded" });
 /** They get every message to the team, so that a wish nobody followed is noticed. */
 const JUDGES = ["Reviewer", "Referee", "Judge"];
-const YOU_DECIDE = "You decide", OWN_WORDS = "In my own words", USE_IT = "Yes, use it";
+const YOU_DECIDE = "You decide", USE_IT = "Yes, use it";
 /** How many questions the Questioner may ask each of them. He usually stops earlier. */
-const TURNS = { user: 5, lead: 4 };
+const TURNS = { user: 5, lead: 8 };
 
 async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need) {
   const config = effort ? { ...base, effort: { ...base.effort, [kindOf(role)]: effort } } : base;
@@ -164,7 +164,8 @@ const swarm = Effect.fn(function* (payload, run) {
 
   /**
    * A council member or manager who reads and answers. `after` continues an earlier one's thread, so it still knows the project.
-   * `say`: in a conversation, the words themselves are what the user gets to read.
+   * `say`: in a conversation, the words themselves are what the user gets to read. `redo`: what to tell them when the answer
+   * has to be said once more, or null.
    */
   const read = Effect.fn(function* (name, role, label, brief, returns, o = {}) {
     let m = o.after?.m ?? (yield* pick(name, role, { ...o, who: label }));
@@ -177,7 +178,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const first = o.after ? "" : standing(as) + B.notebook(start.book[o.book ?? "plan"]) + (judging ? "" : B.background(payload.notes));
     const text = brief + first + B.told(heard) + (config.plain && !o.say ? B.SAY : "");
     const anew = o.after ? B.takeOver(o.after.anew, o.after.value, text) : text; // for a model that has to take over
-    const r = yield* turnOf(name, m, {
+    let r = yield* turnOf(name, m, {
       brief: text, returns, timeout: o.timeout ?? "30 minutes",
       ...(o.after ? { thread: o.after.thread } : { project: home, model: m.model, title: label, workspace: copyOf(main.branch) }),
     }, {
@@ -185,6 +186,12 @@ const swarm = Effect.fn(function* (payload, run) {
       mark: (by, step, thread, plain) => log({ type: "thinking", who: label, model: by.id, step, thread, plain: `${label}: ${plain}` }),
     });
     m = r.m;
+    const redo = r.outcome === "done" && o.redo?.(r.value);
+    if (redo) {
+      const again = yield* turnOf(`${name} shorter`, m, { thread: r.thread, brief: redo, returns, timeout: "5 minutes" }, { role, label, anew: B.takeOver(anew, r.value, redo), pick: o, mark: () => {} });
+      if (again.outcome === "done") r = again;
+      m = again.m;
+    }
     const ok = r.outcome === "done";
     yield* code(`log ${name}`, async () => {
       log({
@@ -216,7 +223,7 @@ const swarm = Effect.fn(function* (payload, run) {
     return skipped ? null : { choice: words, reason: a.choice === OWN_WORDS ? undefined : a.reason };
   });
 
-  const asking = { effort: config.council.effort.quick, timeout: "10 minutes", say: (v) => v.question ?? v.weak ?? "I have no more questions." };
+  const asking = { effort: config.council.effort.quick, timeout: "10 minutes", redo: B.sayShorter, say: (v) => v.question ?? v.weak ?? "I have no more questions." };
   const laidOpen = (about, weak) => (weak ? [{ from: "Questioner", stance: "dispute", about, text: weak }] : []);
 
   /** The Questioner talks with the user: a question, their answer, why about that answer. Ends when they stop, or he does. */
