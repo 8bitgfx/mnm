@@ -8,7 +8,7 @@ import { useMountEffect } from "./useMountEffect";
 import { versionLine } from "./uptodate";
 
 /** What the server says about an update. When a new panel waits for a restart, a button shows it right away. */
-export function News({ text }: { text: string }) {
+export function UpdateNews({ text }: { text: string }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const [busy, setBusy] = useState(false);
   if (!text.includes("Restart T3 Code")) return <p className="m-when">{text}</p>;
@@ -98,7 +98,7 @@ export function Version() {
   return (
     <>
       {row}
-      {restart ? <News text={restart} /> : null}
+      {restart ? <UpdateNews text={restart} /> : null}
     </>
   );
 }
