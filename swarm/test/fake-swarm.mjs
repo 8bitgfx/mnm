@@ -12,7 +12,7 @@ process.env.MNM_T3 = path.join(import.meta.dirname, "fake-cli.mjs"); // so that 
 fs.mkdirSync(process.env.MNM_T3_CACHES, { recursive: true });
 /** For a test that talks to its own server on this computer. */
 export const localFetch = globalThis.fetch;
-globalThis.fetch = async () => { throw new Error("no network in tests"); };
+globalThis.fetch = async (url, o) => { if (/^http:\/\/127\.0\.0\.1:/.test(url)) return localFetch(url, o); throw new Error("no network in tests"); };
 export const provider = (id, models, more = {}) => fs.writeFileSync(path.join(process.env.MNM_T3_CACHES, `${id}.json`), JSON.stringify({ enabled: true, status: "ready", instanceId: id, ...more, models: models.map((slug) => ({ slug, capabilities: { optionDescriptors: [{ id: "effort", type: "select", options: ["low", "medium", "high", "max"].map((id) => ({ id })) }] } })) }));
 provider("claude", ["claude-opus-5-5", "claude-sonnet-5-5"]);
 provider("google", ["gemini-4-neon"]);

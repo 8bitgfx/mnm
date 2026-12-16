@@ -45,7 +45,7 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   const on = (list, m) => list.findIndex((re) => re.test(m.model) || re.test(m.id)); // its place in the list, or -1
   const usable = models
     .filter((m) => config.providers[m.instanceId] !== false && (config.freeModels || !m.free || only.length) && on(off, m) < 0)
-    .filter((m) => !only.length || on(only, m) >= 0).map((m) => {
+    .filter((m) => (only.length ? on(only, m) >= 0 : !m.local)).map((m) => {
       const order = on(allow, m), anywhere = only.length && !Object.values(config.roles).some((r) => on(r.map(glob), m) >= 0);
       return { ...m, order: order < 0 && anywhere ? allow.length : order };
     });
