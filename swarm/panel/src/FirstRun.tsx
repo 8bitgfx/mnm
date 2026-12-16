@@ -136,7 +136,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
     return () => clearInterval(timer);
   }, [waiting]);
 
-  const proposed = suggest(first, config, models);
+  const proposed = suggest(first);
   const shown = mergeConfig<SwarmConfig>(config, proposed);
   const usable = usableModels(models, shown);
   const missing = usable.length ? emptyRoles(shown, usable) : [];
@@ -161,7 +161,6 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
       return onEnd();
     }
     if (step === "t3") void refreshModels().catch(() => {});
-    if (step === "ais" && proposed.freeModels !== undefined) save({ freeModels: proposed.freeModels });
     if (step === "habits" && proposed.effort) save({ effort: proposed.effort });
     // Only a saved pick counts as the user's own, so this one is saved even when nothing was changed.
     if (step === "reviewers" && reviewers.length && (picked || !reviewersPicked(first, config))) save({ roles: { reviewer: reviewers } });

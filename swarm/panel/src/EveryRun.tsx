@@ -213,7 +213,7 @@ export function EveryRun({ models, config, onChooseProject }: { models: ModelsRe
         <div className="m-row">
           <div className="grow">
             <Name name="Explain it simply" info={SIMPLE_INFO} />
-            <small>Like you're 14: short, and no jargon</small>
+            <small>Short answers in everyday words</small>
           </div>
           <Switch on={config.simple !== false} label="Explain it simply" onChange={(simple) => save({ simple })} />
         </div>

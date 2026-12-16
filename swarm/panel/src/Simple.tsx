@@ -1,4 +1,4 @@
-// The outcome in plain words, as if you were 14. Written by the Explainer at the end of a run, or when you ask for it.
+// The outcome in plain words. Written by the Explainer at the end of a run, or when you ask for it.
 import { useState } from "react";
 
 import { api } from "./api";
@@ -7,6 +7,7 @@ import type { RunState } from "./reducer";
 import { useSave } from "./save";
 import { useInspectorData, useInspectorUi } from "./store";
 import type { SwarmConfig } from "./types";
+import { Long } from "./ui";
 
 const VIEWS = [
   { name: "Simple", value: true },
@@ -66,7 +67,7 @@ export function Simple({ run, runId, short }: { run: RunState; runId: string; sh
   }
   return (
     <section className="m-card m-rise" aria-label="The result">
-      <p className="m-q m-clamp">{short}</p>
+      <Long className="m-q" lines={4}>{short}</Long>
       <button type="button" className="m-btn main" style={{ marginTop: 14 }} disabled={waiting} onClick={() => void ask()}>
         {waiting ? "Writing it in plain words…" : "Explain it simply"}
       </button>

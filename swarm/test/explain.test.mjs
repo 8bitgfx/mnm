@@ -15,7 +15,7 @@ const of = (run) => jsonLines(readText(runFile(run))).filter((e) => e.type === "
 test("the Explainer gets the outcome and how far it was checked, and the plain version comes first in the result", async () => {
   const { t3, out, events } = await swarm({ lead, referee, explain: () => simple }, answers, { config: { mode: "plan", simple: true } });
   const brief = t3.seen.find((s) => s.name === "explain").brief;
-  assert.match(brief, /14-year-old/); assert.match(brief, /only argued, not tested/);
+  assert.match(brief, /knows nothing about the subject/); assert.match(brief, /only argued, not tested/);
   assert.equal(out.answer.decision, "Adopt option (d) at conf 0.35"); // the full answer stays as it was
   assert.match(events.findLast((e) => e.type === "end").plain, /Save your money for now/);
   const run = events.find((e) => e.type === "start").runId;

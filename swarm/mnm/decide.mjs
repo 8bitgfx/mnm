@@ -8,7 +8,7 @@ import * as N from "./notes.mjs";
 import { clip, count, short } from "./plan.mjs";
 import * as R from "./repo.mjs";
 import * as Shape from "./schemas.mjs";
-import { FOLDER, share } from "./share.mjs";
+import { FIRST, FOLDER, folder, share } from "./share.mjs";
 import { sh } from "./shell.mjs";
 import { squeeze } from "./squeeze.mjs";
 import { told } from "./talk.mjs";
@@ -220,7 +220,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     };
     const sure = ok && !unproven.length;
     jot({ kind: "decision", text: d.decision, why: clip(`${d.why}${sure ? "" : ` Not shown: ${[...wrong, ...open.map((c) => c.text), ...unproven].join("; ")}`}`, 600), by: "the council", proven: sure });
-    try { if (share(root, root, id)) notes.push(`New notes are in ${FOLDER}. They go along with your next commit.`); } catch (e) { notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
+    try { const first = folder(root) === "none"; if (share(root, root, id)) notes.push(`New notes are in ${FOLDER}. They go along with your next commit.${first ? ` ${FIRST}` : ""}`); } catch (e) { notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
     log({ type: "phase", phase: "done", plain: "Finished." });
     log({ type: "end", ...out, plain: `${sure ? "" : ok ? "Not everything is confirmed yet. " : "Part of this did not hold. "}${simple?.answer ?? d.decision}` });
     await R.close(root, id);

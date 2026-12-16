@@ -14,7 +14,7 @@ import { formatDuration, plainLine } from "./plain";
 import { elapsedSeconds, jobCounts, openQuestions, type Question, type RunState } from "./reducer";
 import { useDraft, useInspectorData, useInspectorUi } from "./store";
 import type { SwarmEvent } from "./types";
-import { AiLogo, intoView } from "./ui";
+import { AiLogo, intoView, Long } from "./ui";
 
 /** Answering this leaves it to the team. From the Questioner it also ends the talk. */
 const SKIP = "You decide";
@@ -233,7 +233,7 @@ export function News(props: {
       <AiLogo model={model ?? null} size={42} />
       <div style={{ minWidth: 0 }}>
         <p>{who || modelName(model)}</p>
-        <p className="m-clamp">{plainLine(e)}</p>
+        <Long lines={3}>{plainLine(e)}</Long>
       </div>
     </section>
   );

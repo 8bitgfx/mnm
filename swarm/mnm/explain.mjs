@@ -1,4 +1,4 @@
-// The Explainer: says how a run ended so that a 14-year-old gets it. A cheap model of its own, because whoever did the work can't see the jargon any more.
+// The Explainer: says how a run ended in everyday words. A cheap model of its own, because whoever did the work can't see the jargon any more.
 // Part of the workflow: it uses the globals that T3 sets. It runs at the end of a run, or alone for one that ended before.
 import * as B from "./briefs.mjs";
 import { look } from "./follow.mjs";

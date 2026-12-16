@@ -40,7 +40,7 @@ const ASK = (from, text, who) => `${from} says, while the work goes on:
 
 ${text}
 
-${loadConfig().simple ? "Answer so that a 14-year-old gets it: at most 3 short sentences, everyday words, no jargon, no names of files or measures unless they ask for them." : "Answer them in a few plain sentences."} ${who === "Questioner" ? "You stay the Questioner: no advice and no opinion. If what they say leaves something to question, ask one short question about it. If not, or if they leave it to the team, say in one sentence, in their words, what you heard. " : ""}Don't change any file for this, and stay in your role. Everyone it concerns gets this message too.`;
+${loadConfig().simple ? "Answer so that anybody gets it: at most 3 short sentences, everyday words, no jargon, no names of files or measures unless they ask for them." : "Answer them in a few plain sentences."} ${who === "Questioner" ? "You stay the Questioner: no advice and no opinion. If what they say leaves something to question, ask one short question about it. If not, or if they leave it to the team, say in one sentence, in their words, what you heard. " : ""}Don't change any file for this, and stay in your role. Everyone it concerns gets this message too.`;
 
 /** Keeps what the user said for later runs of the same project, when it is a rule. Never from anybody else. */
 export function keep(run, from, text, always) {

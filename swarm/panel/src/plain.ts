@@ -30,11 +30,6 @@ const STANCE_VERB: Record<string, string> = {
 };
 export const stanceVerb = (stance: string) => STANCE_VERB[stance] ?? stance;
 
-const oneLine = (v: string, max = 140) => {
-  const t = v.replace(/\s+/g, " ").trim();
-  return t.length > max ? `${t.slice(0, max - 1)}...` : t;
-};
-
 const NO_ANSWER = "No answer came, so the team decides.";
 /** The time was up, so "You decide" is not what the user said. Older logs only have the sentence. */
 export const noAnswer = (e: SwarmEvent) => e.type === "question" && (e.unanswered === true || e.plain === NO_ANSWER);
@@ -81,9 +76,32 @@ export function fallbackLabel(e: SwarmEvent): string {
   }
 }
 
+/** All of it: whoever shows it folds what is long. */
 export function plainLine(e: SwarmEvent): string {
   const p = typeof e.plain === "string" ? e.plain.trim() : "";
-  return oneLine(p || fallbackLabel(e));
+  return p || fallbackLabel(e);
+}
+
+const field = (e: SwarmEvent, key: string) => {
+  const v = e.type === "said" && typeof e.text === "object" && e.text ? (e.text as Record<string, unknown>)[key] : null;
+  return typeof v === "string" ? v : null;
+};
+/** The Questioner's talk with the Lead: who speaks to whom, and the question an answer belongs to. Null for everything else. */
+export function talkOf(events: ReadonlyArray<SwarmEvent>, i: number): { to: string; question?: string } | null {
+  const e = events[i];
+  if (e?.type !== "said" || e.quiet) return null;
+  if (e.who === "Questioner" && field(e, "question")) return { to: "Lead" };
+  if (e.who !== "Lead" || !field(e, "answer")) return null;
+  const asked = events.slice(0, i).findLast((x) => x.type === "said" && x.who === "Questioner" && !x.quiet && field(x, "question"));
+  return asked ? { to: "Questioner", question: field(asked, "question")! } : null;
+}
+
+/** A remark in a debate, with what was really said. Null when the Questioner just said the same himself. */
+export function debateText(e: SwarmEvent, before: ReadonlyArray<SwarmEvent>): string | null {
+  if (e.type !== "debate") return null;
+  const line = plainLine(e), text = typeof e.text === "string" ? e.text.trim() : "";
+  if (e.from === "Questioner" && text && before.some((x) => field(x, "weak") === text && !field(x, "question"))) return null;
+  return !text || line.includes(text) ? line : `${line}\n${text}`;
 }
 
 export function formatDuration(totalSeconds: number): string {

@@ -10,6 +10,7 @@ import { formatDuration } from "./plain";
 import { elapsedSeconds, type RunState } from "./reducer";
 import { Simple, useSimple, View } from "./Simple";
 import { SpendLine } from "./Spend";
+import { Long } from "./ui";
 import { useInspectorData, useInspectorUi } from "./store";
 import type { Answer as Decision } from "./types";
 
@@ -48,24 +49,6 @@ function Sure({ claims }: { claims: ReadonlyArray<Claim> }) {
       ) : null}
       <p>{sureness(claims)}</p>
     </section>
-  );
-}
-
-/** Long text shows its first lines, and the rest on a tap. */
-function Long({ className = "", lines, children }: { className?: string; lines: number; children: string }) {
-  const [open, setOpen] = useState(false);
-  const long = children.length > lines * 42;
-  return (
-    <>
-      <p className={`${className}${long && !open ? " m-clamp" : ""}`} style={{ WebkitLineClamp: lines }}>
-        {children}
-      </p>
-      {long ? (
-        <button type="button" className="m-rest" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "Show less" : "Show all"}
-        </button>
-      ) : null}
-    </>
   );
 }
 
