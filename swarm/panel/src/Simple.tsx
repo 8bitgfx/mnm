@@ -48,8 +48,8 @@ export function Simple({ run, runId, short }: { run: RunState; runId: string; sh
       <section className="m-card m-rise" aria-label="In plain words">
         <p className="m-q">{s.answer}</p>
         <ul className="m-why">
-          {s.why.map((w) => (
-            <li key={w}>{w}</li>
+          {s.why.map((w, i) => (
+            <li key={i}>{w}</li>
           ))}
         </ul>
         {s.next ? (
@@ -58,10 +58,12 @@ export function Simple({ run, runId, short }: { run: RunState; runId: string; sh
             {s.next}
           </p>
         ) : null}
-        <p className="m-first">
-          <small>How sure</small>
-          {s.sure}
-        </p>
+        {s.sure ? (
+          <p className="m-first">
+            <small>How sure</small>
+            {s.sure}
+          </p>
+        ) : null}
       </section>
     );
   }

@@ -15,11 +15,12 @@ import { ApiError } from "./src/api";
 import { endedEarly } from "./src/ended";
 import { whyNot, whyNotStarted } from "./src/failed";
 import { about, allows, change, changesLabel, LEVELS, PARTS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
-import { debateText, noAnswer, plainLine, talkOf } from "./src/plain";
+import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { between } from "./src/Stage";
 import { canSend, sentText, stateOf } from "./src/reports";
 import { NEW_JOB, resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
 import { emptyRoles, leave, placeOf, reviewersNow, reviewersPicked, showTour, stepsFor, suggest, usableModels } from "./src/tour";
+import { tidy, tidySpend, whoUsed } from "./src/tidy";
 import type { CheckStep, FirstRun, ModelsResponse, Report, SwarmConfig, SwarmEvent, UpdateState } from "./src/types";
 import { versionLine } from "./src/uptodate";
 
@@ -484,4 +485,59 @@ describe("notes from earlier runs", () => {
       { note: "[watch out] Mind the gap", who: ["One", "Two"] },
     ]);
   });
+});
+
+describe("what comes from an older or newer server", () => {
+  const read = (...all: unknown[]) => reduceEvents([{ at: t(0), type: "start", goal: "g" }, ...all].map(tidy).filter((e) => e !== null));
+  it("leaves out what it doesn't know, and what lacks its point", () => {
+    assert.deepEqual([null, "x", {}, { type: "novel" }, { type: "toString" }, { type: "said" }, { type: "thinking", who: 3 }, { type: "job" }].map(tidy), Array(8).fill(null));
+  });
+  it("draws a run from half an event of each kind", () => {
+    const types = ["phase", "said", "thinking", "debate", "question", "plan", "job", "gate", "checks", "thread", "saved", "recall", "steer", "reply", "rule", "wait", "resumed", "simple", "end"];
+    const half = types.map((type) => ({ type, who: "Lead", from: "Lead", to: "all", id: "q", job: "j", name: "g", text: "x", step: "s", thread: "t", state: "odd", phase: "odd", lanes: [null, {}], checks: "no", results: [null, {}], why: 1 }));
+    const run = read(...half), all = half.map(tidy).filter((e) => e !== null);
+    assert.equal(all.length, types.length);
+    for (const e of all) plainLine(e);
+    recordOf(run, all); milestones(run); progress(run); talking(run); cast(run, null);
+    assert.equal(headline(run, false).title, "Stopped");
+  });
+  it("reads an answer without its parts, and a verdict it doesn't know as not confirmed", () => {
+    const run = read({ type: "end", ok: true, answer: { decision: "Use A", claims: [{ text: "It is fast", state: "novel" }] } });
+    assert.equal(run.endedAt, t(0));
+    assert.equal(run.end?.answer?.claims[0]?.state, "unsure");
+    assert.match(asText(run.end!.answer!), /Use A/);
+    assert.equal(tidy({ type: "end", answer: {} })?.type === "end" && read({ type: "end", answer: {} }).end?.answer, undefined);
+  });
+});
+
+describe("what a model's number is made of", () => {
+  const agent = (who: string, model: string, usd: number | null, tokens = 1000) => ({ who, model, usd, tokens, cached: 0, missing: 0, context: null });
+  it("adds up the models itself when the server only counts AIs", () => {
+    const s = tidySpend({ agents: [agent("Lead", "a", 1), agent("Tester", "b", 11), agent("Scout", "a", 2)], total: { tokens: 3000, usd: 14 } })!;
+    assert.deepEqual(s.models.map((m) => [m.model, m.used, m.usd]), [["b", 1, 11], ["a", 2, 3]]);
+    assert.deepEqual([s.total.priced, s.missing], [true, 0]);
+    assert.equal(tidySpend(null), null);
+    assert.deepEqual(tidySpend({})!.models, []);
+  });
+  it("names the dearest, and puts the small ones together", () => {
+    const s = tidySpend({ agents: [...Array(9)].map((_, i) => agent(`Task ${i}`, "a", i)) })!;
+    const who = whoUsed(s, "a", 3);
+    assert.deepEqual(who.map((w) => [w.who, w.usd]), [["Task 8", 8], ["Task 7", 7], ["Task 6", 6], ["6 others", 15]]);
+    assert.deepEqual(whoUsed(s, "b"), []);
+  });
+});
+
+describe("a build with many jobs", () => {
+  it("shows everyone who is at work, however much is still planned", () => {
+    const tasks = [...Array(25)].map((_, i) => ({ id: `t${i}`, title: `Task ${i}` }));
+    const job = (i: number, state: string): SwarmEvent => ({ at: t(i + 3), type: "job", job: `t${i}`, lane: "a", label: `Task ${i}`, state });
+    const orbs = cast(reduceEvents([{ at: t(0), type: "start", goal: "g" }, { at: t(1), type: "plan", lanes: [{ id: "a", tasks }] }, { at: t(2), type: "phase", phase: "build" }, ...[0, 1, 2].map((i) => job(i, "working")), ...[3, 4].map((i) => job(i, "done"))]), null);
+    assert.equal(orbs.length, 14);
+    assert.deepEqual([orbs.filter((o) => o.state === "working").length, orbs.filter((o) => o.state === "done").length], [3, 2]);
+  });
+});
+
+it("says when an earlier job was, short", () => {
+  const now = Date.parse("2026-12-16T12:00:00");
+  assert.deepEqual([when("2026-12-16T08:05:00", now), when("2026-12-12T08:05:00", now), when("2025-01-02T08:05:00", now), when(null, now), when("odd", now)], ["08:05", "12 Dec", "2 Jan 2025", "", ""]);
 });

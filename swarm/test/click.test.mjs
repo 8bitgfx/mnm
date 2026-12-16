@@ -1,11 +1,13 @@
 // Clicks through the real panel in a browser, with everything behind it running (live.mjs), and looks at what the user sees.
 // Skipped where no Edge or Chrome is installed.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { browser, open } from "./browser.mjs";
 import { project, sized } from "./fake-swarm.mjs";
 import { live } from "./live.mjs";
+import { runFile } from "../mnm/runs.mjs";
 
 const lead = ({ dir }) => ({ worktree: dir, decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", how: "ran it" }], rejected: [], unsure: [], next: [] });
 const referee = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] });
@@ -129,4 +131,85 @@ click("in Settings every outcome is in sight", {}, async (m, page) => {
   await page.sees("That change wasn't saved");
   await page.until("the switch to go back", async () => (await page.look("Ask questions", "[role=switch]")).on);
   await m.start();
+});
+
+/** A run that something else wrote, as this server finds it. */
+const written = (id, events) => { fs.mkdirSync(path.dirname(runFile(id)), { recursive: true }); fs.writeFileSync(runFile(id), events.map((e) => `${JSON.stringify(e)}\n`).join("")); };
+const at = (s) => new Date(Date.now() + s * 1000).toISOString();
+
+const OLD = "old-run";
+
+click("a narrow panel: the price stays on one line, and a tap shows who made a model dear", {}, async (m, page) => {
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 860, deviceScaleFactor: 1, mobile: false });
+  // As an older server says it: no list for each model.
+  const agents = [["Harsh test writer", 1111.02], ["Reviewer", 1.4]].map(([who, usd]) => ({ who, model: "codex:gpt-5.6-sol", usd, tokens: 1e6 }));
+  await page.js(`{ const real = window.fetch; window.fetch = (u, o) => String(u).endsWith("/spend") ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify({ agents, total: { tokens: 2e6, usd: 1112.42, priced: false } }))})) : real(u, o); }`);
+  written(OLD, [{ at: at(0), type: "start", mode: "plan", goal: "An old one", project: "/p" }, { at: at(1), type: "novel" }, { at: at(1), type: "said" }, { at: at(2), type: "said", who: "Lead", plain: "word ".repeat(200) }, { at: at(3), type: "end", ok: true, answer: { decision: "Use A." } }]);
+  await page.says("Use A.");
+  await page.says("$1112+");
+  const tall = await page.js(`(() => { const r = document.createRange(); r.selectNodeContents([...document.querySelectorAll(".m-used b")].at(-1)); return r.getClientRects().length; })()`);
+  assert.equal(tall, 1);
+  await page.click("What this run used");
+  await page.says("2 AIs");
+  assert.equal(await page.seen("Harsh test writer"), false, "only on demand");
+  await page.click("GPT 5.6 Sol", { only: ".m-who summary" });
+  await page.sees("Harsh test writer");
+  await page.click("Done");
+  // What is long can be opened, and what is short has no button that does nothing.
+  await page.click("Chat");
+  await page.click("Show all");
+  await page.says("Show less");
+  assert.equal(await page.js(`document.querySelectorAll(".m-sheet .m-rest").length`), 1);
+  // The keyboard stays inside the sheet.
+  for (let i = 0; i < 12; i++) { await page.key("Tab"); assert.equal(await page.js(`!!document.activeElement.closest(".m-sheet")`), true); }
+  await page.key("Escape");
+  fs.rmSync(runFile(OLD));
+});
+
+click("stopping says so, and the goal comes back for another try", {}, async (m, page) => {
+  m.held.add("lead");
+  await page.type(ASK, "Which one?");
+  await page.click("Ask");
+  await page.says("Faster at what?");
+  await page.click("Stop");
+  await page.sees("Stop the team?");
+  await page.click("Yes, stop");
+  await page.says("You stopped this job.");
+  assert.equal(await page.has("Explain it simply"), false, "there is nothing to explain");
+  await page.click("Put it back in the box");
+  assert.equal((await page.look(ASK)).value, "Which one?");
+  assert.equal((await page.look("Ask")).off, false);
+  // A short break, as in an update, isn't worth a word. A long one is, and what has ended can still be read.
+  await page.js(`new MutationObserver(() => { if (document.body.innerText.includes("Asleep")) window.slept = true; }).observe(document.body, { subtree: true, childList: true, characterData: true })`);
+  await m.stop(); await m.start();
+  await page.wait(1500);
+  assert.equal(await page.js("window.slept"), undefined);
+  await m.stop();
+  await page.says("Asleep");
+  assert.match(await page.text(), /You stopped this job/);
+  await m.start();
+});
+
+click("a long list of jobs: an earlier one opens, and the newest is one tap away", {}, async (m, page) => {
+  const end = (decision, more) => ({ type: "end", ok: true, answer: { decision, claims: [{ text: "It is fast", state: "novel" }, null], why: "Fast.", ...more } });
+  const run = (id, s, goal, decision) => written(id, [{ at: at(s), type: "start", mode: "plan", goal, project: "/p" }, { at: at(s + 1), type: "said", who: "Lead", model: "a:b" }, { ...end(decision), at: at(s + 2) }]);
+  run("an-earlier-run", 1000, "The earlier one", "Use B.");
+  run("a-later-run", 2000, "The later one", "Use C.");
+  await page.says("Use C.");
+  await page.click("Earlier jobs", { only: "summary" });
+  await page.click("The earlier one", { only: ".m-earlier .m-row .m-one" });
+  await page.says("Use B.");
+  await page.click("The later one", { only: ".m-jobs button" });
+  await page.says("Use C.");
+  // The arrow keys choose, and there is one stop for Tab.
+  assert.equal(await page.js(`document.querySelectorAll(".m-new [role=radio][tabindex='0']").length`), 1);
+  await page.click("Plan", { only: ".m-new button" });
+  await page.key("ArrowRight");
+  assert.equal(await page.js(`document.activeElement.innerText`), "Build");
+  // Before anybody has said a word, it says who is at work and on what, and for how long.
+  written("a-new-run", [{ at: new Date(Date.now() - 300000).toISOString(), type: "start", mode: "plan", goal: "A new one" }, { at: at(0), type: "thinking", who: "Questioner" }]);
+  await page.click("A new one", { only: ".m-jobs button" });
+  await page.says("Asks if this is the right question");
+  await page.says("1 AI working · 5 min");
+  for (const id of ["an-earlier-run", "a-later-run", "a-new-run"]) fs.rmSync(runFile(id));
 });

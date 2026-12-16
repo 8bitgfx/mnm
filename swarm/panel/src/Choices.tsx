@@ -8,10 +8,25 @@ import { Switch } from "./ui";
 
 /** A few choices in one bar. */
 export function Segment<T>(props: { label: string; choices: ReadonlyArray<{ name: string; value: T }>; at: number; onPick: (value: T) => void }) {
+  const last = props.choices.length - 1;
   return (
-    <div className="m-seg" role="radiogroup" aria-label={props.label} style={{ "--n": props.choices.length, "--at": props.at } as CSSProperties}>
+    <div
+      className="m-seg"
+      role="radiogroup"
+      aria-label={props.label}
+      style={{ "--n": props.choices.length, "--at": props.at } as CSSProperties}
+      onKeyDown={(e) => {
+        // One stop for Tab, and the arrows choose, as in any group of choices.
+        const step = ["ArrowRight", "ArrowDown"].includes(e.key) ? 1 : ["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 0;
+        if (!step) return;
+        e.preventDefault();
+        const next = props.at < 0 ? 0 : props.at + step < 0 ? last : props.at + step > last ? 0 : props.at + step;
+        props.onPick(props.choices[next]!.value);
+        e.currentTarget.querySelectorAll<HTMLElement>("button")[next]?.focus();
+      }}
+    >
       {props.choices.map((c, i) => (
-        <button key={c.name} type="button" role="radio" aria-checked={i === props.at} onClick={() => props.onPick(c.value)}>
+        <button key={c.name} type="button" role="radio" aria-checked={i === props.at} tabIndex={i === Math.max(0, props.at) ? 0 : -1} onClick={() => props.onPick(c.value)}>
           {c.name}
         </button>
       ))}

@@ -30,7 +30,11 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
   const [sureOf, setSureOf] = useState<string | null>(null);
   const sure = sureOf !== null && sureOf === runId;
   const [error, setError] = useState<string | null>(null);
+  // Told to stop; the run says so itself a moment later.
+  const [stopping, setStopping] = useState<string | null>(null);
+  const [whole, setWhole] = useState(false);
   const running = isRunning(run) && runId !== null;
+  const ending = running && stopping === runId;
   const project = running ? run.project : (chosen ?? host.current);
 
   const attempt = async (job: () => Promise<unknown>, oops: (e: unknown) => string) => {
@@ -60,8 +64,11 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
   const stop = async () => {
     if (!runId) return;
     if (!sure) return setSureOf(runId);
-    await attempt(() => api.cancel(base, runId), () => "Couldn't stop it. Try again.");
+    setStopping(runId);
+    const ok = await attempt(() => api.cancel(base, runId), () => "Couldn't stop it. Try again.");
     setSureOf(null);
+    if (!ok) return setStopping(null);
+    setTimeout(() => setStopping((id) => (id === runId ? null : id)), 30000);
   };
 
   return (
@@ -105,8 +112,14 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
       </div>
       <div className="m-box">
         {running ? (
-          <p className="m-one" title={run.goal ?? undefined}>
-            {sure ? "Stop the team?" : run.goal}
+          <p>
+            {ending || sure ? (
+              <span role="status">{ending ? "Stopping…" : "Stop the team?"}</span>
+            ) : (
+              <button type="button" className={whole ? "m-goal" : "m-goal m-one"} aria-expanded={whole} title={whole ? undefined : (run.goal ?? undefined)} onClick={() => setWhole(!whole)}>
+                {run.goal}
+              </button>
+            )}
           </p>
         ) : (
           <textarea
@@ -125,18 +138,18 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
             }}
           />
         )}
-        {running && sure ? (
+        {running && sure && !ending ? (
           <button type="button" className="m-done" onClick={() => setSureOf(null)}>
             Keep going
           </button>
         ) : null}
         <button
           type="submit"
-          className={running ? "m-send stop" : "m-send word"}
+          className={running ? (sure && !ending ? "m-send stop word" : "m-send stop") : "m-send word"}
           aria-label={running ? (sure ? "Yes, stop" : "Stop") : "Start"}
-          disabled={busy || (!running && (!up || !goal.trim()))}
+          disabled={busy || ending || (!running && (!up || !goal.trim()))}
         >
-          {running ? <SquareIcon fill="currentColor" style={{ width: 13 }} /> : mode === "plan" ? "Ask" : "Build"}
+          {running ? sure && !ending ? "Stop" : <SquareIcon fill="currentColor" style={{ width: 13 }} /> : busy ? "Starting…" : mode === "plan" ? "Ask" : "Build"}
         </button>
       </div>
     </form>

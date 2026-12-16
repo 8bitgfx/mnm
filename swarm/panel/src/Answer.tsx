@@ -6,11 +6,11 @@ import { api } from "./api";
 import { whyNotStarted } from "./failed";
 import { Fold } from "./Fold";
 import { showStarted } from "./live";
-import { formatDuration } from "./plain";
+import { roughly } from "./plain";
 import { elapsedSeconds, type RunState } from "./reducer";
 import { Simple, useSimple, View } from "./Simple";
 import { SpendLine } from "./Spend";
-import { Long } from "./ui";
+import { Copy, Long } from "./ui";
 import { useInspectorData, useInspectorUi } from "./store";
 import type { Answer as Decision } from "./types";
 
@@ -88,15 +88,17 @@ function Full({ a }: { a: Decision }) {
       </section>
       <Sure claims={a.claims} />
       <div className="m-folds">
-        <Fold name="Why" count="">
-          {() => <p>{a.why}</p>}
-        </Fold>
+        {a.why ? (
+          <Fold name="Why" count="">
+            {() => <Long lines={12}>{a.why}</Long>}
+          </Fold>
+        ) : null}
         {a.claims.length ? (
           <Fold name="Reasons" count={`${a.claims.filter((c) => c.state === "checked").length} of ${a.claims.length} confirmed`}>
             {() => (
               <ul className="m-lines">
-                {a.claims.map((c) => (
-                  <Reason key={c.text} c={c} />
+                {a.claims.map((c, i) => (
+                  <Reason key={i} c={c} />
                 ))}
               </ul>
             )}
@@ -106,8 +108,8 @@ function Full({ a }: { a: Decision }) {
           <Fold name="What to do next" count={String(a.next.length)}>
             {() => (
               <ol className="m-steps">
-                {a.next.map((n) => (
-                  <li key={n}>{n}</li>
+                {a.next.map((n, i) => (
+                  <li key={i}>{n}</li>
                 ))}
               </ol>
             )}
@@ -116,8 +118,8 @@ function Full({ a }: { a: Decision }) {
         {a.rejected.length ? (
           <Fold name="Not chosen" count={String(a.rejected.length)}>
             {() =>
-              a.rejected.map((r) => (
-                <Item key={r.option} title={r.option}>
+              a.rejected.map((r, i) => (
+                <Item key={i} title={r.option}>
                   <p>{r.why}</p>
                 </Item>
               ))
@@ -126,7 +128,7 @@ function Full({ a }: { a: Decision }) {
         ) : null}
         {a.unsure.length ? (
           <Fold name="Nobody knows yet" count={String(a.unsure.length)}>
-            {() => a.unsure.map((u) => <Item key={u} title={u} />)}
+            {() => a.unsure.map((u, i) => <Item key={i} title={u} />)}
           </Fold>
         ) : null}
       </div>
@@ -138,7 +140,6 @@ export function Answer({ answer, run, runId }: { answer: Decision; run: RunState
   const base = useInspectorUi((s) => s.baseUrl);
   const config = useInspectorData((s) => s.config);
   const simple = useSimple();
-  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const build = async () => {
@@ -164,23 +165,12 @@ export function Answer({ answer, run, runId }: { answer: Decision; run: RunState
       ) : (
         <Full a={answer} />
       )}
-      <SpendLine runId={runId} time={formatDuration(elapsedSeconds(run, 0)).replace(/ \d+s$/, "")} />
+      <SpendLine runId={runId} time={roughly(elapsedSeconds(run, 0))} />
       <div className="m-stackv">
         <button type="button" className={simple && !run.simple ? "m-btn" : "m-btn main"} disabled={busy} onClick={() => void build()}>
-          Build this
+          {busy ? "Starting…" : "Build this"}
         </button>
-        <button
-          type="button"
-          className="m-btn"
-          onClick={() =>
-            void navigator.clipboard.writeText(asText(answer)).then(
-              () => setCopied(true),
-              () => {},
-            )
-          }
-        >
-          {copied ? "Copied" : "Copy the full answer"}
-        </button>
+        <Copy text={asText(answer)} name="Copy the full answer" />
       </div>
       {error ? (
         <p role="alert" className="m-err">

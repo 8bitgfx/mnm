@@ -131,7 +131,8 @@ export function startLive(): () => void {
     es.onerror = () => {
       es.close();
       if (source === es) source = null;
-      data().setServer("down");
+      // A short break, such as an update, isn't worth a word: only when the next try fails too.
+      if (data().server !== "up" || delay > 1000) data().setServer("down");
       if (stopped) return;
       timer = setTimeout(connect, delay);
       delay = Math.min(MAX_DELAY, delay * 2);

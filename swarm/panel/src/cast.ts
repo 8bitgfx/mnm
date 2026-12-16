@@ -42,7 +42,7 @@ const ROLE: Record<string, string> = {
   Judge: "Decides whether the code or the test is wrong",
   "Harsh test writer": "Writes tough tests to catch mistakes",
 };
-const roleOf = (who: string) => ROLE[who] ?? (/^Helper \d/.test(who) ? "Tries one thing out for the Lead" : null) ?? "Leads this part and checks its work";
+export const roleOf = (who: string) => ROLE[who] ?? (/^Helper \d/.test(who) ? "Tries one thing out for the Lead" : null) ?? "Leads this part and checks its work";
 const shortName = (who: string) =>
   who === "Harsh test writer" ? "Tester" : who.replace(/\s+manager$/i, "");
 const isManager = (who: string) => /\smanager$/i.test(who);
@@ -124,13 +124,20 @@ function speakers(run: RunState): Draft[] {
   return [...all.values()];
 }
 
+const RANK: Record<OrbState, number> = { working: 0, retrying: 0, failed: 1, done: 2, ghost: 3 };
+/** At most `n`, in the order they came: whoever is at work first, then the latest to finish, and only then what is still to come. */
+function most(all: ReadonlyArray<Draft>, n: number): Draft[] {
+  if (all.length <= n) return [...all];
+  const place = new Map(all.map((d, i) => [d, d.state === "ghost" ? i : -i]));
+  const keep = new Set(all.toSorted((a, b) => RANK[a.state] - RANK[b.state] || place.get(a)! - place.get(b)!).slice(0, n));
+  return all.filter((d) => keep.has(d));
+}
+
 /** Only those who matter now: the council while thinking, the builders while building. */
 export function cast(run: RunState, models: ModelsResponse | null): Orb[] {
   if (!run.startedAt) return team(models);
   const building = run.phase === "build" || run.phase === "join";
-  const inner = speakers(run)
-    .filter((s) => (building ? isManager(s.key) || s.state === "working" : !isManager(s.key)))
-    .slice(-6);
+  const inner = most(speakers(run).filter((s) => (building ? isManager(s.key) || s.state === "working" : !isManager(s.key))), 6);
 
   const outer: Draft[] = run.jobs
     .filter((j) => building || (!run.endedAt && (j.status === "working" || j.status === "retrying")))
@@ -174,7 +181,7 @@ export function cast(run: RunState, models: ModelsResponse | null): Orb[] {
     }
   }
   // One circle, each builder right after its manager, so nobody overlaps.
-  const left = outer.slice(-14);
+  const left = most(outer, 14);
   const circle: Draft[] = [];
   for (const boss of inner) {
     const lane = laneOf(boss.key, run);
