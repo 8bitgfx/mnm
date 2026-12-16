@@ -5,6 +5,7 @@ import { asText, sureness } from "./src/Answer";
 import { modelName } from "./src/brands";
 import { activityOf, tokens } from "./src/activity";
 import { cast, headline, standing, talking } from "./src/cast";
+import { soFar } from "./src/Checking";
 import { milestones, progress } from "./src/milestones";
 import { recordOf } from "./src/record";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
@@ -19,7 +20,7 @@ import { between } from "./src/Stage";
 import { canSend, sentText, stateOf } from "./src/reports";
 import { NEW_JOB, resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
 import { emptyRoles, leave, placeOf, reviewersNow, reviewersPicked, showTour, stepsFor, suggest, usableModels } from "./src/tour";
-import type { FirstRun, ModelsResponse, Report, SwarmConfig, SwarmEvent, UpdateState } from "./src/types";
+import type { CheckStep, FirstRun, ModelsResponse, Report, SwarmConfig, SwarmEvent, UpdateState } from "./src/types";
 import { versionLine } from "./src/uptodate";
 
 const t = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
@@ -204,6 +205,19 @@ describe("progress", () => {
     const p = progress(run);
     assert.deepEqual([p.plan, p.build, p.check, p.done, p.total], [1, 0.5, 0, 3, 6]);
     assert.equal(milestones(run).some((m) => m.label.startsWith("Reviewed")), false);
+  });
+
+  it("shows that code is testing, so that a quiet stage doesn't look stuck", () => {
+    const step = (n: number, ...checks: CheckStep[]): SwarmEvent => ({ at: t(n), type: "checks", name: "build", checks });
+    const events: SwarmEvent[] = [start, plan, build, { at: t(5), type: "phase", phase: "test" }, step(6, { name: "lint", state: "now" }, { name: "test", state: "wait" }), step(9, { name: "lint", state: "ok" }, { name: "test", state: "now", percent: 50 })];
+    const run = reduceEvents(events);
+    assert.equal(run.checking?.since, t(6));
+    assert.deepEqual(headline(run, false), { title: "Testing", sub: "Check 2 of 2 is running." });
+    assert.equal(progress(run).check, 0.5 + 0.75 / 2);
+    assert.equal(soFar(t(6), Date.parse(t(6)) + 250000), "4 min");
+    const over = reduceEvents([...events, { at: t(10), type: "gate", name: "build", ok: true, results: [] }]);
+    assert.equal(over.checking, null);
+    assert.equal(progress(over).check, 0.5);
   });
 
   it("does not call a stopped run complete", () => {

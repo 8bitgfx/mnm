@@ -159,18 +159,23 @@ Return:
 
 ${PLAIN}`;
 
-export const scout = (goal, plan) => `You are the Scout. ${plan ? "A council of AIs has to settle this, and needs the facts" : "Someone is about to have a team of agents build this"}:
+export const scout = (goal, plan, elsewhere) => `You are the Scout. ${plan ? "A council of AIs has to settle this" : "Someone is about to have a team of agents build this"}:
 
 ${goal}
 
-${plan ? "Find what is already known about it: code and results in this project, official docs, then papers and measurements by others. Look hardest for what speaks against the obvious answer." : "Find what already exists, so nobody builds it twice: code in this project, the platform's standard library, then established packages."} Search the web if you can. Say so if part of the goal is known to be impossible or already disproven.
+Your only job is to find what already exists, so that nobody works out or builds again what is already there. Look in all four places:
+1. What was built before: in this project first, then in the user's other projects. ${elsewhere ? `\`${elsewhere} <words>\` searches those others, and what earlier runs learned there. Open the file before you bring it. ` : ""}The other projects are private: say what can be reused and where it is, but nothing of theirs gets changed.
+2. Open source: repositories, packages and the platform's standard library. Open the repository itself: is it kept up, does the licence fit, does it really do this?
+3. Research: papers with a method or a measured result for this problem, also from fields that call it something else.
+4. Proven maths: theorems, known bounds, known solutions, and proofs that something can't be done. Give the exact statement and the conditions it needs, and say whether they hold here.
+Bring what speaks against the obvious way as readily as what speaks for it. Look up every paper and open every source: what you only remember doesn't count. You don't plan, judge, test or give opinions: others do that. Search the web if you can.
 ${READ_ONLY}
 
 Return:
-- found: at most 6 items, each with what it is, where (a file path or URL you actually opened) and how it changes the work.
+- found: at most 8 items, the most useful first. what: what it is, starting with its kind (Ours, Repo, Paper or Maths). where: a file path or URL you actually opened. effect: what can be taken from it as it is, and where it doesn't fit.
 - tools: at most 2 open source projects or packages that would clearly make this job better or faster than writing it ourselves, and that the project doesn't have yet. The user is asked before anything is downloaded. For each: name, url (you opened it), install (the exact command, with a version), and why in one everyday sentence. Only well-kept ones with a licence that allows this use. Usually none.
   Known good ones, when the job fits: a web page to click through: @playwright/cli (npm). Parsers, maths or state: fast-check (npm) or hypothesis (PyPI), which try inputs nobody thought of. Typed Python: ty (PyPI). A slow pytest suite: pytest-testmon (PyPI). Money or security logic: @stryker-mutator/core (npm) or cargo-mutants (Rust), which test the tests. Dead JavaScript code: fallow (npm). Postgres migrations: squawk-cli (npm). An OpenAPI file: @oasdiff/oasdiff (npm), and schemathesis (PyPI), which attacks the running API. Python logic with rare bad inputs: crosshair-tool (PyPI). Locks, leases or retries: @informalsystems/quint (npm), which tries every order of steps. GitHub workflows: zizmor (PyPI).
-- dealbreaker: only if you have proof that the goal can't work, or that the project already does it. One plain sentence. Otherwise leave it out.`;
+- dealbreaker: only if you have proof that the goal can't work (a theorem, or a result that others repeated), or that the project already does it. One plain sentence, with the source. Otherwise leave it out.`;
 
 const SIZES = {
   small: "This is a small job. Use one lane, write its tasks yourself, and use as few as you can: often one. Nobody has searched for existing code, so look before planning something new.",
@@ -183,7 +188,7 @@ export const lead = ({ goal, size, left = [], found, checks, missing, menu }) =>
 # Goal
 ${goal}
 
-The Questioner is talking with the user meanwhile. You hear what they said before anything is built. Where the goal leaves something open, take the likeliest reading and write it in the contract, so it can be questioned.
+The Questioner is talking with the user meanwhile. You hear what they said before anything is built. Where the goal leaves something open, take the likeliest reading and write it in the contract, so it can be questioned. Follow the change to the end: does something that runs later undo it?
 
 ${left.length ? `# Left open by earlier runs (include one only if it belongs to this goal)\n${said(left)}\n\n` : ""}# What the Scout found (check before relying on it)
 ${found ? list(found) : "Still looking. You will hear it."}
@@ -308,7 +313,7 @@ Return:
 - found: one or two sentences with the number you measured and the script that shows it
 - worktree: the output of \`git rev-parse --show-toplevel\``;
 
-export const redecide = ({ points, broken, changed }) => `Settle your answer.
+export const redecide = ({ points, broken, changed, found }) => `Settle your answer.
 
 # What others said about it
 ${points.length ? points.map((p, i) => `${i + 1}. ${p.from} (${p.stance}) on ${p.about}: ${p.text}`).join("\n") : "none"}
@@ -316,7 +321,7 @@ ${points.length ? points.map((p, i) => `${i + 1}. ${p.from} (${p.stance}) on ${p
 # Claims that did not hold
 ${list(broken)}
 
-# What the user said meanwhile (these are decisions, not suggestions)
+${finds(found)}# What the user said meanwhile (these are decisions, not suggestions)
 ${list(changed)}
 
 Check each point yourself, the others can be wrong, but with a look, not a new study: this should take minutes. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the decision has to change. If a claim the decision stands on is false, change the decision, don't reword the claim. Keep to what is listed here, and keep the text of every other claim word for word: what was already tested then still counts.
@@ -349,23 +354,29 @@ export const stance = (plan) => `This is the Lead's draft plan:
 
 ${JSON.stringify(plan)}
 
-You are still the Scout: you bring facts, not opinions. Hold it against what exists and what is known. ${READ_ONLY}
-- Does it rebuild something that is already there, here or in a package?
-- Does it lean on something that isn't so: a function, version, limit, paper or number? Open it and look.
-- Has somebody tried this before, and what came of it?
-- Does something that runs later undo or overwrite what it adds?
+You are still the Scout: you only bring what exists. Search again, now for what this plan wants to do. ${READ_ONLY}
+- Is a part of it already there: here, in the user's other projects, in a package or a repository?
+- Did somebody publish this method, or one that beats it? What came of it?
+- Is there a theorem or known bound that settles a point, or that the plan goes against?
+- Does it lean on a paper, package, limit or number that says something else when you open it?
 Whether the plan is wise is for others to ask. Return stances: at most 4, only on points that matter.
 - about: the plan point, in a few words
-- stance: dispute (a fact says otherwise, or it exists already), refine (right idea, and here is an exact improvement) or agree (a risky choice that you checked and found right)
+- stance: dispute (a source says otherwise, or it exists already), refine (right idea, and here is something that exists to use for it) or agree (a risky choice that a source backs)
 - text: one or two sentences with the file or URL you opened. A dispute without a source is noise. A refine goes to the builders as you write it, so be exact.
 No disputes is a fine result.`;
 
-export const settle = ({ points, changed }) => `Settle the plan.
+/** What the Scout brought, for a Lead who answered before he was back. */
+const finds = (found) => (found?.length ? `# What the Scout found (check before relying on it; keep names and folders of the user's other projects out of what you write)
+${said(found.map((f) => `${f.what} (${f.where}): ${f.effect}`), 600)}
+
+` : "");
+
+export const settle = ({ points, changed, found }) => `Settle the plan.
 
 # The council's points
 ${points.length ? points.map((p, i) => `${i + 1}. ${p.from} (${p.stance}) on ${p.about}: ${p.text}`).join("\n") : "none"}
 
-# What the user said meanwhile (these are decisions, not suggestions)
+${finds(found)}# What the user said meanwhile (these are decisions, not suggestions)
 ${list(changed)}
 
 Check each point yourself; the council can be wrong. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the plan has to change. ${READ_ONLY}

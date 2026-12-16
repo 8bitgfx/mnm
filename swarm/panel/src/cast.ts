@@ -35,7 +35,7 @@ const at = (d: Draft, turn: number, r: number): Orb => ({
 const ROLE: Record<string, string> = {
   Questioner: "Asks if this is the right question",
   Dispatcher: "Sizes up the job",
-  Scout: "Looks for things that already exist",
+  Scout: "Finds what already exists: your own work, open source, papers and proven maths",
   Lead: "Makes the plan and settles it",
   Reviewer: "Looks for bugs",
   Referee: "Catches what is false",
@@ -259,6 +259,8 @@ export function headline(run: RunState, down: boolean, waking = false, starting 
     return run.still.state === "gave up" ? { title: "Standing still", sub: "It couldn't go on by itself." } : { title: "Waiting", sub: run.still.plain ?? "It goes on by itself." };
   }
   const n = run.thinking.length + jobCounts(run).working;
+  const checks = run.checking?.checks ?? [], nth = checks.findIndex((x) => x.state === "now") + 1;
+  if (checks.length && !n) return { title: "Testing", sub: nth ? `Check ${nth} of ${checks.length} is running.` : "The checks are done." };
   return {
     title: (run.mode === "plan" ? DECIDING : TITLE)[run.phase ?? ""] ?? "Starting",
     sub: n ? `${n} ${n === 1 ? "AI" : "AIs"} working` : "One moment.",

@@ -225,13 +225,15 @@ The rest is our own plain code in `swarm/mnm/`, for JavaScript, TypeScript, Pyth
 
 - **No second version.** Each builder is told which existing functions fit its job. Afterwards, new functions that look like existing ones are shown to the reviewers.
 - **No excuses.** If lint or types already failed before a run, only those old problems are excused. A new one still has to be fixed.
-- **No check twice.** A check that passed on exactly the same files, packages and `.env` isn't run again that day. One failure on the same files cancels that, so a check that fails now and then can't slip through. After a failure, the one that failed goes first. The finished work is always checked for real.
+- **No check twice.** A check that passed on exactly the same files, packages and `.env` isn't run again that day. One failure on the same files cancels that, so a check that fails now and then can't slip through. After a failure, the one that failed goes first. The finished work is always checked for real, and the hidden tests run once: where the project's own pytest would pick them up too, it leaves them to their own run. The panel shows which check is running and how far it is.
 - **No walls of text.** Agents see what failed and the end of the output. The full text is kept for a day. A shortened list of matches still names every file, so nobody takes part of it for all of it.
 - **Tests that notice.** Code changes one thing on a new line and runs the tests again. Lines where nothing fails are shown to the reviewers.
 - **No made-up papers or APIs.** `kit cite` looks a paper up in Crossref, OpenAlex, arXiv and doi.org and says if it was retracted. `kit docs` reads the types and docs of the installed version, then asks [Context7](https://context7.com). Only the paper's title or id, or the package name and the question, leave your computer. A package that looks private is never sent. Both services are free and have limits; a failed lookup says so instead of "not found".
 - **The right tests first.** Finds the tests that reach a change, also through other files (JavaScript, TypeScript, Python). Every check still runs before work is accepted.
 
 Try it: `node swarm/mnm/kit.mjs` in any project. `mnm swarm tools` downloads the tools again.
+
+**The Scout** has one job: finding what already exists. It looks at what was built before in this project and in your other projects that MnM has worked on (`kit elsewhere`, read only, nothing leaves your computer), then at open source, research papers and proven maths. Once the Lead has a plan, it searches again for what that plan wants to do. It doesn't plan, judge or test.
 
 When the Scout finds a project that would really help, you get a question with its link. It is only downloaded if you say yes. That needs questions turned on, and small jobs have no Scout.
 

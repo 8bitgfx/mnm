@@ -138,6 +138,19 @@
 .m-tiles { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
 .m-tiles b { display: block; font-size: 24px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .m-tiles span { font-size: 14px; color: var(--m-dim); }
+.m-scan { fill: none; stroke: var(--m-orange); stroke-width: 0.8; transform-origin: 50px 50px; animation: m-scan 2.4s linear infinite; }
+.m-checks { display: grid; gap: 12px; margin-top: 14px; }
+.m-check { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; column-gap: 10px; color: var(--m-dim); font-variant-numeric: tabular-nums; }
+.m-check[data-state="now"] { color: var(--m-text); }
+.m-check > svg { width: 17px; height: 17px; }
+.m-check[data-state="ok"] > svg { color: var(--m-green); }
+.m-check[data-state="bad"] > svg { color: var(--m-red); }
+.m-check > i { justify-self: center; width: 8px; height: 8px; border-radius: 2px; background: var(--m-line); }
+.m-check[data-state="now"] > i { background: var(--m-orange); animation: m-type 1.4s ease-in-out infinite; }
+.m-check > small { font-size: 14px; color: var(--m-dim); }
+.m-check .track { grid-column: 2 / -1; height: 6px; margin-top: 7px; border-radius: 2px; overflow: hidden; background: var(--m-fill); }
+.m-check .track b { display: block; height: 100%; border-radius: 2px; background: var(--m-orange); transform-origin: left; transition: scale 0.8s var(--m-ease); }
+.m-check .track b:not([style]) { width: 28%; animation: m-slide 1.8s ease-in-out infinite alternate; }
 .m-barrow { display: grid; grid-template-columns: 28px 1fr 24px; align-items: center; gap: 10px; margin-top: 10px; font-variant-numeric: tabular-nums; }
 .m-bar { display: flex; height: 12px; border-radius: 2px; overflow: hidden; background: var(--m-fill); }
 .m-bar { transform-origin: left; animation: m-grow 0.9s calc(0.15s + var(--i, 0) * 90ms) var(--m-ease) backwards; }
@@ -326,6 +339,8 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-page > .m-panel { max-width: 560px; margin: 0 auto; }
 
 @keyframes m-sweep { to { --spin: 360deg; } }
+@keyframes m-scan { to { rotate: 360deg; } }
+@keyframes m-slide { to { translate: 258% 0; } }
 @keyframes m-flow { to { stroke-dashoffset: -3.6; } }
 @keyframes m-turn { 0%, 22%, 100% { opacity: 0.2; } 9% { opacity: 0.75; } }
 @keyframes m-out { from { translate: calc((50 - var(--x)) * 0.45cqw) calc((50 - var(--y)) * 0.45cqh); scale: 0.4; opacity: 0; } }

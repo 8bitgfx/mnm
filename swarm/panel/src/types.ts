@@ -133,6 +133,18 @@ export interface GateEvent extends Base {
   readonly results?: ReadonlyArray<GateResult>;
   readonly problem?: string;
 }
+/** One check of the finished work, while code runs them all. */
+export interface CheckStep {
+  readonly name: string;
+  readonly state: "wait" | "now" | "ok" | "bad";
+  /** How far it is, where the test tool says so. */
+  readonly percent?: number;
+}
+export interface ChecksEvent extends Base {
+  readonly type: "checks";
+  readonly name: string;
+  readonly checks: ReadonlyArray<CheckStep>;
+}
 /** The T3 thread of a step, known as soon as its agent started. */
 export interface ThreadEvent extends Base {
   readonly type: "thread";
@@ -259,6 +271,7 @@ export type SwarmEvent =
   | PlanEvent
   | JobEvent
   | GateEvent
+  | ChecksEvent
   | ThreadEvent
   | SavedEvent
   | RecallEvent

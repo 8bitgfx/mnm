@@ -1,15 +1,15 @@
 // Running other programs: shell commands that may fail or hang, and git.
 import { spawn, execFile } from "node:child_process";
 
-/** Run a shell command. Never throws. Kills the whole process tree on timeout. */
-export function sh(command, cwd, { timeout = 600000, env } = {}) {
+/** Run a shell command. Never throws. Kills the whole process tree on timeout. `hear` gets what it printed so far, each time there is more. */
+export function sh(command, cwd, { timeout = 600000, env, hear } = {}) {
   // Inherited by a nested "node --test", this makes it skip every test and still report success.
   const { NODE_TEST_CONTEXT, ...inherited } = process.env;
   return new Promise((done) => {
     const p = spawn(command, { cwd, shell: true, windowsHide: true, detached: process.platform !== "win32",
       env: { ...inherited, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1", ...env }, stdio: ["ignore", "pipe", "pipe"] });
     let out = "", late = false;
-    const add = (b) => { out += b; if (out.length > 400000) out = out.slice(-200000); };
+    const add = (b) => { out += b; if (out.length > 400000) out = out.slice(-200000); hear?.(out); };
     p.stdout.on("data", add); p.stderr.on("data", add);
     const t = setTimeout(() => {
       late = true;

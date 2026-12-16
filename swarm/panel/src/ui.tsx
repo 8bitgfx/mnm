@@ -66,6 +66,9 @@ export function Ring({ value, width = 3.6 }: { value: Progress; width?: number }
   );
 }
 
+/** A thin line that goes around outside the ring while code runs the checks. */
+export const Scan = () => <circle className="m-scan" cx={50} cy={50} r={R + 3.2} pathLength={100} strokeDasharray="16 84" />;
+
 /** The MnM mark (brand/mark.svg) in the middle of the ring while nothing runs. */
 export function Mark({ on }: { on: boolean }) {
   return (

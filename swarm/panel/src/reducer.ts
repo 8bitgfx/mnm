@@ -1,5 +1,6 @@
 // Turns a run's event list into display state. Pure: no store, no network.
 import type {
+  CheckStep,
   DebateEvent,
   EndEvent,
   GateResult,
@@ -83,6 +84,8 @@ export interface RunState {
   /** What was said to one of them (`who`, or "all") and what they answered. */
   readonly talk: ReadonlyArray<{ readonly who: string; readonly from: string; readonly text: string; readonly mine: boolean; readonly asked?: boolean }>;
   readonly gates: ReadonlyArray<Gate>;
+  /** The checks that code runs right now, and since when. Null when none do. */
+  readonly checking: { readonly since: string; readonly checks: ReadonlyArray<CheckStep> } | null;
   /** Why it stands still right now, or null. */
   readonly still: WaitEvent | null;
   /** The outcome in plain words, and how often somebody tried to write it. */
@@ -116,6 +119,7 @@ export const emptyRun: RunState = {
   debates: [],
   talk: [],
   gates: [],
+  checking: null,
   still: null,
   simple: null,
   simpleTries: 0,
@@ -154,7 +158,7 @@ function upsert<T>(list: ReadonlyArray<T>, match: (item: T) => boolean, make: (o
 export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
   const at = typeof e.at === "string" ? e.at : "";
   // A paused run that does something again isn't paused. One that waits for a limit says itself when that is over.
-  const moves = e.type === "said" || e.type === "job" || e.type === "gate" || e.type === "phase" || e.type === "resumed" || e.type === "end";
+  const moves = e.type === "said" || e.type === "job" || e.type === "checks" || e.type === "gate" || e.type === "phase" || e.type === "resumed" || e.type === "end";
   const still = moves && (s.still?.why !== "limit" || e.type === "end" || e.type === "resumed") ? null : s.still;
   const base = { ...s, still, lastAt: at || s.lastAt };
   switch (e.type) {
@@ -256,6 +260,8 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
       );
       return { ...base, jobs, startedAt: s.startedAt ?? at };
     }
+    case "checks":
+      return { ...base, checking: { since: s.checking?.since ?? at, checks: Array.isArray(e.checks) ? e.checks : [] } };
     case "gate": {
       if (typeof e.name !== "string") return base;
       const gates = upsert(
@@ -263,12 +269,13 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
         (g) => g.name === e.name,
         () => ({ name: e.name, ok: e.ok === true, results: e.results ?? [], at }),
       );
-      return { ...base, gates };
+      return { ...base, gates, checking: null };
     }
     case "end":
       return {
         ...base,
         end: e,
+        checking: null,
         thinking: [],
         endedAt: at || s.endedAt,
         ok: e.ok === true,

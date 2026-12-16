@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { home, userRules } from "./config.mjs";
 import { jsonLines, readJson, readText } from "./files.mjs";
 import { flat } from "./notes.mjs";
-import { runsDir } from "./runs.mjs";
+import { projects, runsDir } from "./runs.mjs";
 import { scrub } from "./scrub.mjs";
 import { git } from "./shell.mjs";
 
@@ -95,16 +95,6 @@ const common = (w) => has((basic ??= vocabulary()), w);
 
 const PUBLIC_MAIL = /^(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|proton|protonmail|users|noreply|github|localhost|com|net|org|io|dev|co|edu|gov)$/;
 const SAME_EVERYWHERE = /^(packagejson|packagelockjson|tsconfigjson|readmemd|readme|license|dockerfile|makefile|agentsmd|claudemd|indexjs|indexts|indexhtml|mainpy|mainjs|maints|initpy|gitignore)$/;
-
-/** The folders of every project MnM has worked on, the newest first. */
-function projects() {
-  let logs = [];
-  try { logs = fs.readdirSync(runsDir()).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(runsDir(), f)); } catch {}
-  return logs.flatMap((f) => {
-    const s = jsonLines(readText(f).split("\n", 5).join("\n")).find((e) => e.type === "start");
-    return s?.project ? [{ project: s.project, goal: s.goal ?? "", at: fs.statSync(f).mtimeMs }] : [];
-  }).sort((a, b) => b.at - a.at);
-}
 
 /** The people and the computer. The same for every project. */
 async function person(names, values) {

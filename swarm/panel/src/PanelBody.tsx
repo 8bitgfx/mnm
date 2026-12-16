@@ -93,7 +93,7 @@ export function PanelBody() {
       {touring ? <Tour first={first} models={models} config={config} onEnd={() => setAsked(false)} /> : null}
       <div className="m-scroll m-main" hidden={touring}>
         <div className="m-board" data-mood={down ? "rest" : mood}>
-        <Stage orbs={orbs} value={value} mood={down ? "rest" : mood} talk={talking(run)} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} />
+        <Stage orbs={orbs} value={value} mood={down ? "rest" : mood} talk={talking(run)} testing={!down && run.checking !== null} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} />
         <p className="m-legend" data-on={run.startedAt ? "" : undefined} aria-hidden={!run.startedAt}>
           {stepsOf(value).map((s) => (
             <span key={s.key}>

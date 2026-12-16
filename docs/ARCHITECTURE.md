@@ -71,7 +71,7 @@ swarm/
 | Checking | `gates` (the project's checks), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
 | Models | `router` (picks), `providers` (what is usable, quota), `local` (models on the user's own computer), `scores` and `benchmarks` (how good) |
 | Improving MnM | `improve` (the list of problems and wishes), `privacy` (the gate before anything becomes public), `scrub` (keys and folders out of a text) |
-| For the agents | `kit` (the commands), `code` (search), `cite` (papers), `docs` and `packages` (libraries), `web`, `squeeze` (short output), `tools` (downloads) |
+| For the agents | `kit` (the commands), `code` (search), `elsewhere` (the user's other projects, for the Scout), `cite` (papers), `docs` and `packages` (libraries), `web`, `squeeze` (short output), `tools` (downloads) |
 | Basics | `config`, `firstrun` (what is still to set up), `files`, `words`, `scrub` (takes keys and folders out of text that leaves), `shell`, `t3` |
 
 Good to know before you edit:

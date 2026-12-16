@@ -142,6 +142,18 @@ export function problems(out, dir = "") {
 // ---- Running the checks ----
 
 /**
+ * The project's own pytest would collect the hidden tests too, and they run by themselves right after. So it leaves them
+ * out, but only when that other command surely runs the whole folder. Together they still run every test.
+ */
+export function apart(checks, extra, folder = "tests/evil") {
+  const all = extra.some((c) => new RegExp(`^(python3? -m )?pytest( -q| -v| --tb=\\w+)* (\\./)?${folder}/?( -q| -v| --tb=\\w+)*$`).test(c.cmd.trim()));
+  return all ? checks.map((c) => (/^python -m pytest -q$/.test(c.cmd) ? { ...c, cmd: `${c.cmd} --ignore=${folder}`, whole: c.cmd } : c)) : checks;
+}
+
+/** How far a test run is, as it says itself: pytest prints "[ 45%]". Null when it says nothing. */
+export const percentOf = (out) => { const m = [...out.slice(-4000).matchAll(/\[\s*(\d{1,3})%\]/g)].at(-1); return m ? Math.min(100, Number(m[1])) : null; };
+
+/**
  * A check that passed on exactly these files needs no second run: same git tree, same command, same Node, same
  * installed packages and .env files, nothing uncommitted. Passes are kept for a day. One failure on the same files
  * cancels them for good: a check that fails now and then must never turn into a pass that sticks.
@@ -167,9 +179,9 @@ async function proven(dir, cmd) {
  * problems, or null when the output names none }. Those are reported, not blamed, but one that is only there now is.
  * `expect` lists checks that must still be there. `only` runs just the extra checks. `first` names the one that failed
  * last time: it goes first, and if it still fails the rest can wait. `real` runs everything for real, whatever passed
- * before: the finished work deserves that.
+ * before: the finished work deserves that. `tell` hears how far they are: [{ name, state: wait, now, ok or bad, percent? }].
  */
-export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, timeout } = {}) {
+export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, timeout, tell } = {}) {
   const { checks: all, setup } = detect(dir), checks = only ? [] : all;
   for (const s of setup) {
     if (s.unless && has(dir, s.unless)) continue;
@@ -178,13 +190,19 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
   }
   const gone = only ? [] : expect.filter((n) => !all.some((c) => c.name === n));
   const results = gone.map((name) => ({ name, ok: false, log: `The project had a "${name}" check before this work, and now it is gone. Bring it back.` }));
-  const queue = [...checks, ...extra].sort((a, b) => (b.name === first) - (a.name === first));
-  for (const c of queue) {
-    const past = await proven(dir, c.cmd);
-    const cached = past.hit && !real, r = cached ? { ok: true, out: "" } : await sh(c.cmd, dir, { timeout });
+  const queue = [...apart(checks, extra), ...extra].sort((a, b) => (b.name === first) - (a.name === first));
+  const states = queue.map((c) => ({ name: c.name, state: "wait" }));
+  const now = (i, more) => { states[i] = { ...states[i], ...more }; tell?.(states.map((s) => ({ ...s }))); };
+  for (const [i, c] of queue.entries()) {
+    now(i, { state: "now" });
+    const hear = tell && ((out) => { const percent = percentOf(out); if (percent !== null && percent >= (states[i].percent ?? 0) + 5) now(i, { percent }); });
+    const past = await proven(dir, c.cmd), cached = past.hit && !real;
+    let r = cached ? { ok: true, out: "" } : await sh(c.cmd, dir, { timeout, hear });
+    if (c.whole && r.code === 5) r = await sh(c.whole, dir, { timeout, hear }); // pytest found no other tests
     if (!r.ok || !past.hit) past.keep(r.ok);
     const result = { name: c.name, cmd: c.cmd, ok: r.ok, ...(cached && { cached }), ...(r.ok ? { known: false, failing: null, log: "" } : blame(c.name, r.out, dir, known)) };
     results.push(result);
+    now(i, { state: r.ok || result.known ? "ok" : "bad" });
     if (c.name === first && !r.ok && !result.known) break;
   }
   return { ok: results.every((r) => r.ok || r.known), results };

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
-import { ciFile, detect, dodges, failing, problems, runChecks } from "../mnm/gates.mjs";
+import { apart, ciFile, detect, dodges, failing, percentOf, problems, runChecks } from "../mnm/gates.mjs";
 import { folder } from "./helpers.mjs";
 import { put, repo, tmp } from "./repos.mjs";
 
@@ -67,4 +67,18 @@ test("a check that fails now and then never becomes a pass that sticks, and the 
   const e = repo({ "y.txt": "fine" }), ran = path.join(tmp, "real"), ok = { extra: [{ name: "c", cmd: `node -e "fs.appendFileSync('${ran.replace(/\\/g, "/")}','x')"` }] };
   await runChecks(e, ok); await runChecks(e, ok); await runChecks(e, { ...ok, real: true });
   assert.equal(fs.readFileSync(ran, "utf8"), "xx");
+});
+
+test("the hidden tests run once: the project's pytest leaves them out only when their own command runs them all", () => {
+  const own = [{ name: "lint", cmd: "python -m ruff check ." }, { name: "test", cmd: "python -m pytest -q" }], cmds = (cmd) => apart(own, cmd ? [{ name: "harsh tests", cmd }] : []).map((c) => c.cmd);
+  for (const all of ["python -m pytest tests/evil", "pytest -q tests/evil/", "python -m pytest ./tests/evil -v"]) assert.equal(cmds(all)[1], "python -m pytest -q --ignore=tests/evil", all);
+  for (const part of ["", "python -m pytest tests/evil/test_a.py", "python -m pytest tests/evil -k fast", "python -m pytest tests/evil -x", "node --test tests/evil"]) assert.equal(cmds(part)[1], "python -m pytest -q", part);
+  assert.equal(cmds("python -m pytest tests/evil")[0], "python -m ruff check .");
+});
+
+test("whoever looks hears which check runs, how far it is and how it went", async () => {
+  const d = repo({ "x.txt": "tell", "slow.js": "console.log('.... [ 50%]'); setTimeout(() => console.log('.... [100%]'), 300);" }), heard = [];
+  await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: "node slow.js" }, { name: "b", cmd: 'node -e "process.exit(1)"' }], tell: (s) => heard.push(s.map((c) => `${c.state}${c.percent ?? ""}`).join(" ")) });
+  assert.deepEqual([heard[0], heard[1], heard.at(-1)], ["now wait", "now50 wait", "ok100 bad"]);
+  assert.equal(percentOf("no numbers here"), null);
 });

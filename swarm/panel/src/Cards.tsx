@@ -3,6 +3,7 @@ import { ArrowUpIcon } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 
 import { Answer } from "./Answer";
+import { Checking } from "./Checking";
 import { Simple, useSimple, View } from "./Simple";
 import { SpendLine } from "./Spend";
 import { api } from "./api";
@@ -220,6 +221,7 @@ export function News(props: {
   if (run.endedAt) return <Result key={props.runId} run={run} runId={props.runId} onIssues={props.onIssues} />;
   const first = openQuestions(run)[0];
   if (first) return <Ask key={first.id} q={first} runId={props.runId} />;
+  if (run.checking) return <Checking {...run.checking} />;
 
   const e = events.findLast((x) => (x.type === "said" && !x.quiet) || x.type === "debate" || x.type === "job");
   if (!e) return null;
