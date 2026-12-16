@@ -56,7 +56,7 @@ export async function note(n) {
   const said = { text: safe(n.text), did: safe(n.did), expected: safe(n.expected) };
   if (!said.text) throw new Error("Say what happened, or what would be better");
   const { stop, unsure } = await check(Object.values(said).filter(Boolean).join(". "), { ...k, places: [] }, { cut: [...cut] }), odd = [...stop, ...unsure];
-  const twin = all().find((i) => alike(i.text, said.text));
+  const twin = all().find((i) => i.kind !== "rethink" && alike(i.text, said.text));
   if (twin) {
     // Said better this time? Only while nobody has looked at it.
     const better = twin.state === "new" && !twin.fix && (twin.odd > odd.length || (n.by === "user" && twin.by !== "user"));

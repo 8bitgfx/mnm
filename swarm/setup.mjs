@@ -11,6 +11,7 @@ import { home } from "./mnm/config.mjs";
 import { readJson, readText } from "./mnm/files.mjs";
 import { workflowsOn } from "./mnm/t3.mjs";
 import { getTools } from "./mnm/tools.mjs";
+import { clear } from "./mnm/versions.mjs";
 import * as U from "./update.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
@@ -76,8 +77,7 @@ export async function remove(workflows, { user = os.homedir(), port } = {}) {
   try {
     await (await import("./server.mjs")).retire(port, { any: true });
     const gone = (at) => fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    gone(path.join(workflows, "mnm-swarm.ts"));
-    gone(path.join(workflows, "mnm"));
+    clear(workflows);
     for (const a of AGENTS) gone(path.join(user, a, "skills/mnm-swarm"));
     gone(path.join(home(), "app"));
   } finally { unlock(); }
@@ -157,7 +157,7 @@ export function building() {
 }
 
 /** What setup does to the world. Tests replace these, and `start`, which runs the installed app. */
-const REAL = { find: findT3, quick, build, later, exec: execSync, tools: getTools, skill: (top) => execFileSync(process.execPath, [path.join(top, "bin/mnm.mjs"), "install", "--only-update"], { stdio: ["ignore", "inherit", "inherit"], windowsHide: true }) };
+const REAL = { inTheWay: U.inTheWay, pause: 10000, find: findT3, quick, build, later, exec: execSync, tools: getTools, skill: (top) => execFileSync(process.execPath, [path.join(top, "bin/mnm.mjs"), "install", "--only-update"], { stdio: ["ignore", "inherit", "inherit"], windowsHide: true }) };
 const print = () => fingerprint(path.join(SRC, "panel"));
 
 /** Is the newest panel made for this T3 Code and this MnM? "full", "quick", "old" (a full one of an earlier MnM: still works) or null. */
@@ -249,8 +249,11 @@ async function put(args, how) {
       else { io.build({ version, t3code, into: at("t3-built"), exec: io.exec }); made = { from: at("t3-built"), full: true }; }
     }
     await io.tools();
-    // A build takes minutes. A run that started meanwhile must not get its workflow changed under it.
-    if (await U.running()) return busy();
+    // Ten minutes for a job to finish its tests. A run that is going on keeps its own version of the workflow.
+    for (let n = 0; await io.inTheWay(); n++) {
+      if (n >= 60) return busy();
+      await new Promise((r) => setTimeout(r, io.pause));
+    }
   } else if (!is && makeQuick(io, t3.version === version ? t3.resources : null, at("t3-quick"))) made = { from: at("t3-quick"), full: false, fresh: true };
 
   // The panel starts the server from here. npx may clean up the folder this runs from.

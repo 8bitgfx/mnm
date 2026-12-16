@@ -55,7 +55,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `POST /api/setup/scores-key` | `{ key }` puts an Artificial Analysis key in MnM's vault and tries it: `{ works }`. Keys never come back out |
 | `GET /api/update` | `{ commit, installedAt, clean, installing, current, newer, why, failed, fix? }`. Asks nobody: `current` and `newer` are what the last look found, for a day. `commit` is null when nobody wrote it down, and then `fix` is the command that helps. `failed`: this `newer` didn't install before |
 | `POST /api/update/check` | Looks on GitHub and answers like `GET`. Installs nothing |
-| `POST /api/update` | Installs the newer version, after looking again. Answers 202. 409 says why not: a run is going, MnM is busy, nothing newer, or this isn't the installed copy. The server is replaced on the way, so ask `GET` until `installing` is false |
+| `POST /api/update` | Installs the newer version, after looking again. Answers 202. 409 says why not: a run is at its tests, MnM is busy, nothing newer, or this isn't the installed copy. The server is replaced on the way, so ask `GET` until `installing` is false |
 | `GET /api/improve` | `kind` is `problem`, `wish` or `rethink` (MnM looked at itself). `{ items: [{ id, kind, state, by, at, seen, text, url, why, stopped, title?, body?, diff?, print? }] }`: what was noted about MnM. `state` is `new`, `fixing`, `ready`, `sent` or `known`. `title`, `body` and `diff` are exactly what would be sent |
 | `POST /api/improve` | `{ text, wish?, project? }` notes what the user says about MnM. Answers like `GET` |
 | `POST /api/improve/send`, `/drop` | `{ id, print }` sends what the user saw, `{ id }` turns it down. 409 says why not |
@@ -63,4 +63,4 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `GET /api/share?project=<folder>` | `{ on, there }`: whether this project's notes go into its repository, and how many are there, whoever shared them |
 | `PUT /api/share` | `{ project, on }` turns that on or off, and returns the same. 409 says in plain words why it can't |
 
-Only these origins may call it: `t3code://app`, `http://localhost:*`, `http://127.0.0.1:*`. T3 Code strips its own `Origin`, so a request without one is answered as `t3code://app`. Requests that change something must send the header `X-MnM: 1`. The `Host` header must be `127.0.0.1` or `localhost`.
+Only T3 Code (`t3code://app`) and the server's own page may call it, not other pages on localhost. T3 Code strips its own `Origin`, so a request without one is answered as `t3code://app`. Requests that change something must send the header `X-MnM: 1`. The `Host` header must be `127.0.0.1` or `localhost`.

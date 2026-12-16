@@ -2,6 +2,7 @@
 // ../improve.mjs does the rest: the job, the proof and the pull request, the same way as for any fix.
 import fs from "node:fs";
 import { jsonLines, readText } from "./files.mjs";
+import { ownWork } from "./privacy.mjs";
 import { runFile, runsDir } from "./runs.mjs";
 import { spend } from "./spend.mjs";
 
@@ -43,7 +44,7 @@ export function ended() {
   try { files = fs.readdirSync(runsDir()).filter((f) => f.endsWith(".jsonl")); } catch {}
   return files.flatMap((f) => {
     const id = f.slice(0, -6), events = jsonLines(readText(runFile(id))), end = events.findLast((e) => e.type === "end"), start = events.find((e) => e.type === "start");
-    return end && start && !/[\\/]\.mnm[\\/]improve[\\/]/.test(start.project ?? "") ? [{ id, at: end.at ?? "" }] : [];
+    return end && start && !ownWork(start.project) ? [{ id, at: end.at ?? "" }] : [];
   }).sort((a, b) => b.at.localeCompare(a.at));
 }
 

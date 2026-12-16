@@ -616,7 +616,7 @@ function runPython(script, args) {
   process.exit(r.status ?? 0);
 }
 
-if (known === "update") swarm(["update", ...process.argv.slice(3)]);
+if (known === "update") process.exitCode = swarm(["update", ...process.argv.slice(3)]) ? 0 : 1;
 else if (known === "swarm") await import("../swarm/cli.mjs");
 else if (o.cmd === "guard") runPython("guard.py", process.argv.slice(3));
 else if (o.cmd === "mcp") runPython("mcp_server.py", []);

@@ -38,6 +38,7 @@ function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.read
     async push(dir, fork, what) { w.pushed.push({ fork, what, commit: git(dir, "cat-file", "commit", what.split(":")[0]), files: git(dir, "diff", "--name-only", `${what.split(":")[0]}^`, what.split(":")[0]).split("\n") }); },
     async t3(args) {
       if (args[0] === "project") { const at = fs.realpathSync.native(args[2]); w.listed = [...w.listed.filter((p) => p !== at), ...(args[1] === "add" ? [at] : [])]; return ""; }
+      if (args[1] === "cancel") { w.cancelled = args[2]; return ""; }
       const input = JSON.parse(args.at(-1)), run = `fix-${w.started.length}`;
       w.started.push(input);
       git(input.project, "checkout", "-qb", `mnm/${run}/main`);
@@ -217,10 +218,10 @@ test("an agent in a run notes it with the kit, as coming from the project of tha
 }));
 
 test("a rethink of MnM by its best model goes the same way as a fix: proven, and nothing goes out when it isn't", () => on("ask", async () => {
-  const end = (n) => `${JSON.stringify({ type: "start", project: shop, at: "2026-01-01" })}\n${JSON.stringify({ type: "end", ok: true, at: new Date(Date.now() - n * 1000).toISOString() })}\n`;
+  const end = (n) => `${JSON.stringify({ type: "start", project: shop, at: "2026-01-01" })}\n${JSON.stringify({ type: "end", ok: true, at: new Date(Date.now() - n * 3600000).toISOString() })}\n`;
   fs.mkdirSync(here("runs"), { recursive: true });
   for (const n of [1, 2]) fs.writeFileSync(here(`runs/run${n}.jsonl`), end(n));
-  const w = world({ mind: async () => "lab:big-9" });
+  const w = world({ mind: async () => ({ id: "lab:big-9", name: "Big 9" }) });
   await I.round(w);
   assert.deepEqual([states(), w.started.length], [[], 0], "too few runs to learn from");
   fs.writeFileSync(here("runs/run3.jsonl"), end(3));
@@ -231,14 +232,56 @@ test("a rethink of MnM by its best model goes the same way as a fix: proven, and
   w.end(); await I.round(w);
   const [item] = I.view().items;
   assert.equal(item.state, "ready");
-  assert.match(item.body, /looked at itself with big-9/);
+  assert.match(item.body, /looked at itself with Big 9/);
   assert.equal(w.posted.length, 0, "it waits for a yes");
 }));
 test("a rethink that proves nothing is put away, and the next one hears why", () => on("auto", async () => {
   fs.mkdirSync(here("runs"), { recursive: true });
   for (const n of [1, 2, 3]) fs.writeFileSync(here(`runs/run${n}.jsonl`), `${JSON.stringify({ type: "start", project: shop })}\n${JSON.stringify({ type: "end", ok: true, at: "2026-01-01" })}\n`);
-  const w = world({ fix: null, mind: async () => "lab:big-9" });
+  const w = world({ fix: null, mind: async () => ({ id: "lab:big-9", name: "Big 9" }) });
   await I.round(w); w.end(); await I.round(w); await I.round(w);
   assert.deepEqual([states(), w.posted, w.started.length], [["dropped"], [], 1]);
   assert.match(L.all()[0].tried, /could not/);
+}));
+
+/** Three runs that ended this many hours ago, so that there is something to learn from. */
+const learned = (hours = 2) => {
+  fs.mkdirSync(here("runs"), { recursive: true });
+  for (const n of [1, 2, 3]) fs.writeFileSync(here(`runs/run${n}.jsonl`), `${JSON.stringify({ type: "start", project: shop })}\n${JSON.stringify({ type: "end", ok: true, at: new Date(Date.now() - hours * 3600000).toISOString() })}\n`);
+};
+test("a rethink doesn't start right after a job of the user's, nor with another AI than the best, and says no private name", () => on("ask", async () => {
+  learned(0.1);
+  const best = { id: "ollama:wombat-tuned", name: null }, w = world({ mind: async () => best, spare: async (_, mind) => mind === "lab:big-9" });
+  assert.match(await I.round(w), /only just ended/);
+  learned();
+  await I.round(w);
+  assert.deepEqual([states(), w.started.length], [["new"], 0], "the best one has too little left, so it waits");
+  Object.assign(best, { id: "lab:big-9" });
+  await I.round(w);
+  assert.deepEqual([states(), w.started.length, L.all()[0].mind], [["fixing"], 1, "lab:big-9"], "a better one came along meanwhile");
+  w.end(); await I.round(w);
+  const [item] = I.view().items;
+  assert.match(item.body, /with the best AI there was/); assert.doesNotMatch(item.body, /wombat|lab/);
+  assert.match(item.body, /Look here first:.*words\.test\.mjs/, "it changed a test that was there");
+}));
+test("work on MnM that takes longer than a day is stopped before its folder goes, and one that can't start isn't tried for ever", () => on("ask", async () => {
+  learned();
+  const w = world({ mind: async () => ({ id: "lab:big-9", name: null }) });
+  await I.round(w);
+  const [i] = L.all();
+  L.set(i.id, { fix: { ...i.fix, at: new Date(Date.now() - 25 * 3600000).toISOString() } });
+  await I.round(w);
+  assert.deepEqual([w.cancelled, states()], ["fix-0", ["dropped"]]);
+  assert.equal(fs.existsSync(here("improve", i.id)), false);
+
+  await say(CRASH);
+  const broken = world({ from: path.join(mnm, "nowhere") }), id = L.all().at(-1).id, later = () => L.set(id, { triedAt: "2026-01-01" });
+  for (let n = 0; n < 5; n++) { later(); L.set(i.id, { triedAt: "2026-01-01" }); await I.round(broken); }
+  const last = L.find(id);
+  assert.deepEqual([last.starts, last.state, last.tried], [3, "ready", "it could not be started"]);
+}));
+test("a note that sounds like a rethink stays a note of its own", () => withHome({}, async () => {
+  L.set("r1", { kind: "rethink", text: "MnM rethinks how it works", state: "dropped", at: "2026-01-01", by: "agent", seen: 1 });
+  await L.note({ kind: "wish", text: "MnM rethinks how it works", by: "user" });
+  assert.deepEqual(L.all().map((i) => i.kind), ["rethink", "wish"]);
 }));

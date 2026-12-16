@@ -44,7 +44,7 @@ function refreshPath() {
 
 /** Runs `mnm swarm ...` as a program of its own. False when it failed, or when this Node is too old for it. */
 export function swarm(args) {
-  if (!atLeast(process.version, 22, 0)) return false;
+  if (!atLeast(process.version, 22, 0)) { console.error(`The team of AIs needs Node 22 or newer. This is ${process.version}.`); return false; }
   return spawnSync(process.execPath, [SWARM, ...args], { stdio: "inherit", windowsHide: true }).status === 0;
 }
 

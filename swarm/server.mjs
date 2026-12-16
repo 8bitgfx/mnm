@@ -26,12 +26,11 @@ import { spend } from "./mnm/spend.mjs";
 import { resume, watchRuns } from "./mnm/watch.mjs";
 import { drop, send as sendReport, view, watchForImprovements } from "./improve.mjs";
 import * as updates from "./update.mjs";
-import { news, showPanel, watchForUpdates } from "./update.mjs";
+import { news, reopened, showPanel, watchForUpdates } from "./update.mjs";
 
 export const PORT = 47821;
 /** What T3 Code's window calls itself. */
 const APP = "t3code://app";
-const ORIGIN = /^(t3code:\/\/app|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
 const HOST = /^(127\.0\.0\.1|localhost)(:\d+)?$/i;
 const RUN_ID = /^[a-z0-9-]{1,64}$/;
 const SAFE_ARG = /^[A-Za-z0-9][\w.:-]{0,127}$/; // never starts with "-", so it can't pass as a flag
@@ -297,6 +296,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     const beat = setInterval(() => res.write(": ping\n\n"), 15000);
     clients.add(res);
     clearTimeout(left);
+    if (reopened()) try { showPanel(); } catch {}
     stop ??= tailer((e) => {
       for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`);
       if (e.event.step && e.event.type !== "thread") void findThreads(e.run);
@@ -407,7 +407,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     "GET /api/setup": (req, res) => send(res, 200, firstRun()),
     "POST /api/setup/scores-key": scoresKey,
     "GET /api/update": (req, res) => send(res, 200, update.state()),
-    // Only looks. Installing is a request of its own, and refused while a run is going.
+    // Only looks. Installing is a request of its own.
     "POST /api/update/check": async (req, res) => {
       await update.ask({ again: true }).catch((e) => fail(502, e.message));
       send(res, 200, update.state());
@@ -479,7 +479,8 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     try {
       // Host first (blocks DNS rebinding), then Origin, then the header a browser can't add cross-site without a preflight.
       if (!HOST.test(req.headers.host ?? "")) fail(403, "Bad Host header");
-      if (origin !== undefined && !ORIGIN.test(origin)) fail(403, "Origin not allowed");
+      // Only T3 Code and the panel on this very port. Another page on localhost is somebody's app, and may be anything.
+      if (origin !== undefined && origin !== APP && origin !== `http://${req.headers.host}`) fail(403, "Origin not allowed");
       // T3 Code's app takes its own Origin off every request, and then refuses an answer that doesn't name it.
       res.setHeader("Access-Control-Allow-Origin", origin ?? APP); res.setHeader("Vary", "Origin");
       if (req.method === "OPTIONS") {
@@ -503,7 +504,12 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
 export function startServer(port = PORT, opts) {
   const server = createServer(opts);
   return new Promise((resolve, reject) => {
-    server.once("error", (e) => reject(e.code === "EADDRINUSE" ? new Error(`Port ${port} is in use by something else. Try --port <n>.`) : e));
+    server.once("error", async (e) => {
+      if (e.code !== "EADDRINUSE") return reject(e);
+      // A busy one of ours can take longer to answer than `healthy` waits.
+      const ours = await healthy(port, 10000);
+      reject(Object.assign(new Error(ours ? `MnM's server is running already on port ${port}, so this one stops.` : `Port ${port} is in use by another program. Try --port <n>.`), { ours }));
+    });
     server.listen(port, "127.0.0.1", () => resolve(server));
   });
 }
@@ -511,7 +517,8 @@ export function startServer(port = PORT, opts) {
 /** Asks an older server of ours on this port to stop, or `any` of ours. False when it can't. */
 export async function retire(port = PORT, { any = false } = {}) {
   const url = `http://127.0.0.1:${port}/api`;
-  const now = await fetch(`${url}/health`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json()).catch(() => null);
+  // Without a server this fails at once. One that is busy may take its time, and must not be taken for none.
+  const now = await fetch(`${url}/health`, { signal: AbortSignal.timeout(10000) }).then((r) => r.json()).catch(() => null);
   if (!now?.ok || (now.build === BUILD && !any)) return true;
   await fetch(`${url}/quit`, { method: "POST", headers: { "X-MnM": "1" } }).catch(() => {});
   for (let i = 0; i < 20; i++) {
@@ -522,14 +529,14 @@ export async function retire(port = PORT, { any = false } = {}) {
 }
 
 /** True when one of our servers answers on this port. */
-export async function healthy(port = PORT) {
+export async function healthy(port = PORT, patience = 1000) {
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1000) });
+    const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(patience) });
     return (await r.json()).ok === true;
   } catch { return false; }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const at = process.argv.indexOf("--port");
-  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then(() => { watchForUpdates(); watchRuns(); watchForImprovements(); }).catch((e) => { console.error(`mnm swarm: ${e.message}`); process.exit(1); });
+  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then(() => { watchForUpdates(); watchRuns(); watchForImprovements(); }).catch((e) => { console.error(`${new Date().toISOString()} mnm swarm: ${e.message}`); process.exit(e.ours ? 0 : 1); });
 }

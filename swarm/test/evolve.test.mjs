@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { trouble } from "../mnm/briefs.mjs";
-import { due, FREE, measure } from "../mnm/evolve.mjs";
+import { due, ended, FREE, measure } from "../mnm/evolve.mjs";
+import { withHome } from "./helpers.mjs";
 
 const at = (min) => new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString(), DAY = 86400000;
 
@@ -39,4 +40,13 @@ test("a better model gets to rethink MnM right away, the same one once a week an
 test("every agent hears that MnM itself is open to question, and that checks still count in this run", () => {
   assert.ok(trouble("kit", "r").includes(FREE));
   assert.match(trouble("kit", "r"), /--wish[^]*skip no check/);
+});
+
+test("MnM's work on itself is not a run to learn from, wherever its folder is", () => {
+  const run = (project) => `${JSON.stringify({ type: "start", project })}\n${JSON.stringify({ type: "end", at: "2026-01-01" })}\n`;
+  return withHome({ "runs/theirs.jsonl": run("C:/work/improve/mnm") }, async () => {
+    const { home } = await import("../mnm/config.mjs"), fs = await import("node:fs"), path = await import("node:path");
+    fs.writeFileSync(path.join(home(), "runs/own.jsonl"), run(path.join(home(), "improve", "r1", "mnm")));
+    assert.deepEqual(ended().map((r) => r.id), ["theirs"]);
+  });
 });
