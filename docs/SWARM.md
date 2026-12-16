@@ -27,16 +27,15 @@ Four jobs can run side by side: tap **Another job**. More wait in line. Each bui
 
 ## The first time
 
-The panel opens with a few short steps instead of the empty circle. Each has an answer picked already, so pressing **Next** all the way leaves you well set up:
+The panel opens with four short steps instead of the empty circle, each with a picture that changes as you tap. Each has an answer picked already, so pressing **Next** all the way leaves you well set up:
 
-1. What T3 Code still needs: Workflows, and the permission to see your limits. Only shown while one is missing. The tick comes by itself.
-2. Which AIs MnM may use. Free models start switched off here, because their makers may train on your code.
-3. Plan or Build, the reasoning level (Auto), and whether it may ask you questions.
-4. Who checks the work, best from two companies. Pressing Next makes the models on screen your own pick, which the research skill uses too.
-5. Updates, and a free [Artificial Analysis](https://artificialanalysis.ai/data-api) key for better model picking. The key goes into MnM's vault.
-6. Something to start with. It fills the box and sends nothing.
+0. Only while something is missing in T3 Code: Workflows, and the permission to see your limits. The tick comes by itself.
+1. Which AIs MnM may use. Free models start switched off here, because their makers may train on your code.
+2. Who checks the work, best from two companies. Pressing Next makes the models on screen your own pick, which the research skill uses too.
+3. Good habits, all on: answers in plain words, questions for you, updates by itself, and helping to improve MnM. Nothing is sent about that before you have read it. Have a free [Artificial Analysis](https://artificialanalysis.ai/data-api) key? It makes for better model picking, and goes into MnM's vault.
+4. Something to start with. It fills the box and sends nothing.
 
-Looking saves nothing: a step is saved when you press Next or change something in it. Skip it whenever you like; the box to start a job works all along. Settings > Every run > **Set up again** brings it back, or goes on where you stopped. It doesn't come by itself where MnM has been used before.
+Looking saves nothing: a step is saved when you press Next or change something in it. Skip it whenever you like; the box to start a job comes with the last step. Settings > Every run > **Set up again** brings it back, or goes on where you stopped. It doesn't come by itself where MnM has been used before.
 
 ## Plan or Build
 
@@ -152,8 +151,8 @@ Agents notice when MnM itself gets in their way, and you may have ideas too. Bot
 
 | | |
 | :--- | :--- |
-| **Off** (the default) | Nothing is sent |
-| **Ask me** | You read the finished text and change. It is sent when you say yes |
+| **Off** | Nothing is sent, and no fix is tried |
+| **Ask me** (the default) | You read the finished text and change. It is sent when you say yes |
 | **Auto** | Sent by itself when the gate below is sure. Everything else waits for your yes |
 
 **What is sent**, and nothing else:

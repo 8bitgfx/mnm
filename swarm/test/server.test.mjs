@@ -203,6 +203,8 @@ test("what the user says about MnM is noted, and sending needs the version they 
   const [item] = json.items;
   assert.deepEqual([item.kind, item.by, item.state], ["wish", "user", "new"]);
   assert.equal((await post("/send", { id: item.id })).status, 400);
+  assert.equal((await call("GET", "/api/config")).json.contribute, "ask", "on from the start, and nothing is sent unread");
+  await call("PUT", "/api/config", { body: { contribute: "off" } });
   const off = await post("/send", { id: item.id, print: "x" });
   assert.deepEqual([off.status, /off/.test(off.json.error)], [409, true]);
   assert.equal((await call("PUT", "/api/config", { body: { contribute: "always" } })).status, 400);

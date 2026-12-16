@@ -1,28 +1,27 @@
 // The first-run screen: one choice at a time, each with a good answer already picked. It takes the place of the swarm,
 // so the box to start a job stays where it is. The rules behind it are in tour.ts.
-import { CheckIcon, ChevronLeftIcon } from "lucide-react";
+import { CheckIcon, ChevronLeftIcon, CircleHelpIcon, HammerIcon, HeartHandshakeIcon, LightbulbIcon, MessageSquareTextIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { api } from "./api";
 import { modelName } from "./brands";
-import { Group, Name, Reasoning, Segment } from "./Choices";
+import { Group, Name } from "./Choices";
 import { openProviders, useHost } from "./host";
 import { refreshFirstRun, refreshModels } from "./live";
-import { change, CONTRIBUTE, CONTRIBUTE_INFO, FREE_INFO, MODE_INFO, MODES, modeOf, PARTS, providerOf, providersInfo, REVIEWERS_INFO, slug, UPDATE_INFO, type Info } from "./options";
+import { change, CONTRIBUTE_INFO, FREE_INFO, MODES, PARTS, providerOf, providersInfo, REVIEWERS_INFO, slug, type Info } from "./options";
+import { AnswerPicture, CheckPicture, TeamPicture } from "./Pictures";
 import { type DeepPartial, mergeConfig, useSave } from "./save";
 import { useInspectorData, useInspectorUi } from "./store";
-import { companies, emptyRoles, EXAMPLES, placeOf, reviewersNow, reviewersPicked, stepsFor, suggest, usableModels, type StepId } from "./tour";
+import { companies, emptyRoles, EXAMPLES, pair, placeOf, reviewersNow, reviewersPicked, stepsFor, suggest, usableModels, type StepId } from "./tour";
 import type { FirstRun, ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
 
 const SCORES_INFO: Info = { text: "MnM picks models by public test scores. A free key from Artificial Analysis adds more of them. It is kept in MnM's vault on this computer, and only sent to Artificial Analysis." };
-const MEANS = { plan: "Finds an answer, and tests it", build: "Makes something, with the whole team" };
 const SAYS: Record<StepId, { title: string; text: string }> = {
   t3: { title: "First, in T3 Code", text: "Only you can do this. The tick comes by itself." },
-  ais: { title: "Which AIs may MnM use?", text: "It only uses those that are on." },
-  work: { title: "How should it work?", text: "You can still change this for each job." },
+  ais: { title: "This is your team", text: "MnM only uses the AIs that are on." },
   reviewers: { title: "Who checks the work?", text: "Pick two companies. One sees what the other misses." },
-  upkeep: { title: "Keep it good", text: "You can change this later in Settings." },
+  habits: { title: "Good habits", text: "All on is a good start. Change it any time in Settings." },
   go: { title: "Ready", text: "Say what you want in the box below, or start from one of these." },
 };
 
@@ -42,6 +41,19 @@ function Todo({ done, name, children, button }: { done: boolean; name: string; c
           {button.label}
         </button>
       ) : null}
+    </div>
+  );
+}
+
+function Habit({ icon, name, says, on, onChange }: { icon: ReactNode; name: string; says: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="m-row">
+      {icon}
+      <span className="grow">
+        {name}
+        <small>{says}</small>
+      </span>
+      <Switch on={on} label={name} onChange={onChange} />
     </div>
   );
 }
@@ -108,6 +120,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
   const { save, failed } = useSave(config);
   const scroll = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
+  const [keyed, setKeyed] = useState(false);
   const [picked, setPicked] = useState<string[] | null>(null);
 
   // T3 Code itself knows at once; a page in the browser goes by what the server read.
@@ -151,7 +164,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
     }
     if (step === "t3") void refreshModels().catch(() => {});
     if (step === "ais" && proposed.freeModels !== undefined) save({ freeModels: proposed.freeModels });
-    if (step === "work" && proposed.effort) save({ effort: proposed.effort });
+    if (step === "habits" && proposed.effort) save({ effort: proposed.effort });
     // Only a saved pick counts as the user's own, so this one is saved even when nothing was changed.
     if (step === "reviewers" && reviewers.length && (picked || !reviewersPicked(first, config))) save({ roles: { reviewer: reviewers } });
     go(here + 1);
@@ -167,6 +180,8 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
     </Todo>
   );
   const ask = PARTS[0]!;
+  const connected = models.providers.filter((p) => (p.enabled || p.id in config.providers) && (p.quota || models.models.some((m) => providerOf(m) === p.id)));
+  const team = connected.map((p) => ({ id: p.id, on: config.providers[p.id] !== false }));
   const says = step === "go" && first.workflows === false ? { title: "Almost ready", text: "Switch on Workflows first. Then say what you want in the box below." } : SAYS[step];
   return (
     <section
@@ -214,11 +229,10 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
 
           {step === "ais" ? (
             <>
+              <TeamPicture team={team} />
               <Group name="Connected in T3 Code" info={providersInfo(config.quotaFloor)} />
               <div className="m-list">
-                {models.providers
-                  .filter((p) => (p.enabled || p.id in config.providers) && (p.quota || models.models.some((m) => providerOf(m) === p.id)))
-                  .map((p) => {
+                {connected.map((p) => {
                     const n = models.models.filter((m) => providerOf(m) === p.id).length;
                     return (
                       <div key={p.id} className="m-row">
@@ -255,35 +269,9 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
             </>
           ) : null}
 
-          {step === "work" ? (
-            <>
-              <Group name="A new job starts as" info={MODE_INFO} />
-              <div className="m-list" role="radiogroup" aria-label="A new job starts as">
-                {MODES.map((m) => (
-                  <button key={m.value} type="button" role="radio" aria-checked={modeOf({}, config) === m.value} className="m-row" onClick={() => tap({ mode: m.value })}>
-                    <span className="grow">
-                      {m.name}
-                      <small>{MEANS[m.value]}</small>
-                    </span>
-                    <CheckIcon className="m-tick" />
-                  </button>
-                ))}
-              </div>
-              <Reasoning effort={shown.effort} onPick={(effort) => tap({ effort })} />
-              <div className="m-list after">
-                <div className="m-row">
-                  <div className="grow">
-                    <Name name={ask.name} info={ask.info} />
-                    <small>One at a time. No answer? Then the team decides</small>
-                  </div>
-                  <Switch on={config.ask ?? true} label={ask.name} onChange={(v) => tap(ask.set(v) as DeepPartial<SwarmConfig>)} />
-                </div>
-              </div>
-            </>
-          ) : null}
-
           {step === "reviewers" ? (
             <>
+              <CheckPicture who={pair(reviewers)} />
               <Group name="Reviewers" info={REVIEWERS_INFO} />
               <div className="m-picks">
                 {listed.map((m) => (
@@ -304,25 +292,38 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
             </>
           ) : null}
 
-          {step === "upkeep" ? (
-            <div className="m-list">
-              <div className="m-row">
-                <div className="grow">
-                  <Name name="Update MnM by itself" info={UPDATE_INFO} />
-                </div>
-                <Switch on={config.autoUpdate !== false} label="Update MnM by itself" onChange={(autoUpdate) => tap({ autoUpdate })} />
+          {step === "habits" ? (
+            <>
+              <AnswerPicture simple={config.simple !== false} />
+              <Group name="For you" />
+              <div className="m-list">
+                <Habit icon={<MessageSquareTextIcon className="lead" />} name="Explain it simply" says="Short, no jargon. Details are one tap away" on={config.simple !== false} onChange={(simple) => tap({ simple })} />
+                <Habit icon={<CircleHelpIcon className="lead" />} name={ask.name} says="One at a time. No answer? Then the team decides" on={config.ask ?? true} onChange={(v) => tap(ask.set(v) as DeepPartial<SwarmConfig>)} />
+                <Habit icon={<RefreshCwIcon className="lead" />} name="Update by itself" says="Between jobs, never during one" on={config.autoUpdate !== false} onChange={(autoUpdate) => tap({ autoUpdate })} />
               </div>
               {config.contribute ? (
-                <div className="m-row m-keyrow">
-                  <Name name="Let agents improve MnM" info={CONTRIBUTE_INFO} />
-                  <Segment label="Let agents improve MnM" choices={CONTRIBUTE} at={CONTRIBUTE.findIndex((c) => c.value === config.contribute)} onPick={(contribute) => tap({ contribute })} />
-                </div>
+                <>
+                  <Group name="For everyone" info={CONTRIBUTE_INFO} />
+                  <div className="m-list">
+                    <Habit icon={<HeartHandshakeIcon className="lead" />} name="Help improve MnM" says="Agents write down what went wrong. You read it before it is sent" on={config.contribute !== "off"} onChange={(v) => tap({ contribute: v ? "ask" : "off" })} />
+                  </div>
+                </>
               ) : null}
-              <ScoresKey saved={first.scoresKey} />
-            </div>
+              {first.scoresKey && !keyed ? null : keyed ? (
+                <div className="m-list after">
+                  <ScoresKey saved={first.scoresKey} />
+                </div>
+              ) : (
+                <button type="button" className="m-link" onClick={() => setKeyed(true)}>
+                  Have a free Artificial Analysis key? MnM picks better with it
+                </button>
+              )}
+            </>
           ) : null}
 
           {step === "go" ? (
+            <>
+            <TeamPicture team={team.filter((t) => t.on)} ready={first.workflows !== false} />
             <div className="m-list">
               {first.workflows === false ? workflows : null}
               {EXAMPLES.map((x) => (
@@ -336,6 +337,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
                     e.currentTarget.closest(".m-panel")?.querySelector<HTMLElement>(".m-box textarea")?.focus();
                   }}
                 >
+                  {x.mode === "plan" ? <LightbulbIcon className="lead" /> : <HammerIcon className="lead" />}
                   <span className="grow">
                     <small>{MODES.find((m) => m.value === x.mode)?.name}</small>
                     {x.text}
@@ -343,6 +345,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
                 </button>
               ))}
             </div>
+            </>
           ) : null}
         </div>
       </div>

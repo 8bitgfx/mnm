@@ -272,13 +272,13 @@ describe("the first-run screen", () => {
     assert.equal(showTour("open", false, true, false), false);
     assert.equal(showTour("open", false, true, true), true);
     assert.equal(showTour("later", true, false, false) || showTour("done", true, false, true), false);
-    assert.deepEqual([leave("new", null), leave("open", "work"), leave("open", "go"), leave("done", null)], ["later", "later", "done", "done"]);
+    assert.deepEqual([leave("new", null), leave("open", "habits"), leave("open", "go"), leave("done", null)], ["later", "later", "done", "done"]);
   });
 
   it("leaves T3 Code's step out when all is on, and goes on where they were", () => {
     const short = stepsFor(false), long = stepsFor(true);
     assert.deepEqual([long[0], short[0], long.length - short.length], ["t3", "ais", 1]);
-    assert.deepEqual([placeOf(long, null), placeOf(long, "work"), placeOf(short, "t3"), placeOf(short, "go")], [0, 2, 0, short.length - 1]);
+    assert.deepEqual([placeOf(long, null), placeOf(long, "reviewers"), placeOf(short, "t3"), placeOf(short, "go")], [0, 2, 0, short.length - 1]);
   });
 
   it("proposes only what the user hasn't picked, and never leaves them without an AI", () => {

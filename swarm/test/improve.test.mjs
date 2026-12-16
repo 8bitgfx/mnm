@@ -68,7 +68,7 @@ test("a note is kept with the names already out, the same thing twice is one ite
   assert.ok(L.all().some((i) => i.text === WISH), "the user's own words go last");
 }));
 
-test("off: notes are kept and nothing is asked, started or sent, not even with a yes", () => withHome({}, async () => {
+test("off: notes are kept and nothing is asked, started or sent, not even with a yes", () => on("off", async () => {
   await say(CRASH);
   const w = world();
   await I.round(w);
@@ -196,7 +196,7 @@ test("a copy on GitHub that isn't one of MnM is never pushed to", () => on("ask"
   assert.deepEqual([w.pushed, states()], [[], ["ready"]]);
 }));
 
-test("only a person turns it on or sends from the command line; anyone may turn it off", () => withHome({}, async () => {
+test("only a person turns it on or sends from the command line; anyone may turn it off", () => on("off", async () => {
   const saved = [], save = (c) => saved.push(c), { log } = console;
   console.log = () => {};
   try {
