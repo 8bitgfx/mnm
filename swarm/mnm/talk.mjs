@@ -42,8 +42,8 @@ ${text}
 
 ${loadConfig().simple ? "Answer so that anybody gets it: at most 3 short sentences, everyday words, no jargon, no names of files or measures unless they ask for them." : "Answer them in a few plain sentences."} ${who === "Questioner" ? "You stay the Questioner: no advice and no opinion. If what they say leaves something to question, ask one short question about it. If not, or if they leave it to the team, say in one sentence, in their words, what you heard. " : ""}Don't change any file for this, and stay in your role. Everyone it concerns gets this message too.`;
 
-/** Keeps what the user said for later runs of the same project, when it is a rule. Never from anybody else. */
-export function keep(run, from, text, always) {
+/** Keeps what the user said for later runs of the same project, when it is a rule. Never from anybody else. `asked`: the question they answered with it. */
+export function keep(run, from, text, always, asked) {
   if (from !== USER) {
     if (always) throw Object.assign(new Error("Only the user makes rules. They can add one in the MnM panel, or in a terminal of their own"), { status: 403 });
     return;
@@ -51,7 +51,7 @@ export function keep(run, from, text, always) {
   const root = eventsOf(run).find((e) => e.type === "start")?.project;
   if (!root && always) throw Object.assign(new Error("This run has no project yet. Try again in a moment"), { status: 409 });
   if (!root) return;
-  for (const r of remember(root, text, always)) note(run, { type: "rule", id: r.id, text: r.text, plain: `Remembered for every run here: ${r.text}` });
+  for (const r of remember(root, text, always, asked)) note(run, { type: "rule", id: r.id, text: r.text, plain: `Remembered for every run here: ${r.text}` });
 }
 
 /**

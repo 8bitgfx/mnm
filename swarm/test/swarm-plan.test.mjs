@@ -1,8 +1,11 @@
 // Whole runs: questions, the debate and the plan.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { answerHim, sayShorter } from "../mnm/briefs.mjs";
 import { git, project, script, sized, swarm, write } from "./fake-swarm.mjs";
+import { note } from "../mnm/runs.mjs";
 
 /** What each agent was told, by the name of its step. */
 const told = (t3) => (name) => t3.seen.find((s) => s.name === name)?.brief;
@@ -97,15 +100,17 @@ test("then he asks the Lead why, answer by answer, and the Lead has to settle wh
 
 test("a dispute is settled by the Lead with a reason, and the settled plan is what gets built", async () => {
   const plan = script()({ name: "lead" });
+  const decide = () => { const at = path.join(process.env.MNM_HOME, "runs"), last = fs.readdirSync(at).filter((f) => /^run-\d+\./.test(f)).sort((a, b) => Number(b.match(/\d+/)) - Number(a.match(/\d+/)))[0]; note(last.slice(0, -6), { type: "steer", from: "The user", to: "Lead", text: "Whole numbers only" }); };
   const over = {
     ...sized("normal"),
     "stance Scout": () => ({ stances: [{ about: "add", stance: "dispute", text: "it must take strings" }, { about: "file", stance: "agree", text: "fine" }] }),
-    settle: () => ({ ...plan, contract: "SETTLED", rulings: [{ n: 1, stance: "agree", text: "true, changed" }] }),
+    settle: () => (decide(), { ...plan, contract: "SETTLED", rulings: [{ n: 1, stance: "agree", text: "true, changed" }] }),
   };
   const { out, t3, events } = await swarm(over);
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.deepEqual(events.filter((e) => e.type === "debate").map((e) => [e.from, e.to, e.stance]), [["Scout", "Lead", "dispute"], ["Scout", "Lead", "agree"], ["Lead", "Scout", "agree"]]);
   assert.match(t3.seen.find((s) => s.name === "1-core add 0").brief, /SETTLED/);
+  assert.match(t3.seen.find((s) => s.name === "breaker").brief, /The user to Lead: Whole numbers only/, "said after the contract was settled, and a test for what was dropped can never pass");
   // Without a dispute the Lead isn't asked again, and an improvement joins the contract.
   const calm = await swarm({ ...over, "stance Scout": () => ({ stances: [{ about: "add", stance: "refine", text: "round to cents" }] }) });
   assert.ok(!calm.names.includes("settle"));
@@ -124,4 +129,5 @@ test("the Scout's find is downloaded only when the user says yes, and builders a
   assert.match(brief("settle"), /Use good .*npm i good@1\.0\.0/); assert.doesNotMatch(brief("settle"), /Use other/);
   assert.match(brief("1-core add 0"), /Already in the project[\s\S]*src\/sum\.js:2 export function sumList/);
   assert.match(brief("1-core add 0"), /kit\.mjs"[\s\S]*- run -- <command>/);
+  assert.match(brief("1-core add 0"), /exactly as they run after you\n[^#]*- test: npm run test\n/, "or each builder guesses, and fails once to find out");
 });

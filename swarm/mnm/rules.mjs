@@ -19,15 +19,18 @@ export const rules = (root) => N.own(root).filter((n) => n.kind === "rule");
 
 const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 
-/** Adds one rule and returns it. Says no when it is too long or the list is full, so that none is dropped unseen. */
-export function addRule(root, said) {
+/** A rule as the agents read it. Said as an answer, it may mean nothing without the question. */
+export const spoken = (r) => (r.why ? `${r.text} (${r.why})` : r.text);
+
+/** Adds one rule and returns it. Says no when it is too long or the list is full, so that none is dropped unseen. `asked`: the question it answers. */
+export function addRule(root, said, asked) {
   const text = N.flat(said, 5000);
   if (!text) refuse("Say what the rule is");
   if (text.length > MAX_LENGTH) refuse(`A rule can be ${MAX_LENGTH} characters long, and this has ${text.length}. Say it shorter`);
   const now = rules(root), same = now.find((r) => r.text.toLowerCase() === text.toLowerCase());
   if (same) return same;
   if (now.length >= MAX_RULES) refuse(`There are already ${MAX_RULES} rules for this project. Remove one first`);
-  const id = N.write(root, { kind: "rule", text, by: "the user", proven: true });
+  const id = N.write(root, { kind: "rule", text, why: asked && `said when asked: ${asked}`, by: "the user", proven: true });
   return rules(root).find((r) => r.id === id);
 }
 
@@ -40,7 +43,7 @@ export function removeRule(root, id) {
  * Keeps what the user just said, if it is a rule. `always`: they said that all of it is one, so a problem is an error.
  * Otherwise only the sentences that plainly are, and one that doesn't fit is left out. Returns what was kept.
  */
-export function remember(root, text, always = false) {
-  if (always) return [addRule(root, text)];
+export function remember(root, text, always = false, asked = "") {
+  if (always) return [addRule(root, text, asked)];
   return findRules(text).flatMap((s) => { try { return [addRule(root, s)]; } catch { return []; } });
 }

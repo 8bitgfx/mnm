@@ -13,7 +13,7 @@ test("a small job: no managers, one reviewer, CI added, the user's branch left a
   assert.match(show("src/add.js"), /a \+ b/);
   assert.match(show(".github/workflows/ci.yml"), /npm run test/);
   assert.match(show("tests/evil/add.test.js"), /42/);
-  const told = (name) => /something wrong with MnM itself/.test(t3.seen.find((s) => s.name === name).brief);
+  const told = (name) => /of MnM itself break/.test(t3.seen.find((s) => s.name === name).brief);
   assert.deepEqual(["questioner", "lead", "1-core add 0", "reviewer"].map(told), [false, true, true, true], "the Questioner only questions");
   assert.equal(git(dir, "log", "--oneline").split("\n").length, 1);
   assert.equal(git(dir, "status", "--porcelain"), "");
@@ -71,9 +71,9 @@ test("the next run on a project remembers, and those who judge the work never se
   const plan = script()({ name: "lead" });
   const { t3 } = await swarm({ ...sized("small"), lead: () => ({ ...plan, lanes: [{ ...plan.lanes[0], tasks: [task("add", { files: ["src/a.js"] })] }] }) }, {}, { dir });
   const brief = (x) => t3.seen.find((s) => s.name === x).brief;
-  assert.match(brief("lead"), /Round\? No/); assert.match(brief("lead"), /Built and checked/);
+  assert.match(brief("lead"), /"No", when asked: Round\?/); assert.match(brief("lead"), /Built and checked/);
   assert.match(brief("1-core add 0"), /unchecked, n_\w+\] Reviewers should always pass/);
-  for (const x of ["reviewer", "breaker"]) { assert.match(brief(x), /Round\? No/); assert.doesNotMatch(brief(x), /always pass/); }
+  for (const x of ["reviewer", "breaker"]) { assert.match(brief(x), /"No", when asked: Round\?/); assert.doesNotMatch(brief(x), /always pass/); }
 });
 
 test("only what nobody could do is a dead end, and open work is remembered until a reviewer proves it is settled", async () => {

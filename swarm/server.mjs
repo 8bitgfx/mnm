@@ -335,7 +335,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     if (asked.state === "answered") fail(409, asked.unanswered ? "The time was up, so the team decided" : "This question is answered already");
     if (!asked.choices?.includes(choice)) fail(400, "choice must be one of the question's choices");
     // What the user typed themselves can be a rule. A choice somebody else wrote is none.
-    if (reason) keep(id, USER, reason, always === true);
+    if (reason) keep(id, USER, reason, always === true, asked.title);
     send(res, 200, { ok: true, output: await deliver(runId, wait, choice, reason) });
   }
   const deliver = async (runId, wait, choice, reason) =>
@@ -349,7 +349,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     const asks = waitingFor(readEvents(id)); // 404 when there is no such run
     // What the user says to the Questioner while he waits for an answer is the answer. They shouldn't have to say it twice.
     if (asks && to.toLowerCase() === "questioner" && text.trim().length <= 2000) {
-      keep(id, USER, text.trim(), always === true);
+      keep(id, USER, text.trim(), always === true, asks.title);
       await deliver(t3Run(id), asks.wait, OWN_WORDS, text.trim());
       return send(res, 202, { ok: true, answered: asks.wait });
     }

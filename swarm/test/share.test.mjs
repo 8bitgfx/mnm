@@ -125,6 +125,15 @@ test("keys and folders of this computer stay out of the repo", async () => {
   });
 });
 
+test("what a builder believed about MnM's own checks isn't shared: it ends with this version", async () => {
+  const { me, as } = two();
+  await as(me, async (r) => {
+    jot(r, "The swarm's checks reject any test skip"); jot(r, "The port is taken on Mondays");
+    await setSharing(r, true);
+    assert.match(there(r), /Mondays/); assert.doesNotMatch(there(r), /test skip/);
+  });
+});
+
 test("rubbish and tricks in the folder are ignored", async () => {
   const { me, as } = two(), now = new Date().toISOString();
   await as(me, async (r) => {

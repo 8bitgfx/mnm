@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as C from "./code.mjs";
 import { home } from "./config.mjs";
-import { flat, own } from "./notes.mjs";
+import { flat, own, stands } from "./notes.mjs";
 import { projects } from "./runs.mjs";
 import { git } from "./shell.mjs";
 import { stems } from "./words.mjs";
@@ -36,7 +36,7 @@ export async function elsewhere(here, text, n = 12) {
   for (const dir of await others(here)) {
     for (const s of await C.index(dir).catch(() => [])) code.push({ ...s, file: `${dir.replace(/\\/g, "/")}/${s.file}` });
     for (const x of own(dir)) {
-      if (!LEARNED.has(x.kind)) continue;
+      if (!LEARNED.has(x.kind) || x.disputed || !stands(x, dir)) continue;
       const has = new Set(stems(`${x.text} ${x.why ?? ""}`)), fit = want.filter((w) => has.has(w)).length;
       if (fit >= Math.min(2, want.length) && fit) notes.push({ fit, line: `[learned in ${path.basename(dir)}${x.proven ? "" : ", unchecked"}] ${flat(x.text, 300)}${x.why ? ` Why: ${flat(x.why, 200)}` : ""}` });
     }
