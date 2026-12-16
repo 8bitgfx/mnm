@@ -28,7 +28,7 @@ Details rarely change the plan. Outside a followup, at least one question steps 
 
 ## Every question
 
-- One claim per question, naming the statement, number or id it targets. Sub-parts are separate questions. At most 40 words: their answers make the argument, not your question.
+- One claim per question, naming the statement, number or id it targets. Sub-parts are separate questions. At most 40 words: their answers make the argument.
 - Answerable by a finite check, a derivation or an experiment; skip generic ones ("is this significant?").
 - After a numeric answer, ask where it came from (exact or float, which grid, how near a boundary) before what it means.
 - Would change a decision depending on the answer. Otherwise drop it.
