@@ -25,7 +25,7 @@ import { canSend, sentText, stateOf } from "./src/reports";
 import { NEW_JOB, resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
 import { emptyRoles, leave, placeOf, reviewersNow, reviewersPicked, showTour, stepsFor, suggest, usableModels } from "./src/tour";
 import { mates, teamOf, upFront, usedBy, widths } from "./src/mates";
-import { colorsOf } from "./src/Spend";
+import { colorsOf, valueOf } from "./src/Spend";
 import { tidy, tidySpend, whoUsed } from "./src/tidy";
 import type { CheckStep, FirstRun, ModelsResponse, Report, SwarmConfig, SwarmEvent, UpdateState } from "./src/types";
 import { versionLine } from "./src/uptodate";
@@ -595,6 +595,11 @@ describe("the seats on the stage", () => {
 });
 
 describe("the team", () => {
+  it("calls a model free only when it did something, not while nobody has counted it yet", () => {
+    const a = { model: "g:neon", used: 1, tokens: 0, cached: 0, usd: 0, missing: 0 };
+    assert.deepEqual([valueOf(a), valueOf({ ...a, tokens: 9 }), valueOf({ ...a, missing: 1 })], ["not counted yet", "free", "not counted"]);
+  });
+
   const said = (n: number, who: string, model = "m"): SwarmEvent => ({ at: t(n), type: "said", who, model });
   const job = (n: number, id: string, lane: string | undefined, label: string, state: string, model = "m"): SwarmEvent => ({ at: t(n), type: "job", job: id, ...(lane && { lane }), label, state, model });
   const spent = (who: string, model: string, usd: number | null, missing = 0) => ({ who, model, usd, tokens: missing ? 0 : 1000, cached: 0, missing, context: null });
