@@ -571,7 +571,7 @@ ${copy()}`;
 export const breakerRetry = (problem) => `Those tests can't be used yet: ${problem}
 Fix them in the same copy, then return the same fields again.`;
 
-export const judge = ({ goal, contract, acceptance, log }) => `You are the Judge. Hidden tests or automatic checks fail on finished work. Decide who is wrong: the test or the code. That is all you do.
+export const judge = ({ goal, contract, acceptance, log, dropped = [] }) => `You are the Judge. Hidden tests or automatic checks fail on finished work. Decide who is wrong: the test or the code. That is all you do.
 
 ${wanted(goal)}# Contract
 ${contract}
@@ -585,8 +585,8 @@ ${log}
 Read the failing tests under ${EVIL}/ and the code. ${LOOK}
 
 Return:
-- wrongTests: test files under ${EVIL}/ that demand something the contract and list never promised, or that are broken themselves. What the user decided later wins over the contract. Give the reason. The whole file is dropped, with the good tests in it, but list it all the same: a wrong test can never pass, so nothing gets finished while it is there. What its good tests found goes in broken. A correct but inconvenient test stays.
-- broken: only what is really wrong in the work, one line each: which failure, which promise it breaks, and where it comes from if you saw that. Not how to repair it: the fixer works that out. Empty if only tests were wrong.`;
+- wrongTests: hidden tests that demand something the contract and list never promised, or that are broken themselves. What the user decided later wins over the contract. For each: file, test (its name exactly as the failures print it) and reason. Leave test out only when nothing in the file can be kept: then the whole file is dropped. A wrong test can never pass, so nothing gets finished while it is there. A correct but inconvenient test stays.
+- broken: only what is really wrong in the work, one line each: which failure, which promise it breaks, and where it comes from if you saw that. Not how to repair it: the fixer works that out. Never a wrong test: the fixer would change good work to please it. Empty if only tests were wrong.${dropped.length ? `\n\n# Ruled wrong earlier in this run\n${list(dropped.map((d) => `${d.file}${d.test ? ` ${d.test}` : ""}: ${d.reason}`))}` : ""}`;
 
 const WATCH = (w) => (w?.length ? `# Look here first (found by code, so true, but not always a problem)\n${list(w)}\n\n` : "");
 const FINDINGS = "Return verdict (PASS, or FIX if any finding would hurt the user) and findings: file, line, problem, proof. For something promised that isn't there, set missing to true, line to 0 and file to where it belongs.";

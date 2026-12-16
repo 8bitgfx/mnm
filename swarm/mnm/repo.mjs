@@ -68,6 +68,10 @@ export function branch(root, run, name, from) {
   });
 }
 
+/** A branch that stays where the run began, for whoever must not see the work. */
+export const startOf = (run) => `mnm/${run}/start`;
+export const mark = (root, run, at) => git(root, "branch", "-f", startOf(run), at).then(() => startOf(run));
+
 const copies = async (root) => lines(await git(root, "worktree", "list", "--porcelain")).filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
 /** The project's main folder, also from one of its git worktrees: the one T3 Code has on its list. */
 export async function homeOf(project) {
@@ -81,9 +85,10 @@ export const blobs = async (dir) => Object.fromEntries(lines(await git(dir, "ls-
   const [info, file] = l.split("\t"); // "<mode> blob <id>", then the file
   return [file, info.split(" ")[2]];
 }));
-/** Nothing staged is fine: an agent may have changed nothing. */
+/** Nothing staged is fine: an agent may have changed nothing. A merge that it left open is finished, also when it changes no file. */
 async function commitStaged(dir, message) {
-  if (await git(dir, "status", "--porcelain", "--untracked-files=no")) await git(dir, ...ME, "commit", "-q", "-m", message);
+  const merging = await git(dir, "rev-parse", "-q", "--verify", "MERGE_HEAD").catch(() => "");
+  if (merging || await git(dir, "status", "--porcelain", "--untracked-files=no")) await git(dir, ...ME, "commit", "-q", "-m", message);
 }
 
 /**
@@ -116,9 +121,14 @@ export async function collect(root, worktree, base, message, mine) {
 /** The files that changed since `base`. */
 export const changedFiles = async (dir, base) => lines(await git(dir, "diff", "--name-only", `${base}..HEAD`));
 
+/** Was this commit merged into that branch by `mergeInto`? */
+const isMerged = async (dir, branch, head) => lines(await git(dir, "rev-list", "--merges", "--parents", "-n", "500", branch)).some((l) => l.split(" ").slice(2).includes(head));
+
 /** Commit, look for dodged checks, then run the real ones. */
 export async function inspect(root, worktree, base, message, opts) {
   const c = await collect(root, worktree, base, message, opts.mine);
+  // Merged already, when T3 Code was closed before it could write that down.
+  if (!c.changed.length && await isMerged(c.dir, base, c.head)) return { ...c, ok: true, checks: [] };
   if (!c.changed.length) return { ...c, ok: false, problem: "Nothing was changed." };
   const range = `${c.from}..${c.head}`;
   const bad = dodges(await git(c.dir, "diff", range), await git(c.dir, "diff", "--name-status", range));
@@ -137,7 +147,7 @@ export function mergeInto(target, commit, message) {
     } catch (e) {
       const files = await git(target, "diff", "--name-only", "--diff-filter=U").catch(() => "");
       await git(target, "merge", "--abort").catch(() => {});
-      return { ok: false, problem: files ? `It conflicts with newer work in: ${files.replace(/\n/g, ", ")}` : e.message };
+      return { ok: false, conflict: !!files, problem: files ? `It conflicts with newer work in: ${files.replace(/\n/g, ", ")}` : e.message };
     }
   });
 }
