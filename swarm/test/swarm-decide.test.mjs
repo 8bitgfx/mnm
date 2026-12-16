@@ -16,7 +16,7 @@ test("a quick question: the Lead answers, the Referee tests it, nobody builds an
   const { out, t3, names, events, dir } = await swarm({
     lead: ({ dir }) => { write(dir, "mnm-proof/a.mjs", "process.exit(0)"); return answer([claim("A is faster", "node mnm-proof/a.mjs")], { worktree: dir }); },
     referee: held("held"),
-  }, {}, plan);
+  }, { "Round?": "You decide" }, plan);
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.deepEqual(out.unproven, []);
   assert.deepEqual(out.answer.claims.map((c) => c.state), ["checked"]);
