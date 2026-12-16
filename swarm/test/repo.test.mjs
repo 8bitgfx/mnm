@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { git, repo, tmp } from "./repos.mjs";
 
 process.env.MNM_HOME = path.join(tmp, "home");
-const { branch, inspect, mergeInto } = await import("../mnm/repo.mjs");
+const { branch, collect, inspect, mergeInto } = await import("../mnm/repo.mjs");
 const { git: ours } = await import("../mnm/shell.mjs");
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -23,6 +23,16 @@ test("a commit of ours leaves it alone too", async () => {
   for (const d of [half, `${half}2`]) fs.mkdirSync(d, { recursive: true });
   await ours(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "two");
   assert.ok(fs.existsSync(half));
+});
+
+test("notes that tools leave in a copy stay out of the work, also when the project ignores them itself", async () => {
+  for (const ignored of [".drip/\n.mnm/\n", "other/\n"]) {
+    const root = repo({ "a.js": "1", ".gitignore": ignored }), c = await branch(root, `r9${ignored.length}`, "main", "HEAD"), own = path.join(tmp, `own${ignored.length}`);
+    git(root, "worktree", "add", "-q", "--detach", own, c.branch);
+    for (const f of [".drip", ".mnm"]) { fs.mkdirSync(path.join(own, f)); fs.writeFileSync(path.join(own, f, "x"), "x"); }
+    fs.writeFileSync(path.join(own, "b.js"), "2");
+    assert.deepEqual((await collect(root, own, c.branch, "work", [])).changed, ["b.js"]);
+  }
 });
 
 test("a copy whose folder was deleted is made again", async () => {

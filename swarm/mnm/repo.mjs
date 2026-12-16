@@ -109,7 +109,8 @@ export async function ownCopy(root, worktree, mine = []) {
 export async function collect(root, worktree, base, message, mine) {
   const dir = await ownCopy(root, worktree, mine);
   const from = await git(dir, "merge-base", "HEAD", base), notes = await inCommit(dir, from);
-  await git(dir, "add", "-A", "--", ".", ":(exclude).mnm", ":(exclude).drip");
+  await git(dir, "add", "-A", "--", ".");
+  await git(dir, "reset", "-q", "--", ".mnm", ".drip"); // not with :(exclude): git refuses that when .gitignore names the folder too
   // The shared notes are ours to write. Whatever an agent did there is put back.
   if (notes || folder(dir) === "ours") await git(dir, "rm", "-rqf", "--ignore-unmatch", "--", FOLDER);
   if (notes) await git(dir, "checkout", from, "--", FOLDER);
