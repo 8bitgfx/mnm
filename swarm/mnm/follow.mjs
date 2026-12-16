@@ -38,7 +38,10 @@ export function status(run) {
 
 export function result(run) {
   const { start, end, events } = look(run);
-  if (!end) return `RUN ${run} is still going on.`;
+  if (!end) {
+    const d = events.findLast((e) => e.type === "draft");
+    return `RUN ${run} is still going on.${d ? `\n\nDRAFT, still being tested. It can change, so don't report it as the answer:\n\n${d.decision}\n\n${d.why}` : ""}`;
+  }
   const alone = list("Decided without the user, who gave no answer", events.filter((e) => e.type === "question" && e.unanswered).map((e) => e.title));
   const a = end.answer;
   if (a) {
@@ -51,12 +54,13 @@ export function result(run) {
     list("Checks", end.checks)}${list("Unfinished", end.unfinished)}${list("Open problems", end.openFindings)}${list("Not proven", end.unproven)}${alone}${list("Notes", end.notes)}`;
 }
 
-/** Waits for the end, and mentions a question to the user once. */
-export async function wait(run, say = console.log, pause = 2000) {
-  const seen = new Set();
+/** Waits for the end, and mentions a question to the user once. Null when it is still going on after `most` ms. */
+export async function wait(run, say = console.log, pause = 2000, most = Infinity) {
+  const seen = new Set(), until = Date.now() + most;
   for (;;) {
     const { end, open } = look(run);
     if (end) return end.ok;
+    if (Date.now() >= until) return null;
     for (const q of open) if (!seen.has(q.id)) { seen.add(q.id); say(`The user has a question in the MnM panel: ${q.title}`); }
     await new Promise((r) => setTimeout(r, pause));
   }

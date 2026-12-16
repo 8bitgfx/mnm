@@ -12,6 +12,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `phase` | `phase`: `questions`, `plan`, `build`, `join`, `test`, `review`, `done`. The `plan` phase adds `size` (`small`, `normal`, `large`) and `why` |
 | `thinking` | `who, model`. Someone started work; their `said` follows |
 | `said` | `who` (Questioner, Dispatcher, Scout, Lead, Reviewer, Referee, Judge, Harsh test writer, "<part> manager"), `role` (`council` or `manager`), `model, ok, text` (string or object), `thread?, quiet?` (shown elsewhere already) |
+| `draft` | `decision, why`. Plan mode: the Lead's answer so far, while others test it |
 | `debate` | `from, to, stance` (`agree`, `dispute`, `refine`), `about, text` |
 | `thread` | `step, thread`. The T3 thread of a step, added by the server as soon as its agent started |
 | `recall` | `who, notes, found`. What somebody got from the notebook, and existing code that may fit |

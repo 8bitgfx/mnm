@@ -76,6 +76,7 @@ export const Payload = S.Struct({
   project: Text, goal: Text, options: maybe(S.Any),
   notes: maybe(Text), // what the agent that hands the work over already knows
   from: maybe(S.Literals(["user", "agent"])),
+  wake: maybe(Text), // the T3 Code thread that gets a message when the run ends
 });
 export const Result = S.Struct({
   branch: Text, ok: S.Boolean, summary: Text, size: Text, checks: list(Text), unfinished: list(Text),

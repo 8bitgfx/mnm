@@ -20,8 +20,8 @@ import { people, tell } from "./mnm/talk.mjs";
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
- | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--user-away] [--wait]\
- | status [<run>] | wait [<run>] | result [<run>] | tell <run> [--to <name>] [--always] "<message>" | stop <run>\
+ | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--user-away] [--wake] [--wait]\
+ | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] | tell <run> [--to <name>] [--always] "<message>" | stop <run>\
  | notes [<folder>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
 
 function install() {
@@ -77,6 +77,8 @@ async function start(args, mode) {
   const named = take(args, "--project"), project = path.resolve(named ?? ".");
   const only = take(args, "--models"), without = take(args, "--without"), size = take(args, "--size");
   const turnOff = take(args, "--off"), off = turnOff ? commas(turnOff) : [], away = flag(args, "--user-away");
+  const wake = flag(args, "--wake") && process.env.T3CODE_THREAD_ID;
+  if (wake === undefined) throw new Error("Nothing was started. --wake only works for an agent in a T3 Code thread. Use wait instead.");
   const typo = args.find((a) => /^--?[a-z][\w-]*$/i.test(a));
   if (typo) throw new Error(`There is no option ${typo}. Nothing was started. See: ${MNM} --help`);
   const odd = off.find((x) => !PARTS[x]);
@@ -87,9 +89,10 @@ async function start(args, mode) {
   const goal = args.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
   if (!goal) throw new Error(`Say what you want: ${MNM} ask "<question>" | build "<goal>" [--project <folder>]`);
   await startable(project).catch((e) => { throw new Error(`Nothing was started. ${project}: ${e.message}${named ? "" : " Name it with --project <folder>."}`); });
-  const { run, added } = await launch({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }) });
+  const { run, added } = await launch({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }), ...(wake && { wake }) });
   if (added) console.log(`Added ${added} to the projects in T3 Code. Agents can only work in those.`);
   console.log(`MNM RUN ${run} STARTED. The user can follow it in the MnM panel in T3 Code. The outcome: ${MNM} wait ${run}`);
+  if (wake) console.log("This thread gets a message when it ends, so you can finish your turn.");
   if (waits) await wait([run]);
 }
 
@@ -103,12 +106,16 @@ async function known(id) {
 }
 const show = (how) => async ([id]) => { const r = await known(id); console.log(r.says ?? how(r.run)); };
 
-async function wait([id]) {
+async function wait(args) {
+  const most = take(args, "--for"), minutes = most && Number(/^(\d+)m?$/.exec(most)?.[1]), [id] = args;
+  if (most && !minutes) throw new Error("--for takes minutes, such as 90");
   // A run that was just started may not have written anything yet.
   for (let i = 0; i < 60 && id && !fs.existsSync(runFile(id)); i++) await new Promise((r) => setTimeout(r, 1000));
   const { run, says } = await known(id);
   if (says) { process.exitCode = 1; return console.log(says); }
-  process.exitCode = (await F.wait(run)) ? 0 : 1;
+  const ok = await F.wait(run, console.log, 2000, minutes ? minutes * 60000 : Infinity);
+  process.exitCode = ok === null ? 2 : ok ? 0 : 1;
+  if (ok === null) console.log(`STILL GOING after ${minutes} minutes. To go on waiting, run the same command again.`);
   console.log(F.result(run));
 }
 

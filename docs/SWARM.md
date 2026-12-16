@@ -89,10 +89,10 @@ Setup teaches the agents on your computer a skill called `mnm-swarm`, so you can
 
 | Command | Does |
 | :--- | :--- |
-| `mnm swarm ask "<question>"`, `build "<goal>"` | Starts. `--notes <file>` hands over what is known, `--wait` waits for the outcome |
+| `mnm swarm ask "<question>"`, `build "<goal>"` | Starts. `--notes <file>` hands over what is known, `--wait` waits for the outcome, `--wake` sends the agent's T3 Code thread a message when it ends |
 | `mnm swarm status [<run>]` | Who is at work and what is open |
 | `mnm swarm tell <run> [--to <name>] "<message>"` | Messages everyone, or one of them |
-| `mnm swarm wait <run>`, `result <run>` | The outcome, when it is there or right now |
+| `mnm swarm wait <run>`, `result <run>` | The outcome, when it is there or right now. While a question is still being tested, `result` gives the draft. `wait --for 90` stops waiting after 90 minutes |
 | `mnm swarm stop <run>` | Ends it |
 
 ## What a build does
