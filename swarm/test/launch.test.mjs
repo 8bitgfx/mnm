@@ -64,7 +64,7 @@ test("with the user away nothing waits for them, the Lead has to say what it too
   // The agent that started it hears once that it is over, with enough to know that this is not the whole outcome.
   const sent = fs.readFileSync(path.join(process.env.MNM_HOME, "sent.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.equal(sent.length, 1); assert.equal(sent[0][0], "a1-b2");
-  assert.match(sent[0][1], /^From MnM, not from the user: run .* ended\.[^]*Read the whole outcome/);
+  assert.match(sent[0][1], /^From MnM, not from the user: run .* ended\.[^]*Read the outcome/);
   // While it was going on, the draft could be read, marked as one.
   note("r-draft", { type: "start", goal: "g" }); note("r-draft", events.find((e) => e.type === "draft"));
   assert.match(F.result("r-draft"), /still going on[^]*DRAFT[^]*Use A\./);

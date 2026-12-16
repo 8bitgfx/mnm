@@ -7,6 +7,6 @@ import { t3Async } from "./t3.mjs";
 export async function wake(thread, run, t3 = t3Async) {
   if (typeof thread !== "string" || !/^[\w:%.-]{1,600}$/.test(thread)) return;
   const { end } = look(run);
-  const text = `From MnM, not from the user: run ${run} ${end?.outcome ? "stopped" : "ended"}. ${clip(end?.plain, 400)}\n\nThis is only the first line. Read the whole outcome with \`result ${run}\` (see the mnm-swarm skill) before you use it.`;
+  const text = `From MnM, not from the user: run ${run} ${end?.outcome ? "stopped" : "ended"}. ${clip(end?.plain, 400)}\n\nThis is only the first line. Read the outcome with \`result ${run}\` (see the mnm-swarm skill) before you use it; \`--full\` adds each claim and how it was tested.`;
   await t3(["thread", "send", thread, text]).catch(() => {});
 }

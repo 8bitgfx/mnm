@@ -196,12 +196,12 @@ ${menu}`;
 
 // ---- Plan mode ----
 
-const DECISION = `- decision: the answer in one or two sentences, first and plain. Pick one. "It depends" is only an answer with the exact thing it depends on.
-- why: at most four sentences.
-- claims: at most 6 statements the decision stands on, each one something that could turn out false. For each: text, how (what you ran, read or worked out, with the file, URL or number), and check if a command can test it: run from the project root, under two minutes, it ends with exit code 0 only if the claim is true. Put scripts for it in mnm-proof/. No check that passes whatever happens.
+const DECISION = `- decision: the answer in one or two short sentences, with what it costs if it costs anything, in words someone outside this work understands. Pick one. "It depends" is only an answer with the exact thing it depends on.
+- why: at most four short sentences.
+- claims: at most 6 statements the decision stands on, each one something that could turn out false. For each: text (one fact in one plain sentence of at most 25 words, with at most one or two numbers), how (what you ran, read or worked out; all other numbers, files and URLs go here), basis (measured: you ran or counted it; source: you read it somewhere; argued: you worked it out), and check if a command can test it: run from the project root, under two minutes, it ends with exit code 0 only if the claim is true. Put scripts for it in mnm-proof/. No check that passes whatever happens.
 - rejected: the other serious options, each with the one reason it lost.
-- unsure: what nobody here could show, and what would settle it.
-- next: at most 4 steps someone can do right away.
+- unsure: what nobody here could show, and what would settle it. First what would change the decision.
+- next: at most 4 steps someone can do right away, one sentence each.
 - worktree: the output of \`git rev-parse --show-toplevel\`.`;
 const TRY_IT = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/, so try things out there: a quick test beats an opinion. Don't commit, push, switch branches or touch other folders.";
 
@@ -227,12 +227,15 @@ ${list(answers)}
 # The answer
 ${JSON.stringify(decision)}
 
-Test each claim yourself, in another way than the Lead did. A check that would also pass if the claim were false proves nothing: say so. For a claim from a source, open the source.
+Test each claim yourself, in another way than the Lead did. A check that would also pass if the claim were false proves nothing: say so. For a claim from a source, open the source. Start with the claims that would change the decision if they were false. Your time is limited, so note each verdict as soon as you have it.
 ${TRY_IT}
 
 Return:
 - verdicts: one per claim, counted from 1, with n, state and how. held: you tested it or opened the source, and it is true. broken: you can show it is false. unclear: neither. How says what you did, with the number, file or URL.
 - missing: at most 3, only what would change the decision: an option that beats it, or a part of the question it doesn't answer. Usually none.`;
+
+/** For a Referee whose time ran out: what was tested already should count. */
+export const timeUp = "Your time is up. Test nothing more. Return the verdicts you have now: held or broken only for what you already tested, unclear for the rest, with \"time ran out\" as how.";
 
 export const redecide = ({ points, broken, changed }) => `Settle your answer.
 
