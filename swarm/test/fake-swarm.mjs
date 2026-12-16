@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { install } from "./fake-t3.mjs";
 
-export const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-e2e-"));
+/** Spelled in full: on GitHub's Windows the temp folder is a short name (RUNNER~1) that git writes out. */
+export const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "mnm-e2e-")));
 process.env.MNM_HOME = path.join(tmp, "home");
 process.env.MNM_T3_CACHES = path.join(tmp, "caches");
 process.env.MNM_T3 = path.join(import.meta.dirname, "fake-cli.mjs"); // so that no test ever reaches the real T3 Code
