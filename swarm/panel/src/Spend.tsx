@@ -41,11 +41,11 @@ function Row({ a, most }: { a: AgentSpend; most: number }) {
       <div>
         <p className="m-split">
           <b>{a.who}</b>
-          <b>{a.usd === null ? "no price" : dollars(a.usd)}</b>
+          <b>{a.missing && !a.tokens ? "not counted" : a.usd === null ? "no price" : `${a.missing ? "from " : ""}${dollars(a.usd)}`}</b>
         </p>
         <small className="m-split">
           <span>{modelName(a.model)}</span>
-          <span>{tokens(a.tokens)} tokens</span>
+          {a.missing && !a.tokens ? null : <span>{tokens(a.tokens)} tokens</span>}
         </small>
         <div className="m-fill">
           <i style={{ width: `${most ? Math.max(1, (size / most) * 100) : 0}%`, background: paletteOf(a.model)[0] }} />

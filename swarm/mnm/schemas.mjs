@@ -40,7 +40,7 @@ const decided = {
   unsure: list(Text), next: list(Text), worktree: Text,
 };
 /** `tests`: experiments for the helpers, so that the Lead doesn't run them. */
-export const Decision = talk({ ...decided, tests: maybe(list(S.Struct({ ask: Text, how: Text }))) });
+export const Decision = talk({ ...decided, tests: maybe(list(S.Struct({ ask: Text, steps: list(Text), against: Text, careful: maybe(Text) }))) });
 export const Tried = talk({ result: S.Literals(["for", "against", "unclear"]), found: Text, worktree: Text });
 export const Final = talk({ ...decided, rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })) });
 export const Tested = talk({

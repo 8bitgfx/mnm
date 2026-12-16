@@ -19,7 +19,7 @@ export const explain = ({ run, goal, project, outcome, code, pick }) => Effect.g
     const m = yield* pick(`pick ${tag}`, tried);
     if (!m) break;
     tried.push(m.id);
-    const r = yield* T3.agent.try(tag, { project, model: m.model, title: "Explainer", brief: B.explain(goal, outcome), returns: Shape.Simple, timeout: "5 minutes" });
+    const r = yield* T3.agent.try(tag, { project, model: m.model, title: "Explainer", brief: B.ours(B.explain(goal, outcome)), returns: Shape.Simple, timeout: "5 minutes" });
     if (r.outcome !== "done") continue;
     yield* code(`log ${tag}`, async () => note(run, { type: "simple", who: "Explainer", model: m.id, thread: r.thread?.threadId, ...r.value, plain: r.value.answer }));
     return r.value;

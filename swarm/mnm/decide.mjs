@@ -131,9 +131,9 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     return r;
   });
   const judged = (d) => weigh(d.claims, ran.ran, recall(known, d.claims, checker));
-  /** The Lead's experiments, each by a cheap helper of its own. What speaks against the answer goes back to the Lead, the rest is only noted. */
+  /** The Lead's experiments, each by a helper of its own. A wrong result would mislead the Lead, so not by the cheapest model. What speaks against the answer goes back to the Lead, the rest is only noted. */
   const tries = Effect.all((lead.value.tests ?? []).slice(0, HELPERS).map((t, i) => Effect.gen(function* () {
-    const r = yield* read(`try ${i + 1}`, "worker", `Helper ${i + 1}`, B.tryOut({ test: t, goal, decision: lead.value.decision }), Shape.Tried, { difficulty: "medium", timeout: "12 minutes", say: (v) => v.found });
+    const r = yield* read(`try ${i + 1}`, "worker", `Helper ${i + 1}`, B.tryOut({ test: t, goal, decision: lead.value.decision }), Shape.Tried, { difficulty: "hard", timeout: "12 minutes", say: (v) => v.found });
     if (r.value?.worktree) theirs.add(r.value.worktree);
     if (!r.value || r.value.result === "unclear") unproven.push(`An experiment settled nothing: ${short(t.ask, 160)}${r.value ? ` (${short(r.value.found, 200)})` : ""}`);
     else if (r.value.result === "for") notes.push(`An experiment backs the answer: ${r.value.found}`);

@@ -82,8 +82,9 @@ Each claim and how it was tested, what was not chosen and why: \`result ${run} -
       list("Not chosen", a.rejected.map((r) => `${r.option}: ${r.why}`))}${list("Nobody could show", a.unsure)}${list("Next", a.next)}${
       careful}${alone}${a.proof ? `\nThe tests behind it: ${a.proof}\n` : ""}`;
   }
+  const learned = end.ok ? [] : events.filter((e) => e.type === "said" && e.ok && Array.isArray(e.text?.found)).flatMap((e) => e.text.found).filter((f) => f?.what).map((f) => `${f.what} (${f.where}) ${f.effect ?? ""}`.trim());
   return `MNM ${end.ok ? "DONE" : "NOT FINISHED"} ${run}\n${plain}\n${end.summary}\n${end.branch ? `\nThe work is on the branch ${end.branch} in ${start?.project}. Nothing was merged.\n` : ""}${
-    list("Checks", end.checks)}${list("Unfinished", end.unfinished)}${list("Open problems", end.openFindings)}${list("Not proven", end.unproven)}${alone}${list("Notes", end.notes)}`;
+    list("Checks", end.checks)}${list("Unfinished", end.unfinished)}${list("Open problems", end.openFindings)}${list("Not proven", end.unproven)}${alone}${list("Notes", end.notes)}${list("Found before it stopped, not tested", learned)}`;
 }
 
 /** Waits for the end, and mentions a question to the user once. Null when it is still going on after `most` ms. */

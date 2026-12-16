@@ -221,18 +221,25 @@ const DECISION = `- decision: the answer in one or two short sentences, with wha
 const OWN_COPY = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/. Don't commit, push, switch branches or touch other folders.";
 const TRY_IT = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/, so try things out there: a quick test beats an opinion. Don't commit, push, switch branches or touch other folders.";
 
+/** Tells the research skill's hook that this is one of the swarm's own AIs, and not the user asking for MnM. */
+export const ours = (brief) => `[MnM swarm] ${brief}`;
+
 export const advise = ({ goal, left = [] }) => `You are the Lead of a small council. Settle this, so that someone can act on it today:
 
 ${goal}
 
-Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. You decide; you don't build or run experiments. A look or a one-line command is fine. What could flip the decision and isn't known yet goes in tests: helpers find it out right away, side by side, and you hear what speaks against your answer. What takes them longer than about ten minutes goes in next as the cheapest test, or in unsure. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
+Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. You decide; you don't build or run experiments. A look or a one-line command is fine. What could flip the decision and isn't known yet goes in tests: helpers run them right away, side by side, and you hear what speaks against your answer. What takes them longer than about ten minutes goes in next as the cheapest test, or in unsure. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
 Measure what the person will notice, in the form they get it. A number on a stand-in (a flat picture of a 3D model, a toy input) doesn't show it: check a few of the real thing too. If the answer changes code or a process, follow it to the end: does a later step undo it?
 ${left.length ? `\n# Left open by earlier runs (only if it matters here)\n${said(left)}\n` : ""}
 ${OWN_COPY}
 
 Return:
 ${DECISION}
-- tests: at most 3 experiments for the helpers, the one that could change most first, each with ask (what to find out, as one question) and how (the quickest way to find out, with the files it needs). They know nothing else. None is fine.`;
+- tests: at most 3 experiments for the helpers, the one that could change most first. None is fine. A helper is fast and literal: it sees only what you write here, does exactly that and decides nothing itself. Open the files you name first, so that every path, function and option is real. For each:
+  - ask: what to find out, as one question
+  - steps: what to do, in order, so exact that two people would do the same: the file and function, the command or the code to write, which inputs and how many, what to measure and how. No "check whether" or "try some".
+  - against: the result that speaks against your answer, as a number or a fact someone can see. Set it now, before anyone knows the result.
+  - careful: only if there is one: the mistake that would give a wrong result here, and how to notice it.`;
 
 /** `only`: the numbers of the claims to check, when the others were already found true. */
 export const disprove = ({ goal, answers, decision, only, fresh = true }) => `${fresh ? "You are the Referee. Another AI answered the question below, and someone will act on it. You have one job: catch what is false in it." : `The Lead changed the answer. Check only ${only?.length ? `claim ${only.join(", ")}` : "what is new"}; the rest you already found true.`}
@@ -274,16 +281,25 @@ ${goal.slice(0, 1500)}
 
 Its answer so far: ${decision}
 
-Find out one thing for it, with the quickest experiment that can show it. It may turn out either way.
-- What to find out: ${test.ask}
-- How: ${test.how}. Do it another way if that is quicker and shows the same.
+Run one experiment for it. It may turn out either way.
+
+# What to find out
+${test.ask}
+
+# What to do
+${test.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}
+
+# What would speak against the answer
+${test.against}
+${test.careful ? `\n# Careful\n${test.careful}\n` : ""}
+Do exactly these steps, and nothing else. If one can't be done as written (a file is missing, a command fails, it takes longer than a few minutes), don't make up another way: return unclear, and say which step, with the error. Never guess a number: each one comes from something you ran. Run it once more at the end; two different results are unclear.
 
 ${TRY_IT}
-Put your script in mnm-proof/. Don't judge the rest of the answer and don't start anything that runs longer than a few minutes: then say what a part of it showed.
+Put your script in mnm-proof/. Don't judge the rest of the answer.
 
 Return:
-- result: for (the answer still stands with this), against (it speaks against the answer) or unclear
-- found: one or two sentences with the number and the script that shows it
+- result: against (what is written above happened), for (it did not) or unclear
+- found: one or two sentences with the number you measured and the script that shows it
 - worktree: the output of \`git rev-parse --show-toplevel\``;
 
 export const redecide = ({ points, broken, changed }) => `Settle your answer.

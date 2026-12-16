@@ -189,6 +189,8 @@ export interface AgentSpend {
   /** Null when nobody lists a price for this model. */
   readonly usd: number | null;
   readonly context: { readonly used: number; readonly max: number | null } | null;
+  /** Its turns nobody counted. */
+  readonly missing: number;
 }
 export interface Spend {
   readonly agents: ReadonlyArray<AgentSpend>;

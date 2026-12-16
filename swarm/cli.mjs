@@ -1,5 +1,5 @@
 // mnm swarm setup | steps | doctor | update | install | uninstall | models | start, ask, build | status, wait, result, tell, stop | notes | improve | ui
-import { execFileSync, spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -141,7 +141,11 @@ async function halt([id]) {
   console.log(`STOPPED ${run}`);
 }
 
-const rootOf = (folder = ".") => path.resolve(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: folder, encoding: "utf8" }).trim());
+const rootOf = (folder = ".") => {
+  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: folder, encoding: "utf8", windowsHide: true });
+  if (r.status !== 0) throw new Error(`${path.resolve(folder)} is not a folder in a git project. Name the project: rules <folder>, notes <folder>.`);
+  return path.resolve(r.stdout.trim());
+};
 
 /** What the user wants kept in every run of a project. Anyone may read them, only the user changes them. */
 function rules(args) {

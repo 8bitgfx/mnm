@@ -50,6 +50,8 @@ test("only the user makes rules: not their agent, and not a message that reads l
   assert.match(cli("rules", dir, "--remove", rules(dir)[0].id).stderr, /Only the user/);
   assert.match(cli("notes", dir, "--forget", rules(dir)[0].id).stderr, /Only the user/);
   assert.equal(rules(dir).length, 2);
+  const lost = cli("rules", path.parse(dir).root).stderr; // no project there
+  assert.match(lost, /not a folder in a git project/); assert.doesNotMatch(lost, /fatal/);
 });
 
 test("the panel lists, adds and removes rules, and a typed answer can be one", async () => {
