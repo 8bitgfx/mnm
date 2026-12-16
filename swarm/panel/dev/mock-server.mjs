@@ -117,6 +117,20 @@ const clients = new Set();
 const push = (event) => { events.push(event); for (const c of clients) c.write(`data: ${JSON.stringify({ run: RUN, event })}\n\n`); };
 const summary = () => ({ id: RUN, runId: "wf_8f3a", goal: events[0].goal, project: events[0].project, startedAt: events[0].at, endedAt: events.find((e) => e.type === "end")?.at ?? null, phase: [...events].reverse().find((e) => e.type === "phase")?.phase ?? null, ok: events.find((e) => e.type === "end")?.ok ?? null });
 
+const day = (n) => new Date(Date.parse("2026-12-15T09:00:00Z") - n * 864e5).toISOString();
+const library = [
+  { id: "n_1", kind: "result", end: "works", text: "Login and password reset work, with 14 tests", by: "the Lead", model: O, run: RUN, at: day(0), files: [], from: ["n_2"] },
+  { id: "n_3", kind: "experiment", end: "less", text: "Does caching the view projection matrix per frame save a third of the time?", why: "It saved 12%, not 33%", by: "a helper of the council", model: A, run: RUN, at: day(1), files: ["src/camera.ts"], from: ["n_4"] },
+  { id: "n_2", kind: "plan", end: "works", text: "Build the login in three parts: API, screens and email", by: "the Lead", model: O, run: RUN, at: day(1), files: [], from: [] },
+  { id: "n_5", kind: "mistake", end: "open", text: "src/reset.ts: a reset link still works after it was used", by: "the Reviewer", model: G, run: RUN, at: day(1), files: ["src/reset.ts"], from: [] },
+  { id: "n_6", kind: "deadend", text: "Sending the mail inside the request: it timed out under load", by: "a builder", model: S5, run: RUN, at: day(2), files: ["src/mail.ts"], from: ["n_2"] },
+  { id: "n_7", kind: "source", text: "Reversed depth keeps more precision far away from the camera", by: "the Scout", model: D, run: RUN, at: day(9), files: [], from: [] },
+  { id: "n_4", kind: "decision", end: "thin", text: "Keep one camera matrix for each frame, and share it with the shadow pass", by: "the Lead", model: O, run: RUN, at: day(9), files: [], from: ["n_7"] },
+  { id: "n_8", kind: "gotcha", text: "The tests need a free port 5432", by: "a builder", model: K, run: RUN, at: day(20), files: [], from: [] },
+  { id: "n_9", kind: "goal", text: "Add a login with email and password", by: "", model: null, run: RUN, at: day(21), files: [], from: [] },
+];
+const FULL = "\n\nSteps\n- Draw 10,000 boxes for 600 frames with and without the cache\n- Compare the median frame time\n\nFound: 4.1 ms without, 3.6 ms with the cache, so 12% less. Four runs each, and the spread was 0.1 ms.\n\nIt tested this answer: keep one camera matrix for each frame";
+
 http.createServer((req, res) => {
   const origin = req.headers.origin;
   if (origin) { res.setHeader("Access-Control-Allow-Origin", origin); res.setHeader("Vary", "Origin"); }
@@ -131,6 +145,10 @@ http.createServer((req, res) => {
     if (p === "/api/update/check") return json((update = { ...update, current: VERSION === "current", newer: VERSION === "newer" ? NEW : null }));
     if (p === "/api/update" && req.method === "POST") { update = { ...update, installing: true }; setTimeout(() => (update = { ...update, installing: false, commit: NEW, newer: null }), 4000); return json(update, 202); }
     if (p === "/api/update") return json(update);
+    if (p === "/api/library") {
+      const one = library.find((e) => e.id === new URL(req.url, "http://x").searchParams.get("id"));
+      return json(one ? { id: one.id, full: one.text + (one.kind === "experiment" ? FULL : ""), opened: 0 } : { entries: library });
+    }
     if (p === "/api/share") return json(req.method === "PUT" ? (sharing = { ...sharing, on: data.on }) : sharing);
     if (p === "/api/pick-folder") return json({ path: "C:\\code\\picked" });
     if (p === "/api/health") return json({ ok: true, version: "fixture", news: process.env.MNM_NEWS ?? null });

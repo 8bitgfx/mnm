@@ -16,6 +16,7 @@ import { endedEarly } from "./src/ended";
 import { whyNot, whyNotStarted } from "./src/failed";
 import { about, allows, change, changesLabel, LEVELS, PARTS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
+import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
 import { between } from "./src/Stage";
 import { canSend, sentText, stateOf } from "./src/reports";
 import { NEW_JOB, resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
@@ -543,4 +544,28 @@ describe("a build with many jobs", () => {
 it("says when an earlier job was, short", () => {
   const now = Date.parse("2026-12-16T12:00:00");
   assert.deepEqual([when("2026-12-16T08:05:00", now), when("2026-12-12T08:05:00", now), when("2025-01-02T08:05:00", now), when(null, now), when("odd", now)], ["08:05", "12 Dec", "2 Jan 2025", "", ""]);
+});
+
+describe("the library", () => {
+  const all = tidyEntries({ entries: [
+    { id: "n_3", kind: "experiment", end: "failed", text: "Does the cache help the view projection?", model: "codex:gpt-5.6-sol", files: ["src/camera.ts"], from: ["n_1", "n_gone"] },
+    { id: "n_2", kind: "deadend", text: "Mail inside the request", files: null },
+    { id: "n_1", kind: "plan", end: "new", text: "Three parts" },
+    { id: "n_0", kind: "later-kind", text: "Something" }, { kind: "plan" }, null,
+  ] });
+  it("mends what an older or newer server sends", () => {
+    assert.deepEqual(all.map((e) => [e.id, e.end]), [["n_3", "failed"], ["n_2", "failed"], ["n_1", null], ["n_0", null]]);
+    assert.deepEqual([tidyEntries(null), tidyEntries({ entries: "x" })], [[], []]);
+  });
+  it("sorts them into groups and leaves out the empty ones", () =>
+    assert.deepEqual(groupsOf(all).map((g) => [g.name, g.entries.map((e) => e.id)]), [["What didn't", ["n_3", "n_2"]], ["Plans and decisions", ["n_1"]], ["Tests", ["n_3"]]]));
+  it("finds by every word, also by file, kind and model", () => {
+    const ids = (words: string) => search(all, words).map((e) => e.id);
+    assert.deepEqual([ids("projection CAMERA"), ids("test gpt"), ids("projection mail")], [["n_3"], ["n_3"], []]);
+  });
+  it("knows where an entry came from and where it led", () => {
+    assert.deepEqual(linksOf(all[0]!, all).from.map((e) => e.id), ["n_1"]);
+    assert.deepEqual(linksOf(all[2]!, all).led.map((e) => e.id), ["n_3"]);
+  });
+  it("doesn't say the title twice", () => assert.equal(bodyOf(all[2]!, "Three parts\n\nFor: a login"), "For: a login"));
 });
