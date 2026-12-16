@@ -129,6 +129,9 @@ async function look(project, { names, files, values, places }) {
   return true;
 }
 
+/** A copy of MnM in which it works on itself. However the path is written: T3 Code and git don't agree on that. */
+export const ownWork = (project) => `${project ?? ""}/`.replace(/[\\/]+/g, "/").includes(`/${path.basename(home())}/improve/`);
+
 /**
  * What this computer should keep to itself. `project`: where the report came from, null when from nowhere in particular.
  * `all` also looks at the other projects MnM has worked on: needed before something is sent.
@@ -136,10 +139,9 @@ async function look(project, { names, files, values, places }) {
 export async function known(project, { all = true } = {}) {
   const k = { names: new Set(), files: new Set(), values: new Set(), places: [], said: [], blind: false };
   await person(k.names, k.values);
-  const ours = path.join(home(), "improve");
   if (project) k.blind = !(await look(project, k));
   if (all) {
-    const others = projects().filter((p) => !path.resolve(p.project).startsWith(ours));
+    const others = projects().filter((p) => !ownWork(p.project));
     k.said = [...others.map((p) => p.goal), ...userRules(project ?? home())];
     for (const p of [...new Set(others.map((p) => p.project))].filter((p) => p !== project)) await look(p, k).catch(() => {});
     try { for (const d of fs.readdirSync(path.join(home(), "projects"))) {
@@ -241,9 +243,10 @@ export async function check(text, k, { cut = [], v = vocabulary() } = {}) {
 
 // ---- a change to MnM's code
 
-/** What an automatic change never touches: checks, permissions, the updater, what is installed, this gate, and the Questioner. */
+/** What an automatic change never touches: checks, permissions, keys, who may talk to the server, the updater, what is installed, this gate, and the Questioner. */
 const HANDS_OFF = [
-  /^\./, /\/\./, /^hooks\//, /^mnm-notes\//, /(^|\/)guard/, /(^|\/)(update|setup|scrub|privacy|share|improve|evolve)(\.|$)/, /(^|\/)test_?(guard|update|setup|scrub|privacy|share|improve|evolve|installer)/, /(^|\/)(update|setup|scrub|privacy|share|improve|evolve)\.test\./,
+  /^\./, /\/\./, /^hooks\//, /^mnm-notes\//, /(^|\/)guard/, /(^|\/)(update|setup|versions|frontend|((chat|mcp)_)?server|vault|scrub|privacy|share|improve|evolve)(\.|$)/,
+  /(^|\/)test_?(guard|update|setup|((chat|mcp)_)?server|vault|scrub|privacy|share|improve|evolve|installer)/,
   /(^|\/)package(-lock)?\.json$/, /^bin\//, /^(AGENTS|CLAUDE|LICENSE)/, /question|socrat/i, /^skills\/mnm\/(agents|protocols|SKILL\.md)/, /^swarm\/mnm\/(briefs|config|gates|repo|tools)\.mjs$/,
   /^swarm\/panel/, // its built file can't be read by anybody, so a change there is for the maintainer to build
 ];
@@ -253,11 +256,13 @@ const aboutHim = (text) => /^\/\/ ---- The Questioner[^]*?(?=^\/\/ ---- )/m.exec
 export const isTest = (f) => /(^|\/)tests?\//.test(f);
 const MAX_LINES = 400;
 
-/** Did anything change in what the Questioner is told, or on a line that is about him? */
+/** Lines that are about him, also without his name: how many questions he may ask, what he is told next, and what he may answer with. */
+const HIS = /questioner|socrat|\bTURNS\b|\bB\.(why|examine|answerHim|sayShorter)\b|\bShape\.Ask\b|\bconst (Ask|asking|SOCRATES|ASKED|TAPS|WORDS|CODE_TALK)\b/i;
+/** Did anything change in what the Questioner is told, or on a line that is about him? When his part can't be found, nobody can tell, so yes. */
 async function touchesHim(dir, base, to) {
   const [old, now] = await Promise.all([base, to].map((c) => git(dir, "show", `${c}:${REWRITES}`).catch(() => "")));
-  if (aboutHim(old) !== aboutHim(now)) return true;
-  return (await git(dir, "diff", "-U0", "--no-renames", "--no-color", base, to)).split("\n").some((l) => /^[+-](?![+-]{2} )/.test(l) && /questioner|socrat/i.test(l));
+  if ((old && aboutHim(old) === null) || aboutHim(old) !== aboutHim(now)) return true;
+  return (await git(dir, "diff", "-U0", "--no-renames", "--no-color", base, to)).split("\n").some((l) => /^[+-](?![+-]{2} )/.test(l) && HIS.test(l));
 }
 
 /** `dir` is a clone of MnM. Nothing but the difference between these two commits can ever be sent from it. `wide`: for a rethink. */

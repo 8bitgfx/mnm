@@ -95,7 +95,7 @@ function computer(app = installed(), over = {}) {
   const did = [], write = (into, text) => { fs.mkdirSync(into, { recursive: true }); fs.writeFileSync(path.join(into, "index.html"), text); };
   const io = {
     find: () => findT3([io.app]), quick: (...a) => { did.push("quick"); return quick(...a); }, later: () => did.push("later"), tools: async () => { did.push("tools"); },
-    exec: () => "", build: ({ into }) => { did.push("build"); write(into, "full"); }, install: () => did.push("workflow"), start: () => did.push("ui"), ...over, app,
+    exec: () => "", build: ({ into }) => { did.push("build"); write(into, "full"); }, install: () => did.push("workflow"), start: () => did.push("ui"), inTheWay: async () => false, pause: 1, ...over, app,
   };
   return { did, io, go: (...args) => setup(args, io), index: () => fs.readFileSync(path.join(distOf(panelNow().t3code), "index.html"), "utf8") };
 }
@@ -155,6 +155,19 @@ test("an update with the quick panel: no build, kept aside, the pinned commit; a
   await finish(c.io);
   assert.match(c.index(), /mnm-panel/); assert.match(news(), /Restart T3 Code/);
   assert.equal(showPanel(), true); assert.equal(c.index(), "full");
+}));
+
+test("an update waits for a job's tests, then goes in while the job goes on, and gives up after a while", () => inHomes(async () => {
+  let asked = 0;
+  const c = computer(undefined, { inTheWay: async () => ++asked < 3 });
+  await c.go();
+  assert.equal(asked, 0, "by hand it doesn't wait");
+  c.did.length = 0;
+  await update(c);
+  assert.deepEqual([asked, c.did, process.exitCode], [3, ["tools", "workflow", "ui"], undefined]);
+  c.io.inTheWay = async () => true; c.did.length = 0;
+  await update(c);
+  assert.deepEqual([c.did, process.exitCode], [["tools"], 75]);
 }));
 
 test("an update waits while the full panel is being built", () => inHomes(async () => {
@@ -246,7 +259,7 @@ test("what a missing program costs and the one way to get it", () => {
 
 test("removing MnM also stops its server and takes the installed copy and the skill, but no runs or other skills", async () => {
   const home = folder({ "app/swarm/update.mjs": "", "runs/a.jsonl": "" }), user = folder({ ".claude/skills/mnm-swarm/SKILL.md": "", ".claude/skills/mine/SKILL.md": "" });
-  const flows = folder({ "mnm-swarm.ts": "", "mnm/config.mjs": "", "mine.ts": "" }), old = process.env.MNM_HOME;
+  const flows = folder({ "mnm-swarm.ts": "", "mnm/config.mjs": "", "mnm-swarm-v6.ts": "", "mnm-0123456789ab/config.mjs": "", "mnm-mine/a.mjs": "", "mine.ts": "" }), old = process.env.MNM_HOME;
   const server = createServer().listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   const { port } = server.address();
@@ -254,7 +267,7 @@ test("removing MnM also stops its server and takes the installed copy and the sk
   try {
     await remove(flows, { user, port });
     assert.equal(await healthy(port), false);
-    assert.deepEqual(fs.readdirSync(flows), ["mine.ts"]);
+    assert.deepEqual(fs.readdirSync(flows), ["mine.ts", "mnm-mine"]);
     assert.deepEqual(fs.readdirSync(path.join(user, ".claude/skills")), ["mine"]);
     assert.deepEqual(fs.readdirSync(home), ["runs"]);
   } finally { if (old === undefined) delete process.env.MNM_HOME; else process.env.MNM_HOME = old; server.close(); }
