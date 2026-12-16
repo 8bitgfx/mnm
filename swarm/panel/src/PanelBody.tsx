@@ -6,6 +6,7 @@ import { cast, headline, talking, type Orb } from "./cast";
 import { Chat } from "./Chat";
 import { soFar, useNow } from "./Checking";
 import { Compose } from "./Compose";
+import { Crew } from "./Crew";
 import { Details } from "./Details";
 import { Guard } from "./Guard";
 import { Earlier } from "./History";
@@ -27,7 +28,7 @@ import { showTour } from "./tour";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { Copy, Long, Ring, stepsOf } from "./ui";
 
-type Open = "chat" | "details" | "settings" | "issues" | "project" | "next" | Orb | null;
+type Open = "chat" | "details" | "settings" | "issues" | "project" | "next" | Orb | { readonly crew: string } | null;
 
 const WAKE = "npx -y github:8bitgfx/mnm swarm ui --background";
 
@@ -87,7 +88,8 @@ function Body() {
     void refreshFirstRun().catch(() => {});
   };
   // Someone can leave the stage while their sheet is open; show them as they were.
-  const person = sheet && typeof sheet === "object" ? (orbs.find((o) => o.key === sheet.key) ?? sheet) : null;
+  const person = sheet && typeof sheet === "object" && "key" in sheet ? (orbs.find((o) => o.key === sheet.key) ?? sheet) : null;
+  const boss = sheet && typeof sheet === "object" && "crew" in sheet ? orbs.find((o) => o.key === sheet.crew) : undefined;
   const mood = !run.startedAt ? "idle" : !run.endedAt ? "busy" : run.ok ? "done" : "rest";
   return (
     <div className="m-panel">
@@ -121,7 +123,7 @@ function Body() {
       {touring ? <Tour first={first} models={models} config={config} onEnd={() => setAsked(false)} /> : null}
       <div className="m-scroll m-main" hidden={touring}>
         <div className="m-board" data-mood={down ? "rest" : mood}>
-        <Stage orbs={orbs} value={value} mood={down ? "rest" : mood} talk={talking(run)} testing={!down && run.checking !== null} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} />
+        <Stage orbs={orbs} mode={run.mode} value={value} mood={down ? "rest" : mood} talk={talking(run)} testing={!down && run.checking !== null} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} onCrew={(crew) => setSheet({ crew })} />
         <p className="m-legend" data-on={run.startedAt ? "" : undefined} aria-hidden={!run.startedAt}>
           {stepsOf(value).map((s) => (
             <span key={s.key}>
@@ -193,7 +195,7 @@ function Body() {
           }}
         />
       ) : null}
-      <Guard key={typeof sheet === "string" ? sheet : sheet?.key} onClose={close}>
+      <Guard key={typeof sheet === "string" ? sheet : sheet && ("key" in sheet ? sheet.key : `crew ${sheet.crew}`)} onClose={close}>
       {sheet === "details" ? <Details key={runId} run={run} runId={runId} events={events} onClose={close} /> : null}
       {sheet === "chat" ? <Chat run={run} runId={runId} events={events} onClose={close} /> : null}
       {sheet === "settings" || sheet === "next" ? <Settings first={sheet === "next" ? "next" : "every"} onClose={close} onSetup={setUp} onChooseProject={() => {
@@ -213,6 +215,7 @@ function Body() {
           </div>
         </Sheet>
       ) : null}
+      {boss ? <Crew boss={boss} team={orbs.filter((o) => o.boss === boss.key)} onPick={setSheet} onClose={close} /> : null}
       {person ? <Person orb={person} run={run} runId={runId} onClose={close} /> : null}
       </Guard>
     </div>

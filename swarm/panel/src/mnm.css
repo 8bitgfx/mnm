@@ -71,12 +71,14 @@
 
 /* The swarm */
 @property --spin { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
-.m-stage { position: relative; margin: 4px auto 0; max-width: 440px; aspect-ratio: 1; container-type: size; transition: max-width 0.6s var(--m-ease); }
+.m-stage { position: relative; margin: 4px auto 0; max-width: 440px; aspect-ratio: 100 / var(--tall, 100); container-type: size; transition: max-width 0.6s var(--m-ease), aspect-ratio 0.6s var(--m-ease); }
 /* A question, the checks and a result get the room they need, the circle steps back. */
 .m-main:has(.m-ask, .m-checks, .m-view, .m-early) .m-stage { max-width: 290px; }
 .m-main:has(.m-ask, .m-checks, .m-view, .m-early) .m-legend { display: none; }
 .m-main:has(.m-ask, .m-checks, .m-view, .m-early) .m-board { padding-bottom: 28px; }
-.m-stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.m-stage > svg { position: absolute; left: 0; top: calc(50cqh - 50cqw); width: 100cqw; height: 100cqw; overflow: visible; }
+/* Who works for whom. Quiet, so that only the lines of those at work stand out. */
+.m-tie { fill: none; stroke: var(--m-line); stroke-width: 0.35; transition: d 0.7s var(--m-ease); }
 .m-orbit { position: absolute; inset: 0; }
 /* What flows, flows towards the one it is for. Its ends move along with the logos. */
 .m-flow { fill: none; stroke: currentColor; stroke-width: 0.6; stroke-dasharray: 2 1.6; opacity: 0; transition: opacity 0.35s, d 0.7s var(--m-ease); }
@@ -100,27 +102,44 @@
 @starting-style { .m-total { opacity: 0; } }
 .m-ripple { fill: none; stroke: var(--m-green); stroke-width: 1; transform-origin: center; animation: m-ripple 1.1s 0.75s ease-out both; }
 
-.m-orb { position: absolute; left: 0; top: 0; padding: 0; border: 0; background: none; border-radius: 20%; translate: calc(var(--x) * 1cqw - 50%) calc(var(--y) * 1cqh - 50%); transition: translate 0.7s var(--m-ease), scale 0.3s var(--m-ease), opacity 0.3s, width 0.5s var(--m-ease), height 0.5s var(--m-ease); }
+.m-orb { position: absolute; left: 0; top: 0; width: calc(var(--size) * 1cqw); height: calc(var(--size) * 1cqw); padding: 0; border: 0; background: none; border-radius: 20%; translate: calc(var(--x) * 1cqw - 50%) calc(50cqh + (var(--y) - 50) * 1cqw - 50%); transition: translate 0.7s var(--m-ease), scale 0.3s var(--m-ease), opacity 0.3s, width 0.5s var(--m-ease), height 0.5s var(--m-ease); }
+/* The little ones lie close together, so a finger may land just beside one. */
+.m-orb[data-small]::after { content: ""; position: absolute; inset: -1px; }
 /* Out of the ring, the first ones quickest after each other. Later the whole circle makes room at once. */
 .m-float { animation: m-out 0.6s calc(sqrt(var(--i)) * 55ms) var(--m-ease) backwards; }
 .m-orb:hover { scale: 1.06; }
 .m-orb:active { scale: 0.92; transition: scale 0.15s var(--m-ease); }
-.m-orb[data-state="ghost"] { width: 22px !important; height: 22px !important; border: 2px dashed var(--m-line); }
+.m-orb[data-state="ghost"] { width: 4.6cqw; height: 4.6cqw; border: 1.5px dashed var(--m-line); }
+.m-empty { flex: none; width: 30px; height: 30px; border: 1.5px dashed var(--m-line); border-radius: 20%; }
+/* Not an AI: a part of the work, or how many more there are. */
+.m-part { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 20%; background: var(--m-on); color: var(--m-dim); font-size: max(10px, 3.1cqw); font-weight: 600; font-variant-numeric: tabular-nums; }
+.m-part svg { width: 46%; height: 46%; }
+/* Finished while others go on: still there, but out of the way. */
+.m-orb .m-logo { transition: opacity 0.5s, filter 0.5s; }
+.m-orb[data-quiet] .m-logo { opacity: 0.5; filter: saturate(0.55); }
+.m-orb[data-quiet]:hover .m-logo { opacity: 1; filter: none; }
 .m-float { position: relative; display: block; width: 100%; height: 100%; }
 .m-orb .m-logo { width: 100% !important; height: 100% !important; }
 
+.m-orb { --edge: max(-4px, -1cqw); }
+.m-orb[data-small] { --edge: -0.2cqw; }
 /* Only who works moves: an edge in their own colours runs around the logo. */
-.m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::before { content: ""; position: absolute; inset: -5px; padding: 3px; border-radius: 24%; background: conic-gradient(from var(--spin), var(--sweep)); mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box; animation: m-sweep 2.6s linear infinite, m-fade 0.35s; }
-.m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::after { content: ""; position: absolute; inset: -4px; z-index: -1; border-radius: 24%; background: var(--glow); filter: blur(12px); opacity: 0.32; animation: m-fade 0.5s; }
+.m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::before { content: ""; position: absolute; inset: calc(var(--edge) - 1px); padding: max(2px, 0.7cqw); border-radius: 24%; background: conic-gradient(from var(--spin), var(--sweep)); mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box; animation: m-sweep 2.6s linear infinite, m-fade 0.35s; }
+.m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::after { content: ""; position: absolute; inset: var(--edge); z-index: -1; border-radius: 24%; background: var(--glow); filter: blur(12px); opacity: 0.32; animation: m-fade 0.5s; }
 .m-badge { position: absolute; right: -6px; top: -6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; color: var(--m-bg); box-shadow: 0 0 0 2.5px var(--m-bg); animation: m-pop 0.35s var(--m-ease) backwards; }
-.m-stage[data-crowded] .m-badge { scale: 0.75; transform-origin: top right; }
 .m-badge svg { width: 12px; height: 12px; stroke-width: 3.5; }
 .m-badge .lucide-shield-check { width: 14px; height: 14px; stroke-width: 2.6; }
+/* On the stage it grows and shrinks with the logos. */
+.m-orb .m-badge { right: -1.4cqw; top: -1.4cqw; width: 4.1cqw; height: 4.1cqw; border-radius: 1cqw; box-shadow: 0 0 0 0.5cqw var(--m-bg); }
+.m-orb[data-small] .m-badge { right: -1cqw; top: -1cqw; width: 3cqw; height: 3cqw; }
+.m-orb .m-badge svg { width: 66%; height: 66%; }
 .m-badge path { stroke-dasharray: 80; animation: m-draw 0.45s 0.25s var(--m-ease) backwards; }
-.m-tag { position: absolute; left: 50%; top: calc(100% + 8px); translate: -50% 0; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.25; color: var(--m-dim); text-align: center; }
-.m-tag b { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--m-text); }
-.m-tag.small { top: calc(100% + 5px); width: max-content; max-width: 74px; font-size: 11px; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.m-tag { position: absolute; left: 50%; top: calc(100% + 0.9cqw); translate: -50% 0; max-width: 21cqw; padding: 0 2px; background: var(--m-card); box-shadow: 0 0 5px 1px var(--m-card); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(10.5px, 3.1cqw, 13px); font-weight: 600; line-height: 1.2; color: var(--m-text); text-align: center; }
+.m-orb[data-lane] .m-tag { max-width: 27cqw; }
+.m-orb[data-quiet] .m-tag { color: var(--m-dim); font-weight: 500; }
+.m-stage[data-mood="idle"] .m-tag { width: max-content; max-width: 24cqw; white-space: normal; color: var(--m-dim); font-weight: 400; }
 .m-legend { opacity: 0; transition: opacity 0.5s; white-space: nowrap; display: flex; justify-content: center; gap: 22px; margin: 30px 0 18px !important; font-size: 14px; color: var(--m-dim); }
+.m-stage[data-crowded] + .m-legend { margin-top: 8px !important; }
 .m-legend[data-on] { opacity: 1; }
 .m-legend i { display: inline-block; width: 11px; height: 8px; margin-right: 8px; transform: skewX(-30deg); }
 
@@ -367,8 +386,8 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 }
 
 /* What an AI is doing, on hover and in its sheet */
-.m-peek { position: absolute; z-index: 5; left: clamp(0px, calc(var(--x) * 1cqw - 120px), calc(100cqw - 240px)); top: calc(var(--y) * 1cqh + 36px); width: 240px; padding: 12px 14px; border-radius: var(--m-r); background: var(--m-bg); box-shadow: 0 8px 28px rgb(0 0 0 / 0.2), 0 0 0 1px var(--m-line); font-size: 14px; pointer-events: none; animation: m-fade 0.18s 0.12s backwards; }
-.m-peek[data-above] { top: auto; bottom: calc(100cqh - var(--y) * 1cqh + 36px); }
+.m-peek { position: absolute; z-index: 5; left: clamp(0px, calc(var(--x) * 1cqw - 120px), calc(100cqw - 240px)); top: calc(50cqh + (var(--y) - 50 + var(--half)) * 1cqw + 10px); width: 240px; padding: 12px 14px; border-radius: var(--m-r); background: var(--m-bg); box-shadow: 0 8px 28px rgb(0 0 0 / 0.2), 0 0 0 1px var(--m-line); font-size: 14px; pointer-events: none; animation: m-fade 0.18s 0.12s backwards; }
+.m-peek[data-above] { top: auto; bottom: calc(50cqh - (var(--y) - 50 - var(--half)) * 1cqw + 10px); }
 .m-now { margin-top: 8px !important; overflow-wrap: anywhere; }
 .m-now small { display: block; font-size: 12px; color: var(--m-dim); }
 
