@@ -67,7 +67,7 @@ swarm/
 
 | `swarm/mnm/` | |
 | :--- | :--- |
-| The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `explain` (the outcome in plain words), `spend` (tokens, context and what they are worth, for each model), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook), `share` (notes in the project's own repo), `rules` (the user's standing rules, kept in the notebook), `persist` (why something stopped and what to do), `able` (is there an AI for every role), `launch` (starts a run in T3 Code), `wake` (tells the agent that started it that it ended), `watch` (sets paused runs going again) |
+| The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `explain` (the outcome in plain words), `spend` (tokens, context and what they are worth, for each model), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook), `share` (notes in the project's own repo), `rules` (the user's standing rules, kept in the notebook), `persist` (why something stopped and what to do), `able` (is there an AI for every role), `launch` (starts a run in T3 Code), `wake` (tells the agent that started it that it ended), `watch` (sets paused runs going again), `versions` (several versions of the workflow side by side in T3 Code) |
 | Checking | `gates` (the project's checks), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
 | Models | `router` (picks), `providers` (what is usable, quota), `local` (models on the user's own computer), `scores` and `benchmarks` (how good) |
 | Improving MnM | `improve` (the list of problems and wishes), `evolve` (when MnM rethinks itself, and the numbers of its last runs), `privacy` (the gate before anything becomes public), `scrub` (keys and folders out of a text) |
@@ -76,8 +76,9 @@ swarm/
 
 Good to know before you edit:
 
-- **T3 replays the workflow from the top after every wait.** Anything that reads or changes the world goes in a `code(name, ...)` step with its own name. Renaming a step breaks runs that are under way.
-- **`swarm/mnm/` stays flat.** Install copies it file by file next to the workflow.
+- **T3 replays the workflow from the top after every wait.** Anything that reads or changes the world goes in a `code(name, ...)` step with its own name. A step keeps its name within one installed version.
+- **A run keeps the version of the workflow it started with.** `versions.mjs` puts a new one next to the old, with the next number and a helper folder of its own, and takes the old away when no run needs it. Leave the number in `mnm-swarm.ts` alone; installing counts it up. Only `~/.mnm` is shared between versions, so what is written there must stay readable for both.
+- **`swarm/mnm/` stays flat.** Install copies it file by file into a folder next to the workflow, and points the workflow at that.
 - **Code decides, agents advise.** Merging, checking, scoring and "done" are never left to an AI.
 - **The panel inside T3 Code comes twice.** The quick one is T3 Code's own frontend, copied on the user's computer, with `panel.html` added: seconds. The full one is built from T3 Code's source in the background: it also sees T3's threads and wakes the server. `~/.mnm/t3-panel.json` says which is there. Never put a ready-made frontend online: T3 Code's trademark policy doesn't allow copies with its name and logo.
 - **T3 Code reloads its window when its frontend changes.** So an update leaves the new one in `~/.mnm/t3-next` until T3 Code closes or opens.

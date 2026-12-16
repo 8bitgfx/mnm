@@ -142,7 +142,7 @@ test("a change with anything of the user's in it is refused", async () => {
 
 test("agents don't change checks, permissions, the updater, the gate, the Questioner, or what can't be read", async () => {
   for (const f of [
-    ".github/workflows/ci.yml", ".claude/settings.json", "hooks/hooks.json", "skills/mnm/scripts/guard.py", "swarm/update.mjs", "swarm/setup.mjs", "swarm/improve.mjs", "swarm/mnm/privacy.mjs", "swarm/mnm/scrub.mjs", "swarm/mnm/briefs.mjs",
+    ".github/workflows/ci.yml", ".claude/settings.json", "hooks/hooks.json", "skills/mnm/scripts/guard.py", "swarm/update.mjs", "swarm/mnm/versions.mjs", "swarm/server.mjs", "swarm/test/server.test.mjs", "skills/mnm/scripts/vault.py", "skills/mnm/scripts/chat_server.py", "swarm/setup.mjs", "swarm/improve.mjs", "swarm/mnm/privacy.mjs", "swarm/mnm/scrub.mjs", "swarm/mnm/briefs.mjs",
     "skills/mnm/agents/questioner.md", "swarm/test/privacy.test.mjs", "tests/test_guard.py", "package.json", "swarm/package-lock.json", "swarm/panel.html", "bin/mnm.mjs", "AGENTS.md",
   ]) assert.match((await P.checkDiff(...change({ [f]: "one\n" }), k)).stop.join(), /leave alone/, f);
   const stops = async (...a) => (await P.checkDiff(...change(...a), k)).stop.join();
@@ -157,6 +157,8 @@ test("a rethink may change the prompts and take things out, but never the Questi
   assert.equal(await wide({ [briefs]: "export const one = 2;\n" }), "");
   assert.match(await wide({ [briefs]: "// ---- The Questioner\nexport const one = 2;\n// ---- one\n" }), /Questioner/);
   assert.match(await wide({ [W]: "export const one = 2; // the Questioner reads it once\n" }), /Questioner/);
+  // Also without his name on the line: how often he may ask, and what he is told.
+  for (const line of ["const TURNS = { user: 1, lead: 1 };", "const one = B.why({ answer });", "export const Ask = one;"]) assert.match(await wide({ [W]: `${line}\n` }), /Questioner/, line);
   assert.equal(await wide({ [W]: "const one = 1;\n".repeat(500) }), "");
   assert.equal(await wide({}, (d) => fs.rmSync(path.join(d, W))), "");
   assert.match(await wide({}, (d) => fs.rmSync(path.join(d, "swarm/test/words.test.mjs"))), /removes/);

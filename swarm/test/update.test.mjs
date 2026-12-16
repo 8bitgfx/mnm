@@ -1,6 +1,6 @@
 // Updating itself: when it does and doesn't, and that a failure leaves the old version working. No network, no real setup.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -104,6 +104,10 @@ test("the old version comes back, workflow and server too, when the new one does
   assert.equal(read(app, "swarm/cli.mjs"), "old");
   assert.deepEqual(ran, ["workflow", "new ui", "old install", "old ui"]);
   assert.deepEqual(fs.readdirSync(home), ["app"]);
+  // The workflow knows how to take itself back, so the old command line needn't put its own over it.
+  ran.length = 0;
+  await assert.rejects(U.swap(app, { fill, workflow: async () => () => ran.push("taken back"), run }), /no/);
+  assert.deepEqual(ran, ["new ui", "taken back", "old ui"]);
   // Cut off between the two moves: only the old one is left, under its other name.
   fs.renameSync(app, `${app}-old`);
   await U.swap(app, { fill, workflow() {}, run() {} });
@@ -150,12 +154,22 @@ test("setup: an update keeps the new panel aside, a failed build changes nothing
   assert.deepEqual(U.installed(), { commit: NEW, clean: true });
   assert.ok(fs.existsSync(here("app/swarm/update.mjs")));
   assert.equal(read(dist, "index.html"), "old", "T3 Code would reload while somebody types");
-  assert.equal(U.news(), "New version ready. Restart T3 Code.");
+  assert.equal(U.news(), "MnM was updated. Restart T3 Code (close it and open it again) to see the new panel.");
   assert.equal(U.showPanel(), true);
   assert.equal(read(dist, "index.html"), "new");
   assert.deepEqual(fs.readdirSync(path.join(dist, "assets")), ["new.js"]);
   assert.equal(U.news(), null);
 }));
+
+test("an update that fails says so to whoever ran the command, also when Node is too old", () => {
+  const home = folder({ "app/installed.json": { commit: OLD, clean: true } });
+  const run = (first) => spawnSync(process.execPath, [path.resolve(import.meta.dirname, "../../bin/mnm.mjs"), "update", "--check"], {
+    encoding: "utf8", env: { ...process.env, MNM_HOME: home, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(first)}` },
+  });
+  const offline = run("globalThis.fetch=async()=>{throw new Error('offline')}"), old = run("Object.defineProperty(process,'version',{value:'v18.0.0'})");
+  assert.match(offline.stderr, /can't be reached/); assert.equal(offline.status, 1);
+  assert.match(old.stderr, /needs Node 22/); assert.equal(old.status, 1);
+});
 
 test("the panel's line about the version: unknown, installed, up to date, newer", async () => {
   await withHome({}, () => { const s = U.state(); assert.equal(s.commit, null); assert.match(s.fix, /swarm setup/); });
@@ -174,9 +188,34 @@ test("the panel's line about the version: unknown, installed, up to date, newer"
   });
 });
 
-test("Update now never gets in the way of a job, and only the installed copy updates itself", async () => {
-  const went = [], how = (over) => ({ t3: async () => JSON.stringify({ run: { status: "running" } }), look: async () => ({ sha: NEW }), go: (sha) => went.push(sha), mine: () => true, ...over });
-  await withHome({ "runs/a.jsonl": '{"type":"start","runId":"t3"}\n' }, () => assert.rejects(U.updateNow(how()), { status: 409, message: /A job is going on/ }));
+/** T3 Code with one run that goes on, and this step in it. */
+const busy = (step, state = "running") => async (args) => JSON.stringify(args[1] === "show" ? { run: { status: state }, steps: [{ name: "x", status: "running", ...step }] }
+  : args.includes(state) ? [{ workflow: "mnm-swarm", runId: "t3", version: 6, status: state }] : []);
+
+test("a job that goes on is in the way of an update only while its tests run", () => withHome({ "runs/a.jsonl": '{"type":"start","runId":"t3"}\n' }, async () => {
+  assert.equal(await U.inTheWay(busy({ kind: "step" })), true);
+  assert.equal(await U.inTheWay(busy({ kind: "step", status: "completed" })), false);
+  assert.equal(await U.inTheWay(busy({ kind: "agent" })), false, "an AI goes on working meanwhile");
+  assert.equal(await U.inTheWay(busy({ kind: "step" }, "paused")), false, "paused for a day on a limit");
+  const silent = async () => { throw new Error("no answer"); }, file = path.join(process.env.T3CODE_HOME, "userdata/server-runtime.json");
+  assert.equal(await U.inTheWay(silent), true, "can't tell");
+  const dead = Number(execFileSync(process.execPath, ["-p", "process.pid"], { encoding: "utf8" }));
+  fs.writeFileSync(file, JSON.stringify({ pid: dead, startedAt: new Date().toISOString() }));
+  try { assert.equal(await U.inTheWay(silent), false, "T3 Code is closed, so nothing runs"); } finally { fs.rmSync(file); }
+}));
+
+test("a new panel also shows when T3 Code was opened again and nobody saw it close", () => withHome({ "t3-next/index.html": "new" }, () => {
+  const file = path.join(process.env.T3CODE_HOME, "userdata/server-runtime.json"), started = (ms) => fs.writeFileSync(file, JSON.stringify({ pid: process.pid, startedAt: new Date(Date.now() + ms).toISOString() }));
+  try {
+    started(-60000); assert.equal(U.reopened(), false, "still the one from before the update");
+    started(60000); assert.equal(U.reopened(), true);
+    fs.rmSync(here("t3-next"), { recursive: true }); assert.equal(U.reopened(), false);
+  } finally { fs.rmSync(file); }
+}));
+
+test("Update now waits only for a job's tests, and only the installed copy updates itself", async () => {
+  const went = [], how = (over) => ({ t3: busy({ kind: "agent" }), look: async () => ({ sha: NEW }), go: (sha) => went.push(sha), mine: () => true, ...over });
+  await withHome({ "runs/a.jsonl": '{"type":"start","runId":"t3"}\n' }, () => assert.rejects(U.updateNow(how({ t3: busy({ kind: "step" }) })), { status: 409, message: /running its tests/ }));
   await withHome({}, async () => {
     await assert.rejects(U.updateNow(how({ mine: () => false })), { status: 409 });
     U.lock();

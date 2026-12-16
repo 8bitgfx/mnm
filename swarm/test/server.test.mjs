@@ -5,7 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { startServer } from "../server.mjs";
+import { retire, startServer } from "../server.mjs";
 import { folder, repo } from "./helpers.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-srv-"));
@@ -28,8 +28,31 @@ test("wrong Origin or Host is refused, a missing X-MnM is refused, a good Origin
   assert.equal((await call("GET", "/api/health", { headers: { Host: "evil.example" } })).status, 403);
   assert.equal((await call("PUT", "/api/config", { headers: { "X-MnM": "0" }, body: {} })).status, 403);
   assert.equal((await call("GET", "/api/health", { headers: { Origin: "t3code://app" } })).status, 200);
-  assert.equal((await call("OPTIONS", "/api/config", { headers: { Origin: "http://localhost:5173" } })).status, 204);
+  assert.equal((await call("OPTIONS", "/api/config", { headers: { Origin: `http://127.0.0.1:${port}` } })).status, 204, "its own page");
+  for (const Origin of ["http://localhost:5173", "http://127.0.0.1:3000", "http://127.0.0.1", "null", "file://"]) {
+    assert.equal((await call("OPTIONS", "/api/config", { headers: { Origin } })).status, 403, `${Origin} is some other app on this computer`);
+    assert.equal((await call("GET", "/api/runs", { headers: { Origin } })).status, 403, Origin);
+  }
   assert.equal((await call("OPTIONS", "/api/config", { headers: { Origin: "https://evil.example" } })).status, 403);
+});
+
+test("a second server says whether the first one is MnM's, and doesn't call that a failure", async () => {
+  await assert.rejects(startServer(port), (e) => e.ours === true && /MnM's server is running already/.test(e.message));
+  const other = http.createServer((req, res) => res.end("hello")).listen(0, "127.0.0.1");
+  await new Promise((r) => other.once("listening", r));
+  await assert.rejects(startServer(other.address().port), (e) => e.ours === false && /another program/.test(e.message));
+  other.closeAllConnections(); other.close();
+});
+
+test("an older server that is busy is still asked to make way", async () => {
+  let quit = false;
+  const old = http.createServer((req, res) => {
+    if (req.url.endsWith("/quit")) { quit = true; res.end("{}"); old.close(); return old.closeAllConnections(); }
+    setTimeout(() => res.end('{"ok":true,"build":"older"}'), 1500);
+  }).listen(0, "127.0.0.1");
+  await new Promise((r) => old.once("listening", r));
+  await retire(old.address().port);
+  assert.equal(quit, true);
 });
 
 test("T3 Code's window can read every answer, though it takes its own Origin off the request", async () => {
