@@ -171,7 +171,7 @@ It goes to [github.com/8bitgfx/mnm](https://github.com/8bitgfx/mnm), which is **
 
 **MnM rethinks itself.** At least once a week when there were three new jobs, and right away when a better AI appears that never looked at MnM, the best AI you have gets the numbers of your last jobs: time, worth and tokens of each role, how much of what it said was used, how often work came back. It is told what MnM's maker says: "You're smarter than the system I've built. Don't preserve it out of politeness." It makes the one change that helps most, which may also remove a step or a role. Only numbers about MnM are in there, nothing about your projects. The change is proved like any fix: every test passes, and a new test fails without it. If it can't show that, it is dropped, and the reason is kept for the next try. It never touches the Questioner, the checks, the updater, the gate or your settings. A change that is sent is a suggestion on GitHub: it reaches everybody once MnM's owner merges it.
 
-**Never too much:** one fix and two sends a day, three open at once, nothing during a run or in the half hour after it, and only with AIs that have half of their limit left. The same problem is sent once, and not at all when it is on GitHub already.
+**As much as you like.** There is no limit on how many reports and fixes you send. They are made one at a time, not during a run or in the half hour after it, and only with AIs that have half of their limit left, so your own work comes first. The same problem is sent once, and not at all when it is on GitHub already.
 
 **The gate** is plain code, not an AI. It knows the names, remotes, files and `.env` values of the projects MnM has worked on, and your name, email and computer.
 
