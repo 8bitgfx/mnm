@@ -251,7 +251,17 @@ When the Scout finds a project that would really help, you get a question with i
 
 Each project has one. Code writes down your goal and answers, the Lead's rulings, what nobody could get working, what is still open, dropped tests, false alarms and how each run ended. A builder may add one trap it hit, which stays marked as unchecked. Nobody gets the whole book: planners and builders get the few notes that fit their job, and the same thing said twice is told once. What an earlier council answered never reaches builders, and planners get only the latest answer, marked as something to judge anew. What a builder noted about MnM's own checks ends with that version of MnM, because the checks change with it. Those who judge the work only see what you said, so a builder can't talk them round.
 
-`mnm swarm notes [<folder>]` prints it, `--forget <id>` removes a note.
+`mnm swarm notes [<folder>]` prints it, `--open <id>` shows one in full, `--forget <id>` removes one.
+
+### The library
+
+The notebook is also the project's library. Besides the notes above, code writes down each plan, experiment, finished job, find of the Scout and mistake from a review: one line to find it by, and a full text with the steps and numbers. Each says who did it (role, model, run), how it ended (works, works less than hoped, failed, not tested enough to say, still open), what it came from and what it led to. No AI is asked for any of this. **Library** in the panel browses it.
+
+- **What an agent gets.** With its job: the titles of a few entries and documents about it. While it works: at most two lines under the output of a `kit` command, such as `May matter, or not: Is a cached view projection faster? (an experiment, works, unchecked). Open: kit library read n_…`. It may ignore them. `kit library find <words>` searches.
+- **What is suggested.** Entries, and the project's own documents and code, by their words: rare words and names count most, and `viewProjection` is `view_projection`. MnM looks at the output's words, and at what that agent wrote lately and which files it opened, as T3 Code stores it. It only reads that, and never sends a message for it: that would cost a turn or interrupt one.
+- **Not twice.** Each reader's suggestions, opened entries and starting notes are kept in `reading.jsonl`. Nothing comes twice, and nothing it has read. What agents keep ignoring needs a better match each time, so it gets rare by itself.
+- **Those who judge** (Referee, Reviewer, Judge, hidden-test writer) get no suggestions, and the library shows them only what you said. A reader MnM doesn't know is treated the same.
+- **Full texts stay on this computer.** Only the short lines go into the repo, without finished jobs, review mistakes and finds that are places on this computer.
 
 ### Share notes in the repo
 

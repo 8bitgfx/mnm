@@ -8,6 +8,8 @@ import { home } from "./config.mjs";
 import { docs } from "./docs.mjs";
 import { elsewhere } from "./elsewhere.mjs";
 import { jsonLines, readText, sweep } from "./files.mjs";
+import * as L from "./library.mjs";
+import { reading } from "./reading.mjs";
 import { note, runFile } from "./runs.mjs";
 import { git, sh } from "./shell.mjs";
 import { matches, outline, seek, squeeze } from "./squeeze.mjs";
@@ -16,6 +18,8 @@ import { ready, use } from "./tools.mjs";
 export const KIT = fileURLToPath(import.meta.url).replace(/\\/g, "/");
 const HELP = `kit find <words>           functions and types that fit, with file and line
 kit elsewhere <words>      the same in the user's other projects, and what was learned there
+kit library find <words>   plans, experiments, results and documents of this project that fit
+kit library read <id>      one of them in full, with what it came from and led to
 kit map [folder]           what each file defines
 kit same [base]            new functions that look like existing ones
 kit tests [base]           test files that reach what changed, nearest first
@@ -40,6 +44,17 @@ function keep(text) {
 
 /** The run this is for, from `--run <id>`. Only one that exists: a log is never started here. */
 let run = "";
+/** Who asks, from `--me <key>`: the run's code knows their role. Their thread says what they already read. */
+let me = "";
+const reader = () => ({ run, me, thread: process.env.T3CODE_THREAD_ID?.trim() || undefined });
+/** The folder whose library this is. Agents work in copies, and a copy has no book of its own. */
+const project = async () => (run && L.projectOf(run)) || root();
+/** Says in a line or two what else may matter for what was asked, or for what this AI wrote last. Never worth failing over. */
+async function hint(...texts) {
+  if (!run || !me) return;
+  try { for (const l of L.asHint(await L.offer(L.projectOf(run), reader(), { texts, cwd: process.cwd() }))) console.log(l); } catch {}
+}
+
 /** Tells the run's log how much shorter the output became. Never worth failing over. */
 function saved(what, from, to) {
   if (!run || to >= from) return;
@@ -59,6 +74,13 @@ const COMMANDS = {
 
   async elsewhere(words) {
     say(await elsewhere(await root(), words.join(" ")), "Nothing like that in the other projects.");
+  },
+
+  async library([what, ...words]) {
+    if (what === "read") return console.log(L.read(await project(), words[0], reader(), process.cwd()));
+    if (what !== "find" || !words.length) throw new Error("kit library find <words>, or kit library read <id>");
+    const { as } = reading(await project(), reader());
+    say(await L.find(await project(), words.join(" "), as, process.cwd()), "Nothing about that in the library.");
   },
 
   async map([folder = ""]) {
@@ -93,6 +115,7 @@ const COMMANDS = {
     const short = json ?? (r.ok ? squeeze(r.out, 900) : squeeze(r.out));
     console.log(`${short.trim()}\n[exit ${r.code}${short.length < r.out.length ? `; full output: kit log ${id} <words>` : ""}]`);
     saved(command, r.out.length, short.length);
+    await hint(r.ok ? "" : short);
     process.exitCode = r.ok ? 0 : 1;
   },
 
@@ -120,16 +143,25 @@ async function tool(name, args) {
   saved(name, r.out.length, short.length);
   const nothing = name === "rg" && r.code === 1 ? "No match." : "(nothing)";
   console.log((short || nothing) + (short.startsWith("[TOO LONG") ? `\n[everything: kit log ${keep(r.out)} <words>]` : ""));
+  await hint(name === "rg" ? args.filter((a) => !a.startsWith("-")).join(" ") : "");
   process.exitCode = r.ok ? 0 : 1;
 }
+
+/** Whose words say what the AI is after. `run` and the downloaded tools do it themselves, and the others are no searches. */
+const ASKS = new Set(["find", "elsewhere", "docs", "cite", "log"]);
 
 async function main(args) {
   if (args[0] === "--run") {
     const id = args.splice(0, 2)[1] ?? "";
     if (/^[a-z0-9-]{1,64}$/.test(id) && fs.existsSync(runFile(id))) run = id;
   }
+  if (args[0] === "--me") { const key = args.splice(0, 2)[1] ?? ""; if (/^[0-9a-f]{6}$/.test(key)) me = key; }
   const [cmd = "", ...rest] = args;
-  if (Object.hasOwn(COMMANDS, cmd)) return COMMANDS[cmd](rest);
+  if (Object.hasOwn(COMMANDS, cmd)) {
+    await COMMANDS[cmd](rest);
+    if (ASKS.has(cmd)) await hint(rest.slice(cmd === "log" ? 1 : 0).join(" "));
+    return;
+  }
   if (ready().some((t) => t.name === cmd)) return tool(cmd, rest);
   console.log([HELP, ...ready().map((t) => `kit ${t.use}`)].join("\n"));
 }

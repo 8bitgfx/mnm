@@ -12,6 +12,7 @@ import { Guard } from "./Guard";
 import { Earlier } from "./History";
 import { useHost } from "./host";
 import { Jobs } from "./Jobs";
+import { Library, LibraryDoor, type Shown } from "./Library";
 import { refreshFirstRun } from "./live";
 import { progress } from "./milestones";
 import { Person } from "./Person";
@@ -52,6 +53,7 @@ function Body() {
   const [sheet, setSheet] = useState<Open>(null);
   // Where the project list was opened from, to go back there.
   const [back, setBack] = useState<Open>(null);
+  const [library, setLibrary] = useState<Shown | null>(null);
   const run = useInspectorData((s) => s.run);
   const events = useInspectorData((s) => s.events);
   const models = useInspectorData((s) => s.models);
@@ -182,6 +184,7 @@ function Body() {
           </>
         ) : null}
         {!down && !loading && !begins && !isRunning(run) ? <Earlier shown={runId} /> : null}
+        {!down && !loading && !begins ? <LibraryDoor runId={runId} ended={run.endedAt} onOpen={setLibrary} /> : null}
         {news && !down ? <UpdateNews text={news} /> : null}
       </div>
       {/* One thing at a time: the box for a job comes with the last step. */}
@@ -217,6 +220,7 @@ function Body() {
         </Sheet>
       ) : null}
       {boss ? <Crew boss={boss} team={orbs.filter((o) => o.boss === boss.key)} onPick={setSheet} onClose={close} /> : null}
+      {library ? <Library shown={library} onClose={() => setLibrary(null)} /> : null}
       {person ? <Person orb={person} run={run} runId={runId} onClose={close} /> : null}
       </Guard>
     </div>

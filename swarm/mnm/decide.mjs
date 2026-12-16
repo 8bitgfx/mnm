@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as B from "./briefs.mjs";
 import { home, isAuto } from "./config.mjs";
+import * as E from "./entries.mjs";
 import { KIT } from "./kit.mjs";
 import * as N from "./notes.mjs";
 import { clip, count, short } from "./plan.mjs";
@@ -103,7 +104,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     return { size, search: search && modes.debate };
   }));
   const scouting = yield* Effect.cached(Effect.gen(function* () {
-    return !(yield* sizing).search ? null : yield* read("scout", "worker", "Scout", B.scout(goal, true, `node "${KIT}" --run ${id} elsewhere`), Shape.Found, { need: "search", avoid: others, timeout: "10 minutes" });
+    return !(yield* sizing).search ? null : yield* read("scout", "worker", "Scout", B.scout(goal, true, `node "${KIT}" --run ${id} elsewhere`), Shape.Found, { need: "search", avoid: others, timeout: "10 minutes", keep: (v) => E.sources(v, goal) });
   }));
   const answering = yield* Effect.cached(Effect.gen(function* () {
     if (auto) yield* sizing;
@@ -136,6 +137,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   const tries = (lead) => Effect.all((lead.value.tests ?? []).slice(0, HELPERS).map((t, i) => Effect.gen(function* () {
     const r = yield* read(`try ${i + 1}`, "worker", `Helper ${i + 1}`, B.tryOut({ test: t, goal, decision: lead.value.decision }), Shape.Tried, { difficulty: "hard", timeout: "12 minutes", say: (v) => v.found });
     if (r.value?.worktree) theirs.add(r.value.worktree);
+    if (r.value) yield* code(`note try ${i + 1}`, async () => jot({ ...E.experiment(t, r.value, lead.value.decision), model: r.m.id, from: [N.idOf("goal", N.flat(goal, 400))] }));
     const { result = "unclear", weight, found } = r.value ?? {};
     // A toy test can't speak against a method, and neither can it show that the method works.
     const tiny = weight === "thin" && result !== "unclear";
@@ -236,7 +238,8 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
       openFindings: wrong, notes, unproven, answer,
     };
     const sure = ok && !unproven.length;
-    jot({ kind: "decision", text: d.decision, why: clip(`${d.why}${sure ? "" : ` Not shown: ${[...wrong, ...open.map((c) => c.text), ...unproven].join("; ")}`}`, 600), by: "the council", proven: sure });
+    jot({ kind: "decision", text: d.decision, why: clip(`${d.why}${sure ? "" : ` Not shown: ${[...wrong, ...open.map((c) => c.text), ...unproven].join("; ")}`}`, 600), by: "the council", proven: sure, model: lead.m.id,
+      ...E.answer({ goal, answer, unproven, ok, sure }), from: N.own(root).filter((n) => n.run === id && ["goal", "source", "experiment"].includes(n.kind)).map((n) => n.id) });
     try { const first = folder(root) === "none"; if (share(root, root, id)) notes.push(`New notes are in ${FOLDER}. They go along with your next commit.${first ? ` ${FIRST}` : ""}`); } catch (e) { notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
     log({ type: "phase", phase: "done", plain: "Finished." });
     log({ type: "end", ...out, plain: `${sure ? "" : ok ? "Not everything is confirmed yet. " : "Part of this did not hold. "}${simple?.answer ?? d.decision}` });

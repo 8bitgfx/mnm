@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { readText } from "./files.mjs";
-import { aboutMnm, bookFile, flat, history, idOf, KINDS, own } from "./notes.mjs";
+import { aboutMnm, bookFile, ENDS, flat, history, idOf, KINDS, own } from "./notes.mjs";
 import { scrub } from "./scrub.mjs";
 import { git } from "./shell.mjs";
 
@@ -15,12 +15,17 @@ export const FOLDER = "mnm-notes";
 const MARK = "MnM notes.";
 const HEAD = `${MARK} What AI runs on this project found out, one note on each line: when | what | the note | why, files, from, run.
 goal: what the user wanted. decision: decided. deadend: tried, did not work. gotcha: watch out. result: how a run ended. open: left open.
+plan, experiment, source (found by a Scout): as they say, and end: how it ended.
 "forget" takes an earlier note back, "dispute" says it may be wrong. Made by a program: please add and remove whole files only.
 `;
 const NAME = /^\d{4}-\d\d-\d\d-[\w-]{1,40}\.txt$/;
 const DAY = 86400000;
-/** A rule is an order, so it never leaves this computer, and none is taken from a repository. */
-const travels = (kind) => kind !== "rule" && Object.hasOwn(KINDS, kind);
+/**
+ * A rule is an order, so it never leaves this computer, and none is taken from a repository. Work and mistakes that were
+ * fixed stay too: git tells that story already. Full texts never travel, only the lines.
+ */
+const STAYS = new Set(["rule", "work", "mistake"]);
+const travels = (kind) => !STAYS.has(kind) && Object.hasOwn(KINDS, kind);
 /** A time that can be true. One from the far future would win from everybody, for ever. */
 const isTime = (at) => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(at) && Date.parse(at) < Date.now() + DAY;
 
@@ -52,7 +57,7 @@ export async function inCommit(dir, commit) {
 const pack = (s) => s.replace(/\|/g, "\\|"), unpack = (s) => s.replace(/\\\|/g, "|");
 const inside = (f) => !/^[\\/~]|^[a-z]:|(^|[\\/])\.\.([\\/]|$)|, /i.test(f) && flat(f, 300) === f;
 const asLine = (r) => [
-  r.at, r.op ? `${r.op} ${r.kind}` : r.kind, r.text, r.why && `why: ${r.why}`, r.files?.length && `files: ${r.files.join(", ")}`, r.by && `from: ${r.by}`, r.run && `run: ${r.run}`,
+  r.at, r.op ? `${r.op} ${r.kind}` : r.kind, r.text, r.why && `why: ${r.why}`, r.files?.length && `files: ${r.files.join(", ")}`, r.by && `from: ${r.by}`, r.run && `run: ${r.run}`, r.end && `end: ${r.end}`,
 ].filter(Boolean).map(pack).join(" | ");
 
 /** Null for anything that isn't a note as we write them. */
@@ -60,8 +65,8 @@ function parse(line) {
   if (line.length > 5000) return null;
   const [at = "", what = "", text = "", ...more] = line.trim().split(" | ").map(unpack), m = /^(?:(forget|dispute) )?([a-z]+)$/.exec(what);
   if (!isTime(at) || !m || !travels(m[2]) || !flat(text, 400)) return null;
-  const got = Object.fromEntries(more.map((x) => /^(why|files|from|run): (.*)$/.exec(x)).filter(Boolean).map((x) => [x[1], x[2]]));
-  const row = { at, op: m[1], kind: m[2], text: flat(text, 400), why: flat(got.why, 300) || undefined, by: flat(got.from, 80) || "somebody" };
+  const got = Object.fromEntries(more.map((x) => /^(why|files|from|run|end): (.*)$/.exec(x)).filter(Boolean).map((x) => [x[1], x[2]]));
+  const row = { at, op: m[1], kind: m[2], text: flat(text, 400), why: flat(got.why, 300) || undefined, by: flat(got.from, 80) || "somebody", end: Object.hasOwn(ENDS, got.end ?? "") ? got.end : undefined };
   return { ...row, id: idOf(row.kind, row.text), files: (got.files ?? "").split(", ").filter((f) => f && inside(f)).slice(0, 8), run: /^[\w.-]{1,64}$/.test(got.run) ? got.run : "shared" };
 }
 
@@ -148,12 +153,12 @@ export function share(root, dir = root, name = crypto.randomBytes(4).toString("h
   const state = isOn(root) && folder(dir);
   if (!state || state === "theirs") return 0;
   // What waits in the user's folder for their next commit counts as shared too.
-  const there = digest([...new Set([root, dir])]), mine = own(root).filter((n) => travels(n.kind) && !aboutMnm(n)), { forgets, disputes } = saidHere(root, there), standing = new Set(), rows = [];
+  const there = digest([...new Set([root, dir])]), mine = own(root).filter((n) => travels(n.kind) && !n.here && !aboutMnm(n)), { forgets, disputes } = saidHere(root, there), standing = new Set(), rows = [];
   for (const n of mine) {
     const id = idThere(root, n), k = there.get(id);
     standing.add(id);
     if (k && !(gone(k) && n.at > k.forgotten)) continue;
-    rows.push({ at: n.at, kind: n.kind, text: clean(root, n.text, 400), why: clean(root, n.why, 300), files: n.files.filter((f) => inside(f) && scrub(f, root) === f), by: clean(root, n.by, 80), run: n.run });
+    rows.push({ at: n.at, kind: n.kind, text: clean(root, n.text, 400), why: clean(root, n.why, 300), files: n.files.filter((f) => inside(f) && scrub(f, root) === f), by: clean(root, n.by, 80), run: n.run, end: n.end });
   }
   for (const [id, f] of forgets) {
     const k = there.get(id);

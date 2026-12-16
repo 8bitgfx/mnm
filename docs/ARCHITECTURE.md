@@ -37,6 +37,8 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | what the panel says | Settings: `swarm/panel/src/options.ts`. Why a run ended: `ended.ts`. Why one didn't start: `failed.ts`. The version: `uptodate.ts`. Reports on MnM: `reports.ts` |
 | the swarm's panel | `swarm/panel/src/`. `PanelBody.tsx` is the whole screen |
 | what the panel does with an odd or older event | `swarm/panel/src/tidy.ts` mends it or leaves it out; `Guard.tsx` catches what can't be drawn |
+| the library in the panel | `swarm/panel/src/Library.tsx`; groups, search and links are `shelf.ts` |
+| what agents are suggested to read, and when | `suggest` in `swarm/mnm/shelf.mjs`; where it shows: `hint` in `kit.mjs` |
 | the list of earlier jobs | `swarm/panel/src/History.tsx` |
 | what a research reviewer checks | `skills/mnm/agents/<role>.md` |
 | the rules for a field | `skills/mnm/domains/<field>/DOMAIN.md` |
@@ -70,7 +72,8 @@ swarm/
 
 | `swarm/mnm/` | |
 | :--- | :--- |
-| The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `explain` (the outcome in plain words), `spend` (tokens, context and what they are worth, for each model), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook), `share` (notes in the project's own repo), `rules` (the user's standing rules, kept in the notebook), `persist` (why something stopped and what to do), `able` (is there an AI for every role), `launch` (starts a run in T3 Code), `wake` (tells the agent that started it that it ended), `watch` (sets paused runs going again), `versions` (several versions of the workflow side by side in T3 Code) |
+| The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `explain` (the outcome in plain words), `spend` (tokens, context and what they are worth, for each model), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook), `entries` (what a run writes in it), `share` (notes in the project's own repo), `rules` (the user's standing rules, kept in the notebook), `persist` (why something stopped and what to do), `able` (is there an AI for every role), `launch` (starts a run in T3 Code), `wake` (tells the agent that started it that it ended), `watch` (sets paused runs going again), `versions` (several versions of the workflow side by side in T3 Code) |
+| The library | `library` (finding, reading and suggesting, for agents and the panel), `shelf` (the word index and the ranking), `reading` (who was told or opened what), `thread` (what an agent wrote and opened lately, from T3 Code's data) |
 | Checking | `gates` (the project's checks), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
 | Models | `router` (picks), `providers` (what is usable, quota), `local` (models on the user's own computer), `scores` and `benchmarks` (how good) |
 | Improving MnM | `improve` (the list of problems and wishes), `evolve` (when MnM rethinks itself, and the numbers of its last runs), `privacy` (the gate before anything becomes public), `scrub` (keys and folders out of a text) |

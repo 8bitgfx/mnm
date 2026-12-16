@@ -1,3 +1,4 @@
+import { tidyEntries } from "./shelf";
 import { tidySpend } from "./tidy";
 import type { FirstRun, ModelsResponse, Report, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
 
@@ -71,6 +72,9 @@ export const api = {
   /** `always`: it is a rule for every run of this project. */
   tell: (base: string, id: string, to: string, text: string, always = false) =>
     call<unknown>(base, `/api/runs/${enc(id)}/tell`, { method: "POST", ...json({ to, text, always }) }),
+  library: (base: string, project: string) => call<unknown>(base, `/api/library?project=${enc(project)}`).then(tidyEntries),
+  libraryEntry: (base: string, project: string, id: string) =>
+    call<{ full?: string }>(base, `/api/library?project=${enc(project)}&id=${enc(id)}`),
   rules: (base: string, project: string) => call<{ rules: Rule[] }>(base, `/api/rules?project=${enc(project)}`),
   addRule: (base: string, project: string, text: string) =>
     call<{ rules: Rule[] }>(base, "/api/rules", { method: "POST", ...json({ project, text }) }),

@@ -10,6 +10,7 @@ import { benchmarksFor } from "./mnm/benchmarks.mjs";
 import { checkSettings, configFile, home, loadConfig, merge } from "./mnm/config.mjs";
 import { jsonLines } from "./mnm/files.mjs";
 import { firstRun } from "./mnm/firstrun.mjs";
+import { entry, overview } from "./mnm/library.mjs";
 import { paused, readModels, statuses, usageNote } from "./mnm/providers.mjs";
 import { launch } from "./mnm/launch.mjs";
 import { rootOf, startable } from "./mnm/repo.mjs";
@@ -434,6 +435,11 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
       const { from } = await body(req);
       picking ??= pickFolder(typeof from === "string" ? from : null).finally(() => { picking = null; }); // one window at a time
       send(res, 200, { path: await picking });
+    },
+    "GET /api/library": async (req, res) => {
+      const q = new URL(req.url, "http://127.0.0.1").searchParams, root = await bookOf(q.get("project")), id = q.get("id");
+      if (!id) return send(res, 200, { project: root, entries: overview(root) });
+      send(res, 200, entry(root, id) ?? fail(404, "That isn't in the library any more"));
     },
     "GET /api/rules": async (req, res) => sendRules(res, await bookOf(new URL(req.url, "http://127.0.0.1").searchParams.get("project"))),
     "POST /api/rules": changeRules((root, b) => addRule(root, typeof b.text === "string" ? b.text : "")),

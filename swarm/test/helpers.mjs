@@ -14,7 +14,7 @@ export const folder = (files) => {
 /** The same, as a git project with one commit. */
 export const repo = (files) => {
   const d = folder(files);
-  for (const a of [["init", "--quiet"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "x"]]) execFileSync("git", a, { cwd: d });
+  for (const a of [["init", "--quiet"], ["config", "core.autocrlf", "false"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "x"]]) execFileSync("git", a, { cwd: d });
   return d;
 };
 export const model = (id, left, extra = {}) => {

@@ -9,7 +9,7 @@ import { rarity, stems } from "./words.mjs";
 const LANG = {
   js: "js", mjs: "js", cjs: "js", jsx: "js", ts: "js", mts: "js", cts: "js", tsx: "js", py: "py", go: "go", rs: "rs", lua: "lua", luau: "lua",
 };
-const langOf = (f) => LANG[f.split(".").pop().toLowerCase()];
+export const langOf = (f) => LANG[f.split(".").pop().toLowerCase()];
 const SKIP = /(^|\/)(node_modules|vendor|dist|build|out|\.next|coverage|__pycache__)\/|\.min\.|\.d\.ts$|\.generated\./;
 
 // ---- finding functions
@@ -102,9 +102,10 @@ export function symbols(file, text) {
   return out;
 }
 
+/** The project's own files that `fits`: nothing built, downloaded or ignored. */
+export const listed = async (dir, fits) => (await git(dir, "ls-files", "-co", "--exclude-standard")).split("\n").filter((f) => fits(f) && !SKIP.test(f));
 export async function sources(dir) {
-  const all = (await git(dir, "ls-files", "-co", "--exclude-standard")).split("\n");
-  return all.filter((f) => langOf(f) && !SKIP.test(f)).slice(0, 6000).flatMap((f) => {
+  return (await listed(dir, langOf)).slice(0, 6000).flatMap((f) => {
     try { return [[f, fs.readFileSync(path.join(dir, f), "utf8")]]; } catch { return []; } // listed by git, but deleted
   });
 }
