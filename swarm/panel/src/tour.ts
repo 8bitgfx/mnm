@@ -6,7 +6,7 @@ import type { FirstRun, Mode, ModelInfo, ModelsResponse, SwarmConfig } from "./t
 
 /** new: never seen. open: on screen. later: skipped halfway. done: went through it. */
 export type Tour = "new" | "open" | "later" | "done";
-const ORDER = ["t3", "ais", "work", "reviewers", "upkeep", "go"] as const;
+const ORDER = ["t3", "ais", "reviewers", "habits", "go"] as const;
 export type StepId = (typeof ORDER)[number];
 
 /** Comes by itself only for somebody new, or to go on after a reload. Never over a run, unless asked for. */
@@ -56,6 +56,12 @@ export function emptyRoles(config: SwarmConfig, usable: ReadonlyArray<ModelInfo>
   const roles = [["council", config.roles.council], ["reviewers", config.roles.reviewer ?? config.roles.council], ["managers", config.roles.manager], ["workers", config.roles.worker]] as const;
   return roles.filter(([, list]) => !usable.some((m) => allows(list, m))).map(([name]) => name);
 }
+
+/** Two of them for the picture, from different companies when there are. */
+export const pair = (models: ReadonlyArray<string>) => {
+  const of = (m: string) => brandOf(m)?.id ?? m, other = models.find((m) => of(m) !== of(models[0]!));
+  return models.length ? [models[0]!, ...(other ?? models[1] ? [(other ?? models[1])!] : [])] : [];
+};
 
 export const companies = (models: ReadonlyArray<string>) => new Set(models.map((m) => brandOf(m)?.id ?? m)).size;
 

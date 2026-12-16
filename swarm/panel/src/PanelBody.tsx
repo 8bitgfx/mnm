@@ -134,7 +134,8 @@ export function PanelBody() {
         ) : null}
         {news && !down ? <p className="m-when">{news}</p> : null}
       </div>
-      <Compose runId={runId} onChooseProject={() => setSheet("project")} onSettings={() => setSheet("next")} />
+      {/* One thing at a time: the box for a job comes with the last step. */}
+      {touring && at !== "go" ? null : <Compose runId={runId} onChooseProject={() => setSheet("project")} onSettings={() => setSheet("next")} />}
       {sheet === "project" ? (
         <Projects
           selected={chosen ?? host.current}

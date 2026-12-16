@@ -120,7 +120,7 @@ click("in Settings every outcome is in sight", {}, async (m, page) => {
   for (let i = 0; i < 2; i++) { // removed, and then meant after all
     await page.type("Tell us about MnM", idea);
     await page.click("Note");
-    await page.sees("It stays on this computer");
+    await page.sees("You see it here before anything is sent");
     await page.click(idea, { only: ".m-row" });
     if (!i) await page.click("Remove", { only: ".m-report button" });
   }
