@@ -292,6 +292,8 @@ export interface ModelInfo {
   readonly provider?: string;
   readonly family?: string;
   readonly free?: boolean;
+  /** It runs on the user's own computer or network: is it on right now? */
+  readonly local?: "on" | "off";
   readonly efforts?: ReadonlyArray<string>;
 }
 export interface Pick {
@@ -309,7 +311,7 @@ export interface ModelsResponse {
 
 export interface SwarmConfig {
   readonly mode?: Mode;
-  readonly roles: { council: string[]; reviewer?: string[]; manager: string[]; worker: string[] };
+  readonly roles: { council: string[]; reviewer?: string[]; manager: string[]; worker: string[]; explainer?: string[] };
   readonly effort: {
     council: string;
     manager: string;

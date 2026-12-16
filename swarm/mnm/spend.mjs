@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { t3Home } from "./config.mjs";
 import { jsonLines, parseJson, readJson, readText } from "./files.mjs";
+import { localProviders } from "./local.mjs";
 import { runFile } from "./runs.mjs";
 
 const data = (file) => path.join(t3Home(), "userdata", file);
@@ -32,6 +33,7 @@ function prices() {
 
 /** "opencode/deepseek-v4-flash-free" and "gemini-4-neon-xhigh" are priced as the model they are. Null when nobody lists it. */
 export function priceOf(model, by = prices()) {
+  if (Object.hasOwn(localProviders(), String(model ?? "").replace(/^[^/]*:/, "").split("/")[0])) return { input_cost_per_token: 0, output_cost_per_token: 0 }; // on their own computer
   const name = String(model ?? "").toLowerCase().replace(/^.*[/:]/, "").replace(/\[.*$/, "");
   if (name.endsWith("-free")) return { input_cost_per_token: 0, output_cost_per_token: 0 };
   return by.get(name) ?? by.get(name.replace(/-(minimal|low|medium|high|xhigh|max)$/, "")) ?? null;

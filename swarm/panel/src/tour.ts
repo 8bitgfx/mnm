@@ -1,6 +1,6 @@
 // The first-run screen's rules: which steps there are, what is already picked, and when it shows. No components here.
 import { brandOf } from "./brands";
-import { isOff, LEVELS, matches, providerOf, slug } from "./options";
+import { allows, isOff, LEVELS, matches, providerOf, slug } from "./options";
 import type { DeepPartial } from "./save";
 import type { FirstRun, Mode, ModelInfo, ModelsResponse, SwarmConfig } from "./types";
 
@@ -44,8 +44,7 @@ export function suggest(first: FirstRun, config: SwarmConfig, models: ModelsResp
 
 /** The reviewers as plain model names, best first, the way they are listed now. */
 export function reviewersNow(config: SwarmConfig, usable: ReadonlyArray<ModelInfo>): string[] {
-  const names = usable.map((m) => slug(m.id));
-  return [...new Set((config.roles.reviewer ?? config.roles.council).flatMap((p) => names.filter((m) => matches(p, m))))];
+  return [...new Set((config.roles.reviewer ?? config.roles.council).flatMap((p) => usable.filter((m) => allows([p], m)).map((m) => slug(m.id))))];
 }
 
 /** Research only reads reviewers that were picked, by plain name. */
@@ -55,7 +54,7 @@ export const reviewersPicked = (first: FirstRun, config: SwarmConfig) =>
 /** The roles that nobody who is on may do. A job that needs one can't start. */
 export function emptyRoles(config: SwarmConfig, usable: ReadonlyArray<ModelInfo>): string[] {
   const roles = [["council", config.roles.council], ["reviewers", config.roles.reviewer ?? config.roles.council], ["managers", config.roles.manager], ["workers", config.roles.worker]] as const;
-  return roles.filter(([, list]) => !usable.some((m) => list.some((p) => matches(p, slug(m.id)) || matches(p, m.id)))).map(([name]) => name);
+  return roles.filter(([, list]) => !usable.some((m) => allows(list, m))).map(([name]) => name);
 }
 
 export const companies = (models: ReadonlyArray<string>) => new Set(models.map((m) => brandOf(m)?.id ?? m)).size;

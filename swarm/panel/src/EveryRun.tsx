@@ -5,7 +5,7 @@ import { Fragment, useState } from "react";
 import { modelName } from "./brands";
 import { Group, Name, Reasoning, Segment, Steps } from "./Choices";
 import { useHost } from "./host";
-import { FREE_INFO, isOff, matches, MODE_INFO, modeOf, MODES, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
+import { about, allows, FREE_INFO, isOff, matches, MODE_INFO, modeOf, MODES, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
 import { Improve } from "./Improve";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";
@@ -21,6 +21,7 @@ const ROLES = [
   { id: "reviewer", name: "Reviewers" },
   { id: "manager", name: "Managers" },
   { id: "worker", name: "Workers" },
+  { id: "explainer", name: "Explainer" },
 ] as const;
 const ROLES_INFO: Info = {
   text: "Which models may do which job. For each task MnM picks the best one by benchmarks, price, speed and what you have left.",
@@ -29,6 +30,7 @@ const ROLES_INFO: Info = {
     ["Reviewers", REVIEWERS_INFO.text],
     ["Managers", "The Questioner, the Scout and the Dispatcher. In a build also those who split parts into tasks, check them, write the hidden tests, try to beat a score and take over a failed task."],
     ["Workers", "Do the tasks, and fix what the checks and the reviewers find."],
+    ["Explainer", "Says the outcome in plain words. Pick nobody and MnM takes a model on your own computer when one is on, or else a cheap worker."],
   ],
 };
 
@@ -103,7 +105,7 @@ export function EveryRun({ models, config, onChooseProject }: { models: ModelsRe
                       <AiLogo model={m.id} size={26} />
                       <span className="grow">
                         {modelName(m.id)}
-                        {m.free ? <small>Free</small> : null}
+                        {about(m) ? <small>{about(m)}</small> : null}
                       </span>
                       <Switch
                         on={active.includes(m)}
@@ -135,10 +137,9 @@ export function EveryRun({ models, config, onChooseProject }: { models: ModelsRe
       <Group name="Models per role" info={ROLES_INFO} />
       <div className="m-list">
         {ROLES.map((r) => {
-          const list = config.roles[r.id] ?? config.roles.council;
-          const allowed = usable.filter((m) =>
-            list.some((p) => matches(p, slug(m.id)) || matches(p, m.id)),
-          );
+          const auto = r.id === "explainer"; // with nobody picked, MnM chooses
+          const list = config.roles[r.id] ?? (auto ? [] : config.roles.council);
+          const allowed = usable.filter((m) => allows(list, m));
           const open = role === r.id;
           return (
             <Fragment key={r.id}>
@@ -150,7 +151,7 @@ export function EveryRun({ models, config, onChooseProject }: { models: ModelsRe
               >
                 <span className="grow">
                   {r.name}
-                  {allowed.length ? null : <small>Nobody who is on may do this</small>}
+                  {allowed.length ? null : <small>{auto ? "MnM picks" : "Nobody who is on may do this"}</small>}
                 </span>
                 <span className="m-stack">
                   {allowed.slice(0, 4).map((m) => (
@@ -170,9 +171,9 @@ export function EveryRun({ models, config, onChooseProject }: { models: ModelsRe
                         role="checkbox"
                         aria-checked={yes}
                         className="m-row"
-                        disabled={yes && allowed.length === 1}
+                        disabled={yes && allowed.length === 1 && !auto}
                         onClick={() => {
-                          const next = toggleModel(list, slugs, slug(m.id));
+                          const next = toggleModel(list, slugs, slug(m.id), yes);
                           // Research reads these too, and only knows plain names.
                           save({ roles: { [r.id]: r.id === "reviewer" ? plainList(next, slugs) : next } });
                         }}
@@ -180,7 +181,7 @@ export function EveryRun({ models, config, onChooseProject }: { models: ModelsRe
                         <AiLogo model={m.id} size={26} />
                         <span className="grow">
                           {modelName(m.id)}
-                          {m.free ? <small>Free</small> : null}
+                          {about(m) ? <small>{about(m)}</small> : null}
                         </span>
                         <CheckIcon className="m-tick" />
                       </button>

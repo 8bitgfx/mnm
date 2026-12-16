@@ -102,7 +102,7 @@ const models = () => ({
     { id: "antigravity", name: "Antigravity", quota: { left: 35 } },
     { id: "opencode", name: "OpenCode", quota: null },
   ].map((p) => ({ ...p, enabled: config.providers[p.id] !== false })),
-  models: [row(O), row(S5), row(G), row(A), row(D, true), row(K)],
+  models: [row(O), row(S5), row(G), row(A), row(D, true), row(K), { ...row("opencode:llamacpp/qwen3.5-9b"), local: "off" }],
   picks: { council: [pick(O), pick(G)], manager: [pick(S5), pick(G)], easy: [pick(D), pick(K)], medium: [pick(D)], hard: [pick(S5), pick(A)] },
 });
 

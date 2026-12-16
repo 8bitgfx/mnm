@@ -57,7 +57,7 @@ Settings > Every run > Default mode picks which of the two a new job starts as. 
 - **Finished is not verified.** A grey tick means somebody is done. A green shield means the work passed a check that code or another AI ran. A red cross means it failed or didn't hold.
 - **Rest the pointer on an AI** to see its objective and the tool it is using right now (inside T3 Code).
 - **Details**, the list button on top, holds the steps, every check with its proof, what didn't work, who disagreed and how it ended, and what each AI used.
-- **Simple or Full.** An outcome opens in plain words: what to do, why, how sure it is, what next. **Full** has every reason, how it was tested and what was not chosen. A cheap AI, the Explainer, writes the simple version from the finished answer; it decides nothing. Switch it off under Settings > Every run > Explain it simply. Have a model on your own computer? Add its server to OpenCode (`providers` in `~/.config/opencode/opencode.json`, with a `baseURL` on `127.0.0.1`) and the Explainer uses it, for free, whenever it is on. It gets no other work unless you name it with `--models`.
+- **Simple or Full.** An outcome opens in plain words: what to do, why, how sure it is, what next. **Full** has every reason, how it was tested and what was not chosen. A cheap AI, the Explainer, writes the simple version from the finished answer; it decides nothing. Switch it off under Settings > Every run > Explain it simply. Who writes it: Settings > Models per role > Explainer.
 - **Tokens and cost.** For the whole run and for each AI: tokens, how full its context is, and what it is worth at API prices. With a subscription you don't pay that amount. The numbers are T3 Code's own.
 
 ## Talk to the team
@@ -118,6 +118,20 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it. The research skill uses it too once you have picked them (or tapped **Use these for research too**), unless you named models for that skill.
 
 To switch a model off for good, open Settings > Every run > Providers, tap the provider and flip the model's switch (`off` in `swarm.json`).
+
+## Models on your own computer
+
+Anything OpenCode can reach works: Ollama, LM Studio and vLLM are found by OpenCode itself, and any other server goes into `~/.config/opencode/opencode.json`:
+
+```json
+{ "providers": { "llamacpp": { "package": "@opencode/ai/providers/openai-compatible", "settings": { "baseURL": "http://127.0.0.1:8088/v1" },
+  "models": { "my-model": { "limit": { "context": 32768, "output": 4096 }, "capabilities": { "tools": true } } } } } }
+```
+
+- The Explainer uses it by itself whenever it is on: free and private.
+- For any other work, tick it under Settings > Models per role, or name it with `--models`. A pattern such as `*deepseek*` never means a local model.
+- Switched off? MnM looks before it asks, and gives the work to somebody else who may do it. If nobody else may, it says so before the job starts.
+- OpenCode needs room for its own instructions: give the server at least 32,000 tokens of context.
 
 ## Updates
 

@@ -51,14 +51,15 @@ const TURNS = { user: 5, lead: 8 };
 
 async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need) {
   const config = effort ? { ...base, effort: { ...base.effort, [kindOf(role)]: effort } } : base;
-  return rank({ role, difficulty, need, avoidFamilies, exclude, config, models: readModels(), aa: await loadBenchmarks(), record: readRecord() });
+  return rank({ role, difficulty, need, avoidFamilies, exclude, config, models: await awake(readModels()), aa: await loadBenchmarks(), record: readRecord() });
 }
 
-/** A model on the user's own computer when one is on, otherwise a cheap one that writes well enough. Null when there is none. */
+/** The user's pick; or a model on their own computer when one is on; or a cheap one that writes well enough. Null when there is none. */
 const pickExplainer = (config) => (name, not) => code(name, async () => {
-  const mine = readModels().filter((m) => m.local && !not.includes(m.id) && config.providers[m.instanceId] !== false);
-  const own = mine.length ? rank({ role: "worker", models: await awake(mine), config: { ...config, only: config.only?.length ? config.only : mine.map((m) => m.id) } }) : [];
-  return choose(own) ?? choose(await ranked(config, "worker", "medium", [], not)) ?? null;
+  const mine = readModels().filter((m) => m.local).map((m) => m.id), list = config.roles.explainer ?? [];
+  const own = list.length ? list : config.only?.length ? [] : mine;
+  return (own.length ? choose(await ranked({ ...config, roles: { ...config.roles, explainer: own } }, "explainer", "medium", [], not)) : null)
+    ?? choose(await ranked(config, "worker", "medium", [], not)) ?? null;
 });
 
 const swarm = Effect.fn(function* (payload, run) {

@@ -20,6 +20,7 @@ export const DEFAULTS = {
     reviewer: COUNCIL, // checks: Reviewer, Referee, Judge. Follows the council until the user picks. The research skill uses that pick too
     manager: ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon", "gemini-4-carbon", "*astra*"],
     worker: ["*deepseek*", "claude-sonnet-5-5", "claude-haiku-5-5", "*sol*"],
+    explainer: [], // says the outcome in plain words. Empty: a model on the user's own computer when one is on, or else a cheap worker
   },
   // How hard each role thinks, whatever the size of the job. The panel calls it Reasoning level. "auto" everywhere lets the Dispatcher pick one of LEVELS.
   effort: { council: "max", manager: "high", worker: { easy: "low", medium: "medium", hard: "high" } },
@@ -68,7 +69,7 @@ const percent = (v) => typeof v === "number" && v >= 0 && v <= 100;
 const switches = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && bool(x));
 const ALLOWED = {
   mode: (v) => ["plan", "build"].includes(v),
-  roles: { council: list, reviewer: list, manager: list, worker: list },
+  roles: { council: list, reviewer: list, manager: list, worker: list, explainer: list },
   effort: { council: str(20), manager: str(20), worker: { easy: str(20), medium: str(20), hard: str(20) } },
   quotaFloor: { council: percent, manager: percent, worker: percent },
   providers: switches,

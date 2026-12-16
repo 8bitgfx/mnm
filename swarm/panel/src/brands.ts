@@ -52,8 +52,8 @@ export function modelName(id: string | null | undefined): string {
   if (!id) return "AI";
   const slug = (id.slice(id.indexOf(":") + 1).split("/").pop() ?? id).replace(/-free$/, "").replace(/^claude-/, "");
   return slug
-    .replace(/(\d)-(\d)/g, "$1.$2")
+    .replace(/(\d)-(\d)(?!\d*b\b)/g, "$1.$2") // 4-5 is a version, 3.5-9b a size
     .split("-")
-    .map((w) => WORDS[w] ?? w.charAt(0).toUpperCase() + w.slice(1))
+    .map((w) => WORDS[w] ?? (/^\d+b$/.test(w) ? w.toUpperCase() : null) ?? w.charAt(0).toUpperCase() + w.slice(1))
     .join(" ");
 }

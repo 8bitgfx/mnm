@@ -22,6 +22,8 @@ export function lacking({ config, models, all }) {
   for (const { role, first } of needed(config)) {
     if (rank({ role, config, models }).length) continue;
     const allowed = rank({ role, config, models: all.map((m) => ({ ...m, quota: null })) }).length > 0;
+    const asleep = allowed && rank({ role, config, models: all.filter((m) => m.local) })[0];
+    if (asleep) return `${asleep.name ?? asleep.model} on your computer is switched off, and nobody else may do the work of ${NAME[role]}. Start it, or choose others in Settings, under Models per role.`;
     if (!allowed) {
       return byHand ? "None of the AIs picked for this job can be used. Pick others in Settings, under Next run only."
         : `No AI for ${NAME[role]} is switched on. Switch one on in Settings, or choose others under Models per role.`;

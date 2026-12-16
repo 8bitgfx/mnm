@@ -20,6 +20,7 @@ import { note, runFile, runsDir } from "./mnm/runs.mjs";
 import { loadBenchmarks, readRecord, saveScoresKey } from "./mnm/scores.mjs";
 import { setSharing, sharing } from "./mnm/share.mjs";
 import { t3Async, workflowsOn } from "./mnm/t3.mjs";
+import { awake } from "./mnm/local.mjs";
 import { keep, OWN_WORDS, tell, waitingFor } from "./mnm/talk.mjs";
 import { spend } from "./mnm/spend.mjs";
 import { resume, watchRuns } from "./mnm/watch.mjs";
@@ -63,10 +64,10 @@ export function saveConfig(body) {
 }
 
 /** Settings for one run. Says so now, not minutes into the run, when a role has nobody to do its work. */
-export function runOptions(options) {
+export async function runOptions(options) {
   if (options == null) return undefined;
   checkSettings(options);
-  const problem = lacking({ config: merge(loadConfig(), options), models: readModels(), all: readModels({ used: true }) });
+  const problem = lacking({ config: merge(loadConfig(), options), models: await awake(readModels()), all: readModels({ used: true }) });
   if (problem) advise(problem);
   return options;
 }
@@ -213,17 +214,18 @@ async function models() {
   const config = loadConfig();
   let all = [];
   try { all = readModels(); } catch {}
+  const up = new Set((await awake(all)).map((m) => m.id));
   const bench = await loadBenchmarks(), record = readRecord();
   const own = (m) => {
     const rows = Object.entries(record).filter(([k]) => k.startsWith(`${m.id}|`)).map(([, r]) => r);
     return rows.length ? { n: rows.reduce((n, r) => n + r.n, 0), passed: rows.reduce((n, r) => n + r.passed, 0) } : null;
   };
-  const pick = (role, difficulty) => rank({ role, difficulty, config, models: all, aa: bench, record }).slice(0, 4)
+  const pick = (role, difficulty) => rank({ role, difficulty, config, models: all.filter((m) => up.has(m.id)), aa: bench, record }).slice(0, 4)
     .map((r) => ({ id: r.id, score: Math.round(r.score * 1000) / 1000, effort: r.effort, why: r.why }));
   return {
     providers: providers(config),
     models: all.map((m) => ({
-      id: m.id, name: m.name, provider: m.instanceId, family: m.family, free: m.free, efforts: m.efforts, quota: m.quota,
+      id: m.id, name: m.name, provider: m.instanceId, family: m.family, free: m.free, ...(m.local && { local: up.has(m.id) ? "on" : "off" }), efforts: m.efforts, quota: m.quota,
       benchmarks: benchmarksFor(bench, m.model), record: own(m),
     })),
     picks: {
@@ -315,7 +317,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     if (notes != null && (typeof notes !== "string" || notes.length > 50000)) fail(400, "notes must be a string");
     if (!isFolder(project)) advise("This folder isn't there any more. Choose another one.");
     await startable(project).catch((e) => advise(e.message));
-    const input = { project: path.resolve(project), goal, options: runOptions(options), from: "user", ...(notes && { notes }) };
+    const input = { project: path.resolve(project), goal, options: await runOptions(options), from: "user", ...(notes && { notes }) };
     const { run } = await launch(input, { t3 })
       .catch((e) => (workflowsOn() === false ? advise("Turn on Workflows first, in T3 Code's Settings under Labs.") : fail(502, e.message)));
     send(res, 202, { ok: true, run });
