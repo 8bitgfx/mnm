@@ -36,3 +36,11 @@ test("a helper tells the run how much reading it saved, and never starts a log o
     assert.deepEqual(fs.readdirSync(path.dirname(log)), ["abc.jsonl"]);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test("a command handed over in words keeps its quotes", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-kit-")), kit = fileURLToPath(new URL("../mnm/kit.mjs", import.meta.url));
+  try {
+    const out = execFileSync(process.execPath, [kit, "run", "--", "node", "-e", "console.log(process.argv[1] + '|' + \"b's\")", "one & two"], { encoding: "utf8", env: { ...process.env, MNM_HOME: home } });
+    assert.match(out, /^one & two\|b's\n/);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

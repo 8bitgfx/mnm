@@ -55,4 +55,4 @@ Note it: `MNM improve note "<what happened>" --did "<...>" --expected "<...>"`. 
 
 ## The outcome
 
-`MNM result <id>` is the short version; `--full` adds each claim, how it was tested and what was not chosen. If it starts with IN PLAIN WORDS, give the user that first, as it is; otherwise the decision. Then whatever is marked FALSE, not confirmed or not proven: never leave that out, and never call it proven. A build is on the branch it names; look at it with `git diff` and leave merging to the user.
+`MNM result <id>` is the short version; `--full` adds each claim, how it was tested, what was not chosen and every step in full. When a build follows, put that in its `--notes`. If it starts with IN PLAIN WORDS, give the user that first, as it is; otherwise the decision. Then whatever is marked FALSE, not confirmed or not proven: never leave that out, and never call it proven. A build is on the branch it names; look at it with `git diff` and leave merging to the user.

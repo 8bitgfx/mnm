@@ -39,6 +39,9 @@ test("a helper written again under another name is reported, old code and differ
   assert.deepEqual(found.map((t) => [t.a.name, t.b.name]), [["attempt", "withRetry"]]);
   assert.deepEqual(twins([...symbols("a.js", RETRY), ...symbols("b.js", OTHER)]), []);
   assert.equal(search([...symbols("a.js", RETRY), ...symbols("b.js", OTHER)], "retry a failing request")[0].name, "withRetry");
+  // What a builder is told it may reuse: one shared word in a comment is chance.
+  const named = (text) => search([...symbols("a.py", "def list_limits():\n    \"\"\"Kept in the checkpoint.\"\"\"\n    pass\n\ndef __init__(checkpoint):\n    pass\n\ndef save_checkpoint(path):\n    pass\n")], text).filter((s) => s.named).map((s) => s.name);
+  assert.deepEqual(named("save each checkpoint and init the rest"), ["save_checkpoint"]);
   assert.deepEqual([...added("+++ b/x.js\n@@ -0,0 +3,2 @@\n+a\n+b\n@@ -9,2 +12,0 @@\n")], [["x.js", [[3, 4]]]]);
 });
 

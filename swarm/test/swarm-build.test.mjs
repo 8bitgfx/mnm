@@ -57,7 +57,7 @@ test("a message reaches the other part before its next job, and a job starts as 
   const { out, t3, events } = await swarm({
     ...sized("normal"),
     lead: () => ({ summary: "Two.", contract: "c", acceptance: [], lanes: [lane("x", []), lane("y", [task("first"), task("slow"), task("next", { needs: ["first"] })])] }),
-    manager: () => ({ tasks: [task("add")], posts: [{ to: "2-y", text: "add now takes three numbers" }] }),
+    manager: () => ({ tasks: [task("add")], posts: [{ to: "2-y", text: `add now takes three numbers. ${"And this too. ".repeat(60)}The last one is optional` }] }),
     "1-x": ({ dir }) => { posted(); return file(dir, "add"); },
     "2-y first 0": async ({ dir }) => { await post; return file(dir, "first"); },
     // Would wait forever if "next" had to wait for the whole wave.
@@ -67,7 +67,7 @@ test("a message reaches the other part before its next job, and a job starts as 
     "2-y fix extra 0": ({ dir }) => file(dir, "extra"),
   }, {}, { replay: true });
   assert.equal(out.ok, true, JSON.stringify(out));
-  assert.match(t3.seen.find((s) => s.name === "2-y next 0").brief, /x manager: add now takes three numbers/);
+  assert.match(t3.seen.find((s) => s.name === "2-y next 0").brief, /x manager: add now takes three numbers[^\n]*The last one is optional/);
   assert.ok(events.some((e) => e.type === "debate" && e.from === "x manager" && e.to === "y manager"));
   assert.equal(t3.seen.find((s) => s.name === "lane check 1-x").thread, "manager 1-x");
 });

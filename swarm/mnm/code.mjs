@@ -131,7 +131,12 @@ export function search(all, text, n = 8) {
   }, 0);
   return all.map((s, i) => ({ ...s, score: score(bags[i]) * (isTest(s.file) ? 0.4 : 1) }))
     .filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, n)
-    .map((x) => ({ ...x, named: stems(`${x.name} ${x.doc}`).some((w) => want.includes(w)) }));
+    .map((x) => ({ ...x, named: fits(x, want) }));
+}
+/** Is this one about the same thing? One shared word in a comment is chance, and names like __init__ say nothing. */
+function fits({ name, doc }, want) {
+  const own = stems(name), both = own.filter((w) => want.includes(w)).length;
+  return !EXPECTED.has(name) && both > 0 && (both > 1 || both === own.length || stems(doc).some((w) => want.includes(w) && !own.includes(w)));
 }
 export const line = (s) => `${s.file}:${s.line} ${s.sig}`;
 
