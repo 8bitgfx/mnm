@@ -24,7 +24,7 @@ const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
  | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--user-away] [--wake] [--wait]\
  | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | stop <run>\
- | notes [<folder>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
+ | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
 
 /** Returns what takes it back. */
 async function install() {
@@ -171,7 +171,7 @@ function rules(args) {
 
 /** What earlier runs noted about a project. */
 async function notes(args) {
-  const id = take(args, "--forget"), turn = take(args, "--share"), root = rootOf(args[0]);
+  const id = take(args, "--forget"), open = take(args, "--open"), turn = take(args, "--share"), root = rootOf(args[0]);
   if (turn) {
     if (!["on", "off"].includes(turn)) throw new Error("--share takes on or off");
     await setSharing(root, turn === "on");
@@ -180,6 +180,11 @@ async function notes(args) {
       : `NOT SHARING NOTES ANY MORE. What is in ${FOLDER}/ stays until you delete it.`);
   }
   const book = N.all(root);
+  if (open) {
+    const n = book.find((x) => x.id === open);
+    if (!n) throw new Error(`No note ${open}`);
+    return console.log([`${N.KINDS[n.kind]}${n.end ? `, ${N.ENDS[n.end]}` : ""}. ${[n.by, n.model, n.run, n.at.slice(0, 10)].filter(Boolean).join(", ")}`, N.fullText(root, n) || [n.text, n.why].filter(Boolean).join("\n\n"), n.from?.length && `Came from: ${n.from.join(", ")}`].filter(Boolean).join("\n\n"));
+  }
   if (id) {
     if (!book.some((n) => n.id === id)) throw new Error(`No note ${id}`);
     if (standing(root).some((r) => r.id === id)) return rules([root, "--remove", id]);
@@ -187,7 +192,7 @@ async function notes(args) {
     share(root);
     return console.log(`FORGOTTEN ${id}`);
   }
-  for (const n of book) console.log(`${n.id}  ${N.KINDS[n.kind]}${n.shared ? " (from the repo, unchecked)" : n.proven ? "" : " (unchecked)"}: ${n.text}${n.why ? ` Why: ${n.why}` : ""}`);
+  for (const n of book) console.log(`${n.id}  ${N.KINDS[n.kind]}${n.end ? `, ${N.ENDS[n.end]}` : ""}${n.shared ? " (from the repo, unchecked)" : n.proven ? "" : " (unchecked)"}: ${n.text}${n.why ? ` Why: ${n.why}` : ""}`);
   console.log(book.length ? `\n${N.bookFile(root)}` : "No notes yet. Runs write them.");
   if (sharing(root).on) console.log(`Shared in this repo, in ${FOLDER}/`);
 }
