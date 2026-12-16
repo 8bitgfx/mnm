@@ -146,9 +146,10 @@ test("the scripts a verdict names are kept with the Lead's, without writing over
       return { verdicts: [{ n: 1, state: "held", how: "mnm-proof/r2.mjs" }], worktree: dir };
     },
   }, {}, plan);
+  const own = fs.readdirSync(out.answer.proof).find((f) => fs.statSync(path.join(out.answer.proof, f)).isDirectory());
   const has = (f) => fs.existsSync(path.join(out.answer.proof, f)) && fs.readFileSync(path.join(out.answer.proof, f), "utf8");
   assert.deepEqual([has("r2.mjs"), has("big.bin")], ["own test", false]);
-  assert.deepEqual([has("a.mjs"), has("referee/a.mjs")], ["process.exit(0)", "mine"]);
+  assert.deepEqual([has("a.mjs"), has(`${own}/a.mjs`)], ["process.exit(0)", "mine"]);
 });
 
 test("a Lead who runs out of time hands over the best answer so far instead of losing it", async () => {
@@ -158,4 +159,21 @@ test("a Lead who runs out of time hands over the best answer so far instead of l
   assert.doesNotMatch(brief("lead"), /30 minutes/); assert.match(brief("lead so far"), /time is up/);
   assert.equal(out.answer.decision, "Use A."); assert.match(out.unproven.join(), /The Lead ran out of time/);
   assert.equal(events.find((e) => e.type === "said" && e.who === "Lead").ok, true);
+});
+
+test("helpers run the Lead's experiments, and only a result against the answer goes back to the Lead", async () => {
+  const lead = ({ dir }) => ({ ...answer([claim("A")], { worktree: dir }), tests: ["One?", "Two?", "Three?", "Four?"].map((ask) => ({ ask, how: "run it" })) });
+  const tried = (result, found) => ({ dir }) => { write(dir, `mnm-proof/${result}.mjs`, result); return { result, found, worktree: dir }; };
+  let settled = "";
+  const { out, names, t3, events } = await swarm({
+    lead, referee: held("held"), "try 1": tried("for", "It took 3 ms."), "try 2": tried("against", "It broke at 10."), "try 3": tried("unclear", "Too noisy."),
+    settle: ({ dir, brief }) => { settled = brief; return { ...answer([claim("A")], { worktree: dir }), rulings: [] }; },
+  }, {}, plan);
+  assert.ok(!names.includes("try 4"), "at most three");
+  assert.match(settled, /Helper 2 \(dispute\)[^\n]*Two\? It broke at 10/); assert.doesNotMatch(settled, /3 ms|Too noisy/);
+  assert.match(t3.seen.find((s) => s.name === "try 1").brief, /What to find out: One\?/);
+  assert.doesNotMatch(t3.seen.find((s) => s.name === "referee").brief, /Four\?/);
+  assert.match(out.notes.join(), /backs the answer: It took 3 ms/); assert.match(out.unproven.join(), /settled nothing: Three\?/);
+  assert.ok(fs.existsSync(path.join(out.answer.proof, "against.mjs")));
+  assert.equal(events.find((e) => e.type === "said" && e.who === "Helper 1").role, "worker");
 });

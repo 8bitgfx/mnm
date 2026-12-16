@@ -211,7 +211,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const ok = r.outcome === "done";
     yield* code(`log ${name}`, async () => {
       log({
-        type: "said", who: label, role: label.endsWith(" manager") ? "manager" : "council", model: m.id, ok,
+        type: "said", who: label, role: label.endsWith(" manager") ? "manager" : role === "worker" ? "worker" : "council", model: m.id, ok,
         text: ok ? r.value : r.reason, thread: r.thread?.threadId,
         ...(ok && o.quiet?.(r.value) && { quiet: true }),
         plain: ok ? o.say?.(r.value) ?? r.value.plain ?? `The ${label} is done.` : `The ${label} could not finish.`,

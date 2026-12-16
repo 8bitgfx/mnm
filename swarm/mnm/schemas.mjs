@@ -39,7 +39,9 @@ const decided = {
   decision: Text, why: Text, claims: list(Claim), rejected: list(S.Struct({ option: Text, why: Text })),
   unsure: list(Text), next: list(Text), worktree: Text,
 };
-export const Decision = talk(decided);
+/** `tests`: experiments for the helpers, so that the Lead doesn't run them. */
+export const Decision = talk({ ...decided, tests: maybe(list(S.Struct({ ask: Text, how: Text }))) });
+export const Tried = talk({ result: S.Literals(["for", "against", "unclear"]), found: Text, worktree: Text });
 export const Final = talk({ ...decided, rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })) });
 export const Tested = talk({
   verdicts: list(S.Struct({ n: S.Number, state: S.Literals(["held", "broken", "unclear"]), how: Text, but: maybe(Text), matters: maybe(S.Boolean) })), worktree: maybe(Text),

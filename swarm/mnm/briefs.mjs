@@ -218,19 +218,21 @@ const DECISION = `- decision: the answer in one or two short sentences, with wha
 - unsure: what nobody here could show, and what would settle it. First what would change the decision.
 - next: at most 4 steps someone can do right away, one sentence each. A step that deletes, overwrites or publishes something, or spends money, starts with "Needs your OK:" and names the way that keeps everything, if there is one.
 - worktree: the output of \`git rev-parse --show-toplevel\`.`;
+const OWN_COPY = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/. Don't commit, push, switch branches or touch other folders.";
 const TRY_IT = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/, so try things out there: a quick test beats an opinion. Don't commit, push, switch branches or touch other folders.";
 
 export const advise = ({ goal, left = [] }) => `You are the Lead of a small council. Settle this, so that someone can act on it today:
 
 ${goal}
 
-Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. Test only what could flip the decision and isn't known yet: one or two quick tests, never a study. Anything that takes longer than a few minutes to find out is not yours to run: it goes in next as the cheapest test, or in unsure. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
+Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. You decide; you don't build or run experiments. A look or a one-line command is fine. What could flip the decision and isn't known yet goes in tests: helpers find it out right away, side by side, and you hear what speaks against your answer. What takes them longer than about ten minutes goes in next as the cheapest test, or in unsure. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
 Measure what the person will notice, in the form they get it. A number on a stand-in (a flat picture of a 3D model, a toy input) doesn't show it: check a few of the real thing too. If the answer changes code or a process, follow it to the end: does a later step undo it?
 ${left.length ? `\n# Left open by earlier runs (only if it matters here)\n${said(left)}\n` : ""}
-${TRY_IT}
+${OWN_COPY}
 
 Return:
-${DECISION}`;
+${DECISION}
+- tests: at most 3 experiments for the helpers, the one that could change most first, each with ask (what to find out, as one question) and how (the quickest way to find out, with the files it needs). They know nothing else. None is fine.`;
 
 /** `only`: the numbers of the claims to check, when the others were already found true. */
 export const disprove = ({ goal, answers, decision, only, fresh = true }) => `${fresh ? "You are the Referee. Another AI answered the question below, and someone will act on it. You have one job: catch what is false in it." : `The Lead changed the answer. Check only ${only?.length ? `claim ${only.join(", ")}` : "what is new"}; the rest you already found true.`}
@@ -265,6 +267,25 @@ export const timeUp = "Your time is up. Test nothing more. Return the verdicts y
 /** Anybody else whose time ran out. Half an answer that says so is worth more than none. */
 export const handOver = "Your time is up. Start nothing new and wait for nothing. Return your best answer from what you know now, and say in it what you didn't get to check.";
 
+/** For a helper: one experiment, and only its result goes back, so that the Lead's head stays clear. */
+export const tryOut = ({ test, goal, decision }) => `You are a helper of a small council. It has to settle this:
+
+${goal.slice(0, 1500)}
+
+Its answer so far: ${decision}
+
+Find out one thing for it, with the quickest experiment that can show it. It may turn out either way.
+- What to find out: ${test.ask}
+- How: ${test.how}. Do it another way if that is quicker and shows the same.
+
+${TRY_IT}
+Put your script in mnm-proof/. Don't judge the rest of the answer and don't start anything that runs longer than a few minutes: then say what a part of it showed.
+
+Return:
+- result: for (the answer still stands with this), against (it speaks against the answer) or unclear
+- found: one or two sentences with the number and the script that shows it
+- worktree: the output of \`git rev-parse --show-toplevel\``;
+
 export const redecide = ({ points, broken, changed }) => `Settle your answer.
 
 # What others said about it
@@ -277,7 +298,7 @@ ${list(broken)}
 ${list(changed)}
 
 Check each point yourself, the others can be wrong, but with a look, not a new study: this should take minutes. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the decision has to change. If a claim the decision stands on is false, change the decision, don't reword the claim. Keep to what is listed here, and keep the text of every other claim word for word: what was already tested then still counts.
-${TRY_IT}
+${OWN_COPY}
 
 Return the whole answer again, plus rulings: one per numbered point with n, stance (agree: you changed the answer, refine: you changed it another way, dispute: it stays) and text: your reason in one sentence.
 ${DECISION}`;

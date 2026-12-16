@@ -42,7 +42,7 @@ const ROLE: Record<string, string> = {
   Judge: "Decides whether the code or the test is wrong",
   "Harsh test writer": "Writes tough tests to catch mistakes",
 };
-const roleOf = (who: string) => ROLE[who] ?? "Leads this part and checks its work";
+const roleOf = (who: string) => ROLE[who] ?? (/^Helper \d/.test(who) ? "Tries one thing out for the Lead" : null) ?? "Leads this part and checks its work";
 const shortName = (who: string) =>
   who === "Harsh test writer" ? "Tester" : who.replace(/\s+manager$/i, "");
 const isManager = (who: string) => /\smanager$/i.test(who);
