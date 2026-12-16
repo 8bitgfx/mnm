@@ -7,8 +7,9 @@ import { Group, Segment } from "./Choices";
 import { useHost } from "./host";
 import { canSend, NOTED, sentText, stateOf } from "./reports";
 import { CONTRIBUTE, CONTRIBUTE_INFO } from "./options";
-import { useInspectorUi } from "./store";
+import { useDraft, useInspectorUi } from "./store";
 import type { Contribute, Report } from "./types";
+import { intoView } from "./ui";
 import { useMountEffect } from "./useMountEffect";
 
 const KINDS = [
@@ -22,7 +23,7 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
   const host = useHost();
   const [items, setItems] = useState<ReadonlyArray<Report>>([]);
   const [open, setOpen] = useState<string | null>(null);
-  const [text, setText] = useState("");
+  const [text, setText] = useDraft("improve");
   const [wish, setWish] = useState(false);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -70,7 +71,7 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
           </button>
         </form>
         {said ? (
-          <p role="status" className="m-when">
+          <p role="status" className="m-when" ref={intoView}>
             {said}
           </p>
         ) : null}

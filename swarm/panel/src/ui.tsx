@@ -4,6 +4,9 @@ import { useId } from "react";
 import { brandOf } from "./brands";
 import type { Progress } from "./milestones";
 
+/** As a ref: what somebody has to read now scrolls into sight. */
+export const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
 /** The company's real logo on its own app icon colour. */
 export function AiLogo({ model, size = 32 }: { model: string | null; size?: number }) {
   const b = brandOf(model);

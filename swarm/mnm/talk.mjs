@@ -45,7 +45,8 @@ export function keep(run, from, text, always) {
 }
 
 /**
- * Passes a message on. Returns the answer, or null when they are busy and read it at their next step.
+ * Passes a message on. Returns the answer, or null when they are busy and read it at their next step. No answer is no error:
+ * the message is in the log, so the team hears it, and sending it again would only say it twice.
  * `to` is a name from `people`, or "all". `always`: it is a rule for later runs too.
  */
 export async function tell(run, { from = USER, to = "all", text, always }, t3 = t3Async) {
@@ -54,10 +55,12 @@ export async function tell(run, { from = USER, to = "all", text, always }, t3 = 
     throw Object.assign(new Error(`Nobody is called "${to}". There is: ${["all", ...team.map((p) => p.who)].join(", ")}`), { status: 404 });
   }
   keep(run, from, text, always);
-  note(run, { type: "steer", from, to: one?.who ?? "all", text, plain: `${from} told ${one ? `the ${one.who}` : "everyone"}: ${text}` });
-  if (!one?.thread || (one.busy && !eventsOf(run).some((e) => e.type === "end"))) return null;
+  const over = eventsOf(run).some((e) => e.type === "end"), answers = !!one?.thread && (!one.busy || over);
+  note(run, { type: "steer", from, to: one?.who ?? "all", text, reply: answers, plain: `${from} told ${one ? `the ${one.who}` : "everyone"}: ${text}` });
+  if (!answers) return null;
   // As JSON on one line it would lose the line breaks on Windows, so the message goes in as an argument without a shell.
-  const reply = (await t3(["thread", "send", "--wait", one.thread, ASK(from, text)], { timeout: 600000 })).trim();
+  const reply = await t3(["thread", "send", "--wait", one.thread, ASK(from, text)], { timeout: 600000 }).then((out) => out.trim(), () =>
+    over ? "No answer came back. Try again later." : "No answer came back. The team still reads your message at its next step.");
   note(run, { type: "reply", who: one.who, model: one.model, text: reply, plain: reply });
   return reply;
 }

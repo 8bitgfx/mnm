@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { api } from "./api";
 import { whyNotStarted } from "./failed";
-import { refreshRuns, showRun } from "./live";
+import { showStarted } from "./live";
 import type { RunState } from "./reducer";
 import { useInspectorUi } from "./store";
 import type { Answer as Decision } from "./types";
@@ -30,9 +30,7 @@ export function Answer({ answer, run }: { answer: Decision; run: RunState }) {
     setBusy(true);
     setError(null);
     try {
-      await api.start(base, run.project, run.goal, { mode: "build" }, asText(answer));
-      showRun(null);
-      await refreshRuns().catch(() => {});
+      await showStarted(await api.start(base, run.project, run.goal, { mode: "build" }, asText(answer)));
     } catch (e) {
       setError(whyNotStarted(e, "start building"));
     } finally {

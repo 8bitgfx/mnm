@@ -60,7 +60,9 @@ export async function note(n) {
   if (twin) {
     // Said better this time? Only while nobody has looked at it.
     const better = twin.state === "new" && !twin.fix && (twin.odd > odd.length || (n.by === "user" && twin.by !== "user"));
-    add({ id: twin.id, again: 1, ...(better && { ...said, cut: [...cut], odd: odd.length, by: n.by, project: n.project ?? null }) });
+    // Removed before, and now the user says it once more: then it counts.
+    const back = twin.state === "dropped" && n.by === "user";
+    add({ id: twin.id, again: 1, ...(back && { state: "new" }), ...(better && { ...said, cut: [...cut], odd: odd.length, by: n.by, project: n.project ?? null }) });
     return { id: twin.id, again: true, odd };
   }
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5).padEnd(3, "0");

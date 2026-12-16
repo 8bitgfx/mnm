@@ -81,7 +81,7 @@ export interface RunState {
   readonly thinking: ReadonlyArray<ThinkingEvent>;
   readonly debates: ReadonlyArray<DebateEvent>;
   /** What was said to one of them (`who`, or "all") and what they answered. */
-  readonly talk: ReadonlyArray<{ readonly who: string; readonly from: string; readonly text: string; readonly mine: boolean }>;
+  readonly talk: ReadonlyArray<{ readonly who: string; readonly from: string; readonly text: string; readonly mine: boolean; readonly asked?: boolean }>;
   readonly gates: ReadonlyArray<Gate>;
   /** Why it stands still right now, or null. */
   readonly still: WaitEvent | null;
@@ -188,7 +188,7 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
     case "debate":
       return { ...base, debates: [...s.debates, e] };
     case "steer":
-      return { ...base, talk: [...s.talk, { who: e.to, from: e.from, text: e.text, mine: true }] };
+      return { ...base, talk: [...s.talk, { who: e.to, from: e.from, text: e.text, mine: true, asked: e.reply === true }] };
     case "reply":
       return { ...base, talk: [...s.talk, { who: e.who, from: e.who, text: e.text, mine: false }] };
     case "question": {

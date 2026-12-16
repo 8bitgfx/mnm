@@ -75,6 +75,7 @@ export const Verdicts = talk({ verdicts: list(S.Struct({ n: S.Number, real: S.Bo
 export const Payload = S.Struct({
   project: Text, goal: Text, options: maybe(S.Any),
   notes: maybe(Text), // what the agent that hands the work over already knows
+  notesFile: maybe(Text), // the same when it is long: the file it is in
   from: maybe(S.Literals(["user", "agent"])),
   wake: maybe(Text), // the T3 Code thread that gets a message when the run ends
 });

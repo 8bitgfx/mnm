@@ -4,7 +4,7 @@ A council plans and reviews, managers split work, cheap workers write it, plain 
 
 Working on the code? Start at [ARCHITECTURE.md](ARCHITECTURE.md). Events and the local server: [SWARM-API.md](SWARM-API.md).
 
-State lives in `~/.mnm` (`MNM_HOME` overrides it): `runs/<run>.jsonl` events, `swarm.json` settings, `projects/<project>/notes.jsonl` the project's notebook, `scoreboard.jsonl` jobs passed per model, `aa-models.json` and other benchmark caches.
+State lives in `~/.mnm` (`MNM_HOME` overrides it): `runs/<run>.jsonl` events, `swarm.json` settings, `projects/<project>/notes.jsonl` the project's notebook, `notes/` long `--notes` on their way to a run, `scoreboard.jsonl` jobs passed per model, `aa-models.json` and other benchmark caches.
 
 ## Use it
 

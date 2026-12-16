@@ -7,11 +7,12 @@ import { api } from "./api";
 import { modelName, paletteOf } from "./brands";
 import { workByModel } from "./cast";
 import { endedEarly } from "./ended";
+import { whyNot } from "./failed";
 import { formatDuration, plainLine } from "./plain";
 import { elapsedSeconds, jobCounts, openQuestions, type Question, type RunState } from "./reducer";
-import { useInspectorData, useInspectorUi } from "./store";
+import { useDraft, useInspectorData, useInspectorUi } from "./store";
 import type { SwarmEvent } from "./types";
-import { AiLogo } from "./ui";
+import { AiLogo, intoView } from "./ui";
 
 /** Answering this leaves it to the team. From the Questioner it also ends the talk. */
 const SKIP = "You decide";
@@ -21,7 +22,7 @@ const OWN_WORDS = "In my own words";
 function Ask({ q, runId }: { q: Question; runId: string }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const usual = useInspectorData((s) => s.config?.askTimeout);
-  const [words, setWords] = useState("");
+  const [words, setWords] = useDraft(`${runId} ${q.wait}`);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const can = (choice: string) => q.choices.some((c) => c.value === choice);
@@ -32,9 +33,10 @@ function Ask({ q, runId }: { q: Question; runId: string }) {
     setError(null);
     try {
       await api.answer(base, runId, q.wait, choice, reason);
-    } catch {
+      setWords("");
+    } catch (e) {
       setSent(false);
-      setError("That didn't go through. Try again.");
+      setError(whyNot(e));
     }
   };
   const say = () => void (words.trim() && answer(OWN_WORDS, words.trim()));
@@ -89,7 +91,7 @@ function Ask({ q, runId }: { q: Question; runId: string }) {
         </button>
       ) : null}
       {error ? (
-        <p role="alert" className="m-err">
+        <p role="alert" className="m-err" ref={intoView}>
           {error}
         </p>
       ) : null}

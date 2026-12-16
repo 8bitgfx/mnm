@@ -50,7 +50,7 @@ export function EveryRun({ models, config, onChooseProject }: { models: ModelsRe
   return (
     <>
       {failed ? (
-        <p role="alert" className="m-err">
+        <p role="alert" className="m-err stay">
           That change wasn't saved. Try again.
         </p>
       ) : null}
