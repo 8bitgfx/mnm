@@ -22,7 +22,7 @@ const FIX = { "swarm/mnm/words.mjs": "export const one = 2;\n", "swarm/test/word
 
 /** A world where nothing is real. `fix`: the files the team changes, or null when it gives up. */
 function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.readFileSync(path.join(dir, "swarm/mnm/words.mjs"), "utf8").includes("2"), ...more } = {}) {
-  const w = { started: [], pushed: [], posted: [], asked: [] };
+  const w = { started: [], pushed: [], posted: [], asked: [], listed: [] };
   return Object.assign(w, {
     from: mnm, pause: 0, running: async () => false, spare: () => true, test: async (dir) => tests(dir),
     async gh(args, input) {
@@ -36,6 +36,7 @@ function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.read
     },
     async push(dir, fork, what) { w.pushed.push({ fork, what, commit: git(dir, "cat-file", "commit", what.split(":")[0]), files: git(dir, "diff", "--name-only", `${what.split(":")[0]}^`, what.split(":")[0]).split("\n") }); },
     async t3(args) {
+      if (args[0] === "project") { const at = fs.realpathSync.native(args[2]); w.listed = [...w.listed.filter((p) => p !== at), ...(args[1] === "add" ? [at] : [])]; return ""; }
       const input = JSON.parse(args.at(-1)), run = `fix-${w.started.length}`;
       w.started.push(input);
       git(input.project, "checkout", "-qb", `mnm/${run}/main`);
@@ -91,6 +92,7 @@ test("ask: a problem is fixed and proven, and goes out only after a yes to exact
   w.end();
   await I.round(w);
   await I.round(w);
+  assert.deepEqual(w.listed, [], "its folder is off the list of projects in T3 Code again");
   const [item] = I.view().items;
   assert.equal(item.state, "ready");
   assert.match(item.diff, /\+export const one = 2;/);

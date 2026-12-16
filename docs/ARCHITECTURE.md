@@ -63,7 +63,7 @@ swarm/
 
 | `swarm/mnm/` | |
 | :--- | :--- |
-| The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook), `share` (notes in the project's own repo), `rules` (the user's standing rules, kept in the notebook), `persist` (why something stopped and what to do), `able` (is there an AI for every role), `watch` (sets paused runs going again) |
+| The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `briefs` (prompts), `schemas` (shape of answers), `plan` (job order, contract), `repo` (branches, merges), `runs` (event log), `notes` (notebook), `share` (notes in the project's own repo), `rules` (the user's standing rules, kept in the notebook), `persist` (why something stopped and what to do), `able` (is there an AI for every role), `launch` (starts a run in T3 Code), `watch` (sets paused runs going again) |
 | Checking | `gates` (the project's checks), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
 | Models | `router` (picks), `providers` (what is usable, quota), `scores` and `benchmarks` (how good) |
 | Improving MnM | `improve` (the list of problems and wishes), `privacy` (the gate before anything becomes public), `scrub` (keys and folders out of a text) |

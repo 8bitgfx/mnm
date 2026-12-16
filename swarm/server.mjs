@@ -11,6 +11,7 @@ import { checkSettings, configFile, home, loadConfig, merge } from "./mnm/config
 import { jsonLines } from "./mnm/files.mjs";
 import { firstRun } from "./mnm/firstrun.mjs";
 import { paused, readModels, statuses, usageNote } from "./mnm/providers.mjs";
+import { launch } from "./mnm/launch.mjs";
 import { rootOf, startable } from "./mnm/repo.mjs";
 import { rank } from "./mnm/router.mjs";
 import { addRule, removeRule, rules, USER } from "./mnm/rules.mjs";
@@ -313,10 +314,10 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     if (notes != null && (typeof notes !== "string" || notes.length > 50000)) fail(400, "notes must be a string");
     if (!isFolder(project)) advise("This folder isn't there any more. Choose another one.");
     await startable(project).catch((e) => advise(e.message));
-    const input = JSON.stringify({ project: path.resolve(project), goal, options: runOptions(options), from: "user", ...(notes && { notes }) });
-    const out = await t3(["workflow", "start", "mnm-swarm", "--key", `mnm-${Date.now()}`, "--input", input])
+    const input = { project: path.resolve(project), goal, options: runOptions(options), from: "user", ...(notes && { notes }) };
+    const { run } = await launch(input, { t3 })
       .catch((e) => (workflowsOn() === false ? advise("Turn on Workflows first, in T3 Code's Settings under Labs.") : fail(502, e.message)));
-    send(res, 202, { ok: true, output: out.trim() });
+    send(res, 202, { ok: true, run });
   }
 
   async function answer(req, res, id) {

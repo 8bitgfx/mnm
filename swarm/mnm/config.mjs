@@ -38,6 +38,7 @@ export const DEFAULTS = {
   improve: true, // when the goal is a number, let several agents try to beat the score
   review: true, // reviewers read the finished work
   ask: true, // may ask the user questions; off means the team decides
+  away: false, // nobody is there to answer: questions are asked and written down, but not waited for
   size: "auto", // or small, normal, large
   autoUpdate: true, // MnM installs new versions by itself, between runs
   contribute: "off", // agents improve MnM itself: off, ask (the user sees each report first), auto (sends by itself)
@@ -80,6 +81,7 @@ const ALLOWED = {
   improve: bool,
   review: bool,
   ask: bool,
+  away: bool,
   size: (v) => ["auto", "small", "normal", "large"].includes(v),
   autoUpdate: bool,
   contribute: (v) => ["off", "ask", "auto"].includes(v),
