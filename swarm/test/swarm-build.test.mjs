@@ -30,7 +30,7 @@ test("a crashed worker is replaced by a different, stronger model", async () => 
 
 test("parts are built at the same time, and conflicting parts get joined", async () => {
   const lane = (id) => ({ id, title: id, goal: id, manager: "", tasks: [] });
-  const slow = (f) => async (c) => { await new Promise((r) => setTimeout(r, process.env.GITHUB_ACTIONS ? 9000 : 2500)); return f(c); };
+  const slow = (f) => async (c) => { await new Promise((r) => setTimeout(r, process.env.GITHUB_ACTIONS ? 9000 : 5000)); return f(c); };
   const over = {
     ...sized("normal"), lead: () => ({ summary: "Two parts.", contract: "c", acceptance: [], lanes: [lane("x"), lane("y")] }),
     manager: ({ name }) => ({ tasks: name.endsWith("x") ? [task("add"), task("more")] : [task("same")] }),
@@ -70,6 +70,29 @@ test("a message reaches the other part before its next job, and a job starts as 
   assert.match(t3.seen.find((s) => s.name === "2-y next 0").brief, /x manager: add now takes three numbers/);
   assert.ok(events.some((e) => e.type === "debate" && e.from === "x manager" && e.to === "y manager"));
   assert.equal(t3.seen.find((s) => s.name === "lane check 1-x").thread, "manager 1-x");
+});
+
+test("work that was there already counts as done, but only when the agent says how it knows", async () => {
+  const lanes = [{ id: "core", title: "Core", goal: "add", manager: "", tasks: [task("add"), task("again", { needs: ["add"] })] }];
+  const lead = () => ({ summary: "Adds numbers.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes });
+  const { out, names } = await swarm({ lead, "1-core again 0": ({ dir }) => ({ worktree: dir, summary: "nothing to do", already: "add(2, 3) gives 5" }) });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.ok(!names.includes("1-core again 0 again"));
+  const idle = await swarm({ lead, "1-core again": ({ dir }) => ({ worktree: dir, summary: "done" }) });
+  assert.ok(idle.names.includes("1-core again 0 again"));
+});
+
+test("the Lead can choose how the team works and leave out what proves nothing, and the next run hears what worked", async () => {
+  const plan = script()({ name: "lead" }), way = "One script writes every converter from the table.";
+  const lead = () => ({ ...plan, way, leave: [{ step: "hidden tests", why: "It is only a text." }, { step: "manager check", why: "One file." }] });
+  const { out, t3, names, dir } = await swarm({ ...sized("normal"), lead });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.ok(!names.includes("breaker") && !names.some((n) => n.startsWith("lane check")) && names.includes("reviewer") && names.includes("referee"));
+  assert.match(t3.seen.find((s) => s.name === "1-core add 0").brief, /One script writes every converter/);
+  assert.match(t3.seen.find((s) => s.name === "referee").brief, /Nobody wrote hidden tests, because the Lead said: It is only a text/);
+  assert.match(out.notes.join("\n"), /The Lead left out the hidden tests: It is only a text/);
+  const next = await swarm(sized("small"), {}, { dir });
+  assert.match(next.t3.seen.find((s) => s.name === "lead").brief, /A way of working that passed every check: One script/);
 });
 
 test("a check that disappears, and the user's own folder, are refused", async () => {

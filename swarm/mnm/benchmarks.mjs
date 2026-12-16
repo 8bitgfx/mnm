@@ -36,6 +36,10 @@ export const NEEDS = {
   council: { intel: 3, eng: 2, hallu: 2, arenaHard: 1.5, gpqa: 1 },
   // Harsh test writer: write code that breaks other code, and reason about edge cases.
   tests: { arenaCode: 2.5, code: 2.5, arenaHard: 2, eng: 2, intel: 1.5, gpqa: 1 },
+  // Dispatcher: understand a job at a glance.
+  quick: { intel: 2, arenaIF: 2, eng: 1 },
+  // Scout: use tools well, and bring nothing that doesn't exist.
+  search: { hallu: 2, agentWin: 2, tau: 2, agentic: 2, arenaIF: 1.5, intel: 1.5 },
   // Manager: follow the plan exactly, use tools without inventing calls, split engineering work sensibly.
   manager: { arenaIF: 3, agentWin: 2, tau: 2, agentic: 2, eng: 2, ops: 1.5, intel: 1 },
   // Workers: real coding and agent tasks count most as the job gets harder.

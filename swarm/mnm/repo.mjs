@@ -113,14 +113,17 @@ export async function collect(root, worktree, base, message, mine) {
   return { dir, head, from, changed: lines(await git(dir, "diff", "--name-only", `${from}..${head}`)) };
 }
 
+/** The files that changed since `base`. */
+export const changedFiles = async (dir, base) => lines(await git(dir, "diff", "--name-only", `${base}..HEAD`));
+
 /** Commit, look for dodged checks, then run the real ones. */
 export async function inspect(root, worktree, base, message, opts) {
   const c = await collect(root, worktree, base, message, opts.mine);
   if (!c.changed.length) return { ...c, ok: false, problem: "Nothing was changed." };
   const range = `${c.from}..${c.head}`;
   const bad = dodges(await git(c.dir, "diff", range), await git(c.dir, "diff", "--name-status", range));
-  if (bad.length) return { ...c, ok: false, problem: `These changes dodge the checks. Fix the cause instead:\n${bad.join("\n")}` };
-  const g = await runChecks(c.dir, opts);
+  if (bad.length) return { ...c, ok: false, problem: `These changes dodge the checks. Fix the cause instead:\n${bad.join("\n")}\nAllowed: a skip with a real condition (something this computer doesn't have), and one named rule on one line, with the reason beside it.` };
+  const g = await runChecks(c.dir, { changed: c.changed, ...opts });
   const bust = g.results.filter((r) => !r.ok && !r.known);
   const checks = g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.cached && { cached: true }) }));
   return { ...c, ok: g.ok, checks, failed: bust[0]?.name ?? "", problem: bust.map((r) => `### ${r.name} failed\n${r.log}`).join("\n\n") };

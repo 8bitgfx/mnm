@@ -152,10 +152,12 @@ export function recordJob(job) {
   fs.appendFileSync(recordFile(), JSON.stringify({ at: new Date().toISOString(), ...job }) + "\n");
 }
 
-/** The last 2000 jobs, counted: { "model id|difficulty": { n, passed, seconds } }. */
+/** The jobs of the last four weeks, counted, so that a model that did badly once gets another chance: { "model id|difficulty": { n, passed, seconds } }. */
 export function readRecord() {
   const out = {}, last = readText(recordFile()).split("\n").filter(Boolean).slice(-2000);
+  const since = new Date(Date.now() - 28 * 86400000).toISOString();
   for (const j of jsonLines(last.join("\n"))) {
+    if (j.at < since) continue;
     const r = (out[`${j.model}|${j.difficulty}`] ??= { n: 0, passed: 0, seconds: [] });
     r.n++;
     if (j.ok) r.passed++;

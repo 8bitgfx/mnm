@@ -41,9 +41,11 @@ async function uninstall() {
 
 async function models() {
   const config = loadConfig(), all = await awake(readModels()), aa = await loadBenchmarks(), record = readRecord();
-  for (const [role, difficulty] of [["council"], ["manager"], ["worker", "easy"], ["worker", "medium"], ["worker", "hard"]]) {
-    console.log(`\n${role}${difficulty ? `, ${difficulty} jobs` : ""}`);
-    console.log(menu(rank({ role, difficulty, config, models: all, aa, record })) || "  none available");
+  const work = [["council", "council"], ["manager", "manager"], ["Dispatcher", "manager", "medium", "quick"], ["Scout", "manager", "medium", "search"], ["hidden tests", "manager", "medium", "tests"],
+    ["worker, easy jobs", "worker", "easy"], ["worker, medium jobs", "worker", "medium"], ["worker, hard jobs", "worker", "hard"], ["second try after a worker failed", "manager", "hard", "worker/hard"]];
+  for (const [name, role, difficulty, need] of work) {
+    console.log(`\n${name}`);
+    console.log(menu(rank({ role, difficulty, need, config, models: all, aa, record })) || "  none available");
   }
   console.log(Object.keys(aa).length ? `\nBenchmarks: ${credits().join("; ")}` : "\nNo benchmark data. Add a free Artificial Analysis key named AA_API_KEY.");
 }

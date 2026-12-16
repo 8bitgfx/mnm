@@ -16,6 +16,18 @@ test("Codex at 10% is not used for the council or managers, but may do small job
   assert.notEqual(sol.effort, "max");
 });
 
+test("each kind of work has its own weights: a quick look goes to a cheap model, and a worker that mostly fails loses its place", () => {
+  const aa = {}; const put = (m, q, usd, tps) => { aa[m.replace(/[^a-z0-9]/g, "")] = { name: m, m: { intel: { "": q }, eng: { "": q }, arenaIF: { "": q }, costTask: { "": usd }, tps: { "": tps } } }; };
+  put("claude-opus-5-5", 65, 10, 60); put("claude-sonnet-5-5", 50, 2, 120); put("gemini-4-carbon", 20, 0.5, 200);
+  const models = [model("c:claude-opus-5-5"), model("c:claude-sonnet-5-5"), model("g:gemini-4-carbon")], first = (need) => go({ role: "manager", need, models, aa })[0].model;
+  assert.notEqual(first("quick"), "claude-opus-5-5");
+  assert.equal(go({ role: "council", models, aa })[0].model, "claude-opus-5-5");
+  const workers = [model("o:deepseek-flash-free", null, { free: true }), model("c:claude-sonnet-5-5")];
+  const best = (passed, n) => go({ role: "worker", difficulty: "easy", models: workers, aa, record: { "o:deepseek-flash-free|easy": { n, passed, seconds: [] } } })[0].model;
+  assert.equal(best(20, 20), "deepseek-flash-free");
+  assert.equal(best(0, 4), "claude-sonnet-5-5");
+});
+
 test("low quota also lowers the reasoning level", () => {
   const at = (left) => go({ role: "council", models: [model("claude:claude-opus-5-5", left)] })[0].effort;
   assert.equal(at(90), "max");

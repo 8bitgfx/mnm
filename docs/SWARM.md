@@ -98,6 +98,8 @@ Setup teaches the agents on your computer a skill called `mnm-swarm`, so you can
 
 ## What a build does
 
+**How the team works is up to the team.** The steps above are where it starts from. The Lead may choose another way for a job, such as one script instead of fifty edits, and may leave out hidden tests or a manager's check where they would prove nothing. It has to say why, you see it in the result, and the reviewers are told. A worker may take a better way than the one it was given. What can't be left out: the project's own checks and the review by someone who didn't build it. A way that passed every check is noted for the next job.
+
 Small jobs skip managers, the Scout and the debate. Finished work stays on its own branch, `mnm/<run>/main`; nothing is merged or pushed.
 
 ## Settings
@@ -165,6 +167,8 @@ It goes to [github.com/8bitgfx/mnm](https://github.com/8bitgfx/mnm), which is **
 
 **A problem** gets one try at a fix: a small build in a fresh copy of MnM in `~/.mnm/improve`, which you see in the panel like any other job. Code then checks that every test passes with the change and that the new test fails without it. If so, it becomes a pull request. If not, or for an idea, it becomes an issue. Nothing is merged, and `.github`, permissions, the guard, the updater, the gate, the panel and the Questioner are never changed this way.
 
+**MnM rethinks itself.** At least once a week when there were three new jobs, and right away when a better AI appears that never looked at MnM, the best AI you have gets the numbers of your last jobs: time, worth and tokens of each role, how much of what it said was used, how often work came back. It is told what MnM's maker says: "You're smarter than the system I've built. Don't preserve it out of politeness." It makes the one change that helps most, which may also remove a step or a role. Only numbers about MnM are in there, nothing about your projects. The change is proved like any fix: every test passes, and a new test fails without it. If it can't show that, it is dropped, and the reason is kept for the next try. It never touches the Questioner, the checks, the updater, the gate or your settings. A change that is sent is a suggestion on GitHub: it reaches everybody once MnM's owner merges it.
+
 **Never too much:** one fix and two sends a day, three open at once, nothing during a run, and only with AIs that have half of their limit left. The same problem is sent once, and not at all when it is on GitHub already.
 
 **The gate** is plain code, not an AI. It knows the names, remotes, files and `.env` values of the projects MnM has worked on, and your name, email and computer.
@@ -182,6 +186,8 @@ It can't judge meaning. "It stopped while working on a shop for cat food" has no
 Plain code decides, not an agent's word.
 
 - The project's checks must pass, and every check that was there before must still be there. A test that was already failing is excused; a test that only fails now is not.
+- Switching a check off is refused: a test that is always skipped or deleted, a linter told to ignore everything. A test that skips where this computer lacks something, or one named rule on one line, is ordinary work, so it goes to the reviewers instead.
+- A lint that the work itself switched on counts only for the files it touched. Old files aren't its fault.
 - Hidden tests are written by another AI that never sees the code, and are put back as written before each check.
 - Whoever found a problem decides whether it is gone, not whoever fixed it.
 - If a planned check could not happen (a reviewer crashed, every hidden test was dropped, no test ran), the run says so in `unproven` and is not called checked.

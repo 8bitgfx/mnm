@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
-import { apart, ciFile, detect, dodges, failing, percentOf, problems, runChecks } from "../mnm/gates.mjs";
+import { apart, ciFile, detect, dodges, excused, failing, percentOf, problems, runChecks } from "../mnm/gates.mjs";
 import { folder } from "./helpers.mjs";
 import { put, repo, tmp } from "./repos.mjs";
 
@@ -25,6 +25,28 @@ test("dodging the checks is caught, honest work is not", () => {
     assert.equal(dodges(diff(f, l), "").length, 1, l);
   assert.equal(dodges("", "D\ttests/a.test.js").length, 1);
   assert.equal(dodges(diff("a.js", "const skip = list.skip(2);"), "M\ta.js\nD\tsrc/old.js").length, 0);
+});
+
+test("a skip or an exception with a reason is ordinary work: reviewers read it, nobody is sent back for it", () => {
+  const diff = (...ls) => `+++ b/tests/test_a.py\n${ls.map((l) => `+${l}`).join("\n")}`;
+  const fine = [["@unittest.skipIf(torch is None, 'no torch')"], ["@pytest.mark.skipif(not BASH, reason='no bash')"], ["    if not BASH:", "        pytest.skip('no bash')"], ["    except ImportError:", "        self.skipTest('no torch')"],
+    ["import a  # noqa: E402"], ["torch = None  # type: ignore[assignment]"], ["// eslint-disable-next-line no-console"]];
+  for (const ls of fine) { assert.deepEqual(dodges(diff(...ls), ""), [], ls.at(-1)); assert.equal(excused(diff(...ls)).length, 1, ls.at(-1)); }
+  for (const ls of [["def test_a():", "    pytest.skip('later')"], ["@unittest.skip('later')"], ["@pytest.mark.xfail"], ["import a  # noqa"], ["# ruff: noqa"], ["x = 1  # type: ignore"], ["/* eslint-disable no-undef */"]]) assert.equal(dodges(diff(...ls), "").length, 1, ls.at(-1));
+});
+
+test("tests written for pytest run with pytest, also before the project says so", () => {
+  const cmd = (body) => detect(folder({ "tests/test_a.py": body })).checks.find((c) => c.name === "test").cmd;
+  assert.match(cmd("def test_a():\n    assert True\n"), /pytest/);
+  assert.match(cmd("import unittest\nclass A(unittest.TestCase):\n    def test_a(self):\n        pass\n"), /unittest/);
+});
+
+test("a lint that this work switched on answers only for the files of this work", async () => {
+  const d = repo({ "package.json": JSON.stringify({ scripts: { lint: "node lint.js", test: "node -e 0" } }), "lint.js": "console.log('old.js:1:1: bad name'); process.exit(1);" });
+  const lint = async (o) => (await runChecks(d, o)).ok;
+  assert.ok(await lint({ changed: ["lint.js"], expect: ["test"] }));
+  assert.ok(!(await lint({ changed: ["old.js"], expect: ["test"] })));
+  assert.ok(!(await lint({ changed: ["lint.js"], expect: ["test", "lint"] })), "a lint that was there and passed still counts everywhere");
 });
 
 test("names of failed tests are read from the usual runners", () => {
