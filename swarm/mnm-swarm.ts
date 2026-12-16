@@ -23,6 +23,7 @@ import { pause, readModels } from "./mnm/providers.mjs";
 import * as R from "./mnm/repo.mjs";
 import { choose, kindOf, menu, rank } from "./mnm/router.mjs";
 import { rules as standingRules } from "./mnm/rules.mjs";
+import { readText } from "./mnm/files.mjs";
 import { board, note } from "./mnm/runs.mjs";
 import * as Shape from "./mnm/schemas.mjs";
 import { FOLDER, isOn, share } from "./mnm/share.mjs";
@@ -80,7 +81,7 @@ const swarm = Effect.fn(function* (payload, run) {
     });
     recalled("The council", book.plan);
     return {
-      ...repo, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
+      ...repo, notes: payload.notesFile ? readText(payload.notesFile) : payload.notes, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
       kit: B.kit(KIT, ready(), id), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.root).map((r) => r.text)])],
     };
   });
@@ -166,7 +167,7 @@ const swarm = Effect.fn(function* (payload, run) {
       return told(id, label, judging || JUDGES.includes(label));
     });
     const as = label === "Questioner" ? "question" : judging || JUDGES.includes(label) ? "judge" : "work";
-    const first = o.after ? "" : standing(as) + B.notebook(start.book[o.book ?? "plan"]) + (judging ? "" : B.background(payload.notes));
+    const first = o.after ? "" : standing(as) + B.notebook(start.book[o.book ?? "plan"]) + (judging ? "" : B.background(start.notes ?? payload.notes));
     const text = brief + first + B.told(heard) + (config.plain && !o.say ? B.SAY : "");
     const anew = o.after ? B.takeOver(o.after.anew, o.after.value, text) : text; // for a model that has to take over
     const r = yield* turnOf(name, m, {

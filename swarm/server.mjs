@@ -310,7 +310,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
 
   async function startRun(req, res) {
     const { project, goal, options, notes } = await body(req);
-    if (typeof goal !== "string" || !goal.trim() || goal.length > 50000) fail(400, "goal must be a non-empty string");
+    if (typeof goal !== "string" || !goal.trim() || goal.length > 50000) fail(400, goal?.length > 50000 ? "That is too long to start with" : "goal must be a non-empty string");
     if (notes != null && (typeof notes !== "string" || notes.length > 50000)) fail(400, "notes must be a string");
     if (!isFolder(project)) advise("This folder isn't there any more. Choose another one.");
     await startable(project).catch((e) => advise(e.message));
@@ -323,13 +323,16 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
   async function answer(req, res, id) {
     const { wait, choice, reason, always } = await body(req);
     if (typeof wait !== "string" || !wait || wait.startsWith("-")) fail(400, "wait must be the question's wait name"); // such as "question 1"
-    if (typeof choice !== "string" || !choice || choice.length > 500) fail(400, "choice must be a non-empty string");
+    if (typeof choice !== "string" || !choice) fail(400, "choice must be a non-empty string");
     if (reason != null && (typeof reason !== "string" || reason.length > 2000)) fail(400, "reason must be a string");
-    const runId = t3Run(id), asked = readEvents(id).findLast((e) => e.type === "question" && e.wait === wait);
+    const runId = t3Run(id), events = readEvents(id), asked = events.findLast((e) => e.type === "question" && e.wait === wait);
     if (!asked) fail(404, "No such question in this run");
-    // A choice somebody else wrote is no rule of the user's. What they typed themselves can be one.
-    const typed = [asked.choices?.includes(choice) ? "" : choice, reason ?? ""].filter(Boolean).join("\n");
-    if (typed) keep(id, USER, typed, always === true);
+    // T3 Code takes both without a word: an answer nobody reads any more, and one that nobody can read.
+    if (events.some((e) => e.type === "end")) fail(409, "This job is over, so nobody reads the answer any more");
+    if (asked.state === "answered") fail(409, asked.unanswered ? "The time was up, so the team decided" : "This question is answered already");
+    if (!asked.choices?.includes(choice)) fail(400, "choice must be one of the question's choices");
+    // What the user typed themselves can be a rule. A choice somebody else wrote is none.
+    if (reason) keep(id, USER, reason, always === true);
     const signal = JSON.stringify({ choice, ...(reason ? { reason } : {}) });
     const out = await t3(["workflow", "signal", signal, "--run", runId, "--wait", wait]);
     send(res, 200, { ok: true, output: out.trim() });

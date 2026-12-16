@@ -29,6 +29,11 @@ test("a folder that is there already is fine, and any other trouble stops the st
   await assert.rejects(launch({ project: dir }, { t3: says("[02:11:31.531] ERROR (#2): SomeError: T3 Code is closed\n  at x") }), /^Error: T3 Code is closed$/);
 });
 
+test("a question that is too long for a command says what to do", async () => {
+  const t3 = async (args) => { if (args[0] === "workflow") throw new Error("spawn ENAMETOOLONG"); return ""; };
+  await assert.rejects(launch({ project: project(), goal: "g".repeat(40000) }, { t3 }), /too long.*in a file/);
+});
+
 test("--help and a mistyped option start nothing, nor does a folder without git", () => {
   const help = cli("ask", "--help");
   assert.match(help.stdout, /--user-away/); assert.equal(help.status, 0);

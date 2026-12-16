@@ -1,7 +1,7 @@
 import { CheckIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
 import { useState } from "react";
 
-import { folderName, useHost } from "./host";
+import { folderName, sameFolder, useHost } from "./host";
 import { Sheet } from "./Sheet";
 
 /** Pick a project from the list, or any folder on the computer. */
@@ -12,7 +12,7 @@ export function Projects(props: {
 }) {
   const host = useHost();
   const [failed, setFailed] = useState(false);
-  const known = host.projects.some((p) => p.path === props.selected);
+  const known = host.projects.some((p) => sameFolder(p.path, props.selected));
   const rows =
     props.selected && !known
       ? [{ name: folderName(props.selected), path: props.selected }, ...host.projects]
@@ -31,7 +31,7 @@ export function Projects(props: {
       {rows.length ? (
         <div className="m-list">
           {rows.map((p) => (
-            <button key={p.path} type="button" className="m-row" aria-pressed={p.path === props.selected} onClick={() => props.onPick(p.path)} title={p.path}>
+            <button key={p.path} type="button" className="m-row" aria-pressed={sameFolder(p.path, props.selected)} onClick={() => props.onPick(p.path)} title={p.path}>
               <span className="m-tile">
                 <FolderIcon />
               </span>

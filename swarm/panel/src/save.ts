@@ -43,7 +43,8 @@ export function useSave(config: SwarmConfig) {
       } catch {
         unsaved--;
         setFailed(true);
-        await refreshModels().catch(() => {});
+        // Never show a setting that isn't kept.
+        await refreshModels().catch(() => setConfig(config));
       }
     });
   };

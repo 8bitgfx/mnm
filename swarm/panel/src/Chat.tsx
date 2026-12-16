@@ -29,6 +29,14 @@ function Me({ children }: { children: ReactNode }) {
   );
 }
 
+/** Down to the newest, unless somebody is reading further up. */
+const toEnd = (el: HTMLElement | null) => {
+  const box = el?.closest<HTMLElement>(".m-scroll");
+  if (!el || !box || (box.dataset.read && box.scrollHeight - box.scrollTop - box.clientHeight > 240)) return;
+  box.dataset.read = "yes";
+  el.scrollIntoView({ block: "end" });
+};
+
 const toWhom = (to: string) => (to === "all" ? "everyone" : to);
 
 /** The team's conversation, as messages. */
@@ -122,7 +130,7 @@ export function Chat(props: {
               </span>
             </Them>
           ))}
-          <div ref={(el) => el?.scrollIntoView({ block: "end" })} />
+          <div key={props.events.length + props.run.thinking.length} ref={toEnd} />
         </>
       ) : (
         <p className="m-when">Nobody has said anything yet.</p>
