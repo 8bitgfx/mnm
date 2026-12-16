@@ -46,6 +46,10 @@ function saved(what, from, to) {
   try { note(run, { type: "saved", what: what.slice(0, 80), from, to }); } catch {}
 }
 
+/** The words as one command again. What had spaces or signs in it was in quotes, and has to be again. */
+const quoted = (w) => (process.platform === "win32" ? `"${w.replace(/(\\*)"/g, '$1$1\\"')}"` : `'${w.replaceAll("'", "'\\''")}'`);
+const asTyped = (words) => (words.length < 2 ? words.join("") : words.map((w) => (/^(?:[|;<>]|&&|\|\|)$/.test(w) || /^[^\s&|<>()^;*'"$`]+$/.test(w) ? w : quoted(w))).join(" "));
+
 /** One function per command, called with the words after it. */
 const COMMANDS = {
   async find(words) {
@@ -81,7 +85,7 @@ const COMMANDS = {
   },
 
   async run(words) {
-    const command = (words[0] === "--" ? words.slice(1) : words).join(" ");
+    const command = asTyped(words[0] === "--" ? words.slice(1) : words);
     if (!command) throw new Error("Say what to run: kit run -- npm test");
     const r = await sh(command, process.cwd(), { timeout: 1800000 });
     const json = r.out.length > 3500 ? outline(r.out) : null;

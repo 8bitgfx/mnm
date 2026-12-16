@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { readText } from "./files.mjs";
-import { bookFile, flat, history, idOf, KINDS, own } from "./notes.mjs";
+import { aboutMnm, bookFile, flat, history, idOf, KINDS, own } from "./notes.mjs";
 import { scrub } from "./scrub.mjs";
 import { git } from "./shell.mjs";
 
@@ -148,7 +148,7 @@ export function share(root, dir = root, name = crypto.randomBytes(4).toString("h
   const state = isOn(root) && folder(dir);
   if (!state || state === "theirs") return 0;
   // What waits in the user's folder for their next commit counts as shared too.
-  const there = digest([...new Set([root, dir])]), mine = own(root).filter((n) => travels(n.kind)), { forgets, disputes } = saidHere(root, there), standing = new Set(), rows = [];
+  const there = digest([...new Set([root, dir])]), mine = own(root).filter((n) => travels(n.kind) && !aboutMnm(n)), { forgets, disputes } = saidHere(root, there), standing = new Set(), rows = [];
   for (const n of mine) {
     const id = idThere(root, n), k = there.get(id);
     standing.add(id);

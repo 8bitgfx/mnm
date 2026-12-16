@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { localFetch, project, sized, swarm, tmp } from "./fake-swarm.mjs";
 import { recall } from "../mnm/notes.mjs";
-import { addRule, findRules, MAX_LENGTH, MAX_RULES, remember, removeRule, rules } from "../mnm/rules.mjs";
+import { addRule, findRules, MAX_LENGTH, MAX_RULES, remember, removeRule, rules, spoken } from "../mnm/rules.mjs";
 import { note } from "../mnm/runs.mjs";
 import { tell } from "../mnm/talk.mjs";
 import { startServer } from "../server.mjs";
@@ -74,7 +74,11 @@ test("the panel lists, adds and removes rules, and a typed answer can be one", a
     assert.deepEqual(texts(dir), []);
     await call("POST", "/api/runs/r-answer/answer", { wait: "q", choice: "Keep", reason: "Never delete my files." });
     assert.deepEqual(texts(dir), ["Never delete my files."]);
-    assert.equal(sent.length, 2);
+    // "It" means nothing to an agent that never saw the question.
+    note("r-answer", { type: "question", id: "q2", wait: "q2", title: "May the colours change?", choices: ["Keep"], state: "open" });
+    await call("POST", "/api/runs/r-answer/answer", { wait: "q2", choice: "Keep", reason: "No, it has to look the same", always: true });
+    assert.equal(spoken(rules(dir)[1]), "No, it has to look the same (said when asked: May the colours change?)");
+    assert.equal(sent.length, 3);
   } finally { server.closeAllConnections(); server.close(); }
 });
 

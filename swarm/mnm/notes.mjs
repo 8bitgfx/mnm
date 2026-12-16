@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { home } from "./config.mjs";
 import { jsonLines, readText } from "./files.mjs";
+import { version } from "./runs.mjs";
 import { together } from "./share.mjs";
 
 const hash = (s, n = 10) => crypto.createHash("sha256").update(s).digest("hex").slice(0, n);
@@ -49,7 +50,7 @@ export function write(root, n, blobs = {}) {
   fs.mkdirSync(path.dirname(bookFile(root)), { recursive: true });
   append(root, {
     id, at: now(), kind: n.kind, text, why: flat(n.why, 300) || undefined, files, by: n.by, run: n.run, proven: !!n.proven,
-    blobs: Object.fromEntries(files.filter((f) => blobs[f]).map((f) => [f, blobs[f]])),
+    blobs: Object.fromEntries(files.filter((f) => blobs[f]).map((f) => [f, blobs[f]])), mnm: version() ?? undefined,
   });
   return id;
 }
@@ -97,6 +98,11 @@ const SEES = {
 
 /** Says nothing to anybody: a run that was stopped, a try that never started. */
 const EMPTY = /^Stopped before it was finished\b|: Nothing was changed\.?$/;
+/** What a builder thought MnM's own checks and rules want. The briefs say what they want today, so such a note ends with the version it was written under. */
+const ABOUT_MNM = /\b(?:MnM|[Ss]warm['’]s|[Hh]idden tests?|[Aa]utomatic (?:checks?|runner|tests?)|[Tt]he checks)\b/;
+export const aboutMnm = (n) => n.kind === "gotcha" && ABOUT_MNM.test(n.text);
+/** Is this note still worth telling? In MnM's own project its rules are the subject, so there they stay. */
+export const stands = (n, root) => !EMPTY.test(n.text) && (!aboutMnm(n) || (n.mnm ?? null) === version() || fs.existsSync(path.join(root, "swarm/mnm/notes.mjs")));
 /** What other AIs concluded in a run of its own. Often overtaken since, so it isn't handed on like a fact. */
 const isAnswer = (n) => n.kind === "decision" && /^the council\b/.test(n.by ?? "");
 const isRuling = (n) => n.kind === "decision" && /^the Lead\b/.test(n.by ?? "");
@@ -105,7 +111,7 @@ const alike = (a, b) => { const few = Math.min(a.size, b.size); return few > 3 &
 
 /** The notes that matter for a job, best first, as text of at most `size` characters. */
 export function recall(root, { as, text = "", files = [], blobs = null, size = 1800, skipRun } = {}) {
-  const book = all(root).filter((n) => (SEES[as].includes(n.kind) || (as === "plan" && n.shared && n.kind === "open")) && n.run !== skipRun && (as !== "judge" || n.by === "the user") && !EMPTY.test(n.text)
+  const book = all(root).filter((n) => (SEES[as].includes(n.kind) || (as === "plan" && n.shared && n.kind === "open")) && n.run !== skipRun && (as !== "judge" || n.by === "the user") && stands(n, root)
     // A builder has the plan of this run. Conclusions of earlier ones would only pull against it.
     && !(as === "build" && (isAnswer(n) || isRuling(n))));
   if (!book.length) return "";
