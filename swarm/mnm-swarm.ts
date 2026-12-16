@@ -19,6 +19,7 @@ import { survivors } from "./mnm/mutate.mjs";
 import * as N from "./mnm/notes.mjs";
 import * as P from "./mnm/persist.mjs";
 import { clip, contractOf, count, order, place, runName, sameFinding, slug } from "./mnm/plan.mjs";
+import { awake } from "./mnm/local.mjs";
 import { pause, readModels } from "./mnm/providers.mjs";
 import * as R from "./mnm/repo.mjs";
 import { choose, kindOf, menu, rank } from "./mnm/router.mjs";
@@ -53,8 +54,12 @@ async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exc
   return rank({ role, difficulty, need, avoidFamilies, exclude, config, models: readModels(), aa: await loadBenchmarks(), record: readRecord() });
 }
 
-/** A cheap model that writes well enough. Null when none is free. */
-const pickExplainer = (config) => (name, not) => code(name, async () => choose(await ranked(config, "worker", "medium", [], not)) ?? null);
+/** A model on the user's own computer when one is on, otherwise a cheap one that writes well enough. Null when there is none. */
+const pickExplainer = (config) => (name, not) => code(name, async () => {
+  const mine = readModels().filter((m) => m.local && !not.includes(m.id) && config.providers[m.instanceId] !== false);
+  const own = mine.length ? rank({ role: "worker", models: await awake(mine), config: { ...config, only: config.only?.length ? config.only : mine.map((m) => m.id) } }) : [];
+  return choose(own) ?? choose(await ranked(config, "worker", "medium", [], not)) ?? null;
+});
 
 const swarm = Effect.fn(function* (payload, run) {
   if (payload.explain) {

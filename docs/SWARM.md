@@ -57,7 +57,7 @@ Settings > Every run > Default mode picks which of the two a new job starts as. 
 - **Finished is not verified.** A grey tick means somebody is done. A green shield means the work passed a check that code or another AI ran. A red cross means it failed or didn't hold.
 - **Rest the pointer on an AI** to see its objective and the tool it is using right now (inside T3 Code).
 - **Details**, the list button on top, holds the steps, every check with its proof, what didn't work, who disagreed and how it ended, and what each AI used.
-- **Simple or Full.** An outcome opens in plain words: what to do, why, how sure it is, what next. **Full** has every reason, how it was tested and what was not chosen. A cheap AI, the Explainer, writes the simple version from the finished answer; it decides nothing. Switch it off under Settings > Every run > Explain it simply.
+- **Simple or Full.** An outcome opens in plain words: what to do, why, how sure it is, what next. **Full** has every reason, how it was tested and what was not chosen. A cheap AI, the Explainer, writes the simple version from the finished answer; it decides nothing. Switch it off under Settings > Every run > Explain it simply. Have a model on your own computer? Add its server to OpenCode (`providers` in `~/.config/opencode/opencode.json`, with a `baseURL` on `127.0.0.1`) and the Explainer uses it, for free, whenever it is on. It gets no other work unless you name it with `--models`.
 - **Tokens and cost.** For the whole run and for each AI: tokens, how full its context is, and what it is worth at API prices. With a subscription you don't pay that amount. The numbers are T3 Code's own.
 
 ## Talk to the team

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { home, t3Home } from "./config.mjs";
 import { readJson } from "./files.mjs";
+import { localProviders } from "./local.mjs";
 
 const EFFORT_IDS = ["effort", "reasoningEffort", "thought_level", "variant"];
 const cacheDir = () => process.env.MNM_T3_CACHES || path.join(t3Home(), "caches");
@@ -90,20 +91,21 @@ export function usageNote(p, now = Date.now()) {
   return u ? "No limit reported" : "Your T3 version can't read this one yet";
 }
 
-/** Every model that can be used now. `used` adds those of providers at their limit, with when that ends as `until`. */
+/** Every model that can be used now. `local`: it runs on this computer, at that address. `used` adds those of providers at their limit, with when that ends as `until`. */
 export function readModels({ dir = cacheDir(), now = Date.now(), used = false } = {}) {
   if (!fs.existsSync(dir)) throw new Error(`T3 Code's provider cache is missing: ${dir}`);
-  const out = [], off = paused(now);
+  const out = [], off = paused(now), mine = localProviders();
   for (const p of statuses(dir)) {
     const { instanceId } = p;
     if (!p.enabled || p.status === "disabled" || p.status === "error" || p.auth?.status === "unauthenticated") continue;
     if (off[instanceId] && !used) continue;
     for (const m of p.models ?? []) {
+      const local = /opencode/i.test(p.driver ?? instanceId) ? mine[m.slug.split("/")[0]] : undefined;
       const opt = (m.capabilities?.optionDescriptors ?? []).find((o) => EFFORT_IDS.includes(o.id) && o.type === "select");
       out.push({
         id: `${instanceId}:${m.slug}`, instanceId, provider: p.displayName ?? p.name ?? instanceId, model: m.slug, name: m.name ?? m.slug, family: familyOf(m.slug),
         effortId: opt?.id ?? null, efforts: (opt?.options ?? []).map((o) => o.id),
-        quota: quotaFor(p.usageLimits, m.slug, now), free: /-free$/.test(m.slug), ...(off[instanceId] && { until: off[instanceId] }),
+        quota: quotaFor(p.usageLimits, m.slug, now), free: !!local || /-free$/.test(m.slug), ...(local && { local }), ...(off[instanceId] && { until: off[instanceId] }),
       });
     }
   }
