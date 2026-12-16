@@ -72,6 +72,8 @@ export function fallbackLabel(e: SwarmEvent): string {
       return `Remembered: ${e.text}`;
     case "steer":
       return `${e.from} told ${e.to}: ${e.text}`;
+    case "simple":
+      return "In plain words";
     case "reply":
       return e.text;
     case "end":

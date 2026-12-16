@@ -79,6 +79,9 @@ const decided = [
     rejected: [{ option: "a bigger disk cache", why: "It was no faster than no cache at all" }], unsure: ["Speed on the real training box"], next: ["Add the 64-batch cache to the loader", "Time one epoch on the training box"],
   } },
 ];
+// SIMPLE=off: nobody has put it in plain words yet.
+const simple = { at: t(119), type: "simple", who: "Explainer", answer: "Keep the last 64 batches in memory, and stop saving them to disk.", why: ["Waiting for the disk took most of the time.", "64 fit in memory with room to spare."], sure: "Two of three reasons were double-checked.", next: "Add the memory cache to the loader." };
+if (process.env.SIMPLE !== "off") decided.splice(-1, 0, simple);
 const SCENES = ["idle", "plan", "ask", "build", "done"];
 const scene = SCENES.indexOf(process.env.SCENE ?? "build");
 const fresh = !!process.env.FRESH, began = Date.now(), set = new Set();
@@ -133,6 +136,8 @@ http.createServer((req, res) => {
     if (p === "/api/health") return json({ ok: true, version: "fixture", news: process.env.MNM_NEWS ?? null });
     if (p === "/api/runs" && req.method === "GET") return json(events.length ? [summary()] : []);
     if (p === `/api/runs/${RUN}`) return json({ id: RUN, events });
+    if (p === `/api/runs/${RUN}/spend`) return json({ agents: [{ who: "Referee", model: A, cached: 2.1e6, tokens: 2.3e6, usd: 1.84, context: { used: 161000, max: 258400 } }, { who: "Lead", model: O, cached: 1.2e6, tokens: 1.3e6, usd: 0.97, context: { used: 90000, max: 1e6 } }, { who: "Scout", model: A, cached: 3e5, tokens: 3.4e5, usd: 0.21, context: null }, { who: "Questioner", model: G, cached: 2e5, tokens: 2.2e5, usd: 0.13, context: { used: 37000, max: 1048576 } }], total: { tokens: 4.16e6, usd: 3.15, priced: true }, missing: 0 });
+    if (p === `/api/runs/${RUN}/explain`) { setTimeout(() => push({ ...simple, at: new Date().toISOString() }), 2500); return json({ ok: true }, 202); }
     if (p === "/api/models") return json(models());
     if (p.startsWith("/api/improve")) return json({ items: [{ id: "r1", state: "ready", text: "kit find crashed on a folder with very deep nesting", url: null, why: [], stopped: false, title: "[from MnM] kit find crashed", body: "**What happened:** kit find crashed on a folder with very deep nesting", diff: "+export const one = 2;", print: "x" }] });
     if (p === "/api/config" && req.method === "GET") return json(config);

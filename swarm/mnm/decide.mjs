@@ -63,7 +63,7 @@ export function weigh(claims, ran, verdicts) {
 
 const without = ({ plain, rulings, worktree, ...d }) => d;
 
-export const decide = ({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch }) => Effect.gen(function* () {
+export const decide = ({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply }) => Effect.gen(function* () {
   const { root, main, config } = start, modes = config.council, quick = { effort: modes.effort.quick, timeout: "10 minutes" };
   const unproven = [], notes = [];
 
@@ -156,8 +156,9 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   if (open.length) unproven.push(`${open.length} of ${count(claims.length, "claim")} not confirmed by anyone else.`);
   const wrong = claims.filter((c) => c.state === "wrong").map((c) => `${c.text} (${c.how})`);
 
+  const ok = !wrong.length;
+  const simple = yield* simply({ ok, unproven, answer: { ...d, claims } });
   return yield* code("finish", async () => {
-    const ok = !wrong.length;
     const answer = { decision: d.decision, why: d.why, claims, rejected: d.rejected, unsure: d.unsure, next: d.next, ...(ran.proof && { proof: ran.proof }) };
     const out = {
       branch: "", ok, summary: d.decision, size: "", checks: claims.map((c) => `${c.text}: ${c.mark}`), unfinished: [], droppedTests: [],
@@ -167,7 +168,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     jot({ kind: "decision", text: d.decision, why: clip(`${d.why}${sure ? "" : ` Not shown: ${[...wrong, ...open.map((c) => c.text), ...unproven].join("; ")}`}`, 600), by: "the council", proven: sure });
     try { if (share(root, root, id)) notes.push(`New notes are in ${FOLDER}. They go along with your next commit.`); } catch (e) { notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
     log({ type: "phase", phase: "done", plain: "Finished." });
-    log({ type: "end", ...out, plain: `${sure ? "" : ok ? "Not all of it could be shown. " : "Part of this did not hold. "}${d.decision}` });
+    log({ type: "end", ...out, plain: `${sure ? "" : ok ? "Not everything is confirmed yet. " : "Part of this did not hold. "}${simple?.answer ?? d.decision}` });
     await R.close(root, id);
     await R.drop(root, main.branch);
     return out;

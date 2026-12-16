@@ -85,6 +85,9 @@ export interface RunState {
   readonly gates: ReadonlyArray<Gate>;
   /** Why it stands still right now, or null. */
   readonly still: WaitEvent | null;
+  /** The outcome in plain words, and how often somebody tried to write it. */
+  readonly simple: { readonly answer: string; readonly why: ReadonlyArray<string>; readonly sure: string; readonly next: string | null } | null;
+  readonly simpleTries: number;
   readonly end: EndEvent | null;
   readonly lastAt: string | null;
 }
@@ -114,6 +117,8 @@ export const emptyRun: RunState = {
   talk: [],
   gates: [],
   still: null,
+  simple: null,
+  simpleTries: 0,
   end: null,
   lastAt: null,
 };
@@ -189,6 +194,12 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
       return { ...base, debates: [...s.debates, e] };
     case "steer":
       return { ...base, talk: [...s.talk, { who: e.to, from: e.from, text: e.text, mine: true }] };
+    case "simple":
+      return {
+        ...base,
+        simpleTries: s.simpleTries + 1,
+        simple: e.failed || !str(e.answer) ? s.simple : { answer: e.answer!, why: e.why ?? [], sure: e.sure ?? "", next: str(e.next) },
+      };
     case "reply":
       return { ...base, talk: [...s.talk, { who: e.who, from: e.who, text: e.text, mine: false }] };
     case "question": {

@@ -23,6 +23,7 @@ import { pause, readModels } from "./mnm/providers.mjs";
 import * as R from "./mnm/repo.mjs";
 import { choose, kindOf, menu, rank } from "./mnm/router.mjs";
 import { rules as standingRules } from "./mnm/rules.mjs";
+import { explain, explainLater, outcomeOf } from "./mnm/explain.mjs";
 import { board, note } from "./mnm/runs.mjs";
 import * as Shape from "./mnm/schemas.mjs";
 import { FOLDER, isOn, share } from "./mnm/share.mjs";
@@ -51,7 +52,14 @@ async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exc
   return rank({ role, difficulty, need, avoidFamilies, exclude, config, models: readModels(), aa: await loadBenchmarks(), record: readRecord() });
 }
 
+/** A cheap model that writes well enough. Null when none is free. */
+const pickExplainer = (config) => (name, not) => code(name, async () => choose(await ranked(config, "worker", "medium", [], not)) ?? null);
+
 const swarm = Effect.fn(function* (payload, run) {
+  if (payload.explain) {
+    yield* title("MnM: in plain words");
+    return yield* explainLater({ run: payload.explain, project: payload.project, code, pick: pickExplainer(loadConfig()) });
+  }
   const { goal } = payload;
   const id = runName(run.id);
   const log = (e) => note(id, e);
@@ -396,8 +404,11 @@ const swarm = Effect.fn(function* (payload, run) {
     return { size: set ? config.size : d.value?.size ?? "normal", why: `${why}${auto ? ` Reasoning level: ${level}.` : ""}` };
   });
 
+  /** How it ended, so that anybody gets it. Null when the user turned that off or no AI is free. */
+  const simply = (end) => (config.simple ? explain({ run: id, goal, project: home, outcome: outcomeOf(end), code, pick: pickExplainer(config) }) : Effect.succeed(null));
+
   if (config.mode === "plan") {
-    const out = yield* decide({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch });
+    const out = yield* decide({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply });
     return out.failed ? yield* stop(out.failed) : out;
   }
 
@@ -908,12 +919,13 @@ const swarm = Effect.fn(function* (payload, run) {
   if (!g.tested) unproven.push("No test ran on this work.");
   else if (evil.ok && !g.left) unproven.push("Every hidden test was dropped, so only the project's own tests checked it.");
 
+  const ok = g.ok && !unfinished.length && !open.length;
+  const simple = yield* simply({ ok, summary: plan.summary, checks: g.results, unfinished, openFindings: open, unproven });
   return yield* code("finish", async () => {
     if (await R.state(root).then((s) => s !== start.state, () => false)) {
       notes.push("Your own folder changed during this run. If that wasn't you, look at it with git status.");
     }
     if (await R.addCi(main.dir)) notes.push("Added a CI file that runs the same checks on GitHub.");
-    const ok = g.ok && !unfinished.length && !open.length;
     const out = {
       branch: main.branch, ok, summary: plan.summary, size: await R.stat(main.dir, start.base),
       checks: g.results, unfinished, openFindings: open, notes, unproven,
@@ -931,7 +943,7 @@ const swarm = Effect.fn(function* (payload, run) {
     try { if (share(root, main.dir, id)) await R.commitNotes(main.dir); } catch (e) { out.notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
 
     const done = unproven.length ? "Done, but it could not be fully checked." : "Done, and it passed every check.";
-    log({ type: "end", ...out, plain: ok ? `${done} ${plan.summary}` : "Finished, but not everything works. See what is left below." });
+    log({ type: "end", ...out, plain: ok ? `${done} ${simple?.answer ?? plan.summary}` : "Finished, but not everything works. See what is left below." });
     await R.close(root, id);
     return out;
   });
@@ -939,6 +951,10 @@ const swarm = Effect.fn(function* (payload, run) {
 
 /** A run that is stopped or cancelled says so in its log and leaves no copies behind. */
 const onEnd = (payload, end) => io(async () => {
+  if (payload.explain) {
+    if (end.outcome !== "completed") note(payload.explain, { type: "simple", who: "Explainer", failed: true, plain: "Nobody could put it in plain words right now." });
+    return;
+  }
   const id = runName(end.id), summary = end.reason ?? end.outcome;
   if (end.outcome === "completed") return wake(payload.wake, id);
   note(id, {

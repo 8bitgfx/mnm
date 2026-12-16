@@ -104,7 +104,12 @@ async function known(id) {
     return { run: there.run, id: there.id, says: `MNM RUN ${there.run} never got going. T3 Code says: ${there.status}${there.detail ? `, ${there.detail}` : ""}` };
   }
 }
-const show = (how) => async ([id]) => { const r = await known(id); console.log(r.says ?? how(r.run)); };
+const show = (how) => async ([id]) => { const r = await known(id); console.log(r.says ?? await how(r.run)); };
+/** What a run used, in one line, or with a line for each AI. */
+async function used(run, full) {
+  const { spend, inWords, line } = await import("./mnm/spend.mjs"), s = await spend(run);
+  return s?.agents.length ? `\nUsed: ${inWords(s)}\n${full ? s.agents.map((a) => `- ${line(a)}\n`).join("") : ""}` : "";
+}
 
 async function wait(args) {
   const most = take(args, "--for"), minutes = most && Number(/^(\d+)m?$/.exec(most)?.[1]), [id] = args;
@@ -116,7 +121,7 @@ async function wait(args) {
   const ok = await F.wait(run, console.log, 2000, minutes ? minutes * 60000 : Infinity);
   process.exitCode = ok === null ? 2 : ok ? 0 : 1;
   if (ok === null) console.log(`STILL GOING after ${minutes} minutes. To go on waiting, run the same command again.`);
-  console.log(F.result(run));
+  console.log(F.result(run) + (ok === null ? "" : await used(run)));
 }
 
 async function say(args) {
@@ -228,7 +233,7 @@ const COMMANDS = {
   improve: async (args) => (await import("./improve.mjs")).improve(args, { save: (await import("./server.mjs")).saveConfig }),
   uninstall, tools, models, notes, rules, wait, tell: say, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"),
-  status: show(F.status), result: (args) => { const full = args.includes("--full"); return show((run) => F.result(run, full))(args.filter((a) => a !== "--full")); },
+  status: show(F.status), result: (args) => { const full = args.includes("--full"); return show(async (run) => F.result(run, full) + await used(run, full))(args.filter((a) => a !== "--full")); },
 };
 
 const [cmd = "", ...rest] = process.argv.slice(2).filter((a, i) => !(i === 0 && a === "swarm"));

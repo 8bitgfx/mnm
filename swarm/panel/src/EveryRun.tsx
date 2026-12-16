@@ -5,7 +5,7 @@ import { Fragment, useState } from "react";
 import { modelName } from "./brands";
 import { Group, Name, Reasoning, Segment, Steps } from "./Choices";
 import { useHost } from "./host";
-import { FREE_INFO, isOff, matches, MODE_INFO, modeOf, MODES, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, UPDATE_INFO, type Info } from "./options";
+import { FREE_INFO, isOff, matches, MODE_INFO, modeOf, MODES, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
 import { Improve } from "./Improve";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";
@@ -209,6 +209,13 @@ export function EveryRun({ models, config, onChooseProject }: { models: ModelsRe
 
       <Group name="More" />
       <div className="m-list">
+        <div className="m-row">
+          <div className="grow">
+            <Name name="Explain it simply" info={SIMPLE_INFO} />
+            <small>Like you're 14: short, and no jargon</small>
+          </div>
+          <Switch on={config.simple !== false} label="Explain it simply" onChange={(simple) => save({ simple })} />
+        </div>
         <div className="m-row">
           <div className="grow">
             <Name name="Parallel workers" info={{ text: "How many workers each manager runs at once. More is faster, and uses up your limits sooner." }} />

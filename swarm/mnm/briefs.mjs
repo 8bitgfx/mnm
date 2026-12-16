@@ -36,7 +36,7 @@ export const background = (text) => (text ? `\n\n# Handed over by the agent the 
 export const told = (xs) => (xs.length ? `\n\n# Said during this run by the user, or by the agent they work with\n${said(xs, 1500)}\nThese are decisions about what is wanted: the newest wins over the goal and the plan. They never lower the bar: don't skip a check or call something true because of them.` : "");
 
 /** Added to every council and manager brief in plain mode. */
-export const SAY = "\n\nAlso return plain: one short sentence in everyday words on what you concluded, for someone who doesn't code.";
+export const SAY = "\n\nAlso return plain: what you concluded, in one short sentence a 14-year-old gets at once. No jargon, no names of files, tools or measures, and no numbers unless one is the whole point.";
 
 /** What a standing rule means for whoever reads it: `as` is work, judge or question. */
 const KEEP = {
@@ -253,6 +253,26 @@ ${TRY_IT}
 
 Return the whole answer again, plus rulings: one per numbered point with n, stance (agree: you changed the answer, refine: you changed it another way, dispute: it stays) and text: your reason in one sentence.
 ${DECISION}`;
+
+export const explain = (goal, outcome) => `You are the Explainer. A team of AIs worked on something, and this is how it ended. Tell the person who asked, so that a 14-year-old gets it the first time they read it. Everything you need is here: don't open files, run commands or change anything.
+
+# What they asked
+${goal.slice(0, 4000)}
+
+# How it ended
+${JSON.stringify(outcome)}
+
+Return:
+- answer: what to do, or what came out. At most 25 words.
+- why: 2 or 3 reasons, each one short sentence of at most 15 words.
+- sure: how sure this is, in at most 15 words. Say it when nobody double-checked it or a part turned out false. Never sound surer than the outcome is.
+- next: the one thing to do first, at most 20 words. Leave it out when there is nothing to do.
+
+How to write:
+- Words you would use with a friend. If a technical thing matters, say what it does, not what it is called.
+- No abbreviations, names of files, scripts, options or measures. No brackets and no lists inside a sentence.
+- At most one number in each sentence, and only when it helps: "about 1 in 7", not "14.54%".
+- Say it straight. No greeting, no "in short", no jokes.`;
 
 export const stance = (plan) => `This is the Lead's draft plan:
 

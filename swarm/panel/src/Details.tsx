@@ -1,29 +1,16 @@
 // What stands behind a result, folded away until you want it: steps, proof, failures, disagreements and context.
 import { CheckIcon, MinusIcon, XIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { tokens } from "./activity";
-import { modelName } from "./brands";
-import { useHost } from "./host";
+import { Fold } from "./Fold";
 import { milestones, type Milestone } from "./milestones";
 import { recordOf, type Receipt, type RunRecord } from "./record";
 import type { RunState } from "./reducer";
 import { Sheet } from "./Sheet";
+import { SpendList, useSpend, worthOf } from "./Spend";
 import type { SwarmEvent } from "./types";
-import { AiLogo } from "./ui";
 
-/** Its content is only made while it is open. */
-function Fold({ name, count, start = false, children }: { name: string; count: string; start?: boolean; children: () => ReactNode }) {
-  const [on, setOn] = useState(start);
-  return (
-    <details className="m-more card" open={on} onToggle={(e) => setOn(e.currentTarget.open)}>
-      <summary>
-        {name} <span>{count}</span>
-      </summary>
-      {on ? children() : null}
-    </details>
-  );
-}
 const Nothing = ({ children }: { children: ReactNode }) => <p className="m-note left">{children}</p>;
 
 const MARK = {
@@ -64,54 +51,7 @@ function Proof({ r }: { r: Receipt }) {
   );
 }
 
-/** Following a thread costs T3 Code something, so only the latest are followed. */
-const FOLLOWED = 12;
-function Contexts({ run }: { run: RunState }) {
-  const { Follow } = useHost();
-  const by = new Map<string, { who: string; model: string | null }>();
-  const add = (x: { thread?: string | null; step?: string | null }, who: string, model: string | null | undefined) => {
-    const thread = x.thread ?? (x.step ? run.threads[x.step] : undefined);
-    if (thread) by.set(thread, { who, model: model ?? null });
-  };
-  for (const s of run.said) add(s, s.who, s.model);
-  for (const j of run.jobs) add(j, j.label, j.model);
-  for (const t of run.thinking) add(t, t.who, t.model);
-  const all = [...by].slice(-FOLLOWED);
-  if (!Follow) return <Nothing>Open MnM inside T3 Code to see how full each AI's context is.</Nothing>;
-  if (!all.length) return <Nothing>No AI has started yet.</Nothing>;
-  return (
-    <Follow threads={all.map(([thread]) => thread)}>
-      {(now) => (
-        <ul className="m-lines">
-          {all.map(([thread, { who, model }]) => {
-            const a = now.get(thread);
-            const c = a?.context;
-            const size = c ? `${tokens(c.used)}${c.max ? ` of ${tokens(c.max)}` : ""} tokens` : a ? "this provider gives no numbers" : "loading";
-            return (
-              <li key={thread}>
-                <AiLogo model={model} size={28} />
-                <div>
-                  <p>{who}</p>
-                  <small>
-                    {modelName(model)}, {size}
-                    {a && a.cached !== null ? `, ${Math.round(a.cached * 100)}% of the latest request from cache` : ""}
-                  </small>
-                  {c?.max ? (
-                    <div className="m-fill">
-                      <i style={{ width: `${Math.min(100, (c.used / c.max) * 100)}%` }} />
-                    </div>
-                  ) : null}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Follow>
-  );
-}
-
-function Context({ run, record }: { run: RunState; record: RunRecord }) {
+function Context({ record }: { record: RunRecord }) {
   const { saved, cached, knowledge } = record;
   const notes = knowledge.filter((k) => k.notes.length);
   const found = [...new Set(knowledge.flatMap((k) => k.found))];
@@ -153,14 +93,14 @@ function Context({ run, record }: { run: RunState; record: RunRecord }) {
           </div>
         </details>
       ) : null}
-      <Contexts run={run} />
     </>
   );
 }
 
-export function Details({ run, events, onClose }: { run: RunState; events: ReadonlyArray<SwarmEvent>; onClose: () => void }) {
+export function Details({ run, runId, events, onClose }: { run: RunState; runId: string | null; events: ReadonlyArray<SwarmEvent>; onClose: () => void }) {
   const steps = milestones(run);
   const record = recordOf(run, events);
+  const spend = useSpend(runId, !run.endedAt);
   const { receipts, failures, disputes } = record;
   return (
     <Sheet title="Details" full onClose={onClose}>
@@ -175,6 +115,9 @@ export function Details({ run, events, onClose }: { run: RunState; events: Reado
             ))}
           </ul>
         )}
+      </Fold>
+      <Fold name="Tokens and cost" count={spend?.agents.length ? `${tokens(spend.total.tokens)}, worth ${worthOf(spend)}` : ""}>
+        {() => <SpendList spend={spend} />}
       </Fold>
       <Fold name="Checks and proof" count={receipts.length ? `${receipts.filter((r) => r.ok).length} of ${receipts.length} passed` : "none yet"}>
         {() =>
@@ -222,8 +165,8 @@ export function Details({ run, events, onClose }: { run: RunState; events: Reado
           )
         }
       </Fold>
-      <Fold name="Context and memory" count={record.saved.times ? `${tokens(record.saved.characters / 4)} saved` : ""}>
-        {() => <Context run={run} record={record} />}
+      <Fold name="Saved work and notes" count={record.saved.times ? `${tokens(record.saved.characters / 4)} saved` : ""}>
+        {() => <Context record={record} />}
       </Fold>
     </Sheet>
   );
