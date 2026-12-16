@@ -49,6 +49,7 @@ test("size and reasoning level are the Dispatcher's pick, never the Questioner's
     const { t3, events } = await swarm({ ...sized("small", [], reasoning), ...(!reasoning && { dispatcher: () => null }) }, {}, { options: { effort: auto } });
     const level = (name) => t3.seen.find((s) => s.name === name).model.options?.[0].value, want = reasoning ?? "high";
     assert.deepEqual([level("lead"), level("reviewer"), level("1-core add 0")], [want, want, "low"]);
+    assert.deepEqual([level("questioner"), reasoning && level("dispatcher")], ["medium", reasoning && "medium"], "they start before there is a level, with one of their own");
     assert.doesNotMatch(t3.seen.find((s) => s.name === "questioner").brief, /- (size|reasoning):/);
     assert.match(events.find((e) => e.phase === "plan").plain, new RegExp(`level: ${want}`));
   }

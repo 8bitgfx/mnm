@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseAA } from "../mnm/benchmarks.mjs";
-import { DEFAULTS, merge } from "../mnm/config.mjs";
+import { DEFAULTS, LEVELS, merge, withLevel } from "../mnm/config.mjs";
 import { choose, menu, pickEffort, rank } from "../mnm/router.mjs";
 import { model } from "./helpers.mjs";
 
@@ -107,4 +107,77 @@ test("a model switched off is never used, on one provider or on all", () => {
   assert.deepEqual(ids(["claude-opus-5-5"]), ["a:gemini-4-neon"]);
   assert.deepEqual(ids(["a:claude-opus-5-5"]), ["a:gemini-4-neon", "b:claude-opus-5-5"]);
   assert.deepEqual(ids(["claude-opus-5-5"], ["claude-opus-5-5"]), []);
+});
+
+/** Benchmark rows as the sources give them: { "model-a": { intel: { high: 50 } } }. */
+const bench = (o) => Object.fromEntries(Object.entries(o).map(([name, m]) => [name.replace(/[^a-z0-9]/g, ""), { name, m }]));
+const same = (q) => ({ intel: { high: q }, eng: { high: q }, arenaIF: { "": 1400 + q }, agentWin: { high: q / 100 } });
+
+test("$2 and $10 a task are far apart, also when most models in the lists cost cents", () => {
+  const cents = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`small-${i}`, { ...same(i), costTask: { high: 0.01 + i / 1000 } }]));
+  const aa = bench({ ...cents, "claude-opus-5-5": { ...same(55), costTask: { high: 10 } }, "claude-sonnet-5-5": { ...same(54), costTask: { high: 2 } } });
+  const rows = go({ role: "manager", aa, models: [model("c:claude-opus-5-5"), model("c:claude-sonnet-5-5")] });
+  assert.equal(rows[0].model, "claude-sonnet-5-5");
+  assert.ok(rows[0].parts.cheap - rows[1].parts.cheap > 0.3);
+});
+
+test("a near tie goes to the cheaper model, but a model that is clearly less good doesn't win on price", () => {
+  const first = (q) => go({ role: "manager", difficulty: "hard", need: "worker/hard", models: [model("c:claude-opus-5-5"), model("c:claude-sonnet-5-5")],
+    aa: bench({ low: same(5), mid: same(30), also: same(45), "claude-opus-5-5": { ...same(60), costTask: { high: 5 } }, "claude-sonnet-5-5": { ...same(q), costTask: { high: 2.5 } } }) })[0].model;
+  assert.equal(first(58), "claude-sonnet-5-5");
+  assert.equal(first(40), "claude-opus-5-5");
+});
+
+test("a measure only one of them has doesn't count against that one", () => {
+  const many = Object.fromEntries([5, 20, 30, 40].map((q) => [`m${q}x`, { ...same(q), hallu: { "": 20 - q / 4 } }]));
+  const aa = bench({ ...many, "claude-opus-5-5": { ...same(61), hallu: { "": 19 } }, "gemini-4-neon": same(60) });
+  assert.equal(go({ role: "council", aa, models: [model("c:claude-opus-5-5"), model("g:gemini-4-neon")] })[0].model, "claude-opus-5-5");
+});
+
+test("a level asked for holds while the others are still left to MnM", () => {
+  const auto = { council: "auto", manager: "auto", worker: { easy: "auto", medium: "auto", hard: "auto" } };
+  const effort = (e) => rank({ role: "manager", need: "quick", config: merge(DEFAULTS, { effort: { ...auto, ...e } }), models: [model("c:claude-opus-5-5")] })[0].effort;
+  assert.equal(effort({ manager: "medium" }), "medium");
+  assert.equal(effort({}), "high");
+  assert.deepEqual(withLevel(merge(DEFAULTS, { effort: auto }), "low").effort, LEVELS.low);
+});
+
+test("a second try is building: it thinks as hard as hard work needs and goes by the record of hard work", () => {
+  const record = { "a:claude-opus-5-5|hard": { n: 4, passed: 4, seconds: [] }, "b:claude-opus-5-5|review": { n: 9, passed: 0, seconds: [] } };
+  const config = merge(DEFAULTS, { effort: { manager: "low" } });
+  const [r] = go({ role: "manager", difficulty: "hard", need: "worker/hard", config, record, models: [model("b:claude-opus-5-5")] });
+  assert.deepEqual([r.effort, r.own.n, r.own.passed], ["high", 4, 4]); // also from another account
+  assert.equal(go({ role: "manager", record, models: [model("b:claude-opus-5-5")] })[0].own, null);
+});
+
+test("having worked for us doesn't make a model slow: its time is held against what such a job usually takes", () => {
+  const at = (seconds, other) => go({ role: "worker", difficulty: "hard", models: [model("c:claude-sonnet-5-5")], record: {
+    "c:claude-sonnet-5-5|hard": { n: 3, passed: 3, seconds }, "g:gemini-4-neon|hard": { n: 3, passed: 3, seconds: other } } })[0].parts.speed;
+  assert.equal(at([600, 600, 600], [600, 600, 600]), 0.5);
+  assert.ok(at([300, 300, 300], [1200, 1200, 1200]) > 0.5);
+  assert.ok(at([1200, 1200, 1200], [300, 300, 300, 300]) < 0.5);
+});
+
+test("a busy hour is no reason to switch while more than half of a limit is left", () => {
+  const s = (left, ahead) => go({ role: "manager", models: [{ ...model("c:claude-opus-5-5"), quota: { left, ahead } }] })[0].score;
+  assert.equal(s(60, 99), s(100, 99));
+  assert.ok(s(25, 99) < s(60, 99));
+});
+
+test("a free model without the level asked for thinks longer, not shorter", () => {
+  const free = { ...model("o:deepseek-a-free", null), free: true, efforts: ["low", "high", "max"] };
+  const at = (difficulty) => go({ role: "worker", difficulty, models: [free] })[0].effort;
+  assert.deepEqual([at("easy"), at("medium"), at("hard")], ["low", "high", "high"]);
+});
+
+test("another model is another model, not the same one on a second account", () => {
+  const models = [model("a:claude-opus-5-5"), model("b:claude-opus-5-5"), model("a:claude-sonnet-5-5")];
+  assert.deepEqual(go({ role: "manager", models, exclude: ["a:claude-opus-5-5"] }).map((r) => r.model), ["claude-sonnet-5-5"]);
+});
+
+test("what the planner chose isn't taken when that model turned out much worse", () => {
+  const models = [model("o:deepseek-a-free", null), model("c:claude-sonnet-5-5", 80)];
+  const at = (passed) => choose(go({ role: "worker", difficulty: "easy", models, record: { "o:deepseek-a-free|easy": { n: 6, passed, seconds: [] } } }), "o:deepseek-a-free").model.model;
+  assert.equal(at(6), "deepseek-a-free");
+  assert.equal(at(0), "claude-sonnet-5-5");
 });

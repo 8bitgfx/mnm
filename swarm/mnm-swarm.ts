@@ -60,7 +60,7 @@ const pickExplainer = (config) => (name, not) => code(name, async () => {
   const mine = readModels().filter((m) => m.local).map((m) => m.id), list = config.roles.explainer ?? [];
   const own = list.length ? list : config.only?.length ? [] : mine;
   return (own.length ? choose(await ranked({ ...config, roles: { ...config.roles, explainer: own } }, "explainer", "medium", [], not)) : null)
-    ?? choose(await ranked(config, "worker", "medium", [], not)) ?? null;
+    ?? choose(await ranked(config, "worker", "medium", [], not, undefined, "plain")) ?? null;
 });
 
 const swarm = Effect.fn(function* (payload, run) {
@@ -241,7 +241,7 @@ const swarm = Effect.fn(function* (payload, run) {
 
   // Whoever looks at the Lead's work thinks like another AI where there is one: the same one has the same blind spots.
   const leads = yield* code("who leads", async () => choose(await ranked(config, "council"))?.family ?? null), others = leads ? [leads] : [];
-  const asking = { avoid: others, effort: config.council.effort.quick, timeout: "10 minutes", redo: B.sayShorter, say: (v) => v.question ?? v.weak ?? "I have no more questions." };
+  const asking = { need: "council", avoid: others, effort: config.council.effort.quick, timeout: "10 minutes", redo: B.sayShorter, say: (v) => v.question ?? v.weak ?? "I have no more questions." };
   const laidOpen = (about, weak) => (weak ? [{ from: "Questioner", stance: "dispute", about, text: weak }] : []);
 
   /** The Questioner talks with the user: a question, their answer, why about that answer. Ends when they stop, or he does. */
@@ -422,7 +422,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const dispatch = Effect.gen(function* () {
     const set = config.size !== "auto", auto = isAuto(config);
     const d = set && !auto ? {} : yield* read("dispatcher", "manager", "Dispatcher", B.dispatcher(goal, config.mode === "plan"), Shape.Dispatch, {
-      need: "quick", effort: "low", timeout: "5 minutes",
+      need: "quick", effort: "medium", timeout: "5 minutes",
     });
     const level = d.value?.reasoning ?? "high";
     config = withLevel(config, level);
@@ -725,7 +725,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const tried = [];
     for (let n = 1; !g.ok && n <= ROUNDS && stuck < 2; n++) {
       const brief = B.judge({ goal, contract, acceptance, log: g.problem });
-      const j = yield* read(`judge ${name}${n}`, "reviewer", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family] });
+      const j = yield* read(`judge ${name}${n}`, "reviewer", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family], like: "manager" });
       if (!j.value) break;
       const wrong = j.value.wrongTests.filter((w) => w.file.startsWith(R.EVIL + "/"));
       dropped.push(...wrong);
@@ -801,8 +801,8 @@ const swarm = Effect.fn(function* (payload, run) {
       // A different model for each angle where there is one: the same model mostly has the same ideas.
       const crew = [];
       for (let i = 0; i < wide; i++) {
-        const other = yield* pick(`try ${n}.${i + 1}`, "manager", { difficulty: "hard", exclude: crew.map((m) => m.id), optional: true, now: true });
-        crew.push(other ?? crew[i % Math.max(1, crew.length)] ?? (yield* pick(`try ${n}.${i + 1} any`, "manager", { difficulty: "hard" })));
+        const other = yield* pick(`try ${n}.${i + 1}`, "manager", { difficulty: "hard", need: "worker/hard", exclude: crew.map((m) => m.id), optional: true, now: true });
+        crew.push(other ?? crew[i % Math.max(1, crew.length)] ?? (yield* pick(`try ${n}.${i + 1} any`, "manager", { difficulty: "hard", need: "worker/hard" })));
       }
       const tries = yield* all(B.ANGLES.slice(0, wide).map((angle, i) => Effect.gen(function* () {
         const name = `try ${n}.${i + 1}`, label = `Attempt ${n}.${i + 1}`, who = crew[i];
@@ -814,7 +814,7 @@ const swarm = Effect.fn(function* (payload, run) {
         const turn = yield* turnOf(name, who, {
           project: home, model: who.model, title: label, returns: Shape.Work, timeout: "45 minutes", brief, workspace: copyOf(main.branch),
         }, {
-          role: "manager", label, anew: brief, pick: { difficulty: "hard" },
+          role: "manager", label, anew: brief, pick: { difficulty: "hard", need: "worker/hard" },
           mark: (by, step, thread, plain) => log({ type: "job", job: name, lane: "council", label, model: by.id, difficulty: "hard", step, thread, state: "working", text: angle, plain }),
         });
         return { name, id: turn.m.id, angle, turn };
