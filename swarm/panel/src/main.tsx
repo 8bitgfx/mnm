@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 
 import { api, DEFAULT_BASE } from "./api";
 import { Dock } from "./Dock";
-import { folderName, HostContext, openLabs, type Host } from "./host";
+import { folderName, HostContext, openLabs, sameFolder, type Host } from "./host";
 import { PanelBody } from "./PanelBody";
 import { useInspectorData, useInspectorUi } from "./store";
 import { useLive } from "./useLive";
@@ -22,7 +22,8 @@ function App() {
   const runs = useInspectorData((s) => s.runs);
   const setOpen = useInspectorUi((s) => s.setOpen);
   const host = useMemo<Host>(() => {
-    const paths = [...new Set([params.get("project"), ...runs.map((r) => r.project)])].filter((p) => !!p) as string[];
+    const all = [params.get("project"), ...runs.map((r) => r.project)].filter((p) => !!p) as string[];
+    const paths = all.filter((p, i) => all.findIndex((q) => sameFolder(p, q)) === i);
     const pick = (window as { desktopBridge?: Bridge }).desktopBridge?.pickFolder;
     return {
       projects: paths.map((path) => ({ name: folderName(path), path })),

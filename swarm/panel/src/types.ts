@@ -210,6 +210,8 @@ export interface SteerEvent extends Base {
   readonly from: string;
   readonly to: string;
   readonly text: string;
+  /** They are free, so an answer follows. */
+  readonly reply?: boolean;
 }
 /** An AI's answer to that. */
 export interface ReplyEvent extends Base {

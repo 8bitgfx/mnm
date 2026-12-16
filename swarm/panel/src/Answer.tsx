@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { api } from "./api";
 import { whyNotStarted } from "./failed";
 import { Fold } from "./Fold";
-import { refreshRuns, showRun } from "./live";
+import { showStarted } from "./live";
 import { formatDuration } from "./plain";
 import { elapsedSeconds, type RunState } from "./reducer";
 import { Simple, useSimple, View } from "./Simple";
@@ -163,9 +163,7 @@ export function Answer({ answer, run, runId }: { answer: Decision; run: RunState
     setBusy(true);
     setError(null);
     try {
-      await api.start(base, run.project, run.goal, { mode: "build" }, asText(answer));
-      showRun(null);
-      await refreshRuns().catch(() => {});
+      await showStarted(await api.start(base, run.project, run.goal, { mode: "build" }, asText(answer)));
     } catch (e) {
       setError(whyNotStarted(e, "start building"));
     } finally {

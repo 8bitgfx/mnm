@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api } from "./api";
 import { whyNotStarted } from "./failed";
 import { folderName, useHost } from "./host";
-import { refreshRuns, showRun } from "./live";
+import { showRun, showStarted } from "./live";
 import { isRunning } from "./reducer";
 import { Segment } from "./Choices";
 import { change, changesLabel, modeOf, MODES } from "./options";
@@ -49,16 +49,13 @@ export function Compose(props: { runId: string | null; onChooseProject: () => vo
   const start = async () => {
     if (!up || busy || !goal.trim()) return;
     if (!project) return onChooseProject();
-    const ok = await attempt(
-      () => api.start(base, project, goal.trim(), { ...options, mode }),
-      whyNotStarted,
-    );
-    if (!ok) return;
-    setGoal("");
-    leaveTour();
-    setOptions({}); // they were for this run only
-    showRun(null);
-    await refreshRuns().catch(() => {});
+    await attempt(async () => {
+      const started = await api.start(base, project, goal.trim(), { ...options, mode });
+      setGoal("");
+      leaveTour();
+      setOptions({}); // they were for this run only
+      await showStarted(started);
+    }, whyNotStarted);
   };
   const stop = async () => {
     if (!runId) return;
