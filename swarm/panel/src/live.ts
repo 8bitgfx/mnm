@@ -95,7 +95,7 @@ export function startLive(): () => void {
     if (h.workflows === false) healthTimer = setTimeout(() => void hear(), 2000);
   };
   // An update can finish while the connection stays open.
-  const newsTimer = setInterval(() => void hear(), 300000);
+  const newsTimer = setInterval(() => void hear(), 60000);
 
   const connect = () => {
     if (stopped) return;

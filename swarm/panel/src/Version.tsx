@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 
 import { api } from "./api";
-import { useInspectorUi } from "./store";
+import { useInspectorData, useInspectorUi } from "./store";
 import type { UpdateState } from "./types";
 import { useMountEffect } from "./useMountEffect";
 import { versionLine } from "./uptodate";
@@ -15,7 +15,14 @@ export function Version() {
   const [said, setSaid] = useState<string | null>(null);
   // The version being installed, from the moment the user said yes.
   const [target, setTarget] = useState<string | null>(null);
-  useMountEffect(() => void api.update(base).then(setState, () => {}));
+  const restart = useInspectorData((s) => (s.news?.includes("Restart T3 Code") ? s.news : null));
+  // It looks again now and then: an update can come in while this is open.
+  useMountEffect(() => {
+    const look = () => void api.update(base).then((now) => setState((old) => (old?.installing ? old : now)), () => {});
+    look();
+    const timer = setInterval(look, 5000);
+    return () => clearInterval(timer);
+  });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server is replaced by the update, so it is asked until it is back
   useEffect(() => {
@@ -55,6 +62,7 @@ export function Version() {
         <small>{text}</small>
         {fix ? <code>{fix}</code> : null}
         {said ? <small>{said}</small> : null}
+        {restart ? <small>{restart}</small> : null}
       </div>
       {button ? (
         <button type="button" className="m-done" style={{ flex: "none" }} disabled={busy} onClick={() => void press()}>

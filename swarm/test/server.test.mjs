@@ -113,7 +113,8 @@ test("the panel can ask for a newer version without installing it, and hears why
     updateNow: async () => { did.push(["install"]); throw Object.assign(new Error("A job is going on."), { status: 409 }); },
   };
   const own = await startServer(0, { update }), to = (method, path, headers = { "X-MnM": "1" }) => fetch(`http://127.0.0.1:${own.address().port}/api/update${path}`, { method, headers, ...(method === "POST" && { body: "{}" }) }).then(async (r) => [r.status, await r.json()]);
-  assert.deepEqual(await to("GET", ""), [200, now]);
+  const { version } = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+  assert.deepEqual(await to("GET", ""), [200, { ...now, version }]);
   assert.deepEqual(did, [], "opening Settings asks nobody");
   assert.equal((await to("POST", "/check"))[1].current, true);
   assert.deepEqual(await to("POST", ""), [409, { error: "A job is going on." }]);
