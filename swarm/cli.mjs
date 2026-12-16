@@ -3,7 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { home, loadConfig, MNM, t3Home } from "./mnm/config.mjs";
+import { home, loadConfig, MNM, t3Home, withLevel } from "./mnm/config.mjs";
 import * as F from "./mnm/follow.mjs";
 import * as N from "./mnm/notes.mjs";
 import { awake } from "./mnm/local.mjs";
@@ -39,13 +39,22 @@ async function uninstall() {
   console.log(`MNM SWARM REMOVED. Your settings and runs are still in ${home()}.\nIn T3 Code, switch off View > Use Custom Frontend to get its own window back.`);
 }
 
+/** Who does what, with the kind of work and the reasoning level the workflow asks for. "others": prefers another maker than the Lead's. */
+const WORK = [
+  ["Lead", "council"], ["Questioner", "manager", { need: "council", effort: "medium", others: true }], ["Dispatcher", "manager", { need: "quick", effort: "medium" }],
+  ["Scout", "manager", { need: "search", effort: "medium", others: true }], ["managers", "manager"], ["hidden tests", "manager", { need: "tests", others: true }],
+  ["worker, easy jobs", "worker", { difficulty: "easy" }], ["worker, medium jobs", "worker", { difficulty: "medium" }], ["worker, hard jobs", "worker", { difficulty: "hard" }],
+  ["second try after a worker failed, and attempts at a score", "manager", { difficulty: "hard", need: "worker/hard" }],
+  ["reviewers and Judge", "reviewer", { others: true }], ["Explainer, when no local model is on", "worker", { need: "plain" }],
+];
 async function models() {
-  const config = loadConfig(), all = await awake(readModels()), aa = await loadBenchmarks(), record = readRecord();
-  const work = [["council", "council"], ["manager", "manager"], ["Dispatcher", "manager", "medium", "quick"], ["Scout", "manager", "medium", "search"], ["hidden tests", "manager", "medium", "tests"],
-    ["worker, easy jobs", "worker", "easy"], ["worker, medium jobs", "worker", "medium"], ["worker, hard jobs", "worker", "hard"], ["second try after a worker failed", "manager", "hard", "worker/hard"]];
-  for (const [name, role, difficulty, need] of work) {
-    console.log(`\n${name}`);
-    console.log(menu(rank({ role, difficulty, need, config, models: all, aa, record })) || "  none available");
+  const config = withLevel(loadConfig(), "high"), all = await awake(readModels()), aa = await loadBenchmarks(), record = readRecord();
+  const lead = rank({ role: "council", config, models: all, aa, record })[0]?.family;
+  for (const [name, role, { effort, others, ...o } = {}] of WORK) {
+    const as = effort ? { ...config, effort: { ...config.effort, [role]: effort } } : config;
+    const rows = rank({ role, ...o, avoidFamilies: others && lead ? [lead] : [], config: as, models: all, aa, record });
+    console.log(`\n${name}${rows[0]?.effort ? ` (thinks: ${rows[0].effort})` : ""}`);
+    console.log(menu(rows) || "  none available");
   }
   console.log(Object.keys(aa).length ? `\nBenchmarks: ${credits().join("; ")}` : "\nNo benchmark data. Add a free Artificial Analysis key named AA_API_KEY.");
 }

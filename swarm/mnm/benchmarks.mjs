@@ -40,6 +40,8 @@ export const NEEDS = {
   quick: { intel: 2, arenaIF: 2, eng: 1 },
   // Scout: use tools well, and bring nothing that doesn't exist.
   search: { hallu: 2, agentWin: 2, tau: 2, agentic: 2, arenaIF: 1.5, intel: 1.5 },
+  // Explainer: say it simply, and nothing that isn't so.
+  plain: { arenaIF: 3, hallu: 3, intel: 1.5 },
   // Manager: follow the plan exactly, use tools without inventing calls, split engineering work sensibly.
   manager: { arenaIF: 3, agentWin: 2, tau: 2, agentic: 2, eng: 2, ops: 1.5, intel: 1 },
   // Workers: real coding and agent tasks count most as the job gets harder.
@@ -134,28 +136,60 @@ export function mergeRows(into, from) {
 
 // ---- Reading a row ----
 
-function findRow(rows, model) {
-  const k = norm(model);
-  if (rows[k]) return rows[k];
-  // Dated builds: "deepseek-v4.1-flash" against "DeepSeek V4.1 Flash 1214".
-  const hit = Object.keys(rows).filter((r) => r.startsWith(k) && /^\d{3,}$/.test(r.slice(k.length))).sort().pop();
-  return hit ? rows[hit] : null;
+/** The day a dated build came out. "1214" names no year: it is the last time that day went by. */
+function dayOf(digits, now = new Date()) {
+  if (digits.length !== 4) return digits.padEnd(8, "0");
+  const today = now.toISOString().slice(0, 10).replaceAll("-", ""), year = Number(today.slice(0, 4));
+  return `${digits <= today.slice(4) ? year : year - 1}${digits}`;
 }
 
-/** The value listed for the level asked for, else the nearest lower level, else the nearest higher, else the best listed. */
-function atLevel(levels, want, dir) {
+/**
+ * The numbers of a model. Sources split one model over dated builds: "DeepSeek V4.1 Flash" has only a speed, while
+ * "DeepSeek V4.1 Flash 1214" has the scores. So what the plain name lacks comes from its builds, the newest first.
+ */
+function findRow(rows, model) {
+  const k = norm(model);
+  const builds = Object.keys(rows).filter((r) => r.startsWith(k) && /^\d{3,}$/.test(r.slice(k.length)))
+    .sort((a, b) => dayOf(b.slice(k.length)).localeCompare(dayOf(a.slice(k.length))));
+  const found = [...(rows[k] ? [k] : []), ...builds];
+  if (found.length < 2) return rows[found[0]] ?? null;
+  // Whole measures, never the levels of two builds in one.
+  return { name: rows[found[0]].name, m: Object.assign({}, ...found.map((r) => rows[r].m).reverse()) };
+}
+
+/** The level whose value speaks for the level asked for: that one, else the nearest lower, else the nearest higher, else the best listed. */
+function levelFor(levels, want, dir) {
   const have = Object.keys(levels);
   if (!have.length) return null;
-  if (want != null && levels[want] != null) return levels[want];
+  if (want != null && levels[want] != null) return want;
   if (want != null && rankOf(want) >= 0) {
     const ranked = have.filter((l) => rankOf(l) >= 0).sort((a, b) => rankOf(a) - rankOf(b));
-    const below = ranked.filter((l) => rankOf(l) <= rankOf(want)).pop(), above = ranked.find((l) => rankOf(l) > rankOf(want));
-    const l = below ?? above;
-    if (l != null) return levels[l];
+    const l = ranked.filter((l) => rankOf(l) <= rankOf(want)).pop() ?? ranked.find((l) => rankOf(l) > rankOf(want));
+    if (l != null) return l;
   }
-  if (levels[""] != null) return levels[""];
-  const vals = Object.values(levels);
-  return dir < 0 ? Math.min(...vals) : Math.max(...vals);
+  if (levels[""] != null) return "";
+  return have.sort((a, b) => dir * (levels[b] - levels[a]))[0];
+}
+
+/** Measures that depend on how long a model thinks, and the measure that shows by how much. A chat Elo hardly does. */
+const CURVE = { intel: "intel", eng: "eng", ops: "ops", code: "intel", agentic: "intel", agentWin: "intel", arenaWeb: "intel", costTask: "costTask", agentCost: "costTask", ttft: "ttft" };
+const curves = new WeakMap();
+/**
+ * What is usually left of a measure when a model thinks at level `to` instead of `from`: the middle of all models that are
+ * listed at both. 1 when fewer than three are. Without it a model listed only at its best looks just as good, and just as
+ * dear, with hardly any thinking.
+ */
+function keeps(all, metric, from, to) {
+  const at = (l) => (l === "thinking" ? "high" : l), a = at(from), b = at(to), by = CURVE[metric];
+  if (!by || a === b) return 1;
+  if (METRICS[metric].dir > 0 && rankOf(b) > rankOf(a)) return 1; // more thinking than was measured: no credit for a guess
+  if (!curves.has(all)) curves.set(all, new Map());
+  const known = curves.get(all), key = `${by} ${a} ${b}`;
+  if (!known.has(key)) {
+    const xs = Object.values(all).filter((r) => r.m[by]?.[a] > 0 && r.m[by][b] > 0).map((r) => r.m[by][b] / r.m[by][a]).sort((x, y) => x - y);
+    known.set(key, xs.length < 3 ? 1 : xs[Math.floor(xs.length / 2)]);
+  }
+  return known.get(key);
 }
 
 /** Everything known about one model, at the reasoning level asked for (the strongest listing when none is given). */
@@ -167,9 +201,19 @@ export function benchmarksFor(all, model, effort) {
     const lv = row.m.intel ?? row.m.eng ?? {};
     want = Object.keys(lv).sort((a, b) => lv[b] - lv[a])[0] ?? null;
   }
-  const m = {};
-  for (const [metric, levels] of Object.entries(row.m)) m[metric] = atLevel(levels, want, METRICS[metric]?.dir ?? 1);
-  return { name: row.name, level: want || null, m, quality: m.intel ?? null, speed: m.tps ?? null, costPerTask: m.costTask ?? null };
+  // A listing without a level is the model as it comes, which is "high" for most. One that thinks for minutes is at its highest.
+  const plain = row.m.ttft?.[""] > 120 ? "max" : "high";
+  const m = {}, kept = {};
+  for (const [metric, levels] of Object.entries(row.m)) {
+    const from = levelFor(levels, want, METRICS[metric]?.dir ?? 1);
+    if (from == null) continue;
+    const k = effort ? keeps(all, metric, from || plain, want) : 1;
+    // An Elo or a score around zero can't be multiplied. There it counts for the place on the scale.
+    const scaled = CURVE[metric] === metric || metric === "agentCost";
+    m[metric] = scaled ? levels[from] * k : levels[from];
+    if (k !== 1) kept[metric] = scaled ? 1 : k; // an estimate
+  }
+  return { name: row.name, level: want || null, m, kept, quality: m.intel ?? null, speed: m.tps ?? null, costPerTask: m.costTask ?? null };
 }
 
 // ---- Turning measures into 0..1 ----
@@ -196,8 +240,13 @@ function scales(all) {
   scaleCache.set(all, s);
   return s;
 }
+/**
+ * Money and time have a fixed scale. Most models in the lists cost cents, so next to them $2 and $10 a task were the same.
+ * Now the dollars between two models count the same whoever else is listed.
+ */
+const FIXED = { costTask: [16, 0.25], agentCost: [16, 0.25], price: [16, 0.25], tps: [30, 300], ttft: [60, 1] };
 function unit(all, metric, value) {
-  const r = scales(all)[metric];
+  const r = FIXED[metric]?.map((v) => tx(metric, v)) ?? scales(all)[metric];
   if (!r || value == null) return null;
   return r[1] <= r[0] ? 0.5 : Math.min(1, Math.max(0, (tx(metric, value) - r[0]) / (r[1] - r[0])));
 }
@@ -208,8 +257,8 @@ export function evidence(all, b, need) {
   const total = Object.values(spec).reduce((a, w) => a + w, 0);
   const items = [];
   for (const [metric, w] of Object.entries(spec)) {
-    const v = b?.m?.[metric], n = unit(all, metric, v);
-    if (n != null) items.push({ metric, w, n, v, text: `${METRICS[metric].label} ${METRICS[metric].fmt(v)}` });
+    const v = b?.m?.[metric], at = unit(all, metric, v), kept = b?.kept?.[metric];
+    if (at != null) items.push({ metric, w, n: at * (kept ?? 1), v, text: `${METRICS[metric].label} ${kept ? "about " : ""}${METRICS[metric].fmt(v)}` });
   }
   const have = items.reduce((a, i) => a + i.w, 0);
   return { items, q: have ? items.reduce((a, i) => a + i.w * i.n, 0) / have : null, coverage: have / total };
@@ -221,3 +270,8 @@ export function groupUnit(all, b, metrics) {
   return xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null;
 }
 export const costUnit = (all, b) => groupUnit(all, b, COST) ?? groupUnit(all, b, ["price"]);
+/** What a task costs, in dollars, from every source that measured it. Null when none did. */
+export function costOf(b) {
+  const xs = COST.map((k) => b?.m?.[k]).filter((v) => v > 0);
+  return xs.length ? Math.exp(xs.reduce((a, v) => a + Math.log(v), 0) / xs.length) : null;
+}
