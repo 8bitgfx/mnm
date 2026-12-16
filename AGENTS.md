@@ -56,4 +56,4 @@ Only the skill, without the swarm: `npx -y github:8bitgfx/mnm install`.
 - Prompts are short on purpose: `SKILL.md` under 5.5 KB, each `agents/*.md` under 3.6 KB (the Questioner 4 KB). Put detail in `protocols/` or `domains/`.
 - The Questioner works like Socrates. Never trim or soften his method to save space.
 - `node bin/mnm.mjs doctor` before committing.
-- Before every push to main: `npm run bump` (`npm run bump minor` for something new). Every push installs itself on people's computers, and the number is how they see which one they have.
+- MnM is a beta, so the version goes up slowly: `npm run bump` (0.3.5 -> 0.3.6) only with something new that people notice, never for a fix. `minor` and `major` are the owner's call. Settings also shows the commit, so every install can be told apart.
