@@ -21,6 +21,7 @@ import { loadBenchmarks, readRecord, saveScoresKey } from "./mnm/scores.mjs";
 import { setSharing, sharing } from "./mnm/share.mjs";
 import { t3Async, workflowsOn } from "./mnm/t3.mjs";
 import { keep, tell } from "./mnm/talk.mjs";
+import { spend } from "./mnm/spend.mjs";
 import { resume, watchRuns } from "./mnm/watch.mjs";
 import { drop, send as sendReport, view, watchForImprovements } from "./improve.mjs";
 import * as updates from "./update.mjs";
@@ -429,6 +430,16 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
       send(res, 200, { id, events: readEvents(id) });
       void findThreads(id);
     },
+    // Null when T3 Code's numbers can't be read.
+    "GET /api/runs/:id/spend": async (req, res, id) => { readEvents(id); send(res, 200, await spend(id)); },
+    "POST /api/runs/:id/explain": async (req, res, id) => {
+      const events = readEvents(id), project = events.find((e) => e.type === "start")?.project;
+      if (!project || !events.some((e) => e.type === "end")) fail(409, "This run hasn't ended yet");
+      // The same key while one is on its way, so a second tap starts nothing.
+      const key = `mnm-explain-${id}-${events.filter((e) => e.type === "simple").length}`;
+      await launch({ project, goal: "Say in plain words how a run ended", explain: id }, { t3, key }).catch((e) => fail(502, e.message));
+      send(res, 202, { ok: true });
+    },
     "POST /api/runs/:id/cancel": async (req, res, id) => {
       const out = await t3(["workflow", "cancel", t3Run(id), "--reason", "Cancelled from the Swarm Inspector"]);
       send(res, 200, { ok: true, output: out.trim() });
@@ -444,7 +455,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
   };
 
   async function route(req, res, url) {
-    const p = url.pathname.replace(/\/+$/, "") || "/", run = /^\/api\/runs\/([^/]+)(\/cancel|\/resume|\/answer|\/tell)?$/.exec(p);
+    const p = url.pathname.replace(/\/+$/, "") || "/", run = /^\/api\/runs\/([^/]+)(\/cancel|\/resume|\/answer|\/tell|\/spend|\/explain)?$/.exec(p);
     let id;
     if (run) try { id = decodeURIComponent(run[1]); } catch { fail(400, "Bad run id"); }
     const name = `${req.method} ${run ? `/api/runs/:id${run[2] ?? ""}` : p}`;

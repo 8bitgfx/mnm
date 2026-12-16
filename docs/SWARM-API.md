@@ -27,6 +27,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `job` | `job` (unique), `lane` (a lane id or `council`), `label, model, difficulty, state` (`working`, `retrying`, `done`, `failed`), `text, seconds?, thread?, why?` (why this model) |
 | `gate` | `name, ok, results: [{ name, ok, known?, cmd?, said?, failing? }], problem?`. `known`: it failed before this work too |
 | `end` | `branch, ok, summary` (why, when it ended early), `outcome?` (only then: T3 Code's word, such as `cancelled`), size, checks, unfinished, droppedTests, openFindings, notes, unproven, score?: { before, after, tries }`. In plan mode `branch` is empty and there is `answer: { decision, why, claims: [{ text, state, mark, how }], rejected: [{ option, why }], unsure, next, proof? }`; `state` is `checked`, `wrong` or `unsure`; `mark` says it in words, such as "measured once, not confirmed by anyone else" or "only argued, not tested" |
+| `simple` | `who` (Explainer), `model, thread, answer, why: [], sure, next?, plain`: the outcome for someone who wasn't there. Or `failed: true`. Comes just before `end`, or later when the user asked for it afterwards |
 
 ## Local server
 
@@ -38,6 +39,8 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `POST /api/quit` | Stops the server, so that an update can start the new one |
 | `GET /api/runs` | `[{ id, runId, goal, project, startedAt, endedAt, phase, ok, waiting, mode }]`, newest first. `waiting` counts the questions still open |
 | `GET /api/runs/:id` | `{ id, events }` |
+| `GET /api/runs/:id/spend` | `{ agents: [{ who, model, input, cached, written, output, tokens, usd, context }], total: { tokens, usd, priced }, missing }`. `input` leaves out what came from the cache. `usd` is what it is worth at API prices, null when the model has no known price. `missing`: turns nobody counted. null without T3 Code's numbers |
+| `POST /api/runs/:id/explain` | Puts the outcome in plain words, for a run that ended without. Answers 202; it arrives as a `simple` event. 409 while the run goes on |
 | `GET /api/stream` | Server-sent events: `data: { run, event }` for every new line in any run. Comment line every 15 s |
 | `POST /api/runs` | `{ project, goal, options?, notes? }` starts a run. `notes` is text the council gets as background. `options` has the shape of the settings and counts for this run only. 400 when it can't start: the folder isn't a git project or has no commits, or a role has no AI with enough of its limit left. With `advice: true` the `error` is a whole sentence for the user. 502 when T3 Code refuses |
 | `POST /api/runs/:id/tell` | `{ to, text, always? }` messages one AI or `all`. `always` keeps it as a rule. Answers 202; what comes back arrives as a `reply` event |

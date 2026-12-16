@@ -3,6 +3,8 @@ import { ArrowUpIcon } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 
 import { Answer } from "./Answer";
+import { Simple, useSimple, View } from "./Simple";
+import { SpendLine } from "./Spend";
 import { api } from "./api";
 import { modelName, paletteOf } from "./brands";
 import { workByModel } from "./cast";
@@ -106,7 +108,9 @@ export const issuesOf = (run: RunState) => [
 
 export const gapsOf = (run: RunState) => asList(run.end?.unproven);
 
-function Result({ run, onIssues }: { run: RunState; onIssues: () => void }) {
+function Result({ run, runId, onIssues }: { run: RunState; runId: string; onIssues: () => void }) {
+  const config = useInspectorData((s) => s.config);
+  const simple = useSimple();
   const [copied, setCopied] = useState(false);
   const { done, total } = jobCounts(run);
   const checks = run.gates.at(-1)?.results ?? [];
@@ -115,13 +119,18 @@ function Result({ run, onIssues }: { run: RunState; onIssues: () => void }) {
   const issues = issuesOf(run).length;
   const gaps = gapsOf(run).length;
   const branch = run.branch;
+  const summary = typeof run.end?.summary === "string" ? run.end.summary : "";
   return (
     <>
-      <section className="m-card m-tiles" aria-label="Result">
-        <div>
-          <b>{formatDuration(elapsedSeconds(run, 0)).split(" ")[0]}</b>
-          <span>Time</span>
-        </div>
+      {summary && config ? <View config={config} /> : null}
+      {summary && simple ? <Simple run={run} runId={runId} short={summary} /> : null}
+      {summary && !simple ? (
+        <section className="m-card" aria-label="What was made">
+          <p>{summary}</p>
+        </section>
+      ) : null}
+      <SpendLine runId={runId} time={formatDuration(elapsedSeconds(run, 0)).replace(/ \d+s$/, "")} />
+      <section className="m-card m-tiles two" aria-label="Result">
         <div>
           <b>
             {done}/{total}
@@ -193,7 +202,7 @@ export function News(props: {
   onIssues: () => void;
 }) {
   const { run, events } = props;
-  if (run.end?.answer) return <Answer answer={run.end.answer} run={run} />;
+  if (run.end?.answer) return <Answer key={props.runId} answer={run.end.answer} run={run} runId={props.runId} />;
   const early = endedEarly(run);
   if (early) {
     return (
@@ -202,11 +211,11 @@ export function News(props: {
           <p style={{ fontWeight: 600 }}>{early.title}</p>
           <p className="m-sub" style={{ overflowWrap: "anywhere" }}>{early.text}</p>
         </section>
-        {run.jobs.length ? <Result run={run} onIssues={props.onIssues} /> : null}
+        {run.jobs.length ? <Result key={props.runId} run={run} runId={props.runId} onIssues={props.onIssues} /> : <SpendLine key={props.runId} runId={props.runId} time={formatDuration(elapsedSeconds(run, 0)).replace(/ \d+s$/, "")} />}
       </>
     );
   }
-  if (run.endedAt) return <Result run={run} onIssues={props.onIssues} />;
+  if (run.endedAt) return <Result key={props.runId} run={run} runId={props.runId} onIssues={props.onIssues} />;
   const first = openQuestions(run)[0];
   if (first) return <Ask key={first.id} q={first} runId={props.runId} />;
 

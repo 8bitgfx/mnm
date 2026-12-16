@@ -49,6 +49,9 @@ export const Answer = S.Struct({
   rejected: list(S.Struct({ option: Text, why: Text })), unsure: list(Text), next: list(Text), proof: maybe(Text),
 });
 
+/** The outcome in plain words, from the Explainer. */
+export const Simple = S.Struct({ answer: Text, why: list(Text), sure: Text, next: maybe(Text) });
+
 // ---- Managers and builders ----
 
 const posts = maybe(list(S.Struct({ to: Text, text: Text })));
@@ -76,6 +79,7 @@ export const Payload = S.Struct({
   project: Text, goal: Text, options: maybe(S.Any),
   notes: maybe(Text), // what the agent that hands the work over already knows
   from: maybe(S.Literals(["user", "agent"])),
+  explain: maybe(Text), // only put the outcome of this earlier run in plain words
   wake: maybe(Text), // the T3 Code thread that gets a message when the run ends
 });
 export const Result = S.Struct({

@@ -232,7 +232,7 @@ export function headline(run: RunState, down: boolean, waking = false): { title:
   if (run.endedAt && run.mode === "plan") {
     if (!run.end?.answer) return { title: "Stopped", sub: "There is no answer." };
     if (!run.ok) return { title: "Be careful", sub: "Part of the answer didn't hold." };
-    return { title: "Decided", sub: gaps ? "Not all of it could be shown." : "It held when others tested it." };
+    return { title: "Decided", sub: gaps ? "Not everything is confirmed yet." : "It held when others tested it." };
   }
   if (run.endedAt) {
     return run.ok

@@ -1,6 +1,7 @@
 // Messages from the user, or from the agent they work with, to the team while a run is going on.
 // Each one goes into the run's log. Every agent reads what concerns it at the start of its next step, so nothing is
 // interrupted. Somebody who is not busy also answers right away, in their own T3 thread.
+import { loadConfig } from "./config.mjs";
 import { jsonLines, readText } from "./files.mjs";
 import { remember, USER } from "./rules.mjs";
 import { note, runFile } from "./runs.mjs";
@@ -30,7 +31,7 @@ const ASK = (from, text) => `${from} says, while the work goes on:
 
 ${text}
 
-Answer them in a few plain sentences. Don't change any file for this, and stay in your role. Everyone it concerns gets this message too.`;
+${loadConfig().simple ? "Answer so that a 14-year-old gets it: at most 3 short sentences, everyday words, no jargon, no names of files or measures unless they ask for them." : "Answer them in a few plain sentences."} Don't change any file for this, and stay in your role. Everyone it concerns gets this message too.`;
 
 /** Keeps what the user said for later runs of the same project, when it is a rule. Never from anybody else. */
 export function keep(run, from, text, always) {

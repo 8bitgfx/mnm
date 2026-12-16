@@ -33,8 +33,8 @@ export function install({ agents, answers = {}, replay = false, onSleep = () => 
     if (!t) {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-agent-"));
       fs.rmdirSync(dir);
-      execFileSync("git", ["worktree", "add", "-q", "--detach", dir, o.workspace.baseRef], { cwd: o.project });
-      t = { threadId: name, dir, model: o.model };
+      if (o.workspace) execFileSync("git", ["worktree", "add", "-q", "--detach", dir, o.workspace.baseRef], { cwd: o.project });
+      t = { threadId: name, dir: o.workspace ? dir : o.project, model: o.model };
       threads.set(name, t);
     }
     const thread = { threadId: t.threadId };

@@ -49,9 +49,10 @@ export function result(run, full = false) {
     return `RUN ${run} is still going on.${d ? `\n\nDRAFT, still being tested. It can change, so don't report it as the answer:\n\n${d.decision}\n\n${d.why}` : ""}`;
   }
   const alone = list("Decided without the user, who gave no answer", events.filter((e) => e.type === "question" && e.unanswered).map((e) => e.title));
-  const a = end.answer;
+  const a = end.answer, s = events.findLast((e) => e.type === "simple" && !e.failed);
+  const plain = s ? `\nIN PLAIN WORDS (give the user this first)\n${s.answer}\n${s.why.map((w) => `- ${w}`).join("\n")}\nHow sure: ${s.sure}\n${s.next ? `First step: ${s.next}\n` : ""}` : "";
   if (a) {
-    const top = `MNM ANSWER ${end.ok ? "" : "(PART OF IT DID NOT HOLD) "}${run}\n\n${a.decision}\n\n${a.why}\n`;
+    const top = `MNM ANSWER ${end.ok ? "" : "(PART OF IT DID NOT HOLD) "}${run}\n${plain}\n${a.decision}\n\n${a.why}\n`;
     // An older run lists the same claims once more.
     const careful = list("Careful", end.unproven?.filter((u) => !a.claims.some((c) => u === `Not shown: ${c.text}`)));
     if (!full) {
@@ -65,7 +66,7 @@ Each claim and how it was tested, what was not chosen and why: \`result ${run} -
       list("Not chosen", a.rejected.map((r) => `${r.option}: ${r.why}`))}${list("Nobody could show", a.unsure)}${list("Next", a.next)}${
       careful}${alone}${a.proof ? `\nThe tests behind it: ${a.proof}\n` : ""}`;
   }
-  return `MNM ${end.ok ? "DONE" : "NOT FINISHED"} ${run}\n\n${end.summary}\n${end.branch ? `\nThe work is on the branch ${end.branch} in ${start?.project}. Nothing was merged.\n` : ""}${
+  return `MNM ${end.ok ? "DONE" : "NOT FINISHED"} ${run}\n${plain}\n${end.summary}\n${end.branch ? `\nThe work is on the branch ${end.branch} in ${start?.project}. Nothing was merged.\n` : ""}${
     list("Checks", end.checks)}${list("Unfinished", end.unfinished)}${list("Open problems", end.openFindings)}${list("Not proven", end.unproven)}${alone}${list("Notes", end.notes)}`;
 }
 

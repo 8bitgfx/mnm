@@ -171,6 +171,31 @@ export interface EndEvent extends Base {
   /** Only in plan mode. */
   readonly answer?: Answer;
 }
+/** The outcome in plain words. `failed`: no AI could write it. */
+export interface SimpleEvent extends Base {
+  readonly type: "simple";
+  readonly failed?: boolean;
+  readonly answer?: string;
+  readonly why?: ReadonlyArray<string>;
+  readonly sure?: string;
+  readonly next?: string;
+}
+export interface AgentSpend {
+  readonly who: string;
+  readonly model: string | null;
+  /** Read again from the cache, which is cheap. */
+  readonly cached: number;
+  readonly tokens: number;
+  /** Null when nobody lists a price for this model. */
+  readonly usd: number | null;
+  readonly context: { readonly used: number; readonly max: number | null } | null;
+}
+export interface Spend {
+  readonly agents: ReadonlyArray<AgentSpend>;
+  readonly total: { readonly tokens: number; readonly usd: number; readonly priced: boolean };
+  /** Turns nobody counted. */
+  readonly missing: number;
+}
 export interface Answer {
   readonly decision: string;
   readonly why: string;
@@ -235,6 +260,7 @@ export type SwarmEvent =
   | RecallEvent
   | SteerEvent
   | ReplyEvent
+  | SimpleEvent
   | EndEvent;
 
 export interface RunSummary {
@@ -301,6 +327,8 @@ export interface SwarmConfig {
   readonly review?: boolean;
   readonly ask?: boolean;
   readonly autoUpdate?: boolean;
+  /** Results and chat answers in plain words. */
+  readonly simple?: boolean;
   /** Whether agents may fix MnM itself and offer the fix to everyone. Older versions don't have it. */
   readonly contribute?: Contribute;
 }

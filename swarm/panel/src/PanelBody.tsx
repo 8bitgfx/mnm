@@ -143,7 +143,7 @@ export function PanelBody() {
           }}
         />
       ) : null}
-      {sheet === "details" ? <Details run={run} events={events} onClose={close} /> : null}
+      {sheet === "details" ? <Details run={run} runId={runId} events={events} onClose={close} /> : null}
       {sheet === "chat" ? <Chat run={run} runId={runId} events={events} onClose={close} /> : null}
       {sheet === "settings" || sheet === "next" ? <Settings first={sheet === "next" ? "next" : "every"} onClose={close} onSetup={setUp} onChooseProject={() => {
         setBack(sheet);

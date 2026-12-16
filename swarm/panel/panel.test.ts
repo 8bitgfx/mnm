@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { asText } from "./src/Answer";
+import { asText, sureness } from "./src/Answer";
 import { activityOf, tokens } from "./src/activity";
 import { cast, headline, standing } from "./src/cast";
 import { milestones, progress } from "./src/milestones";
@@ -151,7 +151,7 @@ describe("plan mode", () => {
   it("has no build step, and says what was decided", () => {
     assert.equal(progress(reduceEvents(asked)).build, null);
     const done = reduceEvents([...asked, { at: t(5), type: "end", ok: true, branch: "", summary: "Decided", unproven: ["Ten users at once"], answer }]);
-    assert.deepEqual(headline(done, false), { title: "Decided", sub: "Not all of it could be shown." });
+    assert.deepEqual(headline(done, false), { title: "Decided", sub: "Not everything is confirmed yet." });
     assert.match(asText(answer), /^Use SQLite[^]*held when tested: Timed it[^]*Not shown:\n- Ten users/);
   });
 
@@ -355,5 +355,25 @@ describe("the panel says what really happens", () => {
     assert.deepEqual([stateOf(r, "ask"), stateOf(r, "auto"), stateOf({ ...r, why: ["a name"] }, "auto"), stateOf(r, "off")], ["Waits for your yes", "Will be sent by itself", "Waits for your yes", "Only on this computer"]);
     assert.deepEqual([canSend(r, "ask"), canSend(r, "off"), canSend({ ...r, stopped: true }, "ask")], [true, false, false]);
     assert.match(sentText([{ ...r, state: "known" }], "r"), /nothing was sent/);
+  });
+});
+
+describe("the simple version", () => {
+  const claim = (state: "checked" | "wrong" | "unsure") => ({ state });
+  it("says how sure the answer is in one line, the bad news first", () => {
+    assert.match(sureness([]), /no reasons/);
+    assert.match(sureness([claim("checked"), claim("checked")]), /^All 2 reasons held/);
+    assert.match(sureness([claim("checked"), claim("unsure")]), /^1 of 2 .*Nobody confirmed the rest/);
+    assert.match(sureness([claim("unsure")]), /good guess/);
+    assert.match(sureness([claim("checked"), claim("wrong")]), /^Careful: 1 of 2/);
+  });
+
+  it("comes from the Explainer; a failed try counts but takes nothing away", () => {
+    const said: SwarmEvent = { at: t(1), type: "simple", answer: "Wait.", why: ["It works."], sure: "Fairly." };
+    const failed: SwarmEvent = { at: t(2), type: "simple", failed: true };
+    const s = reduceEvents([events[0]!, said, failed]);
+    assert.deepEqual(s.simple, { answer: "Wait.", why: ["It works."], sure: "Fairly.", next: null });
+    assert.equal(s.simpleTries, 2);
+    assert.equal(reduceEvents([events[0]!, failed]).simple, null);
   });
 });

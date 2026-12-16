@@ -59,6 +59,8 @@ export const providersInfo = ({ council, manager, worker }: SwarmConfig["quotaFl
   ],
 });
 export const REVIEWERS_INFO: Info = { text: "Check the work: the Reviewer, the Referee and the Judge. MnM prefers one from another company than the AI that planned it, so keep two companies on. Agents that use MnM for research ask these too, once you have picked them yourself." };
+/** The plain version is extra: nothing is left out of the full one. */
+export const SIMPLE_INFO: Info = { text: "When a run ends, a small AI says in a few plain sentences what came out, how sure it is and what to do first. When you chat with an AI, it answers the same way. The full answer is always one tap away. Costs a few cents of your limits for each run." };
 export const FREE_INFO: Info = { text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." };
 export const UPDATE_INFO: Info = { text: "When a new version of MnM passes its tests, it installs itself while no job is running. If it doesn't work, the version you have stays." };
 
