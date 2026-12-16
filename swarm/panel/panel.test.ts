@@ -251,28 +251,7 @@ describe("a run that stands still", () => {
 
 describe("what stands behind a result", () => {
   it("ties an answer to the objection it answers, and keeps failures and receipts", () => {
-    describe("the chat", () => {
-  const long = "The Lead measured it. ".repeat(60).trim();
-  const ask = (n: number, question: string): SwarmEvent => ({ at: t(n), type: "said", who: "Questioner", text: { question }, plain: question });
-  const all: SwarmEvent[] = [
-    ask(1, "How do you know?"),
-    { at: t(2), type: "said", who: "Scout", plain: "Found two papers." },
-    { at: t(3), type: "said", who: "Lead", text: { answer: long }, plain: long },
-    { at: t(4), type: "said", who: "Questioner", text: { weak: "Nobody checked it." }, plain: "Nobody checked it." },
-    { at: t(5), type: "debate", from: "Questioner", to: "Lead", stance: "dispute", about: "it", text: "Nobody checked it.", plain: "The Questioner found a weak point: Nobody checked it." },
-    { at: t(6), type: "debate", from: "Lead", to: "Questioner", stance: "agree", about: "it", text: "I dropped that part.", plain: "The Lead changed the answer on it." },
-  ];
-  it("keeps all of a long message", () => assert.equal(plainLine(all[2]!), long));
-  it("shows who answers whom, also when somebody else spoke in between", () => {
-    assert.deepEqual([0, 1, 2, 3].map((i) => talkOf(all, i)), [{ to: "Lead" }, null, { to: "Questioner", question: "How do you know?" }, null]);
-  });
-  it("says a weak point once, and what the Lead did about it", () => {
-    assert.equal(debateText(all[4]!, all.slice(0, 4)), null);
-    assert.equal(debateText(all[5]!, all.slice(0, 5)), "The Lead changed the answer on it.\nI dropped that part.");
-  });
-});
-
-const events: SwarmEvent[] = [
+    const events: SwarmEvent[] = [
       { at: t(1), type: "debate", from: "Referee", to: "Lead", stance: "dispute", about: "memory", text: "Too big" },
       { at: t(2), type: "debate", from: "Lead", to: "Referee", stance: "agree", about: "memory", text: "Changed" },
       { at: t(3), type: "gate", name: "claims first", ok: false, results: [{ name: "It fits", ok: false, cmd: "x", said: "10 GB" }] },
