@@ -40,7 +40,7 @@ from watchdog import run_bounded  # noqa: E402
 NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
 PROTOCOL = "2025-06-18"
-VERSION = "0.3.5"
+VERSION = "0.3.6"
 INSTRUCTIONS = """MnM: Make No Mistake. Rigorous research: math, ML, software performance, science.
 Call mnm_start before anything else in a research task. Get reviews only from mnm_council (the stage decides
 who reviews) and wait with mnm_wait. Run checks with mnm_check, log runs with mnm_ledger, record findings with
