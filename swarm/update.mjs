@@ -61,7 +61,6 @@ const github = async (what) => {
   return res.json();
 };
 
-const LOOK_BACK = 5; // versions to look at, so that one look stays a handful of requests
 /** "passed", "failed", or "running" when that isn't known yet. */
 async function tested(get, sha) {
   const { check_runs: checks = [] } = await get(`commits/${sha}/check-runs?per_page=100`);
@@ -81,15 +80,14 @@ export async function check({ get = github, have = installed(), failed = readJso
   let status, commits;
   try { ({ status, commits = [] } = await get(`compare/${have.commit}...${sha}`)); } catch (e) { if (e.status !== 404) throw e; }
   if (status !== "ahead") return no("The installed version isn't an earlier one of main, so it is left alone.");
-  const earlier = commits.map((c) => c.sha).filter((c) => SHA.test(c) && c !== sha).reverse();
-  let first; // how the newest one did
-  for (const one of [sha, ...earlier].slice(0, LOOK_BACK)) {
-    if (!again && failed?.sha === one && failed.tries >= TRIES) return no("The newest version didn't install. Waiting for the next one.");
-    const how = await tested(get, one);
-    if (how === "passed") return { sha: one, why: "A new version is ready to install." };
-    first ??= how;
-  }
-  return no(first === "running" ? "A new version is still being checked. Try again later." : "The newest version didn't pass its checks, so it is skipped.");
+  const take = (one) => (!again && failed?.sha === one && failed.tries >= TRIES ? no("The newest version didn't install. Waiting for the next one.") : { sha: one, why: "A new version is ready to install." });
+  const how = await tested(get, sha);
+  if (how === "passed") return take(sha);
+  // Most commits have no checks of their own, only the last one of each push. So GitHub is asked which ones passed.
+  const { workflow_runs: ran = [] } = await get("actions/runs?branch=main&event=push&status=success&per_page=50");
+  const good = new Set(ran.map((r) => r.head_sha)), one = commits.map((c) => c.sha).findLast((c) => SHA.test(c) && good.has(c));
+  if (one && await tested(get, one) === "passed") return take(one);
+  return no(how === "running" ? "A new version is still being checked. Try again later." : "The newest version didn't pass its checks, so it is skipped.");
 }
 
 /**
