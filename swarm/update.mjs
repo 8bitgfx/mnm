@@ -61,7 +61,16 @@ const github = async (what) => {
   return res.json();
 };
 
-/** The decision. `sha` is there only when it should be installed; `why` is for people. Throws when GitHub can't be asked. */
+const LOOK_BACK = 5; // versions to look at, so that one look stays a handful of requests
+/** "passed", "failed", or "running" when that isn't known yet. */
+async function tested(get, sha) {
+  const { check_runs: checks = [] } = await get(`commits/${sha}/check-runs?per_page=100`);
+  if (!checks.length || checks.some((c) => c.status !== "completed")) return "running";
+  const good = ["success", "neutral", "skipped"];
+  return checks.every((c) => good.includes(c.conclusion)) && checks.some((c) => c.conclusion === "success") ? "passed" : "failed";
+}
+
+/** The decision: the newest version that passed, also while a later one is still being checked. `sha` is there only when it should be installed; `why` is for people. Throws when GitHub can't be asked. */
 export async function check({ get = github, have = installed(), failed = readJson(failFile()), again = false } = {}) {
   const no = (why) => ({ sha: null, why });
   if (!SHA.test(have?.commit ?? "")) return no(`Nobody wrote down which version is installed. Run this once: ${SETUP}`);
@@ -69,15 +78,18 @@ export async function check({ get = github, have = installed(), failed = readJso
   const sha = (await get("git/ref/heads/main")).object?.sha;
   if (!SHA.test(sha ?? "")) return no("GitHub didn't say which version is the newest.");
   if (sha === have.commit) return { ...no("MnM is up to date."), current: true };
-  if (!again && failed?.sha === sha && failed.tries >= TRIES) return no("The newest version didn't install. Waiting for the next one.");
-  let status;
-  try { ({ status } = await get(`compare/${have.commit}...${sha}`)); } catch (e) { if (e.status !== 404) throw e; }
+  let status, commits;
+  try { ({ status, commits = [] } = await get(`compare/${have.commit}...${sha}`)); } catch (e) { if (e.status !== 404) throw e; }
   if (status !== "ahead") return no("The installed version isn't an earlier one of main, so it is left alone.");
-  const { check_runs: checks = [] } = await get(`commits/${sha}/check-runs?per_page=100`);
-  if (!checks.length || checks.some((c) => c.status !== "completed")) return no("A new version is still being checked. Try again later.");
-  const good = ["success", "neutral", "skipped"];
-  if (!checks.every((c) => good.includes(c.conclusion)) || !checks.some((c) => c.conclusion === "success")) return no("The newest version didn't pass its checks, so it is skipped.");
-  return { sha, why: "A new version is ready to install." };
+  const earlier = commits.map((c) => c.sha).filter((c) => SHA.test(c) && c !== sha).reverse();
+  let first; // how the newest one did
+  for (const one of [sha, ...earlier].slice(0, LOOK_BACK)) {
+    if (!again && failed?.sha === one && failed.tries >= TRIES) return no("The newest version didn't install. Waiting for the next one.");
+    const how = await tested(get, one);
+    if (how === "passed") return { sha: one, why: "A new version is ready to install." };
+    first ??= how;
+  }
+  return no(first === "running" ? "A new version is still being checked. Try again later." : "The newest version didn't pass its checks, so it is skipped.");
 }
 
 /**

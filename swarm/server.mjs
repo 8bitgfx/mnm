@@ -413,6 +413,8 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
       await update.ask({ again: true }).catch((e) => fail(502, e.message));
       send(res, 200, installedNow(update));
     },
+    // The user wants to see the new panel now. T3 Code reloads its window by itself when its frontend changes.
+    "POST /api/update/show": (req, res) => send(res, 200, { shown: showPanel() }),
     "POST /api/update": async (req, res) => {
       await update.updateNow({ t3 }).catch((e) => fail(e.status ?? 502, e.message));
       send(res, 202, installedNow(update));

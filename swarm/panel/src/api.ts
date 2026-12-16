@@ -52,6 +52,7 @@ export const api = {
     call<SwarmConfig>(base, "/api/config", { method: "PUT", ...json(partial) }),
   update: (base: string) => call<UpdateState>(base, "/api/update"),
   checkUpdate: (base: string) => call<UpdateState>(base, "/api/update/check", { method: "POST", ...json({}) }),
+  showUpdate: (base: string) => call<{ shown: boolean }>(base, "/api/update/show", { method: "POST", ...json({}) }),
   updateNow: (base: string) => call<UpdateState>(base, "/api/update", { method: "POST", ...json({}) }),
   reports: (base: string) => call<{ items: Report[] }>(base, "/api/improve"),
   feedback: (base: string, text: string, wish: boolean, project: string | null) =>
