@@ -80,8 +80,11 @@ export async function open(url, { width = 490, height = 860 } = {}) {
     has: (name, only) => page.js(`!!(${FIND})(${JSON.stringify(name)}, ${JSON.stringify(only)})`),
     /** Null when there is no such control; otherwise whether it can be used, and what it holds. */
     look: (name, only) => page.js(`(() => { const e = (${FIND})(${JSON.stringify(name)}, ${JSON.stringify(only)}); return e ? { off: !!e.disabled, value: e.value, on: (e.getAttribute("aria-checked") ?? e.getAttribute("aria-pressed") ?? e.getAttribute("aria-expanded")) === "true" } : null; })()`),
-    /** Scrolls to it and presses the mouse there, so something that lies on top of it gets the click, as it would for a person. */
-    async click(name, { only, times = 1 } = {}) {
+    /**
+     * Scrolls to it and presses the mouse there, so something that lies on top of it gets the click, as it would for a person.
+     * A card still slides for a moment after it appears. Whoever missed it then would click again, and so does this.
+     */
+    async click(name, { only, times = 1 } = {}, tries = 5) {
       const at = await page.until(`a control called "${name}"`, () => page.js(`(() => {
         const e = (${FIND})(${JSON.stringify(name)}, ${JSON.stringify(only)});
         if (!e) return null;
@@ -90,10 +93,15 @@ export async function open(url, { width = 490, height = 860 } = {}) {
         window.mnmAt = [Math.round(b.left), Math.round(b.top), ${JSON.stringify(name)}].join();
         if (window.mnmAt !== was || e.getAnimations().some((a) => a instanceof CSSTransition)) return null; // looks again once it has come to rest
         const x = b.left + b.width / 2, y = b.top + b.height / 2, top = document.elementFromPoint(x, y);
-        return e.contains(top) ? { x, y } : null;
+        if (!e.contains(top)) return null;
+        window.mnmHit = false;
+        e.addEventListener("click", () => (window.mnmHit = true), { once: true, capture: true });
+        return { x, y };
       })()`));
       for (let i = 1; i <= times; i++) for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: i });
       await wait(30);
+      const hit = await page.js("window.mnmHit").catch(() => true); // the click may have opened another page
+      if (hit === false) { if (tries < 2) throw new Error(`"${name}" never got the click`); await page.click(name, { only, times }, tries - 1); }
     },
     async type(name, text) { await page.click(name, { only: "textarea, input" }); await send("Input.insertText", { text }); await wait(30); },
     async key(key) { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: { Enter: 13, Escape: 27 }[key], ...(key === "Enter" && type === "keyDown" && { text: "\r" }) }); await wait(30); },
