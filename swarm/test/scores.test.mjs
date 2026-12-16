@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { benchmarksFor, parseAA } from "../mnm/benchmarks.mjs";
 import { DEFAULTS } from "../mnm/config.mjs";
 import { menu, rank } from "../mnm/router.mjs";
-import { hasKey, loadBenchmarks, saveScoresKey } from "../mnm/scores.mjs";
+import { hasKey, loadBenchmarks, readRecord, recordJob, saveScoresKey } from "../mnm/scores.mjs";
 import { folder, model } from "./helpers.mjs";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");
@@ -53,4 +53,31 @@ test("a key from the panel goes into the vault and is tried at once, also after 
     delete process.env.MNM_VAULT_BACKEND;
     if (old !== undefined) process.env.AA_API_KEY = old;
   }
+});
+
+test("a plain name with only a speed takes its scores from its newest build, also when that names a year", () => {
+  const aa = {
+    deepseekv41flash: { name: "DeepSeek V4.1 Flash", m: { tps: { max: 258 } } },
+    deepseekv41flash20251017: { name: "old", m: { intel: { max: 32 }, tps: { max: 100 } } },
+    deepseekv41flash0110: { name: "new", m: { intel: { max: 41 } } },
+  };
+  const b = benchmarksFor(aa, "opencode/deepseek-v4.1-flash-free");
+  assert.deepEqual([b.quality, b.speed], [41, 258]);
+  assert.deepEqual(aa.deepseekv41flash.m, { tps: { max: 258 } }, "the source's own rows stay as they were");
+});
+
+test("a model listed only at its best is neither as good nor as dear with less thinking", () => {
+  const both = (name) => [name, { name, m: { intel: { max: 60, low: 45 }, costTask: { max: 10, low: 2 } } }];
+  const aa = { ...Object.fromEntries(["a", "b", "c"].map(both)), top: { name: "Top", m: { intel: { max: 80 }, costTask: { max: 5 }, arenaIF: { max: 1500 } } } };
+  const at = (effort) => benchmarksFor(aa, "top", effort).m;
+  assert.deepEqual([at("low").intel, at("low").costTask, at("low").arenaIF], [60, 1, 1500]);
+  assert.deepEqual([at("max").intel, at("max").costTask], [80, 5]);
+  assert.equal(benchmarksFor({ top: aa.top }, "top", "low").m.intel, 80); // nothing to go by
+});
+
+test("only the last two weeks count", () => {
+  process.env.MNM_HOME = folder({});
+  recordJob({ at: new Date(Date.now() - 15 * 86400000).toISOString(), model: "a:m", difficulty: "easy", ok: false, seconds: 5 });
+  recordJob({ model: "a:m", difficulty: "easy", ok: true, seconds: 5 });
+  assert.deepEqual(readRecord()["a:m|easy"], { n: 1, passed: 1, seconds: [5] });
 });

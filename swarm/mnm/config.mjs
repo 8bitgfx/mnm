@@ -18,8 +18,8 @@ export const DEFAULTS = {
   roles: {
     council: COUNCIL, // plans and questions
     reviewer: COUNCIL, // checks: Reviewer, Referee, Judge. Follows the council until the user picks. The research skill uses that pick too
-    manager: ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon", "gemini-4-carbon", "*astra*"],
-    worker: ["*deepseek*", "claude-sonnet-5-5", "claude-haiku-5-5", "*sol*"],
+    manager: ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon", "gemini-4-carbon", "*astra*", "gemini-4-hydrogen"],
+    worker: ["*deepseek*", "claude-sonnet-5-5", "claude-haiku-5-5", "*sol*", "gemini-4-hydrogen"],
     explainer: [], // says the outcome in plain words. Empty: a model on the user's own computer when one is on, or else a cheap worker
   },
   // How hard each role thinks, whatever the size of the job. The panel calls it Reasoning level. "auto" everywhere lets the Dispatcher pick one of LEVELS.
@@ -57,7 +57,12 @@ export const LEVELS = {
 };
 export const isAuto = (config) => config.effort.council === "auto";
 /** These settings with `level` filled in, when the level was left to MnM. */
-export const withLevel = (config, level) => (isAuto(config) ? { ...config, effort: LEVELS[level] ?? LEVELS.high } : config);
+export function withLevel(config, level) {
+  if (!isAuto(config)) return config;
+  const { effort } = config, full = LEVELS[level] ?? LEVELS.high, or = (own, left) => (own && own !== "auto" ? own : left);
+  // Only what was left open: the Dispatcher and the Questioner ask for a level of their own before anybody picked one.
+  return { ...config, effort: { council: full.council, manager: or(effort.manager, full.manager), worker: Object.fromEntries(Object.entries(full.worker).map(([k, v]) => [k, or(effort.worker?.[k], v)])) } };
+}
 
 // ---- What the panel and the command line may change, and the values each setting takes ----
 
