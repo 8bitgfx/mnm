@@ -79,6 +79,7 @@ swarm/
 Good to know before you edit:
 
 - **T3 replays the workflow from the top after every wait.** Anything that reads or changes the world goes in a `code(name, ...)` step with its own name. A step keeps its name within one installed version.
+- **T3 starts a step again when it is cut off**, while the first one still runs. `once` in `runs.mjs` gives both the same result, so a check or a merge never happens twice.
 - **A run keeps the version of the workflow it started with.** `versions.mjs` puts a new one next to the old, with the next number and a helper folder of its own, and takes the old away when no run needs it. Leave the number in `mnm-swarm.ts` alone; installing counts it up. Only `~/.mnm` is shared between versions, so what is written there must stay readable for both.
 - **`swarm/mnm/` stays flat.** Install copies it file by file into a folder next to the workflow, and points the workflow at that.
 - **Code decides, agents advise.** Merging, checking, scoring and "done" are never left to an AI.

@@ -102,7 +102,7 @@ ${steps.join("\n")}
 
 const FAILED = [
   /^\s*not ok \d+ -? ?(.+)$/, /^\s*[✖✗✘×✕] (.+)$/, /^FAILED (\S+::.+?)(?: - .*)?$/, /^\s*--- FAIL: (\S+)/,
-  /^test (.+) \.\.\. FAILED$/, /^(?:FAIL|ERROR): (.+)$/, /^\s*FAIL\s+(\S+\.[a-z]+.*)$/,
+  /^ERROR (\S+\.py(?:::.+?)?)(?: - .*)?$/, /^test (.+) \.\.\. FAILED$/, /^(?:FAIL|ERROR): (.+)$/, /^\s*FAIL\s+(\S+\.[a-z]+.*)$/,
 ];
 /** Names of the tests that failed, from the usual runners' output. Empty when the output names none. */
 export function failing(out, dir = "") {
@@ -155,6 +155,33 @@ export function apart(checks, extra, folder = "tests/evil") {
   return all ? checks.map((c) => (/^python -m pytest -q$/.test(c.cmd) ? { ...c, cmd: `${c.cmd} --ignore=${folder}`, whole: c.cmd } : c)) : checks;
 }
 
+/** How many tests were skipped, as the usual runners say at the end: "3 skipped", "skipped=3", "# skipped 3". */
+export const skipped = (out) => Number(/(?:(\d+) skipped|\bskipped[= ](\d+))/.exec(out.replace(COLOURS, "").slice(-3000))?.slice(1).find(Boolean) ?? 0);
+
+const tail = (name) => name.split("::").at(-1).trim();
+/** Is this failed test one of those that were ruled wrong? `wrong`: [{ file, test }]. Every case of a test with several counts. */
+const ruled = (name, wrong) => wrong.some((w) => {
+  const t = tail(w.test), rest = tail(name).slice(t.length);
+  return !!t && tail(name).startsWith(t) && /^($|\[| \()/.test(rest) && (!/\.\w+::/.test(name) || name.startsWith(`${w.file}::`));
+});
+/**
+ * A failed test run without the hidden tests that were ruled wrong. When nothing else failed it passes. Only for a run that
+ * went to its end and named everything that failed: after a crash nobody knows what else is wrong.
+ */
+export function apartFrom(r, wrong) {
+  if (r.ok || !wrong.length || !/^(test|harsh tests)$/.test(r.name) || !r.failing?.length || r.cut) return r;
+  const left = r.failing.filter((n) => !ruled(n, wrong)), excused = r.failing.filter((n) => ruled(n, wrong));
+  if (!excused.length) return r;
+  if (!left.length) return { ...r, ok: true, known: false, excused, failing: null, log: "" };
+  return { ...r, failing: left, log: `These were ruled wrong already, so leave them alone:\n${excused.join("\n")}\n\n${r.log}` };
+}
+/** The run ended in another way than "some tests failed", or more failed than it named. */
+const cut = (r, names) => {
+  if (r.late || r.code !== 1) return true;
+  const sum = /^=+ (.*\b(?:failed|errors?)\b.*) =+$/m.exec(r.out.replace(COLOURS, "").slice(-3000))?.[1] ?? "";
+  return [...sum.matchAll(/(\d+) (?:failed|errors?)\b/g)].reduce((n, m) => n + Number(m[1]), 0) > (names?.length ?? 0);
+};
+
 /** How far a test run is, as it says itself: pytest prints "[ 45%]". Null when it says nothing. */
 export const percentOf = (out) => { const m = [...out.slice(-4000).matchAll(/\[\s*(\d{1,3})%\]/g)].at(-1); return m ? Math.min(100, Number(m[1])) : null; };
 
@@ -186,9 +213,10 @@ async function proven(dir, cmd) {
  * last time: it goes first, and if it still fails the rest can wait. `real` runs everything for real, whatever passed
  * before: the finished work deserves that. `changed` lists the files of this work: a lint or type check that it switched
  * on itself also finds what was wrong in all the other files, and that isn't its fault. `tell` hears how far they are: [{ name, state: wait, now, ok or bad, percent? }].
+ * `skip` names checks that aren't worth their time now. `wrong` lists hidden tests that were ruled wrong.
  */
-export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, tell } = {}) {
-  const { checks: all, setup } = detect(dir), checks = only ? [] : all;
+export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, most = 45 * 60000, tell, skip = [], wrong = [] } = {}) {
+  const { checks: all, setup } = detect(dir), checks = only ? [] : all.filter((c) => !skip.includes(c.name));
   for (const s of setup) {
     if (s.unless && has(dir, s.unless)) continue;
     const r = await sh(s.cmd, dir, { timeout });
@@ -203,14 +231,16 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     now(i, { state: "now" });
     const hear = tell && ((out) => { const percent = percentOf(out); if (percent !== null && percent >= (states[i].percent ?? 0) + 5) now(i, { percent }); });
     const past = await proven(dir, c.cmd), cached = past.hit && !real;
-    let r = cached ? { ok: true, out: "" } : await sh(c.cmd, dir, { timeout, hear });
-    if (c.whole && r.code === 5) r = await sh(c.whole, dir, { timeout, hear }); // pytest found no other tests
+    let r = cached ? { ok: true, out: "" } : await sh(c.cmd, dir, { timeout, most, hear });
+    if (c.whole && r.code === 5) r = await sh(c.whole, dir, { timeout, most, hear }); // pytest found no other tests
     if (!r.ok && /No module named ruff\b/.test(r.out)) { const ours = await use("ruff", ["check", "."], dir); if (!ours.missing) r = ours; } // not installed here, and MnM has it
     if (!r.ok || !past.hit) past.keep(r.ok);
-    const result = { name: c.name, cmd: c.cmd, ok: r.ok, ...(cached && { cached }), ...(r.ok ? { known: false, failing: null, log: "" } : blame(c.name, r.out, dir, known, !expect.includes(c.name) && changed)) };
+    const missed = r.ok && /^(test|harsh tests)$/.test(c.name) ? skipped(r.out) : 0;
+    const said = r.ok ? { known: false, failing: null, log: "", ...(missed && { skipped: missed }) } : blame(c.name, r.out, dir, known, !expect.includes(c.name) && changed);
+    const result = apartFrom({ name: c.name, cmd: c.cmd, ok: r.ok, ...(cached && { cached }), ...said, ...(!r.ok && cut(r, said.failing) && { cut: true }) }, wrong);
     results.push(result);
-    now(i, { state: r.ok || result.known ? "ok" : "bad" });
-    if (c.name === first && !r.ok && !result.known) break;
+    now(i, { state: result.ok || result.known ? "ok" : "bad" });
+    if (c.name === first && !result.ok && !result.known) break;
   }
   return { ok: results.every((r) => r.ok || r.known), results };
 }
@@ -245,6 +275,7 @@ export const isTest = (f) => /(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\
 const DODGES = [
   [/\b(it|test|describe)\.(skip|only|todo)\b|\bx(it|describe)\(/, "skips or isolates tests"],
   [/@pytest\.mark\.(skip|xfail)\b|@unittest\.(skip\b|expectedFailure)/, "skips tests"],
+  [/\bskip[Ii]f\(\s*(True|true|1)\s*[,)]|\bskipUnless\(\s*(False|0)\s*[,)]|\brunIf\(\s*(false|0)\s*\)/, "skips tests whatever happens"],
   [/\b(skip|todo)\s*:\s*(true|["'`])/, "skips tests", { test: (f) => isTest(f) }],
   [/eslint-disable(?!(-next)?-line\s+[\w@])|@ts-nocheck|@ts-ignore|#\s*noqa(?!:\s*[A-Z]+\d)|#\s*(ruff|flake8):\s*noqa|#\s*type:\s*ignore(?!\[)|#!\[allow\(/, "turns off every lint or type rule there"],
   [/\|\|\s*true\b.*$/, "ignores a failing command", /package\.json|\.ya?ml/],
@@ -288,10 +319,14 @@ export function dodges(diff, nameStatus) {
   return [...new Set(out)];
 }
 
+/** Files that say what a check looks at: a list of files in one of them can leave out what would fail. */
+const SETTINGS = /(^|\/)(pyproject\.toml|\.?ruff\.toml|\.?mypy\.ini|pytest\.ini|setup\.cfg|tox\.ini|\.eslint(rc[^/]*|ignore)|eslint\.config\.\w+|biome\.jsonc?|\.?oxlintrc\.json|tsconfig[^/]*\.json|(jest|vitest)\.config\.\w+)$/;
+
 /** Earlier tests and check commands this work changed. Often right, sometimes how a check gets weakened, so a reviewer looks. */
 export function touched(nameStatus, before, after) {
   const a = parseJson(before)?.scripts ?? {}, b = parseJson(after)?.scripts ?? {};
   const files = nameStatus.split("\n").map((l) => l.split("\t")).filter(([s, f]) => /^[MR]/.test(s) && isTest(f));
   const scripts = Object.values(SCRIPTS).flat().filter((k) => a[k] && a[k] !== b[k]);
-  return [...files.map(([, f]) => `${f} was edited`), ...scripts.map((k) => `"${k}" was \`${a[k]}\`, now \`${b[k] ?? "gone"}\``)];
+  const rules = nameStatus.split("\n").map((l) => l.split("\t")).filter(([s, f]) => /^[AMR]/.test(s) && SETTINGS.test(f));
+  return [...files.map(([, f]) => `${f} was edited`), ...rules.map(([, f]) => `${f} says what the checks look at; is anything of this work left out there?`), ...scripts.map((k) => `"${k}" was \`${a[k]}\`, now \`${b[k] ?? "gone"}\``)];
 }

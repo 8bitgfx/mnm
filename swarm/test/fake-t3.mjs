@@ -7,24 +7,27 @@ import { Duration, Effect, Fiber, Option, Schedule, Schema } from "effect";
 
 /**
  * Results are stored by step name, as T3 does. With `replay`, the body is also cut off and run again from the top
- * every time an agent or a question finishes, which is what T3 does on every wait.
+ * every time an agent or a question finishes, which is what T3 does on every wait. A step that was still going then is
+ * started a second time, as T3 does: it stores only results.
  * A sleep takes no time; `onSleep(name, ms)` can change the world meanwhile.
  * An answer is a choice, `{ choice, reason }`, or a function that resolves to one. With `onAsk(name, options)`, that answers instead.
  */
 export function install({ agents, answers = {}, replay = false, onSleep = () => {}, onAsk }) {
   const seen = [], slept = [], names = new Set(), threads = new Map(), journal = new Map();
-  let flow, active = 0, peak = 0, wake = () => {}, replays = 0, cancel;
+  let flow, active = 0, peak = 0, twice = 0, wake = () => {}, replays = 0, cancel;
   const cancelled = new Promise((r) => { cancel = (reason) => r({ cancelled: true, reason }); });
   const decode = (schema, v) => Schema.decodeUnknownPromise(schema)(v);
   const stored = (name, run, waits) => Effect.suspend(() => {
     if (names.has(name)) throw new Error(`step name used twice: ${name}`);
     names.add(name);
-    if (!journal.has(name)) {
-      const p = run();
-      journal.set(name, p);
-      if (waits) p.then(() => wake(), () => {});
+    const old = journal.get(name);
+    if (!old || (!waits && !old.done && old.round !== replays)) {
+      const p = run(), now = { p, done: false, round: replays };
+      journal.set(name, now);
+      if (old) twice++;
+      p.then(() => { now.done = true; if (waits) wake(); }, () => {});
     }
-    return Effect.promise(() => journal.get(name));
+    return Effect.promise(() => journal.get(name).p);
   });
 
   const tryAgent = (name, o) => stored(name, async () => {
@@ -63,7 +66,7 @@ export function install({ agents, answers = {}, replay = false, onSleep = () => 
     stop: (reason) => Effect.fail(new Error(`stopped: ${reason}`)),
   };
   return {
-    seen, slept, cancel, peak: () => peak, replays: () => replays,
+    seen, slept, cancel, peak: () => peak, replays: () => replays, twice: () => twice,
     run: async (payload, id) => {
       try {
         for (;;) {

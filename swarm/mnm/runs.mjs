@@ -16,6 +16,23 @@ export function note(run, event) {
   fs.appendFileSync(runFile(run), JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n");
 }
 
+/**
+ * One step of a run, done once in this program. Each time an agent somewhere in the run is ready, T3 cuts off the steps
+ * that are still going and starts them again. The first one can't be cut off: a second next to it would check and merge the
+ * same copy twice, and find nothing left to merge. So whoever asks again gets the first one's result.
+ */
+const steps = (globalThis[Symbol.for("mnm.steps")] ??= new Map());
+export function once(run, name, f) {
+  const of = steps.get(run) ?? steps.set(run, new Map()).get(run);
+  if (!of.has(name)) {
+    const p = Promise.resolve().then(f);
+    of.set(name, p);
+    p.catch(() => of.delete(name)); // a run that is resumed tries it again
+  }
+  return of.get(name);
+}
+export const forget = (run) => steps.delete(run);
+
 /** Messages between parts, oldest first: for one lane, or all of them. */
 export function board(run, lane) {
   const sent = jsonLines(readText(runFile(run))).filter((e) => e.type === "debate" && e.lanes && (!lane || e.lanes.includes(lane)));
