@@ -49,7 +49,8 @@ export function colorsOf(models: ReadonlyArray<string | null>): string[] {
   });
 }
 
-const valueOf = (a: ModelSpend) => (a.missing && !a.tokens ? "not counted" : a.usd === null ? "no price" : !a.usd && !a.missing ? "free" : `${a.missing ? "from " : ""}${dollars(a.usd)}`);
+/** A turn is counted when it ends, so at first there is nothing to say yet. */
+export const valueOf = (a: ModelSpend) => (!a.tokens ? (a.missing ? "not counted" : "not counted yet") : a.usd === null ? "no price" : !a.usd && !a.missing ? "free" : `${a.missing ? "from " : ""}${dollars(a.usd)}`);
 
 /** One bar shows where the money went. A tap on a model shows who ran on it, so that one dear job can't hide in the sum. */
 export function SpendList({ spend }: { spend: Spend | null | undefined }) {
