@@ -150,7 +150,7 @@ const swarm = Effect.fn(function* (payload, run) {
    */
   const turnOf = Effect.fn(function* (name, m, options, { role, anew, mark, ...o }) {
     const { returns, timeout } = options, fresh = { project: home, title: o.label, workspace: copyOf(o.from ?? main.branch) };
-    let r = yield* agent.try(name, options), at = name;
+    let r = yield* agent.try(name, { ...options, brief: B.ours(options.brief) }), at = name;
     for (let n = 1; r.outcome !== "done" && n <= 4; n++) {
       const { why } = yield* code(`why ${name} ${n}`, async () => {
         const allowed = Duration.toMillis(Duration.fromInputUnsafe(timeout)), found = await P.whyStopped({ run: id, step: at, turn: r, model: m.id, allowed }, t3Async);
@@ -164,7 +164,7 @@ const swarm = Effect.fn(function* (payload, run) {
       const goesOn = next.id === m.id && r.thread?.threadId;
       yield* code(`mark ${at}`, async () => mark(next, at, goesOn ? r.thread.threadId : undefined,
         next.id !== m.id ? `${m.model.model} reached its limit, so ${next.model.model} takes over.` : "Goes on where it was cut off."));
-      r = yield* agent.try(at, goesOn ? { thread: r.thread, brief: B.goOn(why), returns, timeout } : { ...fresh, model: next.model, brief: anew, returns, timeout });
+      r = yield* agent.try(at, goesOn ? { thread: r.thread, brief: B.ours(B.goOn(why)), returns, timeout } : { ...fresh, model: next.model, brief: B.ours(anew), returns, timeout });
       m = next;
     }
     return { ...r, m };

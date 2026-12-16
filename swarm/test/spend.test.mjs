@@ -56,6 +56,7 @@ test("every AI's tokens, worth and context, also of a turn that was cut off; wha
   near(of("Lead").usd, 1000e-6 + 50 * 2e-6); // no price for the cache, so it counts in full
   assert.deepEqual([of("Referee").input, of("Referee").cached, of("Referee").written, of("Referee").output], [11, 100, 24, 8]);
   assert.deepEqual([of("Referee").context.used, of("Lead").context.used], [700, 500]);
+  assert.match(line(s.agents.find((a) => a.tokens === 0)), /tokens not counted, context 500/); // not "0 tokens, $0.00"
   assert.equal(s.missing, 1); assert.equal(s.total.tokens, 1050 + 143);
   assert.match(inWords(s), /at least 1k tokens .*worth at least \$0\.00/); assert.match(line(of("Referee")), /^Referee \(c:big-1\): 143 tokens, \$0\.00, context 700 of 1k/);
 });

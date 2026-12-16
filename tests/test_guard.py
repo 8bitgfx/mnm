@@ -139,6 +139,22 @@ class TestWhatTheGuardBlocks(ProjectTestCase):
 
 
 class TestSessionHooks(ProjectTestCase):
+    def test_the_swarms_own_agents_and_passed_on_messages_are_not_the_user(self):
+        self.set_models(["codex:gpt-test"])
+        fresh = self.root / "swarm-copy"
+        fresh.mkdir()
+        brief = "[MnM swarm] You are the Referee. Scripts go in mnm-proof/."
+        for text in (brief, "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.] mnm is done"):
+            r = self.py(GUARD, "prompt", stdin=json.dumps({"cwd": str(fresh), "session_id": "a", "prompt": text}))
+            self.assertEqual(r.stdout.strip(), "", text)
+        self.assertFalse((self.cfg.parent / "pending").exists())
+        # In a project with records too: no rules, nothing kept as the user's words, and it may end its turn.
+        self.mem("add", "--kind", "discovery", "--who", "builder", "--text", "the loop is slow")
+        self.assertEqual(self.hook("prompt", sid="swarm1", prompt=brief), {})
+        self.assertEqual(self.hook("stop", sid="swarm1"), {})
+        prompts = self.state / "prompts.jsonl"
+        self.assertNotIn("Referee", prompts.read_text(encoding="utf-8") if prompts.exists() else "")
+
     def test_session_start_and_first_prompt_load_the_resume_packet(self):
         self.set_models(["codex:gpt-test"])
         self.mem("add", "--kind", "state", "--text", "Halfway through the port", "--next", "port the tokenizer")

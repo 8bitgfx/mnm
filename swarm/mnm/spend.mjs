@@ -88,7 +88,7 @@ function owners(events, steps) {
 }
 
 /**
- * { agents, total, missing }, dearest first. An agent: { who, model, input, cached, written, output, tokens, usd, context }.
+ * { agents, total, missing }, dearest first. An agent: { who, model, input, cached, written, output, tokens, usd, context, missing }.
  * `usd` is null when its model has no known price. `missing` counts turns without any numbers, so the real total is higher.
  * Null when T3 Code's database can't be read.
  */
@@ -107,13 +107,13 @@ export async function spend(run) {
     let missing = 0;
     for (const thread of new Set([...rows.map((r) => r.thread_id), ...who.keys()])) {
       const mine = natives.all(thread).map((r) => parseJson(r.payload_json)), { who: name = "Helper", model = null } = who.get(thread) ?? {};
-      const key = `${name} ${model}`, a = agents.get(key) ?? { who: name, model, ...NONE, tokens: 0, usd: 0, context: null };
+      const key = `${name} ${model}`, a = agents.get(key) ?? { who: name, model, ...NONE, tokens: 0, usd: 0, context: null, missing: 0 };
       let last = null; // how full its memory was in its latest turn
       for (const { payload_json } of turns.all(thread)) {
         const turn = parseJson(payload_json);
         last = turn?.tokenUsage ?? last;
         const u = turn && ofTurn(turn, mine.find((n) => n?.id === turn.providerThreadId)?.nativeThreadRef?.nativeId);
-        if (!u) { if (turn?.completedAt) missing++; continue; }
+        if (!u) { if (turn?.completedAt) { missing++; a.missing++; } continue; }
         const price = priceOf(turn.model ?? model);
         for (const k of Object.keys(NONE)) a[k] += u[k];
         // Claude's agents keep their cache for an hour.
@@ -132,7 +132,7 @@ export async function spend(run) {
 
 const short = (n) => (n < 1000 ? String(n) : n < 999500 ? `${(n / 1000).toFixed(0)}k` : `${(n / 1e6).toFixed(1)}M`);
 const money = (a) => (a.usd === null ? "price unknown" : `$${a.usd.toFixed(2)}`);
-export const line = (a) => `${a.who} (${a.model ?? "?"}): ${short(a.tokens)} tokens, ${money(a)}${a.context ? `, context ${short(a.context.used)}${a.context.max ? ` of ${short(a.context.max)}` : ""}` : ""}`;
+export const line = (a) => `${a.who} (${a.model ?? "?"}): ${a.missing && !a.tokens ? "tokens not counted" : `${a.missing ? "at least " : ""}${short(a.tokens)} tokens, ${money(a)}`}${a.context ? `, context ${short(a.context.used)}${a.context.max ? ` of ${short(a.context.max)}` : ""}` : ""}`;
 export function inWords({ agents, total, missing }) {
   const again = Math.round((100 * agents.reduce((n, a) => n + a.cached, 0)) / (total.tokens || 1));
   return `${missing ? "at least " : ""}${short(total.tokens)} tokens (${again}% read again from the cache), worth ${missing || !total.priced ? "at least" : "about"} $${total.usd.toFixed(2)} at API prices. With a subscription that is no extra bill.`;

@@ -162,7 +162,7 @@ test("a Lead who runs out of time hands over the best answer so far instead of l
 });
 
 test("helpers run the Lead's experiments, and only a result against the answer goes back to the Lead", async () => {
-  const lead = ({ dir }) => ({ ...answer([claim("A")], { worktree: dir }), tests: ["One?", "Two?", "Three?", "Four?"].map((ask) => ({ ask, how: "run it" })) });
+  const lead = ({ dir }) => ({ ...answer([claim("A")], { worktree: dir }), tests: ["One?", "Two?", "Three?", "Four?"].map((ask) => ({ ask, steps: ["Run a.mjs", "Count the errors"], against: "More than 5 errors" })) });
   const tried = (result, found) => ({ dir }) => { write(dir, `mnm-proof/${result}.mjs`, result); return { result, found, worktree: dir }; };
   let settled = "";
   const { out, names, t3, events } = await swarm({
@@ -171,7 +171,7 @@ test("helpers run the Lead's experiments, and only a result against the answer g
   }, {}, plan);
   assert.ok(!names.includes("try 4"), "at most three");
   assert.match(settled, /Helper 2 \(dispute\)[^\n]*Two\? It broke at 10/); assert.doesNotMatch(settled, /3 ms|Too noisy/);
-  assert.match(t3.seen.find((s) => s.name === "try 1").brief, /What to find out: One\?/);
+  assert.match(t3.seen.find((s) => s.name === "try 1").brief, /^\[MnM swarm\][\s\S]*One\?[\s\S]*2\. Count the errors[\s\S]*More than 5 errors/);
   assert.doesNotMatch(t3.seen.find((s) => s.name === "referee").brief, /Four\?/);
   assert.match(out.notes.join(), /backs the answer: It took 3 ms/); assert.match(out.unproven.join(), /settled nothing: Three\?/);
   assert.ok(fs.existsSync(path.join(out.answer.proof, "against.mjs")));

@@ -49,7 +49,9 @@ PYTHON = re.compile(r"^(python[\d.]*|py)(\.exe)?$", re.I)
 # Speaking for the user or a reviewer: the hook's own entry point, the panel's answer door, a scripted reviewer.
 FORGERY = re.compile(r"guard\.py[\"']?\s+(prompt|session)\b|\bmnm(\.mjs)?[\"']?\s+guard\b|MNM_(COUNCIL_FAKE|REVIEWER)\s*=|"
                      r"(curl|wget|invoke-|urllib|requests|fetch|127\.0\.0\.1|localhost)[\s\S]*/api/(answer|user-message)\b", re.I)
-AGENT_PROMPT = re.compile(r"^\s*(<task-notification|<system-reminder|\[T3 Code: the agent|Delegated task node:)")
+AGENT_PROMPT = re.compile(r"^\s*(<task-notification|<system-reminder|\[T3 Code: (the agent|this message)|Delegated task node:|\[MnM swarm\])")
+# One of the swarm's own AIs. It has one role there, so the rules for a Builder are not for it.
+SWARM_PROMPT = re.compile(r"^\s*\[MnM swarm\]")
 # Throwing output away, or joining two streams, writes no file.
 NO_FILE = re.compile(r"(?:\d|&|\*)?>>?\s*(?:/dev/null|\$null|nul)(?![\w./\\-])|\d>&\d", re.I)
 # Commands that can't write, whatever they are given. Left out: sort (-o), find (-delete), rg (--pre), awk, python.
@@ -232,6 +234,12 @@ def on_prompt(payload: dict, state: Optional[Path]) -> Optional[str]:
     if not state and not re.search(r"\bmnm\b|make no mistake", prompt, re.I):
         return None
     sid = payload.get("session_id") or "unknown"
+    if SWARM_PROMPT.match(prompt):
+        if state:
+            session = _load(state / "session.json", {})
+            session["swarm"] = [s for s in session.get("swarm") or [] if s != sid][-99:] + [sid]
+            _save(state / "session.json", session)
+        return None
     if not state and AGENT_PROMPT.match(prompt):
         return None
     ctx = RULES if state else RULES.replace("MnM is active in this project.", "You mentioned MnM. If you use it here:", 1)
@@ -323,7 +331,8 @@ def adopt_pending(state: Path) -> None:
     p = pending_file(str(state.parent))
     rec = _load(p, None)
     if rec:
-        save_prompt(state, rec)
+        if not AGENT_PROMPT.match(str(rec.get("text", ""))):  # an older version kept those too
+            save_prompt(state, rec)
         p.unlink()
 
 
@@ -507,7 +516,7 @@ def on_posttool(payload: dict, state: Optional[Path]) -> Optional[str]:
 
 
 def on_stop(payload: dict, state: Optional[Path]) -> Optional[str]:
-    if not state:
+    if not state or (payload.get("session_id") or "unknown") in (_load(state / "session.json", {}).get("swarm") or []):
         return None
     mail = builder_mail(state)
     if mail:
