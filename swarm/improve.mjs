@@ -24,8 +24,6 @@ import { installed, lock, running, unlock } from "./update.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = "8bitgfx/mnm", HOUR = 3600000, DAY = 24 * HOUR;
-/** Sent per day, fixes tried per day, and ours that may be open on GitHub at once. */
-const SENDS = 2, FIXES = 1, OPEN = 3;
 /** A fix only uses providers that have at least this much of their limit left, in percent. */
 const SPARE = 50;
 /** How often a job may fail to start, and how long MnM leaves the computer alone after a job of the user's: they are reading what came out. */
@@ -173,7 +171,7 @@ async function startFix(i, w) {
   const dir = path.join(folder(i.id), "mnm");
   gone(folder(i.id));
   fs.mkdirSync(folder(i.id), { recursive: true });
-  set(i.id, { triedAt: new Date().toISOString(), starts: (i.starts ?? 0) + 1 }); // also when starting fails: one try a day is one try
+  set(i.id, { triedAt: new Date().toISOString(), starts: (i.starts ?? 0) + 1 }); // also when starting fails
   await git(folder(i.id), "-c", "core.longpaths=true", "-c", "core.autocrlf=false", "clone", "--quiet", w.from, "mnm");
   await git(dir, "config", "core.autocrlf", "false");
   await git(dir, "config", "core.longpaths", "true");
@@ -229,8 +227,6 @@ async function finish(i, w) {
 
 // ---- sending
 
-const today = (key) => all().filter((i) => Date.now() - Date.parse(i[key] ?? 0) < DAY).length;
-
 /** What is on GitHub already, issues and pull requests. Compared here, so nothing is searched for over there. Their text is only compared. */
 async function listed(w) {
   const out = [];
@@ -274,7 +270,6 @@ async function deliver(id, yes, w) {
     set(i.id, { why: [...stop, ...unsure], stopped: stop.length > 0 });
     throw new Error(`Not sent: ${[...stop, ...unsure].join("; ")}`);
   }
-  if (today("sentAt") >= SENDS) throw new Error("That is enough for one day. The rest waits until tomorrow.");
   const who = await me(w), there = await listed(w), what = report(i), ours = (x) => String(x.body).includes(MARK);
   const twin = there.find((x) => alike(String(x.title).replace(/^\[from MnM\]/, ""), i.text) || (ours(x) && String(x.body).includes(i.text)));
   if (twin) {
@@ -282,7 +277,6 @@ async function deliver(id, yes, w) {
     gone(folder(i.id));
     return { url: String(twin.html_url), known: true };
   }
-  if (there.filter((x) => x.state === "open" && x.user?.login === who.login && ours(x)).length >= OPEN) throw new Error(`${OPEN} of your reports are still open on GitHub. The rest waits.`);
   const { html_url: url } = i.fix?.tree ? await openPull(i, who, what, w) : await api(w, `repos/${REPO}/issues`, what);
   set(i.id, { state: "sent", url, sentAt: new Date().toISOString() });
   gone(folder(i.id));
@@ -305,10 +299,10 @@ export function drop(id) {
 
 /** The gate looks at what is new, a problem gets one try at a fix, and then it is ready. True when a fix was started. */
 async function prepare(i, w) {
-  if (i.kind === "rethink" && !i.fix) return today("triedAt") < FIXES && startFix(i, w);
+  if (i.kind === "rethink" && !i.fix) return startFix(i, w);
   const { stop, unsure } = await gate(i);
   if (i.kind === "problem" && !i.fix && !i.tried && !stop.length && !unsure.length) {
-    return today("triedAt") < FIXES && startFix(i, w); // otherwise it waits for tomorrow, or for more of the limits
+    return startFix(i, w); // one at a time. Without enough left of the limits it waits
   }
   set(i.id, { state: "ready", why: [...stop, ...unsure], stopped: stop.length > 0 });
   return false;

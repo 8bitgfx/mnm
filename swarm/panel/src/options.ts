@@ -104,7 +104,7 @@ export const CONTRIBUTE_INFO: Info = {
   choices: [
     ["Off", "Nothing is sent. Problems are only noted on this computer."],
     ["Ask me", "You read the finished text and change first. It is sent when you say yes."],
-    ["Auto", "Sent by itself, at most two a day. When MnM isn't sure that nothing private is in it, it waits for you."],
+    ["Auto", "Sent by itself. When MnM isn't sure that nothing private is in it, it waits for you."],
   ],
 };
 export const SHARE_INFO: Info = {

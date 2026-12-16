@@ -161,19 +161,19 @@ test("never during a run, never over the limits, and a fix a day", () => on("aut
   await I.round(w);
   assert.deepEqual([w.started.length, states()], [1, ["fixing", "new"]]);
   w.end(); await I.round(w);
-  assert.deepEqual([w.started.length, states()], [1, ["sent", "new"]]);
+  assert.deepEqual([w.started.length, states()], [2, ["sent", "fixing"]]);
 }));
 
-test("no flood: two a day, three open, and nothing that is there already", async () => {
+test("anybody may send as much as they like, but nothing that is there already", async () => {
   const wishes = [WISH, "The answer card cuts off long text on my phone", "Please add a dark theme for the evening"];
   await on("auto", async () => {
     for (const text of wishes) await L.note({ kind: "wish", text, by: "user" });
     const w = world();
     await I.round(w); await I.round(w);
-    assert.deepEqual([w.posted.length, states().filter((s) => s === "ready").length], [2, 1]);
+    assert.deepEqual([w.posted.length, states().filter((s) => s === "ready").length], [3, 0]);
   });
   const theirs = (n, state = "open", login = "octo") => ({ title: `[from MnM] number ${n}`, body: "<!-- made-by-mnm -->", state, user: { login } });
-  for (const [there, sent] of [[[1, 2, 3].map((n) => theirs(n)), 0], [[theirs(1), theirs(2, "closed"), theirs(3), theirs(4, "open", "other")], 1], [[{ title: "Sort history by project please", body: null, html_url: "https://github.com/8bitgfx/mnm/issues/5" }], 0]]) await on("auto", async () => {
+  for (const [there, sent] of [[[1, 2, 3].map((n) => theirs(n)), 1], [[theirs(1), theirs(2, "closed"), theirs(3), theirs(4, "open", "other")], 1], [[{ title: "Sort history by project please", body: null, html_url: "https://github.com/8bitgfx/mnm/issues/5" }], 0]]) await on("auto", async () => {
     await L.note({ kind: "wish", text: WISH, by: "user" });
     const w = world({ there });
     await I.round(w);
