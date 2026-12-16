@@ -1,18 +1,19 @@
 // The first-run screen: one choice at a time, each with a good answer already picked. It takes the place of the swarm,
 // so the box to start a job stays where it is. The rules behind it are in tour.ts.
-import { CheckIcon, ChevronLeftIcon, CircleHelpIcon, HammerIcon, HeartHandshakeIcon, LightbulbIcon, MessageSquareTextIcon, RefreshCwIcon } from "lucide-react";
+import { CheckIcon, ChevronLeftIcon, CircleHelpIcon, HeartHandshakeIcon, MessageSquareTextIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { api } from "./api";
 import { modelName } from "./brands";
 import { Group, Name } from "./Choices";
+import { Examples } from "./Examples";
 import { openProviders, useHost } from "./host";
 import { refreshFirstRun, refreshModels } from "./live";
-import { change, CONTRIBUTE_INFO, FREE_INFO, MODES, PARTS, providerOf, providersInfo, REVIEWERS_INFO, slug, type Info } from "./options";
+import { CONTRIBUTE_INFO, FREE_INFO, PARTS, providerOf, providersInfo, REVIEWERS_INFO, slug, type Info } from "./options";
 import { AnswerPicture, CheckPicture, TeamPicture } from "./Pictures";
 import { type DeepPartial, mergeConfig, useSave } from "./save";
 import { useInspectorData, useInspectorUi } from "./store";
-import { companies, emptyRoles, EXAMPLES, pair, placeOf, reviewersNow, reviewersPicked, stepsFor, suggest, usableModels, type StepId } from "./tour";
+import { companies, emptyRoles, pair, placeOf, reviewersNow, reviewersPicked, stepsFor, suggest, usableModels, type StepId } from "./tour";
 import type { FirstRun, ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
 
@@ -114,9 +115,6 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
   const at = useInspectorUi((s) => s.tourAt);
   const setTour = useInspectorUi((s) => s.setTour);
   const leaveTour = useInspectorUi((s) => s.leaveTour);
-  const setGoal = useInspectorUi((s) => s.setGoal);
-  const options = useInspectorUi((s) => s.options);
-  const setOptions = useInspectorUi((s) => s.setOptions);
   const { save, failed } = useSave(config);
   const scroll = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
@@ -323,28 +321,9 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
 
           {step === "go" ? (
             <>
-            <TeamPicture team={team.filter((t) => t.on)} ready={first.workflows !== false} />
-            <div className="m-list">
-              {first.workflows === false ? workflows : null}
-              {EXAMPLES.map((x) => (
-                <button
-                  key={x.mode}
-                  type="button"
-                  className="m-row"
-                  onClick={(e) => {
-                    setGoal(x.text);
-                    setOptions(change(options, { mode: x.mode }));
-                    e.currentTarget.closest(".m-panel")?.querySelector<HTMLElement>(".m-box textarea")?.focus();
-                  }}
-                >
-                  {x.mode === "plan" ? <LightbulbIcon className="lead" /> : <HammerIcon className="lead" />}
-                  <span className="grow">
-                    <small>{MODES.find((m) => m.value === x.mode)?.name}</small>
-                    {x.text}
-                  </span>
-                </button>
-              ))}
-            </div>
+              <TeamPicture team={team.filter((t) => t.on)} ready={first.workflows !== false} />
+              {first.workflows === false ? <div className="m-list before">{workflows}</div> : null}
+              <Examples />
             </>
           ) : null}
         </div>

@@ -2,42 +2,47 @@ import { CheckIcon, ShieldCheckIcon, XIcon } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 
 import { colorOf, modelName, sweepOf } from "./brands";
-import { standing, type Orb } from "./cast";
+import { standing, type Orb, type Talk } from "./cast";
 import type { Progress } from "./milestones";
-import { useStill } from "./motion";
 import { Peek } from "./Peek";
 import { AiLogo, Mark, Ring, Total } from "./ui";
 
 const busy = (o: Orb) => o.state === "working" || o.state === "retrying";
 
-/** Sparks in the AI's own colour, flying from its logo into the ring. */
-function Beam({ orb, still }: { orb: Orb; still: boolean }) {
-  const d = Math.hypot(orb.x - 50, orb.y - 50) || 1;
-  const path = `M${orb.x} ${orb.y}L${50 + ((orb.x - 50) / d) * 18.5} ${50 + ((orb.y - 50) / d) * 18.5}`;
-  return (
-    <g className="m-beam" style={{ color: colorOf(orb.model) }}>
-      <path className="m-spoke" d={path} />
-      {still
-        ? null
-        : [0, 0.6, 1.2].map((begin) => (
-            <circle key={begin} className="m-dot" r={1} opacity={0}>
-              <animateMotion dur="1.8s" begin={`${begin}s`} repeatCount="indefinite" path={path} calcMode="spline" keyTimes="0;1" keySplines=".4 0 .6 1" />
-              <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.25;.75;1" dur="1.8s" begin={`${begin}s`} repeatCount="indefinite" />
-            </circle>
-          ))}
-    </g>
-  );
+/** A line that flows from one place to another while something goes that way. It follows when the circle moves, and fades when it is over. */
+function Flow({ d, color, on }: { d: string; color: string; on: boolean }) {
+  return <path className="m-flow" data-on={on || undefined} d={d} style={{ d: `path("${d}")`, color } as CSSProperties} />;
 }
 
-/** The swarm: the progress ring in the middle, every AI around them. */
+/** From a logo to the ring: their work goes into it. */
+function spoke(o: Orb) {
+  const r = Math.hypot(o.x - 50, o.y - 50) || 1, at = (n: number) => `${50 + ((o.x - 50) / r) * n} ${50 + ((o.y - 50) / r) * n}`;
+  return `M${at(r - 7.5)}L${at(18.5)}`;
+}
+
+/** From one logo to another, around the ring and never through it. */
+export function between(a: { x: number; y: number }, b: { x: number; y: number }) {
+  const mx = (a.x + b.x) / 2 - 50, my = (a.y + b.y) / 2 - 50, off = Math.hypot(mx, my);
+  // Right across from each other there is no nearer side: take the left of the one who speaks.
+  const [ux, uy] = off > 3 ? [mx / off, my / off] : [(b.y - a.y) / Math.hypot(b.x - a.x, b.y - a.y), -(b.x - a.x) / Math.hypot(b.x - a.x, b.y - a.y)];
+  const far = Math.max(24, off), cx = 50 + 2 * ux * far - mx, cy = 50 + 2 * uy * far - my;
+  const edge = (p: { x: number; y: number }) => { const d = Math.hypot(cx - p.x, cy - p.y) || 1; return `${p.x + ((cx - p.x) / d) * 8} ${p.y + ((cy - p.y) / d) * 8}`; };
+  return `M${edge(a)}Q${cx} ${cy} ${edge(b)}`;
+}
+
+/**
+ * The swarm: the progress ring in the middle, every AI around it. Only work moves: who is busy has a running edge and a line
+ * into the ring, or to the one they talk with. Everybody else rests.
+ */
 export function Stage(props: {
   orbs: ReadonlyArray<Orb>;
   value: Progress;
   mood: "idle" | "busy" | "done" | "rest";
+  talk?: Talk | null;
   onPick: (key: string) => void;
 }) {
-  const { orbs, value, mood, onPick } = props;
-  const still = useStill();
+  const { orbs, value, mood, talk, onPick } = props;
+  const from = talk && orbs.find((o) => o.key === talk.from), to = talk && orbs.find((o) => o.key === talk.to);
   const crowded = orbs.length > 12;
   const counted = mood !== "idle" && value.total !== null;
   const [over, setOver] = useState<string | null>(null);
@@ -45,9 +50,10 @@ export function Stage(props: {
   return (
     <div className="m-stage" data-mood={mood}>
       <svg viewBox="0 0 100 100" aria-hidden>
-        {orbs.filter(busy).map((o) => (
-          <Beam key={o.key} orb={o} still={still} />
+        {orbs.filter((o) => o.state !== "ghost").map((o) => (
+          <Flow key={o.key} d={spoke(o)} color={colorOf(o.model)} on={busy(o) && o !== to} />
         ))}
+        {from && to ? <Flow key={`${from.key} ${to.key}`} d={between(from, to)} color={colorOf(from.model)} on /> : null}
         <g className="m-rings">
           <Ring value={value} />
           <Mark on={!counted} />

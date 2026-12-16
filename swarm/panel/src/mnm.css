@@ -68,42 +68,46 @@
 
 /* The swarm */
 @property --spin { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
-.m-stage { position: relative; margin: 4px auto 0; max-width: 440px; aspect-ratio: 1; container-type: size; transition: translate 0.8s var(--m-ease), max-width 0.6s var(--m-ease); }
+.m-stage { position: relative; margin: 4px auto 0; max-width: 440px; aspect-ratio: 1; container-type: size; transition: max-width 0.6s var(--m-ease); }
 /* A question gets the room it needs, the circle steps back. */
-.m-main:has(.m-ask) .m-stage { max-width: 300px; }
-.m-stage:is([data-mood="idle"]) { translate: 0 9vh; }
+.m-main:has(.m-ask) .m-stage { max-width: 330px; }
+.m-main:has(.m-ask) .m-rings { scale: 0.84; }
 .m-stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .m-orbit { position: absolute; inset: 0; }
-.m-spoke { fill: none; stroke: currentColor; stroke-width: 0.5; stroke-linecap: round; opacity: 0.35; }
-.m-dot { fill: currentColor; }
-.m-beam { animation: m-fade 0.6s 0.4s backwards; }
+/* What flows, flows towards the one it is for. Its ends move along with the logos. */
+.m-flow { fill: none; stroke: currentColor; stroke-width: 0.6; stroke-dasharray: 2 1.6; opacity: 0; transition: opacity 0.35s, d 0.7s var(--m-ease); }
+.m-flow[data-on] { opacity: 0.85; animation: m-flow 1.1s linear infinite; }
+@starting-style { .m-flow[data-on] { opacity: 0; } }
+/* The swarm lies on a soft card, like the pictures of the first run. */
+.m-board { margin: 4px 0 14px; padding: 2px 0 1px; border-radius: var(--m-r); background: var(--m-card); transition: padding 0.6s var(--m-ease); }
+.m-board[data-mood="idle"] { padding-bottom: 14px; }
+.m-board[data-mood="idle"] .m-legend { display: none; }
+.m-board .m-badge { --m-bg: color-mix(in srgb, var(--m-text) 6%, var(--background, #121415)); }
 .m-ring { fill: none; transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset 1.2s var(--m-ease); }
 .m-track { opacity: 0.16; }
 .m-arc { fill: none; transition: stroke-dashoffset 1.2s var(--m-ease), opacity 0.4s; }
 .m-arc.off { opacity: 0.2; }
 .m-mark { fill: currentColor; opacity: 0; transition: opacity 0.4s var(--m-ease); }
 .m-mark[data-on] { opacity: 1; }
-.m-rings { transform-origin: center; animation: m-in 0.9s var(--m-ease) backwards; }
-.m-stage[data-mood="busy"] .m-rings { animation: m-breathe 3.2s ease-in-out infinite; }
+.m-rings { transform-origin: center; transition: scale 0.6s var(--m-ease); animation: m-in 0.9s var(--m-ease) backwards; }
+/* At rest the parts of the ring light up in turn, now and then: plan, build, check. That is what a job goes through. */
+.m-stage[data-mood="idle"] .m-arc.off { animation: m-turn 7s calc(2.5s + var(--part, 0) * 0.45s) ease-in-out infinite; }
 .m-total { fill: currentColor; font-size: 8.2px; font-weight: 650; letter-spacing: -0.03em; text-anchor: middle; font-variant-numeric: tabular-nums; transition: opacity 0.4s var(--m-ease); }
 @starting-style { .m-total { opacity: 0; } }
-.m-ripple { fill: none; stroke: var(--m-green); stroke-width: 1; transform-origin: center; animation: m-ripple 1.1s 0.2s ease-out both; }
+.m-ripple { fill: none; stroke: var(--m-green); stroke-width: 1; transform-origin: center; animation: m-ripple 1.1s 0.75s ease-out both; }
 
-/* Each logo glides to its place from the middle. */
-.m-orb { position: absolute; left: 0; top: 0; padding: 0; border: 0; background: none; border-radius: 20%; translate: calc(var(--x) * 1cqw - 50%) calc(var(--y) * 1cqh - 50%); transition: translate 0.9s var(--m-ease), scale 0.9s var(--m-ease), opacity 0.4s, width 0.5s var(--m-ease), height 0.5s var(--m-ease); transition-delay: calc(var(--i) * 45ms); }
-@starting-style { .m-orb { translate: calc(50cqw - 50%) calc(50cqh - 50%); scale: 0.2; opacity: 0; } }
-.m-orb:hover { scale: 1.08; transition-delay: 0s; }
+.m-orb { position: absolute; left: 0; top: 0; padding: 0; border: 0; background: none; border-radius: 20%; translate: calc(var(--x) * 1cqw - 50%) calc(var(--y) * 1cqh - 50%); transition: translate 0.7s var(--m-ease), scale 0.3s var(--m-ease), opacity 0.3s, width 0.5s var(--m-ease), height 0.5s var(--m-ease); }
+/* Out of the ring, the first ones quickest after each other. Later the whole circle makes room at once. */
+.m-float { animation: m-out 0.6s calc(sqrt(var(--i)) * 55ms) var(--m-ease) backwards; }
+.m-orb:hover { scale: 1.06; }
 .m-orb:active { scale: 0.92; transition: scale 0.15s var(--m-ease); }
 .m-orb[data-state="ghost"] { width: 22px !important; height: 22px !important; border: 2px dashed var(--m-line); }
 .m-float { position: relative; display: block; width: 100%; height: 100%; }
 .m-orb .m-logo { width: 100% !important; height: 100% !important; }
 
-/* Everyone bobs a little, one after another, so the circle is never dead and never restarts. */
-.m-float { animation: m-bob 4.5s calc(var(--i) * -0.7s) ease-in-out infinite; }
-
-/* The halo of a working AI sweeps in its own brand colours. */
-.m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::before { content: ""; position: absolute; inset: -5px; padding: 3px; border-radius: 24%; background: conic-gradient(from var(--spin), var(--sweep)); mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box; animation: m-sweep 1.4s linear infinite; }
-.m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::after { content: ""; position: absolute; inset: -4px; z-index: -1; border-radius: 24%; background: var(--glow); filter: blur(12px); animation: m-glow 2.2s ease-in-out infinite; }
+/* Only who works moves: an edge in their own colours runs around the logo. */
+.m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::before { content: ""; position: absolute; inset: -5px; padding: 3px; border-radius: 24%; background: conic-gradient(from var(--spin), var(--sweep)); mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box; animation: m-sweep 2.6s linear infinite, m-fade 0.35s; }
+.m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::after { content: ""; position: absolute; inset: -4px; z-index: -1; border-radius: 24%; background: var(--glow); filter: blur(12px); opacity: 0.32; animation: m-fade 0.5s; }
 .m-badge { position: absolute; right: -6px; top: -6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; color: var(--m-bg); box-shadow: 0 0 0 2.5px var(--m-bg); animation: m-pop 0.35s var(--m-ease) backwards; }
 .m-badge svg { width: 12px; height: 12px; stroke-width: 3.5; }
 .m-badge .lucide-shield-check { width: 14px; height: 14px; stroke-width: 2.6; }
@@ -316,9 +320,9 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-page > .m-panel { max-width: 560px; margin: 0 auto; }
 
 @keyframes m-sweep { to { --spin: 360deg; } }
-@keyframes m-glow { 0%, 100% { opacity: 0.2; } 50% { opacity: 0.55; } }
-@keyframes m-bob { 0%, 100% { transform: translateY(-2.5px); } 50% { transform: translateY(2.5px); } }
-@keyframes m-breathe { 0%, 100% { scale: 1; } 50% { scale: 1.035; } }
+@keyframes m-flow { to { stroke-dashoffset: -3.6; } }
+@keyframes m-turn { 0%, 22%, 100% { opacity: 0.2; } 9% { opacity: 0.75; } }
+@keyframes m-out { from { translate: calc((50 - var(--x)) * 0.45cqw) calc((50 - var(--y)) * 0.45cqh); scale: 0.4; opacity: 0; } }
 @keyframes m-in { from { scale: 0; opacity: 0; } }
 @keyframes m-ripple { from { opacity: 0.9; } to { scale: 2.9; opacity: 0; } }
 @keyframes m-draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
@@ -411,6 +415,7 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-tour .m-group { margin-top: 0 !important; }
 .m-tour .m-list + .m-group { margin-top: 20px !important; }
 .m-list.after { margin-top: 20px; }
+.m-list.before { margin-bottom: 14px; }
 .m-turn { display: flex; gap: 8px; padding: 8px 16px 6px; }
 .m-turn .m-btn:not(.main) { width: 52px; }
 .m-turn svg { width: 18px; height: 18px; }
@@ -450,4 +455,4 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-pic-answer span { display: flex; align-items: center; gap: 9px; color: var(--m-dim); }
 .m-pic-answer span i { flex: none; width: 10px; height: 5px; transform: skewX(-30deg); background: var(--m-green); }
 .m-pic-answer em { height: 5px; border-radius: 3px; background: var(--m-dim); opacity: 0.45; }
-.m-tour .m-row > svg.lead { flex: none; width: 20px; height: 20px; color: var(--m-dim); }
+.m-row > svg.lead { flex: none; width: 20px; height: 20px; color: var(--m-dim); }

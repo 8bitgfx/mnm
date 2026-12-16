@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { asText, sureness } from "./src/Answer";
 import { modelName } from "./src/brands";
 import { activityOf, tokens } from "./src/activity";
-import { cast, headline, standing } from "./src/cast";
+import { cast, headline, standing, talking } from "./src/cast";
 import { milestones, progress } from "./src/milestones";
 import { recordOf } from "./src/record";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
@@ -15,6 +15,7 @@ import { endedEarly } from "./src/ended";
 import { whyNot, whyNotStarted } from "./src/failed";
 import { about, allows, change, changesLabel, LEVELS, PARTS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { noAnswer } from "./src/plain";
+import { between } from "./src/Stage";
 import { canSend, sentText, stateOf } from "./src/reports";
 import { NEW_JOB, resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
 import { emptyRoles, leave, placeOf, reviewersNow, reviewersPicked, showTour, stepsFor, suggest, usableModels } from "./src/tour";
@@ -421,5 +422,23 @@ describe("a model on the user's own computer", () => {
     assert.equal(about(mini), "On your computer, switched off now");
     assert.equal(modelName("opencode:llamacpp/qwen3.5-9b"), "Qwen3.5 9B");
     assert.equal(modelName("claude-opus-5-5"), "Opus 5.5");
+  });
+});
+
+describe("who talks to whom on the stage", () => {
+  const now = (who: string, step: string) => reduceEvents([{ at: t(1), type: "start", goal: "g" }, { at: t(2), type: "thinking", who, model: "m", step }] as SwarmEvent[]);
+  it("runs from the one who spoke to the one who thinks about it", () => {
+    assert.deepEqual(talking(now("Lead", "answer 1")), { from: "Questioner", to: "Lead" });
+    assert.deepEqual(talking(now("Questioner", "examine 2")), { from: "Lead", to: "Questioner" });
+    assert.equal(talking(now("Lead", "draft")), null);
+  });
+  it("goes around the ring, also between two right across from each other", () => {
+    for (const [a, b] of [[{ x: 50, y: 14 }, { x: 19, y: 68 }], [{ x: 50, y: 14 }, { x: 50, y: 86 }], [{ x: 14, y: 50 }, { x: 86, y: 50 }]]) {
+      const [x0, y0, cx, cy, x1, y1] = between(a!, b!).match(/-?[\d.]+/g)!.map(Number) as [number, number, number, number, number, number];
+      for (let k = 0; k <= 20; k++) {
+        const p = k / 20, on = (s: number, c: number, e: number) => (1 - p) ** 2 * s + 2 * p * (1 - p) * c + p ** 2 * e;
+        assert.ok(Math.hypot(on(x0, cx, x1) - 50, on(y0, cy, y1) - 50) > 17, `${JSON.stringify([a, b])} at ${p}`);
+      }
+    }
   });
 });

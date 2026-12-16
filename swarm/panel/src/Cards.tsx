@@ -227,7 +227,7 @@ export function News(props: {
   const model =
     e.type === "said" || e.type === "job"
       ? e.model
-      : run.said.findLast((s) => s.who === who)?.model;
+      : (run.said.findLast((s) => s.who === who) ?? run.thinking.find((t) => t.who === who))?.model;
   return (
     <section className="m-card m-news m-rise" key={`${e.at}${e.type}`} aria-live="polite">
       <AiLogo model={model ?? null} size={42} />

@@ -74,6 +74,17 @@ export function standing(o: Orb): string {
   return !o.big || makes(o.key) ? "Finished. Its work isn't confirmed" : "Finished";
 }
 
+export interface Talk {
+  readonly from: string;
+  readonly to: string;
+}
+/** The Questioner and the Lead go back and forth about the draft. Who just spoke, and who is thinking about it. */
+export function talking(run: RunState): Talk | null {
+  if (run.endedAt) return null;
+  if (run.thinking.some((t) => t.who === "Lead" && /^answer \d/.test(t.step ?? ""))) return { from: "Questioner", to: "Lead" };
+  return run.thinking.some((t) => t.who === "Questioner" && /^examine \d/.test(t.step ?? "")) ? { from: "Lead", to: "Questioner" } : null;
+}
+
 /** Everyone who has spoken or is thinking, newest word each. */
 function speakers(run: RunState): Draft[] {
   const all = new Map<string, Draft>();

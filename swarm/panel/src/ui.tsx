@@ -1,5 +1,5 @@
 // The panel's small building blocks.
-import { useId } from "react";
+import { useId, type CSSProperties } from "react";
 
 import { brandOf } from "./brands";
 import type { Progress } from "./milestones";
@@ -55,7 +55,7 @@ export function Ring({ value, width = 3.6 }: { value: Progress; width?: number }
           const d = `M${point(i * turn)}A${R} ${R} 0 0 1 ${point((i + 1) * turn)}`;
           const part = value[key] ?? 0;
           return (
-            <g key={key} stroke={color}>
+            <g key={key} stroke={color} style={{ "--part": i } as CSSProperties}>
               <path className="m-arc off" d={d} />
               <path className="m-arc" d={d} pathLength={1} strokeDasharray="1 2" strokeDashoffset={1 - part} opacity={part > 0 ? 1 : 0} />
             </g>
