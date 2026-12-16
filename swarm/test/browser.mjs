@@ -63,7 +63,8 @@ export async function open(url, { width = 490, height = 860 } = {}) {
         await wait(25);
       }
     },
-    text: () => page.js("document.body.innerText"),
+    /** A space that may not break is a space to whoever reads it. */
+    text: () => page.js(`document.body.innerText.replace(/\\u00a0/g, " ")`),
     /** Only what is inside the window, so something below the fold doesn't count. */
     seen: (text) => page.js(`(() => {
       const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), want = ${JSON.stringify(text)};

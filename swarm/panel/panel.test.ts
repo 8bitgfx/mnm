@@ -23,6 +23,8 @@ import { crowd } from "./dev/crowd.mjs";
 import { canSend, sentText, stateOf } from "./src/reports";
 import { NEW_JOB, resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
 import { emptyRoles, leave, placeOf, reviewersNow, reviewersPicked, showTour, stepsFor, suggest, usableModels } from "./src/tour";
+import { mates, teamOf, upFront, usedBy, widths } from "./src/mates";
+import { colorsOf } from "./src/Spend";
 import { tidy, tidySpend, whoUsed } from "./src/tidy";
 import type { CheckStep, FirstRun, ModelsResponse, Report, SwarmConfig, SwarmEvent, UpdateState } from "./src/types";
 import { versionLine } from "./src/uptodate";
@@ -588,6 +590,54 @@ describe("the seats on the stage", () => {
     const { orbs } = look(25, "build"), quiet = (key: string) => orbs.find((o) => o.key === key)!.quiet;
     assert.deepEqual(["Questioner", "Scout", "Harsh test writer", "Email manager", "t0", "t16"].map(quiet), [true, true, false, false, true, false]);
     assert.ok(look(25, "over").orbs.every((o) => !o.quiet));
+  });
+});
+
+describe("the team", () => {
+  const said = (n: number, who: string, model = "m"): SwarmEvent => ({ at: t(n), type: "said", who, model });
+  const job = (n: number, id: string, lane: string | undefined, label: string, state: string, model = "m"): SwarmEvent => ({ at: t(n), type: "job", job: id, ...(lane && { lane }), label, state, model });
+  const spent = (who: string, model: string, usd: number | null, missing = 0) => ({ who, model, usd, tokens: missing ? 0 : 1000, cached: 0, missing, context: null });
+  const all: SwarmEvent[] = [
+    { at: t(0), type: "start", goal: "g" },
+    { at: t(1), type: "thinking", who: "Lead" },
+    { at: t(1), type: "plan", lanes: [{ id: "a", title: "API" }, { id: "b", title: "Screens" }] },
+    ...["Lead", "Questioner", "Referee", "Reviewer", "Judge", "Scout", "Dispatcher", "Helper 1", "Harsh test writer", "API manager", "Somebody new"].map((who, i) => said(i + 5, who)),
+    ...[...Array(20)].map((_, i) => job(20, `j${i}`, i % 2 ? "a" : "b", `Job ${i}`, i === 18 ? "working" : "done")),
+    job(21, "try 1.1", "council", "Attempt 1.1", "done"), job(22, "fix", "council", "Fix failing checks", "done"), job(23, "z", "old", "A stray", "done"),
+  ];
+  const run = reduceEvents(all), everyone = mates(run, all), groups = teamOf(run, everyone);
+  it("has everybody in exactly one group, and no empty one", () => {
+    const placed = groups.flatMap((g) => g.mates.map((m) => m.key));
+    assert.equal(everyone.length, 11 + 23);
+    assert.deepEqual(placed.toSorted(), everyone.map((m) => m.key).toSorted());
+    assert.equal(new Set(placed).size, placed.length);
+    assert.ok(groups.every((g) => g.mates.length));
+    assert.deepEqual(groups.map((g) => [g.title, g.mates.length]), [["Decides", 1], ["Asks and checks", 4], ["Looks up", 1], ["Tries things out", 2], ["Tests", 1], ["Chores", 2], ["API", 11], ["Screens", 10], ["old", 1], ["Joins and repairs", 1]]);
+    assert.equal(groups.find((g) => g.title === "API")!.mates[0]!.name, "Manager");
+  });
+  it("keeps those who lead, work or failed in sight when a group is folded, and leaves no hole in a row", () => {
+    const screens = groups.find((g) => g.title === "Screens")!;
+    assert.deepEqual(upFront(screens.mates, 3).map((m) => m.key), ["j0", "j2", "j18"]);
+    assert.deepEqual(widths(groups.slice(0, 5), 4).map(({ group, wide }) => [group.title, wide]), [["Decides", 1], ["Looks up", 1], ["Tries things out", 2], ["Asks and checks", 4], ["Tests", 4]]);
+  });
+  it("knows how long they thought", () => assert.equal(everyone.find((m) => m.key === "Lead")?.seconds, 4));
+  it("remembers who was cut off when the run stopped, and who only wrote the ending", () => {
+    const ended: SwarmEvent[] = [{ at: t(0), type: "start" }, { at: t(1), type: "thinking", who: "Lead", model: "m" }, job(2, "x", undefined, "Login", "working"), { at: t(3), type: "end", ok: false }, { at: t(4), type: "simple", answer: "It stopped." }];
+    const r = reduceEvents(ended);
+    assert.deepEqual(mates(r, ended).map((m) => [m.name, m.state]), [["Lead", "stopped"], ["Explainer", "done"], ["Login", "stopped"]]);
+    assert.deepEqual(teamOf(r, mates(r, ended)).map((g) => g.title), ["Decides", "Chores", "Builds"]);
+  });
+  it("gives each count to the one it belongs to, also by a job's name and after another model took over", () => {
+    const events: SwarmEvent[] = [{ at: t(0), type: "start" }, said(1, "Lead", "a"), job(2, "j1", "x", "Login", "done", "a"), job(2, "j2", "y", "Login", "done", "b"), job(2, "j3", "x", "Mail", "done", "a"), job(2, "j4", "y", "Mail", "done", "a")];
+    const spend = tidySpend({ agents: [spent("Lead", "a", 2), spent("Lead", "b", 1), spent("Login", "a", 3), spent("Login", "b", null), spent("Mail", "a", 9), spent("Explainer", "c", 0), spent("Helper", "c", 1, 2)] })!;
+    const r = reduceEvents(events), team = mates(r, events, spend), used = usedBy(spend, team);
+    assert.deepEqual(team.map((m) => m.key), ["Lead", "j1", "j2", "j3", "j4", "Explainer", "Helper"]);
+    assert.deepEqual([...used].map(([key, u]) => [key, u.usd, u.missing]), [["Lead", 3, 0], ["j1", 3, 0], ["j2", null, 0], ["Explainer", 0, 0], ["Helper", 1, 2]], "nobody knows which of the two called Mail it was");
+    assert.equal(usedBy(null, team).size, 0);
+  });
+  it("gives every model a colour of its own", () => {
+    const colors = colorsOf(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "gemini-4-neon", "kimi-k3", "gpt-5.6-sol", "grok-5", null, null]);
+    assert.equal(new Set(colors).size, colors.length);
   });
 });
 
