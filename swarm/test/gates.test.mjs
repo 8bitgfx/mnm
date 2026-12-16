@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
-import { apart, ciFile, detect, dodges, excused, failing, percentOf, problems, runChecks } from "../mnm/gates.mjs";
+import { apart, apartFrom, ciFile, detect, dodges, excused, failing, percentOf, problems, runChecks, skipped, touched } from "../mnm/gates.mjs";
+import { sh } from "../mnm/shell.mjs";
 import { folder } from "./helpers.mjs";
 import { put, repo, tmp } from "./repos.mjs";
 
@@ -103,4 +104,38 @@ test("whoever looks hears which check runs, how far it is and how it went", asyn
   await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: "node slow.js" }, { name: "b", cmd: 'node -e "process.exit(1)"' }], tell: (s) => heard.push(s.map((c) => `${c.state}${c.percent ?? ""}`).join(" ")) });
   assert.deepEqual([heard[0], heard[1], heard.at(-1)], ["now wait", "now50 wait", "ok100 bad"]);
   assert.equal(percentOf("no numbers here"), null);
+});
+
+test("single hidden tests can be ruled wrong, but never hide anything else that failed", async () => {
+  const wrong = [{ file: "tests/evil/test_a.py", test: "test_old" }], r = (failing, more) => ({ name: "harsh tests", ok: false, failing, log: "x", ...more });
+  const a = "tests/evil/test_a.py::";
+  assert.equal(apartFrom(r([`${a}test_old[1]`, `${a}test_old[2]`]), wrong).ok, true);
+  for (const other of [`${a}test_older`, "tests/evil/test_b.py::test_old"]) assert.equal(apartFrom(r([`${a}test_old`, other]), wrong).ok, false);
+  assert.deepEqual(apartFrom(r([`${a}test_old`, `${a}test_new`]), wrong).failing, [`${a}test_new`]);
+  assert.equal(apartFrom(r([`${a}test_old`], { cut: true }), wrong).ok, false);
+  assert.equal(apartFrom({ ...r([`${a}test_old`]), name: "lint" }, wrong).ok, false);
+  // pytest says that two went wrong and names one: what the other is, nobody knows.
+  const d = folder({ "say.js": "console.log('FAILED tests/evil/test_a.py::test_old - x\\n=== ' + process.argv[2] + ' in 1s ==='); process.exit(1)" });
+  const run = async (sum) => (await runChecks(d, { only: true, wrong, extra: [{ name: "harsh tests", cmd: `node say.js "${sum}"` }] })).ok;
+  assert.deepEqual([await run("1 failed, 3 passed"), await run("1 failed, 1 error")], [true, false]);
+  assert.deepEqual(failing("ERROR tests/test_a.py::test_x - boom\nERROR tests/test_b.py"), ["tests/test_a.py::test_x", "tests/test_b.py"]);
+});
+
+test("skipped tests are counted, a skip with a fixed condition is a dodge, and narrowed settings reach the reviewers", () => {
+  assert.deepEqual(["3 passed, 2 skipped in 1s", "OK (skipped=4)", "# skipped 5", "\u2139 skipped 0", "ok"].map(skipped), [2, 4, 5, 0, 0]);
+  const of = (l) => dodges(`+++ b/tests/test_a.py\n+${l}`, "").length;
+  assert.deepEqual(["@unittest.skipIf(True, 'x')", "@pytest.mark.skipif(True, reason='x')", "@unittest.skipUnless(False, 'x')", "@unittest.skipIf(torch is None, 'x')"].map(of), [1, 1, 1, 0]);
+  assert.match(touched("A\tpyproject.toml\nM\tsrc/a.py", "", "").join(), /^pyproject\.toml says what the checks look at/);
+});
+
+test("a command ends when it ends, whatever it leaves running, and only silence counts as hanging", async () => {
+  const d = folder({
+    "leaves.js": "require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'inherit', detached: true }).unref(); console.log('done')",
+    "slow.js": "let n = 0; const t = setInterval(() => { console.log(n); if (++n > 12) clearInterval(t); }, 250)",
+  });
+  const t0 = Date.now(), left = await sh("node leaves.js", d, { timeout: 60000 });
+  assert.ok(left.ok && /done/.test(left.out) && Date.now() - t0 < 15000);
+  assert.equal((await sh("node slow.js", d, { timeout: 2000, most: 60000 })).ok, true);
+  assert.equal((await sh("node slow.js", d, { timeout: 2000 })).late, true);
+  assert.equal((await sh("node slow.js", d, { timeout: 60000, most: 1500 })).late, true);
 });
