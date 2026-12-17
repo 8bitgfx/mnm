@@ -36,6 +36,7 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | the first-run screen | Steps and what is picked: `swarm/panel/src/tour.ts`. The screen: `FirstRun.tsx`, its pictures `Pictures.tsx`. What is still missing: `swarm/mnm/firstrun.mjs` |
 | what the panel says | Settings: `swarm/panel/src/options.ts`. Why a run ended: `ended.ts`. Why one didn't start: `failed.ts`. The version: `uptodate.ts`. Reports on MnM: `reports.ts` |
 | the swarm's panel | `swarm/panel/src/`. `PanelBody.tsx` is the whole screen |
+| which computer's MnM the panel shows | `swarm/panel/src/computer.ts`: the one the chat on screen runs on. T3 Code carries the port when that is another one |
 | what the panel does with an odd or older event | `swarm/panel/src/tidy.ts` mends it or leaves it out; `Guard.tsx` catches what can't be drawn |
 | the library in the panel | `swarm/panel/src/Library.tsx`; groups, search and links are `shelf.ts` |
 | what agents are suggested to read, and when | `suggest` in `swarm/mnm/shelf.mjs`; where it shows: `hint` in `kit.mjs` |

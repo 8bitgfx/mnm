@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 
+import { followComputer } from "./computer";
 import { loadActiveRun, refreshFirstRun, refreshModels, startLive } from "./live";
-import { useActiveRunId, useInspectorData } from "./store";
+import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { useMountEffect } from "./useMountEffect";
 
 /** Connects the panel to the server and keeps what it shows up to date. Call it once, at the top. */
@@ -10,7 +11,10 @@ export function useLive() {
   const shown = useInspectorData((s) => s.eventsRun);
   const hasModels = useInspectorData((s) => s.models !== null);
   const active = useActiveRunId();
-  useMountEffect(() => startLive());
+  const base = useInspectorUi((s) => s.baseUrl);
+  useMountEffect(() => followComputer());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one stream, from the server the panel shows now
+  useEffect(() => startLive(), [base]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the run the panel should show
   useEffect(() => {
     if (up && active !== null && active !== shown) void loadActiveRun().catch(() => {});

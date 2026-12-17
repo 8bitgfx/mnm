@@ -2,6 +2,7 @@
 // Skipped where no Edge or Chrome is installed.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
 import { browser, open } from "./browser.mjs";
@@ -208,4 +209,34 @@ click("a long list of jobs: an earlier one opens, and the newest is one tap away
   await page.says("Asks if this is the right question");
   await page.says("1 AI working · 5 min");
   for (const id of ["an-earlier-run", "a-later-run", "a-new-run"]) fs.rmSync(runFile(id));
+});
+
+/** T3 Code's window: it carries the other computer's port to this one, and asks as T3 Code, whatever page is open. */
+async function tunnel(to) {
+  const app = "t3code://app", door = http.createServer((req, res) => {
+    const out = http.request(`${to}${req.url}`, { method: req.method, headers: { ...req.headers, host: new URL(to).host, origin: app } }, (r) => {
+      res.writeHead(r.statusCode, { ...r.headers, "access-control-allow-origin": req.headers.origin ?? app });
+      r.pipe(res); r.on("error", () => res.destroy());
+    });
+    out.on("error", () => res.destroy()); res.on("close", () => out.destroy()); req.pipe(out);
+  });
+  await new Promise((ok) => door.listen(0, "127.0.0.1", ok));
+  return { port: door.address().port, close: () => { door.closeAllConnections(); door.close(); } };
+}
+
+click("a chat on another computer shows that computer's MnM, and answers reach it", {}, async (here, page, dir) => {
+  const there = await live({ agents }), door = await tunnel(there.url);
+  try {
+    await begin(there, dir);
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.desktopBridge = { preview: { forwardPort: async () => ({ localPort: ${door.port} }) } };` });
+    await page.js(`location.hash = "#/pc-2/chat-1"`);
+    await page.reload();
+    await page.says("Faster at what?");
+    await page.until("the other computer", () => page.js(`performance.getEntriesByType("resource").some((r) => r.name.includes(":${door.port}/api/runs"))`));
+    await page.click("Writing");
+    await page.says("Why that?");
+    assert.deepEqual([signals(there), signals(here)], [[{ choice: "Writing" }], []]);
+    door.close();
+    await page.says("MnM isn't running on the computer of this chat.");
+  } finally { door.close(); await there.close(); }
 });

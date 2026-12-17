@@ -18,6 +18,10 @@ interface UiState {
   /** null follows the newest run. */
   selectedRun: string | null;
   baseUrl: string;
+  /** The computer of the chat that was on screen last, in T3 Code's words, and whether that is another one than this. */
+  computer: string | null;
+  away: boolean;
+  setComputer: (computer: string, baseUrl: string, away: boolean) => void;
   /** Chosen by hand, until the window closes. null follows the project on screen. */
   project: string | null;
   /** What is typed in a box and not sent, by where it belongs. A question or a person can leave the screen while somebody types. */
@@ -44,6 +48,9 @@ export const useInspectorUi = create<UiState>()(
       width: PANEL_DEFAULT_WIDTH,
       selectedRun: null,
       baseUrl: DEFAULT_BASE,
+      computer: null,
+      away: false,
+      setComputer: (computer, baseUrl, away) => set((s) => ({ computer, baseUrl, away, ...(s.baseUrl !== baseUrl && { selectedRun: null, project: null }) })),
       project: null,
       drafts: {},
       tour: "new",
@@ -59,11 +66,11 @@ export const useInspectorUi = create<UiState>()(
     }),
     {
       name: "mnm.swarm-inspector.v2",
-      partialize: ({ open, width, selectedRun, baseUrl, drafts, tour, tourAt }) => ({
+      partialize: ({ open, width, selectedRun, computer, drafts, tour, tourAt }) => ({
         open,
         width,
         selectedRun,
-        baseUrl,
+        computer,
         drafts,
         tour,
         tourAt,
@@ -104,6 +111,8 @@ interface DataState {
   firstRun: FirstRun | null;
   setFirstRun: (f: FirstRun) => void;
   setServer: (s: ServerStatus) => void;
+  /** Drops everything that came from a server, because the panel turns to another one. */
+  forget: () => void;
   setWaking: (w: boolean) => void;
   setVersion: (version: string | null, news: string | null) => void;
   setWorkflows: (on: boolean | null) => void;
@@ -121,7 +130,7 @@ const keyOf = (e: SwarmEvent) => JSON.stringify(e);
 // Streamed and fetched events can overlap right after a reconnect.
 let seen = new Set<string>();
 
-export const useInspectorData = create<DataState>()((set, get) => ({
+const NOTHING = {
   server: "unknown",
   waking: false,
   version: null,
@@ -136,6 +145,11 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   models: null,
   config: null,
   firstRun: null,
+} satisfies Partial<DataState>;
+
+export const useInspectorData = create<DataState>()((set, get) => ({
+  ...NOTHING,
+  forget: () => set(NOTHING),
   setFirstRun: (firstRun) => set({ firstRun }),
   setServer: (server) => set(server === "up" ? { server, waking: false } : { server }),
   setWaking: (waking) => set({ waking }),
