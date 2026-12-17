@@ -21,7 +21,7 @@ export const kit = (file, tools, run, me, shelf) => `
 Type the whole command, such as: node "${file}" --run ${run}${me ? ` --me ${me}` : ""} find retry request
 Instead of find retry request:
 - find <words>: functions and types that already do something like that
-${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n" : ""}- map [folder]: what each file defines. tests: the test files that reach your changes
+${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n" : ""}- card <file>: what is where in a long file, if somebody summed it up. map [folder]: what each file defines. tests: the test files that reach your changes
 - run -- <command>: for a command that prints a lot. Shows what failed, keeps the rest
 - docs <package> <question>: how a library works in the version installed here. APIs change, so look instead of remembering
 - cite <title, DOI or arXiv id>: whether a paper exists and was retracted. Check every paper you name, and read for yourself what it proves
@@ -214,7 +214,7 @@ ${LOOK}
 
 Return:
 - summary: what the user will have when this is done, at most 40 words, for someone who doesn't code.
-- contract: everything separate people need to build matching parts without talking: file paths, function names, signatures, data shapes, error behaviour. Be exact.
+- contract: everything separate people need to build matching parts without talking: file paths, function names, signatures, data shapes, error behaviour. Be exact. A long one gets a "## " heading for each piece, with the files it is about in the heading; what holds for everybody goes under headings without a file. Each worker gets the pieces that name its files.
 - acceptance: statements a test can prove true or false, edge cases included. Someone who never sees the code writes hidden tests from the contract and this list, so both must be complete. Put nothing in them you don't mean.
 - lanes: parts that can be built at the same time without touching the same files. Use one lane unless the work really splits; at most 4. For each:
   - id (lowercase, a-z 0-9 -), title, goal
@@ -373,6 +373,20 @@ How to write:
 - At most one number in each sentence, and only when it helps: "about 1 in 7", not "14.54%".
 - Say it straight. No greeting, no "in short", no jokes.`;
 
+/** For a cheap model: it only says what is there. Code checks the names and finds the lines. */
+export const librarian = ({ files, page, goal }) => `You are the Librarian of a project. A team works on it, and each of them reads the same files again. Read these once, so that the next one only needs your card:
+${list(files)}
+
+${READ_ONLY} Open only these files${page ? "" : ", and the readme"}. What they work on now, so that you know what matters (it is not your job): ${flat(goal, 600)}
+
+Return:
+- cards: one for each file, with its path exactly as above.
+  - what: what the file is for and what uses it, in at most 40 words.
+  - parts: the 5 to 12 functions, classes, settings or headings somebody would look for. name: exactly as written in the file, without brackets. does: what it takes and gives back, or decides, in at most 20 words.
+  - careful: only if the file itself shows a trap: an order that matters, a unit, a default that surprises. One sentence. Usually leave it out.
+- page: the project on one page for somebody new, at most 12 short lines: what it is, how the pieces work together and in which order, how to run and test it, and words that mean something special here.${page ? ` This is the page so far. Keep what is right, change what these files show to be different:\n${page}` : ""}
+Only what the files say. Never guess, and leave out what you aren't sure of. Put names from the files in \`backticks\`: code looks each one up, and throws away the line when it isn't there.`;
+
 /** The Lead says there is nothing to build. That ends a run, so somebody else looks first. */
 export const nothingToDo = ({ goal, already }) => `A team was asked for this:
 
@@ -480,10 +494,16 @@ Return learned only if you hit a trap in this project that will still be there n
 
 export const news = (posts) => (posts.length ? `\n\n# Messages from people building other parts\n${said(posts, POST)}\nAct only on what concerns your files.` : "");
 
+/** The contract as one job gets it. `rest`: the parts about other people's files, by number and title. */
+const ITS_PART = ({ text, rest }) => (rest.length ? `${text}
+
+Left out, because it is about other people's files. Does your change touch one of these after all? Read it first: kit contract <number>
+${rest.map((r) => `${r.n}. ${r.title}`).join("\n")}` : text);
+
 export const worker = ({ goal, task, contract, way }) => `${task.instructions}
 
 ${wanted(goal)}# Contract (other people build against this; follow it exactly)
-${contract}
+${ITS_PART(contract)}
 
 ${WAY(way)}${LEAN}
 

@@ -2,14 +2,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { card } from "./cards.mjs";
 import { cite } from "./cite.mjs";
 import * as C from "./code.mjs";
 import { home } from "./config.mjs";
+import { sections } from "./contract.mjs";
 import { docs } from "./docs.mjs";
 import { elsewhere } from "./elsewhere.mjs";
 import { jsonLines, readText, sweep } from "./files.mjs";
 import * as L from "./library.mjs";
 import { reading } from "./reading.mjs";
+import { blobs } from "./repo.mjs";
 import { note, runFile } from "./runs.mjs";
 import { git, sh } from "./shell.mjs";
 import { matches, outline, seek, squeeze } from "./squeeze.mjs";
@@ -20,6 +23,8 @@ const HELP = `kit find <words>           functions and types that fit, with file
 kit elsewhere <words>      the same in the user's other projects, and what was learned there
 kit library find <words>   plans, experiments, results and documents of this project that fit
 kit library read <id>      one of them in full, with what it came from and led to
+kit card <file>            what is where in a long file, in short
+kit contract [number]      the contract of this run, or one part of it
 kit map [folder]           what each file defines
 kit same [base]            new functions that look like existing ones
 kit tests [base]           test files that reach what changed, nearest first
@@ -81,6 +86,18 @@ const COMMANDS = {
     if (what !== "find" || !words.length) throw new Error("kit library find <words>, or kit library read <id>");
     const { as } = reading(await project(), reader());
     say(await L.find(await project(), words.join(" "), as, process.cwd()), "Nothing about that in the library.");
+  },
+
+  async card([file = ""]) {
+    const f = file.replace(/\\/g, "/").replace(/^\.\//, "");
+    console.log(card(await project(), await blobs(await root()), f) || `No card for ${f || "that"}, or the file has changed since. kit map ${f} lists what it defines.`);
+  },
+
+  async contract([n]) {
+    const { contract } = jsonLines(readText(runFile(run))).findLast((e) => e.type === "plan" && e.contract) ?? {}, all = contract && sections(contract);
+    if (!all) throw new Error("This run has no contract yet.");
+    if (n && !all[n - 1]) throw new Error(`The contract has ${all.length} parts.`);
+    console.log(n ? all[n - 1].text : contract);
   },
 
   async map([folder = ""]) {

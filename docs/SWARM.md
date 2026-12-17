@@ -239,7 +239,17 @@ Code looks too: files a worker changed outside its job are shown to the reviewer
 
 **Nothing to build** is a good answer. If the Lead finds that the work is there already or the problem isn't real, a Reviewer checks that, and the run ends there. If the Reviewer disagrees, the Lead plans again.
 
-**Workers are lazy on purpose.** Everybody who writes code gets the rules of [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT), shortened in `mnm/lean.mjs`: all of the job, with the least code. Its authors measured about half the code and a quarter less cost, with more tests for risky logic. That was with one agent alone; nobody has measured it inside MnM yet.
+**Workers are lazy on purpose.** Everybody who writes code gets [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT), word for word: all of the job, with the least code. Its authors measured about half the code and a quarter less cost, with more tests for risky logic. That was with one agent alone; nobody has measured it inside MnM yet.
+
+## Not everybody needs to know everything
+
+In one big build, two thirds of what each worker was told was the contract of the whole project, and one script was opened by 20 different agents. So:
+
+- **A worker gets its part of the contract.** Code picks the pieces that name its files, or names its job uses, and those for everybody. Word for word, nothing summed up. The rest is listed by title and one command away. On that build this halved the contract for an average job. Whoever takes over after a failure gets all of it.
+- **The Librarian** is a cheap model that reads the long files the team had to open, next to the real work, and writes a card for each: what it is for, what is where, and traps. It also keeps one page about the project. Whoever plans gets the page and a list of files, and a worker gets the cards of files its job names.
+- **Code checks the cards.** A name that isn't in the file throws the line away, code looks up the line numbers itself, and a card is gone the moment its file changes.
+- **Who judges, and the Questioner, get no cards.** They look for themselves. Nor does the Dispatcher, who only needs the size.
+- A small job has no Librarian. Cards stay on this computer, next to the notebook.
 
 ## Tools the agents get
 
