@@ -18,9 +18,9 @@ import { computerIn, placeOf as computerPlace } from "./src/computer";
 import { restIn } from "./src/host";
 import { about, allows, LEVELS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
-import { arrange, NAME, type Scene } from "./src/seats";
+import { along, arrange, NAME, type Scene } from "./src/seats";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
-import { between } from "./src/Stage";
+import { word } from "./src/Stage";
 // @ts-expect-error plain JavaScript, without types
 import { crowd } from "./dev/crowd.mjs";
 import { canSend, sentText, stateOf } from "./src/reports";
@@ -491,14 +491,24 @@ describe("who talks to whom on the stage", () => {
     assert.deepEqual(talking(now("Questioner", "examine 2")), { from: "Lead", to: "Questioner" });
     assert.equal(talking(now("Lead", "draft")), null);
   });
-  it("goes around the ring, also between two right across from each other", () => {
-    for (const [a, b] of [[{ x: 50, y: 14 }, { x: 19, y: 68 }], [{ x: 50, y: 14 }, { x: 50, y: 86 }], [{ x: 14, y: 50 }, { x: 86, y: 50 }]]) {
-      const [x0, y0, cx, cy, x1, y1] = between(a!, b!).match(/-?[\d.]+/g)!.map(Number) as [number, number, number, number, number, number];
-      for (let k = 0; k <= 20; k++) {
-        const p = k / 20, on = (s: number, c: number, e: number) => (1 - p) ** 2 * s + 2 * p * (1 - p) * c + p ** 2 * e;
-        assert.ok(Math.hypot(on(x0, cx, x1) - 50, on(y0, cy, y1) - 50) > 17, `${JSON.stringify([a, b])} at ${p}`);
+  it("runs along the table the short way round, and never through the ring", () => {
+    const seat = (hour: number, rx: number, ry: number) => ({ x: 50 + rx * Math.sin((hour / 6) * Math.PI), y: 50 - ry * Math.cos((hour / 6) * Math.PI), size: 11 });
+    for (const [rx, ry] of [[35, 35], [31, 40]] as const) {
+      for (const [a, b, short] of [[0, 2.4, 1], [0, 9, 0], [3, 9, 1], [11.05, 0.95, 1]] as const) {
+        const d = along(seat(a, rx, ry), seat(b, rx, ry), { rx, ry });
+        const [x0, y0, , , , large, sweep, x1, y1] = d.match(/-?[\d.]+/g)!.map(Number) as number[];
+        for (const [x, y] of [[x0!, y0!], [x1!, y1!]]) assert.ok(Math.abs(((x - 50) / rx) ** 2 + ((y - 50) / ry) ** 2 - 1) < 0.01, `${d} starts and ends on the table`);
+        assert.equal(large, 0, `${a} to ${b} is the short way`);
+        assert.equal(sweep, short, `${a} to ${b} turns the right way`);
       }
     }
+  });
+});
+
+describe("the word under a name", () => {
+  const orb = (state: Orb["state"], verdict: Orb["verdict"] = null) => ({ ...cast(reduceEvents([{ at: t(0), type: "start", goal: "g" }, { at: t(1), type: "said", who: "Lead", model: "m" }] as SwarmEvent[]), null)[0]!, state, verdict });
+  it("says in one word what they do", () => {
+    assert.deepEqual([orb("working"), orb("retrying"), orb("failed"), orb("stopped"), orb("done"), orb("done", "passed"), orb("done", "wrong"), orb("ghost")].map(word), ["Working", "Fixing", "Failed", "Stopped", "Done", "Checked", "Didn't hold", ""]);
   });
 });
 
@@ -557,7 +567,7 @@ describe("the seats on the stage", () => {
     const run = reduceEvents(crowd(n, stage) as SwarmEvent[]), orbs = cast(run, null);
     return { orbs, run, scene: arrange(orbs, run.mode) };
   };
-  const all = [3, 4, 5, 6, 7, 10, 12, 18, 25, 33, 40, 60].flatMap((n) => ["build", "late", "over"].map((stage) => ({ n, stage, ...look(n, stage) })));
+  const all = [1, 2, 3, 4, 5, 6, 7, 10, 12, 18, 25, 33, 40, 60].flatMap((n) => ["build", "late", "over"].map((stage) => ({ n, stage, ...look(n, stage) })));
   const who = (o: Orb) => o.state !== "ghost" && o.state !== "part";
 
   it("count everybody, and drop nobody", () => {
@@ -570,20 +580,32 @@ describe("the seats on the stage", () => {
   it("leave room for every logo and every name", () => {
     for (const { n, stage, orbs, scene } of all) {
       const box = [...[...scene.at].map(([key, p]) => ({ key, ...p })), ...scene.more.map((m) => ({ ...m, key: "more" }))].flatMap((p) => {
-        const o = orbs.find((x) => x.key === p.key), h = p.size / 2, wide = (o?.lane !== null ? NAME.lane : NAME.wide) / 2;
+        const o = orbs.find((x) => x.key === p.key), h = p.size / 2, wide = (o?.lane !== null || scene.tall < 120 ? NAME.lane : NAME.wide) / 2;
         const logo = { of: p.key, l: p.x - h, r: p.x + h, t: p.y - h, b: p.y + h };
         // The middle seats at the top and the bottom are for short names: a council role is never longer than "Questioner".
         const half = o?.lane === null ? Math.min(wide, 1 + o.name.length * 0.95) : wide;
-        return o && !o.boss && scene.tall > 100 ? [logo, { of: p.key, l: p.x - half, r: p.x + half, t: p.y + h + 1, b: p.y + h + NAME.high }] : [logo];
+        return o && !o.boss ? [logo, { of: p.key, l: p.x - half, r: p.x + half, t: p.y + h + 1, b: p.y + h + scene.high }] : [logo];
       });
+      // And off the ring in the middle.
       for (const a of box) {
+        const dx = Math.max(a.l - 50, 0, 50 - a.r), dy = Math.max(a.t - 50, 0, 50 - a.b);
+        assert.ok(Math.hypot(dx, dy) >= scene.ring, `${n} ${stage}: ${a.of} is off the ring`);
         assert.ok(a.l >= 0 && a.r <= 100 && a.t >= 50 - scene.tall / 2 && a.b <= 50 + scene.tall / 2, `${n} ${stage}: ${a.of} is inside`);
         for (const b of box) assert.ok(a.of === b.of || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t, `${n} ${stage}: ${a.of} and ${b.of}`);
       }
     }
   });
-  it("stay the same when somebody joins", () => {
-    for (const n of [4, 5, 12, 25, 40]) {
+  it("sit evenly round the table in a plan, the Lead on top and the Questioner next to them", () => {
+    for (const n of [1, 2, 3, 4, 5, 6, 7]) {
+      const { orbs, scene } = look(n, "build"), seated = orbs.filter((o) => !o.boss);
+      const hour = (key: string) => { const p = scene.at.get(key)!; return ((Math.atan2(p.x - 50, -(p.y - 50) * (scene.orbit.rx / scene.orbit.ry)) / Math.PI) * 6 + 12) % 12; };
+      const hours = seated.map((o) => hour(o.key)).toSorted((a, b) => a - b);
+      hours.forEach((h, i) => assert.ok(Math.abs(h - (i * 12) / seated.length) < 0.01, `${n}: ${hours}`));
+      if (n >= 2) assert.ok(hour("Lead") < 0.01 && Math.abs(hour("Questioner") - 12 / seated.length) < 0.01, `${n}: Lead on top, Questioner next`);
+    }
+  });
+  it("stay the same in a build when somebody joins", () => {
+    for (const n of [12, 25, 40]) {
       const events = crowd(n, "over") as SwarmEvent[];
       let was: Scene | null = null;
       events.forEach((_, i) => {
