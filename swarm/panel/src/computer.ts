@@ -37,6 +37,8 @@ export function followComputer(every = 1000): () => void {
   let asking = false;
   let failed = 0;
   let rest = 0;
+  // What each computer showed, so that going back to it shows it at once.
+  const shown = new Map<string, ReturnType<ReturnType<typeof useInspectorData.getState>["swap"]>>();
   const look = async () => {
     const computer = computerIn(location.hash) ?? useInspectorUi.getState().computer;
     if (!computer || computer === settled || asking || Date.now() < rest) return;
@@ -48,7 +50,8 @@ export function followComputer(every = 1000): () => void {
     rest = place ? 0 : Date.now() + Math.min(30000, 1000 * 2 ** failed);
     if (!place) return;
     settled = computer;
-    if (useInspectorUi.getState().baseUrl !== place.base) useInspectorData.getState().forget();
+    const before = useInspectorUi.getState().baseUrl;
+    if (before !== place.base) shown.set(before, useInspectorData.getState().swap(shown.get(place.base)));
     useInspectorUi.getState().setComputer(computer, place.base, place.away);
   };
   void look();

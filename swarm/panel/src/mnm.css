@@ -94,7 +94,7 @@
 .m-arc.off { opacity: 0.2; }
 .m-mark { fill: currentColor; opacity: 0; transition: opacity 0.4s var(--m-ease); }
 .m-mark[data-on] { opacity: 1; }
-.m-rings { transform-origin: center; transition: scale 0.6s var(--m-ease); animation: m-in 0.9s var(--m-ease) backwards; }
+.m-rings { transform-origin: center; transition: scale 0.6s var(--m-ease); }
 /* At rest the parts of the ring light up in turn, now and then: plan, build, check. That is what a job goes through. */
 .m-stage[data-mood="idle"] .m-arc.off { animation: m-turn 7s calc(2.5s + var(--part, 0) * 0.45s) ease-in-out infinite; }
 .m-total { fill: currentColor; font-size: 8.2px; font-weight: 650; letter-spacing: -0.03em; text-anchor: middle; font-variant-numeric: tabular-nums; transition: opacity 0.4s var(--m-ease); }
