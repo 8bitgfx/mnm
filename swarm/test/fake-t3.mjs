@@ -37,7 +37,9 @@ export function install({ agents, answers = {}, replay = false, onSleep = () => 
     if (!t) {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-agent-"));
       fs.rmdirSync(dir);
-      if (o.workspace) execFileSync("git", ["worktree", "add", "-q", "--detach", dir, o.workspace.baseRef], { cwd: o.project });
+      const copy = () => execFileSync("git", ["worktree", "add", "-q", "--detach", dir, o.workspace.baseRef], { cwd: o.project });
+      // Git reads the other copies' notes, and fails when one of those is being made at this very moment.
+      if (o.workspace) try { copy(); } catch (e) { if (!/commondir|gitdir/.test(String(e.stderr))) throw e; await new Promise((ok) => setTimeout(ok, 100)); copy(); }
       t = { threadId: name, dir: o.workspace ? dir : o.project, model: o.model };
       threads.set(name, t);
     }

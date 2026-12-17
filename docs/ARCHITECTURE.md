@@ -66,7 +66,7 @@ swarm/
 ├── panel/src/        The panel (React)
 ├── panel/t3/         Puts the panel inside T3 Code
 ├── panel.html        Built from panel/src. Don't edit
-└── test/             fake-t3.mjs plays T3, fake-swarm.mjs plays the AIs, shard.mjs splits the tests for CI. live.mjs joins them to the real server, page and
+└── test/             fake-t3.mjs plays T3, fake-swarm.mjs plays the AIs, shard.mjs runs the tests in pieces, side by side. live.mjs joins them to the real server, page and
                       command line; browser.mjs clicks in the page. Test there what passes from one piece to another
 ```
 
