@@ -99,7 +99,6 @@
 .m-stage[data-mood="idle"] .m-arc.off { animation: m-turn 7s calc(2.5s + var(--part, 0) * 0.45s) ease-in-out infinite; }
 .m-total { fill: currentColor; font-size: 8.2px; font-weight: 650; letter-spacing: -0.03em; text-anchor: middle; font-variant-numeric: tabular-nums; transition: opacity 0.4s var(--m-ease); }
 @starting-style { .m-total { opacity: 0; } }
-.m-ripple { fill: none; stroke: var(--m-green); stroke-width: 1; transform-origin: center; animation: m-ripple 1.1s 0.75s ease-out both; }
 
 .m-orb { position: absolute; left: 0; top: 0; width: calc(var(--size) * 1cqw); height: calc(var(--size) * 1cqw); padding: 0; border: 0; background: none; border-radius: 20%; translate: calc(var(--x) * 1cqw - 50%) calc(50cqh + (var(--y) - 50) * 1cqw - 50%); transition: translate 0.7s var(--m-ease), scale 0.3s var(--m-ease), opacity 0.3s, width 0.5s var(--m-ease), height 0.5s var(--m-ease); }
 /* The little ones lie close together, so a finger may land just beside one. */
@@ -177,10 +176,6 @@
 .m-check .track { grid-column: 2 / -1; height: 6px; margin-top: 7px; border-radius: 2px; overflow: hidden; background: var(--m-fill); }
 .m-check .track b { display: block; height: 100%; border-radius: 2px; background: var(--m-orange); transform-origin: left; transition: scale 0.8s var(--m-ease); }
 .m-check .track b:not([style]) { width: 28%; animation: m-slide 1.8s ease-in-out infinite alternate; }
-.m-barrow { display: grid; grid-template-columns: 28px 1fr 24px; align-items: center; gap: 10px; margin-top: 10px; font-variant-numeric: tabular-nums; }
-.m-bar { display: flex; height: 12px; border-radius: 2px; overflow: hidden; background: var(--m-fill); }
-.m-bar { transform-origin: left; animation: m-grow 0.9s calc(0.15s + var(--i, 0) * 90ms) var(--m-ease) backwards; }
-.m-bar i { border-radius: 2px; }
 .m-err { color: var(--m-red); font-size: 14px; margin-top: 8px !important; }
 .m-err.stay { position: sticky; top: 0; z-index: 2; padding: 6px 0; background: var(--m-bg); }
 
@@ -356,7 +351,6 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 @keyframes m-turn { 0%, 22%, 100% { opacity: 0.2; } 9% { opacity: 0.75; } }
 @keyframes m-out { from { translate: calc((50 - var(--x)) * 0.45cqw) calc((50 - var(--y)) * 0.45cqh); scale: 0.4; opacity: 0; } }
 @keyframes m-in { from { scale: 0; opacity: 0; } }
-@keyframes m-ripple { from { opacity: 0.9; } to { scale: 2.9; opacity: 0; } }
 @keyframes m-draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
 @keyframes m-grow { from { scale: 0 1; } }
 @keyframes m-type { 0%, 60%, 100% { opacity: 0.35; } 30% { opacity: 1; transform: translateY(-3px); } }
@@ -560,3 +554,13 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-lib-who .m-end { margin: 0 5px; }
 .m-lib-body { margin-top: 14px; font-size: 14px; }
 .m-lib-files { margin: 0 2px !important; padding: 0 !important; list-style: none; font-size: 14px; color: var(--m-dim); overflow-wrap: anywhere; }
+
+/* The finish: confetti over the stage when a job ends well while you look. Party.tsx draws it, once per job */
+.m-board { position: relative; }
+.m-party { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; pointer-events: none; }
+
+/* Settings: what is used less, folded away */
+.m-set-folds { margin-top: 20px; }
+.m-set-folds .m-more .m-list { margin: 0 -16px; background: none; }
+.m-set-folds .m-more > .m-note { margin: 0 0 6px; }
+.m-set-folds .m-more .m-group:first-child { margin-top: 4px !important; }

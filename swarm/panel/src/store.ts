@@ -11,6 +11,13 @@ export const PANEL_MIN_WIDTH = 340;
 export const PANEL_MAX_WIDTH = 560;
 export const PANEL_DEFAULT_WIDTH = 390;
 
+/** What happens when a job ends while the panel is open. Panel preferences only: the server never reads them. */
+export interface Finish {
+  confetti: boolean;
+  sound: boolean;
+  notify: boolean;
+}
+
 // UI state that survives a reload.
 interface UiState {
   open: boolean;
@@ -37,6 +44,14 @@ interface UiState {
   /** The first-run screen, and the step it is at. */
   tour: Tour;
   tourAt: StepId | null;
+  finish: Finish;
+  setFinish: (finish: Partial<Finish>) => void;
+  /** Jobs whose end was celebrated already, newest last: each gets it once. */
+  celebrated: ReadonlyArray<string>;
+  celebrate: (id: string) => void;
+  /** The panel asked once by itself whether it may send notifications. After that only the switch in Settings asks. */
+  askedNotify: boolean;
+  setAskedNotify: () => void;
   setDraft: (key: string, text: string) => void;
   setTour: (tour: Tour, at?: StepId | null) => void;
   leaveTour: () => void;
@@ -76,6 +91,12 @@ export const useInspectorUi = create<UiState>()(
       drafts: {},
       tour: "new",
       tourAt: null,
+      finish: { confetti: true, sound: true, notify: true },
+      setFinish: (finish) => set((s) => ({ finish: { ...s.finish, ...finish } })),
+      celebrated: [],
+      celebrate: (id) => set((s) => ({ celebrated: [...s.celebrated.filter((x) => x !== id).slice(-49), id] })),
+      askedNotify: false,
+      setAskedNotify: () => set({ askedNotify: true }),
       setDraft: (key, text) =>
         set(({ drafts: { [key]: _, ...others } }) => ({ drafts: text ? Object.fromEntries([...Object.entries(others).slice(-19), [key, text]]) : others })),
       setTour: (tour, tourAt = null) => set({ tour, tourAt }),
@@ -88,7 +109,12 @@ export const useInspectorUi = create<UiState>()(
     {
       name: "mnm.swarm-inspector.v2",
       // Another computer's port is new in every window, so it is found again; until then this one shows.
-      partialize: ({ open, width, selectedRun, computer, away, computers, perChat, drafts, tour, tourAt }) => ({
+      // A store saved before these were there keeps every new default.
+      merge: (saved, now) => ({ ...now, ...(saved as Partial<UiState>), finish: { ...now.finish, ...(saved as Partial<UiState> | undefined)?.finish } }),
+      partialize: ({ open, width, selectedRun, computer, away, computers, perChat, drafts, tour, tourAt, finish, celebrated, askedNotify }) => ({
+        finish,
+        celebrated,
+        askedNotify,
         open,
         width,
         selectedRun,
@@ -136,6 +162,9 @@ interface DataState {
   models: ModelsResponse | null;
   config: SwarmConfig | null;
   firstRun: FirstRun | null;
+  /** A job that ended just now, in front of the user: the confetti plays once for it, then this is null again. */
+  party: { readonly run: string; readonly n: number } | null;
+  setParty: (party: DataState["party"]) => void;
   setFirstRun: (f: FirstRun) => void;
   setServer: (s: ServerStatus) => void;
   /** Turns the panel to another server: puts back what it showed of that one before, or nothing. Returns what it showed of this one. */
@@ -172,6 +201,7 @@ const NOTHING = {
   models: null,
   config: null,
   firstRun: null,
+  party: null,
 } satisfies Partial<DataState>;
 
 export const useInspectorData = create<DataState>()((set, get) => ({
@@ -182,10 +212,11 @@ export const useInspectorData = create<DataState>()((set, get) => ({
     const now = get(), kept = Object.fromEntries(Object.keys(NOTHING).map((k) => [k, now[k as keyof DataState]])) as Partial<DataState>;
     // Whether that server is up, nobody knows yet.
     seen = new Set((back?.events ?? []).map(keyOf));
-    set({ ...NOTHING, ...back, server: "unknown", waking: false });
+    set({ ...NOTHING, ...back, party: null, server: "unknown", waking: false });
     return kept;
   },
   setFirstRun: (firstRun) => set({ firstRun }),
+  setParty: (party) => set({ party }),
   setServer: (server) => set(server === "up" ? { server, waking: false } : { server }),
   setWaking: (waking) => set({ waking }),
   setVersion: (version, news) => set({ version, news }),

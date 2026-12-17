@@ -54,7 +54,6 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
     <>
       <Group name="Let agents improve MnM" info={CONTRIBUTE_INFO} />
       <Segment label="Let agents improve MnM" choices={CONTRIBUTE} at={CONTRIBUTE.findIndex((c) => c.value === mode)} onPick={onMode} />
-      {mode === "off" ? null : <p className="m-note left">Sending needs GitHub's own tool, gh, installed and signed in. Without it everything stays here.</p>}
 
       <div className="m-tell">
         <Segment label="What is it about" choices={KINDS} at={wish ? 1 : 0} onPick={setWish} />

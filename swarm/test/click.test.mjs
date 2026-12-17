@@ -109,6 +109,8 @@ click("talking to somebody: the dots stop, and what goes wrong says why", { repl
 
 click("in Settings every outcome is in sight", {}, async (m, page) => {
   await page.click("Settings");
+  await page.click("Improve MnM", { only: "summary" });
+  await page.click("Steps", { only: "summary" });
   await page.type("A new rule", "z".repeat(300));
   await page.click("Add this rule");
   await page.sees("A rule can be 240 characters long");
@@ -132,6 +134,33 @@ const written = (id, events) => { fs.mkdirSync(path.dirname(runFile(id)), { recu
 const at = (s) => new Date(Date.now() + s * 1000).toISOString();
 
 const OLD = "old-run";
+
+click("the finish comes once, when a job ends in front of you, and never again when you come back to it", {}, async (m, page, dir) => {
+  // Another window has the focus, and notifications are allowed.
+  await page.js(`window.notes = []; document.hasFocus = () => false; window.Notification = class { static permission = "granted"; constructor(title, o) { window.notes.push([title, o.body]); } close() {} }`);
+  await begin(m, dir, "Which one?");
+  await page.says("Faster at what?");
+  await page.click("Enough questions, you decide");
+  await page.says("Decided");
+  await page.until("the notification", async () => (await page.js("window.notes.length")) === 1);
+  assert.match(await page.js("window.notes[0].join(' ')"), /^MnM: Decided Which one\?/);
+  const finishes = () => page.js(`document.querySelectorAll(".m-ripple, .m-party").length`);
+  // An old job, opened again, plays nothing.
+  written(OLD, [{ at: at(-9000), type: "start", mode: "plan", goal: "An old one", project: dir }, { at: at(-8000), type: "end", ok: true, answer: { decision: "Use B." } }]);
+  await page.click("Earlier jobs", { only: "summary" });
+  await page.click("An old one", { only: ".m-earlier .m-row .m-one" });
+  await page.says("Use B.");
+  assert.equal(await finishes(), 0, "an old job");
+  await page.click("Which one?", { only: ".m-jobs button" });
+  await page.says("Decided");
+  assert.equal(await finishes(), 0, "coming back");
+  await page.reload();
+  if (await page.has("Skip")) await page.click("Skip"); // the first-run screen comes back while nothing runs
+  await page.says("Decided");
+  assert.equal(await finishes(), 0, "after a reload");
+  assert.equal(await page.js("window.notes?.length ?? 0"), 0, "no second notification");
+  fs.rmSync(runFile(OLD));
+});
 
 click("a narrow panel: the price stays on one line, and a tap shows who made a model dear", {}, async (m, page) => {
   await page.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 860, deviceScaleFactor: 1, mobile: false });

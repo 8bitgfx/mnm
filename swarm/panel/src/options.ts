@@ -14,13 +14,13 @@ type Part = {
 };
 /** The steps of a run that can be switched off. */
 export const PARTS: ReadonlyArray<Part> = [
-  { name: "Ask questions", info: { text: "The Questioner asks you one question, then asks why about your answer, and so on until a weak point shows. At most five, and you can stop any time. In a build the team may also ask when something stands in the way. Off: nobody asks you anything, and he only questions the Lead." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
-  { name: "Plan debate", info: { text: "The Questioner questions the Lead the same way, until a weak point shows. The Lead settles that, and takes in what the Scout found, before any work starts." }, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
-  { name: "Hidden tests", onlyBuild: true, info: { text: "A model from another company writes tests the workers never see, then runs them on the finished work. Catches work that only looks done." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
-  { name: "Manager checks", onlyBuild: true, info: { text: "Each manager reads what its workers made and can order one round of fixes." }, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
-  { name: "Optimize score", onlyBuild: true, info: { text: "When your goal is a number, like the fastest or the shortest, several models compete to beat the best score. Does nothing for other goals." }, get: (c) => c.improve, set: (improve) => ({ improve }) },
-  { name: "Final review", onlyBuild: true, info: { text: "Models that didn't write the plan read the finished work and report mistakes, which then get fixed. One reviewer on small jobs, two on others." }, get: (c) => c.review, set: (review) => ({ review }) },
+  { name: "Ask questions", info: { text: "The Questioner asks you one question, then why about your answer, until a weak point shows. At most five. Off: he only questions the Lead." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
+  { name: "Plan debate", info: { text: "The Questioner questions the Lead the same way before any work starts." }, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
+  { name: "Hidden tests", onlyBuild: true, info: { text: "A model from another company writes tests the workers never see, and runs them on the finished work." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
+  { name: "Manager checks", onlyBuild: true, info: { text: "Each manager reads its workers' work and can order one round of fixes." }, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
+  { name: "Final review", onlyBuild: true, info: { text: "Models that didn't plan it read the finished work and report mistakes, which get fixed." }, get: (c) => c.review, set: (review) => ({ review }) },
 ];
+// "Optimize score" (config `improve`) has no switch here: it only does something when the goal is a number, and then it is wanted. `--off score` still turns it off for one job.
 
 // One choice instead of five reasoning settings. The level is the council's; workers go by how hard their task is.
 type Effort = SwarmConfig["effort"];
@@ -33,13 +33,10 @@ export const LEVELS: ReadonlyArray<{ name: string; effort: Effort }> = [
   { name: "Max", effort: { council: "max", manager: "high", worker } },
 ];
 export const LEVEL_INFO: Info = {
-  text: "How long models think before they answer. Higher is smarter, but slower and uses more of your limits.",
+  text: "How long models think. Higher is smarter, slower, and uses more of your limits.",
   choices: [
-    ["Auto", "MnM picks one, by how tricky your goal is."],
-    ["Low", "Council and managers low. Workers low, or medium for hard tasks."],
-    ["Medium", "Council and managers medium. Workers low to high, by how hard the task is."],
-    ["High", "Council and managers high. Workers low to high."],
-    ["Max", "Council max, managers high. Workers low to high."],
+    ["Auto", "MnM picks, by how tricky the goal is."],
+    ["Low to Max", "For the council and managers. Workers go by how hard their task is."],
   ],
 };
 /** The place of the level that these settings amount to, or -1. */
@@ -47,20 +44,19 @@ export const levelOf = (effort: Effort) => LEVELS.findIndex((l) => l.effort.coun
 
 /** With the real numbers: what happens when little of a limit is left. */
 export const providersInfo = ({ council, manager, worker }: SwarmConfig["quotaFloor"]): Info => ({
-  text: "What you have connected in T3 Code. The ring is the % of your limit that is left. Switch a provider off and MnM never uses it, or open it to switch off single models. MnM keeps a bit of each limit for you. With less left than this, another AI that is allowed takes the job. If there is none, MnM waits or tells you.",
+  text: "What you have in T3 Code. Switch one off and MnM never uses it; open it for single models. The ring is how much of your limit is left. Below this, another AI takes the job:",
   choices: [
     ["Council", `Needs ${council}% left.`],
     ["Reviewers", `Need ${council}% left.`],
     ["Managers", `Need ${manager}% left.`],
     ["Workers", `Need ${worker}% left.`],
-    ["Picked by hand", "The AIs you pick for one job go on until nothing is left."],
   ],
 });
-export const REVIEWERS_INFO: Info = { text: "Check the work: the Reviewer, the Referee and the Judge. MnM prefers one from another company than the AI that planned it, so keep two companies on. Agents that use MnM for research ask these too, once you have picked them yourself." };
+export const REVIEWERS_INFO: Info = { text: "The Reviewer, the Referee and the Judge check the work. Best from another company than the planner. Research asks them too, once you picked them." };
 /** The plain version is extra: nothing is left out of the full one. */
-export const SIMPLE_INFO: Info = { text: "When a run ends, a small AI says in a few plain sentences what came out, how sure it is and what to do first. When you chat with an AI, it answers the same way. The full answer is always one tap away. Costs a few cents of your limits for each run." };
+export const SIMPLE_INFO: Info = { text: "A small AI says in a few plain sentences what came out, and chats answer the same way. The full answer stays one tap away. A few cents a job." };
 export const FREE_INFO: Info = { text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." };
-export const UPDATE_INFO: Info = { text: "When a new version of MnM passes its tests, it installs itself while no job is running. If it doesn't work, the version you have stays." };
+export const UPDATE_INFO: Info = { text: "A new version that passes its tests installs itself between jobs. If it fails, yours stays." };
 
 /** May agents improve MnM itself. */
 export const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute }> = [
@@ -69,19 +65,15 @@ export const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute }> = [
   { name: "Auto", value: "auto" },
 ];
 export const CONTRIBUTE_INFO: Info = {
-  text: "Agents can report problems with MnM, fix them in a copy of MnM, and now and then make MnM itself better from the numbers of your last jobs. What is sent: a few sentences about MnM, the versions of MnM and Node, your kind of computer, and the change to MnM's own code. It goes to MnM's page on GitHub, where everybody can read it, under your own GitHub name. A check keeps the names, files and code of your projects out. A fix uses some of your AI limits. Sending needs GitHub's own tool, gh, installed and signed in.",
+  text: "Agents report and fix problems in MnM itself. Sent: a few sentences, the MnM and Node versions, your kind of computer and the change to MnM's code. It is public on MnM's GitHub, under your name; a check keeps your projects out. Needs gh, signed in.",
   choices: [
-    ["Off", "Nothing is sent. Problems are only noted on this computer."],
-    ["Ask me", "You read the finished text and change first. It is sent when you say yes."],
-    ["Auto", "Sent by itself. When MnM isn't sure that nothing private is in it, it waits for you."],
+    ["Off", "Nothing is sent, only noted here."],
+    ["Ask me", "You read it first, and say yes."],
+    ["Auto", "Sent by itself, unless it might hold something private."],
   ],
 };
 export const SHARE_INFO: Info = {
-  text: "Puts what MnM learned about this project, also earlier, in the folder mnm-notes. It travels with your normal commits, to your other computers and to the people you work with. Everyone who can open the repo can read it, so think twice in a public one.",
-  choices: [
-    ["Shared", "Your goals and answers, what was decided, what failed and what is still open. Keys and folders of your computer are taken out."],
-    ["Others", "Notes that others shared are always read. MnM treats them as unchecked."],
-  ],
+  text: "Puts what MnM learned about this project in the folder mnm-notes, so it travels with your commits. Anyone who can read the repo can read it. Keys and your folders are left out.",
 };
 
 export const slug = (id: string) => id.slice(id.indexOf(":") + 1);
