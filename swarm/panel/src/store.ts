@@ -111,8 +111,8 @@ interface DataState {
   firstRun: FirstRun | null;
   setFirstRun: (f: FirstRun) => void;
   setServer: (s: ServerStatus) => void;
-  /** Drops everything that came from a server, because the panel turns to another one. */
-  forget: () => void;
+  /** Turns the panel to another server: puts back what it showed of that one before, or nothing. Returns what it showed of this one. */
+  swap: (back: Partial<DataState> | undefined) => Partial<DataState>;
   setWaking: (w: boolean) => void;
   setVersion: (version: string | null, news: string | null) => void;
   setWorkflows: (on: boolean | null) => void;
@@ -149,7 +149,13 @@ const NOTHING = {
 
 export const useInspectorData = create<DataState>()((set, get) => ({
   ...NOTHING,
-  forget: () => set(NOTHING),
+  swap: (back) => {
+    const now = get(), kept = Object.fromEntries(Object.keys(NOTHING).map((k) => [k, now[k as keyof DataState]])) as Partial<DataState>;
+    // Whether that server is up, nobody knows yet.
+    seen = new Set((back?.events ?? []).map(keyOf));
+    set({ ...NOTHING, ...back, server: "unknown", waking: false });
+    return kept;
+  },
   setFirstRun: (firstRun) => set({ firstRun }),
   setServer: (server) => set(server === "up" ? { server, waking: false } : { server }),
   setWaking: (waking) => set({ waking }),

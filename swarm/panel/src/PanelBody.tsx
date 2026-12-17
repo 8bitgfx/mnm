@@ -67,6 +67,7 @@ function Body() {
   const chosen = useInspectorUi((s) => s.project);
   const host = useHost();
   const away = useInspectorUi((s) => s.away);
+  const base = useInspectorUi((s) => s.baseUrl);
   const config = useInspectorData((s) => s.config);
   const first = useInspectorData((s) => s.firstRun);
   const tour = useInspectorUi((s) => s.tour);
@@ -132,7 +133,8 @@ function Body() {
       {touring ? <Tour first={first} models={models} config={config} onEnd={() => setAsked(false)} /> : null}
       <div className="m-scroll m-main" hidden={touring}>
         <div className="m-board" data-mood={down ? "rest" : mood}>
-        <Stage orbs={orbs} mode={run.mode} value={value} mood={down ? "rest" : mood} talk={talking(run)} testing={!down && run.checking !== null} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} onCrew={(crew) => setSheet({ crew })} />
+        {/* A new run or another computer is drawn as it is, not grown out of the last one: only changes within a run move. */}
+        <Stage key={`${base} ${loaded ?? ""}`} orbs={orbs} mode={run.mode} value={value} mood={down ? "rest" : mood} talk={talking(run)} testing={!down && run.checking !== null} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} onCrew={(crew) => setSheet({ crew })} />
         <p className="m-legend" data-on={run.startedAt ? "" : undefined} aria-hidden={!run.startedAt}>
           {stepsOf(value).map((s) => (
             <span key={s.key}>

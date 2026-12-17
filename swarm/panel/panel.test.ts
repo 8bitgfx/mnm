@@ -164,11 +164,15 @@ describe("the computer whose MnM is on screen", () => {
     assert.deepEqual(await computerPlace(says("Error invoking remote method 'x': LoopbackTunnelSameMachineError: This environment runs on this computer"), "pc-1"), { base: "http://127.0.0.1:47821", away: false });
     assert.equal(await computerPlace(says("LoopbackTunnelUnavailableError"), "pc-1"), null);
   });
-  it("takes nothing along from the one before", () => {
-    const data = useInspectorData.getState();
-    data.setRuns([{ id: "there" } as never]);
-    data.forget();
-    assert.deepEqual([useInspectorData.getState().runs, useInspectorData.getState().listed, useInspectorData.getState().server], [[], false, "unknown"]);
+  it("takes nothing along from the one before, and shows what it had at once when going back", () => {
+    const data = () => useInspectorData.getState();
+    data().setServer("up");
+    data().setRuns([{ id: "here" } as never]);
+    const here = data().swap(undefined);
+    assert.deepEqual([data().runs, data().listed, data().server], [[], false, "unknown"]);
+    data().setRuns([{ id: "there" } as never]);
+    data().swap(here);
+    assert.deepEqual([data().runs.map((r) => r.id), data().listed, data().server], [["here"], true, "unknown"]);
   });
 });
 
