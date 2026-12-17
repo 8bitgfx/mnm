@@ -116,6 +116,16 @@ test("ask: a problem is fixed and proven, and goes out only after a yes to exact
   assert.equal(w.posted.length, 1, "never twice");
 }));
 
+test("a problem the team found to be fixed already goes nowhere", () => on("auto", async () => {
+  await say(CRASH);
+  const w = world({ fix: null });
+  await I.round(w);
+  fs.writeFileSync(here("runs/fix-0.jsonl"), `${JSON.stringify({ type: "start" })}\n${JSON.stringify({ type: "end", ok: true, idle: true, branch: "", summary: "It is there already." })}\n`);
+  await I.round(w);
+  await I.round(w);
+  assert.deepEqual([states(), w.posted, w.pushed], [["dropped"], [], []]);
+}));
+
 test("auto: sends a suggestion by itself, but keeps what the gate isn't sure about", () => on("auto", async () => {
   await L.note({ kind: "wish", text: WISH, by: "user" });
   await say("The panel stopped for Globotron", { kind: "wish" });

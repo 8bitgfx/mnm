@@ -216,9 +216,30 @@ He works like Socrates: what do you believe, what do you mean by it, what does i
 
 You can read the whole talk in the panel.
 
-Questioning is all he does. How big the job is and how hard the team should think, where you left those on Auto, is up to the **Dispatcher**: one quick look at the goal, nothing else.
+Questioning is all he does. How big the job is and how hard the team should think, where you left those on Auto, is up to the **Dispatcher**. He gets the job and a few numbers that code counted about the project, opens nothing, and answers within seconds.
 
 Had enough? Tap **Enough questions, you decide**, and the team goes on with what you said so far. Turn questions off in Settings, or with `--off questions`. A download is never skipped into a yes.
+
+## One role, one job
+
+A goal says "fix this, write a test first", and so do many projects' own rules for agents. Everybody used to feel spoken to. So each brief now ends with that role's part, and with who does the rest:
+
+| | Does only this | Leaves to others |
+| :--- | :--- | :--- |
+| Dispatcher | How big is it, how hard to think | Causes, plans, fixes |
+| Scout | Finds what exists | Judging, measuring |
+| Lead | Decides and writes the plan | Writing or trying out the change |
+| Manager | Splits a part, looks at the result | Code, lint, failing tests |
+| Worker | One job | Mistakes elsewhere, tidying up |
+| Test writer | Hidden tests | Building the feature |
+| Judge | Is the test wrong, or the work? | Repairs |
+| Reviewer, Referee | Find and show mistakes | Repairs, other ideas |
+
+Code looks too: files a worker changed outside its job are shown to the reviewers, and code written by somebody who should only plan is counted, for when MnM rethinks itself.
+
+**Nothing to build** is a good answer. If the Lead finds that the work is there already or the problem isn't real, a Reviewer checks that, and the run ends there. If the Reviewer disagrees, the Lead plans again.
+
+**Workers are lazy on purpose.** Everybody who writes code gets the rules of [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT), shortened in `mnm/lean.mjs`: all of the job, with the least code. Its authors measured about half the code and a quarter less cost, with more tests for risky logic. That was with one agent alone; nobody has measured it inside MnM yet.
 
 ## Tools the agents get
 
@@ -243,7 +264,7 @@ The rest is our own plain code in `swarm/mnm/`, for JavaScript, TypeScript, Pyth
 
 Try it: `node swarm/mnm/kit.mjs` in any project. `mnm swarm tools` downloads the tools again.
 
-**The Scout** has one job: finding what already exists. It only goes out when the Dispatcher sees something worth looking up, and it never judges the plan. That means reading a lot, so it runs on a cheap model from your workers' list, or on a manager's when you allow no cheap one. It looks at what was built before in this project and in your other projects that MnM has worked on (`kit elsewhere`, read only, nothing leaves your computer), then at open source, research papers and proven maths. Once the Lead has a plan, it searches again for what that plan wants to do. It doesn't plan, judge or test.
+**The Scout** has one job: finding what already exists. It only goes out when the Dispatcher sees something worth looking up, and it never judges the plan. That means reading a lot, so it runs on a cheap model from your workers' list, or on a manager's when you allow no cheap one. It looks at what was built before in this project and in your other projects that MnM has worked on (`kit elsewhere`, read only, nothing leaves your computer), then at open source, research papers and proven maths. It doesn't plan, judge or test.
 
 When the Scout finds a project that would really help, you get a question with its link. It is only downloaded if you say yes. That needs questions turned on, and small jobs have no Scout.
 

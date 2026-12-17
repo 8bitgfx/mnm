@@ -281,7 +281,7 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
         endedAt: at || s.endedAt || s.lastAt || s.startedAt,
         ok: e.ok === true,
         phase: "done",
-        branch: str(e.branch) ?? s.branch,
+        branch: e.idle ? null : str(e.branch) ?? s.branch, // nothing was built, so there is nothing on it
       };
     default:
       return base;
