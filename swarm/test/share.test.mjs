@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { all, forget, open as left, recall, write } from "../mnm/notes.mjs";
-import { branch, collect, commitNotes, open } from "../mnm/repo.mjs";
+import { collect, commitNotes, open } from "../mnm/repo.mjs";
 import { addRule, rules } from "../mnm/rules.mjs";
 import { scrub } from "../mnm/scrub.mjs";
 import { FOLDER, folder, setSharing, share, sharing } from "../mnm/share.mjs";

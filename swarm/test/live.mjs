@@ -18,7 +18,6 @@ fs.mkdirSync(path.join(process.env.T3CODE_HOME, "userdata"), { recursive: true }
 fs.writeFileSync(path.join(process.env.T3CODE_HOME, "userdata/settings.json"), JSON.stringify({ workflowsEnabled: true }));
 
 const ENDED = ["completed", "stopped", "cancelled"];
-let n = 0;
 
 /**
  * `agents` as in fake-swarm.mjs. `held` is a Set of agents (by step name) that stay at work until `go(name)`.

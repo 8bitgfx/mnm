@@ -5,7 +5,7 @@ import { Fragment, useState } from "react";
 import { modelName } from "./brands";
 import { Group, Name, Reasoning, Segment, Steps } from "./Choices";
 import { useHost } from "./host";
-import { about, allows, FREE_INFO, isOff, matches, MODE_INFO, modeOf, MODES, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
+import { about, allows, FREE_INFO, isOff, MODE_INFO, modeOf, MODES, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
 import { Improve } from "./Improve";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";

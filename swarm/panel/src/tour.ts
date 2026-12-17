@@ -1,6 +1,6 @@
 // The first-run screen's rules: which steps there are, what is already picked, and when it shows. No components here.
 import { brandOf } from "./brands";
-import { allows, isOff, LEVELS, matches, providerOf, slug } from "./options";
+import { allows, isOff, LEVELS, providerOf, slug } from "./options";
 import type { DeepPartial } from "./save";
 import type { FirstRun, Mode, ModelInfo, ModelsResponse, SwarmConfig } from "./types";
 

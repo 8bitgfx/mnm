@@ -1,0 +1,6 @@
+# Lint for the skill's Python: only rules that find real mistakes. `npm run lint` runs it.
+target-version = "py39"
+
+[lint]
+select = ["E9", "F", "B", "PLE"]
+ignore = ["B017", "B904"]

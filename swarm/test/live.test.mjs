@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { git, localFetch, project, sized, tmp } from "./fake-swarm.mjs";
+import { localFetch, project, sized, tmp } from "./fake-swarm.mjs";
 import { live } from "./live.mjs";
 import { rules } from "../mnm/rules.mjs";
 
@@ -84,7 +84,7 @@ test("what an agent hands over reaches the council however long it is", async (t
   const m = await live({ agents: { ...agents, lead: (c) => { read ||= c.brief; return lead(c); } } });
   t.after(() => m.close());
   const file = path.join(tmp, "what I know.md");
-  fs.writeFileSync(file, `The \"cache\" is in Redis.\n${"More of it. ".repeat(4000)}`);
+  fs.writeFileSync(file, `The "cache" is in Redis.\n${"More of it. ".repeat(4000)}`);
   const r = await cli("ask", "Which?", "--project", project(), "--notes", file, "--user-away");
   assert.equal(r.code, 0, r.out); assert.match(r.out, /STARTED/);
   await m.until("the end", () => events(m, "end").length);

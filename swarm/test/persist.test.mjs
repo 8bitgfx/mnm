@@ -5,7 +5,7 @@ import path from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { AGAIN, cause, clock, decideRun, freeAgain } from "../mnm/persist.mjs";
 import { DEFAULTS } from "../mnm/config.mjs";
-import { pause, paused, readModels, resetIn } from "../mnm/providers.mjs";
+import { pause, paused, resetIn } from "../mnm/providers.mjs";
 import { look } from "../mnm/watch.mjs";
 import { jsonLines, readText } from "../mnm/files.mjs";
 import { note, runFile } from "../mnm/runs.mjs";

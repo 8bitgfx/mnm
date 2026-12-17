@@ -65,6 +65,8 @@ const github = async (what) => {
 async function tested(get, sha) {
   const { check_runs: checks = [] } = await get(`commits/${sha}/check-runs?per_page=100`);
   if (!checks.length || checks.some((c) => c.status !== "completed")) return "running";
+  // Jobs show up one after the other: while "passed", the last one, isn't there, some may still have to begin.
+  if (checks.some((c) => c.name === "plan") && !checks.some((c) => c.name === "passed")) return "running";
   const good = ["success", "neutral", "skipped"];
   return checks.every((c) => good.includes(c.conclusion)) && checks.some((c) => c.conclusion === "success") ? "passed" : "failed";
 }

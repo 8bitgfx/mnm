@@ -44,8 +44,8 @@ Only the skill, without the swarm: `npx -y github:8bitgfx/mnm install`.
 
 | After changing | Run |
 | :--- | :--- |
-| anything | `npm test` in the root: both test suites |
-| only the skill | `npm run test:skill`, or one file: `python -m unittest tests.test_ledger` |
+| anything | `npm run lint`: a few seconds. Then the tests of what you changed, or `npm test` in the root for both suites |
+| only the skill | `npm run test:skill`, or one file: `python -m tests test_ledger` |
 | only the swarm | `npm run test:swarm` (first time: `npm ci` in `swarm/`) |
 | `swarm/panel/` | `npm run build:panel`, and commit `swarm/panel.html` (first time: `npm ci --ignore-scripts` in `swarm/panel/`) |
 
