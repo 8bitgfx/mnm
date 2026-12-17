@@ -10,7 +10,7 @@ import type { Rule } from "./types";
 import { intoView } from "./ui";
 import { useMountEffect } from "./useMountEffect";
 
-const INFO = { text: "Say it once and every AI hears it in every run of this project. What you tell an AI with \"Always\" on lands here too, and so do sentences that start with \"always\", \"never\" or \"from now on\"." };
+const INFO = { text: "Every AI hears these in every job of this project. \"Always\" in a chat, and sentences with \"always\" or \"never\", land here too." };
 
 export function Rules({ onChooseProject }: { onChooseProject: () => void }) {
   const chosen = useInspectorUi((s) => s.project);

@@ -55,9 +55,10 @@ In plan mode the Lead answers while the Questioner questions it. He comes from a
 - **Rest the pointer on an AI** to see its objective and the tool it is using right now (inside T3 Code).
 - **Details**, the list button on top, holds the team, the cost, the steps, every check with its proof, what didn't work, and who disagreed and how it ended.
 - **Team.** Every AI of the run is a small tile, in groups by what they do: who decides, who asks and checks, who builds which part. The number is how long they have been at work, or what they were worth when they are done, or how long they took. Tap a tile for the model, tokens and context. A plus means it was at least that. Two jobs with the same name on the same model are counted as one, so they show their time.
-- **Simple or Full.** An outcome opens in plain words: what to do, why, how sure it is, what next. **Full** has every reason, how it was tested and what was not chosen. A cheap AI, the Explainer, writes the simple version from the finished answer; it decides nothing. Switch it off under Settings > Explain it simply. Who writes it: Settings > Models per role > Explainer.
+- **Simple or Full.** An outcome opens in plain words: what to do, why, how sure it is, what next. **Full** has every reason, how it was tested and what was not chosen. A cheap AI, the Explainer, writes the simple version from the finished answer; it decides nothing. Switch it off under Settings > More > Explain it simply. Who writes it: Settings > Models per role > Explainer.
 - **Cost.** One bar shows which model the money went to, at API prices. Tap a model to see who ran on it, what each of them used and its tokens. With a subscription you don't pay that amount. "From" means some of it has no count or no price. The numbers are T3 Code's own.
-- **Earlier jobs** are under a finished one, and at the end of Settings. Tap one to open it again.
+- **Earlier jobs** are under a finished one. Tap one to open it again.
+- **When a job ends** while the panel is open, a job that went well gets a short burst of confetti and a soft chime, and you get a notification that says how it ended; a tap on it brings you back. One that ended badly gets only the notification. Each job gets this once: never when you open an old one, switch chats or reload. The panel asks if it may send notifications the first time you tap it while a job runs. Switch each part off under Settings > **When a job ends**; that is kept in the panel, not in `swarm.json`. No notification comes when you are looking at the job.
 
 ## Talk to the team
 
@@ -106,7 +107,7 @@ Small jobs skip managers, the Scout and the debate. Finished work stays on its o
 
 ## Settings
 
-One screen with your usual settings (`swarm.json`). The (i) beside a setting says what it does. What should be different for one job, you say in your chat, such as "ask MnM, small job, only Claude". Your agent turns that into flags:
+One screen with your usual settings (`swarm.json`): the reasoning level, your AIs, your rules and what happens when a job ends on top; Models per role, Steps, More and Improve MnM folded below. The (i) beside a setting says what it does. What should be different for one job, you say in your chat, such as "ask MnM, small job, only Claude". Your agent turns that into flags:
 
 ```
 mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,debate --size small --reasoning low
@@ -114,11 +115,11 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 
 `--user-away` is for when nobody is there to answer: questions are written down instead of waited for, the team says what it assumed, and the outcome lists them.
 
-`--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `tests` (hidden tests), `checks` (managers checking their part), `score` (beating a number), `review` and `free` (free models).
+`--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `tests` (hidden tests), `checks` (managers checking their part), `score` (beating a number; it has no switch in Settings, since it only runs when the goal is a number), `review` and `free` (free models).
 
 Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it. The research skill uses it too once you have picked them (or tapped **Use these for research too**), unless you named models for that skill.
 
-To switch a model off for good, open Settings > Providers, tap the provider and flip the model's switch (`off` in `swarm.json`).
+To switch a model off for good, open Settings > AIs, tap the provider and flip the model's switch (`off` in `swarm.json`).
 
 ## Models on your own computer
 
@@ -150,7 +151,7 @@ A version from before this was added has to be updated by hand once: run setup a
 
 ## Let agents improve MnM
 
-Agents notice when MnM itself gets in their way, and you may have ideas too. Both are noted in `~/.mnm/improve.jsonl`. That always works, and stays on your computer. Settings > **Let agents improve MnM** (`contribute` in `swarm.json`) says what happens next. Sending uses GitHub's own tool `gh`, signed in as you:
+Agents notice when MnM itself gets in their way, and you may have ideas too. Both are noted in `~/.mnm/improve.jsonl`. That always works, and stays on your computer. Settings > Improve MnM > **Let agents improve MnM** (`contribute` in `swarm.json`) says what happens next. Sending uses GitHub's own tool `gh`, signed in as you:
 
 | | |
 | :--- | :--- |
@@ -297,7 +298,7 @@ The notebook is also the project's library. Besides the notes above, code writes
 
 ### Share notes in the repo
 
-What MnM learns about a project goes along in its repo, for your other computer and for a friend. It is on until you turn off **Share notes in this repo** in Settings, or with `mnm swarm notes <folder> --share off`. That counts for one project on one computer. The first run that adds notes says so.
+What MnM learns about a project goes along in its repo, for your other computer and for a friend. It is on until you turn off **Share notes in this repo** in Settings > More, or with `mnm swarm notes <folder> --share off`. That counts for one project on one computer. The first run that adds notes says so.
 
 - The notes go in `mnm-notes/`, a text file for each run and a line for each note. They travel with your normal commits, push and pull.
 - **Everyone who can open the repo can read them**: your goals and answers, what was decided and what failed, also from runs before. So turn it off for a public repo, unless all of that may be read. Keys and folders of your computer are taken out first. That catches the usual kinds of keys, not every secret somebody could write in a goal.

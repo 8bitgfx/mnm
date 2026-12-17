@@ -1,8 +1,10 @@
 import { ListChecksIcon, MessageCircleIcon, PanelRightCloseIcon, SettingsIcon, SquareIcon } from "lucide-react";
 import { useState } from "react";
 
+import { colorOf } from "./brands";
 import { gapsOf, issuesOf, News } from "./Cards";
 import { cast, headline, talking, type Orb } from "./cast";
+import { askOnce } from "./celebrate";
 import { Chat } from "./Chat";
 import { soFar, useNow } from "./Checking";
 import { Crew } from "./Crew";
@@ -14,6 +16,7 @@ import { Jobs } from "./Jobs";
 import { Library, LibraryDoor, type Shown } from "./Library";
 import { refreshFirstRun } from "./live";
 import { progress } from "./milestones";
+import { Party } from "./Party";
 import { Person } from "./Person";
 import { Projects } from "./Projects";
 import { isRunning, openQuestions } from "./reducer";
@@ -96,8 +99,10 @@ function Body() {
   const person = sheet && typeof sheet === "object" && "key" in sheet ? (orbs.find((o) => o.key === sheet.key) ?? sheet) : null;
   const boss = sheet && typeof sheet === "object" && "crew" in sheet ? orbs.find((o) => o.key === sheet.crew) : undefined;
   const mood = !run.startedAt ? "idle" : !run.endedAt ? "busy" : run.ok ? "done" : "rest";
+  const confetti = useInspectorUi((s) => s.finish.confetti);
   return (
-    <div className="m-panel">
+    // While a job runs, the first tap is a good moment to ask about notifications.
+    <div className="m-panel" onPointerDown={isRunning(run) ? askOnce : undefined}>
       <div className="m-nav">
         <div style={{ flex: 1, minWidth: 0 }}>
           <div role="status">
@@ -143,6 +148,7 @@ function Body() {
             </span>
           ))}
         </p>
+        <Party runId={runId} on={confetti} colors={[...new Set(orbs.flatMap((o) => (o.model ? [colorOf(o.model)] : [])))]} />
         </div>
         {down ? (
           <section className="m-card">

@@ -122,26 +122,26 @@ export function Reasoning({ effort, onPick }: { effort: Effort; onPick: (effort:
   );
 }
 
-/** The steps that can be switched off. */
-export function Steps({ config, onChange }: { config: SwarmConfig; onChange: (next: RunOptions) => void }) {
-  const list = (parts: typeof PARTS) => (
-      <div className="m-list">
-        {parts.map((p) => (
-          <div key={p.name} className="m-row">
-            <div className="grow">
-              <Name name={p.name} info={p.info} />
-            </div>
-            <Switch on={p.get(config) ?? true} label={p.name} onChange={(v) => onChange(p.set(v))} />
-          </div>
-        ))}
-      </div>
-  );
+/** One setting that is on or off. Settings is mostly these: one line each. */
+export function Toggle({ name, info, note, on, onChange }: { name: string; info?: Info; note?: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
-    <>
-      <Group name="Steps" />
-      {list(PARTS.filter((p) => !p.onlyBuild))}
-      <Group name="Only in Build" info={{ text: "Plan jobs never do these, so there the switches change nothing." }} />
-      {list(PARTS.filter((p) => p.onlyBuild))}
-    </>
+    <div className="m-row">
+      <div className="grow">
+        <Name name={name} info={info} />
+        {note ? <small>{note}</small> : null}
+      </div>
+      <Switch on={on} label={name} onChange={onChange} />
+    </div>
+  );
+}
+
+/** The steps that can be switched off, in one list. */
+export function Steps({ config, onChange }: { config: SwarmConfig; onChange: (next: RunOptions) => void }) {
+  return (
+    <div className="m-list">
+      {PARTS.map((p) => (
+        <Toggle key={p.name} name={p.name} info={p.info} note={p.onlyBuild ? "Build only" : undefined} on={p.get(config) ?? true} onChange={(v) => onChange(p.set(v))} />
+      ))}
+    </div>
   );
 }

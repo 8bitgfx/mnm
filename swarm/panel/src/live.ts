@@ -1,5 +1,6 @@
 // Keeps the data store in step with the server: runs list, selected run, stream.
 import { api } from "./api";
+import { forgetGoing, onStreamed, seeGoing } from "./celebrate";
 import { resolveRunId, useInspectorData, useInspectorUi } from "./store";
 import type { SwarmEvent } from "./types";
 
@@ -18,6 +19,7 @@ export async function refreshRuns(): Promise<void> {
   const from = base();
   const runs = await api.runs(from);
   if (base() !== from) return;
+  seeGoing(runs);
   data().setRuns(runs);
   const { starting } = data();
   if (!starting || !runs.some((r) => r.id === starting)) return;
@@ -80,6 +82,7 @@ export function startLive(): () => void {
   let stopped = false;
   let runsTimer: ReturnType<typeof setTimeout> | null = null;
   let healthTimer: ReturnType<typeof setTimeout> | null = null;
+  forgetGoing();
 
   const scheduleRunsRefresh = () => {
     if (runsTimer) return;
@@ -130,6 +133,7 @@ export function startLive(): () => void {
       if (typeof run !== "string" || !event) return;
       const known = data().runs.some((r) => r.id === run);
       const shown = data().push(run, event as SwarmEvent);
+      onStreamed(run, event as SwarmEvent);
       // A new run or a status change shows up in the picker.
       const type = (event as { type?: unknown }).type;
       if (!known || type === "start" || type === "phase" || type === "question" || type === "end") scheduleRunsRefresh();

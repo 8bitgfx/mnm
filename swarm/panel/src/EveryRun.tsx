@@ -1,11 +1,12 @@
-// The settings that count for every run. They are saved on the server, in swarm.json.
+// The settings that count for every run, saved on the server in swarm.json. Most used on top; the rest folded away.
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 
 import { modelName } from "./brands";
-import { Group, Name, Reasoning, Steps } from "./Choices";
+import { Group, Name, Reasoning, Steps, Toggle } from "./Choices";
+import { Fold } from "./Fold";
 import { useHost } from "./host";
-import { about, allows, FREE_INFO, isOff, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
+import { about, allows, FREE_INFO, isOff, PARTS, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
 import { Improve } from "./Improve";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";
@@ -24,17 +25,21 @@ const ROLES = [
   { id: "explainer", name: "Explainer" },
 ] as const;
 const ROLES_INFO: Info = {
-  text: "Which models may do which job. For each task MnM picks the best one by benchmarks, price, speed and what you have left.",
+  text: "Which models may do which job. MnM picks the best of them for each task.",
   choices: [
-    ["Council", "The Lead, who plans the work and settles the answer."],
+    ["Council", "The Lead: plans and settles the answer."],
     ["Reviewers", REVIEWERS_INFO.text],
-    ["Managers", "The Questioner and the Dispatcher. In a build also those who split parts into tasks, check them, write the hidden tests, try to beat a score and take over a failed task."],
-    ["Workers", "Do the tasks, and fix what the checks and the reviewers find."],
-    ["Explainer", "Says the outcome in plain words. Pick nobody and MnM takes a model on your own computer when one is on, or else a cheap worker."],
+    ["Managers", "The Questioner, the Dispatcher, and in a build those who split, check and test the work."],
+    ["Workers", "Do the tasks and fix what is found."],
+    ["Explainer", "Says the outcome in plain words. Nobody picked: MnM chooses."],
   ],
 };
 
-export function EveryRun({ models, config, onChooseProject }: { models: ModelsResponse; config: SwarmConfig; onChooseProject: () => void }) {
+/**
+ * `after` comes under the rules, `more` at the end of More.
+ * A new setting is one `Toggle` line: in the open part when people change it often, in More when not.
+ */
+export function EveryRun({ models, config, onChooseProject, after, more }: { models: ModelsResponse; config: SwarmConfig; onChooseProject: () => void; after?: ReactNode; more?: ReactNode }) {
   const { usage, current } = useHost();
   const project = useInspectorUi((s) => s.project) ?? current;
   const first = useInspectorData((s) => s.firstRun);
@@ -58,7 +63,7 @@ export function EveryRun({ models, config, onChooseProject }: { models: ModelsRe
       ) : null}
       <Reasoning effort={config.effort} onPick={(effort) => save({ effort })} />
 
-      <Group name="Providers" info={providersInfo(config.quotaFloor)} />
+      <Group name="AIs" info={providersInfo(config.quotaFloor)} />
       <div className="m-list">
         {listed.map((p) => {
           const theirs = models.models.filter((m) => providerOf(m) === p.id);
@@ -131,7 +136,14 @@ export function EveryRun({ models, config, onChooseProject }: { models: ModelsRe
         ) : null}
       </div>
 
-      <Group name="Models per role" info={ROLES_INFO} />
+      <Rules onChooseProject={onChooseProject} />
+      {after}
+
+      <div className="m-set-folds">
+      <Fold name="Models per role">
+        {() => (
+      <>
+      <p className="m-note left">{ROLES_INFO.text}</p>
       <div className="m-list">
         {ROLES.map((r) => {
           const auto = r.id === "explainer"; // with nobody picked, MnM chooses
@@ -200,70 +212,45 @@ export function EveryRun({ models, config, onChooseProject }: { models: ModelsRe
           );
         })}
       </div>
+      </>
+        )}
+      </Fold>
 
-      <Steps config={config} onChange={(next) => save(next as DeepPartial<SwarmConfig>)} />
+      <Fold name="Steps" count={`${PARTS.filter((p) => p.get(config) !== false).length} of ${PARTS.length} on`}>
+        {() => <Steps config={config} onChange={(next) => save(next as DeepPartial<SwarmConfig>)} />}
+      </Fold>
 
-      <Rules onChooseProject={onChooseProject} />
+      <Fold name="More">
+        {() => (
+          <div className="m-list">
+            <Toggle name="Explain it simply" info={SIMPLE_INFO} on={config.simple !== false} onChange={(simple) => save({ simple })} />
+            <Toggle name="Free models" info={FREE_INFO} note="May train on your code" on={config.freeModels} onChange={(freeModels) => save({ freeModels })} />
+            <div className="m-row">
+              <div className="grow">
+                <Name name="Parallel workers" info={{ text: "Workers each manager runs at once. More is faster and uses your limits sooner." }} />
+              </div>
+              <b style={{ fontWeight: 600 }}>{config.workers}</b>
+              <span className="m-step">
+                <button type="button" aria-label="Fewer workers" disabled={config.workers <= 1} onClick={() => save({ workers: config.workers - 1 })}>
+                  −
+                </button>
+                <button type="button" aria-label="More workers" disabled={config.workers >= 12} onClick={() => save({ workers: config.workers + 1 })}>
+                  +
+                </button>
+              </span>
+            </div>
+            <Share key={project} project={project} onChooseProject={onChooseProject} />
+            <Toggle name="Update MnM by itself" info={UPDATE_INFO} on={config.autoUpdate !== false} onChange={(autoUpdate) => save({ autoUpdate })} />
+            <Version />
+            {more}
+          </div>
+        )}
+      </Fold>
 
-      <Group name="More" />
-      <div className="m-list">
-        <div className="m-row">
-          <div className="grow">
-            <Name name="Explain it simply" info={SIMPLE_INFO} />
-            <small>Short answers in everyday words</small>
-          </div>
-          <Switch on={config.simple !== false} label="Explain it simply" onChange={(simple) => save({ simple })} />
-        </div>
-        <div className="m-row">
-          <div className="grow">
-            <Name name="Parallel workers" info={{ text: "How many workers each manager runs at once. More is faster, and uses up your limits sooner." }} />
-          </div>
-          <b style={{ fontWeight: 600 }}>{config.workers}</b>
-          <span className="m-step">
-            <button
-              type="button"
-              aria-label="Fewer workers"
-              disabled={config.workers <= 1}
-              onClick={() => save({ workers: config.workers - 1 })}
-            >
-              −
-            </button>
-            <button
-              type="button"
-              aria-label="More workers"
-              disabled={config.workers >= 12}
-              onClick={() => save({ workers: config.workers + 1 })}
-            >
-              +
-            </button>
-          </span>
-        </div>
-        <div className="m-row">
-          <div className="grow">
-            <Name name="Free models" info={FREE_INFO} />
-            <small>May train on your code</small>
-          </div>
-          <Switch
-            on={config.freeModels}
-            label="Free models"
-            onChange={(freeModels) => save({ freeModels })}
-          />
-        </div>
-        <div className="m-row">
-          <div className="grow">
-            <Name name="Update MnM by itself" info={UPDATE_INFO} />
-          </div>
-          <Switch
-            on={config.autoUpdate !== false}
-            label="Update MnM by itself"
-            onChange={(autoUpdate) => save({ autoUpdate })}
-          />
-        </div>
-        <Version />
-        <Share key={project} project={project} onChooseProject={onChooseProject} />
+      <Fold name="Improve MnM">
+        {() => <Improve mode={config.contribute ?? "off"} onMode={(contribute) => save({ contribute })} />}
+      </Fold>
       </div>
-
-      <Improve mode={config.contribute ?? "off"} onMode={(contribute) => save({ contribute })} />
     </>
   );
 }
