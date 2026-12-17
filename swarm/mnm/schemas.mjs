@@ -39,10 +39,13 @@ const decided = {
   decision: Text, why: Text, claims: list(Claim), rejected: list(S.Struct({ option: Text, why: Text })),
   unsure: list(Text), next: list(Text), worktree: Text,
 };
-/** `tests`: experiments for the helpers, so that the Lead doesn't run them. */
-export const Decision = talk({ ...decided, tests: maybe(list(S.Struct({ ask: Text, steps: list(Text), against: Text, careful: maybe(Text) }))) });
+export const Decision = talk(decided);
 export const Tried = talk({ result: S.Literals(["for", "less", "against", "unclear"]), weight: maybe(S.Literals(["solid", "thin"])), found: Text, worktree: Text });
-export const Final = talk({ ...decided, rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })) });
+/** `keep`: the numbers of the claims that stay, so that `claims` is only what is new. `tests`: experiments for the helpers, so that the Lead doesn't run them. */
+export const Final = talk({
+  ...decided, keep: maybe(list(S.Number)), rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })),
+  tests: maybe(list(S.Struct({ ask: Text, steps: list(Text), against: Text, careful: maybe(Text) }))),
+});
 export const Tested = talk({
   verdicts: list(S.Struct({ n: S.Number, state: S.Literals(["held", "broken", "unclear"]), how: Text, but: maybe(Text), matters: maybe(S.Boolean) })), worktree: maybe(Text),
 });

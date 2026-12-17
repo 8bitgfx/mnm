@@ -18,8 +18,9 @@ import { told } from "./talk.mjs";
 /** Where the scripts that back an answer are kept, so that anyone can run them again. */
 const proofDir = (run) => path.join(home(), "proofs", run);
 
-/** Runs the claims' own checks in the copy of whoever wrote them. Per claim: true, false, or null without a check. */
-export async function prove(root, decision, mine, keep) {
+const same = (c) => `${c.text}\n${c.check}`;
+/** Runs the claims' own checks in the copy of whoever wrote them. Per claim: true, false, or null without a check. `passed`: what an earlier round ran already, with its output. */
+export async function prove(root, decision, mine, keep, passed = new Map()) {
   const none = { ran: decision.claims.map(() => null), problem: "" };
   if (!decision.claims.some((c) => c.check)) return none;
   let dir;
@@ -27,6 +28,7 @@ export async function prove(root, decision, mine, keep) {
   const ran = [], said = [];
   // One at a time, so that timings stay fair.
   for (const c of decision.claims) {
+    if (c.check && passed.has(same(c))) { ran.push(true); said.push(passed.get(same(c))); continue; }
     const r = c.check ? await sh(c.check, dir, { timeout: 180000 }) : null;
     ran.push(r ? r.ok : null);
     said.push(r ? squeeze(r.out, 600).trim() : "");
@@ -86,10 +88,13 @@ export function weigh(claims, ran, verdicts) {
   });
 }
 
-const without = ({ plain, rulings, worktree, tests, ...d }) => d;
+const without = ({ plain, rulings, worktree, tests, keep, ...d }) => d;
 const HELPERS = 3; // experiments at once
-/** Helpers work next to the checks, which take about as long. Anything longer is for the user to start, and the Lead names it under `next`. */
-const TRY = 6;
+/** The claims the Lead kept, in their old words, and then the new ones. */
+export function merge(before, { keep = [], claims }) {
+  const kept = [...new Set(keep)].map((n) => before[n - 1]).filter(Boolean);
+  return [...kept, ...claims.filter((c) => !kept.some((k) => k.text === c.text))];
+}
 
 export const decide = ({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, others, reading }) => Effect.gen(function* () {
   const { root, main, config } = start, modes = config.council;
@@ -113,16 +118,20 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     return yield* read("lead", "council", "Lead", B.advise({ goal, left: start.left.map((x) => x.text) }), Shape.Decision);
   }));
 
-  const keep = proofDir(id), known = new Map(), theirs = new Set(); // where the Referee and the helpers worked
-  const test = (name, d) => code(`prove ${name}`, async () => {
-    log({ type: "draft", decision: d.decision, why: d.why, plain: "The Lead has an answer. It is being tested now." });
-    const p = await prove(root, d, start.trees, keep), n = p.ran.filter((x) => x !== null).length;
-    if (n) {
-      log({
-        type: "gate", name: `claims ${name}`, ok: !p.ran.includes(false), results: d.claims.flatMap((c, i) => (c.check ? [{ name: c.text, ok: p.ran[i], cmd: c.check, ...(p.said?.[i] && { said: p.said[i] }) }] : [])),
-        plain: p.ran.includes(false) ? "A claim failed its own test." : `${count(n, "claim")} passed ${n === 1 ? "its" : "their"} own test.`,
-      });
-    }
+  const keep = proofDir(id), known = new Map(), passed = new Map(), theirs = new Set(); // where the Referee and the helpers worked
+  const test = Effect.fn(function* (name, d) {
+    const p = yield* code(`prove ${name}`, async () => {
+      log({ type: "draft", decision: d.decision, why: d.why, plain: "The Lead has an answer. It is being tested now." });
+      const p = await prove(root, d, start.trees, keep, passed), n = p.ran.filter((x) => x !== null).length;
+      if (n) {
+        log({
+          type: "gate", name: `claims ${name}`, ok: !p.ran.includes(false), results: d.claims.flatMap((c, i) => (c.check ? [{ name: c.text, ok: p.ran[i], cmd: c.check, ...(p.said?.[i] && { said: p.said[i] }) }] : [])),
+          plain: p.ran.includes(false) ? "A claim failed its own test." : `${count(n, "claim")} passed ${n === 1 ? "its" : "their"} own test.`,
+        });
+      }
+      return p;
+    });
+    d.claims.forEach((c, i) => p.ran[i] && passed.set(same(c), p.said?.[i] ?? ""));
     return p;
   });
   // The Referee looks for what is false and does no research of its own, so this is short, and a claim that held is not tested again.
@@ -135,15 +144,15 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     return r;
   });
   const judged = (d) => weigh(d.claims, ran.ran, recall(known, d.claims, checker));
-  const against = []; // what experiments showed against the answer: [{ n, point }], in the order they came in
+  const against = []; // what experiments showed against the answer: [{ n, point }]
   /**
-   * The Lead's experiments, each by a helper of its own. A wrong result would mislead the Lead, so not by the cheapest model. Nobody waits for them:
-   * the answer is tested and settled meanwhile. What speaks against it goes to the Lead, the rest is only noted.
+   * The experiments the Lead still needs once the objections are known, each by a helper of its own. Asked for any earlier, two of three changed nothing,
+   * and everybody waited for them. A wrong result would mislead the Lead, so not by the cheapest model. Only what speaks against the answer goes back to the Lead.
    */
-  const tries = (lead) => Effect.all((lead.value.tests ?? []).slice(0, HELPERS).map((t, i) => Effect.gen(function* () {
-    const r = yield* read(`try ${i + 1}`, "worker", `Helper ${i + 1}`, B.tryOut({ test: t, goal, decision: lead.value.decision }), Shape.Tried, { difficulty: "hard", bare: true, about: t.ask, timeout: `${TRY} minutes`, say: (v) => v.found });
+  const tries = (d) => Effect.all((d.tests ?? []).slice(0, HELPERS).map((t, i) => Effect.gen(function* () {
+    const r = yield* read(`try ${i + 1}`, "worker", `Helper ${i + 1}`, B.tryOut({ test: t, goal, decision: d.decision }), Shape.Tried, { difficulty: "hard", bare: true, about: t.ask, timeout: "20 minutes", say: (v) => v.found });
     if (r.value?.worktree) theirs.add(r.value.worktree);
-    if (r.value) yield* code(`note try ${i + 1}`, async () => jot({ ...E.experiment(t, r.value, lead.value.decision), model: r.m.id, from: [N.idOf("goal", N.flat(goal, 400))] }));
+    if (r.value) yield* code(`note try ${i + 1}`, async () => jot({ ...E.experiment(t, r.value, d.decision), model: r.m.id, from: [N.idOf("goal", N.flat(goal, 400))] }));
     const { result = "unclear", weight, found } = r.value ?? {};
     // A toy test can't speak against a method, and neither can it show that the method works.
     const tiny = weight === "thin" && result !== "unclear";
@@ -164,10 +173,10 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     });
     return yield* Effect.all([test("first", lead.value), referee("referee", lead, lead.value), arguing], { concurrency: 3 });
   });
-  // The helpers and the Librarian work next to everything up to the Lead's last word, so nobody of the council waits for them.
-  const helping = Effect.gen(function* () {
+  // Next to everything up to the Lead's last word, so nobody of the council waits for the Librarian.
+  const shelving = Effect.gen(function* () {
     const { value } = yield* answering;
-    if (value) yield* Effect.all([tries({ value }), (yield* sizing).size === "small" ? Effect.void : reading], { concurrency: 2 });
+    if (value && (yield* sizing).size !== "small") yield* reading;
   });
 
   let talked, lead, scout, ran, checker, points, d, claims;
@@ -182,9 +191,9 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   }));
   /** The Lead decides again, and that version is tested like the first. `n` names the round. False when the Lead gave no answer. */
   const again = Effect.fn(function* (n, asked, broken, more = {}) {
-    const s = yield* read(`settle${n}`, "council", "Lead", B.redecide({ points: asked, broken: broken.map((c) => `${c.text} (${c.how})`), changed: [], ...more }), Shape.Final, { after: lead });
+    const s = yield* read(`settle${n}`, "council", "Lead", B.redecide({ points: asked, broken: broken.map((c) => `${c.text} (${c.how})`), changed: [], claims: d.claims, ...more }), Shape.Final, { after: lead });
     if (!s.value) return false;
-    d = s.value;
+    d = { ...s.value, claims: merge(d.claims, s.value) };
     asked.forEach((p, i) => p.claim && doubts.set(p.claim, d.rulings.some((r) => r.n === i + 1 && r.stance !== "dispute")));
     yield* code(`log rulings${n}`, async () => s.value.rulings.forEach((r) => {
       const p = asked[r.n - 1], kept = r.stance === "dispute";
@@ -195,32 +204,26 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
         });
       }
     }));
-    [ran, checker] = yield* Effect.all([test(`last${n}`, d), referee(`referee again${n}`, lead, d, checker.thread ? checker : undefined)], { concurrency: 2 });
+    [ran, checker] = yield* Effect.all([test(`last${n}`, d), referee(`referee again${n}`, lead, d, checker.thread ? checker : undefined), more.ask ? tries(d) : Effect.void], { concurrency: 3 });
     claims = judged(d);
     return true;
   });
   const noReply = (asked) => unproven.push(`The Lead did not answer the objections: ${clip(asked.map((p) => p.text).join("; "))}`);
 
-  let heard = []; // the experiments the Lead knows about
   const settling = Effect.gen(function* () {
     [talked, lead, scout, , [ran, checker, points]] = yield* Effect.all([talking, answering, scouting, sizing, testing], { concurrency: 5 });
     if (!lead.value) return;
     d = lead.value; claims = judged(d);
     const said = yield* code("wishes", async () => told(id, "Lead")), { changed } = talked, found = scout?.value?.found;
-    heard = yield* code("experiments so far", async () => against);
-    const asked = [...talked.points, ...points, ...heard.map((x) => x.point), ...(yield* newDoubts(1))];
+    const asked = [...talked.points, ...points, ...(yield* newDoubts(1))];
     if (!asked.length && !wrongNow().length && !changed.length && !said.length && !found?.length) return;
-    if (!(yield* again("", asked, wrongNow(), { changed, found }))) return void noReply(asked);
-    // Still something false in it that matters, or a new doubt? Once more, with what was just found.
-    const more = yield* newDoubts(2);
-    if (more.length || falseNow().length) yield* again(" 2", more, falseNow());
+    if (!(yield* again("", asked, wrongNow(), { changed, found, ask: true }))) return void noReply(asked);
+    // Still something false in it that matters, a new doubt, or an experiment against it? Once more, with what was just found.
+    const more = [...against.sort((a, b) => a.n - b.n).map((x) => x.point), ...(yield* newDoubts(2))];
+    if ((more.length || falseNow().length) && !(yield* again(" 2", more, falseNow())) && more.length) noReply(more);
   });
-  yield* Effect.all([settling, helping], { concurrency: 2 });
+  yield* Effect.all([settling, shelving], { concurrency: 2 });
   if (!lead.value) return { failed: `No answer: ${lead.reason ?? "the Lead returned nothing"}` };
-  // An experiment that came in after the Lead's last word still counts when it speaks against the answer.
-  const late = against.filter((x) => !heard.some((h) => h.n === x.n)).sort((a, b) => a.n - b.n).map((x) => x.point);
-  if (late.length && !(yield* again(" late", late, falseNow()))) noReply(late);
-
   const open = claims.filter((c) => c.state === "unsure");
   if (!checker.value) unproven.push(`${open.length < claims.length ? "The last version was not tested as a whole" : "Nobody could test the answer"}: ${clip(checker.reason, 120)}`);
   else if (checker.cut) unproven.push("The Referee ran out of time, so not everything was tested.");
