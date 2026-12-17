@@ -88,7 +88,9 @@ What still isn't done then is named in the result. A check is never made easier 
 
 ## From your own agent
 
-Setup teaches the agents on your computer a skill called `mnm-swarm`, so you can say "ask MnM which of these is right" or "let MnM build this while you go on". The agent hands over what it knows, works on, and collects the outcome.
+Setup teaches the agents on your computer a skill called `mnm-swarm`, so you can say "ask MnM which of these is right" or "let MnM build this while you go on". The agent hands over what it knows, works on, and collects the outcome. For a build it follows `BUILD.md` next to the skill: notes with what exists, the exact goal, acceptance tests and limits, and afterwards it runs those tests on the branch itself.
+
+In Claude Code and Codex, setup also adds one small prompt hook: the first time a chat names MnM, the agent is told in one line to load that skill. Never twice in a chat, never in a subagent or in one of MnM's own agents (their briefs start with `[MnM swarm]`), and nothing at all in a prompt that doesn't name MnM. In Claude Code, `/mnm` loads the skill by hand. `swarm uninstall` takes the hook and the command out again and leaves your own hooks alone.
 
 | Command | Does |
 | :--- | :--- |

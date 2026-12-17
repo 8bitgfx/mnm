@@ -2,7 +2,7 @@
 
 Two tools that share a name and a goal, and no code at run time. Each can be changed without reading the other.
 
-| | Swarm | Research skill |
+| | Swarm | Research skill (deprecated, only on request) |
 | :--- | :--- | :--- |
 | Does | Plans, builds and checks a job with many AIs | Makes one agent's claims survive review |
 | Runs in | T3 Code's workflow engine | Claude Code, Codex, Gemini CLI, Cursor, Antigravity, OpenCode |
@@ -11,7 +11,7 @@ Two tools that share a name and a goal, and no code at run time. Each can be cha
 | Tests | `swarm/test/`, `swarm/panel/panel.test.ts` | `tests/`, side by side with `python -m tests` |
 | User guide | [SWARM.md](SWARM.md) | [SKILL.md](../skills/mnm/SKILL.md), [HOSTS.md](HOSTS.md) |
 
-Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`), `bin/setup.mjs` (`mnm` without arguments: both tools, as far as they fit this computer), `bin/bump.mjs` (`npm run bump` raises the version everywhere), `bin/lint.mjs` (`npm run lint`), `.github/workflows/ci.yml` (the checks on GitHub; [CI-esta](https://github.com/gigaverse-app/ci-esta) leaves out what already passed with the same files), `brand/` (logo, colours), `docs/`, `hooks/` and `.claude-plugin/` (the skill as a Claude Code plugin).
+Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`), `bin/setup.mjs` (`mnm` without arguments: the swarm as far as it fits this computer; the research skill only with `--research`), `bin/bump.mjs` (`npm run bump` raises the version everywhere), `bin/lint.mjs` (`npm run lint`), `.github/workflows/ci.yml` (the checks on GitHub; [CI-esta](https://github.com/gigaverse-app/ci-esta) leaves out what already passed with the same files), `brand/` (logo, colours), `docs/`, `hooks/` and `.claude-plugin/` (the skill as a Claude Code plugin).
 
 ## I want to change...
 
@@ -29,6 +29,8 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | the checks work has to pass | `swarm/mnm/gates.mjs`; `DODGES` is refused, `EXCUSES` goes to the reviewers |
 | what may be sent to GitHub, and what a fix may touch | `check`, `checkDiff` and `HANDS_OFF` in `swarm/mnm/privacy.mjs` |
 | a helper command for agents | `swarm/mnm/kit.mjs` |
+| what the user's own agent is told about MnM | `swarm/SKILL.md`, and `swarm/BUILD.md` for builds; `teach` in `swarm/setup.mjs` installs both |
+| the hook that points a chat at that skill once | `swarm/mnm/mention.mjs` decides, `swarm/mnm/hookup.mjs` puts it and `/mnm` into Claude Code and Codex |
 | a downloaded tool or its version | `swarm/mnm/tools.mjs` |
 | what the panel counts as progress | `swarm/panel/src/milestones.ts`; the proof behind a result is `record.ts` |
 | the circle of AIs and how it moves | Who is there, who works for whom and who talks to whom: `swarm/panel/src/cast.ts`. Where they sit: `seats.ts`; every role has one seat for the whole run. The lines and logos: `Stage.tsx`. The list behind a "+7": `Crew.tsx`. To look at it with 40 AIs: `CROWD=40 node swarm/panel/dev/mock-server.mjs`. The movement: `mnm.css`, under "The swarm". Only work moves |
@@ -64,6 +66,7 @@ swarm/
 ├── server.mjs        Local server for the panel
 ├── mnm-swarm.ts      The workflow: eight stages, top to bottom
 ├── SKILL.md          What other agents are told about handing work to the swarm; setup installs it
+├── BUILD.md          The same for a build, in full: hand over, follow, collect, judge. Installed next to SKILL.md
 ├── mnm/              Helpers, one job each
 ├── panel/src/        The panel (React)
 ├── panel/t3/         Puts the panel inside T3 Code
@@ -79,6 +82,7 @@ swarm/
 | Checking | `gates` (the project's checks), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
 | Models | `router` (picks), `providers` (what is usable, quota), `local` (models on the user's own computer), `scores` and `benchmarks` (how good) |
 | Improving MnM | `improve` (the list of problems and wishes), `evolve` (when MnM rethinks itself, and the numbers of its last runs), `privacy` (the gate before anything becomes public), `scrub` (keys and folders out of a text) |
+| The user's agent | `mention` (the prompt hook: the first time a chat names MnM, load the skill), `hookup` (puts that hook and `/mnm` in, and takes them out) |
 | For the agents | `kit` (the commands), `code` (search), `elsewhere` (the user's other projects, for the Scout), `cite` (papers), `docs` and `packages` (libraries), `web`, `squeeze` (short output), `tools` (downloads) |
 | Basics | `config`, `firstrun` (what is still to set up), `files`, `words`, `scrub` (takes keys and folders out of text that leaves), `shell`, `t3` |
 

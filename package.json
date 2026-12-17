@@ -24,6 +24,7 @@
     "swarm/cli.mjs",
     "swarm/mnm-swarm.ts",
     "swarm/SKILL.md",
+    "swarm/BUILD.md",
     "swarm/server.mjs",
     "swarm/setup.mjs",
     "swarm/update.mjs",

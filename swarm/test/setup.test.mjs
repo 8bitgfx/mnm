@@ -9,6 +9,7 @@ import { findT3, quick, shortPath, trusted } from "../frontend.mjs";
 import { catchUp, checkVersion, distOf, finish, foreignChanges, panelNow, remove, setup, steps, stepsLeft, teach } from "../setup.mjs";
 import { createServer, healthy } from "../server.mjs";
 import { aside, installed as commit, news, showPanel } from "../update.mjs";
+import { hookUp } from "../mnm/hookup.mjs";
 import { folder } from "./helpers.mjs";
 
 // setup teaches the agents it finds in the user's home. In here that is an empty folder, never the real one.
@@ -74,6 +75,10 @@ test("setup teaches the agents that are installed, with a command that works her
   assert.deepEqual(teach(user, "C:\\x y\\app"), [".claude"]);
   const text = fs.readFileSync(path.join(user, ".claude/skills/mnm-swarm/SKILL.md"), "utf8");
   assert.match(text, /^---\nname: mnm-swarm\n/); assert.match(text, /cli\.mjs" *`/); assert.doesNotMatch(text, /\{\{/);
+  assert.ok(Buffer.byteLength(text) < 5500, "the skill stays short; detail is in BUILD.md next to it");
+  assert.match(text, /\[BUILD\.md\]\(BUILD\.md\)/);
+  const build = fs.readFileSync(path.join(user, ".claude/skills/mnm-swarm/BUILD.md"), "utf8");
+  assert.match(build, /--straight/); assert.match(build, /mnm\/<id>\/main/); assert.doesNotMatch(build, /\{\{/);
   assert.deepEqual(fs.readdirSync(user), [".claude"]);
   fs.rmSync(user, { recursive: true });
 });
@@ -229,12 +234,15 @@ test("one command sets up what fits, asks only a person, and says what is missin
   const run = async (io, m = {}) => {
     const did = [];
     said.length = 0;
-    const ok = await everything({ cli: "mnm", agents: ["codex"], labels: (x) => x.join(), python: () => "Python 3.12.1", install: () => (did.push("skill"), ["trust the hooks"]), ...m },
+    const ok = await everything({ cli: "mnm", research: true, agents: ["codex"], labels: (x) => x.join(), python: () => "Python 3.12.1", install: () => (did.push("skill"), ["trust the hooks"]), ...m },
     { person: false, has: () => true, t3: async () => "0.1.16", node: "v22.1.0", team: (args) => did.push(args.join(" ")), get: () => null, ask: () => assert.fail("asked an agent"), ...io });
     return { ok: !!ok, did, text: said.join("\n") };
   };
   const all = await run({});
   assert.deepEqual(all.did, ["skill", "setup --no-steps", "steps"]);
+  const swarmOnly = await run({}, { research: false, python: () => assert.fail("Python is only for the research skill") });
+  assert.deepEqual([swarmOnly.ok, swarmOnly.did], [true, ["setup --no-steps", "steps"]], "the deprecated research skill only comes with --research");
+  assert.match(swarmOnly.text, /deprecated.*mnm --research/);
   assert.match(all.text, /trust the hooks/); assert.doesNotMatch(all.text, /Still missing/); assert.match(all.text, /at first use/);
   const bare = await run({ t3: async () => null });
   assert.deepEqual([bare.ok, bare.did], [true, ["skill"]]); assert.match(bare.text, /T3 Code, for .*https:\/\/t3\.codes/);
@@ -258,7 +266,8 @@ test("what a missing program costs and the one way to get it", () => {
 });
 
 test("removing MnM also stops its server and takes the installed copy and the skill, but no runs or other skills", async () => {
-  const home = folder({ "app/swarm/update.mjs": "", "runs/a.jsonl": "" }), user = folder({ ".claude/skills/mnm-swarm/SKILL.md": "", ".claude/skills/mine/SKILL.md": "" });
+  const home = folder({ "app/swarm/update.mjs": "", "runs/a.jsonl": "" }), user = folder({ ".claude/skills/mnm-swarm/SKILL.md": "", ".claude/skills/mine/SKILL.md": "", ".claude/settings.json": { hooks: { Stop: [{ hooks: [{ type: "command", command: "mine" }] }] } } });
+  hookUp(user, path.join(home, "app/swarm/mnm/mention.mjs"));
   const flows = folder({ "mnm-swarm.ts": "", "mnm/config.mjs": "", "mnm-swarm-v6.ts": "", "mnm-0123456789ab/config.mjs": "", "mnm-mine/a.mjs": "", "mine.ts": "" }), old = process.env.MNM_HOME;
   const server = createServer().listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
@@ -269,6 +278,8 @@ test("removing MnM also stops its server and takes the installed copy and the sk
     assert.equal(await healthy(port), false);
     assert.deepEqual(fs.readdirSync(flows), ["mine.ts", "mnm-mine"]);
     assert.deepEqual(fs.readdirSync(path.join(user, ".claude/skills")), ["mine"]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(user, ".claude/settings.json"), "utf8")).hooks, { Stop: [{ hooks: [{ type: "command", command: "mine" }] }] });
+    assert.equal(fs.existsSync(path.join(user, ".claude/commands/mnm.md")), false);
     assert.deepEqual(fs.readdirSync(home), ["runs"]);
   } finally { if (old === undefined) delete process.env.MNM_HOME; else process.env.MNM_HOME = old; server.close(); }
 });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * MnM (Make No Mistake) - the `mnm` command. Without arguments it sets up everything that fits this computer (bin/setup.mjs).
+ * MnM (Make No Mistake) - the `mnm` command. Without arguments it sets up the team of AIs (bin/setup.mjs); `--research` also adds the deprecated research skill.
  *
  * Usage:
  *   npx -y github:8bitgfx/mnm
@@ -572,14 +572,15 @@ ${b("Next")}`);
   }
 }
 
-const HELP = `MnM: Make No Mistake. Rigorous research: math, ML, software performance, science.
+const HELP = `MnM: Make No Mistake. A team of AIs in T3 Code, and the older research skill.
 
-  ${CLI}
-Sets up everything that fits this computer, and says what is left for you. Safe to run again.
+  ${CLI} [--research]
+Sets up the team of AIs as far as it fits this computer, and says what is left for you. Safe to run again.
+The research skill is deprecated and not added unless you pass --research (or run install).
 
 Commands:
   install   [--agent <name|all>] [--dry-run] [--no-hooks] [--scoped-hooks]
-                                               Copy the skill, register the mnm MCP server and the
+                                               Deprecated research skill: copy the skill, register the mnm MCP server and the
                                                guard hooks that enforce it (--no-hooks: skill only)
   setup                                        The same as no command. With an option it only saves settings:
             [--ask] [--yes] [--hosts a,b] [--viewer side|browser|off]
@@ -627,9 +628,10 @@ else if (o.cmd === "doctor") {
   cmdDoctor();
   console.log("\nThe team of AIs in T3 Code");
   swarm(["doctor"]);
-} else if (!known || (known === "setup" && process.argv.length === 3)) {
+} else if (!known || known === "--research" || (known === "setup" && process.argv.slice(3).every((a) => a === "--research"))) {
   await everything({
     cli: CLI,
+    research: process.argv.includes("--research"),
     agents: Object.keys(HOSTS).filter((id) => HOSTS[id].detect()),
     labels: (ids) => ids.map((id) => HOSTS[id].label).join(", "),
     python: checkPython,
