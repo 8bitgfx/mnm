@@ -18,6 +18,7 @@ fs.mkdirSync(path.join(process.env.T3CODE_HOME, "userdata"), { recursive: true }
 fs.writeFileSync(path.join(process.env.T3CODE_HOME, "userdata/settings.json"), JSON.stringify({ workflowsEnabled: true }));
 
 const ENDED = ["completed", "stopped", "cancelled"];
+const nth = { live: 0 }; // each run gets a workflow of its own
 
 /**
  * `agents` as in fake-swarm.mjs. `held` is a Set of agents (by step name) that stay at work until `go(name)`.
@@ -38,7 +39,7 @@ export async function live({ agents = {}, reply = () => "Noted.", slow = 0, serv
       onAsk: async (name, o) => { const early = r.kept.get(name); if (o.choices.includes(early?.choice)) return early; return new Promise((ok) => r.waits.set(name, { choices: o.choices, answer: (a) => { r.waits.delete(name); ok(a); } })); },
     });
     r.t3 = t3;
-    await import(`../mnm-swarm.ts?live${++n}`);
+    await import(`../mnm-swarm.ts?live${++nth.live}`);
     r.done = t3.run(r.input, r.id).then(() => { r.status = ENDED.includes(r.status) ? r.status : "completed"; }, (e) => { r.status = "stopped"; r.detail = e.message; });
   }
 

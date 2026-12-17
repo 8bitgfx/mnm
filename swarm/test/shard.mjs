@@ -1,31 +1,68 @@
-// Runs one part of the tests, so that several computers can share them: node test/shard.mjs 2/5. The parts take about equally long,
-// and every test file is in exactly one of them. CI uses it; on your own computer `npm test` runs everything at once.
-import { spawnSync } from "node:child_process";
+// Runs the tests, or one part of them so that several computers can share them: node test/shard.mjs 2/5. CI does that; `npm test` is part 1 of 1.
+// A long file is run in pieces, some tests each, because otherwise everybody waits for the longest one. Every test is in exactly one
+// piece, and a piece that ran another number of tests than it should counts as failed.
+import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-/** Seconds of the slow files in one measured run. Only for the balance: a file that isn't here counts as a quick one. */
+/** Seconds of the slow files, measured on GitHub's Windows. Only for the balance: what isn't here counts as quick. */
 const TOOK = {
-  "swarm-build": 240, "swarm-plan": 231, swarm: 216, "swarm-review": 190, "swarm-keep": 167, improve: 148, "swarm-again": 140, "swarm-score": 123, click: 122, privacy: 120, persist: 102, "swarm-decide": 95,
-  local: 86, "swarm-library": 82, "swarm-share": 80, cards: 68, share: 64, topics: 63, explain: 54, gates: 52, rules: 44, repo: 30, live: 27, library: 20, setup: 15, launch: 14, update: 12, server: 11,
+  swarm: 121, "swarm-build": 110, "swarm-plan": 95, "swarm-keep": 93, "swarm-review": 80, click: 60, privacy: 57, improve: 51, "swarm-score": 47, persist: 39, library: 33, "swarm-again": 33, "swarm-share": 33,
+  "swarm-decide": 32, "swarm-library": 29, cards: 28, share: 25, topics: 20, explain: 20, rules: 20, local: 19, gates: 18, repo: 12, setup: 8, launch: 5,
 };
+const PIECE = 25; // seconds a piece may take before it is worth a cut. Each has to start Node again
+/** These have one server or browser for all their tests. */
+const WHOLE = new Set(["click", "server", "live"]);
 
-/** The files in `n` groups: the slowest first, each to the group with the least to do. */
-export function split(files, n) {
-  const groups = Array.from({ length: n }, () => ({ left: 0, files: [] })), time = (f) => TOOK[f.replace(".test.mjs", "")] ?? 3;
-  for (const f of [...files].sort((a, b) => time(b) - time(a) || (a < b ? -1 : 1))) {
-    const g = groups.reduce((a, b) => (b.left < a.left ? b : a));
-    g.files.push(f);
-    g.left += time(f);
-  }
-  return groups.map((g) => g.files);
+/** The names of a file's tests, or null when they can't all be read from it. */
+export function names(text) {
+  const all = text.match(/^test\(/gm)?.length ?? 0, read = [...text.matchAll(/^test\(("(?:[^"\\\n]|\\.)*")/gm)].map((m) => JSON.parse(m[1]));
+  return read.length === all && new Set(read).size === all ? read : null;
 }
 
+/** [{ file, only?, time }] for all of `files` (name -> text), where `only` are the tests of that piece. */
+export function pieces(files) {
+  return Object.entries(files).flatMap(([file, text]) => {
+    const key = file.replace(".test.mjs", ""), time = TOOK[key] ?? 2, all = WHOLE.has(key) ? null : names(text), n = Math.min(Math.ceil(time / PIECE), all?.length ?? 1);
+    if (n < 2) return [{ file, time }];
+    return Array.from({ length: n }, (_, i) => ({ file, only: all.filter((_, k) => k % n === i), time: time / n }));
+  });
+}
+
+/** In `n` groups: the slowest first, each to the group with the least to do. */
+export function split(all, n) {
+  const groups = Array.from({ length: n }, () => ({ left: 0, has: [] }));
+  for (const p of [...all].sort((a, b) => b.time - a.time)) {
+    const g = groups.reduce((a, b) => (b.left < a.left ? b : a));
+    g.has.push(p);
+    g.left += p.time;
+  }
+  return groups.map((g) => g.has);
+}
+
+const here = import.meta.dirname;
+export const read = () => Object.fromEntries(fs.readdirSync(here).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => [f, fs.readFileSync(path.join(here, f), "utf8")]));
+
+const run = (p) => new Promise((done) => {
+  const only = (p.only ?? []).map((n) => `--test-name-pattern=^${n.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$`), t = Date.now();
+  const c = spawn(process.execPath, ["--test", "--test-reporter=spec", ...only, path.join(here, p.file)], { stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  for (const s of [c.stdout, c.stderr]) s.setEncoding("utf8").on("data", (b) => { out += b; });
+  c.on("close", (code) => {
+    const n = Number(/^ℹ tests (\d+)$/m.exec(out)?.[1] ?? 0), ok = code === 0 && n > 0 && (!p.only || n === p.only.length);
+    console.log(`${ok ? "ok " : "BAD"} ${((Date.now() - t) / 1000).toFixed(0).padStart(3)}s ${p.file}, ${n} tests${!ok && p.only && n !== p.only.length ? ` instead of ${p.only.length}` : ""}${ok ? "" : `\n${out}`}`);
+    done({ ok, n });
+  });
+});
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const [i, n] = (process.argv[2] ?? "").split("/").map(Number);
+  const [i, n] = (process.argv[2] ?? "1/1").split("/").map(Number), t = Date.now();
   if (!(i >= 1 && i <= n)) throw new Error("node test/shard.mjs <part>/<parts>, such as 2/5");
-  const here = import.meta.dirname, mine = split(fs.readdirSync(here).filter((f) => f.endsWith(".test.mjs")), n)[i - 1];
-  console.log(`Part ${i} of ${n}: ${mine.join(", ")}`);
-  if (mine.length) process.exitCode = spawnSync(process.execPath, ["--test", "--test-reporter=spec", ...mine.map((f) => path.join(here, f))], { stdio: "inherit" }).status ?? 1;
+  const todo = split(pieces(read()), n)[i - 1], done = [], next = async () => { for (let p; (p = todo.shift());) done.push(await run(p)); };
+  await Promise.all(Array.from({ length: Math.max(2, Math.min(14, os.availableParallelism())) }, next));
+  const bad = done.filter((d) => !d.ok).length;
+  console.log(`${done.reduce((a, d) => a + d.n, 0)} tests in ${Math.round((Date.now() - t) / 1000)} s, ${bad ? `${bad} of ${done.length} pieces FAILED` : "all passed"}`);
+  process.exitCode = bad ? 1 : 0;
 }
