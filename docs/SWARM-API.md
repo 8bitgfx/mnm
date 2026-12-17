@@ -8,7 +8,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 
 | type | fields |
 | :--- | :--- |
-| `start` | `mode` (`plan`, `build`), `steps` (the stages this run goes through), `goal, project, branch, runId` (T3 workflow run id), `version` (the commit of MnM) |
+| `start` | `mode` (`plan`, `build`), `straight?` (true for a build that goes straight to building: no questions, one strong worker), `steps` (the stages this run goes through), `goal, project, branch, runId` (T3 workflow run id), `version` (the commit of MnM) |
 | `phase` | `phase`: `questions`, `plan`, `build`, `join`, `test`, `review`, `done`. The `plan` phase adds `size` (`small`, `normal`, `large`) and `why` |
 | `thinking` | `who, model, about`. Someone started work; their `said` follows. `about`: what a helper is finding out |
 | `said` | `who` (Questioner, Dispatcher, Scout, Lead, Reviewer, Referee, Judge, Harsh test writer, "<part> manager"), `role` (`council` or `manager`), `model, ok, text` (string or object), `thread?, quiet?` (shown elsewhere already), `strayed?` (how many files of code it wrote, although its role writes none) |
@@ -26,9 +26,9 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `plan` | `summary, contract?, lanes: [{ id, title, goal, tasks?: [{ id, title, difficulty, needs }] }]` |
 | `job` | `job` (unique), `lane` (a lane id or `council`), `label, model, difficulty, state` (`working`, `retrying`, `done`, `failed`), `text, seconds?, thread?, why?` (why this model) |
 | `checks` | `name, checks: [{ name, state` (`wait`, `now`, `ok`, `bad`)`, percent? }]`. How far the checks of the finished work are, each time that changes. A `gate` with the same name follows |
-| `gate` | `name, ok, results: [{ name, ok, known?, cmd?, said?, failing?, skipped?, excused? }], problem?`. `known`: it failed before this work too. `skipped`: how many tests did not run here. `excused`: hidden tests that failed and were ruled wrong |
+| `gate` | `name, ok, results: [{ name, ok, known?, reused?, cmd?, said?, failing?, skipped?, excused? }], problem?`. `known`: it failed before this work too. `reused`: it passed in the gate before on the same work, so it didn't run again. `skipped`: how many tests did not run here. `excused`: hidden tests that failed and were ruled wrong |
 | `cards` | `who` (Librarian), `model, thread?, files` (how many long files it summed up for the library), `notes?` (how many notes it sorted by subject) |
-| `end` | `branch, ok, summary` (why, when it ended early), `idle?` (a build that found nothing to build; `branch` is empty), `outcome?` (only then: T3 Code's word, such as `cancelled`), size, checks, unfinished, droppedTests, openFindings, notes, unproven, score?: { before, after, tries }`. In plan mode `branch` is empty and there is `answer: { decision, why, claims: [{ text, state, mark, how }], rejected: [{ option, why }], unsure, next, proof? }`; `state` is `checked`, `wrong` or `unsure`; `mark` says it in words, such as "measured once, not confirmed by anyone else" or "only argued, not tested" |
+| `end` | `branch, ok, summary` (why, when it ended early), `idle?` (a build that found nothing to build; `branch` is empty), `outcome?` (only then: T3 Code's word, such as `cancelled`), size, checks, unfinished, droppedTests, openFindings, notes, unproven, score?: { before, after, tries }`, `took?` (a build's minutes in each phase, such as `{ plan: 4.2, build: 31, test: 9.5 }`). In plan mode `branch` is empty and there is `answer: { decision, why, claims: [{ text, state, mark, how }], rejected: [{ option, why }], unsure, next, proof? }`; `state` is `checked`, `wrong` or `unsure`; `mark` says it in words, such as "measured once, not confirmed by anyone else" or "only argued, not tested" |
 | `simple` | `who` (Explainer), `model, thread, answer, why: [], sure, next?, plain`: the outcome for someone who wasn't there. Or `failed: true`. Comes just before `end`, or later when the user asked for it afterwards |
 
 ## Local server

@@ -33,6 +33,20 @@ export function once(run, name, f) {
 }
 export const forget = (run) => steps.delete(run);
 
+/**
+ * Where a run's time went: minutes from each phase to the next, such as { plan: 4.2, build: 31, test: 9.5 }. A phase that
+ * comes back (two test rounds) is added up. So that one build can be compared with the next.
+ */
+export function took(run, end = Date.now()) {
+  const phases = jsonLines(readText(runFile(run))).filter((e) => e.type === "phase" && e.at);
+  const out = {};
+  phases.forEach((p, i) => {
+    const next = i + 1 < phases.length ? Date.parse(phases[i + 1].at) : end, minutes = (next - Date.parse(p.at)) / 60000;
+    if (p.phase !== "done") out[p.phase] = Math.round(((out[p.phase] ?? 0) + minutes) * 10) / 10;
+  });
+  return out;
+}
+
 /** Messages between parts, oldest first: for one lane, or all of them. */
 export function board(run, lane) {
   const sent = jsonLines(readText(runFile(run))).filter((e) => e.type === "debate" && e.lanes && (!lane || e.lanes.includes(lane)));

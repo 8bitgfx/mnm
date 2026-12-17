@@ -102,7 +102,9 @@ test("the hidden tests run once: the project's pytest leaves them out only when 
 test("whoever looks hears which check runs, how far it is and how it went", async () => {
   const d = repo({ "x.txt": "tell", "slow.js": "console.log('.... [ 50%]'); setTimeout(() => console.log('.... [100%]'), 300);" }), heard = [];
   await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: "node slow.js" }, { name: "b", cmd: 'node -e "process.exit(1)"' }], tell: (s) => heard.push(s.map((c) => `${c.state}${c.percent ?? ""}`).join(" ")) });
-  assert.deepEqual([heard[0], heard[1], heard.at(-1)], ["now wait", "now50 wait", "ok100 bad"]);
+  // Side by side: both start at once, and each says how far it is.
+  assert.deepEqual([heard[0], heard[1], heard.at(-1)], ["now wait", "now now", "ok100 bad"]);
+  assert.ok(heard.some((h) => h.startsWith("now50")), heard.join(" | "));
   assert.equal(percentOf("no numbers here"), null);
 });
 
@@ -138,4 +140,16 @@ test("a command ends when it ends, whatever it leaves running, and only silence 
   assert.equal((await sh("node slow.js", d, { timeout: 2000, most: 60000 })).ok, true);
   assert.equal((await sh("node slow.js", d, { timeout: 2000 })).late, true);
   assert.equal((await sh("node slow.js", d, { timeout: 60000, most: 1500 })).late, true);
+});
+
+test("checks run side by side, a build goes first, and what just passed on the same files isn't run again", async () => {
+  const d = repo({ "x.txt": "both" }), wait = (ms, tag) => `node -e "setTimeout(() => require('fs').appendFileSync('order', '${tag}'), ${ms})"`;
+  const t0 = Date.now();
+  const r = await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: wait(1500, "a") }, { name: "b", cmd: wait(1500, "b") }, { name: "build", cmd: wait(10, "B") }] });
+  // One after the other this took 3 seconds and more; side by side it takes as long as the slowest.
+  assert.ok(r.ok && Date.now() - t0 < 2900, `${Date.now() - t0} ms`);
+  assert.match(fs.readFileSync(path.join(d, "order"), "utf8"), /^B/);
+  const again = await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: wait(10, "A") }, { name: "c", cmd: 'node -e "process.exit(1)"' }], passed: [wait(10, "A")] });
+  assert.deepEqual(again.results.map((x) => x.name), ["c"]);
+  assert.doesNotMatch(fs.readFileSync(path.join(d, "order"), "utf8"), /A/);
 });
