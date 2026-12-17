@@ -2,7 +2,7 @@
 """MnM guard: host hooks that enforce what the skill text only asks for.
 
 Installed by `mnm install` for Claude Code, Codex and Gemini CLI. It acts only inside a project
-that has a `.mnm/` folder (or when the prompt mentions MnM), and stays quiet inside reviewer
+that has a `.mnm/` folder (a prompt that asks for MnM elsewhere is only kept for mnm_start), and stays quiet inside reviewer
 sessions (MNM_REVIEWER=1).
 
   guard.py session : loads the resume packet (goal, state, dead ends, next step) when a session starts or
@@ -244,9 +244,6 @@ def _mark_briefed(state: Path, sid: str) -> None:
     _edit(state / "session.json", change)
 
 
-INVITE = ("The user mentioned MnM. Only if they want research done with it (a proof, benchmark, experiment or study that has to be "
-          "right): call `mnm_start` first, it gives you the rules. No `mnm_*` tools in this session? Follow the mnm skill. If they talk "
-          "about MnM itself or mean the swarm, ignore this.")
 # Talk about the tool, or a request for the swarm. Nobody asks for research with these words.
 ABOUT_MNM = re.compile(r"\bswarm\b|\w[/\\]mnm\b|\bmnm[-/.\\]\w|\bmnm['\u2019]s\b|\b(ask|build with) mnm\b|"
                        r"\bmnm\s+(panel|repo\w*|hook\w*|guard|skill|code|version|release\w*|readme|docs|server|bug\w*|install\w*|updates?|itself|works?)\b|"
@@ -285,7 +282,7 @@ def on_prompt(payload: dict, state: Optional[Path]) -> Optional[str]:
     if not state:  # .mnm/ doesn't exist yet: keep the request that started it until mnm_start picks it up
         if rec:
             jsonl.write_json(pending_file(payload.get("cwd") or os.getcwd()), rec)
-        return INVITE if first_mention(sid) else None
+        return None  # the swarm's own hook (swarm/mnm/mention.mjs) points the agent at MnM; the research skill is asked for by name
     if rec:
         save_prompt(state, rec)
         ctx += f"\n(The user's message is recorded as {rec['id']}.)" if rec.get("by") != "agent" else ""
@@ -298,27 +295,9 @@ def on_prompt(payload: dict, state: Optional[Path]) -> Optional[str]:
     return ctx
 
 
-def first_mention(sid: str, forget: bool = False) -> bool:
-    """Outside an MnM project the rules are said once per chat, not at every mention of the name."""
-    if sid == "unknown":
-        return True
-    p = Path(mnmconfig.CONFIG_PATH).resolve().parent / "mentions.json"
-    told = _load(p, [])
-    told = told if isinstance(told, list) else []
-    known = sid in told
-    if known == forget:
-        told = [t for t in told if t != sid] + ([] if forget else [sid])
-        try:
-            jsonl.write_json(p, told[-300:])
-        except OSError:
-            pass
-    return not known
-
-
 def on_session(payload: dict, state: Optional[Path]) -> Optional[str]:
     """A new, resumed, cleared or just compacted context: what the work is about, from memory."""
     if not state:
-        first_mention(payload.get("session_id") or "unknown", forget=True)  # the context is new, so the rules are gone from it
         return None
     if bystander(payload, state):
         return None

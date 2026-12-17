@@ -1,6 +1,6 @@
-// `mnm` without arguments: looks at what is on this computer, sets up both tools as far as they fit, and ends with what
-// only the user can do. The one thing it asks, and only in a terminal,
-// is whether it may install a missing program. Every choice is left to the panel and to first use.
+// `mnm` without arguments: looks at what is on this computer, sets up the swarm as far as it fits, and ends with what
+// only the user can do. The research skill is deprecated: only `--research` adds it, and an install that is there stays as it is.
+// The one thing it asks, and only in a terminal, is whether it may install a missing program. Every choice is left to the panel and to first use.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -52,7 +52,8 @@ export function swarm(args) {
 const t3Version = async () => (await import("../swarm/frontend.mjs")).findT3().version;
 
 /**
- * The whole setup. `m` is what bin/mnm.mjs knows about the research skill; `io` is the outside world, which tests replace.
+ * The whole setup. `m` is what bin/mnm.mjs knows about the research skill, and `m.research` whether it was asked for;
+ * `io` is the outside world, which tests replace.
  * Returns true when at least one of the two tools works now.
  */
 export async function everything(m, io = {}) {
@@ -79,13 +80,14 @@ export async function everything(m, io = {}) {
     if (!found) missing.push(`${need.name}, for ${need.for}. ${cmd ? `Run: ${cmd}` : `Get it: ${need.page}`}`);
     return found;
   };
-  const python = await check("python", () => atLeast(m.python(), 3, 9));
+  const python = m.research && (await check("python", () => atLeast(m.python(), 3, 9)));
   // Without Node 22 nobody can look for T3 Code, so then that isn't called missing.
   const app = (await check("node", () => atLeast(node, 22, 0))) && (await check("t3", t3));
   if (app) await check("git", () => has("git", "--version"));
 
   let skill = false, notes = [];
-  if (!m.agents.length) console.log("Research skill: skipped. There is no Claude Code, Codex, Gemini CLI, Cursor, Antigravity or OpenCode here yet.");
+  if (!m.research) console.log(`Research skill: not added. It is deprecated; to add it anyway: ${m.cli} --research`);
+  else if (!m.agents.length) console.log("Research skill: skipped. There is no Claude Code, Codex, Gemini CLI, Cursor, Antigravity or OpenCode here yet.");
   else if (python) {
     console.log(`Adding the research skill to ${m.labels(m.agents)}`);
     notes = m.install((line) => { if (line.includes("NOT registered")) console.log(`  ${line.replace("[ok] ", "")}`); });
