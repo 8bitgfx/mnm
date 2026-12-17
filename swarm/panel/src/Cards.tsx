@@ -1,14 +1,14 @@
 // The one card under the swarm: a question, the latest news, or the result.
 import { ArrowUpIcon } from "lucide-react";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Answer } from "./Answer";
 import { Checking, soFar, useNow } from "./Checking";
 import { Simple, useSimple, View } from "./Simple";
 import { SpendLine } from "./Spend";
 import { api } from "./api";
-import { modelName, paletteOf } from "./brands";
-import { roleOf, workByModel } from "./cast";
+import { modelName } from "./brands";
+import { roleOf } from "./cast";
 import { endedEarly } from "./ended";
 import { whyNot } from "./failed";
 import { ownWords, plainLine, roughly } from "./plain";
@@ -118,8 +118,6 @@ function Result({ run, runId, early = false, onIssues }: { run: RunState; runId:
   const simple = useSimple();
   const { done, total } = jobCounts(run);
   const checks = run.gates.at(-1)?.results ?? [];
-  const work = workByModel(run);
-  const most = Math.max(1, ...work.map((w) => w.done + w.failed));
   const issues = issuesOf(run).length;
   const gaps = gapsOf(run).length;
   const branch = run.branch;
@@ -146,30 +144,6 @@ function Result({ run, runId, early = false, onIssues }: { run: RunState; runId:
             <b>{checks.length ? `${checks.filter((c) => c.ok).length}/${checks.length}` : "0"}</b>
             <span>Checks</span>
           </div>
-        </section>
-      ) : null}
-      {work.length ? (
-        <section className="m-card" aria-label="Who did the work">
-          <p style={{ fontWeight: 600 }}>Who did the work</p>
-          {work.map((w, i) => (
-            <div
-              key={w.model}
-              className="m-barrow"
-              style={{ "--i": i } as CSSProperties}
-              title={modelName(w.model)}
-            >
-              <AiLogo model={w.model} size={28} />
-              <div className="m-bar" style={{ width: `${((w.done + w.failed) / most) * 100}%` }}>
-                <i
-                  style={{
-                    width: `${(w.done / (w.done + w.failed)) * 100}%`,
-                    background: `linear-gradient(90deg, ${paletteOf(w.model).join(", ")})`,
-                  }}
-                />
-              </div>
-              <span>{w.done}</span>
-            </div>
-          ))}
         </section>
       ) : null}
       <div className="m-stackv">

@@ -289,16 +289,3 @@ export function headline(run: RunState, down: boolean, waking = false, starting 
     sub: n ? `${n} ${n === 1 ? "AI" : "AIs"} working` : "One moment.",
   };
 }
-
-/** Jobs per model, for the result chart. */
-export function workByModel(run: RunState) {
-  const by = new Map<string, { model: string; done: number; failed: number }>();
-  for (const j of run.jobs) {
-    if (!j.model) continue;
-    const row = by.get(j.model) ?? { model: j.model, done: 0, failed: 0 };
-    if (j.status === "done") row.done++;
-    else if (j.status === "failed") row.failed++;
-    by.set(j.model, row);
-  }
-  return [...by.values()].filter((r) => r.done + r.failed > 0).sort((a, b) => b.done - a.done);
-}

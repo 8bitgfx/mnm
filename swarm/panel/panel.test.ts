@@ -22,6 +22,9 @@ import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { arrange, NAME, type Scene } from "./src/seats";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
 import { between } from "./src/Stage";
+import { onStreamed, seeGoing } from "./src/celebrate";
+import { isNewEnd, outcomeOf, shouldNotify } from "./src/finish";
+import { burst } from "./src/Party";
 // @ts-expect-error plain JavaScript, without types
 import { crowd } from "./dev/crowd.mjs";
 import { canSend, sentText, stateOf } from "./src/reports";
@@ -748,4 +751,50 @@ describe("the library", () => {
     assert.deepEqual(linksOf(all[2]!, all).led.map((e) => e.id), ["n_3"]);
   });
   it("doesn't say the title twice", () => assert.equal(bodyOf(all[2]!, "Three parts\n\nFor: a login"), "For: a login"));
+});
+
+describe("the finish", () => {
+  const start: SwarmEvent = { at: t(0), type: "start", mode: "plan", goal: "Which one?" };
+  const good: SwarmEvent = { at: t(9), type: "end", ok: true, answer: { decision: "Use A.", claims: [{ text: "A is fast", state: "novel" }] } };
+  const stopped: SwarmEvent = { at: t(9), type: "end", ok: false, summary: "Stopped from the command line" };
+  it("is only for a job seen going on, and only once", () => {
+    const going = new Set(["a"]);
+    assert.deepEqual([isNewEnd("a", "end", going, []), isNewEnd("a", "end", going, ["a"]), isNewEnd("b", "end", going, []), isNewEnd("a", "said", going, [])], [true, false, false, false]);
+  });
+  it("cheers what went well, and says calmly what didn't", () => {
+    const won = outcomeOf(reduceEvents([start, good])), lost = outcomeOf(reduceEvents([start, stopped]));
+    assert.deepEqual([won.title, won.happy, lost.title, lost.happy], ["MnM: Decided", true, "MnM: Stopped", false]);
+    assert.match(won.text, /^Which one\?\n/);
+    assert.equal(outcomeOf(reduceEvents([{ ...start, goal: "x".repeat(300) }, good])).text.split("\n")[0]!.length, 90);
+  });
+  it("needs no notification when the job is in front of you", () => {
+    assert.deepEqual([shouldNotify(true, true, false), shouldNotify(true, true, true), shouldNotify(true, false, false), shouldNotify(false, true, false)], [true, false, false, false]);
+  });
+  it("throws the confetti out of the middle, mostly upwards", () => {
+    let n = 0;
+    const bits = burst(300, 200, ["red", "blue"], 40, () => (n = (n * 9301 + 49297) % 233280) / 233280);
+    assert.equal(bits.length, 40);
+    assert.ok(bits.every((b) => b.x === 150 && b.y === 100));
+    assert.ok(bits.filter((b) => b.vy < 0).length > 20);
+    assert.deepEqual([...new Set(bits.map((b) => b.color))], ["red", "blue"]);
+  });
+  it("a job that ends in front of you gets it once; an old one, a reload or switching never", () => {
+    useInspectorUi.setState({ celebrated: [], open: true, selectedRun: null, finish: { confetti: true, sound: false, notify: false } });
+    useInspectorData.setState({ runs: [{ id: "now", startedAt: t(0), goal: "Which one?" }, { id: "old", endedAt: t(1) }], party: null, starting: null });
+    seeGoing(useInspectorData.getState().runs);
+    onStreamed("old", good);
+    assert.equal(useInspectorData.getState().party, null, "an old job");
+    onStreamed("now", good);
+    const party = useInspectorData.getState().party;
+    assert.equal(party?.run, "now");
+    useInspectorData.getState().setParty(null);
+    onStreamed("now", good);
+    assert.equal(useInspectorData.getState().party, null, "only once");
+    assert.deepEqual(useInspectorUi.getState().celebrated, ["now"]);
+  });
+  it("remembers the last 50", () => {
+    useInspectorUi.setState({ celebrated: [] });
+    for (let i = 0; i < 60; i++) useInspectorUi.getState().celebrate(`r${i}`);
+    assert.deepEqual([useInspectorUi.getState().celebrated.length, useInspectorUi.getState().celebrated[0]], [50, "r10"]);
+  });
 });
