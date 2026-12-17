@@ -13,7 +13,7 @@ const PARTS = {
   Manager: ["split your part into jobs, and later see whether the part reaches its goal", "Writing code and fixing it yourself, running the checks (code does), style and other parts"],
   Helper: ["run the one experiment you were given", "Judging the answer, improving it, other experiments and fixing what you come across"],
   "Harsh test writer": ["write the hidden tests", "Building the feature, also as a draft, and planning it"],
-  Librarian: ["write down what is in the files you were given", "Judging them, planning, fixing and answering the goal"],
+  Librarian: ["write down what is in the files or notes you were given", "Judging them, planning, fixing and answering the goal"],
   Judge: ["say for each failure whether the test or the work is wrong", "Repairing it, looking for other mistakes and judging how it was built"],
   Reviewer: ["find mistakes in the finished work and show them", "Repairing them, building and redesigning"],
   Referee: ["find what is false or not as promised", "Repairing it, doing the work again and suggesting other ways"],

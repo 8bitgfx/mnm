@@ -7,8 +7,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { home } from "./config.mjs";
 import { jsonLines, readText } from "./files.mjs";
+import { research } from "./research.mjs";
 import { version } from "./runs.mjs";
 import { together } from "./share.mjs";
+import { topics } from "./topics.mjs";
 
 const hash = (s, n = 10) => crypto.createHash("sha256").update(s).digest("hex").slice(0, n);
 /** One line, no control characters, no tags that could close the fence around it. */
@@ -31,6 +33,7 @@ const now = () => new Date().toISOString();
 export const KINDS = {
   goal: "what the user wanted", decision: "decided", deadend: "tried, did not work", gotcha: "watch out", result: "how a run ended", open: "left open",
   plan: "a plan", experiment: "an experiment", work: "work that was done", source: "found by a Scout", mistake: "a mistake a review found",
+  finding: "found out", topic: "what is known about a subject",
   rule: "the user's rule", // see rules.mjs; every agent gets these in full, so recall leaves them out
 };
 
@@ -52,7 +55,7 @@ function keepText(root, full) {
   return print;
 }
 /** Everything there is to say about a note, or "" when its line says it all. */
-export const fullText = (root, n) => (/^[0-9a-f]{16}$/.test(n.full ?? "") ? readText(textFile(root, n.full)) : "");
+export const fullText = (root, n) => n.body ?? (/^[0-9a-f]{16}$/.test(n.full ?? "") ? readText(textFile(root, n.full)) : "");
 
 /**
  * n: { kind, text, why?, full?, files?, by, model?, run, proven, end?, from? }. `proven` is for what code or the user established.
@@ -86,8 +89,11 @@ export const dispute = (root, id, why, by) => append(root, { op: "dispute", id, 
 /** What earlier runs left unfinished, newest first. Reviewers get to see these, so only our own: what others shared could talk them round. */
 export const open = (root) => own(root).filter((n) => n.kind === "open").reverse();
 
-/** Every note that still stands, oldest first, with those that others shared in the repository (`shared`). */
-export const all = (root) => together(root);
+/** Every note that still stands, oldest first: ours, those that others shared in the repository (`shared`), what the research skill found out, and the pages that sort it all. */
+export function all(root) {
+  const notes = [...together(root), ...research(root)], when = (n) => n.at ?? "";
+  return [...notes, ...topics(root, notes)].sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0));
+}
 
 /** Only those of this computer. */
 export function own(root) {
@@ -116,12 +122,12 @@ const words = (s) => new Set((String(s).toLowerCase().match(/[\p{L}\p{N}_]{4,}/g
  * builders noted about it: that would be a way to talk them round.
  */
 const SEES = {
-  plan: ["goal", "decision", "deadend", "gotcha", "result"],
+  plan: ["goal", "decision", "deadend", "gotcha", "result", "finding", "experiment"],
   build: ["decision", "deadend", "gotcha"],
   judge: ["goal", "decision"],
 };
 /** What the library has for them on top of that. Nothing for those who judge: only what the user said. */
-const SHELF = { plan: ["plan", "experiment", "work", "source", "mistake", "open"], build: ["experiment", "work", "source", "mistake"], judge: [] };
+const SHELF = { plan: ["plan", "work", "source", "mistake", "open", "topic"], build: ["experiment", "finding", "work", "source", "mistake", "topic"], judge: [] };
 /** The one place that says who may see a note: in a brief, as a suggestion, or when they ask for it. Somebody unknown gets what a judge gets. */
 export function maySee(n, as, brief = false) {
   const who = Object.hasOwn(SEES, as ?? "") ? as : "judge";
@@ -146,7 +152,8 @@ const alike = (a, b) => { const few = Math.min(a.size, b.size); return few > 3 &
 /** The notes that matter for a job, best first, as text of at most `size` characters. */
 export const recall = (root, o) => recalled(root, o).map((x) => x.line).join("\n");
 /** The same with the id of each, so that nobody is pointed to what is in their brief already: [{ id, line }]. */
-export function recalled(root, { as, text = "", files = [], blobs = null, size = 1800, skipRun } = {}) {
+export function recalled(root, { as, text = "", files = [], blobs = null, size, skipRun } = {}) {
+  size ??= as === "plan" ? 3500 : 1800;
   const book = all(root).filter((n) => maySee(n, as, true) && n.run !== skipRun && stands(n, root));
   if (!book.length) return [];
   const want = words(`${text} ${files.join(" ")}`), mine = new Set(files.map(norm));
@@ -173,9 +180,9 @@ export function recalled(root, { as, text = "", files = [], blobs = null, size =
   let left = size;
   for (const { n, changed, words: mine } of order) {
     if (isAnswer(n) && n !== newest) continue; // a later answer took its place
-    if (as === "plan" && n.kind === "goal" && told.filter((t) => t.kind === "goal").length === 2) continue; // the rest is history
+    if (as === "plan" && n.kind === "goal" && told.some((t) => t.kind === "goal")) continue; // the rest is history
     if (told.some((t) => t.kind === n.kind && alike(t.words, mine))) continue;
-    const line = asLine(n, changed, as === "build");
+    const line = asLine(n, changed, as);
     if (line.length + 1 > left) continue;
     left -= line.length + 1;
     out.push({ id: n.id, line });
@@ -185,10 +192,11 @@ export function recalled(root, { as, text = "", files = [], blobs = null, size =
   return out;
 }
 
-/** A builder also gets the note's id, to say which one is wrong. */
-function asLine(n, changed, withId) {
+/** With its id, to open it or say that it is wrong. A planner gets more notes and less of each. */
+function asLine(n, changed, as) {
+  const withId = as !== "judge", cut = (s, plan) => (as === "plan" ? flat(s, plan) : s);
   const tags = [isAnswer(n) ? "what an earlier council thought, so judge it anew" : KINDS[n.kind], n.seen > 1 && `${n.seen} runs`, !n.proven && "unchecked", n.shared && "from the repo", withId && n.id].filter(Boolean).join(", ");
-  const why = n.why ? ` Why: ${n.why}` : "", wrong = n.disputed ? ` BUT someone found this wrong: ${n.disputed}` : "";
+  const why = n.why ? ` Why: ${cut(n.why, 160)}` : "", wrong = n.disputed ? ` BUT someone found this wrong: ${n.disputed}` : "";
   const files = n.files.length ? ` (${n.files.slice(0, 3).join(", ")}${changed ? "; changed since, check first" : ""})` : "";
-  return `- [${tags}] ${n.text}${why}${wrong}${files} ${n.at.slice(0, 10)}`;
+  return `- [${tags}] ${cut(n.text, 260)}${why}${wrong}${files} ${n.at.slice(0, 10)}`;
 }

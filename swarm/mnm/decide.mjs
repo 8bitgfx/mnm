@@ -240,6 +240,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     const sure = ok && !unproven.length;
     jot({ kind: "decision", text: d.decision, why: clip(`${d.why}${sure ? "" : ` Not shown: ${[...wrong, ...open.map((c) => c.text), ...unproven].join("; ")}`}`, 600), by: "the council", proven: sure, model: lead.m.id,
       ...E.answer({ goal, answer, unproven, ok, sure }), from: N.own(root).filter((n) => n.run === id && ["goal", "source", "experiment"].includes(n.kind)).map((n) => n.id) });
+    for (const f of E.findings({ goal, claims })) jot({ ...f, from: [N.idOf("goal", N.flat(goal, 400))] });
     try { const first = folder(root) === "none"; if (share(root, root, id)) notes.push(`New notes are in ${FOLDER}. They go along with your next commit.${first ? ` ${FIRST}` : ""}`); } catch (e) { notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
     log({ type: "phase", phase: "done", plain: "Finished." });
     log({ type: "end", ...out, plain: `${sure ? "" : ok ? "Not everything is confirmed yet. " : "Part of this did not hold. "}${simple?.answer ?? d.decision}` });

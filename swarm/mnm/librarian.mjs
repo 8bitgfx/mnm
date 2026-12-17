@@ -1,5 +1,6 @@
-// The Librarian: reads what the team had to read, so that the next one gets a short card instead. A cheap model, next to the real work. Nobody
-// waits for it to begin, and without it everything goes on as before. Part of the workflow: it uses the globals that T3 sets.
+// The Librarian keeps the library useful for whoever comes next: a card for each long file the team had to read, and what was found out sorted
+// by subject. A cheap model, next to the real work. Nobody waits for it to begin, and without it everything goes on as before.
+// Part of the workflow: it uses the globals that T3 sets.
 import * as B from "./briefs.mjs";
 import { keep, pageOf, wanted } from "./cards.mjs";
 import { jsonLines, readText } from "./files.mjs";
@@ -7,11 +8,15 @@ import { blobs } from "./repo.mjs";
 import { part } from "./roles.mjs";
 import { note, runFile } from "./runs.mjs";
 import * as Shape from "./schemas.mjs";
+import { keepTopics, numbered, unsorted } from "./topics.mjs";
 
 const LEAST = 3; // fewer files than this aren't worth somebody's start
+const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 
 /** `pick(name)` returns a model or null. `dir`: the project as it was when the run began. */
-export const librarian = ({ run, goal, root, dir, project, workspace, code, pick }) => Effect.gen(function* () {
+export const librarian = (o) => Effect.all([files(o), subjects(o)], { concurrency: 2 });
+
+const files = ({ run, goal, root, dir, project, workspace, code, pick }) => Effect.gen(function* () {
   const asked = yield* code("files for the library", async () => {
     const threads = jsonLines(readText(runFile(run))).filter((e) => e.thread && ["thread", "said"].includes(e.type)).map((e) => e.thread);
     try { return await wanted(root, dir, await blobs(dir), [...new Set(threads)]); } catch { return []; }
@@ -25,6 +30,22 @@ export const librarian = ({ run, goal, root, dir, project, workspace, code, pick
   yield* code("file cards", async () => {
     let n = 0;
     try { if (r.outcome === "done") n = keep(root, dir, await blobs(dir), asked, r.value); } catch {} // a full disk is no reason to fail a run
-    note(run, { type: "cards", who: "Librarian", model: m.id, thread: r.thread?.threadId, files: n, plain: n ? `The Librarian summed up ${n} ${n === 1 ? "file" : "files"}, so nobody has to read all of ${n === 1 ? "it" : "them"} again.` : "The Librarian has nothing new for the library." });
+    note(run, { type: "cards", who: "Librarian", model: m.id, thread: r.thread?.threadId, files: n, plain: n ? `The Librarian summed up ${many(n, "file", "files")}, so nobody has to read all of ${n === 1 ? "it" : "them"} again.` : "The Librarian has nothing new for the library." });
+  });
+});
+
+const subjects = ({ run, root, project, workspace, code, pick }) => Effect.gen(function* () {
+  const { asked, pages, ids } = yield* code("notes to sort", async () => {
+    try { const asked = unsorted(root); return { asked, ...numbered(root, asked) }; } catch { return { asked: [] }; }
+  });
+  if (!asked.length) return;
+  const m = yield* pick("pick librarian for notes");
+  if (!m) return;
+  const brief = B.ours(B.sorting({ notes: asked, pages }) + part("Librarian"));
+  const r = yield* T3.agent.try("librarian sorts", { project, model: m.model, title: "Librarian", brief, returns: Shape.Topics, timeout: "8 minutes", workspace });
+  yield* code("subjects", async () => {
+    let n = 0;
+    try { if (r.outcome === "done") n = keepTopics(root, asked, ids, r.value.topics); } catch {}
+    note(run, { type: "cards", who: "Librarian", model: m.id, thread: r.thread?.threadId, files: 0, notes: n ? asked.length : 0, plain: n ? `The Librarian sorted ${many(asked.length, "note", "notes")} into ${many(n, "subject", "subjects")}.` : "The Librarian could not sort the notes this time." });
   });
 });

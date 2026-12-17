@@ -173,7 +173,7 @@ export function rank(x, text, { files = [], ok = () => true } = {}) {
 
 // ---- what is worth a word
 
-const LEAST = 0.42;
+const LEAST = 0.36;
 /**
  * At most `n` things that may matter to whoever wrote `text`, or works on `files`: [{ key, title, sure }]. Pure.
  * x: the index. reader: { seen: what they read, were told or were pointed to (a Set of keys), ignored: how many suggestions they left closed }.

@@ -28,6 +28,7 @@ import * as R from "./mnm/repo.mjs";
 import { choose, kindOf, menu, rank } from "./mnm/router.mjs";
 import { forJob as cardsFor, forPlan } from "./mnm/cards.mjs";
 import { forJob } from "./mnm/contract.mjs";
+import { subjects } from "./mnm/topics.mjs";
 import { librarian } from "./mnm/librarian.mjs";
 import { part, roleOf, strayed } from "./mnm/roles.mjs";
 import { rules as standingRules, spoken } from "./mnm/rules.mjs";
@@ -222,7 +223,7 @@ const swarm = Effect.fn(function* (payload, run) {
       if (o.after || as === "question") return { heard, titles: [] };
       return { heard, titles: await welcome(name, { who: label, as: as === "judge" ? "judge" : "plan", had: start.had[o.book ?? "plan"], text: o.need === "quick" ? "" : goal }) };
     });
-    const first = o.after ? "" : o.need === "quick" ? part(label) + B.rules(start.rules, as) + B.background((start.notes ?? payload.notes)?.slice(0, 3000)) : standing(as, name, label) + (as === "work" ? yield* code(`project ${name}`, async () => (roleOf(label) === "Helper" ? cardsFor(root, await R.blobs(main.dir), brief) : forPlan(root, await R.blobs(main.dir), goal))) : "") + B.notebook(start.book[o.book ?? "plan"]) + B.shelf(titles) + (judging || label.endsWith(" manager") ? "" : B.background(start.notes ?? payload.notes));
+    const first = o.after ? "" : o.need === "quick" ? part(label) + B.rules(start.rules, as) + B.background((start.notes ?? payload.notes)?.slice(0, 3000)) : standing(as, name, label) + (as === "work" ? yield* code(`project ${name}`, async () => (roleOf(label) === "Helper" ? cardsFor(root, await R.blobs(main.dir), brief) : forPlan(root, await R.blobs(main.dir), goal) + subjects(root))) : "") + B.notebook(start.book[o.book ?? "plan"]) + B.shelf(titles) + (judging || label.endsWith(" manager") ? "" : B.background(start.notes ?? payload.notes));
     const limit = o.timeout ?? "30 minutes"; // a safety net. Nobody is told, because a limit invites them to fill it
     const text = brief + first + B.told(heard) + (config.plain && !o.say && o.need !== "quick" ? B.SAY : "");
     const anew = o.after ? B.takeOver(o.after.anew, o.after.value, text) : text; // for a model that has to take over
@@ -683,7 +684,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const m = yield* pick("breaker", "manager", { ...how, who });
     // What was said since the plan was made wins over the plan, also for the tests.
     const heard = yield* code("told breaker", async () => { await welcome("breaker", { who, as: "judge", had: start.had.judge }); return told(id, who, true); });
-    const brief = B.breaker({ goal, contract, acceptance, checks: start.checks }) + standing("judge", "breaker", who) + B.notebook(start.book.judge) + B.told(heard);
+    const brief = B.breaker({ goal, contract, acceptance, checks: start.checks }) + standing("judge", "breaker", who) + (yield* code("project breaker", async () => cardsFor(root, await R.blobs(main.dir), contract))) + B.notebook(start.book.judge) + B.told(heard);
     // Not from the work itself: that grows meanwhile, and whoever takes over must not see it either.
     const from = yield* code("branch start", () => R.mark(root, id, start.base));
     const see = (anew) => ({

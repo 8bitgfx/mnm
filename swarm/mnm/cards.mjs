@@ -1,5 +1,5 @@
 // The library's file cards: what is in a file that agents keep opening, so that the next one needn't read it all. The Librarian, a cheap
-// model, writes them (librarian.mjs). Code picks the files, drops what isn't in them, finds the lines, and shows a card only while its file is unchanged.
+// model, writes them (librarian.mjs). Code picks the files, finds the lines, marks what it can't find, and shows a card only while its file is unchanged.
 import fs from "node:fs";
 import path from "node:path";
 import { readJson } from "./files.mjs";
@@ -35,10 +35,13 @@ const lineOf = (lines, name) => {
   const word = new RegExp(`(^|[^\\w$])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\w$])`), found = lines.flatMap((l, i) => (word.test(l) ? [i] : []));
   return (found.find((i) => /\b(?:function|def|class|const|let|fn|func|struct|interface|type|enum)\b|^#+ |\(\)\s*\{/.test(lines[i])) ?? found[0] ?? -1) + 1;
 };
-/** Everything in `backticks` has to be in the file. */
-const real = (text, words) => [...words.matchAll(/`([^`]+)`/g)].every((m) => text.includes(m[1].replace(/\(.*\)$/, "")));
+/** The words, and which names in `backticks` the file doesn't have. They may still be right: a name from another file, or one put together while it runs. So it is said, not thrown away. */
+const marked = (text, words, n) => {
+  const odd = [...String(words ?? "").matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((w) => !text.includes(w.replace(/\(.*\)$/, "")));
+  return flat(words, n) + (odd.length ? ` (not in this file: ${flat(odd.join(", "), 80)})` : "");
+};
 
-/** Keeps what the Librarian wrote, as far as the files bear it out. Returns how many cards are new. */
+/** Keeps what the Librarian wrote, and marks what the files don't show. Returns how many cards are new. */
 export function keep(root, dir, blobs, asked, { cards = [], page = "" }) {
   const store = load(root), named = new Set(asked.map((a) => a.file));
   let n = 0;
@@ -46,16 +49,15 @@ export function keep(root, dir, blobs, asked, { cards = [], page = "" }) {
     if (!named.has(c.file) || !blobs[c.file]) continue;
     let text;
     try { text = fs.readFileSync(path.join(dir, c.file), "utf8"); } catch { continue; }
-    const lines = text.split("\n"), what = flat(c.what, 300);
-    const parts = (c.parts ?? []).filter((p) => real(text, p.does)).map((p) => ({ name: flat(p.name.replace(/\(.*\)$|`/g, ""), 80), does: flat(p.does, 160) }))
-      .map((p) => ({ ...p, line: lineOf(lines, p.name) })).filter((p) => p.line).slice(0, 14);
-    if (!what || !real(text, what)) continue;
-    store.files[c.file] = { blob: blobs[c.file], lines: lines.length, what, parts, careful: c.careful && real(text, c.careful) ? flat(c.careful, 240) : "", seen: (store.files[c.file]?.seen ?? 0) + (asked.find((a) => a.file === c.file)?.n ?? 1), at: new Date().toISOString() };
+    const lines = text.split("\n"), what = marked(text, c.what, 300);
+    const parts = (c.parts ?? []).slice(0, 14).map((p) => ({ name: flat(p.name.replace(/\(.*\)$|`/g, ""), 80), does: marked(text, p.does, 160) })).filter((p) => p.name)
+      .map((p) => ({ ...p, line: lineOf(lines, p.name) }));
+    if (!what) continue;
+    store.files[c.file] = { blob: blobs[c.file], lines: lines.length, what, parts, careful: c.careful ? marked(text, c.careful, 240) : "", seen: (store.files[c.file]?.seen ?? 0) + (asked.find((a) => a.file === c.file)?.n ?? 1), at: new Date().toISOString() };
     n++;
   }
-  // A line that names a file nobody can find is worse than none.
-  const there = (l) => [...l.matchAll(/`([\w./-]+\.\w+)`/g)].every((m) => blobs[m[1]] || Object.keys(blobs).some((f) => f.endsWith(`/${m[1]}`)));
-  const said = page.split("\n").map((l) => flat(l, 300)).filter((l) => l && there(l)).join("\n").slice(0, 1800);
+  const gone = (l) => [...l.matchAll(/`([\w./-]+\/[\w.-]+\.\w+)`/g)].map((m) => m[1]).filter((f) => !blobs[f] && !Object.keys(blobs).some((x) => x.endsWith(`/${f}`)));
+  const said = page.split("\n").map((l) => flat(l, 300)).filter(Boolean).map((l) => `${l}${gone(l).length ? ` (not in the repo: ${gone(l).join(", ")})` : ""}`).join("\n").slice(0, 2400);
   if (said) store.page = said;
   store.files = Object.fromEntries(Object.entries(store.files).filter(([f]) => blobs[f]).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, KEEP));
   fs.mkdirSync(path.dirname(at(root)), { recursive: true });
@@ -66,11 +68,11 @@ export function keep(root, dir, blobs, asked, { cards = [], page = "" }) {
 }
 
 export const pageOf = (root) => load(root).page;
-const show = (file, c) => [`${file} (${c.lines} lines): ${c.what}`, ...c.parts.map((p) => `  ${p.line} ${p.name}: ${p.does}`), c.careful && `  Careful: ${c.careful}`].filter(Boolean).join("\n");
+const show = (file, c) => [`${file} (${c.lines} lines): ${c.what}`, ...c.parts.map((p) => `  ${p.line || "(no such name found)"} ${p.name}: ${p.does}`), c.careful && `  Careful: ${c.careful}`].filter(Boolean).join("\n");
 /** One card in full, or "" when there is none for the file as it is now. */
 export const card = (root, blobs, file) => { const c = load(root).files[file]; return c && c.blob === blobs[file] ? show(file, c) : ""; };
 
-const HEAD = "(a cheap AI wrote this and code checked the names, so look at the line itself before something hangs on it)";
+const HEAD = "(a cheap AI wrote this, and code marked the names it could not find, so look at the line itself before something hangs on it)";
 /** For whoever plans: what the project is, and which files do what. "" without any. */
 export function forPlan(root, blobs, goal) {
   const { page, files } = load(root), good = Object.entries(files).filter(([f, c]) => c.blob === blobs[f]);
