@@ -169,6 +169,8 @@ export interface EndEvent extends Base {
   readonly type: "end";
   readonly branch?: string;
   readonly ok?: boolean;
+  /** Nothing had to be built. */
+  readonly idle?: boolean;
   /** Only when it ended early: T3 Code's word for how, such as "cancelled". */
   readonly outcome?: string;
   readonly summary?: unknown;

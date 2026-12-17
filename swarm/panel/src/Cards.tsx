@@ -134,18 +134,20 @@ function Result({ run, runId, early = false, onIssues }: { run: RunState; runId:
         </section>
       ) : null}
       <SpendLine runId={runId} time={roughly(elapsedSeconds(run, 0))} />
-      <section className="m-card m-tiles two" aria-label="Result">
-        <div>
-          <b>
-            {done}/{total}
-          </b>
-          <span>Jobs</span>
-        </div>
-        <div>
-          <b>{checks.length ? `${checks.filter((c) => c.ok).length}/${checks.length}` : "0"}</b>
-          <span>Checks</span>
-        </div>
-      </section>
+      {total || checks.length ? (
+        <section className="m-card m-tiles two" aria-label="Result">
+          <div>
+            <b>
+              {done}/{total}
+            </b>
+            <span>Jobs</span>
+          </div>
+          <div>
+            <b>{checks.length ? `${checks.filter((c) => c.ok).length}/${checks.length}` : "0"}</b>
+            <span>Checks</span>
+          </div>
+        </section>
+      ) : null}
       {work.length ? (
         <section className="m-card" aria-label="Who did the work">
           <p style={{ fontWeight: 600 }}>Who did the work</p>

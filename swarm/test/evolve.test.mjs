@@ -11,13 +11,13 @@ test("a run becomes numbers that say nothing about the project", () => {
   const job = (state, min, name = "Secret shop login") => ({ at: at(min), type: "job", job: name, label: name, state });
   const m = measure([
     { at: at(0), type: "start", mode: "build", project: "/p/secret-shop", goal: "Secret shop", version: "abc1234" }, { at: at(0), type: "phase", phase: "plan", size: "normal" },
-    { at: at(0), type: "thinking", who: "Scout" }, { at: at(4), type: "said", who: "Scout" },
+    { at: at(0), type: "thinking", who: "Scout" }, { at: at(4), type: "said", who: "Scout", strayed: 2 },
     { at: at(5), type: "debate", from: "Scout", to: "Lead", stance: "dispute" }, { at: at(5), type: "debate", from: "Scout", to: "Lead", stance: "agree" },
     { at: at(6), type: "debate", from: "Lead", to: "Scout", stance: "agree" },
     job("working", 7), job("retrying", 8), job("done", 9), job("done", 9, "Second secret"),
     { at: at(10), type: "gate", name: "build", ok: false }, { at: at(12), type: "gate", name: "build1", ok: true }, { at: at(20), type: "end", ok: true },
   ], { agents: [{ who: "Secret shop login", usd: 2 }, { who: "Scout", usd: 1 }], total: { usd: 3 } });
-  assert.deepEqual(m.roles.Scout, { turns: 1, minutes: 4, usd: 1, raised: 1, taken: 1 });
+  assert.deepEqual(m.roles.Scout, { turns: 1, minutes: 4, usd: 1, raised: 1, taken: 1, strayed: 1 });
   assert.equal(m.roles.Worker.usd, 2);
   assert.deepEqual([m.minutes, m.held, m.usd, m.jobs, m.atOnce, m.lost, m.gates, m.gatesFailed], [20, true, 3, 2, 1, 0, 2, 1]);
   assert.doesNotMatch(JSON.stringify(m), /secret/i);

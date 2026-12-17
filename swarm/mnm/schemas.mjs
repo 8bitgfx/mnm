@@ -10,7 +10,7 @@ const talk = (fields) => S.Struct({ ...fields, plain: maybe(Text) });
 // ---- The council ----
 
 const Stance = S.Literals(["agree", "dispute", "refine"]);
-export const Dispatch = talk({ size: S.Literals(["small", "normal", "large"]), why: Text, search: maybe(S.Boolean), reasoning: S.Literals(["low", "medium", "high", "max"]) });
+export const Dispatch = S.Struct({ size: S.Literals(["small", "normal", "large"]), why: Text, search: maybe(S.Boolean), reasoning: S.Literals(["low", "medium", "high", "max"]) });
 /** One turn of the Questioner: his next question, or the end of the talk. */
 export const Ask = talk({ tests: maybe(Text), question: maybe(Text), where: maybe(Text), choices: maybe(list(Text)), weak: maybe(Text) });
 export const Reply = talk({ answer: Text });
@@ -24,7 +24,7 @@ const Task = S.Struct({
   difficulty: S.Literals(["easy", "medium", "hard"]), model: Text,
 });
 const planned = {
-  summary: Text, contract: Text, acceptance: list(Text),
+  summary: Text, contract: Text, acceptance: list(Text), already: maybe(Text),
   lanes: list(S.Struct({ id: Text, title: Text, goal: Text, manager: Text, tasks: list(Task) })),
   way: maybe(Text), leave: maybe(list(S.Struct({ step: S.Literals(["manager check", "hidden tests"]), why: Text }))),
   measure: maybe(S.Struct({ command: Text, better: S.Literals(["higher", "lower"]), files: list(Text), target: maybe(S.Number) })),

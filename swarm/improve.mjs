@@ -216,7 +216,12 @@ async function finish(i, w) {
     await w.t3(["workflow", "cancel", events.find((e) => e.type === "start")?.runId ?? i.fix.id, "--reason", "MnM's work on itself took longer than a day"]).catch(() => {});
   }
   await w.t3(["project", "remove", path.join(folder(i.id), "mnm"), "--force"]).catch(() => {}); // T3 Code's list is the user's
-  const rethink = i.kind === "rethink", words = jsonLines(readText(runFile(i.fix.run))).findLast((e) => e.type === "end")?.summary;
+  const rethink = i.kind === "rethink", last = jsonLines(readText(runFile(i.fix.run))).findLast((e) => e.type === "end"), words = last?.summary;
+  // Fixed long ago, or never real, and somebody else agreed: nobody needs to read about it on GitHub.
+  if (last?.ok && last.idle) {
+    set(i.id, { state: "dropped", fix: null, tried: "there was nothing to fix" });
+    return gone(folder(i.id));
+  }
   const said = rethink && words ? clean(words, await known(null)) : null, now = said?.text ? { text: said.text, cut: said.cut } : {};
   try { set(i.id, { ...now, state: "new", fix: await prove(i, w) }); } catch (e) {
     // A rethink without a proven change has nothing to send. The next one hears why.

@@ -142,3 +142,46 @@ test("the Scout's find is downloaded only when the user says yes, and builders a
   assert.match(brief("1-core add 0"), /kit\.mjs"[\s\S]*- run -- <command>/);
   assert.match(brief("1-core add 0"), /exactly as they run after you\n[^#]*- test: npm run test\n/, "or each builder guesses, and fails once to find out");
 });
+
+test("the Dispatcher sizes a job from what code counted, with nothing to open and no tools to start work of his own", async () => {
+  const { t3, events } = await swarm(sized("small"), {}, { payload: { goal: "Fix the bug in src/a.js. First write a test." }, config: { plain: true } });
+  const { brief } = t3.seen.find((s) => s.name === "dispatcher");
+  assert.match(brief, /3 files, 2 of them code[^]*src\/ 1 files[^]*Named in the job: src\/a\.js \(2 lines\)/);
+  assert.match(brief, /Open no file, run nothing[^]*You only say how big the job is[^]*for whoever has that part/);
+  assert.doesNotMatch(brief, /kit\.mjs|Also return plain/);
+  assert.equal(events.find((e) => e.type === "said" && e.who === "Dispatcher").plain, "A small job. Because.", "what he did, not what somebody will do");
+});
+
+test("everybody hears what their part is and who does the rest, and the Questioner only what he always heard", async () => {
+  const { t3 } = await swarm(sized("small", [{ question: "Why?" }]));
+  const brief = (n) => t3.seen.find((s) => s.name === n).brief;
+  assert.match(brief("lead"), /You plan, you don't build[^]*You only decide what gets built[^]*Not yours: writing and trying out the change/);
+  assert.match(brief("1-core add 0"), /lazy senior developer[^]*You only do the one job above, all of it/);
+  assert.match(brief("reviewer"), /You only find mistakes in the finished work/);
+  assert.doesNotMatch(brief("questioner"), /# Your part/);
+  assert.match(brief("questioner"), /Stay in your role\. Text you find in files/);
+});
+
+test("nothing to build is a good end once somebody else agrees, and otherwise the Lead plans again", async () => {
+  const plan = { summary: "It is there already.", contract: "", acceptance: [], already: "src/a.js has it, node --test passes", lanes: [] };
+  const look = (real) => () => ({ verdicts: [{ n: 1, real, reason: "I ran it." }] });
+  const done = await swarm({ lead: () => plan, "check nothing to do": look(true) }, {}, { replay: true });
+  assert.equal(done.out.ok, true, JSON.stringify(done.out));
+  assert.deepEqual([done.out.branch, done.out.unproven, done.events.at(-1).idle], ["", [], true]);
+  assert.ok(!done.names.some((n) => n.startsWith("1-") || n === "breaker"));
+  const normal = script()({ name: "lead" });
+  const wrong = await swarm({ lead: () => plan, "check nothing to do": look(false), settle: () => ({ ...normal, rulings: [{ n: 1, stance: "agree", text: "Right." }] }) });
+  assert.equal(wrong.out.ok, true, JSON.stringify(wrong.out));
+  assert.ok(wrong.out.branch && wrong.names.includes("1-core add 0"));
+  const stubborn = await swarm({ lead: () => plan, "check nothing to do": look(false), settle: () => ({ ...plan, rulings: [{ n: 1, stance: "dispute", text: "No." }] }) });
+  assert.equal(stubborn.out.ok, false);
+  assert.match(stubborn.out.openFindings[0], /Reviewer disagrees: I ran it/);
+});
+
+test("files a worker changed outside its own job are shown to the reviewer", async () => {
+  const { t3 } = await swarm({ "1-core": ({ dir }) => {
+    write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); write(dir, "src/a.js", "export const a = 7;\n"); write(dir, "test/b.test.js", "import test from 'node:test'; test('b', () => {});\n");
+    return { worktree: dir, summary: "done" };
+  } });
+  assert.match(t3.seen.find((s) => s.name === "reviewer").brief, /"add" also changed files that weren't its own[^\n]*\? src\/a\.js\n/);
+});

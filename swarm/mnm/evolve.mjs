@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import { jsonLines, readText } from "./files.mjs";
 import { ownWork } from "./privacy.mjs";
+import { roleOf } from "./roles.mjs";
 import { runFile, runsDir } from "./runs.mjs";
 import { spend } from "./spend.mjs";
 
@@ -12,21 +13,18 @@ export const LEAST = 3;
 /** What the one who built MnM says to every model that looks at it. */
 export const FREE = `"You're smarter than the system I've built. Don't preserve it out of politeness."`;
 
-const ROLES = ["Questioner", "Dispatcher", "Scout", "Lead", "Referee", "Judge", "Harsh test writer", "Explainer"];
-/** A job is called after what it builds, and that is the project's business. Here it is only a worker. */
-const roleOf = (who) => ROLES.find((r) => r === who) ?? (/^Reviewer/.test(who) ? "Reviewer" : /^Helper/.test(who) ? "Helper" : / manager$/.test(who) ? "Manager" : "Worker");
-
 /** One finished run as numbers, from its log. Null when it didn't end. `used`: what spend() says. */
 export function measure(events, used = null) {
   const start = events.find((e) => e.type === "start"), end = events.findLast((e) => e.type === "end");
   if (!start || !end) return null;
-  const roles = {}, of = (who) => (roles[roleOf(who)] ??= { turns: 0, minutes: 0, usd: 0, raised: 0, taken: 0 }), since = new Map(), jobs = new Map();
+  const roles = {}, of = (who) => (roles[roleOf(who)] ??= { turns: 0, minutes: 0, usd: 0, raised: 0, taken: 0, strayed: 0 }), since = new Map(), jobs = new Map();
   for (const e of events) {
     const at = Date.parse(e.at);
     if (e.type === "thinking") since.set(e.who, since.get(e.who) ?? at);
     if (e.type === "said" && since.has(e.who)) { const r = of(e.who); r.turns++; r.minutes += (at - since.get(e.who)) / 60000; since.delete(e.who); }
+    if (e.type === "said" && e.strayed) of(e.who).strayed++;
     if (e.type === "debate" && e.to === "Lead" && e.stance !== "agree") of(e.from).raised++;
-    if (e.type === "debate" && e.from === "Lead" && e.stance !== "dispute" && ROLES.concat("Reviewer", "Helper").includes(roleOf(e.to)) && roleOf(e.to) !== "Lead") of(e.to).taken++;
+    if (e.type === "debate" && e.from === "Lead" && e.stance !== "dispute" && !["Lead", "Manager", "Worker"].includes(roleOf(e.to))) of(e.to).taken++;
     if (e.type === "job" && e.state !== "working") jobs.set(e.job, [...(jobs.get(e.job) ?? []), e.state]);
   }
   for (const a of used?.agents ?? []) of(a.who).usd += a.usd ?? 0;
@@ -68,11 +66,11 @@ export async function numbers(runs = ended().slice(0, MOST)) {
     r.jobs ? `, ${r.jobs} jobs (${r.atOnce} right at once, ${r.lost} lost)` : ""}${r.gates ? `, checks of the whole failed ${r.gatesFailed} of ${r.gates} times` : ""}`);
   const sum = new Map();
   for (const r of all) for (const [who, x] of Object.entries(r.roles)) {
-    const s = sum.get(who) ?? { runs: 0, turns: 0, minutes: 0, usd: 0, raised: 0, taken: 0 };
-    s.runs++; for (const k of ["turns", "minutes", "usd", "raised", "taken"]) s[k] += x[k];
+    const s = sum.get(who) ?? { runs: 0, turns: 0, minutes: 0, usd: 0, raised: 0, taken: 0, strayed: 0 };
+    s.runs++; for (const k of ["turns", "minutes", "usd", "raised", "taken", "strayed"]) s[k] += x[k];
     sum.set(who, s);
   }
   const roles = [...sum].sort((a, b) => b[1].usd - a[1].usd || b[1].minutes - a[1].minutes).map(([who, s]) =>
-    `- ${who}: in ${s.runs} runs, ${s.turns} turns, ${n(s.minutes)} min, worth $${s.usd.toFixed(2)}${s.raised ? `; raised ${s.raised} points, the Lead changed something for ${s.taken}` : ""}`);
+    `- ${who}: in ${s.runs} runs, ${s.turns} turns, ${n(s.minutes)} min, worth $${s.usd.toFixed(2)}${s.raised ? `; raised ${s.raised} points, the Lead changed something for ${s.taken}` : ""}${s.strayed ? `; wrote code in ${s.strayed} turns, which is not its part` : ""}`);
   return `The last ${all.length} runs, newest first:\n${each.join("\n")}\n\nEach role over those runs:\n${roles.join("\n")}`;
 }

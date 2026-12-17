@@ -11,7 +11,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `start` | `mode` (`plan`, `build`), `steps` (the stages this run goes through), `goal, project, branch, runId` (T3 workflow run id), `version` (the commit of MnM) |
 | `phase` | `phase`: `questions`, `plan`, `build`, `join`, `test`, `review`, `done`. The `plan` phase adds `size` (`small`, `normal`, `large`) and `why` |
 | `thinking` | `who, model`. Someone started work; their `said` follows |
-| `said` | `who` (Questioner, Dispatcher, Scout, Lead, Reviewer, Referee, Judge, Harsh test writer, "<part> manager"), `role` (`council` or `manager`), `model, ok, text` (string or object), `thread?, quiet?` (shown elsewhere already) |
+| `said` | `who` (Questioner, Dispatcher, Scout, Lead, Reviewer, Referee, Judge, Harsh test writer, "<part> manager"), `role` (`council` or `manager`), `model, ok, text` (string or object), `thread?, quiet?` (shown elsewhere already), `strayed?` (how many files of code it wrote, although its role writes none) |
 | `draft` | `decision, why`. Plan mode: the Lead's answer so far, while others test it |
 | `debate` | `from, to, stance` (`agree`, `dispute`, `refine`), `about, text` |
 | `thread` | `step, thread`. The T3 thread of a step, added by the server as soon as its agent started |
@@ -27,7 +27,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `job` | `job` (unique), `lane` (a lane id or `council`), `label, model, difficulty, state` (`working`, `retrying`, `done`, `failed`), `text, seconds?, thread?, why?` (why this model) |
 | `checks` | `name, checks: [{ name, state` (`wait`, `now`, `ok`, `bad`)`, percent? }]`. How far the checks of the finished work are, each time that changes. A `gate` with the same name follows |
 | `gate` | `name, ok, results: [{ name, ok, known?, cmd?, said?, failing?, skipped?, excused? }], problem?`. `known`: it failed before this work too. `skipped`: how many tests did not run here. `excused`: hidden tests that failed and were ruled wrong |
-| `end` | `branch, ok, summary` (why, when it ended early), `outcome?` (only then: T3 Code's word, such as `cancelled`), size, checks, unfinished, droppedTests, openFindings, notes, unproven, score?: { before, after, tries }`. In plan mode `branch` is empty and there is `answer: { decision, why, claims: [{ text, state, mark, how }], rejected: [{ option, why }], unsure, next, proof? }`; `state` is `checked`, `wrong` or `unsure`; `mark` says it in words, such as "measured once, not confirmed by anyone else" or "only argued, not tested" |
+| `end` | `branch, ok, summary` (why, when it ended early), `idle?` (a build that found nothing to build; `branch` is empty), `outcome?` (only then: T3 Code's word, such as `cancelled`), size, checks, unfinished, droppedTests, openFindings, notes, unproven, score?: { before, after, tries }`. In plan mode `branch` is empty and there is `answer: { decision, why, claims: [{ text, state, mark, how }], rejected: [{ option, why }], unsure, next, proof? }`; `state` is `checked`, `wrong` or `unsure`; `mark` says it in words, such as "measured once, not confirmed by anyone else" or "only argued, not tested" |
 | `simple` | `who` (Explainer), `model, thread, answer, why: [], sure, next?, plain`: the outcome for someone who wasn't there. Or `failed: true`. Comes just before `end`, or later when the user asked for it afterwards |
 
 ## Local server
