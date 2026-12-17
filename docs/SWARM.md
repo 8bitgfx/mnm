@@ -63,6 +63,8 @@ In plan mode the Lead answers while the Questioner questions it. He comes from a
 
 Tap an AI in the panel to see which model it is and what it did, and to message it. Someone who is busy reads it at their next step; someone who isn't answers right away. You can steer the work, not the verdict: those who judge it hear that you want something, and stay just as strict.
 
+Using T3 Code from a second computer, through T3 Connect? The panel there shows the MnM of the computer the chat on screen runs on. That second computer needs the panel too: run `npx -y github:8bitgfx/mnm` there once, and again for a newer panel.
+
 Your own chat in T3 Code is where a job starts: "ask MnM …" or "build this with MnM …". The panel has no box for that, it shows the work. While a job runs, MnM writes to that chat only for three things: a question for you, a job that stands still, and the outcome. Your agent asks you the question and passes on your own words. You can also tap an answer in the panel. A download always needs your own click there.
 
 ## Say it once

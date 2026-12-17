@@ -14,6 +14,7 @@ import { DEFAULTS, LEVELS as SWARM_LEVELS } from "../mnm/config.mjs";
 import { ApiError } from "./src/api";
 import { endedEarly } from "./src/ended";
 import { whyNot, whyNotStarted } from "./src/failed";
+import { computerIn, placeOf as computerPlace } from "./src/computer";
 import { restIn } from "./src/host";
 import { about, allows, LEVELS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
@@ -148,6 +149,26 @@ describe("reasoning levels", () => {
 describe("MnM's server", () => {
   it("is started again by itself for as long as it is gone, less and less often", () => {
     assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 60].map(restIn), [0, 15000, 30000, 60000, 120000, 240000, 300000, 300000]);
+  });
+});
+
+describe("the computer whose MnM is on screen", () => {
+  it("is read from the address of the chat", () => {
+    const on = { "#/pc-1/chat-1": "pc-1", "#/threads/pc-1/chat-1?x=1": "pc-1", "#/settings/labs#workflows-beta": null, "#/draft/d1": null, "#/projects/p": null, "#/": null, "": null };
+    assert.deepEqual(Object.keys(on).map(computerIn), Object.values(on));
+  });
+  it("is reached through T3 Code when it is another one, and stays as it is while nobody can tell", async () => {
+    const says = (message: string) => ({ forwardPort: () => Promise.reject(new Error(message)) });
+    const ports = { forwardPort: (_: string, port: number) => Promise.resolve({ localPort: port + 1 }) };
+    assert.deepEqual(await computerPlace(ports, "pc-1"), { base: "http://127.0.0.1:47822", away: true });
+    assert.deepEqual(await computerPlace(says("Error invoking remote method 'x': LoopbackTunnelSameMachineError: This environment runs on this computer"), "pc-1"), { base: "http://127.0.0.1:47821", away: false });
+    assert.equal(await computerPlace(says("LoopbackTunnelUnavailableError"), "pc-1"), null);
+  });
+  it("takes nothing along from the one before", () => {
+    const data = useInspectorData.getState();
+    data.setRuns([{ id: "there" } as never]);
+    data.forget();
+    assert.deepEqual([useInspectorData.getState().runs, useInspectorData.getState().listed, useInspectorData.getState().server], [[], false, "unknown"]);
   });
 });
 

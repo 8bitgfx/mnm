@@ -15,7 +15,9 @@ function base() {
 const onScreen = () => resolveRunId(useInspectorUi.getState().selectedRun, data().runs, data().starting);
 
 export async function refreshRuns(): Promise<void> {
-  const runs = await api.runs(base());
+  const from = base();
+  const runs = await api.runs(from);
+  if (base() !== from) return;
   data().setRuns(runs);
   const { starting } = data();
   if (!starting || !runs.some((r) => r.id === starting)) return;
@@ -29,9 +31,10 @@ export async function loadActiveRun(): Promise<void> {
     data().loadRun("", []);
     return;
   }
-  const res = await api.run(base(), id);
-  // The user may have switched run while this was loading.
-  if (onScreen() === id) data().loadRun(id, res.events);
+  const from = base();
+  const res = await api.run(from, id);
+  // The user may have switched run, or computer, while this was loading.
+  if (base() === from && onScreen() === id) data().loadRun(id, res.events);
 }
 
 /** Puts another run on screen. null is the newest. */
@@ -55,14 +58,18 @@ export async function showStarted({ run }: { run: string }): Promise<void> {
 }
 
 export async function refreshModels(): Promise<void> {
-  const [models, config] = await Promise.all([api.models(base()), api.config(base())]);
+  const from = base();
+  const [models, config] = await Promise.all([api.models(from), api.config(from)]);
+  if (base() !== from) return;
   data().setModels(models);
   data().setConfig(config);
 }
 
 /** What is still to set up. A server from before this says nothing, and then nothing shows by itself. */
 export async function refreshFirstRun(): Promise<void> {
-  data().setFirstRun(await api.firstRun(base()));
+  const from = base();
+  const first = await api.firstRun(from);
+  if (base() === from) data().setFirstRun(first);
 }
 
 /** Starts the stream. Returns a stop function. */

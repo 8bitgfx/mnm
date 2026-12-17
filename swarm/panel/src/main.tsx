@@ -21,6 +21,7 @@ function App() {
   useLive();
   const runs = useInspectorData((s) => s.runs);
   const setOpen = useInspectorUi((s) => s.setOpen);
+  const away = useInspectorUi((s) => s.away);
   const host = useMemo<Host>(() => {
     const all = [params.get("project"), ...runs.map((r) => r.project)].filter((p) => !!p) as string[];
     const paths = all.filter((p, i) => all.findIndex((q) => sameFolder(p, q)) === i);
@@ -28,10 +29,10 @@ function App() {
     return {
       projects: paths.map((path) => ({ name: folderName(path), path })),
       current: paths[0] ?? null,
-      pickFolder: async (from) => (pick ? await pick(from ? { initialPath: from } : undefined) : (await api.pickFolder(base, from)).path),
+      ...(!away && { pickFolder: async (from: string | null) => (pick ? await pick(from ? { initialPath: from } : undefined) : (await api.pickFolder(base, from)).path) }),
       ...(inT3 && { openLabs, hide: () => setOpen(false) }),
     };
-  }, [runs, setOpen]);
+  }, [runs, setOpen, away]);
   return (
     <HostContext value={host}>
       {inT3 ? (

@@ -20,7 +20,7 @@ export function Projects(props: {
   const browse = async () => {
     setFailed(false);
     try {
-      const path = await host.pickFolder(props.selected);
+      const path = await host.pickFolder?.(props.selected);
       if (path) props.onPick(path);
     } catch {
       setFailed(true);
@@ -41,16 +41,18 @@ export function Projects(props: {
           ))}
         </div>
       ) : null}
-      <div className="m-list" style={{ marginTop: rows.length ? 16 : 0 }}>
-        <button type="button" className="m-row" onClick={() => void browse()}>
-          <span className="m-tile plain">
-            <FolderOpenIcon />
-          </span>
-          <span className="grow">
-            Choose another folder
-          </span>
-        </button>
-      </div>
+      {host.pickFolder ? (
+        <div className="m-list" style={{ marginTop: rows.length ? 16 : 0 }}>
+          <button type="button" className="m-row" onClick={() => void browse()}>
+            <span className="m-tile plain">
+              <FolderOpenIcon />
+            </span>
+            <span className="grow">
+              Choose another folder
+            </span>
+          </button>
+        </div>
+      ) : null}
       {failed ? (
         <p role="alert" className="m-err">
           The folder window didn't open. Try again.

@@ -66,6 +66,7 @@ function Body() {
   const setProject = useInspectorUi((s) => s.setProject);
   const chosen = useInspectorUi((s) => s.project);
   const host = useHost();
+  const away = useInspectorUi((s) => s.away);
   const config = useInspectorData((s) => s.config);
   const first = useInspectorData((s) => s.firstRun);
   const tour = useInspectorUi((s) => s.tour);
@@ -81,7 +82,7 @@ function Body() {
   const loading = !down && !begins && (listed ? active !== null && loaded !== active && !run.startedAt : true);
   const orbs = cast(run, models);
   const value = progress(run);
-  const { title, sub } = loading ? { title: "One moment", sub: "Looking at your jobs." } : headline(run, down, waking, begins);
+  const { title, sub } = loading ? { title: "One moment", sub: "Looking at your jobs." } : headline(run, down, waking, begins, away);
   const close = () => setSheet(null);
   const setUp = () => {
     const { tourAt, setTour } = useInspectorUi.getState();
@@ -153,7 +154,7 @@ function Body() {
                     Start MnM
                   </button>
                 ) : null}
-                <p className="m-sub">{host.wake ? "It also tries again by itself. Doesn't help? Paste this in a terminal:" : "Ask your agent to run this, or paste it in a terminal:"}</p>
+                <p className="m-sub">{host.wake ? "It also tries again by itself. Doesn't help? Ask your agent to run this:" : away ? "Ask the agent in this chat to run this:" : "Ask your agent to run this, or paste it in a terminal:"}</p>
                 <code>{WAKE}</code>
                 <div className="m-stackv">
                   <Copy text={WAKE} name="Copy this line" />

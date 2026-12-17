@@ -1,8 +1,9 @@
 // The only file that touches T3 Code's own state. `node swarm/panel/t3/add.mjs <t3code checkout>` copies it in.
 import { useAtomValue } from "@effect/atom-react";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
-import { ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { useShallow } from "zustand/react/shallow";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 
 import { UsageAccessDialog, type UsageAccessPrompt } from "~/components/usage/UsageAccessDialog";
@@ -23,9 +24,16 @@ import { useInspectorData, useInspectorUi } from "./store";
 import { useLive } from "./useLive";
 import "./mnm.css";
 
+/** The computer whose MnM is on screen. */
+function useComputer(): EnvironmentId | null {
+  const here = usePrimaryEnvironmentId();
+  const { away, computer } = useInspectorUi(useShallow(({ away, computer }) => ({ away, computer })));
+  return away && computer ? EnvironmentId.make(computer) : here;
+}
+
 /** Reads T3's own live record of these agents' threads, for as long as it is on screen. */
 function Follow({ threads, children }: ComponentProps<NonNullable<Host["Follow"]>>) {
-  const environmentId = usePrimaryEnvironmentId();
+  const environmentId = useComputer();
   const ids = threads.join("\n");
   const atom = useMemo(
     () =>
@@ -46,15 +54,18 @@ function Follow({ threads, children }: ComponentProps<NonNullable<Host["Follow"]
 const TERMINAL = { threadId: ThreadId.make("mnm-server"), terminalId: "mnm-server" };
 /** How long the server gets to answer before we say that it isn't running. */
 const PATIENCE = 20000;
+/** The same on another computer: only where MnM is installed, and wherever its home folder is. Works in PowerShell, bash and zsh. */
+const THERE = `node "$HOME/.mnm/app/swarm/cli.mjs" ui --background`;
 
 /** MnM's server stops when T3 Code closes, so the panel starts it again, in a terminal of T3 Code that ends by itself. */
 function useWake(): (() => void) | undefined {
-  const environmentId = usePrimaryEnvironmentId();
+  const environmentId = useComputer();
   const down = useInspectorData((s) => s.server === "down");
   const open = useAtomCommand(terminalEnvironment.open, { reportFailure: false });
   const write = useAtomCommand(terminalEnvironment.write, { reportFailure: false });
   const cwd = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.cwd;
   const waking = useInspectorData((s) => s.waking);
+  const away = useInspectorUi((s) => s.away);
   const tries = useRef(0);
   const ready = environmentId !== null && !!cwd;
   const wake = useCallback(() => {
@@ -64,10 +75,10 @@ function useWake(): (() => void) | undefined {
     setTimeout(() => setWaking(false), PATIENCE);
     void (async () => {
       const opened = await open({ environmentId, input: { ...TERMINAL, cwd } });
-      const typed = opened._tag === "Success" && (await write({ environmentId, input: { ...TERMINAL, data: `${COMMAND}\rexit\r` } }));
+      const typed = opened._tag === "Success" && (await write({ environmentId, input: { ...TERMINAL, data: `${away ? THERE : COMMAND}\rexit\r` } }));
       if (!typed || typed._tag !== "Success") setWaking(false);
     })();
-  }, [environmentId, cwd, open, write]);
+  }, [environmentId, cwd, away, open, write]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the server whenever it is gone, also later on
   useEffect(() => {
     if (!down) tries.current = 0;
@@ -83,7 +94,7 @@ function useWake(): (() => void) | undefined {
 
 /** T3 Code's own question whether it may read what is left of an AI. Only the user's click on Allow turns it on. */
 function useUsage() {
-  const environmentId = usePrimaryEnvironmentId();
+  const environmentId = useComputer();
   const providers = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.providers;
   // Kept while the window is open, so an AI doesn't drop out of it halfway through saving.
   const [asking, setAsking] = useState<readonly UsageAccessPrompt[] | null>(null);
@@ -107,19 +118,23 @@ function useUsage() {
 export function SwarmInspectorMount() {
   const target = useActiveProjectTarget();
   const all = useProjects();
+  const away = useInspectorUi((s) => s.away);
+  const computer = useComputer();
   const setOpen = useInspectorUi((s) => s.setOpen);
   useLive();
   const wake = useWake();
   const { usage, dialog } = useUsage();
 
-  const current = target?.cwd ?? null;
+  const current = target && target.environmentId === computer ? target.cwd : null;
   const thread = target?.threadRef;
   const host = useMemo<Host>(
     () => ({
-      projects: [...new Map(all.map((p) => [p.workspaceRoot, { name: p.title, path: p.workspaceRoot }])).values()],
+      projects: [...new Map(all.filter((p) => p.environmentId === computer).map((p) => [p.workspaceRoot, { name: p.title, path: p.workspaceRoot }])).values()],
       current,
-      pickFolder: async (from) =>
-        (await window.desktopBridge?.pickFolder(from ? { initialPath: from } : undefined)) ?? null,
+      ...(!away && {
+        pickFolder: async (from: string | null) =>
+          (await window.desktopBridge?.pickFolder(from ? { initialPath: from } : undefined)) ?? null,
+      }),
       Follow,
       openLabs,
       hide: () => setOpen(false),
@@ -133,7 +148,7 @@ export function SwarmInspectorMount() {
       ...(wake && { wake }),
       ...(usage && { usage }),
     }),
-    [all, current, thread, setOpen, wake, usage],
+    [all, away, computer, current, thread, setOpen, wake, usage],
   );
   return (
     <HostContext value={host}>

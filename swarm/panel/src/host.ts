@@ -12,8 +12,8 @@ export interface Host {
   readonly projects: ReadonlyArray<Project>;
   /** The project the user is looking at. */
   readonly current: string | null;
-  /** Opens the computer's own folder window. Null when the user cancels. */
-  readonly pickFolder: (from: string | null) => Promise<string | null>;
+  /** Opens this computer's own folder window. Null when the user cancels. Not there when the projects are on another computer. */
+  readonly pickFolder?: (from: string | null) => Promise<string | null>;
   /** Follows T3 threads while it is on screen. Only there inside T3 Code. */
   readonly Follow?: ComponentType<{ threads: ReadonlyArray<string>; children: (now: ReadonlyMap<string, Activity>) => ReactNode }>;
   readonly hide?: () => void;
@@ -27,7 +27,7 @@ export interface Host {
   readonly usage?: { readonly names: string; readonly ask: () => void };
 }
 
-const None: Host = { projects: [], current: null, pickFolder: async () => null };
+const None: Host = { projects: [], current: null };
 export const HostContext = createContext<Host>(None);
 export const useHost = () => useContext(HostContext);
 
