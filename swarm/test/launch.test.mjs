@@ -36,8 +36,8 @@ test("a question that is too long for a command says what to do", async () => {
 
 test("--help and a mistyped option start nothing, nor does a folder without git", () => {
   const help = cli("ask", "--help");
-  assert.match(help.stdout, /--user-away/); assert.equal(help.status, 0);
-  for (const [args, why] of [[["ask", "--user-awya", "Is it?"], /no option --user-awya. Nothing was started/], [["ask", "Is it?", "--project", tmp], /Nothing was started.*isn't a git project/]]) {
+  assert.match(help.stdout, /--user-away/); assert.match(help.stdout, /build "<goal>" \[--straight\]/); assert.equal(help.status, 0);
+  for (const [args, why] of [[["ask", "--user-awya", "Is it?"], /no option --user-awya. Nothing was started/], [["ask", "Is it?", "--straight"], /Nothing was started. --straight is for build/], [["ask", "Is it?", "--project", tmp], /Nothing was started.*isn't a git project/]]) {
     const r = cli(...args);
     assert.equal(r.status, 1); assert.match(r.stderr, why); assert.doesNotMatch(r.stdout, /STARTED/);
   }

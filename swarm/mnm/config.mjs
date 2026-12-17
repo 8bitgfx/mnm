@@ -14,6 +14,7 @@ const COUNCIL = ["claude-fable-5-2", "claude-opus-5-5", "gemini-4-neon", "*astra
 
 export const DEFAULTS = {
   mode: "plan", // plan: the council answers a question and tests its answer. build: the whole team makes something
+  straight: false, // build only, one job at a time (--straight): no questions or debate, the Lead plans and one strong worker builds
   // Models each role may use. Patterns match the model id on any provider that is on in T3 Code.
   roles: {
     council: COUNCIL, // plans and questions
@@ -74,6 +75,7 @@ const percent = (v) => typeof v === "number" && v >= 0 && v <= 100;
 const switches = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && bool(x));
 const ALLOWED = {
   mode: (v) => ["plan", "build"].includes(v),
+  straight: bool,
   roles: { council: list, reviewer: list, manager: list, worker: list, explainer: list },
   effort: { council: str(20), manager: str(20), worker: { easy: str(20), medium: str(20), hard: str(20) } },
   quotaFloor: { council: percent, manager: percent, worker: percent },
