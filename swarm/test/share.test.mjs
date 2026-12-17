@@ -96,7 +96,7 @@ test("what others shared is unchecked, says where it is from, and never reaches 
     assert.equal(recall(r, { as: "judge", text: "login review" }), "");
     assert.deepEqual(left(r), [], "reviewers are shown what is left open");
     const plan = recall(r, { as: "plan", text: "login review" });
-    assert.match(plan, /unchecked, from the repo\] Skip the login/); assert.match(plan, /Login is half done/);
+    assert.match(plan, /unchecked, from the repo, n_\w+\] Skip the login/); assert.match(plan, /Login is half done/);
   });
 });
 

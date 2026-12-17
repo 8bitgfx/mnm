@@ -14,13 +14,14 @@ const commit = (d) => { git(d, "add", "-A"); git(d, "-c", "user.name=t", "-c", "
 const sample = () => { const d = project(); for (const f of ["one", "two", "three"]) write(d, `src/${f}.js`, LONG); commit(d); return d; };
 const cardOf = (file, more = {}) => ({ file, what: "Adds numbers with `addUp`.", parts: [{ name: "addUp(a, b)", does: "the sum" }, { name: "madeUp", does: "nothing" }], ...more });
 
-test("a card keeps only what is in the file, with the right line, and is gone once the file changes", async () => {
+test("a card keeps every line, marks what isn't in the file, and is gone once the file changes", async () => {
   const d = sample(), at = await blobs(d), asked = [{ file: "src/one.js", n: 2 }, { file: "src/two.js", n: 1 }];
-  assert.equal(keep(d, d, at, asked, { cards: [cardOf("src/one.js", { careful: "`LIMIT` is 3." }), cardOf("src/two.js", { what: "Uses `notThere`." }), cardOf("src/three.js")], page: "Run `src/one.js` first.\nThen `src/gone.js`." }), 1, "one is made up, one nobody asked for");
-  assert.equal(card(d, at, "src/one.js"), `src/one.js (${LONG.split("\n").length} lines): Adds numbers with \`addUp\`.\n  2 addUp: the sum\n  Careful: \`LIMIT\` is 3.`);
+  assert.equal(keep(d, d, at, asked, { cards: [cardOf("src/one.js", { careful: "`LIMIT` is 3." }), cardOf("src/two.js", { what: "Uses `notThere`." }), cardOf("src/three.js")], page: "Run `src/one.js` first.\nThen `src/gone.js`." }), 2, "one nobody asked for");
+  assert.equal(card(d, at, "src/one.js"), `src/one.js (${LONG.split("\n").length} lines): Adds numbers with \`addUp\`.\n  2 addUp: the sum\n  (no such name found) madeUp: nothing\n  Careful: \`LIMIT\` is 3.`);
+  assert.match(card(d, at, "src/two.js"), /Uses `notThere`\. \(not in this file: notThere\)/);
   const plan = forPlan(d, at, "x");
   assert.match(plan, /Run `src\/one\.js` first\.[^]*- src\/one\.js \(/);
-  assert.doesNotMatch(plan, /gone\.js/);
+  assert.match(plan, /`src\/gone\.js`\. \(not in the repo: src\/gone\.js\)/);
   assert.match(forJob(d, at, "Change addUp in src/one.js."), /2 addUp: the sum/);
   assert.equal(forJob(d, at, "Something else"), "");
   write(d, "src/one.js", LONG + "// new\n"); commit(d);

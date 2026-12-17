@@ -18,7 +18,7 @@ export interface Entry {
 
 const KIND: Record<string, string> = {
   goal: "You asked", decision: "Decision", deadend: "Dead end", gotcha: "Watch out", result: "Result", open: "Left open",
-  plan: "Plan", experiment: "Test", work: "Work", source: "Found", mistake: "Mistake",
+  plan: "Plan", experiment: "Test", work: "Work", source: "Found", mistake: "Mistake", finding: "Finding", topic: "Subject",
 };
 const END: Record<End, string> = { works: "Works", less: "Works less than hoped", failed: "Didn't work", thin: "Too small a test to say", open: "Still open" };
 export const kindName = (e: Entry) => KIND[e.kind] ?? "Note";
@@ -43,6 +43,8 @@ export function tidyEntries(v: unknown): Entry[] {
 }
 
 const GROUPS: ReadonlyArray<{ name: string; has: (e: Entry) => boolean }> = [
+  { name: "What is known, by subject", has: (e) => e.kind === "topic" },
+  { name: "Findings", has: (e) => e.kind === "finding" },
   { name: "What works", has: (e) => e.end === "works" },
   { name: "What didn't", has: (e) => e.end === "failed" || e.end === "less" },
   { name: "Still open", has: (e) => e.end === "open" || e.end === "thin" },

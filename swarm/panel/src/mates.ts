@@ -22,7 +22,7 @@ export interface Used {
 }
 
 const NOBODY: Omit<Mate, "key" | "name" | "doing"> = { to: null, model: null, state: "done", verdict: null, thread: null, big: true, said: null, why: null, seconds: null, since: null, ...ALONE };
-const CHORES: Record<string, string> = { Explainer: "Says in plain words how it ended", Dispatcher: "Sizes up the job", Librarian: "Sums up long files, so nobody reads them twice", Helper: "Did small jobs the log has no name for" };
+const CHORES: Record<string, string> = { Explainer: "Says in plain words how it ended", Dispatcher: "Sizes up the job", Librarian: "Sums up long files and sorts what was found out", Helper: "Did small jobs the log has no name for" };
 const isManager = (who: string) => /\smanager$/i.test(who);
 
 /** How long each of them thought, all turns together, and since when they do now. */

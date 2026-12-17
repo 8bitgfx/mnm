@@ -37,6 +37,12 @@ export const result = ({ how, goal, out, end }) => ({
   end, full: text(how, `Goal: ${goal}`, list("Checks", out.checks), list("Unfinished", out.unfinished), list("Open problems", out.openFindings), list("Not proven", out.unproven), list("Notes", out.notes), `Branch ${out.branch}. ${out.size}`),
 });
 
+/** Each claim of an answer that somebody put to the test: what holds and what doesn't is worth more to the next one than the answer. */
+export const findings = ({ goal, claims }) => claims.filter((c) => ["checked", "wrong"].includes(c.state)).slice(0, 12).map((c) => ({
+  kind: "finding", text: c.text, why: short(c.how, 290), end: c.state === "wrong" ? "failed" : "works", by: "the council, tested by another AI",
+  full: text(c.text, `${c.mark}: ${c.how}`, c.but && `But: ${c.but}`, `Found while answering: ${short(goal, 400)}`),
+}));
+
 /** The council's answer, with every claim, how it was tested and what was not chosen. */
 export const answer = ({ goal, answer: a, unproven, ok, sure }) => ({
   end: sure ? "works" : ok ? "thin" : "failed",

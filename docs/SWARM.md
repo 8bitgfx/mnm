@@ -247,8 +247,9 @@ In one big build, two thirds of what each worker was told was the contract of th
 
 - **A worker gets its part of the contract.** Code picks the pieces that name its files, or names its job uses, and those for everybody. Word for word, nothing summed up. The rest is listed by title and one command away. On that build this halved the contract for an average job. Whoever takes over after a failure gets all of it.
 - **The Librarian** is a cheap model that reads the long files the team had to open, next to the real work, and writes a card for each: what it is for, what is where, and traps. It also keeps one page about the project. Whoever plans gets the page and a list of files, and a worker gets the cards of files its job names.
-- **Code checks the cards.** A name that isn't in the file throws the line away, code looks up the line numbers itself, and a card is gone the moment its file changes.
-- **Who judges, and the Questioner, get no cards.** They look for themselves. Nor does the Dispatcher, who only needs the size.
+- **It also sorts what was found out.** Once ten new notes have come in, it puts them on pages by subject: what holds, what failed, what is open, each line with its numbers and the notes it stands on. Whoever plans gets the list of subjects, and opens the page that matters.
+- **Code checks, and throws nothing away.** A name that isn't in the file, or a number that isn't in the notes, stays and is marked. What a new version of a page forgot is put back. Code looks up line numbers itself, and a card is gone the moment its file changes.
+- **Who judges, and the Questioner, get neither.** They look for themselves; only the hidden-test writer gets cards, to find its way in long files. Nor does the Dispatcher, who only needs the size.
 - A small job has no Librarian. Cards stay on this computer, next to the notebook.
 
 ## Tools the agents get
@@ -285,6 +286,8 @@ Each project has one. Code writes down your goal and answers, the Lead's rulings
 `mnm swarm notes [<folder>]` prints it, `--open <id>` shows one in full, `--forget <id>` removes one.
 
 ### The library
+
+What the research skill measured in a project (`.mnm/memory.jsonl`) is in here too: findings, dead ends, open questions and sources. It is only read, and never shared.
 
 The notebook is also the project's library. Besides the notes above, code writes down each plan, experiment, finished job, find of the Scout and mistake from a review: one line to find it by, and a full text with the steps and numbers. Each says who did it (role, model, run), how it ended (works, works less than hoped, failed, not tested enough to say, still open), what it came from and what it led to. No AI is asked for any of this. **Library** in the panel browses it.
 

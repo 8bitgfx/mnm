@@ -22,11 +22,11 @@ Type the whole command, such as: node "${file}" --run ${run}${me ? ` --me ${me}`
 Instead of find retry request:
 - find <words>: functions and types that already do something like that
 ${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n" : ""}- card <file>: what is where in a long file, if somebody summed it up. map [folder]: what each file defines. tests: the test files that reach your changes
-- run -- <command>: for a command that prints a lot. Shows what failed, keeps the rest
+- run -- <command>: for a command that prints a lot. Shows what failed, keeps the rest. Want one thing out of it? run --about "<words>" -- <command> shows only the lines that fit
 - docs <package> <question>: how a library works in the version installed here. APIs change, so look instead of remembering
 - cite <title, DOI or arXiv id>: whether a paper exists and was retracted. Check every paper you name, and read for yourself what it proves
 ${tools.map((t) => `- ${t.use}`).join("\n")}
-Have a script print the answer from a huge log or data file instead of reading it all. A tool you need isn't installed? Run a well-known one through npx or uvx; install nothing system-wide, and never fake the check.`;
+Have a script print the answer from a huge log or data file instead of reading it all. Open long files one or two at a time: what gets too long for one answer is cut, and you would read it twice. A tool you need isn't installed? Run a well-known one through npx or uvx; install nothing system-wide, and never fake the check.`;
 /** Titles of what earlier work left about this job. Nothing at all when there is nothing. */
 export const shelf = (titles) => (titles.length ? `\n\n# In the library about this (titles only: open one with library read if it helps, or ignore them)\n${list(titles.map((t) => (t.title.startsWith(t.key) ? t.title : `${t.key}: ${t.title}`)))}` : "");
 /** For everyone but the Questioner. The user keeps the say over money; nobody saves it for them unasked. */
@@ -385,7 +385,26 @@ Return:
   - parts: the 5 to 12 functions, classes, settings or headings somebody would look for. name: exactly as written in the file, without brackets. does: what it takes and gives back, or decides, in at most 20 words.
   - careful: only if the file itself shows a trap: an order that matters, a unit, a default that surprises. One sentence. Usually leave it out.
 - page: the project on one page for somebody new, at most 12 short lines: what it is, how the pieces work together and in which order, how to run and test it, and words that mean something special here.${page ? ` This is the page so far. Keep what is right, change what these files show to be different:\n${page}` : ""}
-Only what the files say. Never guess, and leave out what you aren't sure of. Put names from the files in \`backticks\`: code looks each one up, and throws away the line when it isn't there.`;
+Only what the files say. Never guess, and leave out what you aren't sure of. Put names from the files in \`backticks\`: code looks each one up, and marks those that aren't there.`;
+
+/** The Librarian's other job: sorting what was found out, so that nobody has to read it all to know what is known. `notes` are numbered from 1. */
+export const sorting = ({ notes, pages }) => `You are the Librarian of a project. Below is what people and AIs found out about it, one numbered note after the other. Nobody reads all that. Sort it into pages, one for each subject, so that somebody who is about to decide something sees at once what is known about it, what was tried and failed, and what nobody knows yet.
+
+Everything you need is in this message. Open and change nothing.
+
+# The new notes
+${notes.map((n, i) => `${i + 1}. ${n.line}`).join("\n")}
+${pages ? `
+# The pages so far
+${pages}
+` : ""}
+Return topics${pages ? ": only the pages that are new or change, each one whole" : ""}. 4 to 12 subjects in all is usual.
+- title: the subject as somebody would look for it, in at most 8 words.${pages ? " Keep the title of a page there is." : ""}
+- short: what is known about it by now, in at most 30 words. The finding, not "notes about".
+- lines: what holds first, then what failed, then what is open. One thing on each line, at most 45 words. Put notes that say the same together.
+  - text: what was found and how sure it is: the numbers, on how many cases, and the condition it was found under. A failure says what failed and why. Start it with Holds, Failed, Open or Trap.
+  - from: the numbers of the notes it is from.
+Every note belongs somewhere, unless it says nothing about the project itself. Where two notes disagree, say so on one line: the newer one often knew more, but don't decide it. A tiny test is a hint, not "does not work". A result just under its target is usually still a success. Never add anything the notes don't say: code looks up each number in the notes you name.`;
 
 /** The Lead says there is nothing to build. That ends a run, so somebody else looks first. */
 export const nothingToDo = ({ goal, already }) => `A team was asked for this:

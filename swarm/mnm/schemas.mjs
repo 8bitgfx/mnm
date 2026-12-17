@@ -54,6 +54,9 @@ export const Answer = S.Struct({
 /** What the Librarian found in the files. */
 export const Cards = S.Struct({ cards: list(S.Struct({ file: Text, what: Text, parts: list(S.Struct({ name: Text, does: Text })), careful: maybe(Text) })), page: Text });
 
+/** What is known, sorted by the Librarian. `from` are numbers of notes. */
+export const Topics = S.Struct({ topics: list(S.Struct({ title: Text, short: Text, lines: list(S.Struct({ text: Text, from: list(S.Number) })) })) });
+
 /** The outcome in plain words, from the Explainer. */
 export const Simple = S.Struct({ answer: Text, why: list(Text), sure: Text, next: maybe(Text) });
 

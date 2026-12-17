@@ -74,7 +74,7 @@ test("an entry opens in full, fenced, with what it came from and led to", async 
     assert.match(text, new RegExp(`Came from:\\n- ${goal} Make the camera quick`));
     assert.match(text, new RegExp(`Led to:\\n- ${plan} Cache the matrix \\(a plan, works`));
     assert.match((await find(dir, "cached view projection", "plan"))[0], new RegExp(`^${id}  Is a cached`));
-    assert.equal(N.recall(dir, { as: "plan", text: "view projection" }).includes("experiment"), false, "the brief stays as short as it was");
+    assert.match(N.recall(dir, { as: "plan", text: "view projection" }), new RegExp(`an experiment, unchecked, ${id}\\] Is a cached[^\\n]*41 ms`), "whoever plans hears what was measured, with the id to open it");
     const all = overview(dir);
     assert.deepEqual(all.map((x) => [x.id, x.end]), [[plan, "works"], [id, "works"], [goal, null]]);
     assert.match(entry(dir, id).full, /5 repeats/); assert.equal(entry(dir, id).opened, 1);

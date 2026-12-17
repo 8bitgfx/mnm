@@ -15,7 +15,7 @@ export const FOLDER = "mnm-notes";
 const MARK = "MnM notes.";
 const HEAD = `${MARK} What AI runs on this project found out, one note on each line: when | what | the note | why, files, from, run.
 goal: what the user wanted. decision: decided. deadend: tried, did not work. gotcha: watch out. result: how a run ended. open: left open.
-plan, experiment, source (found by a Scout): as they say, and end: how it ended.
+plan, experiment, finding, source (found by a Scout): as they say, and end: how it ended.
 "forget" takes an earlier note back, "dispute" says it may be wrong. Made by a program: please add and remove whole files only.
 `;
 const NAME = /^\d{4}-\d\d-\d\d-[\w-]{1,40}\.txt$/;
@@ -24,7 +24,7 @@ const DAY = 86400000;
  * A rule is an order, so it never leaves this computer, and none is taken from a repository. Work and mistakes that were
  * fixed stay too: git tells that story already. Full texts never travel, only the lines.
  */
-const STAYS = new Set(["rule", "work", "mistake"]);
+const STAYS = new Set(["rule", "work", "mistake", "topic"]);
 const travels = (kind) => !STAYS.has(kind) && Object.hasOwn(KINDS, kind);
 /** A time that can be true. One from the far future would win from everybody, for ever. */
 const isTime = (at) => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(at) && Date.parse(at) < Date.now() + DAY;
