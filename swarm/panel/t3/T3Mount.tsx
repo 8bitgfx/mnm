@@ -10,7 +10,7 @@ import { UsageAccessDialog, type UsageAccessPrompt } from "~/components/usage/Us
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
 import { useProjects } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { terminalEnvironment } from "~/state/terminal";
 import { environmentThreadDetails } from "~/state/threads";
@@ -124,6 +124,8 @@ export function SwarmInspectorMount() {
   useLive();
   const wake = useWake();
   const { usage, dialog } = useUsage();
+  // The same map until a computer changes, so the panel isn't drawn again for nothing.
+  const { presentationById } = useEnvironments();
 
   const current = target && target.environmentId === computer ? target.cwd : null;
   const thread = target?.threadRef;
@@ -147,8 +149,9 @@ export function SwarmInspectorMount() {
       },
       ...(wake && { wake }),
       ...(usage && { usage }),
+      computerName: (id) => presentationById.get(EnvironmentId.make(id))?.entry.target.label || undefined,
     }),
-    [all, away, computer, current, thread, setOpen, wake, usage],
+    [all, away, computer, current, thread, setOpen, wake, usage, presentationById],
   );
   return (
     <HostContext value={host}>

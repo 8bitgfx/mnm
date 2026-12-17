@@ -25,6 +25,8 @@ export interface Host {
   readonly wake?: () => void;
   /** Opens T3 Code's own question about reading what is left of these AIs. Only there when some are unanswered. */
   readonly usage?: { readonly names: string; readonly ask: () => void };
+  /** What T3 Code calls another computer, by its id. Only there inside T3 Code. */
+  readonly computerName?: (id: string) => string | undefined;
 }
 
 const None: Host = { projects: [], current: null };

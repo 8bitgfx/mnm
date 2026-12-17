@@ -1,4 +1,4 @@
-import { ListChecksIcon, MessageCircleIcon, PanelRightCloseIcon, SettingsIcon, SquareIcon } from "lucide-react";
+import { HistoryIcon, ListChecksIcon, MessageCircleIcon, PanelRightCloseIcon, SettingsIcon, SquareIcon } from "lucide-react";
 import { useState } from "react";
 
 import { gapsOf, issuesOf, News } from "./Cards";
@@ -8,9 +8,10 @@ import { soFar, useNow } from "./Checking";
 import { Crew } from "./Crew";
 import { Details } from "./Details";
 import { Guard } from "./Guard";
-import { Earlier } from "./History";
+import { History } from "./History";
 import { useHost } from "./host";
 import { Jobs } from "./Jobs";
+import { same, useJobs } from "./joblist";
 import { Library, LibraryDoor, type Shown } from "./Library";
 import { refreshFirstRun } from "./live";
 import { progress } from "./milestones";
@@ -30,7 +31,7 @@ import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { Copy, Long, Ring, stepsOf } from "./ui";
 import { UpdateNews } from "./Version";
 
-type Open = "chat" | "details" | "settings" | "issues" | "project" | "stop" | Orb | { readonly crew: string } | null;
+type Open = "chat" | "details" | "settings" | "history" | "issues" | "project" | "stop" | Orb | { readonly crew: string } | null;
 
 const WAKE = "npx -y github:8bitgfx/mnm swarm ui --background";
 
@@ -117,6 +118,9 @@ function Body() {
             <ListChecksIcon />
           </button>
         ) : null}
+        <button type="button" className="m-icon" aria-label="History" title="History" onClick={() => setSheet("history")}>
+          <HistoryIcon />
+        </button>
         <button type="button" className="m-icon" aria-label="Chat" title="Chat" onClick={() => setSheet("chat")}>
           <MessageCircleIcon />
         </button>
@@ -156,7 +160,7 @@ function Body() {
                     Start MnM
                   </button>
                 ) : null}
-                <p className="m-sub">{host.wake ? "It also tries again by itself. Doesn't help? Ask your agent to run this:" : away ? "Ask the agent in this chat to run this:" : "Ask your agent to run this, or paste it in a terminal:"}</p>
+                <p className="m-sub">{host.wake ? "It also tries again by itself. Doesn't help? Ask your agent to run this:" : away ? "Ask an agent in a chat on that computer to run this:" : "Ask your agent to run this, or paste it in a terminal:"}</p>
                 <code>{WAKE}</code>
                 <div className="m-stackv">
                   <Copy text={WAKE} name="Copy this line" />
@@ -191,7 +195,6 @@ function Body() {
             <Examples />
           </>
         ) : null}
-        {!down && !loading && !begins && !isRunning(run) ? <Earlier shown={runId} /> : null}
         {!down && !loading && !begins ? <LibraryDoor runId={runId} ended={run.endedAt} onOpen={setLibrary} /> : null}
         {news && !down ? <UpdateNews text={news} /> : null}
       </div>
@@ -207,6 +210,7 @@ function Body() {
       ) : null}
       <Guard key={typeof sheet === "string" ? sheet : sheet && ("key" in sheet ? sheet.key : `crew ${sheet.crew}`)} onClose={close}>
       {sheet === "details" ? <Details key={runId} run={run} runId={runId} events={events} onClose={close} /> : null}
+      {sheet === "history" ? <History onClose={close} /> : null}
       {sheet === "chat" ? <Chat run={run} runId={runId} events={events} onClose={close} /> : null}
       {sheet === "stop" && runId && isRunning(run) ? <Stop runId={runId} goal={run.goal} onClose={close} /> : null}
       {sheet === "settings" ? <Settings onClose={close} onSetup={setUp} onChooseProject={() => {
@@ -239,8 +243,8 @@ export function Rail() {
   const setOpen = useInspectorUi((s) => s.setOpen);
   const run = useInspectorData((s) => s.run);
   const value = progress(run);
-  const shown = useActiveRunId();
-  const elsewhere = useInspectorData((s) => s.runs.reduce((n, r) => n + (r.id === shown || r.endedAt ? 0 : (r.waiting ?? 0)), 0));
+  const { jobs, shown, where } = useJobs();
+  const elsewhere = jobs.reduce((n, r) => n + (same(r, shown, where) || r.endedAt ? 0 : (r.waiting ?? 0)), 0);
   const waiting = elsewhere + (isRunning(run) ? openQuestions(run).length : 0);
   const { title } = headline(run, false);
   return (

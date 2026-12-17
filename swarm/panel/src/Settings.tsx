@@ -1,19 +1,19 @@
 // One place for every setting. What is different for one job is said in the chat that starts it.
 import { ChevronRightIcon } from "lucide-react";
 
-import { Group } from "./Choices";
 import { EveryRun } from "./EveryRun";
 import { useHost } from "./host";
-import { History } from "./History";
 import { refreshFirstRun, refreshModels } from "./live";
 import { Sheet } from "./Sheet";
 import { useInspectorData, useInspectorUi } from "./store";
+import { Switch } from "./ui";
 import { useMountEffect } from "./useMountEffect";
 
 export function Settings({ onClose, onSetup, onChooseProject }: { onClose: () => void; onSetup: () => void; onChooseProject: () => void }) {
   const models = useInspectorData((s) => s.models);
   const config = useInspectorData((s) => s.config);
-  const runs = useInspectorData((s) => s.runs);
+  const perChat = useInspectorUi((s) => s.perChat);
+  const setPerChat = useInspectorUi((s) => s.setPerChat);
   const down = useInspectorData((s) => s.server === "down");
   const waking = useInspectorData((s) => s.waking);
   const version = useInspectorData((s) => s.version);
@@ -54,12 +54,15 @@ export function Settings({ onClose, onSetup, onChooseProject }: { onClose: () =>
         </div>
       ) : null}
 
-      {runs.length ? (
-        <>
-          <Group name="Earlier jobs" />
-          <History onPick={onClose} />
-        </>
-      ) : null}
+      <div className="m-list after">
+        <div className="m-row">
+          <span className="grow">
+            Only this chat's jobs
+            <small>Tabs and history show the project of the chat on screen</small>
+          </span>
+          <Switch on={perChat} label="Only this chat's jobs" onChange={setPerChat} />
+        </div>
+      </div>
       {version ? <p className="m-when">MnM {version}</p> : null}
     </Sheet>
   );

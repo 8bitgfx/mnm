@@ -14,7 +14,8 @@ import { DEFAULTS, LEVELS as SWARM_LEVELS } from "../mnm/config.mjs";
 import { ApiError } from "./src/api";
 import { endedEarly } from "./src/ended";
 import { whyNot, whyNotStarted } from "./src/failed";
-import { computerIn, placeOf as computerPlace } from "./src/computer";
+import { computerIn, keepComputers, placeOf as computerPlace, showJob } from "./src/computer";
+import { allJobs, byDay, find, tabsOf } from "./src/joblist";
 import { restIn } from "./src/host";
 import { about, allows, LEVELS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
@@ -173,6 +174,64 @@ describe("the computer whose MnM is on screen", () => {
     data().setRuns([{ id: "there" } as never]);
     data().swap(here);
     assert.deepEqual([data().runs.map((r) => r.id), data().listed, data().server], [["here"], true, "unknown"]);
+  });
+});
+
+describe("every job, from every computer", () => {
+  const job = (id: string, startedAt: string, more: object = {}) => ({ id, startedAt, project: "C:/p", ...more });
+  const runs = [job("a", "2026-03-02T10:00:00Z", { endedAt: "2026-03-02T11:00:00Z", ok: true })];
+  const lists = { "pc-3": [job("old", "2026-03-01T10:00:00Z", { endedAt: "2026-03-01T11:00:00Z" })], "pc-2": [job("b", "2026-03-02T12:00:00Z", { project: "/q" })] };
+  it("are one list, newest first, and only the chat's project when the user wants that", () => {
+    assert.deepEqual(allJobs("", runs, lists).map((j) => `${j.where}:${j.id}`), ["pc-2:b", ":a", "pc-3:old"]);
+    assert.deepEqual(allJobs("pc-2", [], lists).map((j) => j.id), ["old"], "the list of the computer on screen is its own");
+    assert.deepEqual(allJobs("", runs, lists, "c:\\p").map((j) => j.id), ["a"]);
+    assert.deepEqual(allJobs("", runs, lists, null).map((j) => j.id), ["a"]);
+  });
+  it("are tabs while they run, are on screen, or ended while the panel was open; the rest is history", () => {
+    const all = allJobs("", runs, lists);
+    assert.deepEqual(tabsOf(all, "old", "pc-3", Date.parse("2026-03-02T10:30:00Z")).map((j) => j.id), ["b", "a", "old"]);
+    assert.deepEqual(tabsOf(all, null, "", Date.parse("2026-03-03T00:00:00Z")).map((j) => j.id), ["b"]);
+    assert.deepEqual(tabsOf(all, "b", "", Date.parse("2026-03-03T00:00:00Z")).map((j) => j.id), ["b"], "the same id on another computer is another job");
+  });
+  it("are found by words, and grouped by day", () => {
+    const now = Date.parse("2026-03-02T20:00:00");
+    const all = [job("x", new Date(now - 3600e3).toISOString(), { goal: "Make it faster" }), job("y", new Date(now - 864e5).toISOString(), { goal: "Fix the login" }), job("z", "2026-02-01T10:00:00Z")].map((j) => ({ ...j, where: "" }));
+    assert.deepEqual(byDay(all, now).map((d) => [d.day.split(" ")[0], d.jobs.length]), [["Today", 1], ["Yesterday", 1], ["Sunday", 1]]);
+    assert.deepEqual(find(all, "LOGIN fix").map((j) => j.id), ["y"]);
+  });
+  it("stay where they are when the user goes to a chat on another computer, and follow it only when asked", async () => {
+    const g = globalThis as Record<string, unknown>;
+    const before = { window: g.window, location: g.location, fetch: g.fetch };
+    const lists: Record<string, unknown[]> = { "47821": [{ id: "here-1", startedAt: t(1) }], "47900": [{ id: "there-1", startedAt: t(2) }] };
+    g.window = { desktopBridge: { preview: { forwardPort: async (c: string) => (c === "pc-2" ? { localPort: 47900 } : Promise.reject(new Error("SameMachine"))) } } };
+    g.location = { hash: "#/pc-1/chat-1" };
+    g.fetch = async (url: string) => new Response(JSON.stringify(url.endsWith("/api/runs") ? lists[new URL(url).port] : { events: [] }));
+    const ui = () => useInspectorUi.getState(), data = () => useInspectorData.getState();
+    const tick = () => new Promise((ok) => setTimeout(ok, 40));
+    useInspectorUi.setState({ computer: null, away: false, baseUrl: "http://127.0.0.1:47821", computers: [], perChat: false, selectedRun: null });
+    data().swap(undefined);
+    data().setRuns(lists["47821"] as never);
+    const stop = keepComputers(5, 10);
+    try {
+      await tick();
+      (g.location as { hash: string }).hash = "#/pc-2/chat-9";
+      await tick();
+      assert.equal(ui().baseUrl, "http://127.0.0.1:47821", "the panel stays");
+      assert.deepEqual([ui().computers, data().runs.map((r) => r.id), data().lists["pc-2"]?.map((r) => r.id)], [["pc-2"], ["here-1"], ["there-1"]]);
+      showJob({ id: "there-1", where: "pc-2" });
+      await tick();
+      assert.deepEqual([ui().baseUrl, ui().selectedRun, data().lists[""]?.map((r) => r.id)], ["http://127.0.0.1:47900", "there-1", ["here-1"]]);
+      showJob({ id: "here-1", where: "" });
+      await tick();
+      assert.deepEqual([ui().baseUrl, ui().selectedRun, data().runs.map((r) => r.id)], ["http://127.0.0.1:47821", "here-1", ["here-1"]]);
+      ui().setPerChat(true);
+      await tick();
+      assert.equal(ui().baseUrl, "http://127.0.0.1:47900", "it follows the chat once asked");
+    } finally {
+      stop();
+      ui().setPerChat(false);
+      Object.assign(g, before);
+    }
   });
 });
 
