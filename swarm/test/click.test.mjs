@@ -147,8 +147,8 @@ click("the finish comes once, when a job ends in front of you, and never again w
   const finishes = () => page.js(`document.querySelectorAll(".m-ripple, .m-party").length`);
   // An old job, opened again, plays nothing.
   written(OLD, [{ at: at(-9000), type: "start", mode: "plan", goal: "An old one", project: dir }, { at: at(-8000), type: "end", ok: true, answer: { decision: "Use B." } }]);
-  await page.click("Earlier jobs", { only: "summary" });
-  await page.click("An old one", { only: ".m-earlier .m-row .m-one" });
+  await page.click("History");
+  await page.click("An old one", { only: ".m-day .m-row .m-one" });
   await page.says("Use B.");
   assert.equal(await finishes(), 0, "an old job");
   await page.click("Which one?", { only: ".m-jobs button" });
