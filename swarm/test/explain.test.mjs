@@ -5,7 +5,7 @@ import { result } from "../mnm/follow.mjs";
 import { jsonLines, readText } from "../mnm/files.mjs";
 import { runFile } from "../mnm/runs.mjs";
 import { startServer } from "../server.mjs";
-import { localFetch, lastRun, swarm } from "./fake-swarm.mjs";
+import { localFetch, swarm } from "./fake-swarm.mjs";
 
 const lead = ({ dir }) => ({ decision: "Adopt option (d) at conf 0.35", why: "w", claims: [{ text: "A", how: "h", basis: "argued" }], rejected: [], unsure: [], next: [], worktree: dir });
 const referee = () => ({ verdicts: [] }), answers = { "Round?": "You decide" };

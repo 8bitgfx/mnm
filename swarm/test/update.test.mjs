@@ -29,6 +29,8 @@ test("takes a newer commit of main whose checks passed, and nothing else", async
   assert.equal(await ask({}, { checks: [passed, { status: "completed", conclusion: "skipped" }] }), NEW);
   assert.equal(await ask({}, { sha: OLD }), null, "already there");
   assert.equal(await ask({}, { checks: [passed, { status: "in_progress", conclusion: null }] }), null, "still running");
+  assert.equal(await ask({}, { checks: [{ ...passed, name: "plan" }, { ...passed, name: "quick" }] }), null, "the tests haven't begun yet");
+  assert.equal(await ask({}, { checks: [{ ...passed, name: "plan" }, { ...passed, name: "passed" }] }), NEW);
   assert.equal(await ask({}, { checks: [passed, { status: "completed", conclusion: "failure" }] }), null, "failed");
   assert.equal(await ask({}, { checks: [] }), null, "no checks");
   for (const status of ["behind", "diverged", "identical", 404]) assert.equal(await ask({}, { status }), null, `never backwards: ${status}`);

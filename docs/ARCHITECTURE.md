@@ -8,10 +8,10 @@ Two tools that share a name and a goal, and no code at run time. Each can be cha
 | Runs in | T3 Code's workflow engine | Claude Code, Codex, Gemini CLI, Cursor, Antigravity, OpenCode |
 | Written in | Node 22, TypeScript, React | Python 3.9+, standard library only |
 | Lives in | `swarm/` | `skills/mnm/` |
-| Tests | `swarm/test/`, `swarm/panel/panel.test.ts` | `tests/` |
+| Tests | `swarm/test/`, `swarm/panel/panel.test.ts` | `tests/`, side by side with `python -m tests` |
 | User guide | [SWARM.md](SWARM.md) | [SKILL.md](../skills/mnm/SKILL.md), [HOSTS.md](HOSTS.md) |
 
-Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`), `bin/setup.mjs` (`mnm` without arguments: both tools, as far as they fit this computer), `bin/bump.mjs` (`npm run bump` raises the version everywhere), `brand/` (logo, colours), `docs/`, `hooks/` and `.claude-plugin/` (the skill as a Claude Code plugin).
+Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`), `bin/setup.mjs` (`mnm` without arguments: both tools, as far as they fit this computer), `bin/bump.mjs` (`npm run bump` raises the version everywhere), `bin/lint.mjs` (`npm run lint`), `.github/workflows/ci.yml` (the checks on GitHub; [CI-esta](https://github.com/gigaverse-app/ci-esta) leaves out what already passed with the same files), `brand/` (logo, colours), `docs/`, `hooks/` and `.claude-plugin/` (the skill as a Claude Code plugin).
 
 ## I want to change...
 
@@ -66,7 +66,7 @@ swarm/
 ├── panel/src/        The panel (React)
 ├── panel/t3/         Puts the panel inside T3 Code
 ├── panel.html        Built from panel/src. Don't edit
-└── test/             fake-t3.mjs plays T3, fake-swarm.mjs plays the AIs. live.mjs joins them to the real server, page and
+└── test/             fake-t3.mjs plays T3, fake-swarm.mjs plays the AIs, shard.mjs splits the tests for CI. live.mjs joins them to the real server, page and
                       command line; browser.mjs clicks in the page. Test there what passes from one piece to another
 ```
 

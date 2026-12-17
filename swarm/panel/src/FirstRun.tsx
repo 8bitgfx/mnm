@@ -12,7 +12,7 @@ import { refreshFirstRun, refreshModels } from "./live";
 import { CONTRIBUTE_INFO, FREE_INFO, PARTS, providerOf, providersInfo, REVIEWERS_INFO, slug, type Info } from "./options";
 import { AnswerPicture, CheckPicture, TeamPicture } from "./Pictures";
 import { type DeepPartial, mergeConfig, useSave } from "./save";
-import { useInspectorData, useInspectorUi } from "./store";
+import { useInspectorUi } from "./store";
 import { companies, emptyRoles, pair, placeOf, reviewersNow, reviewersPicked, stepsFor, suggest, usableModels, type StepId } from "./tour";
 import type { FirstRun, ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";

@@ -1,7 +1,5 @@
 // What the research skill found out is in the library too, and the Librarian sorts everything known into pages by subject.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import { test } from "node:test";
 import { overview, read } from "../mnm/library.mjs";
 import * as N from "../mnm/notes.mjs";
