@@ -22,7 +22,7 @@ import { place } from "./mnm/versions.mjs";
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
- | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
+ | ask "<question>" | build "<goal>" [--straight] [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
  | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | answer <run> "<what the user said>" | stop <run>\
  | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
 
@@ -90,6 +90,8 @@ async function start(args, mode) {
   const named = take(args, "--project"), project = path.resolve(named ?? ".");
   const only = take(args, "--models"), without = take(args, "--without"), size = take(args, "--size"), level = take(args, "--reasoning");
   const turnOff = take(args, "--off"), off = turnOff ? commas(turnOff) : [], away = flag(args, "--user-away");
+  const straight = flag(args, "--straight");
+  if (straight && mode === "plan") throw new Error("Nothing was started. --straight is for build: it goes straight to building what you describe exactly.");
   const wake = flag(args, "--wake") && process.env.T3CODE_THREAD_ID;
   if (wake === undefined) throw new Error("Nothing was started. --wake only works for an agent in a T3 Code thread. Use wait instead.");
   const typo = args.find((a) => /^--?[a-z][\w-]*$/i.test(a));
@@ -97,7 +99,7 @@ async function start(args, mode) {
   const odd = off.find((x) => !PARTS[x]);
   if (odd) throw new Error(`--off doesn't know "${odd}". It takes ${Object.keys(PARTS).join(", ")}`);
   if (level && !Object.hasOwn(LEVELS, level)) throw new Error(`--reasoning takes ${Object.keys(LEVELS).join(", ")}`);
-  const picked = Object.assign({}, mode && { mode }, ...off.map((x) => PARTS[x]), only && { only: commas(only) }, size && { size }, level && { effort: LEVELS[level] }, away && { away },
+  const picked = Object.assign({}, mode && { mode }, ...off.map((x) => PARTS[x]), only && { only: commas(only) }, size && { size }, level && { effort: LEVELS[level] }, away && { away }, straight && { straight },
     without && { off: [...loadConfig().off, ...commas(without)] });
   const options = Object.keys(picked).length ? await (await import("./server.mjs")).runOptions(picked) : undefined;
   const goal = args.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());

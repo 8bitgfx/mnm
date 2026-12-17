@@ -121,6 +121,10 @@ export async function collect(root, worktree, base, message, mine) {
 
 /** The files that changed since `base`. */
 export const changedFiles = async (dir, base) => lines(await git(dir, "diff", "--name-only", `${base}..HEAD`));
+/** The commit a folder is on. */
+export const headOf = (dir) => git(dir, "rev-parse", "HEAD");
+/** Whether nothing but the hidden tests changed since `base`: then the work itself is what was checked at `base`. */
+export const onlyEvilSince = async (dir, base) => (await changedFiles(dir, base)).every((f) => f.startsWith(EVIL + "/"));
 
 /** Was this commit merged into that branch by `mergeInto`? */
 const isMerged = async (dir, branch, head) => lines(await git(dir, "rev-list", "--merges", "--parents", "-n", "500", branch)).some((l) => l.split(" ").slice(2).includes(head));

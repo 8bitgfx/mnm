@@ -104,6 +104,10 @@ Setup teaches the agents on your computer a skill called `mnm-swarm`, so you can
 
 Small jobs skip managers, the Scout and the debate. Finished work stays on its own branch, `mnm/<run>/main`; nothing is merged or pushed.
 
+Nobody waits for what they don't need. The Lead plans while the project's checks from before still run; only a builder's finished work and the gates wait for them. After a review fix, the finders look again while the checks run. The end of a build says how many minutes went to each phase (`took`), so one build can be compared with the next.
+
+**Straight to build** (`mnm swarm build "<goal>" --straight`) is for when you already know precisely what you want. It isn't the default. Nobody asks you anything, and there is no Dispatcher, Scout, debate, manager or Librarian: the Lead writes the contract and the steps, and one strong worker builds the whole plan, in one go and with all of it in mind. The hidden tests are written meanwhile, the project's checks and the hidden tests decide, and one reviewer from another AI family looks at it. Repairs get a small job's rounds unless you set `--size`. On a stand-in two-part plan that is 4 AIs instead of 16.
+
 ## Settings
 
 One screen with your usual settings (`swarm.json`). The (i) beside a setting says what it does. What should be different for one job, you say in your chat, such as "ask MnM, small job, only Claude". Your agent turns that into flags:
@@ -111,6 +115,8 @@ One screen with your usual settings (`swarm.json`). The (i) beside a setting say
 ```
 mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,debate --size small --reasoning low
 ```
+
+`--straight` (build only) goes straight to building; see [What a build does](#what-a-build-does).
 
 `--user-away` is for when nobody is there to answer: questions are written down instead of waited for, the team says what it assumed, and the outcome lists them.
 
@@ -265,7 +271,8 @@ The rest is our own plain code in `swarm/mnm/`, for JavaScript, TypeScript, Pyth
 
 - **No second version.** Each builder is told which existing functions fit its job. Afterwards, new functions that look like existing ones are shown to the reviewers.
 - **No excuses.** If lint or types already failed before a run, only those old problems are excused. A new one still has to be fixed.
-- **No check twice.** A check that passed on exactly the same files, packages and `.env` isn't run again that day. One failure on the same files cancels that, so a check that fails now and then can't slip through. After a failure, the one that failed goes first. The finished work is always checked for real, and the hidden tests run once: where the project's own pytest would pick them up too, it leaves them to their own run. The panel shows which check is running and how far it is.
+- **Side by side.** A project's checks run at the same time, so a gate takes as long as its slowest check, not their sum. A build goes first, alone, because tests may need it.
+- **No check twice.** A check that passed on exactly the same files, packages and `.env` isn't run again that day. One failure on the same files cancels that, so a check that fails now and then can't slip through. After a failure, the one that failed goes first. The finished work is always checked for real, and the hidden tests run once: where the project's own pytest would pick them up too, it leaves them to their own run. The panel shows which check is running and how far it is. When a gate only follows a hidden test file that was ruled wrong, with no repair in between, only what failed runs again: the rest passed on that very work a moment ago.
 - **No walls of text.** Agents see what failed and the end of the output. The full text is kept for a day. A shortened list of matches still names every file, so nobody takes part of it for all of it.
 - **Tests that notice.** Code changes one thing on a new line and runs the tests again. Lines where nothing fails are shown to the reviewers.
 - **No made-up papers or APIs.** `kit cite` looks a paper up in Crossref, OpenAlex, arXiv and doi.org and says if it was retracted. `kit docs` reads the types and docs of the installed version, then asks [Context7](https://context7.com). Only the paper's title or id, or the package name and the question, leave your computer. A package that looks private is never sent. Both services are free and have limits; a failed lookup says so instead of "not found".
