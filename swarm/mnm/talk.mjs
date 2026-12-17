@@ -31,7 +31,7 @@ export function people(run) {
     const who = e.type === "job" ? e.label : ["said", "thinking"].includes(e.type) ? e.who : null;
     if (!who) continue;
     const old = by.get(who), busy = e.type === "thinking" || e.state === "working" || e.state === "retrying";
-    by.set(who, { who, model: e.model ?? old?.model, thread: e.thread ?? old?.thread, busy });
+    by.set(who, { who, model: e.model ?? old?.model, thread: e.thread ?? old?.thread, busy, ...(busy && { since: e.at, about: e.about }) });
   }
   return [...by.values()];
 }

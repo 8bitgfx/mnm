@@ -115,7 +115,8 @@ export function own(root) {
 
 const STOP = new Set(`about after also been before being could does each every from have into just made make more must only other should some
 such than that their them then there these they this those user users very want what when where which while will with work would your`.split(/\s/));
-const words = (s) => new Set((String(s).toLowerCase().match(/[\p{L}\p{N}_]{4,}/gu) ?? []).filter((w) => !STOP.has(w)));
+/** One or many is the same word. Short names in capitals count too: "VAE" or "GPU" is often the one that says what it is about. */
+const words = (s) => new Set([...(String(s).toLowerCase().match(/[\p{L}\p{N}_]{4,}/gu) ?? []).filter((w) => !STOP.has(w)).map((w) => w.replace(/(?<=\p{L}{3}[^s\P{L}])s$/u, "")), ...(String(s).match(/\b(?=[A-Z\d]*[A-Z])[A-Z\d]{2,3}\b/g) ?? []).map((w) => w.toLowerCase())]);
 
 /**
  * Who may know what. Reviewers, the judge and the hidden-test writer judge the work, so they never see what
@@ -149,6 +150,8 @@ const isRuling = (n) => n.kind === "decision" && /^the Lead\b/.test(n.by ?? "");
 /** Two notes that say nearly the same. */
 const alike = (a, b) => { const few = Math.min(a.size, b.size); return few > 3 && [...a].filter((w) => b.has(w)).length / few >= 0.6; };
 
+const FOUND = new Set(["finding", "experiment", "deadend"]);
+
 /** The notes that matter for a job, best first, as text of at most `size` characters. */
 export const recall = (root, o) => recalled(root, o).map((x) => x.line).join("\n");
 /** The same with the id of each, so that nobody is pointed to what is in their brief already: [{ id, line }]. */
@@ -163,7 +166,8 @@ export function recalled(root, { as, text = "", files = [], blobs = null, size, 
   const scored = book.map((n, i) => {
     const gone = blobs && n.files.length > 0 && n.files.every((f) => !blobs[f]);
     const changed = !!blobs && n.files.some((f) => n.blobs?.[f] && blobs[f] !== n.blobs[f]);
-    let score = [...want].reduce((s, w) => s + (has[i].has(w) ? rare(w) : 0), 0);
+    const fits = [...want].reduce((s, w) => s + (has[i].has(w) ? rare(w) : 0), 0) / Math.max(1, Math.sqrt(has[i].size / 40)); // a long note has every word by chance
+    let score = fits;
     if (n.files.some((f) => mine.has(f))) score += 6;
     else if (n.files.some((f) => dirs.has(path.posix.dirname(f)))) score += 2;
     if (score > 0 || as !== "build") score += (n.proven ? 1 : 0) + Math.min(n.seen - 1, 3) * 0.7 + (i / book.length);
@@ -172,13 +176,17 @@ export function recalled(root, { as, text = "", files = [], blobs = null, size, 
     if (changed) score *= 0.6;
     if (n.disputed) score *= 0.6;
     if (n.shared) score *= 0.8; // our own come first
-    return { n, gone, changed, score, words: has[i] };
+    return { n, gone, changed, score, fits, words: has[i] };
   }).filter((x) => x.score > 0.5 && !(x.gone && x.n.kind === "gotcha")).sort((a, b) => b.score - a.score);
+  // What was found out fits the question or stays out: an unrelated number in a brief only leads astray. The library still has it.
+  const best = Math.max(0, ...scored.filter((x) => FOUND.has(x.n.kind)).map((x) => x.fits)), off = (x) => as !== "build" && FOUND.has(x.n.kind) && x.fits < best * 0.4;
   const out = [], told = [], newest = scored.filter((x) => isAnswer(x.n)).reduce((a, x) => (!a || x.n.at > a.at ? x.n : a), null);
   // Planners should know the latest answer for sure, but it comes last: it isn't where they start from.
   const answer = scored.find((x) => x.n === newest), order = answer ? [answer, ...scored.filter((x) => x !== answer)] : scored;
   let left = size;
-  for (const { n, changed, words: mine } of order) {
+  for (const x of order) {
+    const { n, changed, words: mine } = x;
+    if (off(x)) continue;
     if (isAnswer(n) && n !== newest) continue; // a later answer took its place
     if (as === "plan" && n.kind === "goal" && told.some((t) => t.kind === "goal")) continue; // the rest is history
     if (told.some((t) => t.kind === n.kind && alike(t.words, mine))) continue;

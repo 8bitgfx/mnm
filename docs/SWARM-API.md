@@ -10,7 +10,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | :--- | :--- |
 | `start` | `mode` (`plan`, `build`), `steps` (the stages this run goes through), `goal, project, branch, runId` (T3 workflow run id), `version` (the commit of MnM) |
 | `phase` | `phase`: `questions`, `plan`, `build`, `join`, `test`, `review`, `done`. The `plan` phase adds `size` (`small`, `normal`, `large`) and `why` |
-| `thinking` | `who, model`. Someone started work; their `said` follows |
+| `thinking` | `who, model, about`. Someone started work; their `said` follows. `about`: what a helper is finding out |
 | `said` | `who` (Questioner, Dispatcher, Scout, Lead, Reviewer, Referee, Judge, Harsh test writer, "<part> manager"), `role` (`council` or `manager`), `model, ok, text` (string or object), `thread?, quiet?` (shown elsewhere already), `strayed?` (how many files of code it wrote, although its role writes none) |
 | `draft` | `decision, why`. Plan mode: the Lead's answer so far, while others test it |
 | `debate` | `from, to, stance` (`agree`, `dispute`, `refine`), `about, text` |

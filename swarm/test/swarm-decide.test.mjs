@@ -184,3 +184,21 @@ test("helpers run the Lead's experiments, and only a result against the answer g
   assert.match(weak.out.unproven.join(), /too small to say: One\? \(Worse after 10/); assert.match(weak.out.notes.join(), /less than hoped: 8% better/);
   assert.equal(events.find((e) => e.type === "said" && e.who === "Helper 1").role, "worker");
 });
+
+test("nobody waits for a helper: the answer is tested and settled meanwhile, and what comes in late against it still counts", async () => {
+  const tests = [{ ask: "Does it break?", steps: ["Run a.mjs"], against: "It breaks" }];
+  let settled, late = "";
+  const done = new Promise((ok) => { settled = ok; });
+  const lead = ({ dir }) => ({ ...answer([claim("A")], { worktree: dir }), tests });
+  const { out, names, t3 } = await swarm({
+    lead, referee: held("broken"), "referee again": held("held"), "referee again late": held("held"),
+    settle: ({ dir, brief }) => { assert.doesNotMatch(brief, /Helper/); settled(); return { ...answer([claim("B")], { worktree: dir, decision: "Use B." }), rulings: [] }; },
+    "try 1": async ({ dir }) => { await done; return { result: "against", weight: "solid", found: "It broke at 10.", worktree: dir }; }, // would wait forever if the Lead waited for it
+    "settle late": ({ dir, brief }) => { late = brief; return { ...answer([claim("C")], { worktree: dir, decision: "Use C." }), rulings: [] }; },
+  }, {}, plan);
+  assert.match(late, /Helper 1 \(dispute\)[^\n]*It broke at 10/);
+  assert.ok(names.includes("referee again late"));
+  assert.deepEqual([out.ok, out.answer.decision], [true, "Use C."]);
+  // Exact steps to follow: notes and general advice only pull a helper away from them.
+  assert.doesNotMatch(t3.seen.find((s) => s.name === "try 1").brief, /Notes from earlier work|Aim for the best result|# Helpers, for when/);
+});

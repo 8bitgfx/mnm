@@ -30,7 +30,7 @@ import { forJob as cardsFor, forPlan } from "./mnm/cards.mjs";
 import { forJob } from "./mnm/contract.mjs";
 import { subjects } from "./mnm/topics.mjs";
 import { librarian } from "./mnm/librarian.mjs";
-import { part, roleOf, strayed } from "./mnm/roles.mjs";
+import { part, strayed } from "./mnm/roles.mjs";
 import { rules as standingRules, spoken } from "./mnm/rules.mjs";
 import { explain, explainLater, outcomeOf } from "./mnm/explain.mjs";
 import { readText } from "./mnm/files.mjs";
@@ -164,7 +164,7 @@ const swarm = Effect.fn(function* (payload, run) {
         }
         if (n) P.sayOver(id, `The limit is over, so the work goes on.`);
         const facts = menu(rows).split("\n").find((l) => l.startsWith(`- ${c.id}: `))?.slice(c.id.length + 4).replace(/^code's pick, /, "");
-        if (o.who) log({ type: "thinking", who: o.who, model: c.id, step: o.step ?? name, plain: `The ${o.who} is thinking.` });
+        if (o.who) log({ type: "thinking", who: o.who, model: c.id, step: o.step ?? name, ...(o.about && { about: clip(o.about, 160) }), plain: o.about ? `${o.who} is testing: ${clip(o.about, 160)}` : `The ${o.who} is thinking.` });
         return { ...c, why: `${c.honoured ? "The planner chose it" : "Best score for this kind of job"}: ${facts}` };
       });
       if (!c?.wait) return c;
@@ -210,7 +210,8 @@ const swarm = Effect.fn(function* (payload, run) {
   /**
    * A council member or manager who reads and answers. `after` continues an earlier one's thread, so it still knows the project.
    * `say`: in a conversation, the words themselves are what the user gets to read. `redo`: what to tell them when the answer
-   * has to be said once more, or null.
+   * has to be said once more, or null. `bare`: exact steps to follow, so no notes and no general advice, which only pull away from them.
+   * `about`: what they are busy with, for the user.
    */
   const read = Effect.fn(function* (name, role, label, brief, returns, o = {}) {
     let m = o.after?.m ?? (yield* pick(name, role, { ...o, who: label }));
@@ -221,9 +222,9 @@ const swarm = Effect.fn(function* (payload, run) {
       const heard = told(id, label, judging || JUDGES.includes(label));
       // Whoever only takes a quick look, or goes on in their own thread, has no use for a shelf.
       if (o.after || as === "question") return { heard, titles: [] };
-      return { heard, titles: await welcome(name, { who: label, as: as === "judge" ? "judge" : "plan", had: start.had[o.book ?? "plan"], text: o.need === "quick" ? "" : goal }) };
+      return { heard, titles: await welcome(name, { who: label, as: as === "judge" ? "judge" : "plan", had: o.bare ? [] : start.had[o.book ?? "plan"], text: o.need === "quick" || o.bare ? "" : goal }) };
     });
-    const first = o.after ? "" : o.need === "quick" ? part(label) + B.rules(start.rules, as) + B.background((start.notes ?? payload.notes)?.slice(0, 3000)) : standing(as, name, label) + (as === "work" ? yield* code(`project ${name}`, async () => (roleOf(label) === "Helper" ? cardsFor(root, await R.blobs(main.dir), brief) : forPlan(root, await R.blobs(main.dir), goal) + subjects(root))) : "") + B.notebook(start.book[o.book ?? "plan"]) + B.shelf(titles) + (judging || label.endsWith(" manager") ? "" : B.background(start.notes ?? payload.notes));
+    const first = o.after ? "" : o.bare ? part(label) + B.rules(start.rules, as) + (yield* code(`project ${name}`, async () => cardsFor(root, await R.blobs(main.dir), brief))) : o.need === "quick" ? part(label) + B.rules(start.rules, as) + B.background((start.notes ?? payload.notes)?.slice(0, 3000)) : standing(as, name, label) + (as === "work" ? yield* code(`project ${name}`, async () => forPlan(root, await R.blobs(main.dir), goal) + subjects(root)) : "") + B.notebook(start.book[o.book ?? "plan"]) + B.shelf(titles) + (judging || label.endsWith(" manager") ? "" : B.background(start.notes ?? payload.notes));
     const limit = o.timeout ?? "30 minutes"; // a safety net. Nobody is told, because a limit invites them to fill it
     const text = brief + first + B.told(heard) + (config.plain && !o.say && o.need !== "quick" ? B.SAY : "");
     const anew = o.after ? B.takeOver(o.after.anew, o.after.value, text) : text; // for a model that has to take over

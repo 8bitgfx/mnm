@@ -59,6 +59,8 @@ export interface ThinkingEvent extends Base {
   /** The T3 step, which a `thread` event ties to a thread. */
   readonly step?: string;
   readonly thread?: string;
+  /** What a helper is finding out. */
+  readonly about?: string;
 }
 export interface DebateEvent extends Base {
   readonly type: "debate";

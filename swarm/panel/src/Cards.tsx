@@ -3,7 +3,7 @@ import { ArrowUpIcon } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { Answer } from "./Answer";
-import { Checking } from "./Checking";
+import { Checking, soFar, useNow } from "./Checking";
 import { Simple, useSimple, View } from "./Simple";
 import { SpendLine } from "./Spend";
 import { api } from "./api";
@@ -199,6 +199,20 @@ const Item = ({ model, who, children }: { model: string | null; who: string; chi
   </section>
 );
 
+/** Who is at it right now, since when and on what. Without it, the last thing said stands there for minutes and looks stuck. */
+function Busy({ run }: { run: RunState }) {
+  const now = useNow(), long = run.thinking.filter((t) => now - Date.parse(t.at) >= 60000);
+  return long.length ? (
+    <p className="m-note small">
+      {long.map((t) => (
+        <span key={t.who} style={{ display: "block" }}>
+          {t.who} has been {t.about ? `testing this for ${soFar(t.at, now)}: ${t.about}` : `working for ${soFar(t.at, now)}`}
+        </span>
+      ))}
+    </p>
+  ) : null;
+}
+
 export function News(props: {
   run: RunState;
   events: ReadonlyArray<SwarmEvent>;
@@ -241,8 +255,11 @@ export function News(props: {
       ? e.model
       : (run.said.findLast((s) => s.who === who) ?? run.thinking.find((t) => t.who === who))?.model;
   return (
-    <Item key={`${e.at}${e.type}`} model={model ?? null} who={who || modelName(model)}>
-      <Long lines={3}>{plainLine(e)}</Long>
-    </Item>
+    <>
+      <Item key={`${e.at}${e.type}`} model={model ?? null} who={who || modelName(model)}>
+        <Long lines={3}>{plainLine(e)}</Long>
+      </Item>
+      <Busy run={run} />
+    </>
   );
 }
