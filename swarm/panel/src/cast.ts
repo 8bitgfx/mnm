@@ -258,7 +258,7 @@ const DECIDING: Record<string, string> = { questions: "Thinking", plan: "Working
 
 export function headline(run: RunState, down: boolean, waking = false, starting = false, away = false): { title: string; sub: string } {
   if (down && waking) return { title: "Waking up", sub: "MnM is starting." };
-  if (down) return { title: "Asleep", sub: away ? "MnM isn't running on the computer of this chat." : "MnM isn't running." };
+  if (down) return { title: "Asleep", sub: away ? "MnM isn't running on the other computer." : "MnM isn't running." };
   if (!run.startedAt && starting) return { title: "Starting", sub: "Your team gets ready." };
   if (!run.startedAt) return { title: "Ready", sub: "Your team is waiting." };
   const early = endedEarly(run);

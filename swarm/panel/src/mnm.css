@@ -456,8 +456,8 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-view { width: 190px; margin: 0 auto 12px; }
 .m-card + .m-view { margin-top: 14px; }
 .m-card + .m-news-of { margin-top: 12px; }
-.m-earlier { margin-top: 12px; }
-.m-earlier .m-list { margin: 0 -16px -14px; background: none; }
+.m-day:first-child > .m-group, .m-find + .m-day > .m-group { margin-top: 4px !important; }
+.m-day .m-row[aria-current] { background: var(--m-fill); }
 .m-broken { position: absolute; inset: auto 12px 12px; z-index: 20; background: var(--m-bg); box-shadow: 0 6px 24px rgb(0 0 0 / 0.18), 0 0 0 1px var(--m-line); }
 .m-why { margin: 12px 0 0; padding: 0; list-style: none; }
 .m-why li { position: relative; padding: 4px 0 4px 18px; }
