@@ -26,7 +26,10 @@ import { pause, readModels } from "./mnm/providers.mjs";
 import { begins, keyOf } from "./mnm/reading.mjs";
 import * as R from "./mnm/repo.mjs";
 import { choose, kindOf, menu, rank } from "./mnm/router.mjs";
-import { part, strayed } from "./mnm/roles.mjs";
+import { forJob as cardsFor, forPlan } from "./mnm/cards.mjs";
+import { forJob } from "./mnm/contract.mjs";
+import { librarian } from "./mnm/librarian.mjs";
+import { part, roleOf, strayed } from "./mnm/roles.mjs";
 import { rules as standingRules, spoken } from "./mnm/rules.mjs";
 import { explain, explainLater, outcomeOf } from "./mnm/explain.mjs";
 import { readText } from "./mnm/files.mjs";
@@ -219,7 +222,7 @@ const swarm = Effect.fn(function* (payload, run) {
       if (o.after || as === "question") return { heard, titles: [] };
       return { heard, titles: await welcome(name, { who: label, as: as === "judge" ? "judge" : "plan", had: start.had[o.book ?? "plan"], text: o.need === "quick" ? "" : goal }) };
     });
-    const first = o.after ? "" : o.need === "quick" ? part(label) + B.rules(start.rules, as) + B.background((start.notes ?? payload.notes)?.slice(0, 3000)) : standing(as, name, label) + B.notebook(start.book[o.book ?? "plan"]) + B.shelf(titles) + (judging ? "" : B.background(start.notes ?? payload.notes));
+    const first = o.after ? "" : o.need === "quick" ? part(label) + B.rules(start.rules, as) + B.background((start.notes ?? payload.notes)?.slice(0, 3000)) : standing(as, name, label) + (as === "work" ? yield* code(`project ${name}`, async () => (roleOf(label) === "Helper" ? cardsFor(root, await R.blobs(main.dir), brief) : forPlan(root, await R.blobs(main.dir), goal))) : "") + B.notebook(start.book[o.book ?? "plan"]) + B.shelf(titles) + (judging || label.endsWith(" manager") ? "" : B.background(start.notes ?? payload.notes));
     const limit = o.timeout ?? "30 minutes"; // a safety net. Nobody is told, because a limit invites them to fill it
     const text = brief + first + B.told(heard) + (config.plain && !o.say && o.need !== "quick" ? B.SAY : "");
     const anew = o.after ? B.takeOver(o.after.anew, o.after.value, text) : text; // for a model that has to take over
@@ -330,7 +333,7 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   /** One writing job: agent works in its own copy, code checks it, one retry, then a stronger model. */
-  const job = Effect.fn(function* (name, { lane = "council", brief, target, difficulty, wanted, label, files = [], checks = {}, tell, from = [] }) {
+  const job = Effect.fn(function* (name, { lane = "council", brief, wide = brief, target, difficulty, wanted, label, files = [], checks = {}, tell, from = [] }) {
     /** Checks what the agent made and merges it when it is fine. `dead` means that asking the same agent again is no use. */
     const accept = async (turn, first) => {
       if (turn.outcome !== "done") return { ok: false, problem: turn.reason, dead: true };
@@ -363,16 +366,17 @@ const swarm = Effect.fn(function* (payload, run) {
       const why = round ? `The first try failed, so a stronger model took over. ${m.why}` : m.why;
       let event = { type: "job", job: name, lane, label, model: m.id, difficulty: level, why };
       // Messages are read here, inside a step, so a replay sees the same ones.
-      const { t0, news, heard, book, near, cmds, titles } = yield* code(`clock ${name} ${round}`, async () => {
+      const { t0, news, heard, book, near, cmds, titles, cards } = yield* code(`clock ${name} ${round}`, async () => {
         log({ ...event, step: `${name} ${round}`, state: "working", text: "", plain: `Working on: ${label}.` });
         const known = N.recalled(root, { as: "build", text: label, files, blobs: await R.blobs(target.dir), size: 900 }), book = known.map((x) => x.line).join("\n");
         const near = await similar(target.dir, `${label} ${brief.split("\n\n# ")[0]}`).catch(() => []);
         recalled(label, book, near);
         const titles = await welcome(`${name} ${round}`, { who: label, as: "build", had: known.map((x) => x.id), text: `${label}. ${brief.split("\n\n# ")[0]}`, files, skip: near.map((l) => l.split(":")[0]) });
-        return { t0: Date.now(), news: board(id, lane), heard: told(id, label), book, near, cmds: detect(target.dir).checks, titles };
+        return { t0: Date.now(), news: board(id, lane), heard: told(id, label), book, near, cmds: detect(target.dir).checks, titles, cards: cardsFor(root, await R.blobs(target.dir), brief.split("\n\n# ")[0], files) };
       });
       const before = round && problem ? B.failed(problem) : "";
-      const full = brief + B.gate(cmds) + B.exists(near) + standing("work", `${name} ${round}`, "Worker") + B.notebook(book) + B.shelf(titles) + B.news(news) + B.told(heard) + before;
+      // Whoever takes over after a failure gets the whole contract: what was left out may have been what was missing.
+      const full = (round ? wide : brief) + B.gate(cmds) + B.exists(near) + standing("work", `${name} ${round}`, "Worker") + cards + B.notebook(book) + B.shelf(titles) + B.news(news) + B.told(heard) + before;
       const see = (anew) => ({
         role: round ? "manager" : "worker", label, anew, from: target.branch, pick: { difficulty: level, ...(round && { need: "worker/hard" }) },
         mark: (by, step, thread, plain) => log({ ...event, model: by.id, step, thread, state: "working", text: "", plain: `${label}: ${plain}` }),
@@ -468,11 +472,14 @@ const swarm = Effect.fn(function* (payload, run) {
     return { size, search, why: `${why}${auto ? ` Reasoning level: ${level}.` : ""}${size !== "small" && !search ? " There is nothing to look up, so no Scout." : ""}` };
   });
 
+  /** Reads for everybody who comes later, next to the real work. Never holds anything up for long, and a small job has too little to read. */
+  const reading = librarian({ run: id, goal, root, dir: main.dir, project: home, workspace: copyOf(main.branch), code,
+    pick: (name) => code(name, async () => choose(await ranked(config, "worker", "medium", [], [], undefined, "plain")) ?? null) });
   /** How it ended, so that anybody gets it. Null when the user turned that off or no AI is free. */
   const simply = (end) => (config.simple ? explain({ run: id, goal, project: home, outcome: outcomeOf(end), code, pick: pickExplainer(config, code) }) : Effect.succeed(null));
 
   if (config.mode === "plan") {
-    const out = yield* decide({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, others });
+    const out = yield* decide({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, others, reading });
     return out.failed ? yield* stop(out.failed) : out;
   }
 
@@ -579,7 +586,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const lanes = plan.lanes.slice(0, 4).map((l, i) => ({ ...l, id: `${i + 1}-${slug(l.id)}` }));
   const split = Object.fromEntries(lanes.map((l) => [l.id, l.tasks]));
   const logPlan = (name, plain) => code(`log plan ${name}`, async () => log({
-    type: "plan", summary: plan.summary, plain, lanes: lanes.map((l) => ({
+    type: "plan", summary: plan.summary, plain, contract, lanes: lanes.map((l) => ({
       id: l.id, title: l.title, goal: l.goal,
       tasks: split[l.id].length ? split[l.id].map((t) => ({ id: t.id, title: t.title, difficulty: t.difficulty, needs: t.needs })) : undefined,
     })),
@@ -626,7 +633,8 @@ const swarm = Effect.fn(function* (payload, run) {
     const results = yield* all(order(tasks.slice(0, 8)).map((t) => Effect.gen(function* () {
       yield* Effect.callback((go) => { waiting.push({ needs: t.needs, go }); next(); });
       const r = yield* job(`${l.id} ${kind}${t.key}`, {
-        lane: l.id, label: t.title, files: t.files, difficulty: t.difficulty, wanted: t.model, target, brief: B.worker({ goal, task: t, contract, way }) + WITHOUT(t.needs.flatMap((n) => missing.get(n) ?? [])),
+        lane: l.id, label: t.title, files: t.files, difficulty: t.difficulty, wanted: t.model, target, wide: B.worker({ goal, task: t, contract: { text: contract, rest: [] }, way }),
+        brief: B.worker({ goal, task: t, contract: forJob(contract, t, tasks.filter((x) => t.needs.includes(x.key ?? x.id)).flatMap((x) => x.files)), way }) + WITHOUT(t.needs.flatMap((n) => missing.get(n) ?? [])),
         tell: (text) => post(l, [{ to: "all", text }]),
       });
       if (!r.ok) missing.set(t.key, r);
@@ -739,7 +747,7 @@ const swarm = Effect.fn(function* (payload, run) {
         const task = fixesOf[l.id]?.find((t) => t.id === r.id) ?? split[l.id].find((t) => t.id === r.id);
         out.push(r.again ? yield* job(`${l.id} finish ${slug(r.id ?? "part")}`, {
           lane: l.id, label: r.label, files: task?.files ?? [], difficulty: "hard", target: main,
-          brief: B.worker({ goal, contract, way, task: task ?? { instructions: l.goal, files: ["what this part needs"] } }) + B.another([clip(r.problem, 1500)]),
+          brief: B.worker({ goal, contract: { text: contract, rest: [] }, way, task: task ?? { instructions: l.goal, files: ["what this part needs"] } }) + B.another([clip(r.problem, 1500)]),
         }) : r);
       }
       return out;
@@ -748,7 +756,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const done = [...built.flatMap((b) => b.results), ...tried.flat()];
     return { gaps, idle: done.filter((r) => r.idle), beside: done.filter((r) => r.beside) };
   });
-  const [evil, { gaps, idle, beside }] = yield* Effect.all([hidden ? breaking : Effect.succeed({ ok: false, off: true }), assemble], { concurrency: 2 });
+  const [evil, { gaps, idle, beside }] = yield* Effect.all([hidden ? breaking : Effect.succeed({ ok: false, off: true }), assemble, size === "small" ? Effect.void : reading], { concurrency: 3 });
 
   // What is already known to be missing or unsure.
   unfinished.push(...plan.lanes.slice(4).map((l) => `${l.title}: not started, one run takes at most 4 parts`), ...gaps);

@@ -51,6 +51,9 @@ export const Answer = S.Struct({
   rejected: list(S.Struct({ option: Text, why: Text })), unsure: list(Text), next: list(Text), proof: maybe(Text),
 });
 
+/** What the Librarian found in the files. */
+export const Cards = S.Struct({ cards: list(S.Struct({ file: Text, what: Text, parts: list(S.Struct({ name: Text, does: Text })), careful: maybe(Text) })), page: Text });
+
 /** The outcome in plain words, from the Explainer. */
 export const Simple = S.Struct({ answer: Text, why: list(Text), sure: Text, next: maybe(Text) });
 

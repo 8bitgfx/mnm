@@ -52,6 +52,7 @@ export function script(over = {}) {
     judge: () => ({ wrongTests: [], broken: ["add is missing"] }),
     reviewer: () => ({ verdict: "PASS", findings: [] }), referee: () => ({ verdict: "PASS", findings: [] }),
     work: ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: "add works" }; },
+    librarian: () => ({ cards: [], page: "" }),
     ...over,
   };
   return (c) => (base[c.name] ?? base[c.name.split(" ")[0]] ?? base.work)(c);

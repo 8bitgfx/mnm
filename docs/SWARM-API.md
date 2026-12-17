@@ -23,10 +23,11 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `wait` | `state` (`waiting`, `over`, `gave up`), `until?` (ISO time), `why?` (`limit`: the run waits by itself, `paused`: T3 paused it), `who?`. The run stands still, or goes on again |
 | `resumed` | A paused run was set going again |
 | `question` | `id, wait` (T3 ask name), `title, choices, state` (`open`, `answered`), `timeout` (how long it waits, such as "10 minutes"), `choice?`, `unanswered?` (true: the time was up, so "You decide" isn't the user's choice). "In my own words" is answered with the words as `reason` |
-| `plan` | `summary, lanes: [{ id, title, goal, tasks?: [{ id, title, difficulty, needs }] }]` |
+| `plan` | `summary, contract?, lanes: [{ id, title, goal, tasks?: [{ id, title, difficulty, needs }] }]` |
 | `job` | `job` (unique), `lane` (a lane id or `council`), `label, model, difficulty, state` (`working`, `retrying`, `done`, `failed`), `text, seconds?, thread?, why?` (why this model) |
 | `checks` | `name, checks: [{ name, state` (`wait`, `now`, `ok`, `bad`)`, percent? }]`. How far the checks of the finished work are, each time that changes. A `gate` with the same name follows |
 | `gate` | `name, ok, results: [{ name, ok, known?, cmd?, said?, failing?, skipped?, excused? }], problem?`. `known`: it failed before this work too. `skipped`: how many tests did not run here. `excused`: hidden tests that failed and were ruled wrong |
+| `cards` | `who` (Librarian), `model, thread?, files` (how many long files it summed up for the library) |
 | `end` | `branch, ok, summary` (why, when it ended early), `idle?` (a build that found nothing to build; `branch` is empty), `outcome?` (only then: T3 Code's word, such as `cancelled`), size, checks, unfinished, droppedTests, openFindings, notes, unproven, score?: { before, after, tries }`. In plan mode `branch` is empty and there is `answer: { decision, why, claims: [{ text, state, mark, how }], rejected: [{ option, why }], unsure, next, proof? }`; `state` is `checked`, `wrong` or `unsure`; `mark` says it in words, such as "measured once, not confirmed by anyone else" or "only argued, not tested" |
 | `simple` | `who` (Explainer), `model, thread, answer, why: [], sure, next?, plain`: the outcome for someone who wasn't there. Or `failed: true`. Comes just before `end`, or later when the user asked for it afterwards |
 
