@@ -14,7 +14,6 @@ const lead = ({ dir }) => ({ worktree: dir, decision: "Use A.", why: "Fast.", cl
 const referee = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] });
 const agents = { ...sized("small", [{ question: "Faster at what?", choices: ["Reading", "Writing"] }, { question: "Why that?", choices: ["Users wait"] }]), lead, referee };
 const OWN = "In my own words";
-let fresh = true;
 
 /** `play` gets everything there is (live.mjs), the page with a project chosen, and that project's folder. */
 const click = (name, options, play) => test(name, { skip: browser() ? false : "no Edge or Chrome here", timeout: 600000 }, async (t) => {
@@ -22,8 +21,9 @@ const click = (name, options, play) => test(name, { skip: browser() ? false : "n
   t.after(() => m.close());
   const page = await open(`${m.url}/?project=${encodeURIComponent(dir)}`);
   t.after(() => page.close());
-  if (fresh) await page.click("Skip"); // the first-run screen
-  fresh = false;
+  // The first-run screen shows wherever this browser hasn't seen the panel before, and each server can be a new address.
+  for (let i = 0; i < 30 && !(await page.seen("Skip")); i++) await new Promise((r) => setTimeout(r, 100));
+  if (await page.seen("Skip")) await page.click("Skip");
   await play(m, page, dir);
   assert.deepEqual(page.errors, []);
 });

@@ -70,76 +70,87 @@
 
 /* The swarm */
 @property --spin { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
-.m-stage { position: relative; margin: 4px auto 0; max-width: 440px; aspect-ratio: 100 / var(--tall, 100); container-type: size; transition: max-width 0.6s var(--m-ease), aspect-ratio 0.6s var(--m-ease); }
+.m-stage { position: relative; margin: 0 auto; max-width: 440px; aspect-ratio: 100 / var(--tall, 100); container-type: size; transition: max-width 0.6s var(--m-ease), aspect-ratio 0.6s var(--m-ease); }
 /* A question, the checks and a result get the room they need, the circle steps back. */
 .m-main:has(.m-ask, .m-checks, .m-view, .m-early) .m-stage { max-width: 290px; }
-.m-main:has(.m-ask, .m-checks, .m-view, .m-early) .m-legend { display: none; }
-.m-main:has(.m-ask, .m-checks, .m-view, .m-early) .m-board { padding-bottom: 28px; }
 .m-stage > svg { position: absolute; left: 0; top: calc(50cqh - 50cqw); width: 100cqw; height: 100cqw; overflow: visible; }
-/* Who works for whom. Quiet, so that only the lines of those at work stand out. */
-.m-tie { fill: none; stroke: var(--m-line); stroke-width: 0.35; transition: d 0.7s var(--m-ease); }
+/* The table they sit round: a hairline, so that a few in a big circle look seated, not scattered. */
+.m-table { fill: none; stroke: var(--m-line); stroke-width: 0.3; }
 .m-orbit { position: absolute; inset: 0; }
-/* What flows, flows towards the one it is for. Its ends move along with the logos. */
-.m-flow { fill: none; stroke: currentColor; stroke-width: 0.6; stroke-dasharray: 2 1.6; opacity: 0; transition: opacity 0.35s, d 0.7s var(--m-ease); }
-.m-flow[data-on] { opacity: 0.85; animation: m-flow 1.1s linear infinite; }
-@starting-style { .m-flow[data-on] { opacity: 0; } }
+/* Who talks to whom: a faint line along the table in the speaker's colour, and a light that runs it to the listener now and then. */
+.m-talk { fill: none; stroke: currentColor; stroke-linecap: round; }
+.m-talk-line { stroke-width: 0.45; opacity: 0.5; }
+.m-talk[data-new] .m-talk-line { stroke-dasharray: 100; animation: m-line 0.7s var(--m-ease) backwards; }
+.m-talk-run { stroke-width: 1.1; stroke-dasharray: 8 92; stroke-dashoffset: 8; animation: m-run 2.4s 0.4s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
 /* The swarm lies on a soft card, like the pictures of the first run. */
-.m-board { margin: 4px 0 14px; padding: 2px 0 1px; border-radius: var(--m-r); background: var(--m-card); transition: padding 0.6s var(--m-ease); }
-.m-board[data-mood="idle"] { padding-bottom: 14px; }
-.m-board[data-mood="idle"] .m-legend { display: none; }
-.m-board .m-badge { --m-bg: var(--m-card); }
+.m-board { margin: 4px 0 14px; padding: 10px 0; border-radius: var(--m-r); background: var(--m-card); }
+/* The progress: a piece of the ring per step. Done is green, the step at work breathes, a step that failed is red. */
+.m-seg { fill: none; stroke: color-mix(in srgb, var(--m-text) 11%, transparent); transition: stroke 0.6s var(--m-ease), opacity 0.6s; }
+.m-seg[data-state="done"] { stroke: var(--m-green); }
+.m-seg[data-state="failed"] { stroke: var(--m-red); }
+.m-seg[data-state="now"] { stroke: color-mix(in srgb, var(--m-green) 55%, transparent); animation: m-breathe 2.8s ease-in-out infinite; }
+.m-mark { fill: currentColor; opacity: 0; transition: opacity 0.4s var(--m-ease); }
+.m-mark[data-on] { opacity: 1; }
+.m-total { fill: currentColor; font-size: 8.4px; font-weight: 650; letter-spacing: -0.03em; text-anchor: middle; font-variant-numeric: tabular-nums; }
+.m-total .m-of { fill: var(--m-dim); font-weight: 500; }
+.m-total .m-steps { fill: var(--m-dim); font-size: 3.2px; font-weight: 500; letter-spacing: 0.01em; }
+/* Used by the small ring in the dock and the quota gauge. */
 .m-ring { fill: none; transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset 1.2s var(--m-ease); }
 .m-track { opacity: 0.16; }
 .m-arc { fill: none; transition: stroke-dashoffset 1.2s var(--m-ease), opacity 0.4s; }
 .m-arc.off { opacity: 0.2; }
-.m-mark { fill: currentColor; opacity: 0; transition: opacity 0.4s var(--m-ease); }
-.m-mark[data-on] { opacity: 1; }
-.m-rings { transform-origin: center; transition: scale 0.6s var(--m-ease); }
-/* At rest the parts of the ring light up in turn, now and then: plan, build, check. That is what a job goes through. */
-.m-stage[data-mood="idle"] .m-arc.off { animation: m-turn 7s calc(2.5s + var(--part, 0) * 0.45s) ease-in-out infinite; }
-.m-total { fill: currentColor; font-size: 8.2px; font-weight: 650; letter-spacing: -0.03em; text-anchor: middle; font-variant-numeric: tabular-nums; transition: opacity 0.4s var(--m-ease); }
-@starting-style { .m-total { opacity: 0; } }
 
-.m-orb { position: absolute; left: 0; top: 0; width: calc(var(--size) * 1cqw); height: calc(var(--size) * 1cqw); padding: 0; border: 0; background: none; border-radius: 20%; translate: calc(var(--x) * 1cqw - 50%) calc(50cqh + (var(--y) - 50) * 1cqw - 50%); transition: translate 0.7s var(--m-ease), scale 0.3s var(--m-ease), opacity 0.3s, width 0.5s var(--m-ease), height 0.5s var(--m-ease); }
+/* Everybody is a round logo of the same size: those with a role larger, the ones who work for them smaller. No tiles, no glow. */
+.m-orb { --gap: max(2px, 0.75cqw); --thick: max(1.5px, 0.55cqw); position: absolute; left: 0; top: 0; width: calc(var(--size) * 1cqw); height: calc(var(--size) * 1cqw); padding: 0; border: 0; background: none; border-radius: 50%; translate: calc(var(--x) * 1cqw - 50%) calc(50cqh + (var(--y) - 50) * 1cqw - 50%); transition: translate 0.6s var(--m-ease), width 0.6s var(--m-ease), height 0.6s var(--m-ease); }
+.m-orb[data-small] { --gap: max(1.5px, 0.45cqw); --thick: 1.5px; }
 /* The little ones lie close together, so a finger may land just beside one. */
 .m-orb[data-small]::after { content: ""; position: absolute; inset: -1px; }
-/* Out of the ring, the first ones quickest after each other. Later the whole circle makes room at once. */
-.m-float { animation: m-out 0.6s calc(sqrt(var(--i)) * 55ms) var(--m-ease) backwards; }
-.m-orb:hover { scale: 1.06; }
-.m-orb:active { scale: 0.92; transition: scale 0.15s var(--m-ease); }
-.m-orb[data-state="ghost"] { width: 4.6cqw; height: 4.6cqw; border: 1.5px dashed var(--m-line); }
-.m-empty { flex: none; width: 30px; height: 30px; border: 1.5px dashed var(--m-line); border-radius: 20%; }
+.m-float { position: relative; display: block; width: 100%; height: 100%; transition: scale 0.2s var(--m-ease), opacity 0.5s var(--m-ease); }
+.m-orb .m-logo { width: 100% !important; height: 100% !important; border-radius: 50%; }
+@media (hover: hover) and (pointer: fine) { .m-orb:hover .m-float { scale: 1.06; } }
+.m-orb:active .m-float { scale: 0.95; }
+/* Who joins later comes in where they sit. The first drawing stands still. */
+.m-orb[data-new] .m-float { animation: m-join 0.45s var(--m-ease) backwards; }
+.m-orb[data-new] .m-tag { animation: m-fade 0.45s 0.1s var(--m-ease) backwards; }
+/* A planned job nobody has started: an empty place. */
+.m-orb[data-state="ghost"] { border: 2px dashed color-mix(in srgb, var(--m-text) 22%, transparent); scale: 0.62; }
+.m-empty { flex: none; width: 30px; height: 30px; border: 1.5px dashed var(--m-line); border-radius: 50%; }
 /* Not an AI: a part of the work, or how many more there are. */
-.m-part { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 20%; background: var(--m-on); color: var(--m-dim); font-size: max(10px, 3.1cqw); font-weight: 600; font-variant-numeric: tabular-nums; }
+.m-part { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: color-mix(in srgb, var(--m-text) 9%, var(--m-card)); color: var(--m-dim); font-size: max(10px, 2.7cqw); font-weight: 600; font-variant-numeric: tabular-nums; }
 .m-part svg { width: 46%; height: 46%; }
-/* Finished while others go on: still there, but out of the way. */
-.m-orb .m-logo { transition: opacity 0.5s, filter 0.5s; }
-.m-orb[data-quiet] .m-logo { opacity: 0.5; filter: saturate(0.55); }
-.m-orb[data-quiet]:hover .m-logo { opacity: 1; filter: none; }
-.m-float { position: relative; display: block; width: 100%; height: 100%; }
-.m-orb .m-logo { width: 100% !important; height: 100% !important; }
+/* Only who works moves: a thin arc in their own colour turns round the logo. It fades when they are done. */
+.m-float::before { content: ""; position: absolute; inset: calc(-1 * (var(--gap) + var(--thick))); padding: var(--thick); border-radius: 50%; background: conic-gradient(color-mix(in srgb, var(--glow) 14%, transparent) 0 30%, var(--glow)); mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box; opacity: 0; transition: opacity 0.5s var(--m-ease); animation: m-spin 2.4s linear infinite paused; pointer-events: none; }
+.m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::before { opacity: 1; animation-play-state: running; }
+/* Failed, or its work didn't hold: a still red ring. */
+.m-orb:is([data-state="failed"], [data-verdict="wrong"]) .m-float::before { opacity: 1; background: var(--m-red); }
+.m-orb[data-state="stopped"] .m-float { opacity: 0.45; }
+/* Finished while others go on: the little ones step back a little, so who is at work stands out. */
+.m-orb[data-small][data-quiet] .m-float { opacity: 0.6; }
+/* Pointing at someone with people shows their team: the others step back. */
+.m-stage[data-team] .m-orb[data-small]:not([data-mine]) .m-float { opacity: 0.25; }
+.m-stage[data-team] .m-orb[data-mine] .m-float { opacity: 1; }
+/* The name, and when there is room a word for what they do. */
+.m-tag { position: absolute; left: 50%; top: calc(100% + 1cqw); translate: -50% 0; display: flex; flex-direction: column; align-items: center; width: max-content; max-width: 21cqw; line-height: 1.25; text-align: center; pointer-events: none; }
+.m-tag > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-name { font-size: clamp(11px, 3.1cqw, 13px); font-weight: 600; color: var(--m-text); }
+.m-word { font-size: clamp(10px, 2.8cqw, 12px); color: var(--m-dim); }
+.m-orb:is([data-state="working"], [data-state="retrying"]) .m-word { color: var(--m-text); }
+.m-orb:is([data-state="failed"], [data-verdict="wrong"]) .m-word { color: var(--m-red); }
+.m-orb[data-verdict="passed"] .m-word { color: var(--m-green); }
+.m-orb[data-lane] .m-tag { max-width: 27cqw; }
+.m-stage[data-round] .m-tag { max-width: 27cqw; }
+.m-stage[data-mood="idle"] .m-name { color: var(--m-dim); font-weight: 500; }
+@media (prefers-reduced-motion: reduce) {
+  .m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::before { background: var(--glow); }
+  .m-talk-run { display: none; }
+  .m-talk-line { opacity: 0.9; }
+}
 
-.m-orb { --edge: max(-4px, -1cqw); }
-.m-orb[data-small] { --edge: -0.2cqw; }
-/* Only who works moves: an edge in their own colours runs around the logo. */
-.m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::before { content: ""; position: absolute; inset: calc(var(--edge) - 1px); padding: max(2px, 0.7cqw); border-radius: 24%; background: conic-gradient(from var(--spin), var(--sweep)); mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box; animation: m-sweep 2.6s linear infinite, m-fade 0.35s; }
-.m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::after { content: ""; position: absolute; inset: var(--edge); z-index: -1; border-radius: 24%; background: var(--glow); filter: blur(12px); opacity: 0.32; animation: m-fade 0.5s; }
+/* Badges on logos elsewhere: the team, the dock. */
 .m-badge { position: absolute; right: -6px; top: -6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; color: var(--m-bg); box-shadow: 0 0 0 2.5px var(--m-bg); animation: m-pop 0.35s var(--m-ease) backwards; }
 .m-badge svg { width: 12px; height: 12px; stroke-width: 3.5; }
 .m-badge .lucide-shield-check { width: 14px; height: 14px; stroke-width: 2.6; }
-/* On the stage it grows and shrinks with the logos. */
-.m-orb .m-badge { right: -1.4cqw; top: -1.4cqw; width: 4.1cqw; height: 4.1cqw; border-radius: 1cqw; box-shadow: 0 0 0 0.5cqw var(--m-bg); }
-.m-orb[data-small] .m-badge { right: -1cqw; top: -1cqw; width: 3cqw; height: 3cqw; }
-.m-orb .m-badge svg { width: 66%; height: 66%; }
 .m-badge path { stroke-dasharray: 80; animation: m-draw 0.45s 0.25s var(--m-ease) backwards; }
-.m-tag { position: absolute; left: 50%; top: calc(100% + 0.9cqw); translate: -50% 0; max-width: 21cqw; padding: 0 2px; background: var(--m-card); box-shadow: 0 0 5px 1px var(--m-card); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(10.5px, 3.1cqw, 13px); font-weight: 600; line-height: 1.2; color: var(--m-text); text-align: center; }
-.m-orb[data-lane] .m-tag { max-width: 27cqw; }
-.m-orb[data-quiet] .m-tag { color: var(--m-dim); font-weight: 500; }
-.m-stage[data-mood="idle"] .m-tag { width: max-content; max-width: 24cqw; white-space: normal; color: var(--m-dim); font-weight: 400; }
-.m-legend { opacity: 0; transition: opacity 0.5s; white-space: nowrap; display: flex; justify-content: center; gap: 22px; margin: 30px 0 18px !important; font-size: 14px; color: var(--m-dim); }
-.m-stage[data-crowded] + .m-legend { margin-top: 8px !important; }
-.m-legend[data-on] { opacity: 1; }
-.m-legend i { display: inline-block; width: 11px; height: 8px; margin-right: 8px; transform: skewX(-30deg); }
 
 /* Cards, lists and buttons */
 .m-card { background: var(--m-card); border-radius: var(--m-r); padding: 16px; }
@@ -347,15 +358,17 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 @keyframes m-sweep { to { --spin: 360deg; } }
 @keyframes m-scan { to { rotate: 360deg; } }
 @keyframes m-slide { to { translate: 258% 0; } }
-@keyframes m-flow { to { stroke-dashoffset: -3.6; } }
-@keyframes m-turn { 0%, 22%, 100% { opacity: 0.2; } 9% { opacity: 0.75; } }
-@keyframes m-out { from { translate: calc((50 - var(--x)) * 0.45cqw) calc((50 - var(--y)) * 0.45cqh); scale: 0.4; opacity: 0; } }
 @keyframes m-in { from { scale: 0; opacity: 0; } }
 @keyframes m-draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
 @keyframes m-grow { from { scale: 0 1; } }
 @keyframes m-type { 0%, 60%, 100% { opacity: 0.35; } 30% { opacity: 1; transform: translateY(-3px); } }
 @keyframes m-pop { from { scale: 0; opacity: 0; } }
 @keyframes m-fade { from { opacity: 0; } }
+@keyframes m-spin { to { rotate: 360deg; } }
+@keyframes m-join { from { opacity: 0; scale: 0.86; } }
+@keyframes m-line { from { stroke-dashoffset: 100; } }
+@keyframes m-run { 0% { stroke-dashoffset: 8; opacity: 0; } 12%, 80% { opacity: 1; } 100% { stroke-dashoffset: -92; opacity: 0; } }
+@keyframes m-breathe { 50% { opacity: 0.4; } }
 @keyframes m-rise { from { opacity: 0; translate: 0 10px; } }
 @media (prefers-reduced-motion: reduce) {
   [data-mnm] *, [data-mnm] *::before, [data-mnm] *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
