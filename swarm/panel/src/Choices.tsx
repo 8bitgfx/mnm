@@ -1,4 +1,4 @@
-// The parts of Settings that look the same for every run and for the next one.
+// The parts that Settings is made of.
 import { InfoIcon } from "lucide-react";
 import { useId, useRef, type CSSProperties } from "react";
 
@@ -34,13 +34,12 @@ export function Segment<T>(props: { label: string; choices: ReadonlyArray<{ name
   );
 }
 
-/** The name of a setting, and a button that says what it does in a small window. `changed` marks what is different for the next run. */
-export function Name({ name, info, changed }: { name: string; info?: Info; changed?: boolean }) {
+/** The name of a setting, and a button that says what it does in a small window. */
+export function Name({ name, info }: { name: string; info?: Info }) {
   return (
     <span className="m-name">
       {name}
       {info ? <InfoButton name={name} info={info} /> : null}
-      {changed ? <i className="m-changed">Changed</i> : null}
     </span>
   );
 }
@@ -107,39 +106,34 @@ function InfoButton({ name, info }: { name: string; info: Info }) {
 }
 
 /** The heading of a group of settings. */
-export const Group = (props: { name: string; info?: Info; changed?: boolean }) => (
+export const Group = (props: { name: string; info?: Info }) => (
   <div className="m-group" role="heading" aria-level={3} aria-label={props.name}>
     <Name {...props} />
   </div>
 );
 
 type Effort = SwarmConfig["effort"];
-export function Reasoning({ effort, changed = false, onPick }: { effort: Effort; changed?: boolean; onPick: (effort: Effort) => void }) {
+export function Reasoning({ effort, onPick }: { effort: Effort; onPick: (effort: Effort) => void }) {
   return (
     <>
-      <Group name="Reasoning level" info={LEVEL_INFO} changed={changed} />
+      <Group name="Reasoning level" info={LEVEL_INFO} />
       <Segment label="Reasoning level" choices={LEVELS.map((l) => ({ name: l.name, value: l.effort }))} at={levelOf(effort)} onPick={onPick} />
     </>
   );
 }
 
-/** The steps that can be switched off. With `options`, they show and change the next run only. */
-export function Steps({ config, options, onChange }: { config: SwarmConfig; options?: RunOptions; onChange: (next: RunOptions, usual: boolean) => void }) {
+/** The steps that can be switched off. */
+export function Steps({ config, onChange }: { config: SwarmConfig; onChange: (next: RunOptions) => void }) {
   const list = (parts: typeof PARTS) => (
       <div className="m-list">
-        {parts.map((p) => {
-          const usually = p.get(config) ?? true;
-          const own = options && p.get(options);
-          return (
-            <div key={p.name} className="m-row">
-              <div className="grow">
-                <Name name={p.name} info={p.info} changed={own !== undefined} />
-                {options?.size === "small" && p.notSmall ? <small>Skipped on small jobs</small> : null}
-              </div>
-              <Switch on={own ?? usually} label={p.name} onChange={(v) => onChange(p.set(v), v === usually)} />
+        {parts.map((p) => (
+          <div key={p.name} className="m-row">
+            <div className="grow">
+              <Name name={p.name} info={p.info} />
             </div>
-          );
-        })}
+            <Switch on={p.get(config) ?? true} label={p.name} onChange={(v) => onChange(p.set(v))} />
+          </div>
+        ))}
       </div>
   );
   return (

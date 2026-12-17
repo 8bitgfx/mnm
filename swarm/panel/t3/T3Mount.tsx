@@ -6,6 +6,7 @@ import { Atom } from "effect/reactivity";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 
 import { UsageAccessDialog, type UsageAccessPrompt } from "~/components/usage/UsageAccessDialog";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -108,6 +109,7 @@ export function SwarmInspectorMount() {
   const { usage, dialog } = useUsage();
 
   const current = target?.cwd ?? null;
+  const thread = target?.threadRef;
   const host = useMemo<Host>(
     () => ({
       projects: [...new Map(all.map((p) => [p.workspaceRoot, { name: p.title, path: p.workspaceRoot }])).values()],
@@ -117,10 +119,17 @@ export function SwarmInspectorMount() {
       Follow,
       openLabs,
       hide: () => setOpen(false),
+      say: (text) => {
+        if (!thread) return false;
+        const { getComposerDraft, setPrompt } = useComposerDraftStore.getState();
+        // What is typed there already stays.
+        setPrompt(thread, [getComposerDraft(thread)?.prompt.trim(), text].filter(Boolean).join("\n\n"));
+        return true;
+      },
       ...(wake && { wake }),
       ...(usage && { usage }),
     }),
-    [all, current, setOpen, wake, usage],
+    [all, current, thread, setOpen, wake, usage],
   );
   return (
     <HostContext value={host}>

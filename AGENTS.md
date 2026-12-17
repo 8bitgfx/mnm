@@ -19,12 +19,12 @@ The full panel is built in the background for about 10 minutes; the quick one wo
 
 ## Use the swarm
 
-- Ask: `npx -y github:8bitgfx/mnm swarm ask "<question>" --project <folder>`. Build: `swarm build "<goal>"`. Add `--notes <file>` with what you know; the team can't see your chat. The user can also type it in the panel. It spends the user's AI quota, so start one only when they ask.
+- Ask: `npx -y github:8bitgfx/mnm swarm ask "<question>" --project <folder>`. Build: `swarm build "<goal>"`. Add `--notes <file>` with what you know; the team can't see your chat. In a T3 Code thread add `--wake`: questions for the user and the outcome then come to that thread. It spends the user's AI quota, so start one only when they ask.
 - While it runs: `swarm wait <run>` (in the background), `status`, `tell <run> [--to <name>] "<message>"`, `stop`. Setup installs the `mnm-swarm` skill, which explains this in full: [SKILL.md](swarm/SKILL.md).
 - Limits for one run: `--models a,b`, `--without c`, `--off questions,debate,tests,checks,score,review,free`, `--size small|normal|large`.
 - What earlier runs learned about a project: `npx -y github:8bitgfx/mnm swarm notes <folder>`.
 - The user's standing rules for a project: `npx -y github:8bitgfx/mnm swarm rules <folder>`. Only the user changes them.
-- Questions for the user show up in the panel. Don't answer them yourself.
+- A question for the user: ask them, and pass on their own words with `answer <run> "<what they said>"`. Never answer it yourself.
 - A build lands on the branch `mnm/<run>/main`. Nothing is merged or pushed; that is the user's call.
 - The panel starts MnM by itself when T3 Code opens. If it stays asleep: `npx -y github:8bitgfx/mnm swarm ui --background`, and `~/.mnm/server.log` says why it stopped.
 - A helper tool is missing or broken: `npx -y github:8bitgfx/mnm swarm tools` downloads them again.

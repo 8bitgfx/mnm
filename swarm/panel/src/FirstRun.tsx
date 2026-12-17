@@ -1,5 +1,5 @@
-// The first-run screen: one choice at a time, each with a good answer already picked. It takes the place of the swarm,
-// so the box to start a job stays where it is. The rules behind it are in tour.ts.
+// The first-run screen: one choice at a time, each with a good answer already picked. It takes the place of the swarm.
+// The rules behind it are in tour.ts.
 import { CheckIcon, ChevronLeftIcon, CircleHelpIcon, HeartHandshakeIcon, MessageSquareTextIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
@@ -23,7 +23,7 @@ const SAYS: Record<StepId, { title: string; text: string }> = {
   ais: { title: "This is your team", text: "MnM only uses the AIs that are on." },
   reviewers: { title: "Who checks the work?", text: "Pick two companies. One sees what the other misses." },
   habits: { title: "Good habits", text: "All on is a good start. Change it any time in Settings." },
-  go: { title: "Ready", text: "Say what you want in the box below, or start from one of these." },
+  go: { title: "Ready", text: "Say \"ask MnM\" in your chat, or start from one of these." },
 };
 
 /** Something the user has to do elsewhere. The box turns into a tick once it is done. */
@@ -179,7 +179,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
   const ask = PARTS[0]!;
   const connected = models.providers.filter((p) => (p.enabled || p.id in config.providers) && (p.quota || models.models.some((m) => providerOf(m) === p.id)));
   const team = connected.map((p) => ({ id: p.id, on: config.providers[p.id] !== false }));
-  const says = step === "go" && first.workflows === false ? { title: "Almost ready", text: "Switch on Workflows first. Then say what you want in the box below." } : SAYS[step];
+  const says = step === "go" && first.workflows === false ? { title: "Almost ready", text: "Switch on Workflows first. Then ask MnM in your chat." } : SAYS[step];
   return (
     <section
       className="m-tour"

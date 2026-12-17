@@ -21,9 +21,9 @@ By hand:
 1. `mnm swarm install`, then turn on Settings > Labs > Workflows in T3 Code.
 2. `mnm swarm ui --background` starts the local server. Inside T3 Code the panel does that by itself, and `~/.mnm/server.log` says why it stopped. The panel is also a page: http://127.0.0.1:47821.
 3. To put the panel inside T3 Code, install the dependencies of a T3 Code checkout, run `npm install` in `swarm/panel`, then `node swarm/panel/t3/build.mjs <checkout>`. Choose View > Use Custom Frontend (tap Alt for the menu on Windows) and give it `<checkout>/apps/web/dist`.
-4. Start a run from the panel, or with `mnm swarm ask "<question>" --project <folder>`.
+4. Start a run by telling your agent "ask MnM …", or with `mnm swarm ask "<question>" --project <folder>`.
 
-Four jobs can run side by side: tap **Another job**. More wait in line. Each build works on its own branch, so two in one project are merged by you afterwards. They share your AI limits and your computer, so don't time code in one while the other works it hard.
+Four jobs can run side by side. More wait in line. Each build works on its own branch, so two in one project are merged by you afterwards. They share your AI limits and your computer, so don't time code in one while the other works it hard.
 
 ## The first time
 
@@ -33,9 +33,9 @@ The panel opens with four short steps instead of the empty circle, each with a p
 1. Which AIs MnM may use. Free models are on. Their makers may train on what you send, so switch them off here for private code.
 2. Who checks the work, best from two companies. Pressing Next makes the models on screen your own pick, which the research skill uses too.
 3. Good habits, all on: answers in plain words, questions for you, updates by itself, and helping to improve MnM. Nothing is sent about that before you have read it. Have a free [Artificial Analysis](https://artificialanalysis.ai/data-api) key? It makes for better model picking, and goes into MnM's vault.
-4. Something to start with. It fills the box and sends nothing.
+4. Something to start with. A tap puts it in your chat and sends nothing.
 
-Looking saves nothing: a step is saved when you press Next or change something in it. Skip it whenever you like; the box to start a job comes with the last step. Settings > Every run > **Set up again** brings it back, or goes on where you stopped. It doesn't come by itself where MnM has been used before.
+Looking saves nothing: a step is saved when you press Next or change something in it. Skip it whenever you like. Settings > **Set up again** brings it back, or goes on where you stopped. It doesn't come by itself where MnM has been used before.
 
 ## Plan or Build
 
@@ -48,8 +48,6 @@ Looking saves nothing: a step is saved when you press Next or change something i
 
 In plan mode the Lead answers while the Questioner questions it. He comes from another AI family than the Lead where there is one, so that he doesn't share its blind spots. If there is something worth looking up, the Scout searches for it meanwhile, and the Lead takes in what he found. Code runs the test that belongs to each claim, and a Referee from another AI family catches what is false in it. He looks at what the Lead shows for each claim and does no research of his own, so it takes minutes. The Lead then settles what didn't hold, and only the claims that changed are checked again. A false claim the decision doesn't rest on is shown, but starts no new round. A claim that is true but carries less than the decision makes of it goes back to the Lead as a question, and the answer says so if he turns it down. The Referee's own small scripts are kept too. Every claim ends up as held, wrong, or not confirmed by anyone else, and then it says whether it was measured once, read in a source or only argued. The Lead answers from what is already known and runs no experiments. Only once the objections are known, and something could still turn the decision around that nothing on hand settles, the Lead sends up to three helpers to try it out side by side, while the new answer is checked. Most questions need none. Each gets exact steps and the result that would speak against the answer, set beforehand, and runs on a model picked for hard jobs, not on the cheapest. A step that can't be done as written is reported, never improvised. A claim that stays is named by its number, so it is neither rewritten nor tested twice. A toy test counts as too small to say, for the answer and against it, and a result that only misses what was hoped is no failure. The Lead hears only a result that speaks against the answer. Longer experiments become the next step. Nobody gets a third round. Whoever runs out of time hands over what they have instead of losing it, and a verdict stays with a claim that didn't change. Your project isn't changed; the test scripts are kept in `~/.mnm/proofs/<run>`. **Build this** hands the answer to the whole team.
 
-Settings > Every run > Default mode picks which of the two a new job starts as. `mnm swarm start` follows it, `ask` and `build` don't.
-
 ## What the panel shows
 
 - **Steps, not percentages.** The number in the ring is steps done of steps known, such as 4/9. Before there is a plan there is no number.
@@ -57,7 +55,7 @@ Settings > Every run > Default mode picks which of the two a new job starts as. 
 - **Rest the pointer on an AI** to see its objective and the tool it is using right now (inside T3 Code).
 - **Details**, the list button on top, holds the team, the cost, the steps, every check with its proof, what didn't work, and who disagreed and how it ended.
 - **Team.** Every AI of the run is a small tile, in groups by what they do: who decides, who asks and checks, who builds which part. The number is how long they have been at work, or what they were worth when they are done, or how long they took. Tap a tile for the model, tokens and context. A plus means it was at least that. Two jobs with the same name on the same model are counted as one, so they show their time.
-- **Simple or Full.** An outcome opens in plain words: what to do, why, how sure it is, what next. **Full** has every reason, how it was tested and what was not chosen. A cheap AI, the Explainer, writes the simple version from the finished answer; it decides nothing. Switch it off under Settings > Every run > Explain it simply. Who writes it: Settings > Models per role > Explainer.
+- **Simple or Full.** An outcome opens in plain words: what to do, why, how sure it is, what next. **Full** has every reason, how it was tested and what was not chosen. A cheap AI, the Explainer, writes the simple version from the finished answer; it decides nothing. Switch it off under Settings > Explain it simply. Who writes it: Settings > Models per role > Explainer.
 - **Cost.** One bar shows which model the money went to, at API prices. Tap a model to see who ran on it, what each of them used and its tokens. With a subscription you don't pay that amount. "From" means some of it has no count or no price. The numbers are T3 Code's own.
 - **Earlier jobs** are under a finished one, and at the end of Settings. Tap one to open it again.
 
@@ -65,13 +63,13 @@ Settings > Every run > Default mode picks which of the two a new job starts as. 
 
 Tap an AI in the panel to see which model it is and what it did, and to message it. Someone who is busy reads it at their next step; someone who isn't answers right away. You can steer the work, not the verdict: those who judge it hear that you want something, and stay just as strict.
 
-T3 Code's own chat box still talks to your own agent. The box in the MnM panel only starts jobs.
+Your own chat in T3 Code is where a job starts: "ask MnM …" or "build this with MnM …". The panel has no box for that, it shows the work. While a job runs, MnM writes to that chat only for three things: a question for you, a job that stands still, and the outcome. Your agent asks you the question and passes on your own words. You can also tap an answer in the panel. A download always needs your own click there.
 
 ## Say it once
 
 A rule is something you want in every run of a project, such as "Always ask before you add a package". Every AI gets your rules, in your own words.
 
-- Switch on **Always** when you message an AI, or add it under Settings > Every run > **Your rules**. There you can also remove one.
+- Switch on **Always** when you message an AI, or add it under Settings > **Your rules**. There you can also remove one.
 - A sentence that starts with "always", "never" or "from now on" is kept by itself, in a message or in an answer you type. The chat says so.
 - In a terminal: `mnm swarm rules [<folder>]` lists them, `--add "<rule>"` and `--remove <id>` change them, and `mnm swarm tell <run> --always "<message>"` does both at once.
 
@@ -106,12 +104,10 @@ Small jobs skip managers, the Scout and the debate. Finished work stays on its o
 
 ## Settings
 
-One screen with two tabs. **Every run** holds your usual settings (`swarm.json`). **Next run only** changes something for one run, and goes back to the usual settings once that run starts. The (i) beside a setting says what it does. The button beside the chat bar opens that tab and says what is different.
-
-On the command line, flags do the same for one run:
+One screen with your usual settings (`swarm.json`). The (i) beside a setting says what it does. What should be different for one job, you say in your chat, such as "ask MnM, small job, only Claude". Your agent turns that into flags:
 
 ```
-mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,debate --size small
+mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,debate --size small --reasoning low
 ```
 
 `--user-away` is for when nobody is there to answer: questions are written down instead of waited for, the team says what it assumed, and the outcome lists them.
@@ -120,7 +116,7 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 
 Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it. The research skill uses it too once you have picked them (or tapped **Use these for research too**), unless you named models for that skill.
 
-To switch a model off for good, open Settings > Every run > Providers, tap the provider and flip the model's switch (`off` in `swarm.json`).
+To switch a model off for good, open Settings > Providers, tap the provider and flip the model's switch (`off` in `swarm.json`).
 
 ## Models on your own computer
 
@@ -146,13 +142,13 @@ MnM updates itself, and the research skill wherever it is installed. While T3 Co
 - A copy installed from your own checkout is only updated when it had no changes of its own and main is ahead of it. It never goes backwards.
 - GitHub is only asked for public information. Nothing about you or your projects is sent.
 
-Turn it off with Settings > Every run > **Update MnM by itself** (`autoUpdate` in `swarm.json`). `mnm swarm update` looks and installs right away, `--check` only looks. Settings shows which version you have, with **Check now** and **Update now**. `~/.mnm/update.log` says what the last update did.
+Turn it off with Settings > **Update MnM by itself** (`autoUpdate` in `swarm.json`). `mnm swarm update` looks and installs right away, `--check` only looks. Settings shows which version you have, with **Check now** and **Update now**. `~/.mnm/update.log` says what the last update did.
 
 A version from before this was added has to be updated by hand once: run setup again.
 
 ## Let agents improve MnM
 
-Agents notice when MnM itself gets in their way, and you may have ideas too. Both are noted in `~/.mnm/improve.jsonl`. That always works, and stays on your computer. Settings > Every run > **Let agents improve MnM** (`contribute` in `swarm.json`) says what happens next. Sending uses GitHub's own tool `gh`, signed in as you:
+Agents notice when MnM itself gets in their way, and you may have ideas too. Both are noted in `~/.mnm/improve.jsonl`. That always works, and stays on your computer. Settings > **Let agents improve MnM** (`contribute` in `swarm.json`) says what happens next. Sending uses GitHub's own tool `gh`, signed in as you:
 
 | | |
 | :--- | :--- |

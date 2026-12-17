@@ -3,9 +3,9 @@ import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
 import { modelName } from "./brands";
-import { Group, Name, Reasoning, Segment, Steps } from "./Choices";
+import { Group, Name, Reasoning, Steps } from "./Choices";
 import { useHost } from "./host";
-import { about, allows, FREE_INFO, isOff, MODE_INFO, modeOf, MODES, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
+import { about, allows, FREE_INFO, isOff, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
 import { Improve } from "./Improve";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";
@@ -56,9 +56,6 @@ export function EveryRun({ models, config, onChooseProject }: { models: ModelsRe
           That change wasn't saved. Try again.
         </p>
       ) : null}
-      <Group name="Default mode" info={MODE_INFO} />
-      <Segment label="Default mode" choices={MODES} at={MODES.findIndex((m) => m.value === modeOf({}, config))} onPick={(mode) => save({ mode })} />
-
       <Reasoning effort={config.effort} onPick={(effort) => save({ effort })} />
 
       <Group name="Providers" info={providersInfo(config.quotaFloor)} />

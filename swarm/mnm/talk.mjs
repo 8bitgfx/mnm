@@ -9,6 +9,7 @@ import { t3Async } from "./t3.mjs";
 
 /** The choice that comes with the user's own text. */
 export const OWN_WORDS = "In my own words";
+export const YOU_DECIDE = "You decide";
 
 const eventsOf = (run) => jsonLines(readText(runFile(run)));
 const forAll = ["all", "Lead"]; // what the Lead is told counts for everybody: the plan is theirs
@@ -22,6 +23,17 @@ export function told(run, who, everything = false) {
 export function waitingFor(events) {
   const last = new Map(events.filter((e) => e.type === "question" && /^question \d+$/.test(e.wait ?? "")).map((e) => [e.wait, e]));
   return events.some((e) => e.type === "end") ? null : [...last.values()].find((e) => e.state === "open") ?? null;
+}
+
+/** Gives the Questioner what the user said to their own agent. One of his choices counts as that choice, anything else as their own words. */
+export async function answer(run, said, t3 = t3Async) {
+  const events = eventsOf(run), words = said.trim(), runId = events.find((e) => e.type === "start")?.runId, asked = waitingFor(events);
+  if (events.some((e) => e.type === "end")) throw new Error("This run is over, so nobody reads the answer any more");
+  if (!asked || !runId) throw new Error(`No question is open that can be answered here. If they said something new, pass it on with: tell ${run} "<message>"`);
+  if (!words || words.length > 2000) throw new Error("An answer has 1 to 2000 characters");
+  const choice = asked.choices.find((c) => c !== OWN_WORDS && c.toLowerCase() === words.toLowerCase());
+  await t3(["workflow", "signal", JSON.stringify(choice ? { choice } : { choice: OWN_WORDS, reason: words }), "--run", runId, "--wait", asked.wait]);
+  return asked.title;
 }
 
 /** Who can be talked to: name, model, thread when they have one, and whether they are at work. */

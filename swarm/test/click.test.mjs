@@ -5,14 +5,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { browser, open } from "./browser.mjs";
-import { project, sized } from "./fake-swarm.mjs";
+import { localFetch, project, sized } from "./fake-swarm.mjs";
 import { live } from "./live.mjs";
 import { runFile } from "../mnm/runs.mjs";
 
 const lead = ({ dir }) => ({ worktree: dir, decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", how: "ran it" }], rejected: [], unsure: [], next: [] });
 const referee = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] });
 const agents = { ...sized("small", [{ question: "Faster at what?", choices: ["Reading", "Writing"] }, { question: "Why that?", choices: ["Users wait"] }]), lead, referee };
-const ASK = "What should they find out?", OWN = "In my own words";
+const OWN = "In my own words";
 let fresh = true;
 
 /** `play` gets everything there is (live.mjs), the page with a project chosen, and that project's folder. */
@@ -26,14 +26,16 @@ const click = (name, options, play) => test(name, { skip: browser() ? false : "n
   await play(m, page, dir);
   assert.deepEqual(page.errors, []);
 });
+/** The user's agent starts a job, as it does from the chat. */
+const begin = async (m, dir, goal = "Which one?") => {
+  const r = await localFetch(`${m.url}/api/runs`, { method: "POST", headers: { "Content-Type": "application/json", "X-MnM": "1" }, body: JSON.stringify({ project: dir, goal, options: { mode: "plan" } }) });
+  assert.equal(r.status, 202);
+};
 const signals = (m) => m.asked.filter((a) => a[1] === "signal").map((a) => JSON.parse(a[2]));
 const dots = (page) => page.js(`!!document.querySelector(".m-sheet .m-typing")`);
 
-click("every way to answer reaches the run, and what is typed outlives a restart and a reload", {}, async (m, page) => {
-  await page.type(ASK, "Which one?");
-  await page.reload();
-  assert.equal((await page.look(ASK)).value, "Which one?");
-  await page.click("Ask");
+click("every way to answer reaches the run, and what is typed outlives a restart and a reload", {}, async (m, page, dir) => {
+  await begin(m, dir);
   await page.says("Faster at what?");
   await page.click("Writing");
   await page.says("Why that?");
@@ -60,19 +62,11 @@ click("every way to answer reaches the run, and what is typed outlives a restart
   assert.deepEqual(signals(m).at(-1), { choice: OWN, reason: words });
 });
 
-click("starting shows at once, and Build this hands the answer over", { slow: 1500 }, async (m, page, dir) => {
-  await page.type(ASK, "Which one?");
-  await page.click("Ask");
-  await page.sees("Starting");
+click("Build this shows at once and hands the answer over", { slow: 1500 }, async (m, page, dir) => {
+  await begin(m, dir);
   await page.click("Enough questions, you decide");
   await page.says("Decided");
   assert.deepEqual(signals(m), [{ choice: "You decide" }]);
-
-  // git and Windows write the same folder differently.
-  await page.click(path.basename(dir));
-  await page.says("Choose another folder");
-  assert.equal(await page.js(`[...document.querySelectorAll(".m-sheet .m-row")].filter((e) => e.innerText.trim() === ${JSON.stringify(path.basename(dir))}).length`), 1);
-  await page.click("Done");
 
   await page.click("Build this");
   await page.sees("Starting");
@@ -85,10 +79,9 @@ click("starting shows at once, and Build this hands the answer over", { slow: 15
   await page.says("Stopped");
 });
 
-click("talking to somebody: the dots stop, and what goes wrong says why", { reply: (_, text) => { if (text.includes("boom")) throw new Error("The thread is busy"); return "Because it is."; } }, async (m, page) => {
+click("talking to somebody: the dots stop, and what goes wrong says why", { reply: (_, text) => { if (text.includes("boom")) throw new Error("The thread is busy"); return "Because it is."; } }, async (m, page, dir) => {
   m.held.add("lead");
-  await page.type(ASK, "Which one?");
-  await page.click("Ask");
+  await begin(m, dir);
   await page.says("Faster at what?");
   await page.click("Lead");
   await page.type("Message Lead", "Use less memory");
@@ -166,19 +159,20 @@ click("a narrow panel: the price stays on one line, and a tap shows who made a m
   fs.rmSync(runFile(OLD));
 });
 
-click("stopping says so, and the goal comes back for another try", {}, async (m, page) => {
+click("stopping says so, and the goal goes back in the chat for another try", {}, async (m, page, dir) => {
+  assert.equal(await page.js(`document.querySelectorAll(".m-panel textarea").length`), 0, "the main page has no box to type in");
   m.held.add("lead");
-  await page.type(ASK, "Which one?");
-  await page.click("Ask");
+  await begin(m, dir);
   await page.says("Faster at what?");
   await page.click("Stop");
   await page.sees("Stop the team?");
   await page.click("Yes, stop");
   await page.says("You stopped this job.");
   assert.equal(await page.has("Explain it simply"), false, "there is nothing to explain");
-  await page.click("Put it back in the box");
-  assert.equal((await page.look(ASK)).value, "Which one?");
-  assert.equal((await page.look("Ask")).off, false);
+  await page.js(`navigator.clipboard.writeText = async (t) => { window.copied = t; }`);
+  await page.click("Put it back in the chat");
+  await page.sees("Paste it in your chat");
+  assert.equal(await page.js("window.copied"), "Ask MnM: Which one?");
   // A short break, as in an update, isn't worth a word. A long one is, and what has ended can still be read.
   await page.js(`new MutationObserver(() => { if (document.body.innerText.includes("Asleep")) window.slept = true; }).observe(document.body, { subtree: true, childList: true, characterData: true })`);
   await m.stop(); await m.start();
@@ -202,10 +196,12 @@ click("a long list of jobs: an earlier one opens, and the newest is one tap away
   await page.click("The later one", { only: ".m-jobs button" });
   await page.says("Use C.");
   // The arrow keys choose, and there is one stop for Tab.
-  assert.equal(await page.js(`document.querySelectorAll(".m-new [role=radio][tabindex='0']").length`), 1);
-  await page.click("Plan", { only: ".m-new button" });
+  await page.click("Settings");
+  assert.equal(await page.js(`document.querySelectorAll("[aria-label='Reasoning level'][role=radiogroup] [tabindex='0']").length`), 1);
+  await page.click("Low", { only: "[role=radio]" });
   await page.key("ArrowRight");
-  assert.equal(await page.js(`document.activeElement.innerText`), "Build");
+  assert.equal(await page.js(`document.activeElement.innerText`), "Medium");
+  await page.click("Done");
   // Before anybody has said a word, it says who is at work and on what, and for how long.
   written("a-new-run", [{ at: new Date(Date.now() - 300000).toISOString(), type: "start", mode: "plan", goal: "A new one" }, { at: at(0), type: "thinking", who: "Questioner" }]);
   await page.click("A new one", { only: ".m-jobs button" });

@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/8bitgfx/mnm/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="package.json"><img alt="Version 0.3.8" src="https://img.shields.io/badge/version-0.3.8-121415"></a>
+  <a href="package.json"><img alt="Version 0.3.9" src="https://img.shields.io/badge/version-0.3.9-121415"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-3E5FBF"></a>
 </p>
 
@@ -51,7 +51,7 @@ Any model can write a login page. Use MnM when you can't tell by looking whether
 </picture>
 </p>
 
-That is **Build**, for big things. **Plan** is the default: the council answers your question, another AI tries to prove it wrong, and you get the decision with what it stands on. Tap any AI to talk to it, or let your own agent hand work over with "ask MnM".
+That is **Build**, for big things. **Plan** is the default: the council answers your question, another AI tries to prove it wrong, and you get the decision with what it stands on. You start it in your own chat with "ask MnM", and its questions come back there. Tap any AI to talk to it.
 
 What gets built waits on its own branch. Nothing is merged or pushed. [More about the swarm](docs/SWARM.md)
 
@@ -75,10 +75,6 @@ Tap an answer, or let the team decide. The chat shows who said what.
 Pick the AIs for each job. See how much of each plan is left, and switch a company off when you want to save it.
 
 <p>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/models-dark.gif">
-  <img alt="Settings for the next run only: the reasoning level goes from Auto to High, and two models are tapped off." src="docs/readme/models-light.gif" width="402">
-</picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/usage-dark.gif">
   <img alt="Settings for every run: each provider with the percentage left and a switch. Codex is low, so it is switched off, and it leaves the reviewers under Models per role." src="docs/readme/usage-light.gif" width="402">

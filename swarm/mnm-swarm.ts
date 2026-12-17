@@ -40,10 +40,10 @@ import { FIRST, FOLDER, folder, isOn, share } from "./mnm/share.mjs";
 import { loadBenchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
 import { sketch } from "./mnm/sketch.mjs";
 import { t3Async } from "./mnm/t3.mjs";
-import { OWN_WORDS, told } from "./mnm/talk.mjs";
+import { OWN_WORDS, told, YOU_DECIDE } from "./mnm/talk.mjs";
 import { wrote } from "./mnm/thread.mjs";
 import { ready } from "./mnm/tools.mjs";
-import { wake } from "./mnm/wake.mjs";
+import { passOn, wake } from "./mnm/wake.mjs";
 
 const { workflow, agent, ask, sleep, step, title, stop } = T3;
 
@@ -60,7 +60,7 @@ const OUT_OF_TIME = /was not done after/; // how T3 Code says that an agent was 
 const JOIN = (branch) => `Run \`git merge --no-commit ${branch}\` in your copy and resolve it so that both sides' work is kept.`;
 /** For work that builds on something nobody finished. */
 const WITHOUT = (missing) => (missing.length ? `\n\n# Not there yet\nYou build on these, but they weren't finished. Do your own part as the contract says; leave theirs alone.\n${missing.map((m) => `- ${m.label}: ${clip(m.problem, 300)}`).join("\n")}` : "");
-const YOU_DECIDE = "You decide", USE_IT = "Yes, use it";
+const USE_IT = "Yes, use it";
 /** How many questions the Questioner may ask each of them. He usually stops earlier. */
 const TURNS = { user: 5, lead: 8 };
 
@@ -104,7 +104,7 @@ const swarm = Effect.fn(function* (payload, run) {
     N.write(repo.root, { kind: "goal", text: goal, by: byAgent ? "the user's agent" : "the user", run: id, proven: !byAgent });
     const d = detect(repo.main.dir);
     log({
-      type: "start", goal, version: version(), mode: config.mode, project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id,
+      type: "start", goal, version: version(), mode: config.mode, project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id, ...(payload.wake && { wake: payload.wake }),
       // The stages this run will go through, so that progress counts real ones.
       steps: planning ? ["questions", "plan", "review"] : ["questions", "plan", "build", "join", "test", ...(config.review ? ["review"] : [])],
       plain: planning ? `Started. The council only thinks and tests; your files stay untouched${isOn(repo.root) ? `, apart from its notes in ${FOLDER}` : ""}.` : "Started. Your own files stay untouched; the work happens in a copy.",
@@ -270,7 +270,10 @@ const swarm = Effect.fn(function* (payload, run) {
     if (!config.ask) return null;
     const choices = [...new Set(options)];
     const e = { type: "question", id: slug(wait), wait, title: question, choices, timeout: config.askTimeout };
-    if (!config.away) yield* code(`open ${wait}`, async () => log({ ...e, state: "open", plain: `Question for you: ${question}` }));
+    if (!config.away) yield* code(`open ${wait}`, async () => {
+      log({ ...e, state: "open", plain: `Question for you: ${question}` });
+      await passOn(payload.wake, id, e);
+    });
     const a = config.away ? null : Option.getOrNull(yield* ask(wait, { title: question, choices, timeout: config.askTimeout }));
     if (!a) unheard.push(question);
     const words = a?.choice === OWN_WORDS ? a.reason?.trim() : a?.choice;

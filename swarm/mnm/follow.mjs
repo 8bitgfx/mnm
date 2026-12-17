@@ -51,7 +51,7 @@ export function status(run) {
   const last = events.at(-1), checks = last?.type === "checks" ? last.checks.filter((c) => c.state === "now") : [];
   return `RUN ${run}: ${phase ?? "starting"}. ${short(start?.goal, 120)}\n${list("At work", busy)}${
     list("Running now, by code and not by an AI (this can take many minutes; it isn't stuck)", checks.map((c) => `${c.name}${c.percent ? `, ${c.percent}%` : ""}`))}${
-    list("Waiting for the user, in the MnM panel", open.map((q) => `${q.title} [${q.choices.join(" / ")}]`)) || "\nNo question is waiting for the user.\n"}${
+    list(`Waiting for the user. Ask them, then pass on what they say, unchanged: answer ${run} "<what they said>"`, open.map((q) => `${q.title} [${q.choices.join(" / ")}]`)) || "\nNo question is waiting for the user.\n"}${
     list("Latest, oldest first", events.filter((e) => e.plain && e.type !== "checks").slice(-6).map((e) => `${clock(e.at)} ${e.plain}`))}
 These are single AIs at work, not MnM's answer. Until the run ends the question is open, so don't tell the user yes or no.\n`;
 }
@@ -97,7 +97,7 @@ export async function wait(run, say = console.log, pause = 2000, most = Infinity
     const { end, open } = look(run);
     if (end) return end.ok;
     if (Date.now() >= until) return null;
-    for (const q of open) if (!seen.has(q.id)) { seen.add(q.id); say(`The user has a question in the MnM panel: ${q.title}`); }
+    for (const q of open) if (!seen.has(q.id)) { seen.add(q.id); say(`A question for the user: ${q.title} [${q.choices.join(" / ")}] Ask them, and pass on what they say, unchanged: answer ${run} "<what they said>"`); }
     await new Promise((r) => setTimeout(r, pause));
   }
 }

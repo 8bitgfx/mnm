@@ -3,7 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { home, loadConfig, MNM, t3Home, withLevel } from "./mnm/config.mjs";
+import { home, LEVELS, loadConfig, MNM, t3Home, withLevel } from "./mnm/config.mjs";
 import * as F from "./mnm/follow.mjs";
 import * as N from "./mnm/notes.mjs";
 import { awake } from "./mnm/local.mjs";
@@ -16,14 +16,14 @@ import { runFile } from "./mnm/runs.mjs";
 import { FOLDER, setSharing, share, sharing } from "./mnm/share.mjs";
 import { credits, loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3, t3Async } from "./mnm/t3.mjs";
-import { people, tell } from "./mnm/talk.mjs";
+import { answer, people, tell } from "./mnm/talk.mjs";
 import { place } from "./mnm/versions.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
- | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--user-away] [--wake] [--wait]\
- | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | stop <run>\
+ | ask "<question>" | build "<goal>" [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
+ | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | answer <run> "<what the user said>" | stop <run>\
  | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
 
 /** Returns what takes it back. */
@@ -88,7 +88,7 @@ async function start(args, mode) {
   const waits = flag(args, "--wait");
   const file = take(args, "--notes"), notes = file && fs.readFileSync(file, "utf8").trim();
   const named = take(args, "--project"), project = path.resolve(named ?? ".");
-  const only = take(args, "--models"), without = take(args, "--without"), size = take(args, "--size");
+  const only = take(args, "--models"), without = take(args, "--without"), size = take(args, "--size"), level = take(args, "--reasoning");
   const turnOff = take(args, "--off"), off = turnOff ? commas(turnOff) : [], away = flag(args, "--user-away");
   const wake = flag(args, "--wake") && process.env.T3CODE_THREAD_ID;
   if (wake === undefined) throw new Error("Nothing was started. --wake only works for an agent in a T3 Code thread. Use wait instead.");
@@ -96,7 +96,8 @@ async function start(args, mode) {
   if (typo) throw new Error(`There is no option ${typo}. Nothing was started. See: ${MNM} --help`);
   const odd = off.find((x) => !PARTS[x]);
   if (odd) throw new Error(`--off doesn't know "${odd}". It takes ${Object.keys(PARTS).join(", ")}`);
-  const picked = Object.assign({}, mode && { mode }, ...off.map((x) => PARTS[x]), only && { only: commas(only) }, size && { size }, away && { away },
+  if (level && !Object.hasOwn(LEVELS, level)) throw new Error(`--reasoning takes ${Object.keys(LEVELS).join(", ")}`);
+  const picked = Object.assign({}, mode && { mode }, ...off.map((x) => PARTS[x]), only && { only: commas(only) }, size && { size }, level && { effort: LEVELS[level] }, away && { away },
     without && { off: [...loadConfig().off, ...commas(without)] });
   const options = Object.keys(picked).length ? await (await import("./server.mjs")).runOptions(picked) : undefined;
   const goal = args.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
@@ -105,7 +106,7 @@ async function start(args, mode) {
   const { run, added } = await launch({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }), ...(wake && { wake }) });
   if (added) console.log(`Added ${added} to the projects in T3 Code. Agents can only work in those.`);
   console.log(`MNM RUN ${run} STARTED. The user can follow it in the MnM panel in T3 Code. The outcome: ${MNM} wait ${run}\nUntil it ends the question is open, so don't answer it for the user yourself. After that, do.`);
-  if (wake) console.log("This thread gets a message when it ends, so you can finish your turn.");
+  if (wake) console.log("This thread gets a message when it ends, and before that when it has a question for the user. So you can finish your turn.");
   if (waits) await wait([run]);
 }
 
@@ -143,6 +144,12 @@ async function say(args) {
   if (!text) throw new Error(`${MNM} tell ${run} [--to <name>] "<message>". In this run: ${["all", ...people(run).map((p) => p.who)].join(", ")}`);
   const reply = await tell(run, { from: byUser() ? USER : "The user's agent", to, text, always });
   console.log(reply ?? "PASSED ON. They read it at the start of their next step.");
+}
+
+/** What the user told their agent, for the question that is open. */
+async function reply([id, ...words]) {
+  if (!id || !words.length) throw new Error(`${MNM} answer <run> "<what the user said>"`);
+  console.log(`PASSED ON, as the answer to: ${await answer(F.findRun(id), words.join(" "))}`);
 }
 
 async function halt([id]) {
@@ -255,7 +262,7 @@ const COMMANDS = {
     if (args.includes("--background")) try { (await import("./setup.mjs")).catchUp(); } catch {}
   },
   improve: async (args) => (await import("./improve.mjs")).improve(args, { save: (await import("./server.mjs")).saveConfig }),
-  uninstall, tools, models, notes, rules, wait, tell: say, stop: halt,
+  uninstall, tools, models, notes, rules, wait, tell: say, answer: reply, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"),
   status: (args) => (args.length ? show(F.status)(args) : console.log(F.overview())), result: (args) => { const full = args.includes("--full"); return show(async (run) => F.result(run, full) + await used(run, full))(args.filter((a) => a !== "--full")); },
 };
