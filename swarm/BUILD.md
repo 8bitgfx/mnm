@@ -10,7 +10,7 @@ How the user's agent hands a big piece of work to MnM's team, follows it, and br
 
 A build runs for hours: a Dispatcher sizes it, the council asks the user what is unclear and settles a plan, managers split it, workers each build one part in their own copy, test writers write hidden tests from the goal, code runs the project's checks, and reviewers who built nothing look for mistakes. Small jobs skip the managers and the debate.
 
-When the user already knows exactly what to build, step by step, `--straight` goes almost straight to the workers: a small council, few managers. Not usually the better choice: the council's questions and plan catch most mistakes before they cost hours.
+When the user already knows exactly what to build, step by step, `--straight` goes straight to one strong worker: no questions, no debate, no managers; the Lead writes the steps, hidden tests and one reviewer from another AI family check. Not usually the better choice: the council's questions and plan catch most mistakes before they cost hours.
 
 ## Before you start
 
