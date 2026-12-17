@@ -259,7 +259,7 @@ export const advise = ({ goal, left = [] }) => `You are the Lead of a small coun
 
 ${goal}
 
-Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. You decide; you don't build or run experiments. A look or a one-line command is fine. What could flip the decision and isn't known yet goes in tests: helpers run them right away, side by side, and you hear what speaks against your answer. What takes them longer than about ten minutes goes in next as the test that settles it best, or in unsure. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
+Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. You decide; you don't build or run experiments. A look or a one-line command is fine. What could flip the decision and isn't known yet goes in tests: helpers run them right away, side by side, and you hear what speaks against your answer. What takes them longer than about five minutes goes in next as the test that settles it best, or in unsure. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
 Measure what the person will notice, in the form they get it. A number on a stand-in (a flat picture of a 3D model, a toy input) doesn't show it: check a few of the real thing too. If the answer changes code or a process, follow it to the end: does a later step undo it?
 ${WEIGH} So never drop an option over a toy test or a near miss.
 ${left.length ? `\n# Left open by earlier runs (only if it matters here)\n${said(left)}\n` : ""}
@@ -325,9 +325,9 @@ ${test.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}
 # What would speak against the answer
 ${test.against}
 ${test.careful ? `\n# Careful\n${test.careful}\n` : ""}
-Do these steps, and nothing else. If one can't be done as written but the very same thing can be measured (a file has moved, a command has another name), do that and say so in found. If it would measure something else, or takes longer than a few minutes, return unclear, and say which step, with the error. Never guess a number: each one comes from something you ran. Run it once more at the end; two different results are unclear.
+Do these steps, and nothing else. If one can't be done as written but the very same thing can be measured (a file has moved, a command has another name), do that and say so in found. If it would measure something else, or takes longer than five minutes, return unclear, and say which step, with the error. Never guess a number: each one comes from something you ran. Run it once more at the end; two different results are unclear.
 
-${TRY_IT}
+${OWN_COPY}
 Put your script in mnm-proof/. Don't judge the rest of the answer.
 
 Return:

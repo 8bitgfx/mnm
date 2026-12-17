@@ -94,3 +94,13 @@ test("what a builder believed about MnM's own checks ends with that version of M
     assert.match(told(p), /any test skip/, "in MnM's own project that is knowledge about the project");
   } finally { fs.rmSync(path.join(dir, "app"), { recursive: true }); }
 });
+
+test("a planner gets what was found out about the question, also when its word is short, and not what is about something else", () => {
+  const p = project(), found = (text) => write(p, { kind: "finding", text, by: "research", run: "r1" });
+  found(`Training plan: the project measured what limits training models, colour and accuracy of models, ${Array.from({ length: 90 }, (_, i) => `detail${i}`).join(" ")}`);
+  found("VAE round trip changes colours by 0.7, so it is no ceiling");
+  for (let i = 0; i < 12; i++) found(`Download pool ${i} holds ${i} thousand models`);
+  const got = recall(p, { as: "plan", text: "Can the VAE be what limits colour accuracy on our models?" });
+  assert.match(got, /VAE round trip/);
+  assert.doesNotMatch(got, /Download pool/);
+});

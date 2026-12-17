@@ -47,7 +47,7 @@ export function overview() {
 export function status(run) {
   const { start, end, phase, open, events } = look(run);
   if (end) return result(run);
-  const busy = people(run).filter((p) => p.busy).map((p) => `${p.who} (${p.model})`);
+  const busy = people(run).filter((p) => p.busy).map((p) => `${p.who} (${p.model})${Date.now() - Date.parse(p.since) >= 60000 ? `, ${Math.floor((Date.now() - Date.parse(p.since)) / 60000)} min` : ""}${p.about ? `: ${short(p.about, 120)}` : ""}`);
   const last = events.at(-1), checks = last?.type === "checks" ? last.checks.filter((c) => c.state === "now") : [];
   return `RUN ${run}: ${phase ?? "starting"}. ${short(start?.goal, 120)}\n${list("At work", busy)}${
     list("Running now, by code and not by an AI (this can take many minutes; it isn't stuck)", checks.map((c) => `${c.name}${c.percent ? `, ${c.percent}%` : ""}`))}${
