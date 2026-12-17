@@ -42,6 +42,8 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | the library in the panel | `swarm/panel/src/Library.tsx`; groups, search and links are `shelf.ts` |
 | what agents are suggested to read, and when | `suggest` in `swarm/mnm/shelf.mjs`; where it shows: `hint` in `kit.mjs` |
 | the list of earlier jobs | `swarm/panel/src/History.tsx` |
+| what happens when a job ends while the panel is open | Which endings count and what the notification says: `swarm/panel/src/finish.ts`. The chime, the notification and when to ask for it: `celebrate.ts`. The confetti: `Party.tsx`, its CSS under "The finish" in `mnm.css`. The switches are `finish` in the panel's own store, `store.ts` |
+| how Settings is laid out | `swarm/panel/src/Settings.tsx` and `EveryRun.tsx`: most used open, the rest in folds. A new on/off setting is one `Toggle` line (`Choices.tsx`) |
 | what a research reviewer checks | `skills/mnm/agents/<role>.md` |
 | the rules for a field | `skills/mnm/domains/<field>/DOMAIN.md` |
 | a research check | `skills/mnm/scripts/checks.py`, or `audit.py` for ML data |

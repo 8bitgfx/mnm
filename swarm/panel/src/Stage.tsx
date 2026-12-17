@@ -94,7 +94,6 @@ export function Stage(props: {
           <Mark on={!counted} />
           {counted ? <Total value={value} /> : null}
         </g>
-        {mood === "done" ? <circle className="m-ripple" cx={50} cy={50} r={17} /> : null}
       </svg>
       <div className="m-orbit">
         {seated.map(({ o, p, size }, i) => {
