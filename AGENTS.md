@@ -6,11 +6,11 @@ MnM ("Make No Mistake") is two tools. Pick by what the user wants.
 | :--- | :--- |
 | A decision or an answer, tested by another AI | The **swarm**, plan mode |
 | Something big built, mostly from scratch | The **swarm**, build mode |
-| Research done by you, step by step: proofs, benchmarks, reviews | The **research skill** |
+| Research done by you, step by step: proofs, benchmarks, reviews | The **research skill** (deprecated; only on request) |
 
 ## Install
 
-1. Run `npx -y github:8bitgfx/mnm`. In a checkout: `node bin/mnm.mjs`. It takes about a minute, asks you nothing, sets up both tools as far as they fit this computer, and is safe to repeat.
+1. Run `npx -y github:8bitgfx/mnm`. In a checkout: `node bin/mnm.mjs`. It takes about a minute, asks you nothing, sets up the swarm as far as it fits this computer, and is safe to repeat. The research skill is deprecated and only comes with `--research`; an install that is there is left as it is.
 2. Under "Still missing" it gives one command or page for each program. Install one only when the user says yes, then run it again.
 3. Pass on word for word what it says only the user can do. Those are T3 Code's own trust switches: don't edit its settings files to skip them. `npx -y github:8bitgfx/mnm swarm steps --wait` (in the background) ends when they are done.
 
@@ -31,12 +31,13 @@ The full panel is built in the background for about 10 minutes; the quick one wo
 - Which models it would pick, and why: `npx -y github:8bitgfx/mnm swarm models`.
 - How it works and every option: [docs/SWARM.md](docs/SWARM.md). Events and the server: [docs/SWARM-API.md](docs/SWARM-API.md).
 
-## Use the research skill
+## Use the research skill (deprecated)
+
+Only when the user asks for it by name. Install: `npx -y github:8bitgfx/mnm --research`, or only the skill with `install`.
 
 1. At first use, ask the user which models may review, best first. Never choose for them. Save the answer as [setup.md](skills/mnm/references/setup.md) shows.
 2. Follow [skills/mnm/SKILL.md](skills/mnm/SKILL.md).
 
-Only the skill, without the swarm: `npx -y github:8bitgfx/mnm install`.
 
 ## Changing this repo
 

@@ -96,9 +96,9 @@ Done means the checks passed. Anything that could not be checked is listed.
 </picture>
 </p>
 
-## No T3 Code? Use the research skill
+## No T3 Code? The research skill (deprecated)
 
-It gives the agent you already use four reviewers and a set of plain scripts that try to prove it wrong. It has its own panel, which opens in your browser.
+The research skill is deprecated and no longer set up by default. It keeps working where it is installed, and it still comes with `install` or `npx -y github:8bitgfx/mnm --research`. It gives the agent you already use four reviewers and a set of plain scripts that try to prove it wrong. It has its own panel, which opens in your browser.
 
 <p>
 <picture>

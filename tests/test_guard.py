@@ -81,20 +81,15 @@ class TestWhatTheGuardBlocks(ProjectTestCase):
             self.assertTrue(deny(cmd), cmd)
         self.assertTrue(deny(f"Get-Item {m} -OutVariable p; Remove-Item $p", "PowerShell"))
 
-    def test_outside_a_project_the_rules_are_said_once_and_only_to_the_user(self):
+    def test_outside_a_project_the_research_guard_says_nothing(self):
+        # The research skill is deprecated: the swarm's hook (swarm/mnm/mention.mjs) is what points a chat at MnM now.
         fresh = self.root / "elsewhere"
         fresh.mkdir()
         def hook(event, sid="a", **kw):
             return self.py(GUARD, event, stdin=json.dumps(dict(kw, cwd=str(fresh), session_id=sid))).stdout.strip()
-        self.assertEqual(hook("prompt", prompt="[T3 Code: the agent in T3 thread x sent this] mnm is ready"), "")
-        self.assertEqual(hook("prompt", prompt="Delegated task node:1 (mnm) completed"), "")
-        first = hook("prompt", prompt="use mnm for this")
-        self.assertIn("mnm_start", first)
-        self.assertIn("No `mnm_*` tools", first)
-        self.assertEqual(hook("prompt", prompt="is mnm done?"), "")
-        self.assertIn("mnm_start", hook("prompt", sid="b", prompt="mnm please"))
-        hook("session", source="compact")
-        self.assertIn("mnm_start", hook("prompt", prompt="go on with mnm"), "a compaction forgot them")
+        for text in ("[T3 Code: the agent in T3 thread x sent this] mnm is ready", "Delegated task node:1 (mnm) completed", "use mnm for this", "mnm please"):
+            self.assertEqual(hook("prompt", prompt=text), "", text)
+        self.assertEqual(hook("session", source="compact"), "")
 
     def test_without_models_a_result_called_unreviewed_may_end_the_turn(self):
         self.mem("add", "--kind", "discovery", "--who", "builder", "--text", "loop is 40% of time")
@@ -197,12 +192,9 @@ class TestQuietWhereNoResearchIsDone(ProjectTestCase):
                                   "look at D:/code/mnm/bin", "npx github:8bitgfx/mnm doctor", "MnM's hook is too long")):
             self.assertEqual(self.prompt(self.fresh, text, f"s{i}"), "", text)
 
-    def test_a_request_for_research_gets_a_few_lines(self):
-        for i, text in enumerate(("use mnm for this", "/mnm prove that x is even", "use mnm, update the benchmark", "with mnm, fix the slow parser",
-                                  "Make No Mistake: is this proof right?")):
-            said = self.prompt(self.fresh, text, f"s{i}")
-            self.assertIn("mnm_start", said, text)
-            self.assertLess(len(said), 600, text)
+    def test_a_request_for_research_gets_no_invitation_from_the_guard(self):
+        for i, text in enumerate(("use mnm for this", "/mnm prove that x is even", "Make No Mistake: is this proof right?")):
+            self.assertEqual(self.prompt(self.fresh, text, f"s{i}"), "", text)
 
     def test_in_mnms_own_repository_only_the_chat_that_started_research_is_held(self):
         for f in ("skills/mnm/scripts/guard.py", "bin/mnm.mjs"):

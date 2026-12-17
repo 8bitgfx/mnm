@@ -4,7 +4,7 @@ MnM is a `SKILL.md` bundle. Requires Python 3.9+ and Node 18+. No other dependen
 
 ## Install
 
-`npx -y github:8bitgfx/mnm` installs this and the swarm. Only the skill:
+This research skill is deprecated: `npx -y github:8bitgfx/mnm` sets up only the swarm now, and leaves an install that is already there as it is. To get the skill anyway, add `--research` to that command, or only the skill:
 
 ```bash
 npx -y github:8bitgfx/mnm install

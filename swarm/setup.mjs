@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { findT3, quick, shortPath, trusted } from "./frontend.mjs";
 import { home } from "./mnm/config.mjs";
 import { readJson, readText } from "./mnm/files.mjs";
+import { hookUp, unhook } from "./mnm/hookup.mjs";
 import { workflowsOn } from "./mnm/t3.mjs";
 import { getTools } from "./mnm/tools.mjs";
 import { clear } from "./mnm/versions.mjs";
@@ -20,7 +21,7 @@ const OLDEST = [0, 1, 16]; // the first T3 Code with View > Use Custom Frontend
 const LAYOUT = "apps/web/src/components/AppSidebarLayout.tsx";
 /** What the panel needs to start the server later, when the folder this runs from may be gone. Folders are copied whole. */
 const APP = [
-  "package.json", "swarm/cli.mjs", "swarm/server.mjs", "swarm/setup.mjs", "swarm/update.mjs", "swarm/improve.mjs", "swarm/frontend.mjs", "swarm/doctor.mjs", "swarm/mnm-swarm.ts", "swarm/SKILL.md", "swarm/panel.html", "swarm/mnm",
+  "package.json", "swarm/cli.mjs", "swarm/server.mjs", "swarm/setup.mjs", "swarm/update.mjs", "swarm/improve.mjs", "swarm/frontend.mjs", "swarm/doctor.mjs", "swarm/mnm-swarm.ts", "swarm/SKILL.md", "swarm/BUILD.md", "swarm/panel.html", "swarm/mnm",
   "swarm/panel/src", "swarm/panel/t3", "swarm/panel/package.json", "swarm/panel/package-lock.json", // to build the full panel later
   "skills/mnm/scripts/vault.py",
 ];
@@ -60,12 +61,11 @@ const AGENTS = [".claude", ".codex", ".gemini/config", ".gemini", ".cursor", ".c
 /** Tells every agent how to hand work to MnM, with the command as it is on this computer. */
 export function teach(user = os.homedir(), app = path.join(home(), "app")) {
   const command = `node "${path.join(app, "swarm/cli.mjs").replace(/\\/g, "/")}"`;
-  const text = readText(path.join(SRC, "SKILL.md")).replace("{{MNM}}", command);
   const found = AGENTS.filter((a) => fs.existsSync(path.join(user, a)));
   for (const a of found) {
     const to = path.join(user, a, "skills/mnm-swarm");
     fs.mkdirSync(to, { recursive: true });
-    fs.writeFileSync(path.join(to, "SKILL.md"), text);
+    for (const f of ["SKILL.md", "BUILD.md"]) fs.writeFileSync(path.join(to, f), readText(path.join(SRC, f)).replaceAll("{{MNM}}", command));
   }
   return found;
 }
@@ -79,6 +79,7 @@ export async function remove(workflows, { user = os.homedir(), port } = {}) {
     const gone = (at) => fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     clear(workflows);
     for (const a of AGENTS) gone(path.join(user, a, "skills/mnm-swarm"));
+    unhook(user);
     gone(path.join(home(), "app"));
   } finally { unlock(); }
 }
@@ -268,6 +269,8 @@ async function put(args, how) {
   });
   const taught = teach();
   if (taught.length) console.log(`  These can now ask MnM for help: ${taught.map((a) => a.split("/")[0] === ".config" ? "opencode" : a.slice(1)).join(", ")}`);
+  // The first time a chat names MnM, its agent is told to load the skill. Never stands in the way of the rest of setup.
+  try { for (const n of hookUp(os.homedir(), path.join(app, "swarm/mnm/mention.mjs"))) console.log(`  ${n}`); } catch (e) { console.error(`MnM's prompt hook wasn't added: ${e.message}`); }
 
   // The research skill comes along. When that fails, the swarm is still the new one.
   if (U.updating()) try { io.skill(top); } catch (e) { console.error(`The research skill stayed as it was: ${e.message}`); }
