@@ -11,7 +11,7 @@ import { modelName, paletteOf } from "./brands";
 import { roleOf, workByModel } from "./cast";
 import { endedEarly } from "./ended";
 import { whyNot } from "./failed";
-import { plainLine, roughly } from "./plain";
+import { ownWords, plainLine, roughly } from "./plain";
 import { elapsedSeconds, jobCounts, openQuestions, type Question, type RunState } from "./reducer";
 import { useDraft, useInspectorData, useInspectorUi } from "./store";
 import { ToChat } from "./ToChat";
@@ -259,7 +259,7 @@ export function News(props: {
   return (
     <>
       <Item key={`${e.at}${e.type}`} model={model ?? null} who={who || modelName(model)}>
-        <Long lines={3}>{plainLine(e)}</Long>
+        <Long lines={3}>{ownWords(e) ?? plainLine(e)}</Long>
       </Item>
       <Busy run={run} />
     </>

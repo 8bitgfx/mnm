@@ -102,7 +102,13 @@ export function debateText(e: SwarmEvent, before: ReadonlyArray<SwarmEvent>): st
   if (e.type !== "debate") return null;
   const line = plainLine(e), text = typeof e.text === "string" ? e.text.trim() : "";
   if (e.from === "Questioner" && text && before.some((x) => field(x, "weak") === text && !field(x, "question"))) return null;
-  return !text || line.includes(text) ? line : `${line}\n${text}`;
+  return ownWords(e) ?? line;
+}
+
+/** What an AI said to another one, in its own words. Who to whom is above it already, so MnM's line about it ("The Lead changed…") would only say it again, about them. */
+export function ownWords(e: SwarmEvent): string | null {
+  const text = e.type === "debate" && typeof e.text === "string" ? e.text.trim() : "";
+  return text || null;
 }
 
 /** "14:02" for today, else "12 Dec". Empty when nobody knows. */
