@@ -213,9 +213,12 @@ async function proven(dir, cmd) {
  * last time: it goes first, and if it still fails the rest can wait. `real` runs everything for real, whatever passed
  * before: the finished work deserves that. `changed` lists the files of this work: a lint or type check that it switched
  * on itself also finds what was wrong in all the other files, and that isn't its fault. `tell` hears how far they are: [{ name, state: wait, now, ok or bad, percent? }].
- * `skip` names checks that aren't worth their time now. `wrong` lists hidden tests that were ruled wrong.
+ * `skip` names checks that aren't worth their time now. `wrong` lists hidden tests that were ruled wrong. `passed` lists
+ * commands that passed on these very files a moment ago: they aren't run again, and leave no result.
+ * The checks run side by side, as they don't depend on each other: a gate takes as long as its slowest check, not their
+ * sum. Only `first` and a build go before the others, alone: the tests may need what the build makes.
  */
-export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, most = 45 * 60000, tell, skip = [], wrong = [] } = {}) {
+export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, most = 45 * 60000, tell, skip = [], wrong = [], passed = [] } = {}) {
   const { checks: all, setup } = detect(dir), checks = only ? [] : all.filter((c) => !skip.includes(c.name));
   for (const s of setup) {
     if (s.unless && has(dir, s.unless)) continue;
@@ -224,10 +227,12 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
   }
   const gone = only ? [] : expect.filter((n) => !all.some((c) => c.name === n));
   const results = gone.map((name) => ({ name, ok: false, log: `The project had a "${name}" check before this work, and now it is gone. Bring it back.` }));
-  const queue = [...apart(checks, extra), ...extra].sort((a, b) => (b.name === first) - (a.name === first));
+  const queue = [...apart(checks, extra), ...extra].filter((c) => !passed.includes(c.cmd)).sort((a, b) => (b.name === first) - (a.name === first));
   const states = queue.map((c) => ({ name: c.name, state: "wait" }));
   const now = (i, more) => { states[i] = { ...states[i], ...more }; tell?.(states.map((s) => ({ ...s }))); };
-  for (const [i, c] of queue.entries()) {
+  const done = Array.from({ length: queue.length });
+  const one = async (i) => {
+    const c = queue[i];
     now(i, { state: "now" });
     const hear = tell && ((out) => { const percent = percentOf(out); if (percent !== null && percent >= (states[i].percent ?? 0) + 5) now(i, { percent }); });
     const past = await proven(dir, c.cmd), cached = past.hit && !real;
@@ -238,10 +243,15 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     const missed = r.ok && /^(test|harsh tests)$/.test(c.name) ? skipped(r.out) : 0;
     const said = r.ok ? { known: false, failing: null, log: "", ...(missed && { skipped: missed }) } : blame(c.name, r.out, dir, known, !expect.includes(c.name) && changed);
     const result = apartFrom({ name: c.name, cmd: c.cmd, ok: r.ok, ...(cached && { cached }), ...said, ...(!r.ok && cut(r, said.failing) && { cut: true }) }, wrong);
-    results.push(result);
+    done[i] = result;
     now(i, { state: result.ok || result.known ? "ok" : "bad" });
-    if (c.name === first && !result.ok && !result.known) break;
-  }
+    return result.ok || result.known;
+  };
+  const alone = queue.map((c, i) => (c.name === first || c.name === "build" ? i : -1)).filter((i) => i >= 0);
+  let go = true;
+  for (const i of alone) if (!(await one(i)) && queue[i].name === first) { go = false; break; } // if the last failure is still there, the rest can wait
+  if (go) await Promise.all(queue.map((_, i) => (alone.includes(i) ? null : one(i))));
+  results.push(...done.filter(Boolean));
   return { ok: results.every((r) => r.ok || r.known), results };
 }
 

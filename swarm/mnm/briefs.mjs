@@ -196,12 +196,15 @@ const SIZES = {
   large: "This is a large job. Split it where it really splits and leave tasks empty: managers will write them.",
 };
 
-export const lead = ({ goal, size, left = [], found, checks, missing, menu }) => `You are the Lead. Plan this work for a team of managers and workers. ${SIZES[size]}
+/** Straight to build: the user knows what they want, nobody questions it, and one strong worker builds the whole plan. */
+const STRAIGHT = "The user knows exactly what they want and asked to go straight to building: nobody questions the goal, and nobody searched for existing code, so look before planning something new. One strong worker builds your whole plan, in the order of your tasks, so write the tasks yourself and use as few as the work allows; there are no managers.";
+
+export const lead = ({ goal, size, left = [], found, checks, missing, menu, straight = false }) => `You are the Lead. Plan this work for a team of managers and workers. ${straight ? STRAIGHT : SIZES[size]}
 
 # Goal
 ${goal}
 
-The Questioner is talking with the user meanwhile. You hear what they said before anything is built. Where the goal leaves something open, take the likeliest reading and write it in the contract, so it can be questioned. Follow the change to the end: does something that runs later undo it?
+${straight ? "Nobody asks the user anything." : "The Questioner is talking with the user meanwhile. You hear what they said before anything is built."} Where the goal leaves something open, take the likeliest reading and write it in the contract, so it can be questioned. Follow the change to the end: does something that runs later undo it?
 
 You plan, you don't build. Read what you need, and run a command where only that answers a question the plan hangs on. Don't write the change, not even in a scratch copy to see whether it works: a worker does that next, and tests it. What you aren't sure of goes into that worker's instructions.
 
