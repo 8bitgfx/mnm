@@ -13,7 +13,7 @@ import { useHost } from "./host";
 import { Jobs } from "./Jobs";
 import { Library, LibraryDoor, type Shown } from "./Library";
 import { refreshFirstRun } from "./live";
-import { progress } from "./milestones";
+import { milestones, progress } from "./milestones";
 import { Person } from "./Person";
 import { Projects } from "./Projects";
 import { isRunning, openQuestions } from "./reducer";
@@ -27,7 +27,7 @@ import { Examples } from "./Examples";
 import { Tour } from "./FirstRun";
 import { showTour } from "./tour";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
-import { Copy, Long, Ring, stepsOf } from "./ui";
+import { Copy, Long, Ring } from "./ui";
 import { UpdateNews } from "./Version";
 
 type Open = "chat" | "details" | "settings" | "issues" | "project" | "stop" | Orb | { readonly crew: string } | null;
@@ -134,15 +134,7 @@ function Body() {
       <div className="m-scroll m-main" hidden={touring}>
         <div className="m-board" data-mood={down ? "rest" : mood}>
         {/* A new run or another computer is drawn as it is, not grown out of the last one: only changes within a run move. */}
-        <Stage key={`${base} ${loaded ?? ""}`} orbs={orbs} mode={run.mode} value={value} mood={down ? "rest" : mood} talk={talking(run)} testing={!down && run.checking !== null} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} onCrew={(crew) => setSheet({ crew })} />
-        <p className="m-legend" data-on={run.startedAt ? "" : undefined} aria-hidden={!run.startedAt}>
-          {stepsOf(value).map((s) => (
-            <span key={s.key}>
-              <i style={{ background: s.color }} />
-              {s.label}
-            </span>
-          ))}
-        </p>
+        <Stage key={`${base} ${loaded ?? ""}`} orbs={orbs} mode={run.mode} value={value} steps={milestones(run)} mood={down ? "rest" : mood} talk={talking(run)} testing={!down && run.checking !== null} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} onCrew={(crew) => setSheet({ crew })} />
         </div>
         {down ? (
           <section className="m-card">
