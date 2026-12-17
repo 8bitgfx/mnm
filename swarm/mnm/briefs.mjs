@@ -259,19 +259,14 @@ export const advise = ({ goal, left = [] }) => `You are the Lead of a small coun
 
 ${goal}
 
-Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. You decide; you don't build or run experiments. A look or a one-line command is fine. What could flip the decision and isn't known yet goes in tests: helpers run them right away, side by side, and you hear what speaks against your answer. What takes them longer than about five minutes goes in next as the test that settles it best, or in unsure. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
+Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. You decide; you don't build or run experiments. A look or a one-line command is fine. What could flip the decision and isn't known yet goes in unsure, with the test that would settle it best. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
 Measure what the person will notice, in the form they get it. A number on a stand-in (a flat picture of a 3D model, a toy input) doesn't show it: check a few of the real thing too. If the answer changes code or a process, follow it to the end: does a later step undo it?
 ${WEIGH} So never drop an option over a toy test or a near miss.
 ${left.length ? `\n# Left open by earlier runs (only if it matters here)\n${said(left)}\n` : ""}
 ${OWN_COPY}
 
 Return:
-${DECISION}
-- tests: at most 3 experiments for the helpers, the one that could change most first. None is fine. A helper is fast and literal: it sees only what you write here, does exactly that and decides nothing itself. Open the files you name first, so that every path, function and option is real. For each:
-  - ask: what to find out, as one question
-  - steps: what to do, in order, so exact that two people would do the same: the file and function, the command or the code to write, which inputs and how many, what to measure and how, and what to compare it with. Big enough to show the effect; if that takes too long, it belongs in next. No "check whether" or "try some".
-  - against: the result that would change your answer, as a number or a fact someone can see, such as no better than what is there now. Not your hopes: what only misses those is no failure. Set it now, before anyone knows the result.
-  - careful: only if there is one: the mistake that would give a wrong result here, and how to notice it.`;
+${DECISION}`;
 
 /** `only`: the numbers of the claims to check, when the others were already found true. */
 export const disprove = ({ goal, answers, decision, only, fresh = true }) => `${fresh ? "You are the Referee. Another AI answered the question below, and someone will act on it. You have one job: catch what is false in it." : `The Lead changed the answer. Check only ${only?.length ? `claim ${only.join(", ")}` : "what is new"}; the rest you already found true.`}
@@ -307,6 +302,13 @@ export const timeUp = "Your time is up. Test nothing more. Return the verdicts y
 /** Anybody else whose time ran out. Half an answer that says so is worth more than none. */
 export const handOver = "Your time is up. Start nothing new and wait for nothing. Return your best answer from what you know now, and say in it what you didn't get to check.";
 
+/** Experiments cost everybody a wait, so the Lead can only ask for them once the objections are known, and only for what could turn the decision around. */
+const TESTS = `- tests: usually none. Only for what could still turn this decision around and can't be settled with what is already there: an experiment for a helper, at most 3, about ten minutes each. What takes longer goes in next. Everybody waits for the result. A helper is fast and literal: it sees only what you write here, does exactly that and decides nothing itself. Open the files you name first, so that every path, function and option is real. For each:
+  - ask: what to find out, as one question
+  - steps: what to do, in order, so exact that two people would do the same: the file and function, the command or the code to write, which inputs and how many, what to measure and how, and what to compare it with. Big enough to show the effect. No "check whether" or "try some".
+  - against: the result that would change your answer, as a number or a fact someone can see, such as no better than what is there now. Not your hopes: what only misses those is no failure. Set it now, before anyone knows the result.
+  - careful: only if there is one: the mistake that would give a wrong result here, and how to notice it.`;
+
 /** For a helper: one experiment, and only its result goes back, so that the Lead's head stays clear. */
 export const tryOut = ({ test, goal, decision }) => `You are a helper of a small council. It has to settle this:
 
@@ -325,7 +327,7 @@ ${test.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}
 # What would speak against the answer
 ${test.against}
 ${test.careful ? `\n# Careful\n${test.careful}\n` : ""}
-Do these steps, and nothing else. If one can't be done as written but the very same thing can be measured (a file has moved, a command has another name), do that and say so in found. If it would measure something else, or takes longer than five minutes, return unclear, and say which step, with the error. Never guess a number: each one comes from something you ran. Run it once more at the end; two different results are unclear.
+Do these steps, and nothing else. If one can't be done as written but the very same thing can be measured (a file has moved, a command has another name), do that and say so in found. If it would measure something else, return unclear, and say which step, with the error. Never guess a number: each one comes from something you ran. Run it once more at the end; two different results are unclear.
 
 ${OWN_COPY}
 Put your script in mnm-proof/. Don't judge the rest of the answer.
@@ -336,7 +338,8 @@ Return:
 - found: the answer to the question, at most 40 words: the one or two numbers that settle it, and the script that shows them
 - worktree: the output of \`git rev-parse --show-toplevel\``;
 
-export const redecide = ({ points, broken, changed, found }) => `Settle your answer.
+/** `claims`: what the answer stands on so far, so that the Lead names what stays by number. Retyped, it came back in other words and was tested again. */
+export const redecide = ({ points, broken, changed, found, claims, ask }) => `Settle your answer.
 
 # What others said about it
 ${points.length ? points.map((p, i) => `${i + 1}. ${p.from} (${p.stance}) on ${p.about}: ${p.text}`).join("\n") : "none"}
@@ -347,11 +350,16 @@ ${list(broken)}
 ${finds(found)}# What the user said meanwhile (these are decisions, not suggestions)
 ${list(changed)}
 
-Check each point yourself, the others can be wrong, but with a look, not a new study: this should take minutes. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the decision has to change. If a claim the decision stands on is false, change the decision, don't reword the claim. Keep to what is listed here, and keep the text of every other claim word for word: what was already tested then still counts.
+# Your claims so far
+${claims.map((c, i) => `${i + 1}. ${c.text}`).join("\n") || "none"}
+
+Check each point yourself, the others can be wrong, but with a look, not a new study: this should take minutes. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the decision has to change. If a claim the decision stands on is false, change the decision, don't reword the claim. Keep to what is listed here.
 ${OWN_COPY}
 
-Return the whole answer again, plus rulings: one per numbered point with n, stance (agree: you changed the answer, refine: you changed it another way, dispute: it stays) and text: your reason in one sentence.
-${DECISION}`;
+Return the answer as it is now, plus:
+- keep: the numbers of your claims so far that are still right as they are. claims then holds only new or changed ones.
+- rulings: one per point others made, with n, stance (agree: you changed the answer, refine: you changed it another way, dispute: it stays) and text: your reason in one sentence.
+${DECISION}${ask ? `\n${TESTS}` : ""}`;
 
 export const explain = (goal, outcome) => `You are the Explainer. A team of AIs worked on something, and this is how it ended. Tell the person who asked, so that somebody who knows nothing about the subject gets it the first time they read it. Everything you need is here: don't open files, run commands or change anything.
 
