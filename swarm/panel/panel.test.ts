@@ -49,9 +49,9 @@ describe("the chat", () => {
   it("shows who answers whom, also when somebody else spoke in between", () => {
     assert.deepEqual([0, 1, 2, 3].map((i) => talkOf(all, i)), [{ to: "Lead" }, null, { to: "Questioner", question: "How do you know?" }, null]);
   });
-  it("says a weak point once, and what the Lead did about it", () => {
+  it("says a weak point once, and what the Lead did about it, as the Lead says it", () => {
     assert.equal(debateText(all[4]!, all.slice(0, 4)), null);
-    assert.equal(debateText(all[5]!, all.slice(0, 5)), "The Lead changed the answer on it.\nI dropped that part.");
+    assert.equal(debateText(all[5]!, all.slice(0, 5)), "I dropped that part.", "in its own words, not about it");
   });
 });
 
