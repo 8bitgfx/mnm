@@ -14,6 +14,7 @@ import { DEFAULTS, LEVELS as SWARM_LEVELS } from "../mnm/config.mjs";
 import { ApiError } from "./src/api";
 import { endedEarly } from "./src/ended";
 import { whyNot, whyNotStarted } from "./src/failed";
+import { restIn } from "./src/host";
 import { about, allows, LEVELS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { arrange, NAME, type Scene } from "./src/seats";
@@ -141,6 +142,12 @@ describe("reasoning levels", () => {
     const { auto, ...levels } = Object.fromEntries(LEVELS.map((l) => [l.name.toLowerCase(), l.effort]));
     assert.equal(auto?.council, "auto");
     assert.deepEqual(levels, SWARM_LEVELS);
+  });
+});
+
+describe("MnM's server", () => {
+  it("is started again by itself for as long as it is gone, less and less often", () => {
+    assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 60].map(restIn), [0, 15000, 30000, 60000, 120000, 240000, 300000, 300000]);
   });
 });
 

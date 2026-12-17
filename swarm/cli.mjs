@@ -104,6 +104,8 @@ async function start(args, mode) {
   if (!goal) throw new Error(`Say what you want: ${MNM} ask "<question>" | build "<goal>" [--project <folder>]`);
   await startable(project).catch((e) => { throw new Error(`Nothing was started. ${project}: ${e.message}${named ? "" : " Name it with --project <folder>."}`); });
   const { run, added } = await launch({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }), ...(wake && { wake }) });
+  // Whoever starts a job wants to see it, so the panel's server wakes up with it. Only the installed copy: it is the one that stays.
+  if (SRC === path.join(home(), "app", "swarm")) await ui(["--background"]).catch(() => {});
   if (added) console.log(`Added ${added} to the projects in T3 Code. Agents can only work in those.`);
   console.log(`MNM RUN ${run} STARTED. The user can follow it in the MnM panel in T3 Code. The outcome: ${MNM} wait ${run}\nUntil it ends the question is open, so don't answer it for the user yourself. After that, do.`);
   if (wake) console.log("This thread gets a message when it ends, and before that when it has a question for the user. So you can finish your turn.");

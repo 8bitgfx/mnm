@@ -17,7 +17,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { activityOf, type Activity } from "./activity";
 import { COMMAND } from "./command";
 import { Dock } from "./Dock";
-import { HostContext, openLabs, type Host } from "./host";
+import { HostContext, openLabs, restIn, type Host } from "./host";
 import { refreshModels } from "./live";
 import { useInspectorData, useInspectorUi } from "./store";
 import { useLive } from "./useLive";
@@ -54,7 +54,8 @@ function useWake(): (() => void) | undefined {
   const open = useAtomCommand(terminalEnvironment.open, { reportFailure: false });
   const write = useAtomCommand(terminalEnvironment.write, { reportFailure: false });
   const cwd = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.cwd;
-  const tried = useRef(false);
+  const waking = useInspectorData((s) => s.waking);
+  const tries = useRef(0);
   const ready = environmentId !== null && !!cwd;
   const wake = useCallback(() => {
     const { waking, setWaking } = useInspectorData.getState();
@@ -67,13 +68,16 @@ function useWake(): (() => void) | undefined {
       if (!typed || typed._tag !== "Success") setWaking(false);
     })();
   }, [environmentId, cwd, open, write]);
-  // Once by itself. After that it is the user's button, so a server that can't start isn't started for ever.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the server when the first connection fails
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the server whenever it is gone, also later on
   useEffect(() => {
-    if (!down || !ready || tried.current) return;
-    tried.current = true;
-    wake();
-  }, [down, ready, wake]);
+    if (!down) tries.current = 0;
+    if (!down || !ready || waking) return;
+    const timer = setTimeout(() => {
+      tries.current += 1;
+      wake();
+    }, restIn(tries.current));
+    return () => clearTimeout(timer);
+  }, [down, ready, waking, wake]);
   return ready ? wake : undefined;
 }
 

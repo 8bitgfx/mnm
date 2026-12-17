@@ -153,7 +153,7 @@ function Body() {
                     Start MnM
                   </button>
                 ) : null}
-                <p className="m-sub">{host.wake ? "Doesn't help? Paste this in a terminal:" : "Ask your agent to run this, or paste it in a terminal:"}</p>
+                <p className="m-sub">{host.wake ? "It also tries again by itself. Doesn't help? Paste this in a terminal:" : "Ask your agent to run this, or paste it in a terminal:"}</p>
                 <code>{WAKE}</code>
                 <div className="m-stackv">
                   <Copy text={WAKE} name="Copy this line" />
