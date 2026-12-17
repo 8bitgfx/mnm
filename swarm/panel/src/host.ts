@@ -31,6 +31,9 @@ const None: Host = { projects: [], current: null, pickFolder: async () => null }
 export const HostContext = createContext<Host>(None);
 export const useHost = () => useContext(HostContext);
 
+/** How long to wait before MnM's server is started again by itself: at once, then less and less often, but it never gives up. */
+export const restIn = (tries: number) => (tries ? Math.min(300000, 15000 * 2 ** (tries - 1)) : 0);
+
 /** T3 Code's window keeps its page in the hash, and scrolls to the setting named after the second #. */
 export const openLabs = () => {
   location.hash = "#/settings/labs#workflows-beta";

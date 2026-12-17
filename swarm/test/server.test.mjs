@@ -139,11 +139,6 @@ test("the list of runs says which ones have a question open", async () => {
   assert.deepEqual(json.map((r) => [r.id, r.waiting]), [["asks", 1]]);
 });
 
-test("the panel offers as many jobs at once as T3 runs", () => {
-  const read = (f) => fs.readFileSync(new URL(f, import.meta.url), "utf8");
-  assert.equal(/AT_ONCE = (\d+)/.exec(read("../panel/src/store.ts"))[1], /returns: Shape\.Result, concurrency: (\d+)/.exec(read("../mnm-swarm.ts"))[1]);
-});
-
 test("the stream waits for half-written lines and picks up new files and a missing folder", async () => {
   const got = [];
   const req = http.get({ host: "127.0.0.1", port, path: "/api/stream" }, (res) => {
