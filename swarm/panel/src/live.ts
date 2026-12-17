@@ -34,7 +34,7 @@ export async function loadActiveRun(): Promise<void> {
   if (onScreen() === id) data().loadRun(id, res.events);
 }
 
-/** Puts another run on screen. null is the newest, NEW_JOB an empty box. */
+/** Puts another run on screen. null is the newest. */
 export function showRun(id: string | null): void {
   useInspectorUi.getState().selectRun(id);
   void loadActiveRun().catch(() => {});

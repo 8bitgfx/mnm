@@ -14,7 +14,7 @@ import { DEFAULTS, LEVELS as SWARM_LEVELS } from "../mnm/config.mjs";
 import { ApiError } from "./src/api";
 import { endedEarly } from "./src/ended";
 import { whyNot, whyNotStarted } from "./src/failed";
-import { about, allows, change, changesLabel, LEVELS, PARTS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
+import { about, allows, LEVELS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { arrange, NAME, type Scene } from "./src/seats";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
@@ -22,7 +22,7 @@ import { between } from "./src/Stage";
 // @ts-expect-error plain JavaScript, without types
 import { crowd } from "./dev/crowd.mjs";
 import { canSend, sentText, stateOf } from "./src/reports";
-import { NEW_JOB, resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
+import { resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
 import { emptyRoles, leave, placeOf, reviewersNow, reviewersPicked, showTour, stepsFor, suggest, usableModels } from "./src/tour";
 import { mates, teamOf, upFront, usedBy, widths } from "./src/mates";
 import { colorsOf, valueOf } from "./src/Spend";
@@ -144,26 +144,12 @@ describe("reasoning levels", () => {
   });
 });
 
-describe("settings for the next run", () => {
-  it("drops what was put back and says what is different", () => {
-    assert.deepEqual(change({ size: "small", review: false }, { review: undefined }), { size: "small" });
-    assert.equal(changesLabel({}, "build"), "Usual settings");
-    assert.equal(changesLabel({ only: ["a", "b"], size: "large", review: false, council: { debate: false } }, "build"), "2 models, Large, 2 off");
-  });
-  it("doesn't count what a Plan job never does", () => {
-    assert.deepEqual(PARTS.filter((p) => p.onlyBuild).map((p) => p.name), ["Hidden tests", "Manager checks", "Optimize score", "Final review"]);
-    assert.equal(changesLabel({ review: false, harshTests: false, ask: false }, "plan"), "1 off");
-    assert.equal(changesLabel({ review: false, improve: true }, "plan"), "Usual settings");
-  });
-});
-
 describe("which run is on screen", () => {
-  it("is the chosen one, else the newest, and none for a new job", () => {
+  it("is the chosen one, else the newest", () => {
     const runs = [{ id: "new-one" }, { id: "old-one" }];
     assert.equal(resolveRunId(null, runs), "new-one");
     assert.equal(resolveRunId("old-one", runs), "old-one");
     assert.equal(resolveRunId("gone", runs), "new-one");
-    assert.equal(resolveRunId(NEW_JOB, runs), null);
   });
 });
 
@@ -195,9 +181,6 @@ describe("plan mode", () => {
     assert.equal(cast(run, null).find((o) => o.name === "Lead")?.to, "Lead");
   });
 
-  it("does not count the kind of job as a changed setting", () => {
-    assert.equal(changesLabel({ mode: "build" }, "build"), changesLabel({}, "build"));
-  });
 });
 
 describe("progress", () => {

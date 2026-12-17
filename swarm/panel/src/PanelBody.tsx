@@ -1,11 +1,10 @@
-import { ListChecksIcon, MessageCircleIcon, PanelRightCloseIcon, SettingsIcon } from "lucide-react";
+import { ListChecksIcon, MessageCircleIcon, PanelRightCloseIcon, SettingsIcon, SquareIcon } from "lucide-react";
 import { useState } from "react";
 
 import { gapsOf, issuesOf, News } from "./Cards";
 import { cast, headline, talking, type Orb } from "./cast";
 import { Chat } from "./Chat";
 import { soFar, useNow } from "./Checking";
-import { Compose } from "./Compose";
 import { Crew } from "./Crew";
 import { Details } from "./Details";
 import { Guard } from "./Guard";
@@ -22,6 +21,7 @@ import { Settings } from "./Settings";
 import { Still } from "./Still";
 import { Sheet } from "./Sheet";
 import { Stage } from "./Stage";
+import { Stop } from "./Stop";
 import { Group } from "./Choices";
 import { Examples } from "./Examples";
 import { Tour } from "./FirstRun";
@@ -30,7 +30,7 @@ import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { Copy, Long, Ring, stepsOf } from "./ui";
 import { UpdateNews } from "./Version";
 
-type Open = "chat" | "details" | "settings" | "issues" | "project" | "next" | Orb | { readonly crew: string } | null;
+type Open = "chat" | "details" | "settings" | "issues" | "project" | "stop" | Orb | { readonly crew: string } | null;
 
 const WAKE = "npx -y github:8bitgfx/mnm swarm ui --background";
 
@@ -105,6 +105,11 @@ function Body() {
           </div>
           <Sub since={isRunning(run) && !down ? run.startedAt : null} text={touring ? (at === "go" ? (first.workflows === false ? "One switch is left." : "Your team is waiting.") : "Looks right? Just press Next.") : sub} />
         </div>
+        {isRunning(run) && runId && !down ? (
+          <button type="button" className="m-icon" aria-label="Stop" title="Stop" onClick={() => setSheet("stop")}>
+            <SquareIcon fill="currentColor" style={{ width: 13 }} />
+          </button>
+        ) : null}
         {run.startedAt ? (
           <button type="button" className="m-icon" aria-label="Details" title="Details" onClick={() => setSheet("details")}>
             <ListChecksIcon />
@@ -179,7 +184,7 @@ function Body() {
           </div>
         ) : !down && !off && !begins && !loading && !runId ? (
           <>
-            <Group name="Try one of these" />
+            <Group name="Ask MnM in your chat" />
             <Examples />
           </>
         ) : null}
@@ -187,8 +192,6 @@ function Body() {
         {!down && !loading && !begins ? <LibraryDoor runId={runId} ended={run.endedAt} onOpen={setLibrary} /> : null}
         {news && !down ? <UpdateNews text={news} /> : null}
       </div>
-      {/* One thing at a time: the box for a job comes with the last step. */}
-      {touring && at !== "go" ? null : <Compose runId={runId} onChooseProject={() => setSheet("project")} onSettings={() => setSheet("next")} />}
       {sheet === "project" ? (
         <Projects
           selected={chosen ?? host.current}
@@ -202,7 +205,8 @@ function Body() {
       <Guard key={typeof sheet === "string" ? sheet : sheet && ("key" in sheet ? sheet.key : `crew ${sheet.crew}`)} onClose={close}>
       {sheet === "details" ? <Details key={runId} run={run} runId={runId} events={events} onClose={close} /> : null}
       {sheet === "chat" ? <Chat run={run} runId={runId} events={events} onClose={close} /> : null}
-      {sheet === "settings" || sheet === "next" ? <Settings first={sheet === "next" ? "next" : "every"} onClose={close} onSetup={setUp} onChooseProject={() => {
+      {sheet === "stop" && runId && isRunning(run) ? <Stop runId={runId} goal={run.goal} onClose={close} /> : null}
+      {sheet === "settings" ? <Settings onClose={close} onSetup={setUp} onChooseProject={() => {
         setBack(sheet);
         setSheet("project");
       }} /> : null}

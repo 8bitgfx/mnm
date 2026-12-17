@@ -5,12 +5,7 @@ import { DEFAULT_BASE } from "./api";
 import { reduceEvent, reduceEvents, emptyRun, type RunState } from "./reducer";
 import { tidy } from "./tidy";
 import { leave, type StepId, type Tour } from "./tour";
-import type { FirstRun, ModelsResponse, RunOptions, RunSummary, SwarmConfig, SwarmEvent } from "./types";
-
-/** Picked instead of a run: an empty box for another job. */
-export const NEW_JOB = "new";
-/** Jobs T3 runs side by side; more wait in line. The same number as `concurrency` in mnm-swarm.ts. */
-export const AT_ONCE = 4;
+import type { FirstRun, ModelsResponse, RunSummary, SwarmConfig, SwarmEvent } from "./types";
 
 export const PANEL_MIN_WIDTH = 340;
 export const PANEL_MAX_WIDTH = 560;
@@ -20,25 +15,19 @@ export const PANEL_DEFAULT_WIDTH = 390;
 interface UiState {
   open: boolean;
   width: number;
-  /** null follows the newest run, NEW_JOB shows none. */
+  /** null follows the newest run. */
   selectedRun: string | null;
   baseUrl: string;
-  /** Chosen by hand. null follows the project on screen. */
+  /** Chosen by hand, until the window closes. null follows the project on screen. */
   project: string | null;
-  /** For the next job. Empty means the usual settings. */
-  options: RunOptions;
-  /** What is typed in the box, and not sent. */
-  goal: string;
-  /** The same for the other boxes, by where it belongs. A question or a person can leave the screen while somebody types. */
+  /** What is typed in a box and not sent, by where it belongs. A question or a person can leave the screen while somebody types. */
   drafts: Readonly<Record<string, string>>;
   /** The first-run screen, and the step it is at. */
   tour: Tour;
   tourAt: StepId | null;
-  setGoal: (goal: string) => void;
   setDraft: (key: string, text: string) => void;
   setTour: (tour: Tour, at?: StepId | null) => void;
   leaveTour: () => void;
-  setOptions: (options: RunOptions) => void;
   setProject: (path: string | null) => void;
   setOpen: (open: boolean) => void;
   setWidth: (width: number) => void;
@@ -56,17 +45,13 @@ export const useInspectorUi = create<UiState>()(
       selectedRun: null,
       baseUrl: DEFAULT_BASE,
       project: null,
-      options: {},
-      goal: "",
       drafts: {},
       tour: "new",
       tourAt: null,
-      setGoal: (goal) => set({ goal }),
       setDraft: (key, text) =>
         set(({ drafts: { [key]: _, ...others } }) => ({ drafts: text ? Object.fromEntries([...Object.entries(others).slice(-19), [key, text]]) : others })),
       setTour: (tour, tourAt = null) => set({ tour, tourAt }),
       leaveTour: () => set((s) => ({ tour: leave(s.tour, s.tourAt) })),
-      setOptions: (options) => set({ options }),
       setProject: (project) => set({ project }),
       setOpen: (open) => set({ open }),
       setWidth: (width) => set({ width: clampWidth(width) }),
@@ -74,14 +59,11 @@ export const useInspectorUi = create<UiState>()(
     }),
     {
       name: "mnm.swarm-inspector.v2",
-      partialize: ({ open, width, selectedRun, baseUrl, project, options, goal, drafts, tour, tourAt }) => ({
+      partialize: ({ open, width, selectedRun, baseUrl, drafts, tour, tourAt }) => ({
         open,
         width,
-        selectedRun: selectedRun === NEW_JOB ? null : selectedRun,
+        selectedRun,
         baseUrl,
-        project,
-        options,
-        goal,
         drafts,
         tour,
         tourAt,
@@ -184,7 +166,7 @@ export const useInspectorData = create<DataState>()((set, get) => ({
 
 /** The run the panel shows: the chosen one, else the newest. None for a new job, and for one that is only starting. */
 export function resolveRunId(selected: string | null, runs: ReadonlyArray<RunSummary>, starting: string | null = null) {
-  if (selected === NEW_JOB || (selected && selected === starting)) return null;
+  if (selected && selected === starting) return null;
   if (selected && runs.some((r) => r.id === selected)) return selected;
   return runs[0]?.id ?? null;
 }

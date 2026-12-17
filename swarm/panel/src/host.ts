@@ -17,6 +17,8 @@ export interface Host {
   /** Follows T3 threads while it is on screen. Only there inside T3 Code. */
   readonly Follow?: ComponentType<{ threads: ReadonlyArray<string>; children: (now: ReadonlyMap<string, Activity>) => ReactNode }>;
   readonly hide?: () => void;
+  /** Adds words to what is typed in the chat on screen, and sends nothing. False when no chat is open. Only there inside T3 Code. */
+  readonly say?: (text: string) => boolean;
   /** Takes the user to T3 Code's own switch for Workflows. Only there inside T3 Code. */
   readonly openLabs?: () => void;
   /** Starts MnM's server. Only T3 Code can do that; a browser page can't. */

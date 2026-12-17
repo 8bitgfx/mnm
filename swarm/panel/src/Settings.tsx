@@ -1,25 +1,16 @@
-// One place for every setting: those for every run, and what is different about the next one.
+// One place for every setting. What is different for one job is said in the chat that starts it.
 import { ChevronRightIcon } from "lucide-react";
-import { useState } from "react";
 
-import { Group, Segment } from "./Choices";
+import { Group } from "./Choices";
 import { EveryRun } from "./EveryRun";
 import { useHost } from "./host";
 import { History } from "./History";
 import { refreshFirstRun, refreshModels } from "./live";
-import { NextRun } from "./NextRun";
 import { Sheet } from "./Sheet";
 import { useInspectorData, useInspectorUi } from "./store";
 import { useMountEffect } from "./useMountEffect";
 
-export type Scope = "every" | "next";
-const SCOPES: ReadonlyArray<{ name: string; value: Scope }> = [
-  { name: "Every run", value: "every" },
-  { name: "Next run only", value: "next" },
-];
-
-export function Settings({ first, onClose, onSetup, onChooseProject }: { first: Scope; onClose: () => void; onSetup: () => void; onChooseProject: () => void }) {
-  const [scope, setScope] = useState(first);
+export function Settings({ onClose, onSetup, onChooseProject }: { onClose: () => void; onSetup: () => void; onChooseProject: () => void }) {
   const models = useInspectorData((s) => s.models);
   const config = useInspectorData((s) => s.config);
   const runs = useInspectorData((s) => s.runs);
@@ -50,9 +41,8 @@ export function Settings({ first, onClose, onSetup, onChooseProject }: { first: 
 
   return (
     <Sheet title="Settings" full onClose={onClose}>
-      <Segment label="What these settings count for" choices={SCOPES} at={SCOPES.findIndex((s) => s.value === scope)} onPick={setScope} />
-      {scope === "next" ? <NextRun models={models} config={config} /> : <EveryRun models={models} config={config} onChooseProject={onChooseProject} />}
-      {scope === "every" && known ? (
+      <EveryRun models={models} config={config} onChooseProject={onChooseProject} />
+      {known ? (
         <div className="m-list after">
           <button type="button" className="m-row" onClick={onSetup}>
             <span className="grow">
@@ -64,7 +54,7 @@ export function Settings({ first, onClose, onSetup, onChooseProject }: { first: 
         </div>
       ) : null}
 
-      {scope === "every" && runs.length ? (
+      {runs.length ? (
         <>
           <Group name="Earlier jobs" />
           <History onPick={onClose} />

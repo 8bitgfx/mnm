@@ -6,6 +6,7 @@ import { clock, decideRun, resetAfter, sayOver, sayWaiting } from "./persist.mjs
 import { runName } from "./plan.mjs";
 import { note, runFile, runsDir } from "./runs.mjs";
 import { t3Async } from "./t3.mjs";
+import { stuck } from "./wake.mjs";
 
 /** Runs that have a log and no end yet: those are worth asking T3 about. */
 const unfinished = () => {
@@ -35,7 +36,10 @@ export async function look(t3 = t3Async, now = Date.now()) {
     const d = decideRun({ row, events, reset: resetAfter(now) }, now);
     if (d.act === "wait") sayWaiting(id, { until: d.until, why: "paused", plain: d.plain });
     if (d.act === "resume") await resume(id, row.runId, t3).catch(() => note(id, { type: "resumed", plain: `T3 Code couldn't set it going at ${clock(now, now)}. Trying again later.` }));
-    if (d.act === "give up" && events.findLast((e) => e.type === "wait")?.plain !== d.plain) note(id, { type: "wait", state: "gave up", plain: d.plain });
+    if (d.act === "give up" && events.findLast((e) => e.type === "wait")?.plain !== d.plain) {
+      note(id, { type: "wait", state: "gave up", plain: d.plain });
+      await stuck(events.find((e) => e.type === "start").wake, id, d.plain, t3);
+    }
   }
 }
 

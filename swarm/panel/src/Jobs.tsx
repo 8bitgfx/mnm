@@ -1,7 +1,7 @@
-import { CheckIcon, PlusIcon, XIcon } from "lucide-react";
+import { CheckIcon, XIcon } from "lucide-react";
 
 import { showRun } from "./live";
-import { AT_ONCE, NEW_JOB, useActiveRunId, useInspectorData, useInspectorUi } from "./store";
+import { useActiveRunId, useInspectorData } from "./store";
 
 /** A job that ends while you look at another one stays in the row, so you see that it did. */
 const OPENED = Date.now();
@@ -11,11 +11,9 @@ const inSight = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest
 /** Switches what is on screen; every job goes on meanwhile. Hidden while there is nothing to switch to. From an old job, the newest is the way back. */
 export function Jobs() {
   const shown = useActiveRunId();
-  const adding = useInspectorUi((s) => s.selectedRun === NEW_JOB);
   const runs = useInspectorData((s) => s.runs);
-  const going = runs.filter((r) => !r.endedAt);
   const here = runs.filter((r, i) => !r.endedAt || r.id === shown || i === 0 || Date.parse(r.endedAt) > OPENED).slice(0, 8);
-  if (here.length + (adding && going.length ? 1 : 0) < 2) return null;
+  if (here.length < 2) return null;
   return (
     <div className="m-jobs" role="group" aria-label="Jobs">
       <div>
@@ -27,11 +25,6 @@ export function Jobs() {
         </button>
       ))}
       </div>
-      {adding || going.length < AT_ONCE ? (
-        <button type="button" className="add" aria-label="New job" title="New job" aria-pressed={adding} onClick={() => showRun(NEW_JOB)}>
-          <PlusIcon aria-hidden />
-        </button>
-      ) : null}
     </div>
   );
 }

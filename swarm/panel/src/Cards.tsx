@@ -12,9 +12,9 @@ import { roleOf, workByModel } from "./cast";
 import { endedEarly } from "./ended";
 import { whyNot } from "./failed";
 import { plainLine, roughly } from "./plain";
-import { refill } from "./refill";
 import { elapsedSeconds, jobCounts, openQuestions, type Question, type RunState } from "./reducer";
 import { useDraft, useInspectorData, useInspectorUi } from "./store";
+import { ToChat } from "./ToChat";
 import type { SwarmEvent } from "./types";
 import { AiLogo, Copy, intoView, Long } from "./ui";
 
@@ -229,9 +229,11 @@ export function News(props: {
           <p style={{ fontWeight: 600 }}>{early.title}</p>
           <Long className="m-sub" lines={6}>{early.text}</Long>
           {run.goal ? (
-            <button type="button" className="m-btn" style={{ marginTop: 14 }} onClick={(e) => refill(e.currentTarget, run.goal!, run.mode, run.project)}>
-              Put it back in the box
-            </button>
+            <div className="m-stackv">
+              <ToChat className="m-btn" text={run.goal} mode={run.mode} project={run.project}>
+                Put it back in the chat
+              </ToChat>
+            </div>
           ) : null}
         </section>
         {run.jobs.length ? <Result key={props.runId} run={run} runId={props.runId} early onIssues={props.onIssues} /> : <SpendLine key={props.runId} runId={props.runId} time={roughly(elapsedSeconds(run, 0))} />}

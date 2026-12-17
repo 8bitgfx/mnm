@@ -21,7 +21,7 @@ It spends the user's AI quota. Start a run when the user asks for it or has said
 | A decision, an explanation, research, "is this true?" | `MNM ask "<question>" --notes <file>` | usually minutes; a question much hangs on takes longer |
 | Something large made, mostly from scratch | `MNM build "<goal>" --notes <file>` | much longer |
 
-`ask` is the usual choice. Changing a few files yourself is faster than a build.
+`ask` is the usual choice. Changing a few files yourself is faster than a build. What they want different for this one job goes in flags: `--size small`, `--reasoning low`, `--models a,b`, `--without c`, `--off debate`.
 
 ## Hand over
 
@@ -32,7 +32,7 @@ Run it from the project folder, or add `--project <folder>`. `ask` sees the unsa
 ## Work alongside it
 
 1. Start the run. It prints `MNM RUN <id> STARTED`.
-2. In a T3 Code thread, start it with `--wake`: you get one message with the outcome when it ends, so go on with your own work or finish your turn. Elsewhere, run `MNM wait <id> --for 90` as a background command, with fewer minutes than your shell allows. Exit code 2 means it is still going: run it again.
+2. In a T3 Code thread, start it with `--wake`: you get a message when it has a question for the user, when it stands still, and with the outcome. So go on with your own work or finish your turn. Elsewhere, run `MNM wait <id> --for 90` as a background command, with fewer minutes than your shell allows. Exit code 2 means it is still going: run it again.
 3. `MNM status <id>` says who is at work right now, and `MNM result <id>` gives a question's draft so far. Don't poll them. A draft is not the answer yet.
 
 While it runs, the question you handed over is open. Don't give the user your own yes or no on it, and don't agree to spend money on it: say that MnM is still testing it. What one AI of the council says in `status`, or anywhere before the end, is that AI's view and not MnM's: don't pass it on as "MnM thinks". If you said something earlier that the outcome contradicts, tell the user so in your first sentence. All this ends with the run: then give a clear answer, yes or no included.
@@ -44,10 +44,11 @@ Don't edit the files a build is about while it runs: its work comes on a branch 
 - `MNM tell <id> "<message>"` reaches everyone at their next step.
 - `MNM tell <id> --to Lead "<message>"` talks to one of them. Whoever isn't busy answers right away. `status` shows the names.
 - Something the user always wants is a rule. Only they can add one: in the panel, or with `MNM rules --add "<rule>"` in their own terminal. `MNM rules` lists them.
+- What you measure or find out meanwhile goes to the team the same way, with the numbers. The Lead hears it before settling the answer.
 - `MNM stop <id>` ends it. Only for a run you started, or when the user asks.
 
 Pass on what the user wants or what you found out. Nothing you say makes the judges less strict.
-Questions from the team are for the user, in the MnM panel. Tell the user one is waiting. Don't answer it. When they can't answer (asleep, away), start with `--user-away`: the team doesn't wait, and the outcome names every question it settled without them.
+Questions from the team are for the user. Ask them in their words, then pass on what they say, unchanged: `MNM answer <id> "<what they said>"`. Never answer for them. When they can't answer (asleep, away), start with `--user-away`: the team doesn't wait, and the outcome names every question it settled without them.
 
 ## Something wrong with MnM itself?
 
