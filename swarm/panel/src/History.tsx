@@ -1,70 +1,80 @@
-// Jobs from before, to open again: in Settings, and folded under a result.
-import { CheckIcon, ChevronRightIcon, XIcon } from "lucide-react";
+// Every job from before, by day, from every computer the panel knows: opened from the clock in the top bar.
+import { CheckIcon, ChevronRightIcon, SearchIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
-import { Fold } from "./Fold";
-import { folderName } from "./host";
-import { showRun } from "./live";
-import { when } from "./plain";
-import { useInspectorData } from "./store";
-import type { RunSummary } from "./types";
+import { Group } from "./Choices";
+import { lookAround, showJob } from "./computer";
+import { folderName, useHost } from "./host";
+import { byDay, find, HERE, same, useJobs, type Job } from "./joblist";
+import { refreshRuns } from "./live";
+import { Sheet } from "./Sheet";
+import { useMountEffect } from "./useMountEffect";
 
-const FIRST = 8;
+/** A search box only where there is something to search. */
+const FIND = 10;
 
-function Row({ r, newest, onPick }: { r: RunSummary; newest: boolean; onPick: () => void }) {
+const time = (at: string | null | undefined) => {
+  const d = new Date(at ?? NaN);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+};
+
+function Row({ r, on, computer, onPick }: { r: Job; on: boolean; computer: string | null; onPick: () => void }) {
   const [color, label] = !r.endedAt ? ["var(--m-plan)", "Going on"] : r.ok ? ["var(--m-green)", "Finished"] : ["var(--m-orange)", "Not finished, or with problems"];
   return (
-    <button
-      type="button"
-      className="m-row"
-      title={r.goal ?? undefined}
-      onClick={() => {
-        // The newest isn't pinned, so the next job comes on screen by itself.
-        showRun(newest ? null : r.id);
-        onPick();
-      }}
-    >
+    <button type="button" className="m-row" aria-current={on || undefined} title={r.goal ?? undefined} onClick={onPick}>
       <span className="m-badge flat" style={{ background: color }} role="img" aria-label={label}>
         {!r.endedAt ? null : r.ok ? <CheckIcon /> : <XIcon />}
       </span>
       <span className="grow">
         <span className="m-one">{r.goal || "Untitled"}</span>
-        <small className="m-one">{[when(r.startedAt), r.project ? folderName(r.project) : ""].filter(Boolean).join(", ")}</small>
+        <small className="m-one">{[time(r.startedAt), computer, r.project ? folderName(r.project) : ""].filter(Boolean).join(" · ")}</small>
       </span>
       <ChevronRightIcon className="chev" />
     </button>
   );
 }
 
-export function History({ except = null, onPick = () => {} }: { except?: string | null; onPick?: () => void }) {
-  const runs = useInspectorData((s) => s.runs);
-  const [all, setAll] = useState(false);
-  const here = runs.filter((r) => r.id !== except);
+export function History({ onClose }: { onClose: () => void }) {
+  const { jobs, shown, where } = useJobs();
+  const { computerName } = useHost();
+  const [words, setWords] = useState("");
+  // The lists of the other computers can be a few seconds old.
+  useMountEffect(() => {
+    void refreshRuns().catch(() => {});
+    void lookAround();
+  });
+  // Only another computer is named; most jobs run on this one.
+  const nameOf = (w: string) => (w === HERE ? null : (computerName?.(w) ?? "Other computer"));
+  const found = words.trim() ? find(jobs, words) : jobs;
   return (
-    <>
-      <div className="m-list">
-        {(all ? here : here.slice(0, FIRST)).map((r) => (
-          <Row key={r.id} r={r} newest={r === runs[0]} onPick={onPick} />
-        ))}
-      </div>
-      {here.length > FIRST ? (
-        <button type="button" className="m-link" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show ${here.length - FIRST} more`}
-        </button>
+    <Sheet title="History" full onClose={onClose}>
+      {jobs.length > FIND ? (
+        <label className="m-box m-find">
+          <SearchIcon aria-hidden />
+          <input type="text" aria-label="Search the history" placeholder="Search" value={words} onChange={(e) => setWords(e.target.value)} />
+        </label>
       ) : null}
-    </>
-  );
-}
-
-/** Closed, at the end of what is on screen. */
-export function Earlier({ shown }: { shown: string | null }) {
-  const n = useInspectorData((s) => s.runs.filter((r) => r.id !== shown).length);
-  if (!n) return null;
-  return (
-    <div className="m-earlier">
-      <Fold name="Earlier jobs" count={String(n)}>
-        {() => <History except={shown} />}
-      </Fold>
-    </div>
+      {!jobs.length ? <p className="m-note">No jobs yet. Ask MnM in your chat.</p> : !found.length ? <p className="m-note">Nothing like that.</p> : null}
+      {byDay(found).map(({ day, jobs: those }) => (
+        <section key={day} className="m-day">
+          <Group name={day} />
+          <div className="m-list">
+            {those.map((r) => (
+              <Row
+                key={`${r.where} ${r.id}`}
+                r={r}
+                on={same(r, shown, where)}
+                computer={nameOf(r.where)}
+                onPick={() => {
+                  // The newest isn't pinned, so the next job there comes on screen by itself.
+                  showJob(r, r === jobs.find((j) => j.where === r.where));
+                  onClose();
+                }}
+              />
+            ))}
+          </div>
+        </section>
+      ))}
+    </Sheet>
   );
 }

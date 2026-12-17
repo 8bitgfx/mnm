@@ -185,14 +185,15 @@ click("stopping says so, and the goal goes back in the chat for another try", {}
   await m.start();
 });
 
-click("a long list of jobs: an earlier one opens, and the newest is one tap away", {}, async (m, page) => {
+click("a long list of jobs: an earlier one opens from the history, and the others are tabs", {}, async (m, page) => {
   const end = (decision, more) => ({ type: "end", ok: true, answer: { decision, claims: [{ text: "It is fast", state: "novel" }, null], why: "Fast.", ...more } });
   const run = (id, s, goal, decision) => written(id, [{ at: at(s), type: "start", mode: "plan", goal, project: "/p" }, { at: at(s + 1), type: "said", who: "Lead", model: "a:b" }, { ...end(decision), at: at(s + 2) }]);
   run("an-earlier-run", 1000, "The earlier one", "Use B.");
   run("a-later-run", 2000, "The later one", "Use C.");
   await page.says("Use C.");
-  await page.click("Earlier jobs", { only: "summary" });
-  await page.click("The earlier one", { only: ".m-earlier .m-row .m-one" });
+  await page.click("History");
+  await page.sees("Today");
+  await page.click("The earlier one", { only: ".m-day .m-row .m-one" });
   await page.says("Use B.");
   await page.click("The later one", { only: ".m-jobs button" });
   await page.says("Use C.");
@@ -224,19 +225,31 @@ async function tunnel(to) {
   return { port: door.address().port, close: () => { door.closeAllConnections(); door.close(); } };
 }
 
-click("a chat on another computer shows that computer's MnM, and answers reach it", {}, async (here, page, dir) => {
+click("a chat on another computer: the panel stays, lists that computer's jobs, opens one from there, and answers reach it", {}, async (here, page, dir) => {
   const there = await live({ agents }), door = await tunnel(there.url);
   try {
     await begin(there, dir);
     await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.desktopBridge = { preview: { forwardPort: async () => ({ localPort: ${door.port} }) } };` });
     await page.js(`location.hash = "#/pc-2/chat-1"`);
     await page.reload();
-    await page.says("Faster at what?");
     await page.until("the other computer", () => page.js(`performance.getEntriesByType("resource").some((r) => r.name.includes(":${door.port}/api/runs"))`));
+    // Moving to that chat doesn't change what is on screen: both servers here read one folder of runs, so what is fetched tells them apart.
+    const fetched = () => page.js(`performance.getEntriesByType("resource").filter((r) => r.name.includes(":${door.port}/api/runs/")).length`);
+    await page.wait(1500);
+    assert.equal(await fetched(), 0);
+    await page.click("History");
+    await page.sees("Other computer");
+    await page.js(`[...document.querySelectorAll(".m-day .m-row")].find((e) => e.innerText.includes("Other computer")).click()`);
+    await page.until("the job from the other computer", async () => (await fetched()) > 0);
+    await page.says("Faster at what?");
     await page.click("Writing");
     await page.says("Why that?");
     assert.deepEqual([signals(there), signals(here)], [[{ choice: "Writing" }], []]);
+    // It stays there when the chat on screen changes.
+    await page.js(`location.hash = "#/pc-1/chat-2"`);
+    await page.wait(1500);
+    await page.says("Why that?");
     door.close();
-    await page.says("MnM isn't running on the computer of this chat.");
+    await page.says("MnM isn't running on the other computer.");
   } finally { door.close(); await there.close(); }
 });

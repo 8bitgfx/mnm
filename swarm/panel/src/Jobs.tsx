@@ -1,29 +1,32 @@
+// The tabs: jobs that run, the one on screen, and those that ended while the panel was open. Older ones are in the history.
 import { CheckIcon, XIcon } from "lucide-react";
 
-import { showRun } from "./live";
-import { useActiveRunId, useInspectorData } from "./store";
+import { showJob } from "./computer";
+import { same, tabsOf, useJobs } from "./joblist";
 
 /** A job that ends while you look at another one stays in the row, so you see that it did. */
 const OPENED = Date.now();
 
 const inSight = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
-/** Switches what is on screen; every job goes on meanwhile. Hidden while there is nothing to switch to. From an old job, the newest is the way back. */
+/** Switches what is on screen; every job goes on meanwhile. Hidden while there is nothing to switch to. */
 export function Jobs() {
-  const shown = useActiveRunId();
-  const runs = useInspectorData((s) => s.runs);
-  const here = runs.filter((r, i) => !r.endedAt || r.id === shown || i === 0 || Date.parse(r.endedAt) > OPENED).slice(0, 8);
+  const { jobs, shown, where } = useJobs();
+  const here = tabsOf(jobs, shown, where, OPENED);
   if (here.length < 2) return null;
   return (
     <div className="m-jobs" role="group" aria-label="Jobs">
       <div>
-      {here.map((r) => (
-        <button key={r.id} type="button" aria-pressed={r.id === shown} title={r.goal ?? undefined} ref={r.id === shown ? inSight : undefined} onClick={() => showRun(r.id)}>
-          <span className="m-one">{r.goal || "Untitled"}</span>
-          {!r.endedAt ? null : r.ok ? <CheckIcon aria-label="Finished" /> : <XIcon aria-label="Ended, not all went well" />}
-          {r.waiting && r.id !== shown ? <i aria-label="Has a question for you" /> : null}
-        </button>
-      ))}
+      {here.map((r) => {
+        const on = same(r, shown, where);
+        return (
+          <button key={`${r.where} ${r.id}`} type="button" aria-pressed={on} title={r.goal ?? undefined} ref={on ? inSight : undefined} onClick={() => showJob(r)}>
+            <span className="m-one">{r.goal || "Untitled"}</span>
+            {!r.endedAt ? null : r.ok ? <CheckIcon aria-label="Finished" /> : <XIcon aria-label="Ended, not all went well" />}
+            {r.waiting && !on ? <i aria-label="Has a question for you" /> : null}
+          </button>
+        );
+      })}
       </div>
     </div>
   );
