@@ -18,10 +18,18 @@ interface UiState {
   /** null follows the newest run. */
   selectedRun: string | null;
   baseUrl: string;
-  /** The computer of the chat that was on screen last, in T3 Code's words, and whether that is another one than this. */
+  /** The computer whose MnM is on screen, in T3 Code's words, and whether that is another one than this. */
   computer: string | null;
   away: boolean;
-  setComputer: (computer: string, baseUrl: string, away: boolean) => void;
+  /** `run` is put on screen there; without it, a computer that changes shows its newest. */
+  setComputer: (computer: string | null, baseUrl: string, away: boolean, run?: string | null) => void;
+  /** The other computers the panel has reached through a chat, so their jobs are listed too. */
+  computers: ReadonlyArray<string>;
+  addComputer: (computer: string) => void;
+  dropComputer: (computer: string) => void;
+  /** Off: the panel is one place for every job, whatever chat is on screen. On: it shows the jobs of that chat's project. */
+  perChat: boolean;
+  setPerChat: (on: boolean) => void;
   /** Chosen by hand, until the window closes. null follows the project on screen. */
   project: string | null;
   /** What is typed in a box and not sent, by where it belongs. A question or a person can leave the screen while somebody types. */
@@ -50,7 +58,20 @@ export const useInspectorUi = create<UiState>()(
       baseUrl: DEFAULT_BASE,
       computer: null,
       away: false,
-      setComputer: (computer, baseUrl, away) => set((s) => ({ computer, baseUrl, away, ...(s.baseUrl !== baseUrl && { selectedRun: null, project: null }) })),
+      setComputer: (computer, baseUrl, away, run) =>
+        set((s) => ({
+          computer,
+          baseUrl,
+          away,
+          ...(s.baseUrl !== baseUrl && { selectedRun: null, project: null }),
+          ...(run !== undefined && { selectedRun: run }),
+          ...(away && computer && !s.computers.includes(computer) && { computers: [...s.computers, computer] }),
+        })),
+      computers: [],
+      addComputer: (c) => set((s) => (s.computers.includes(c) ? {} : { computers: [...s.computers, c] })),
+      dropComputer: (c) => set((s) => ({ computers: s.computers.filter((x) => x !== c) })),
+      perChat: false,
+      setPerChat: (perChat) => set({ perChat }),
       project: null,
       drafts: {},
       tour: "new",
@@ -66,11 +87,14 @@ export const useInspectorUi = create<UiState>()(
     }),
     {
       name: "mnm.swarm-inspector.v2",
-      partialize: ({ open, width, selectedRun, computer, drafts, tour, tourAt }) => ({
+      // Another computer's port is new in every window, so it is found again; until then this one shows.
+      partialize: ({ open, width, selectedRun, computer, away, computers, perChat, drafts, tour, tourAt }) => ({
         open,
         width,
         selectedRun,
-        computer,
+        computer: away ? computer : null,
+        computers,
+        perChat,
         drafts,
         tour,
         tourAt,
@@ -98,6 +122,9 @@ interface DataState {
   /** What there is to say about updates, if anything. */
   news: string | null;
   runs: RunSummary[];
+  /** The jobs of the other computers, by computer ("" is this one), from a cheap look now and then. */
+  lists: Readonly<Record<string, ReadonlyArray<RunSummary>>>;
+  setList: (computer: string, runs: ReadonlyArray<RunSummary>) => void;
   /** The list of runs has come in once, so an empty one means that there are none. */
   listed: boolean;
   /** A job that was just started and has not written its first line. */
@@ -149,6 +176,8 @@ const NOTHING = {
 
 export const useInspectorData = create<DataState>()((set, get) => ({
   ...NOTHING,
+  lists: {},
+  setList: (computer, runs) => set((s) => ({ lists: { ...s.lists, [computer]: runs } })),
   swap: (back) => {
     const now = get(), kept = Object.fromEntries(Object.keys(NOTHING).map((k) => [k, now[k as keyof DataState]])) as Partial<DataState>;
     // Whether that server is up, nobody knows yet.

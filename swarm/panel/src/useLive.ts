@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import { followComputer } from "./computer";
+import { keepComputers } from "./computer";
 import { loadActiveRun, refreshFirstRun, refreshModels, startLive } from "./live";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { useMountEffect } from "./useMountEffect";
@@ -12,7 +12,7 @@ export function useLive() {
   const hasModels = useInspectorData((s) => s.models !== null);
   const active = useActiveRunId();
   const base = useInspectorUi((s) => s.baseUrl);
-  useMountEffect(() => followComputer());
+  useMountEffect(() => keepComputers());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one stream, from the server the panel shows now
   useEffect(() => startLive(), [base]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the run the panel should show
