@@ -149,6 +149,7 @@ click("the finish comes once, when a job ends in front of you, and never again w
   await page.js(`window.notes = []; document.hasFocus = () => false; window.Notification = class { static permission = "granted"; constructor(title, o) { window.notes.push([title, o.body]); } close() {} }`);
   await begin(m, dir, "Which one?");
   await page.says("Faster at what?");
+  await page.js(`window.notes = []`);
   await page.click("Enough questions, you decide");
   await page.says("Decided");
   await page.until("the notification", async () => (await page.js("window.notes.length")) === 1);
