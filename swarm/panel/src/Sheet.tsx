@@ -78,7 +78,7 @@ export function Sheet(props: {
 
   return (
     <div className={props.full ? "m-sheet full" : "m-sheet"} data-closing={closing || undefined}>
-      <button ref={shade} type="button" aria-label="Close" tabIndex={-1} onClick={close} />
+      <button ref={shade} type="button" className="m-shade" aria-label="Close" tabIndex={-1} onClick={close} />
       <div
         ref={box}
         role="dialog"
