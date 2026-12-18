@@ -21,7 +21,8 @@ export function milestones(run: RunState): Milestone[] {
   const by = (part: Milestone["part"], label: string, who: string) => step(part, label, answered(who), busy(who));
   if (run.mode === "plan") {
     return [
-      by("plan", "Question examined", "Questioner"),
+      // With the debate off he never speaks, and the run still has to reach its last step.
+      ...(!run.steps.length || run.steps.includes("questions") || answered("Questioner") || busy("Questioner") ? [by("plan", "Question examined", "Questioner")] : []),
       ...(answered("Scout") || busy("Scout") ? [by("plan", "Existing work looked up", "Scout")] : []),
       by("plan", "Answer written", "Lead"),
       by("check", "Tested by another AI", "Referee"),
@@ -50,8 +51,9 @@ export function milestones(run: RunState): Milestone[] {
       }),
     );
   });
+  const debated = (i: number) => i < order.indexOf("plan") || !(run.finished || at > i) || run.said.some((s) => s.who === "Questioner") || busy("Questioner");
   return [
-    ...stage("plan", "Goal questioned", "questions"),
+    ...(debated(order.indexOf("questions")) ? stage("plan", "Plan questioned", "questions") : []),
     step("plan", "Plan made", run.lanes.length > 0, run.phase === "plan"),
     ...work,
     ...stage("check", "Parts joined", "join"),

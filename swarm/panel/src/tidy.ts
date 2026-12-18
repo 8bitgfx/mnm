@@ -37,6 +37,7 @@ export function tidy(v: unknown): SwarmEvent | null {
   if (NEEDS[e.type as SwarmEvent["type"]].some((k) => !str(e[k]))) return null;
   const out: Bag = { ...e, at: str(e.at) };
   if (e.type === "start" && e.steps !== undefined) out.steps = texts(e.steps);
+  if (e.type === "question") Object.assign(out, { who: str(e.who) || undefined, context: str(e.context) || undefined });
   if (e.type === "plan") out.lanes = bags(e.lanes).map((l, i) => ({ ...l, id: str(l.id) || `part ${i + 1}`, tasks: bags(l.tasks) }));
   if (e.type === "gate") out.results = results(e.results);
   if (e.type === "job" && e.checks !== undefined) out.checks = results(e.checks);

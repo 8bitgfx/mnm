@@ -9,8 +9,8 @@ export function expected(config) {
   const plan = config.mode === "plan", debate = config.council?.debate !== false, small = config.size === "small";
   if (!plan && config.straight) return ["Lead", ...(config.harshTests ? ["Harsh test writer"] : []), ...(config.review ? ["Reviewer"] : [])];
   const team = [
-    // Without questions for the user he still questions the Lead's draft, which a small job skips.
-    ...(config.ask || debate ? ["Questioner"] : []),
+    // He questions only the team: the Lead's draft. The user's questions come from the Lead, vetted.
+    ...(debate ? ["Questioner"] : []),
     ...(small && !isAuto(config) ? [] : ["Dispatcher"]),
     "Lead",
     ...(plan && !debate ? [] : ["Scout"]),
@@ -24,5 +24,5 @@ export function expected(config) {
 export function notComing(config, { size, search }) {
   const plan = config.mode === "plan";
   if (size !== "small") return search ? [] : ["Scout"];
-  return ["Scout", "Librarian", ...(plan ? [] : ["Referee"]), ...(config.ask ? [] : ["Questioner"])];
+  return ["Scout", "Librarian", ...(plan ? [] : ["Referee"])];
 }

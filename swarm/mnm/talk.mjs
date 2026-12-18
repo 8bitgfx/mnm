@@ -19,13 +19,13 @@ export function told(run, who, everything = false) {
   return eventsOf(run).filter((e) => e.type === "steer" && (everything || e.to === who || forAll.includes(e.to))).map((e) => `${e.from} to ${e.to}: ${e.text}`);
 }
 
-/** The question of the Questioner's that the user has not answered yet, if there is one. */
+/** The question that the user has not answered yet, if there is one. */
 export function waitingFor(events) {
   const last = new Map(events.filter((e) => e.type === "question" && /^question \d+$/.test(e.wait ?? "")).map((e) => [e.wait, e]));
   return events.some((e) => e.type === "end") ? null : [...last.values()].find((e) => e.state === "open") ?? null;
 }
 
-/** Gives the Questioner what the user said to their own agent. One of his choices counts as that choice, anything else as their own words. */
+/** Gives the run what the user said to their own agent. One of the choices counts as that choice, anything else as their own words. */
 export async function answer(run, said, t3 = t3Async) {
   const events = eventsOf(run), words = said.trim(), runId = events.find((e) => e.type === "start")?.runId, asked = waitingFor(events);
   if (events.some((e) => e.type === "end")) throw new Error("This run is over, so nobody reads the answer any more");
@@ -52,7 +52,7 @@ const ASK = (from, text, who, over) => `${from} says, ${over ? "after the run en
 
 ${text}
 
-${loadConfig().simple ? "Answer so that anybody gets it: at most 3 short sentences, everyday words, no jargon, no names of files or measures unless they ask for them." : "Answer them in a few plain sentences."} ${from === USER && who !== "Questioner" ? "They saw none of the team's work: start with where things stand, and explain anything of it you mention. " : ""}${who === "Questioner" ? "You stay the Questioner: no advice and no opinion. If what they say leaves something to question, ask one short question about it. If not, or if they leave it to the team, say in one sentence, in their words, what you heard. " : ""}Don't change any file for this, and stay in your role. ${over ? "Only you are being asked. The run stays closed." : "Everyone it concerns gets this message too."}`;
+${loadConfig().simple ? "Answer so that anybody gets it: at most 3 short sentences, everyday words, no jargon, no names of files or measures unless they ask for them." : "Answer them in a few plain sentences."} ${from === USER && who !== "Questioner" ? "They saw none of the team's work: start with where things stand, and explain anything of it you mention. " : ""}${who === "Questioner" ? "You stay the Questioner: no advice and no opinion. Your Socratic questioning is for the team, not the user: do not ask the user a question. Only say in one plain sentence, in their words, what you heard. " : ""}Don't change any file for this, and stay in your role. ${over ? "Only you are being asked. The run stays closed." : "Everyone it concerns gets this message too."}`;
 
 /** Keeps what the user said for later runs of the same project, when it is a rule. Never from anybody else. `asked`: the question they answered with it. */
 export function keep(run, from, text, always, asked) {

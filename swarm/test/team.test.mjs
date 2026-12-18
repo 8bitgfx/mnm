@@ -13,8 +13,9 @@ test("the team a run expects follows its settings, and a small job lets some of 
   assert.deepEqual(expected(as({ mode: "build" })), ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"]);
   assert.deepEqual(expected(as({ mode: "build", straight: true })), ["Lead", "Harsh test writer", "Reviewer"]);
   assert.deepEqual(expected(as({ mode: "build", harshTests: false, review: false })), ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian"]);
-  assert.deepEqual(expected(as({ mode: "build", size: "small", ask: false })), ["Dispatcher", "Lead", "Harsh test writer", "Reviewer"], "a small job set by hand still has the Dispatcher pick how hard to think, when that is on Auto");
-  assert.deepEqual(expected(as({ mode: "build", size: "small", ask: false, effort: LEVELS.high })), ["Lead", "Harsh test writer", "Reviewer"], "a small job with size and level set by hand: no Dispatcher, no Scout, one reviewer");
+  assert.deepEqual(expected(as({ mode: "build", size: "small", ask: false })), ["Questioner", "Dispatcher", "Lead", "Harsh test writer", "Reviewer"], "a small job set by hand still has the Dispatcher pick how hard to think, when that is on Auto");
+  assert.deepEqual(expected(as({ mode: "build", size: "small", ask: false, effort: LEVELS.high })), ["Questioner", "Lead", "Harsh test writer", "Reviewer"], "a small job with size and level set by hand: no Dispatcher, no Scout, one reviewer");
+  assert.deepEqual(expected(as({ mode: "build", ask: true, council: { debate: false } })), ["Dispatcher", "Lead", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"], "the Questioner questions only the team, so without a debate he doesn't come");
   assert.deepEqual(notComing(as({ mode: "plan" }), { size: "small", search: false }), ["Scout", "Librarian"]);
   assert.deepEqual(notComing(as({ mode: "build" }), { size: "large", search: false }), ["Scout"]);
   assert.deepEqual(notComing(as({ mode: "build" }), { size: "large", search: true }), []);

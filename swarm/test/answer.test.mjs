@@ -12,8 +12,8 @@ import { localFetch, sized, swarm } from "./fake-swarm.mjs";
 test("every question a run asks can be answered from the panel, with a button and in the user's own words", async () => {
   const sent = [], lead = ({ dir }) => ({ decision: "A", why: "w", claims: [], rejected: [], unsure: [], next: [], worktree: dir });
   const { events } = await swarm({
-    ...sized("small", [{ question: "Faster at what?", choices: ["Reading", "Writing"] }, { question: "Why that?", choices: ["Users wait"] }]), lead, referee: () => ({ verdicts: [] }),
-  }, { "Faster at what?": "Reading", "Why that?": "You decide" }, { config: { mode: "plan" } });
+    ...sized("small", [{ question: "Faster at what?", choices: ["Reading", "Writing"] }, { question: "Which matters more here?", choices: ["Lower memory", "Faster startup"] }]), lead, referee: () => ({ verdicts: [] }),
+  }, { "Faster at what?": "Reading", "Which matters more here?": "You decide" }, { config: { mode: "plan" } });
   const asked = events.filter((e) => e.type === "question" && e.state === "open");
   assert.equal(asked.length, 2);
   const server = await startServer(0, { t3: async (a) => { sent.push(a); return "ok"; } });
@@ -31,21 +31,30 @@ test("every question a run asks can be answered from the panel, with a button an
   } finally { server.closeAllConnections(); server.close(); }
 });
 
-test("what the user types to the Questioner while he waits is the answer; to anybody else it is a message", async () => {
-  const sent = [], q = { type: "question", id: "question-1", wait: "question 1", title: "Why?", choices: ["In my own words", "You decide"] };
+test("what the user types to whoever asked an open question is the answer; to anybody else it is a message", async () => {
+  const sent = [], legacy = { type: "question", id: "question-1", wait: "question 1", title: "Which output style?", choices: ["In my own words", "You decide"] };
+  const byLead = { type: "question", id: "question-2", wait: "question 2", title: "Round totals?", choices: ["In my own words", "You decide"], who: "Lead" };
   const server = await startServer(0, { t3: async (a) => { sent.push(a); return "ok"; } });
   const say = async (to, text) => (await localFetch(`http://127.0.0.1:${server.address().port}/api/runs/r-chat/tell`, { method: "POST", headers: { "X-MnM": "1" }, body: JSON.stringify({ to, text }) })).json();
   try {
     note("r-chat", { type: "start", goal: "g", project: "/p", runId: "run_2" });
-    for (const who of ["Questioner", "Scout"]) note("r-chat", { type: "said", who, model: "m", thread: `t-${who}`, text: "x" });
-    note("r-chat", { ...q, state: "open" });
+    for (const who of ["Questioner", "Lead", "Scout"]) note("r-chat", { type: "said", who, model: "m", thread: `t-${who}`, text: "x" });
+    // Legacy question without `who` still answers when messaging Questioner.
+    note("r-chat", { ...legacy, state: "open" });
     assert.equal((await say("Questioner", "It must look the same")).answered, "question 1");
     assert.deepEqual(sent[0], ["workflow", "signal", JSON.stringify({ choice: "In my own words", reason: "It must look the same" }), "--run", "run_2", "--wait", "question 1"]);
     assert.equal((await say("Scout", "Look again")).answered, undefined);
-    note("r-chat", { ...q, state: "answered" });
+    note("r-chat", { ...legacy, state: "answered" });
+    // New question with `who: "Lead"` answers when messaging Lead, not Questioner.
+    note("r-chat", { ...byLead, state: "open" });
     assert.equal((await say("Questioner", "One more thing")).answered, undefined);
     assert.match(sent.at(-1).at(-1), /You stay the Questioner: no advice and no opinion/);
-    assert.ok(!sent.slice(1).some((a) => a[0] === "workflow"));
+    assert.match(sent.at(-1).at(-1), /Socratic questioning is for the team, not the user: do not ask the user a question/);
+    assert.equal((await say("Lead", "Whole numbers please")).answered, "question 2");
+    assert.deepEqual(sent.at(-1), ["workflow", "signal", JSON.stringify({ choice: "In my own words", reason: "Whole numbers please" }), "--run", "run_2", "--wait", "question 2"]);
+    note("r-chat", { ...byLead, state: "answered" });
+    assert.equal((await say("Lead", "Thanks")).answered, undefined);
+    assert.equal(sent.filter((a) => a[0] === "workflow").length, 2);
   } finally { server.closeAllConnections(); server.close(); }
 });
 

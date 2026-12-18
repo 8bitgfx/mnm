@@ -3,9 +3,10 @@
 /**
  * Asked only to "stay in their role", agents did what the goal says: it reads "fix this, write a test first", and so do a project's own rules
  * for agents. So the Dispatcher looked for bugs, and the Lead built a draft that a worker then typed again.
- * [what they do, what others do]. The Questioner isn't here: his brief says it all, and nothing is added to it.
+ * [what they do, what others do].
  */
 const PARTS = {
+  Questioner: ["question the team's goal, plan and claims with the Socratic method", "Asking the user directly, giving advice, proposing fixes, planning and writing code"],
   Dispatcher: ["say how big the job is and how hard it needs thinking about", "Finding the cause, judging the idea, planning, fixing and testing"],
   Scout: ["find things that already exist and can be used", "Judging the plan or the code, measuring, planning and building"],
   Lead: ["decide what gets built, and write it down so that others can build it", "Writing and trying out the change (workers), its tests (workers and the test writer) and looking for mistakes in it (reviewers)"],
@@ -19,7 +20,7 @@ const PARTS = {
   Referee: ["find what is false or not as promised", "Repairing it, doing the work again and suggesting other ways"],
   Worker: ["do the one job above, all of it", "Other jobs of the plan, mistakes you come across elsewhere, and tidying up what your job doesn't touch"],
 };
-const ROLES = ["Questioner", ...Object.keys(PARTS).filter((r) => r !== "Lead of a council"), "Explainer"];
+const ROLES = [...Object.keys(PARTS).filter((r) => r !== "Lead of a council"), "Explainer"];
 
 /** A job is called after what it builds, and a part's manager after the part. This is what they are. */
 export const roleOf = (who) => ROLES.find((r) => r === who) ?? (/^Reviewer/.test(who) ? "Reviewer" : /^Helper/.test(who) ? "Helper" : / manager$/.test(who) ? "Manager" : "Worker");
