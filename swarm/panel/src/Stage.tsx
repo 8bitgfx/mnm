@@ -1,13 +1,13 @@
 // The stage: the team round a table with the progress in the middle. Who is at work, who talks to whom, who is done.
-import { CheckIcon, EllipsisIcon, LayersIcon, PauseIcon, XIcon } from "lucide-react";
-import { useId, useState, type CSSProperties, type FocusEvent, type PointerEvent, type ReactNode } from "react";
+import { LayersIcon } from "lucide-react";
+import { useId, useState, type CSSProperties, type FocusEvent, type PointerEvent } from "react";
 
 import { colorOf, modelName } from "./brands";
 import { standing, type Orb, type Talk } from "./cast";
 import { Dial } from "./Dial";
 import type { Milestone, Progress } from "./milestones";
 import { Peek } from "./Peek";
-import { along, arrange, crewDrop, GAP, NAME_HIGH, SMALL } from "./seats";
+import { along, arrange, crewDrop, GAP, NAME_HIGH, onTable, SMALL, stretch, type Orbit, type Place } from "./seats";
 import { AiLogo } from "./ui";
 
 /** What somebody is doing, in one word. */
@@ -16,22 +16,21 @@ export function word(o: Orb): string {
   if (o.state === "retrying") return "Fixing";
   if (o.state === "failed") return "Failed";
   if (o.state === "stopped") return "Stopped";
+  if (o.state === "waiting") return "Waiting";
   if (o.state !== "done") return "";
   return o.verdict === "passed" ? "Checked" : o.verdict === "wrong" ? "Didn't hold" : "Done";
 }
 
-/** The four states the stage shows, each with its own colour and its own sign, so colour is never the only clue. */
+/** The states the stage shows. Each looks different without colour too: working turns, failed has a mark, waiting is faded, done is simply calm. */
 export type Look = "working" | "done" | "failed" | "waiting" | "stopped";
 export function lookOf(o: Orb): Look | null {
   if (o.state === "working" || o.state === "retrying") return "working";
   if (o.state === "failed" || o.verdict === "wrong") return "failed";
   if (o.state === "done") return "done";
   if (o.state === "stopped") return "stopped";
-  if (o.state === "ghost") return "waiting";
+  if (o.state === "ghost" || o.state === "waiting") return "waiting";
   return null;
 }
-const SIGN: Record<Look, ReactNode> = { working: <EllipsisIcon />, done: <CheckIcon />, failed: <XIcon />, waiting: null, stopped: <PauseIcon /> };
-const SAYS: Record<Exclude<Look, "stopped">, string> = { working: "Working", done: "Done", failed: "Failed", waiting: "Waiting" };
 
 /** A name short enough for its seat: whole words, and a long role by its usual short name. The full name is in the sheet. */
 export function shorten(name: string, room: number): string {
@@ -47,7 +46,7 @@ export function shorten(name: string, room: number): string {
 
 /**
  * Everybody sits round a round table: those with a role on its edge, each with their name under them and the people
- * who work for them in one row under that. Who works has a turning arc round their logo; every state also has a sign.
+ * who work for them in one row under that. Who works has a turning arc round their logo; who failed a small red mark.
  * The first drawing stands still: only who joins later comes in.
  */
 export function Stage(props: {
@@ -91,29 +90,34 @@ export function Stage(props: {
   const nameOf = (o: Orb) => shorten(o.name || modelName(o.model), room);
   // The table passes under the names and the rows, not through them.
   const cut = useId();
-  const holes = seated.filter(({ o }) => !o.boss && o.state !== "ghost").flatMap(({ o, p }) => {
-    const y = p.y + p.size / 2 + GAP, row = orbs.some((x) => x.boss === o.key);
+  const holes: Hole[] = seated.filter(({ o }) => !o.boss && o.state !== "ghost").flatMap(({ o, p }) => {
+    const row = orbs.some((x) => x.boss === o.key);
     return [
-      <rect key={o.key} x={p.x - wide / 2} y={y} width={wide} height={NAME_HIGH} rx={1} />,
-      ...(row ? [<rect key={`${o.key} row`} x={p.x - wide / 2} y={p.y + crewDrop(p.size) - SMALL / 2 - 0.4} width={wide} height={SMALL + 0.8} rx={1} />] : []),
+      { key: o.key, x: p.x - wide / 2, y: p.y + p.size / 2 + GAP, w: wide, h: NAME_HIGH },
+      ...(row ? [{ key: `${o.key} row`, x: p.x - wide / 2, y: p.y + crewDrop(p.size) - SMALL / 2 - 0.4, w: wide, h: SMALL + 0.8 }] : []),
     ];
   });
-  const looks = new Set(team || mood === "idle" ? [] : orbs.map(lookOf));
-  const legend = (["working", "done", "failed", "waiting"] as const).filter((l) => looks.has(l));
+  const talker = colorOf(orbs.find((o) => o.key === talk?.from)?.model);
   return (
     <>
       <div className="m-stage" data-mood={mood} data-testing={testing || undefined} data-team={over && orbs.some((o) => o.boss === over) ? "" : undefined} style={{ "--tall": tall, "--top": top, "--wide": wide } as CSSProperties}>
         <svg viewBox="0 0 100 100" aria-hidden>
           <mask id={cut} maskUnits="userSpaceOnUse" x={-20} y={-40} width={140} height={180}>
             <rect x={-20} y={-40} width={140} height={180} fill="#fff" />
-            <g fill="#000">{holes}</g>
+            <g fill="#000">
+              {holes.map((h) => (
+                <rect key={h.key} x={h.x} y={h.y} width={h.w} height={h.h} rx={1} />
+              ))}
+            </g>
           </mask>
           <g mask={`url(#${cut})`}>
             <circle className="m-table" cx={50} cy={50} r={orbit.rx} />
-            {from && to ? <Line key={`${talk.from} ${talk.to}`} d={along(from, to, orbit)} color={colorOf(orbs.find((o) => o.key === talk.from)?.model)} fresh={said !== `${talk.from} ${talk.to}`} /> : null}
+            {from && to ? <Line key={`${talk.from} ${talk.to}`} d={along(from, to, orbit)} color={talker} fresh={said !== `${talk.from} ${talk.to}`} /> : null}
           </g>
-          <Dial steps={steps} value={value} counted={counted} testing={!!testing} size={size} mood={mood} />
+          <Dial steps={steps} value={value} counted={counted} size={size} mood={mood} />
         </svg>
+        {testing ? <Scan r={size + 2.4} /> : null}
+        {from && to ? <Run key={`${talk.from} ${talk.to}`} a={from} b={to} orbit={orbit} holes={holes} color={talker} /> : null}
         <div className="m-orbit">
           {seated.map(({ o, p }) => {
             const style = { "--x": p.x, "--y": p.y, "--size": p.size } as CSSProperties;
@@ -149,6 +153,7 @@ export function Stage(props: {
                 aria-label={[o.name, ...what].filter(Boolean).join(", ")}
               >
                 <span className="m-float">
+                  <span className="m-whirl" />
                   {o.state === "part" ? (
                     <span className="m-part">
                       <LayersIcon />
@@ -156,8 +161,7 @@ export function Stage(props: {
                   ) : (
                     <AiLogo model={o.model} />
                   )}
-                  {look && !o.boss && SIGN[look] ? <span className="m-sign">{SIGN[look]}</span> : null}
-                  {look === "failed" && o.boss ? <span className="m-sign">{SIGN.failed}</span> : null}
+                  {look === "failed" ? <span className="m-sign" /> : null}
                 </span>
                 {o.boss ? null : <span className="m-tag">{nameOf(o)}</span>}
               </button>
@@ -180,26 +184,68 @@ export function Stage(props: {
         </div>
         {peek ? <Peek key={peek.key} orb={peek} at={at.get(peek.key)!} boss={peek.boss ? names.get(peek.boss) : undefined} /> : null}
       </div>
-      {legend.length ? (
-        <ul className="m-legend" aria-label="What the signs mean">
-          {legend.map((l) => (
-            <li key={l} data-look={l}>
-              <i>{SIGN[l]}</i>
-              {SAYS[l]}
-            </li>
-          ))}
-        </ul>
-      ) : null}
     </>
   );
 }
 
-/** Who talks to whom: a faint line along the table, drawn once from the one who spoke to the one who thinks about it. */
+/** Who talks to whom: a faint line along the table, drawn once from the one who spoke. */
 function Line({ d, color, fresh }: { d: string; color: string; fresh: boolean }) {
   return (
     <g className="m-talk" data-new={fresh || undefined} style={{ color } as CSSProperties}>
       <path className="m-talk-line" d={d} pathLength={100} />
-      <path className="m-talk-run" d={d} pathLength={100} />
     </g>
+  );
+}
+
+/** Where a name sits, so the table and the talk pass under it. In the stage's units. */
+interface Hole {
+  readonly key: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** A thin line that goes round outside the dial while code runs the checks. Turned as a whole, so the compositor plays it on its own. */
+function Scan({ r }: { r: number }) {
+  return (
+    <div className="m-scan" aria-hidden>
+      <svg viewBox="0 0 100 100">
+        <circle cx={50} cy={50} r={r} pathLength={100} strokeDasharray="16 84" />
+      </svg>
+    </div>
+  );
+}
+
+/**
+ * The light that runs along the talk to the one who thinks about it. A dash that moves along a line is drawn again on every
+ * frame, and keeps the whole window drawing. This one is a short piece of the table that turns round its middle instead,
+ * which the compositor plays by itself: clipped to the stretch between the two, and cut where the names are.
+ */
+function Run({ a, b, orbit, holes, color }: { a: Place; b: Place; orbit: Orbit; holes: ReadonlyArray<Hole>; color: string }) {
+  const { from, turn, dir } = stretch(a, b, orbit);
+  const dash = `M${onTable(from - 0.08 * turn, orbit)}A${orbit.rx} ${orbit.rx} 0 0 ${dir > 0 ? 1 : 0} ${onTable(from, orbit)}`;
+  const wedge = Array.from({ length: 25 }, (_, i) => {
+    const t = from + (turn * i) / 24;
+    return `${(50 + 1.5 * orbit.rx * Math.sin(t)).toFixed(2)}% ${(50 - 1.5 * orbit.ry * Math.cos(t)).toFixed(2)}%`;
+  });
+  const cut = (f: (h: Hole) => string, all: string) => [all, ...holes.map(f)].join(", ");
+  const style = {
+    color,
+    clipPath: `polygon(50% 50%, ${wedge.join(", ")})`,
+    maskImage: cut(() => "linear-gradient(#000 0 0)", "linear-gradient(#000 0 0)"),
+    maskSize: cut((h) => `calc(${h.w.toFixed(2)} * 1cqw) calc(${h.h.toFixed(2)} * 1cqw)`, "100% 100%"),
+    maskPosition: cut((h) => `calc(${h.x.toFixed(2)} * 1cqw) calc(${h.y.toFixed(2)} * 1cqw)`, "0 0"),
+    maskRepeat: "no-repeat",
+    maskComposite: cut(() => "add", "subtract"),
+  } as CSSProperties;
+  return (
+    <div className="m-run" style={style} aria-hidden>
+      <div className="m-run-turn" style={{ "--turn": `${((turn * 180) / Math.PI).toFixed(2)}deg` } as CSSProperties}>
+        <svg viewBox="0 0 100 100">
+          <path d={dash} />
+        </svg>
+      </div>
+    </div>
   );
 }

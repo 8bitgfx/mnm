@@ -31,6 +31,8 @@ export interface StartEvent extends Base {
   readonly mode?: Mode;
   /** The stages this run goes through. */
   readonly steps?: ReadonlyArray<string>;
+  /** The roles that will take part, so they can be seated before they work. Missing in logs of older versions. */
+  readonly team?: ReadonlyArray<string>;
   readonly goal?: string;
   readonly project?: string;
   readonly branch?: string;
@@ -39,6 +41,8 @@ export interface StartEvent extends Base {
 export interface PhaseEvent extends Base {
   readonly type: "phase";
   readonly phase: string;
+  /** Roles of the start's `team` that won't come after all. */
+  readonly skip?: ReadonlyArray<string>;
 }
 export interface SaidEvent extends Base {
   readonly type: "said";
@@ -75,6 +79,8 @@ export interface QuestionEvent extends Base {
   readonly id: string;
   readonly wait?: string;
   readonly title?: string;
+  /** Where things stand, in a sentence or two, so the question makes sense to someone who saw none of the work. */
+  readonly context?: string;
   readonly choices?: ReadonlyArray<unknown>;
   readonly state?: "open" | "answered" | string;
   readonly choice?: string;
@@ -127,6 +133,13 @@ export interface GateResult {
   /** The end of what it printed. */
   readonly said?: string;
   readonly failing?: ReadonlyArray<string>;
+  /** How many tests passed and failed, where the test runner says so. */
+  readonly counts?: { readonly passed: number; readonly failed: number };
+  /** Hidden tests a Judge ruled wrong, so they don't count against the work. */
+  readonly excused?: ReadonlyArray<string>;
+  /** Passed in the round before on the same files, so it didn't run again. */
+  readonly reused?: boolean;
+  readonly skipped?: number;
 }
 export interface GateEvent extends Base {
   readonly type: "gate";
@@ -301,6 +314,8 @@ export interface RunSummary {
   readonly runId?: string | null;
   readonly goal?: string | null;
   readonly project?: string | null;
+  /** The T3 Code thread whose agent started it. None from the panel. */
+  readonly thread?: string | null;
   readonly startedAt?: string | null;
   readonly endedAt?: string | null;
   readonly phase?: string | null;

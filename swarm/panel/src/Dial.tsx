@@ -1,7 +1,7 @@
 // The progress in the middle of the stage: one piece of the ring for each step, filled as it gets done, and in words what is going on. Drawn in a 100 by 100 box.
 
 import type { Milestone, Progress } from "./milestones";
-import { Mark, Scan } from "./ui";
+import { Mark } from "./ui";
 
 const WIDTH = 2.2;
 /** Past this many steps the pieces would be crumbs: one bar that fills instead. */
@@ -28,7 +28,7 @@ export function doingNow(steps: ReadonlyArray<Milestone>, mood: string): string 
  * pieces: done is green, what goes on now is the working colour, one that failed is red, the rest are still to do.
  * In the middle it says so in words: "4 of 12 steps done", and what the team does now.
  */
-export function Dial({ steps, value, counted, testing, size, mood = "busy" }: { steps: ReadonlyArray<Milestone>; value: Progress; counted: boolean; testing: boolean; size: number; mood?: string }) {
+export function Dial({ steps, value, counted, size, mood = "busy" }: { steps: ReadonlyArray<Milestone>; value: Progress; counted: boolean; size: number; mood?: string }) {
   const R = size - WIDTH / 2;
   const n = counted ? steps.length : 0;
   const gap = n > 24 ? 1.6 : n > 12 ? 2.5 : n > 1 ? 4 : 0, each = n ? 360 / n : 360;
@@ -45,13 +45,8 @@ export function Dial({ steps, value, counted, testing, size, mood = "busy" }: { 
           {n ? <path className="m-seg" data-state="done" d={arc(R, 0, Math.min(359.99, (value.done / n) * 360))} opacity={value.done ? 1 : 0} /> : null}
         </>
       ) : (
-        <>
-          {sorted.map((s, i) => (s.state === "now" ? null : piece(s, i)))}
-          {/* What goes on now breathes as one, however many pieces it is. */}
-          <g className="m-now">{sorted.map((s, i) => (s.state === "now" ? piece(s, i) : null))}</g>
-        </>
+        sorted.map(piece)
       )}
-      {testing ? <Scan /> : null}
       <Mark on={!counted} />
       {counted ? (
         <text className="m-total" x={50} y={doing ? 49 : 51}>

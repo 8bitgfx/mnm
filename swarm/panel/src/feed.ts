@@ -26,7 +26,8 @@ export function heardOf(e: SwarmEvent, i: number): Heard | null {
     case "said":
       return e.quiet ? null : line(e.who, e.who, e.model, plain || "Replied.", "said");
     case "thinking":
-      return line(e.who, e.who, e.model, plain || (e.about ? `Looking into ${e.about}` : "Started thinking."), "working");
+      // Started on something: a line only when it says what. The seat's own task says it otherwise.
+      return line(e.who, e.who, e.model, plain || (e.about ? `Looking into ${e.about}` : ""), "working");
     case "job": {
       const state = String(e.state), who = e.label ?? e.job;
       const look = state === "done" ? "done" : state === "failed" ? "failed" : state === "working" || state === "retrying" ? "working" : "info";
@@ -62,9 +63,11 @@ export function atWork(orbs: ReadonlyArray<Orb>, events: ReadonlyArray<SwarmEven
   return busy.map((orb) => {
     const mine = all.filter((h): h is Heard => !!h && (h.key === orb.key || h.who === orb.name));
     const last = mine.at(-1) ?? null;
-    // Since the first line of this stretch of work: the last one before it was done or failed.
-    let since = last?.at ?? null;
+    // Since the first line of this stretch of work: the last one before it was done or failed. Or since it started thinking.
+    const thought = events.findLast((e) => e.type === "thinking" && e.who === orb.name)?.at ?? null;
+    let since = last?.at ?? thought;
     for (let k = mine.length - 1; k >= 0 && mine[k]!.look !== "done" && mine[k]!.look !== "failed"; k--) since = mine[k]!.at;
+    if (thought && since && thought < since && !mine.some((h) => h.at > thought && h.look !== "working")) since = thought;
     return { orb, last, since };
   });
 }
@@ -76,13 +79,15 @@ export function ago(at: string, now: number): string {
   if (s < 5) return "just now";
   if (s < 60) return `${s} s ago`;
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  return `${Math.floor(s / 3600)} h ago`;
+  return s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`;
 }
 
-/** How long, as a clock: "0:42", "12:05", "1:02:03". */
+/** How long, short: "42 s", "12 min", "1 h 5 min". Never a raw clock. */
 export function clock(since: string, now: number): string {
   const s = Math.max(0, Math.floor((now - Date.parse(since)) / 1000));
   if (Number.isNaN(s)) return "";
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = String(s % 60).padStart(2, "0");
-  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min`;
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h >= 24 ? `${Math.floor(h / 24)} d` : m ? `${h} h ${m} min` : `${h} h`;
 }

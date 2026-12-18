@@ -19,6 +19,8 @@ export interface Question {
   readonly id: string;
   readonly wait: string | null;
   readonly title: string;
+  /** Where things stand, said before the question. Null when the asker gave none. */
+  readonly context: string | null;
   readonly choices: ReadonlyArray<{ readonly value: string; readonly label: string }>;
   readonly open: boolean;
   readonly choice: string | null;
@@ -67,6 +69,8 @@ export interface RunState {
   readonly stage: string | null;
   /** The stages this run goes through. Empty in logs of older versions. */
   readonly steps: ReadonlyArray<string>;
+  /** The roles that will take part, less those that won't come after all. Empty in logs of older versions. */
+  readonly team: ReadonlyArray<string>;
   /** It went through every stage. A run that was stopped didn't. */
   readonly finished: boolean;
   /** T3 thread per step. */
@@ -106,6 +110,7 @@ export const emptyRun: RunState = {
   phase: null,
   stage: null,
   steps: [],
+  team: [],
   finished: false,
   threads: {},
   ok: null,
@@ -167,6 +172,7 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
         ...base,
         mode: e.mode === "plan" ? "plan" : "build",
         steps: e.steps ?? s.steps,
+        team: Array.isArray(e.team) ? e.team.filter((x): x is string => typeof x === "string") : s.team,
         goal: str(e.goal) ?? s.goal,
         project: str(e.project) ?? s.project,
         branch: str(e.branch) ?? s.branch,
@@ -177,6 +183,7 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
       return {
         ...base,
         phase: str(e.phase) ?? s.phase,
+        team: Array.isArray(e.skip) ? s.team.filter((x) => !e.skip!.includes(x)) : s.team,
         stage: e.phase === "done" ? s.stage : (str(e.phase) ?? s.stage),
         finished: s.finished || e.phase === "done",
         startedAt: s.startedAt ?? at,
@@ -218,6 +225,7 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
             id: e.id,
             wait: str(e.wait) ?? old?.wait ?? null,
             title: str(e.title) ?? old?.title ?? "A question",
+            context: str(e.context) ?? old?.context ?? null,
             choices: choices.length > 0 ? choices : (old?.choices ?? []),
             open: !answered,
             choice: str(e.choice) ?? old?.choice ?? null,

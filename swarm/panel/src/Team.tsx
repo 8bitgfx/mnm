@@ -31,9 +31,11 @@ function Badge({ m }: { m: Mate }) {
 }
 
 function Tile({ m, number, onPick }: { m: Mate; number: string; onPick: () => void }) {
+  const busy = m.state === "working" || m.state === "retrying";
   return (
     <button type="button" className="m-mate" title={m.name} onClick={onPick} aria-label={[m.name, modelName(m.model), standing(m), number].filter(Boolean).join(", ")}>
-      <span className="face" data-busy={m.state === "working" || m.state === "retrying" || undefined} style={{ "--sweep": sweepOf(m.model), "--glow": colorOf(m.model) } as CSSProperties}>
+      <span className="face" data-busy={busy || undefined} style={{ "--sweep": sweepOf(m.model), "--glow": colorOf(m.model) } as CSSProperties}>
+        {busy ? <span className="m-sweep" /> : null}
         <AiLogo model={m.model} size={36} />
         <Badge m={m} />
       </span>

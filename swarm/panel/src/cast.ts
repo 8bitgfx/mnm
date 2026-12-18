@@ -4,8 +4,11 @@ import { jobCounts, openQuestions, type JobStatus, type RunState } from "./reduc
 import { PARTS } from "./seats";
 import type { ModelsResponse } from "./types";
 
-/** "stopped" was still at work when the run ended. A "ghost" is a planned job nobody has started, a "part" a piece of the build that has no manager of its own (yet). */
-export type OrbState = "ghost" | "part" | "stopped" | JobStatus;
+/**
+ * "stopped" was still at work when the run ended. A "ghost" is a planned job nobody has started, a "part" a piece of the build that has no
+ * manager of its own (yet), and "waiting" somebody with a role who will take part but hasn't started.
+ */
+export type OrbState = "ghost" | "part" | "waiting" | "stopped" | JobStatus;
 export interface Orb {
   readonly key: string;
   readonly name: string;
@@ -38,6 +41,7 @@ const ROLE: Record<string, string> = {
   Dispatcher: "Sizes up the job",
   Scout: "Finds what already exists: your own work, open source, papers and proven maths",
   Lead: "Makes the plan and settles it",
+  Librarian: "Sums up long files, so nobody has to read them again",
   Reviewer: "Looks for bugs",
   Referee: "Catches what is false",
   Judge: "Decides whether the code or the test is wrong",
@@ -72,6 +76,7 @@ export function standing(o: Orb): string {
   if (o.state === "failed") return "Could not finish";
   if (o.state === "stopped") return "Stopped before it was finished";
   if (o.state === "ghost") return "Not started yet";
+  if (o.state === "waiting") return "Joins when their turn comes";
   if (o.verdict === "passed") return "Finished, and its work passed the checks";
   if (o.verdict === "wrong") return "Finished, but part of its work didn't hold";
   return !o.big || makes(o.key) ? "Finished. Its work isn't confirmed" : "Finished";
@@ -147,7 +152,24 @@ const part = (key: string, name: string, lane: number | null): Orb => ({
   seconds: null,
 });
 
-/** Everyone who had a hand in it, each boss followed by those who work for them. */
+/** Somebody with a role who will take part and hasn't started: a dimmed seat of their own, so nobody wonders where they are. */
+export const waiting = (who: string): Orb => ({
+  ...ALONE,
+  key: who,
+  name: shortName(who),
+  to: null,
+  model: null,
+  state: "waiting",
+  verdict: null,
+  thread: null,
+  big: true,
+  doing: roleOf(who),
+  said: null,
+  why: null,
+  seconds: null,
+});
+
+/** Everyone who had a hand in it, or will, each boss followed by those who work for them. */
 export function cast(run: RunState, models: ModelsResponse | null): Orb[] {
   if (!run.startedAt) return team(models);
   const bosses = new Map<string, Orb>(), teams = new Map<string, Orb[]>();
@@ -166,6 +188,8 @@ export function cast(run: RunState, models: ModelsResponse | null): Orb[] {
     // The first of several reviewers sits in the Reviewer's seat, the others by them.
     else bosses.set(base, { ...s, lane });
   }
+  // Who will come takes their seat from the start. Once the run is over, who never came isn't shown.
+  if (!run.endedAt) for (const who of run.team) if (!bosses.has(who)) bosses.set(who, waiting(who));
   const bossOf = new Map<string, string>();
   if (run.mode === "build") {
     run.lanes.slice(0, PARTS).forEach((l, i) => {

@@ -17,6 +17,7 @@ import { same, useJobs } from "./joblist";
 import { Library, LibraryDoor, type Shown } from "./Library";
 import { refreshFirstRun } from "./live";
 import { milestones, progress } from "./milestones";
+import { More } from "./More";
 import { Party } from "./Party";
 import { Person } from "./Person";
 import { Projects } from "./Projects";
@@ -29,6 +30,7 @@ import { Stage } from "./Stage";
 import { Stop } from "./Stop";
 import { Group } from "./Choices";
 import { Examples } from "./Examples";
+import { heading, jobName } from "./name";
 import { Tour } from "./FirstRun";
 import { isIntro, showTour } from "./tour";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
@@ -88,7 +90,9 @@ function Body() {
   const loading = !down && !begins && (listed ? active !== null && loaded !== active && !run.startedAt : true);
   const orbs = cast(run, models);
   const value = progress(run);
-  const { title, sub } = loading ? { title: "One moment", sub: "Looking at your jobs." } : headline(run, down, waking, begins, away);
+  const status = loading ? { title: "One moment", sub: "Looking at your jobs." } : headline(run, down, waking, begins, away);
+  // A job on screen goes by its name, and how it stands comes under it. Without a job, or with MnM asleep, the status is all there is.
+  const { title, sub } = loading || down || !run.startedAt ? status : heading(jobName(run.goal), status);
   const close = () => setSheet(null);
   const setUp = () => {
     const { tourAt, setTour } = useInspectorUi.getState();
@@ -114,25 +118,16 @@ function Body() {
           </div>
           <Sub since={isRunning(run) && !down ? run.startedAt : null} text={touring ? (!at || isIntro(at) ? "A quick look first." : at === "go" ? (first.workflows === false ? "One switch is left." : "Your team is waiting.") : "We picked good defaults. Just press Next.") : sub} />
         </div>
-        {isRunning(run) && runId && !down ? (
-          <button type="button" className="m-icon" aria-label="Stop" title="Stop" onClick={() => setSheet("stop")}>
-            <SquareIcon fill="currentColor" style={{ width: 13 }} />
-          </button>
-        ) : null}
-        {run.startedAt ? (
-          <button type="button" className="m-icon" aria-label="Details" title="Details" onClick={() => setSheet("details")}>
-            <ListChecksIcon />
-          </button>
-        ) : null}
-        <button type="button" className="m-icon" aria-label="History" title="History" onClick={() => setSheet("history")}>
-          <HistoryIcon />
-        </button>
-        <button type="button" className="m-icon" aria-label="Chat" title="Chat" onClick={() => setSheet("chat")}>
-          <MessageCircleIcon />
-        </button>
-        <button type="button" className="m-icon" aria-label="Settings" title="Settings" onClick={() => setSheet("settings")}>
-          <SettingsIcon />
-        </button>
+        {/* One menu holds everything else, so the top bar stays calm: the title, and this. */}
+        <More
+          items={[
+            { label: "History", icon: <HistoryIcon />, onPick: () => setSheet("history") },
+            ...(run.startedAt ? [{ label: "Details", icon: <ListChecksIcon />, onPick: () => setSheet("details") }] : []),
+            { label: "Chat", icon: <MessageCircleIcon />, onPick: () => setSheet("chat") },
+            { label: "Settings", icon: <SettingsIcon />, onPick: () => setSheet("settings") },
+            ...(isRunning(run) && runId && !down ? [{ label: "Stop", icon: <SquareIcon fill="currentColor" />, onPick: () => setSheet("stop"), danger: true }] : []),
+          ]}
+        />
         {host.hide ? (
           <button type="button" className="m-icon" aria-label="Hide" title="Hide" onClick={host.hide}>
             <PanelRightCloseIcon />
@@ -186,7 +181,7 @@ function Body() {
             {run.still ? <Still still={run.still} runId={runId} /> : null}
             <div aria-live={run.endedAt ? "off" : "polite"}>
               <Guard again={events.length}>
-                <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />
+                <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} live={!down} />
               </Guard>
             </div>
           </div>
@@ -247,7 +242,8 @@ export function Rail() {
   const { jobs, shown, where } = useJobs();
   const elsewhere = jobs.reduce((n, r) => n + (same(r, shown, where) || r.endedAt ? 0 : (r.waiting ?? 0)), 0);
   const waiting = elsewhere + (isRunning(run) ? openQuestions(run).length : 0);
-  const { title } = headline(run, false);
+  const status = headline(run, false), name = run.startedAt ? jobName(run.goal) : "";
+  const title = name ? `${name}: ${status.title}` : status.title;
   return (
     <button type="button" className="m-icon" aria-label={`Open the swarm. ${title}`} title={title} onClick={() => setOpen(true)}>
       <svg viewBox="30 30 40 40" style={{ width: 28, height: 28 }} aria-hidden>

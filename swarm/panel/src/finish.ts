@@ -1,6 +1,7 @@
 // Which endings are celebrated, which questions are news, and what the notification says. Pure: the sound, the notification and the confetti are in celebrate.ts and Party.tsx.
 import { headline } from "./cast";
 import { endedEarly } from "./ended";
+import { jobName } from "./name";
 import type { RunState } from "./reducer";
 
 /**
@@ -12,10 +13,9 @@ export const isNewEnd = (id: string, type: string | undefined, going: ReadonlySe
 
 /** How it ended, in the panel's own words. Only a job that went well gets confetti and the chime. */
 export function outcomeOf(run: RunState): { title: string; text: string; happy: boolean } {
-  const { title, sub } = headline(run, false);
-  const goal = (run.goal ?? "").replace(/\s+/g, " ").trim();
-  const short = goal.length > 90 ? `${goal.slice(0, 89).trimEnd()}…` : goal;
-  return { title: `MnM: ${title}`, text: short ? `${short}\n${sub}` : sub, happy: run.ok === true && !endedEarly(run) };
+  const { title, sub } = headline(run, false), name = jobName(run.goal);
+  // The job by its name on top, and how it ended below: "Needs a look" is how it stands, never what it is called.
+  return { title: name ? `MnM: ${name}` : `MnM: ${title}`, text: name ? `${title}. ${sub}` : sub, happy: run.ok === true && !endedEarly(run) };
 }
 
 /** A question that just opened on a job going on, and not told before: its key, else null. Old ones never get here. */

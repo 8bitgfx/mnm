@@ -10,8 +10,9 @@ import { Examples } from "./Examples";
 import { openProviders, useHost } from "./host";
 import { refreshFirstRun, refreshModels } from "./live";
 import { CONTRIBUTE_INFO, FREE_INFO, PARTS, providerOf, providersInfo, REVIEWERS_INFO, slug, type Info } from "./options";
-import { AnswerPicture, CheckPicture, MeetPicture, SignsPicture, TeamPicture } from "./Pictures";
+import { AnswerPicture, CheckPicture, MeetPicture, TeamPicture } from "./Pictures";
 import { type DeepPartial, mergeConfig, useSave } from "./save";
+import { SCOPES } from "./scope";
 import { useInspectorUi } from "./store";
 import { companies, emptyRoles, INTRO, isIntro, pair, placeOf, reviewersNow, reviewersPicked, stepsFor, suggest, usableModels, type StepId } from "./tour";
 import type { FirstRun, ModelsResponse, SwarmConfig } from "./types";
@@ -21,11 +22,12 @@ const SCORES_INFO: Info = { text: "MnM picks models by public test scores. A fre
 const SAYS: Record<StepId, { title: string; text: string }> = {
   hello: { title: "A team of AIs that check each other", text: "MnM sits AIs from different companies at one table. They plan, build and test each other's work, so a mistake one AI makes, another one catches." },
   when: { title: "When to use it", text: "For work where a wrong answer costs you. Small things? Just ask your agent as usual." },
-  how: { title: "How to start one", text: "Ask your agent in the chat, in your own words. Then watch it here." },
-  t3: { title: "Two switches in T3 Code", text: "Only you can switch these. The tick comes by itself." },
+  how: { title: "How to start one", text: "Ask your agent in the chat, in your own words. Then follow it here: who is at work, what is done, and any question for you." },
+  t3: { title: "Two switches in T3 Code", text: "Only you can turn these on, in T3 Code's own settings. Each turns to On here by itself once it is done." },
   ais: { title: "Which AIs may join?", text: "MnM only uses the AIs you leave on, on the plans you already have." },
   reviewers: { title: "Who checks the work?", text: "A checker from another company sees what the first AI misses. We picked good ones. Change later in Settings." },
   habits: { title: "How MnM works with you", text: "Good defaults are on. Change later in Settings." },
+  tabs: { title: "Which jobs do you see?", text: "In the tabs and the history. Change later in Settings." },
   go: { title: "You're ready", text: "In your chat, say \"ask MnM\" for a hard question or \"build with MnM\" for something big. Or start from one of these." },
 };
 
@@ -55,28 +57,31 @@ function Intro({ step }: { step: StepId }) {
         <span className="m-bubble">ask MnM which cache is faster</span>
         <span className="m-bubble">build with MnM a page with our stats</span>
       </div>
-      <p className="m-sub m-legend-says">Here you see who is at work, what is done, and any question for you:</p>
-      <SignsPicture />
     </>
   );
 }
 
-/** Something the user has to do elsewhere. The box turns into a tick once it is done. */
-function Todo({ done, name, children, button }: { done: boolean; name: string; children: ReactNode; button?: { label: string; onClick: () => void } | undefined }) {
+/**
+ * Something the user has to switch on in T3 Code. Not a checkbox: a status that reads Off or On, the steps in plain
+ * words, and a button that opens the right page of T3's settings when the panel can. It turns On by itself.
+ */
+function Todo({ done, name, why, steps, button }: { done: boolean; name: string; why: string; steps: string; button?: { label: string; onClick: () => void } | undefined }) {
   return (
-    <div className="m-row">
-      <span className={done ? "m-badge flat" : "m-badge flat open"} style={done ? { background: "var(--m-done)" } : undefined} role="img" aria-label={done ? "Done" : "Not done yet"}>
-        {done ? <CheckIcon /> : null}
-      </span>
+    <div className="m-row m-todo">
       <span className="grow">
         {name}
-        <small>{children}</small>
+        <small>{done ? "On. Nothing to do." : why}</small>
+        {done ? null : <small className="m-todo-steps">{steps}</small>}
+        {button && !done ? (
+          <button type="button" className="m-done" onClick={button.onClick}>
+            {button.label}
+          </button>
+        ) : null}
       </span>
-      {button && !done ? (
-        <button type="button" className="m-done" onClick={button.onClick}>
-          {button.label}
-        </button>
-      ) : null}
+      <span className="m-state" data-on={done || undefined}>
+        {done ? <CheckIcon aria-hidden /> : null}
+        {done ? "On" : "Off"}
+      </span>
     </div>
   );
 }
@@ -150,6 +155,8 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
   const at = useInspectorUi((s) => s.tourAt);
   const setTour = useInspectorUi((s) => s.setTour);
   const leaveTour = useInspectorUi((s) => s.leaveTour);
+  const scope = useInspectorUi((s) => s.scope);
+  const setScope = useInspectorUi((s) => s.setScope);
   const { save, failed } = useSave(config);
   const scroll = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
@@ -207,9 +214,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
   };
 
   const workflows = (
-    <Todo done={first.workflows === true} name="Workflows" button={host.openLabs && { label: "Show me", onClick: host.openLabs }}>
-      {first.workflows ? "On. Jobs can start." : "MnM runs as a T3 Code workflow, so it needs this. Settings > Labs > Workflows."}
-    </Todo>
+    <Todo done={first.workflows === true} name="Workflows" why="Needed: MnM runs as a T3 Code workflow." steps="In T3 Code: Settings → Labs → Workflows → turn it on." button={host.openLabs && { label: "Open T3 settings", onClick: host.openLabs }} />
   );
   const ask = PARTS[0]!;
   const connected = models.providers.filter((p) => (p.enabled || p.id in config.providers) && (p.quota || models.models.some((m) => providerOf(m) === p.id)));
@@ -253,9 +258,13 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
             <div className="m-list">
               {first.workflows === null ? null : workflows}
               {began.usage ? (
-                <Todo done={!usage} name="See your limits" button={host.usage ? { label: "Allow", onClick: host.usage.ask } : host.openLabs && { label: "Show me", onClick: openProviders }}>
-                  {!usage ? "On. MnM sees what you have left." : host.usage ? `So MnM never picks an AI that is nearly out. T3 asks if it may read the usage of ${usage}.` : `So MnM never picks an AI that is nearly out. Settings > Providers > ${usage} > Usage access.`}
-                </Todo>
+                <Todo
+                  done={!usage}
+                  name="See your limits"
+                  why="So MnM never picks an AI that is nearly out."
+                  steps={host.usage ? `T3 Code asks if MnM may read the usage of ${usage}.` : `In T3 Code: Settings → Providers → ${usage} → Usage access → turn it on.`}
+                  button={host.usage ? { label: "Allow", onClick: host.usage.ask } : host.openLabs && { label: "Open T3 settings", onClick: openProviders }}
+                />
               ) : null}
             </div>
           ) : null}
@@ -352,6 +361,30 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
                 </button>
               )}
             </>
+          ) : null}
+
+          {step === "tabs" ? (
+            <div className="m-list" role="radiogroup" aria-label="Which jobs do you see?">
+              {SCOPES.map((s) => (
+                <button
+                  key={s.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={scope === s.value}
+                  className="m-row m-choice"
+                  onClick={() => {
+                    setTour("open", step);
+                    setScope(s.value);
+                  }}
+                >
+                  <span className="grow">
+                    {s.name}
+                    <small>{s.says}</small>
+                  </span>
+                  <CheckIcon className="m-tick" />
+                </button>
+              ))}
+            </div>
           ) : null}
 
           {step === "go" ? (

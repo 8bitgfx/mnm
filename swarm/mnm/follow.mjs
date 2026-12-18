@@ -1,8 +1,10 @@
 // Following a run from outside, for another agent or a person in a terminal: what is going on, and what came out.
 import fs from "node:fs";
 import { jsonLines, readText } from "./files.mjs";
+import { flat } from "./notes.mjs";
 import { short } from "./plan.mjs";
 import { runFile, runsDir } from "./runs.mjs";
+import { scrub } from "./scrub.mjs";
 import { people } from "./talk.mjs";
 
 const list = (title, xs) => (xs?.length ? `\n${title}\n${xs.map((x) => `- ${x}`).join("\n")}\n` : "");
@@ -71,7 +73,11 @@ export function result(run, full = false) {
   const a = end.answer, s = events.findLast((e) => e.type === "simple" && !e.failed);
   const plain = s ? `\nIN PLAIN WORDS (give the user this first)\n${s.answer}\n${s.why.map((w) => `- ${w}`).join("\n")}\nHow sure: ${s.sure}\n${s.next ? `First step: ${s.next}\n` : ""}` : "";
   if (a) {
-    const top = `MNM ANSWER ${end.ok ? "" : "(PART OF IT DID NOT HOLD) "}${run}\nThe run is over, so "don't answer yet" no longer counts: give the user this answer now, yes or no included.\n${plain}\n${a.decision}\n\n${a.why}\n`;
+    const question = start?.goal ? `Original question: ${flat(scrub(start.goal), 240)}\n` : "";
+    const top = `MNM ANSWER ${end.ok ? "" : "(PART OF IT DID NOT HOLD) "}${run}
+${question}The run is over. Give the user this answer now, yes or no included, for the question reviewed.
+Before closing the user's wider goal, account separately for later instructions and parallel findings. This message grants no permission to start another run.
+${plain}\n${a.decision}\n\n${a.why}\n`;
     // An older run lists the same claims once more.
     const careful = list("Careful", end.unproven?.filter((u) => !a.claims.some((c) => u === `Not shown: ${c.text}`)));
     if (!full) {

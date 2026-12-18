@@ -82,3 +82,9 @@ test("--wake outside a T3 Code thread starts nothing", () => {
   const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, "../cli.mjs"), "ask", "Is it?", "--wake"], { encoding: "utf8", env, input: "" });
   assert.match(r.stderr, /Nothing was started. --wake/);
 });
+
+test("the chat that started a job is written down, so the panel can show that chat its own jobs", async () => {
+  const lead = ({ dir }) => ({ decision: "Use A.", why: "Fast.", claims: [], rejected: [], unsure: [], next: [], worktree: dir });
+  const { events } = await swarm({ ...sized("small"), lead, referee: () => ({ verdicts: [] }) }, {}, { config: { mode: "plan" }, payload: { thread: "chat-7" } });
+  assert.equal(events.find((e) => e.type === "start").thread, "chat-7");
+});

@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
-import { apart, apartFrom, ciFile, detect, dodges, excused, failing, percentOf, problems, runChecks, skipped, touched } from "../mnm/gates.mjs";
+import { apart, apartFrom, ciFile, detect, dodges, excused, failing, percentOf, problems, runChecks, skipped, tally, touched } from "../mnm/gates.mjs";
 import { sh } from "../mnm/shell.mjs";
 import { folder } from "./helpers.mjs";
 import { put, repo, tmp } from "./repos.mjs";
 
 process.env.MNM_HOME = path.join(tmp, "home");
+process.env.MNM_CHECKS ??= "64"; // the side-by-side checks here are measured without the limit across jobs
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
 
 test("project checks are found, gaps are listed, and CI runs the same commands", () => {
@@ -152,4 +153,17 @@ test("checks run side by side, a build goes first, and what just passed on the s
   const again = await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: wait(10, "A") }, { name: "c", cmd: 'node -e "process.exit(1)"' }], passed: [wait(10, "A")] });
   assert.deepEqual(again.results.map((x) => x.name), ["c"]);
   assert.doesNotMatch(fs.readFileSync(path.join(d, "order"), "utf8"), /A/);
+});
+
+test("how many tests passed and failed is read from the usual runners' summaries, and added up over several runs", () => {
+  const cases = [
+    ["ℹ tests 48\nℹ pass 46\nℹ fail 2", [46, 2]], ["# pass 5\n# fail 0", [5, 0]],
+    ["===== 2 failed, 46 passed, 1 skipped in 0.52s =====", [46, 2]], ["46 passed in 0.10s", [46, 0]], ["== 1 failed, 2 errors in 1.0s ==", [0, 3]],
+    ["test result: FAILED. 12 passed; 2 failed; 0 ignored\ntest result: ok. 3 passed; 0 failed;", [15, 2]],
+    ["Tests:       2 failed, 212 passed, 214 total", [212, 2]], ["      Tests  2 failed | 212 passed (214)", [212, 2]],
+    ["Ran 214 tests in 1.2s\n\nFAILED (failures=1, errors=1, skipped=2)", [210, 2]], ["Ran 10 tests in 0.1s\n\nOK (skipped=1)", [9, 0]],
+    ["Ran 3 tests in 0.1s\n\nOK\nℹ pass 4\nℹ fail 1", [7, 1]],
+  ];
+  for (const [out, [passed, failed]] of cases) assert.deepEqual(tally(out), { passed, failed }, out);
+  assert.equal(tally("ok  example.com/x 0.1s\nall good"), null);
 });
