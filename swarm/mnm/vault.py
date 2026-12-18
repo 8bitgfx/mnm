@@ -161,7 +161,7 @@ def main() -> None:
         elif a[:1] == ["get"] and len(a) == 2:
             v = get(a[1])
             if v is None:
-                print(f"No key named {a[1]}. Ask the user for it with mnm_ask kind=secret.", file=sys.stderr)
+                print(f"No key named {a[1]}. Ask the user to add it in Settings in the MnM panel.", file=sys.stderr)
                 sys.exit(1)
             sys.stdout.write(v)
         elif a[:1] == ["set"] and len(a) == 2:

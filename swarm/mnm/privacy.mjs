@@ -247,7 +247,7 @@ export async function check(text, k, { cut = [], v = vocabulary() } = {}) {
 const HANDS_OFF = [
   /^\./, /\/\./, /^hooks\//, /^mnm-notes\//, /(^|\/)guard/, /(^|\/)(update|setup|versions|frontend|((chat|mcp)_)?server|vault|scrub|privacy|share|improve|evolve)(\.|$)/,
   /(^|\/)test_?(guard|update|setup|((chat|mcp)_)?server|vault|scrub|privacy|share|improve|evolve|installer)/,
-  /(^|\/)package(-lock)?\.json$/, /^bin\//, /^(AGENTS|CLAUDE|LICENSE)/, /question|socrat/i, /^skills\/mnm\/(agents|protocols|SKILL\.md)/, /^swarm\/mnm\/(briefs|config|gates|repo|tools)\.mjs$/,
+  /(^|\/)package(-lock)?\.json$/, /^bin\//, /^(AGENTS|CLAUDE|LICENSE)/, /question|socrat/i, /^swarm\/mnm\/(briefs|config|gates|repo|tools)\.mjs$/,
   /^swarm\/panel/, // its built file can't be read by anybody, so a change there is for the maintainer to build
 ];
 /** A rethink of MnM may also change what the roles are told and take out what isn't worth it, but never the rest, and never the Questioner. */

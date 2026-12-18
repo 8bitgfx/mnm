@@ -31,7 +31,7 @@ The panel opens with four short steps instead of the empty circle, each with a p
 
 0. Only while something is missing in T3 Code: Workflows, and the permission to see your limits. The tick comes by itself.
 1. Which AIs MnM may use. Free models are on. Their makers may train on what you send, so switch them off here for private code.
-2. Who checks the work, best from two companies. Pressing Next makes the models on screen your own pick, which the research skill uses too.
+2. Who checks the work, best from two companies. Pressing Next makes the models on screen your own pick.
 3. Good habits, all on: answers in plain words, questions for you, updates by itself, and helping to improve MnM. Nothing is sent about that before you have read it. Have a free [Artificial Analysis](https://artificialanalysis.ai/data-api) key? It makes for better model picking, and goes into MnM's vault.
 4. Something to start with. A tap puts it in your chat and sends nothing.
 
@@ -129,7 +129,7 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 
 `--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `tests` (hidden tests), `checks` (managers checking their part), `score` (beating a number; it has no switch in Settings, since it only runs when the goal is a number), `review` and `free` (free models).
 
-Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it. The research skill uses it too once you have picked them (or tapped **Use these for research too**), unless you named models for that skill.
+Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it.
 
 ### How code picks a model
 
@@ -160,7 +160,7 @@ Anything OpenCode can reach works: Ollama, LM Studio and vLLM are found by OpenC
 
 ## Updates
 
-MnM updates itself, and the research skill wherever it is installed. While T3 Code is open it looks on GitHub every hour, and installs the newest version that has passed its tests. Your settings, runs and notebooks stay.
+MnM updates itself. While T3 Code is open it looks on GitHub every hour, and installs the newest version that has passed its tests. Your settings, runs and notebooks stay.
 
 - A job that is going on isn't in the way: it finishes with the version it started with, and new jobs get the new one. An update only waits while a job runs its tests, because T3 Code would start those again.
 - When there is a new panel to show, **Show it now** puts it in place and T3 Code reloads its window. Otherwise it shows after the next restart. Nothing else needs one.
@@ -310,7 +310,7 @@ Each project has one. Code writes down your goal and answers, the Lead's rulings
 
 ### The library
 
-What the research skill measured in a project (`.mnm/memory.jsonl`) is in here too: findings, dead ends, open questions and sources. It is only read, and never shared.
+What an older MnM measured in a project (`.mnm/memory.jsonl`) is in here too: findings, dead ends, open questions and sources. It is only read, and never shared.
 
 The notebook is also the project's library. Besides the notes above, code writes down each plan, experiment, finished job, find of the Scout and mistake from a review: one line to find it by, and a full text with the steps and numbers. Each says who did it (role, model, run), how it ended (works, works less than hoped, failed, not tested enough to say, still open), what it came from and what it led to. No AI is asked for any of this. **Library** in the panel browses it.
 

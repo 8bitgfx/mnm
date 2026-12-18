@@ -1,6 +1,6 @@
 // mnm swarm setup: everything that needs no person, in seconds and safe to run again. `steps` is what only the user can do.
 // The slow part, building the full panel from T3 Code's source, goes on in the background (`finish`).
-import { execFileSync, execSync, spawn } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -23,7 +23,6 @@ const LAYOUT = "apps/web/src/components/AppSidebarLayout.tsx";
 const APP = [
   "package.json", "swarm/cli.mjs", "swarm/server.mjs", "swarm/setup.mjs", "swarm/update.mjs", "swarm/improve.mjs", "swarm/frontend.mjs", "swarm/doctor.mjs", "swarm/mnm-swarm.ts", "swarm/SKILL.md", "swarm/BUILD.md", "swarm/panel.html", "swarm/mnm",
   "swarm/panel/src", "swarm/panel/t3", "swarm/panel/package.json", "swarm/panel/package-lock.json", // to build the full panel later
-  "skills/mnm/scripts/vault.py",
 ];
 
 export function checkVersion(text) {
@@ -158,7 +157,7 @@ export function building() {
 }
 
 /** What setup does to the world. Tests replace these, and `start`, which runs the installed app. */
-const REAL = { inTheWay: U.inTheWay, pause: 10000, find: findT3, quick, build, later, exec: execSync, tools: getTools, skill: (top) => execFileSync(process.execPath, [path.join(top, "bin/mnm.mjs"), "install", "--only-update"], { stdio: ["ignore", "inherit", "inherit"], windowsHide: true }) };
+const REAL = { inTheWay: U.inTheWay, pause: 10000, find: findT3, quick, build, later, exec: execSync, tools: getTools };
 const print = () => fingerprint(path.join(SRC, "panel"));
 
 /** Is the newest panel made for this T3 Code and this MnM? "full", "quick", "old" (a full one of an earlier MnM: still works) or null. */
@@ -273,9 +272,6 @@ async function put(args, how) {
   if (taught.length) console.log(`  These can now ask MnM for help: ${taught.map((a) => a.split("/")[0] === ".config" ? "opencode" : a.slice(1)).join(", ")}`);
   // The first time a chat names MnM, its agent is told to load the skill. Never stands in the way of the rest of setup.
   try { for (const n of hookUp(os.homedir(), path.join(app, "swarm/mnm/mention.mjs"))) console.log(`  ${n}`); } catch (e) { console.error(`MnM's prompt hook wasn't added: ${e.message}`); }
-
-  // The research skill comes along. When that fails, the swarm is still the new one.
-  if (U.updating()) try { io.skill(top); } catch (e) { console.error(`The research skill stayed as it was: ${e.message}`); }
 
   if (made) await handOver(made.from, { ...stamp, full: made.full }, false);
   else if (is) {

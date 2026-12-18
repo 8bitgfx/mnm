@@ -66,7 +66,7 @@ const SOURCES = [
 /** MnM's vault (encrypted by the operating system). A key goes in through stdin, never as an argument others can see. */
 function vault(args, input) {
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const file = [path.join(here, "vault.py"), path.join(here, "../../skills/mnm/scripts/vault.py")].find((f) => fs.existsSync(f));
+  const file = path.join(here, "vault.py");
   const run = (python) => execFileSync(python, [file, ...args], {
     encoding: "utf8", windowsHide: true, input: input ?? "", stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, MNM_CONFIG: path.join(home(), "config.json") },
   });

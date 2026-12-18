@@ -18,7 +18,7 @@ export const DEFAULTS = {
   // Models each role may use. Patterns match the model id on any provider that is on in T3 Code.
   roles: {
     council: COUNCIL, // plans and questions
-    reviewer: COUNCIL, // checks: Reviewer, Referee, Judge. Follows the council until the user picks. The research skill uses that pick too
+    reviewer: COUNCIL, // checks: Reviewer, Referee, Judge. Follows the council until the user picks.
     manager: ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon", "gemini-4-carbon", "*astra*", "gemini-4-hydrogen"],
     worker: ["*deepseek*", "claude-sonnet-5-5", "claude-haiku-5-5", "*sol*", "gemini-4-hydrogen"],
     explainer: [], // says the outcome in plain words. Empty: a model on the user's own computer when one is on, or else a cheap worker
@@ -129,7 +129,7 @@ export function loadConfig(file = configFile()) {
   }
 }
 
-/** What the user told MnM to always or never do, and what they settled for this project. Written by memory.py. */
+/** What the user told MnM to always or never do, and what they settled for this project, as older MnM versions wrote it down. */
 export function userRules(root) {
   const read = (file) => {
     const items = new Map();

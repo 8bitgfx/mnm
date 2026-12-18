@@ -27,8 +27,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       lanes: ${{ steps.swarm.outputs.admitted-lanes }}
-      skill: ${{ steps.skill.outputs.matrix }}
-      skill-receipt: ${{ steps.skill.outputs.receipt }}
       swarm: ${{ steps.swarm.outputs.matrix }}
       swarm-receipt: ${{ steps.swarm.outputs.receipt }}
     steps:
@@ -36,14 +34,6 @@ jobs:
         if: github.event_name == 'pull_request'
         run: "true"
       # input-paths is everything these tests read. A file they start to read has to go in here.
-      - id: skill
-        uses: gigaverse-app/ci-esta/actions/resolve-lane-evidence@1c8d122752c6c3607be9f450fed3dd6b0acb9cb3 # v1.41.3
-        with:
-          lanes: '{"skill-ubuntu":"skill-ubuntu","skill-windows":"skill-windows"}'
-          input-paths: '["tests","skills","bin","hooks",".claude-plugin","package.json",".github"]'
-          reuse-after-merge: "true"
-          planned-lanes: '{"skill":true,"swarm":true}'
-          lane-keys: '{"skill":["skill-ubuntu","skill-windows"]}'
       - id: swarm
         uses: gigaverse-app/ci-esta/actions/resolve-lane-evidence@1c8d122752c6c3607be9f450fed3dd6b0acb9cb3 # v1.41.3
         with:
@@ -51,9 +41,9 @@ jobs:
             {"swarm-ubuntu-1of2":"swarm-ubuntu-1of2","swarm-ubuntu-2of2":"swarm-ubuntu-2of2",
             "swarm-windows-1of6":"swarm-windows-1of6","swarm-windows-2of6":"swarm-windows-2of6","swarm-windows-3of6":"swarm-windows-3of6",
             "swarm-windows-4of6":"swarm-windows-4of6","swarm-windows-5of6":"swarm-windows-5of6","swarm-windows-6of6":"swarm-windows-6of6"}
-          input-paths: '["swarm","bin","skills","hooks",".claude-plugin","package.json",".github"]'
+          input-paths: '["swarm","bin","docs","README.md","AGENTS.md","package.json",".github"]'
           reuse-after-merge: "true"
-          planned-lanes: ${{ steps.skill.outputs.admitted-lanes }}
+          planned-lanes: '{"swarm":true}'
           lane-keys: >-
             {"swarm":["swarm-ubuntu-1of2","swarm-ubuntu-2of2","swarm-windows-1of6","swarm-windows-2of6","swarm-windows-3of6","swarm-windows-4of6","swarm-windows-5of6","swarm-windows-6of6"]}
 
@@ -78,44 +68,16 @@ jobs:
         with:
           workflow-files: .github/workflows/ci.yml
           head-sha: ${{ github.sha }}
-      - name: Docs, version and prompts
-        run: python3 -m tests test_skill_files
       - name: Installer
         run: |
           node bin/mnm.mjs doctor
-          node bin/mnm.mjs install --agent all --dry-run
+          node bin/mnm.mjs uninstall --dry-run
       - name: Build and test the panel
         working-directory: swarm/panel
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
           npm test
-
-  skill:
-    needs: plan
-    if: ${{ !cancelled() && (needs.plan.result != 'success' || fromJSON(needs.plan.outputs.lanes || '{}').skill != false) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ${{ fromJSON(needs.plan.outputs.skill || '["skill-ubuntu","skill-windows"]') }}
-    name: ${{ matrix.part }}
-    runs-on: ${{ contains(matrix.part, 'windows') && 'windows-latest' || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: gigaverse-app/ci-esta/actions/native-windows-git@1c8d122752c6c3607be9f450fed3dd6b0acb9cb3 # v1.41.3
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-      - run: python -m tests
-        env:
-          MNM_TEST_JOBS: 8 # a machine of its own: all of it, as before
-      - name: ${{ needs.plan.outputs.skill-receipt || 'Passed, without a receipt' }}
-        run: "true"
-        shell: bash
 
   swarm:
     needs: plan
@@ -153,7 +115,7 @@ jobs:
 
   # One answer for everything: fails when a job failed, was cancelled, or was left out without proof.
   passed:
-    needs: [plan, quick, skill, swarm]
+    needs: [plan, quick, swarm]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -163,4 +125,4 @@ jobs:
           needs: ${{ toJSON(needs) }}
           planner: plan
           lanes: ${{ needs.plan.outputs.lanes }}
-          lane-jobs: '{"skill":["skill"],"swarm":["swarm"]}'
+          lane-jobs: '{"swarm":["swarm"]}'

@@ -6,13 +6,13 @@ import { modelName } from "./brands";
 import { Group, Name, Reasoning, Steps, Toggle } from "./Choices";
 import { Fold } from "./Fold";
 import { useHost } from "./host";
-import { about, allows, FREE_INFO, isOff, PARTS, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
+import { about, allows, FREE_INFO, isOff, PARTS, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
 import { Improve } from "./Improve";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";
-import { useInspectorData, useInspectorUi } from "./store";
+import { useInspectorUi } from "./store";
 import { Share } from "./Share";
-import { reviewersNow, reviewersPicked, usableModels } from "./tour";
+import { usableModels } from "./tour";
 import type { ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
 import { Version } from "./Version";
@@ -42,7 +42,6 @@ const ROLES_INFO: Info = {
 export function EveryRun({ models, config, onChooseProject, after, more }: { models: ModelsResponse; config: SwarmConfig; onChooseProject: () => void; after?: ReactNode; more?: ReactNode }) {
   const { usage, current } = useHost();
   const project = useInspectorUi((s) => s.project) ?? current;
-  const first = useInspectorData((s) => s.firstRun);
   const [role, setRole] = useState<string | null>(null);
   const [company, setCompany] = useState<string | null>(null);
   const { save, failed } = useSave(config);
@@ -52,7 +51,6 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
   const on = new Set(listed.filter((p) => config.providers[p.id] !== false).map((p) => p.id));
   const usable = usableModels(models, config);
   const slugs = usable.map((m) => slug(m.id));
-  const reviewers = reviewersNow(config, usable);
 
   return (
     <>
@@ -183,8 +181,7 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
                         disabled={yes && allowed.length === 1 && !auto}
                         onClick={() => {
                           const next = toggleModel(list, slugs, slug(m.id), yes);
-                          // Research reads these too, and only knows plain names.
-                          save({ roles: { [r.id]: r.id === "reviewer" ? plainList(next, slugs) : next } });
+                          save({ roles: { [r.id]: next } });
                         }}
                       >
                         <AiLogo model={m.id} size={26} />
@@ -198,16 +195,6 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
                   })}
                 </div>
               </div>
-              {r.id === "reviewer" && first && !reviewersPicked(first, config) && reviewers.length ? (
-                <div className="m-row m-keyrow">
-                  <small>
-                    {first.set.includes("roles.reviewer") ? "Research needs each model by its own name, and this list has patterns in it." : "You haven't picked these yet. They follow the council, and research doesn't ask them."}
-                  </small>
-                  <button type="button" className="m-done" onClick={() => save({ roles: { reviewer: reviewers } })}>
-                    Use these for research too
-                  </button>
-                </div>
-              ) : null}
             </Fragment>
           );
         })}

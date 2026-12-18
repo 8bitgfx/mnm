@@ -64,7 +64,7 @@ export const providersInfo = ({ council, manager, worker }: SwarmConfig["quotaFl
     ["Workers", `Need ${worker}% left.`],
   ],
 });
-export const REVIEWERS_INFO: Info = { text: "The Reviewer, the Referee and the Judge check the work. Best from another company than the planner. Research asks them too, once you picked them." };
+export const REVIEWERS_INFO: Info = { text: "The Reviewer, the Referee and the Judge check the work. Best from another company than the planner." };
 /** The plain version is extra: nothing is left out of the full one. */
 export const SIMPLE_INFO: Info = { text: "A small AI says in a few plain sentences what came out, and chats answer the same way. The full answer stays one tap away. A few cents a job." };
 export const FREE_INFO: Info = { text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." };
@@ -131,13 +131,5 @@ export function toggleModel(
   });
   return [...new Set(next)];
 }
-
-/**
- * The list as plain names, in the same order. Research can't read patterns such as "gpt-*".
- * A name that isn't here now stays; a pattern for nobody goes.
- */
-export const plainList = (list: ReadonlyArray<string>, models: ReadonlyArray<string>): string[] => [
-  ...new Set(list.flatMap((p) => (p.includes("*") ? models.filter((m) => matches(p, m)) : [p]))),
-];
 
 export const providerOf = (m: { id: string; provider?: string }) => m.provider ?? m.id.split(":")[0] ?? "";

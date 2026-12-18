@@ -5,8 +5,6 @@ import { pathToFileURL } from "node:url";
 /** The files, and how each one writes the number. */
 const PLACES = {
   "package.json": (v) => `"version": "${v}"`,
-  ".claude-plugin/plugin.json": (v) => `"version": "${v}"`,
-  "skills/mnm/scripts/mcp_server.py": (v) => `VERSION = "${v}"`,
   "README.md": (v) => `alt="Version ${v}" src="https://img.shields.io/badge/version-${v}-`,
 };
 

@@ -1,4 +1,4 @@
-# Lint for the skill's Python: only rules that find real mistakes. `npm run lint` runs it.
+# Lint for MnM's one Python file, swarm/mnm/vault.py: only rules that find real mistakes. `npm run lint` runs it.
 target-version = "py39"
 
 [lint]
