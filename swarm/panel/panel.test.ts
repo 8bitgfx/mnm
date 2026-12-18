@@ -19,7 +19,7 @@ import { computerIn, keepComputers, placeOf as computerPlace, showJob } from "./
 import { allJobs, byDay, chains, find, onTab, tabsOf } from "./src/joblist";
 import { inScope, scopeOf, threadIn, type Scope } from "./src/scope";
 import { restIn } from "./src/host";
-import { about, allows, LEVELS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
+import { about, allows, LEVELS, plainList, providersInfo, SHOWN, shownOf, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { ago, atWork, clock, latest } from "./src/feed";
 import { doingNow } from "./src/Dial";
@@ -160,6 +160,11 @@ describe("reasoning levels", () => {
     const { auto, ...levels } = Object.fromEntries(LEVELS.map((l) => [l.name.toLowerCase(), l.effort]));
     assert.equal(auto?.council, "auto");
     assert.deepEqual(levels, SWARM_LEVELS);
+  });
+  it("are three plain choices, Auto in the middle, and an old Max shows as Deep", () => {
+    assert.deepEqual(SHOWN.map((s) => s.name), ["Fast", "Auto", "Deep"]);
+    const at = (name: string) => shownOf(LEVELS.find((l) => l.name === name)!.effort);
+    assert.deepEqual(["Low", "Auto", "High", "Max", "Medium"].map(at), [0, 1, 2, 2, -1]);
   });
 });
 

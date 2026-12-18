@@ -2,7 +2,7 @@
 import { InfoIcon } from "lucide-react";
 import { useId, useRef, type CSSProperties } from "react";
 
-import { LEVEL_INFO, LEVELS, levelOf, PARTS, type Info } from "./options";
+import { LEVEL_INFO, LEVELS, PARTS, SHOWN, shownOf, type Info } from "./options";
 import type { RunOptions, SwarmConfig } from "./types";
 import { Switch } from "./ui";
 
@@ -116,9 +116,9 @@ type Effort = SwarmConfig["effort"];
 export function Reasoning({ effort, onPick }: { effort: Effort; onPick: (effort: Effort) => void }) {
   return (
     <>
-      <Group name="How hard the AIs think" info={LEVEL_INFO} />
-      <Segment label="Reasoning level" choices={LEVELS.map((l) => ({ name: l.name, value: l.effort }))} at={levelOf(effort)} onPick={onPick} />
-      <p className="m-note">{LEVELS[levelOf(effort)]?.says ?? "Your own mix, set per role."}</p>
+      <Group name="Speed or care" info={LEVEL_INFO} />
+      <Segment label="Reasoning level" choices={SHOWN.map((s) => ({ name: s.name, value: LEVELS.find((l) => l.name === s.level)!.effort }))} at={shownOf(effort)} onPick={onPick} />
+      <p className="m-note">{SHOWN[shownOf(effort)]?.says ?? "Your own mix, set per role."}</p>
     </>
   );
 }

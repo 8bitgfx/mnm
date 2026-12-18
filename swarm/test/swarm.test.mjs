@@ -23,7 +23,7 @@ test("a small job: no managers, one reviewer, CI added, the user's branch left a
   assert.ok(events.every((e) => e.plain), JSON.stringify(events.find((e) => !e.plain)));
   assert.deepEqual(events.filter((e) => e.type === "question").map((e) => [e.wait, e.state, e.choice]), [["question 1", "open", undefined], ["question 1", "answered", "No"]]);
   const done = events.find((e) => e.type === "job" && e.state === "done");
-  assert.equal(done.thread, "1-core add 0"); assert.equal(done.lane, "1-core"); assert.match(done.why, /Best score/);
+  assert.equal(done.thread, "1-core add 0"); assert.equal(done.lane, "1-core"); assert.match(done.why, /^\S+(: the| over the stronger)/); assert.doesNotMatch(done.why, /undefined/);
   const fam = (name) => t3.seen.find((s) => s.name === name).model.instanceId;
   assert.notEqual(fam("reviewer"), fam("lead"));
   assert.notEqual(fam("breaker"), fam("lead"));
