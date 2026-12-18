@@ -36,7 +36,7 @@ Type the whole command, such as: node "${file}" --run ${run}${me ? ` --me ${me}`
 Instead of find retry request:
 - find <words>: functions and types that already do something like that
 ${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n" : ""}- card <file>: what is where in a long file, if somebody summed it up. map [folder]: what each file defines. tests: the test files that reach your changes
-- run -- <command>: for a command that prints a lot. Shows what failed, keeps the rest. Want one thing out of it? run --about "<words>" -- <command> shows only the lines that fit
+- run -- <command>: for checks, package installs and anything else that prints a lot. Waits its turn and caps the test runner's workers, so the computer stays usable. Shows what failed, keeps the rest. Want one thing out of it? run --about "<words>" -- <command> shows only the lines that fit
 - docs <package> <question>: how a library works in the version installed here. APIs change, so look instead of remembering
 - cite <title, DOI or arXiv id>: whether a paper exists and was retracted. Check every paper you name, and read for yourself what it proves
 ${tools.map((t) => `- ${t.use}`).join("\n")}
@@ -48,7 +48,7 @@ export const BEST = "\n\nAim for the best result. Don't make the work smaller or
 /** For everyone but the Questioner, who only questions. */
 export const trouble = (file, run) => `\n\nDoes something of MnM itself break, or does a rule, step or role of it make the work worse or slower than it has to be? The one who built it says: ${FREE} Note it in one line and go on: node "${file}" --run ${run} mnm "<what happened>" --did "<what you did>" --expected "<what should have happened>", or --wish for a better way. Only about MnM: no names, files or code of this project. In this run you still do your part and skip no check.`;
 /** The commands that decide whether work passes. Without them each builder guesses, and fails once to find out. */
-export const gate = (checks) => (checks?.length ? `\n\n# The project's checks, exactly as they run after you\n${list(checks.map((c) => `${c.name}: ${c.cmd}`))}${checks.some((c) => c.name === "test") ? "\nNew tests count only if that test command finds them." : ""}` : "");
+export const gate = (checks) => (checks?.length ? `\n\n# The project's checks, exactly as they run after you\n${list(checks.map((c) => `${c.name}: ${c.cmd}`))}${checks.some((c) => c.name === "test") ? "\nNew tests count only if that test command finds them." : ""}\nRun them with the helper, kit run -- <command>: they wait their turn and don't start too many workers at once.` : "");
 export const exists = (xs) => (xs.length ? `\n\n# Already in the project, and maybe what you need (found by code, so check the fit). Reuse it instead of writing it again\n${list(xs)}` : "");
 
 /**
@@ -601,6 +601,7 @@ What has to come out is fixed: the job above, the contract and the checks. The w
 
 # Rules
 - Your files: ${task.files.join(", ")}, and test files for them. Others may be working in the rest. If it can't work without a line elsewhere, change that line and name it in tell.
+- Run the project's checks and package installs through kit run -- <command>, never directly: other agents share this computer.
 - At the end, run the project's checks once and fix what you broke. They run again after you, and so do hidden tests you won't see.
 - Never make a check pass by weakening it: no deleted or always skipped test, no linter or type checker switched off, no hard-coded expected answer. That is detected and rejected. A skip where this computer lacks something, or one named rule on one line with the reason beside it, is fine; a reviewer reads it.
 - If your interface had to differ from the contract, return the exact difference in tell, so the other parts hear it.
