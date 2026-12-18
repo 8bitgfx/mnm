@@ -20,6 +20,7 @@ import { credits, loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3, t3Async } from "./mnm/t3.mjs";
 import { answer, people, tell } from "./mnm/talk.mjs";
 import { place } from "./mnm/versions.mjs";
+import { seen } from "./mnm/wake.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
@@ -172,6 +173,7 @@ async function wait(args) {
   process.exitCode = ok === null ? 2 : ok ? 0 : 1;
   if (ok === null) console.log(`STILL GOING after ${minutes} minutes. To go on waiting, run the same command again.`);
   console.log(F.result(run) + (ok === null ? "" : await used(run)));
+  seen(run); // this agent has the ending now, so it gets no message about it
 }
 
 async function say(args) {
@@ -302,7 +304,7 @@ const COMMANDS = {
   improve: async (args) => (await import("./improve.mjs")).improve(args, { save: (await import("./server.mjs")).saveConfig }),
   uninstall, tools, models, notes, rules, wait, tell: say, answer: reply, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"), continue: goOnWith,
-  status: (args) => (args.length ? show(F.status)(args) : console.log(F.overview())), result: (args) => { const full = args.includes("--full"); return show(async (run) => F.result(run, full) + await used(run, full))(args.filter((a) => a !== "--full")); },
+  status: (args) => (args.length ? show(F.status)(args) : console.log(F.overview())), result: (args) => { const full = args.includes("--full"); return show(async (run) => { const text = F.result(run, full) + await used(run, full); seen(run); return text; })(args.filter((a) => a !== "--full")); },
 };
 
 const [cmd = "", ...rest] = process.argv.slice(2).filter((a, i) => !(i === 0 && a === "swarm"));
