@@ -1,5 +1,5 @@
 // Where everybody on the stage sits. Pure. In hundredths of the stage's width, with the table's middle at 50, 50.
-import type { Orb } from "./cast";
+import type { Orb, Talk } from "./cast";
 
 export interface Place {
   readonly x: number;
@@ -124,4 +124,16 @@ export const onTable = (t: number, orbit: Orbit) => `${(50 + orbit.rx * Math.sin
 export function along(a: Place, b: Place, orbit: Orbit) {
   const { from, turn, dir } = stretch(a, b, orbit);
   return `M${onTable(from, orbit)}A${orbit.rx} ${orbit.ry} 0 ${Math.abs(turn) > Math.PI ? 1 : 0} ${dir > 0 ? 1 : 0} ${onTable(from + turn, orbit)}`;
+}
+
+/** Who takes part in a talk: the one who spoke breathes softly, the one who thinks about it has a faint ring. Nobody else. */
+export function voice(key: string, talk: Talk | null | undefined): "speaks" | "hears" | undefined {
+  if (!talk || talk.from === talk.to) return undefined;
+  return key === talk.from ? "speaks" : key === talk.to ? "hears" : undefined;
+}
+
+/** When the talk moves on, the line that was there fades out while the new one fades in. The one to fade, if any. */
+export function handOver(was: Talk | null | undefined, now: Talk | null | undefined): Talk | null {
+  if (!was) return null;
+  return now && now.from === was.from && now.to === was.to ? null : was;
 }

@@ -95,17 +95,14 @@
 /* The table they sit round: a hairline, so that a few in a big circle look seated, not scattered. */
 .m-table { fill: none; stroke: var(--m-line); stroke-width: 0.35; }
 .m-orbit { position: absolute; inset: 0; }
-/* Who talks to whom: a faint line along the table in the speaker's colour, drawn once. Calm: nothing runs along it. */
-.m-talk { fill: none; stroke: currentColor; stroke-linecap: round; }
-.m-talk-line { stroke-width: 0.5; opacity: 0.55; }
-.m-talk[data-new] .m-talk-line { stroke-dasharray: 100; animation: m-line 0.7s var(--m-ease) backwards; }
-/* A light runs along the talk now and then, and a scan goes round the dial while checks run. Both turn as a whole round the
-   table's middle, so the compositor plays them by itself. */
-.m-run, .m-scan { position: absolute; left: 0; top: calc((var(--top, 50) - 50) * 1cqw); width: 100cqw; height: 100cqw; pointer-events: none; }
-.m-run > div, .m-run-turn { position: absolute; inset: 0; }
-:is(.m-run, .m-scan) svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.m-run path { fill: none; stroke: currentColor; stroke-width: 0.8; stroke-linecap: round; }
-.m-run-turn { opacity: 0; animation: m-run-turn 2.4s 0.4s cubic-bezier(0.65, 0, 0.35, 1) infinite, m-run 2.4s 0.4s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+/* Who talks to whom: a still hairline along the table, one device pixel thick at any width. It fades in, and fades out when
+   the talk moves on. Nothing runs along it: the two seats carry the cue. */
+.m-talk { fill: none; stroke: var(--m-work); stroke-width: 1.25px; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: 0.45; }
+.m-talk[data-new] { animation: m-fade 0.6s var(--m-ease) backwards; }
+.m-talk[data-out] { animation: m-gone 0.45s var(--m-ease) forwards; }
+/* A scan goes round the dial while checks run. It turns as a whole round the table's middle, so the compositor plays it by itself. */
+.m-scan { position: absolute; left: 0; top: calc((var(--top, 50) - 50) * 1cqw); width: 100cqw; height: 100cqw; pointer-events: none; }
+.m-scan svg { display: block; width: 100%; height: 100%; overflow: visible; }
 /* The swarm lies on a soft card, like the pictures of the first run. */
 .m-board { margin: 4px 0 14px; padding: 12px 0 10px; border-radius: var(--m-r); background: var(--m-card); }
 
@@ -153,6 +150,15 @@
    Failed: a small red mark. Waiting: faded. Stopped: faded. */
 .m-whirl { position: absolute; inset: calc(-2 * var(--ring)); padding: var(--ring); border-radius: 50%; background: conic-gradient(var(--m-work) 0 62%, color-mix(in srgb, var(--m-work) 16%, transparent) 62%); mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box; opacity: 0; transition: opacity 0.4s var(--m-ease); animation: m-spin 1.8s linear infinite paused; pointer-events: none; }
 .m-orb[data-look="working"] .m-whirl { opacity: 1; animation-play-state: running; }
+/* In a talk the one who spoke has a soft ring of light that breathes slowly; the one who thinks about it a faint, still ring.
+   The ring fades in and out with the talk; only its glow loops, in opacity and scale, so the compositor plays it alone. */
+.m-voice { position: absolute; inset: calc(-3.5 * var(--ring)); border-radius: 50%; opacity: 0; transition: opacity 0.5s var(--m-ease); pointer-events: none; }
+.m-voice::before { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--m-work) 55%, transparent), 0 0 calc(4 * var(--ring)) var(--ring) color-mix(in srgb, var(--m-work) 22%, transparent); animation: m-voice 3.2s ease-in-out infinite paused; }
+.m-orb[data-voice="speaks"] .m-voice { opacity: 1; }
+.m-orb[data-voice="speaks"] .m-voice::before { animation-play-state: running; }
+.m-orb[data-voice="hears"] .m-voice { opacity: 0.5; }
+.m-orb[data-voice="hears"] .m-voice::before { box-shadow: 0 0 0 1px color-mix(in srgb, var(--m-work) 55%, transparent); }
+.m-orb[data-small] .m-voice { inset: calc(-2.5 * var(--ring)); }
 /* A little one at work has a still ring: many of them turning would be noise. */
 .m-orb[data-small][data-look="working"] .m-whirl { background: var(--m-work); animation: none; }
 .m-orb[data-small][data-look="done"] .m-float { opacity: 0.55; }
@@ -168,8 +174,8 @@
 .m-stage[data-mood="idle"] .m-tag { color: var(--m-dim); font-weight: 500; }
 @media (prefers-reduced-motion: reduce) {
   .m-orb[data-look="working"] .m-whirl { background: var(--m-work); }
-  .m-run { display: none; }
-  .m-talk-line { opacity: 0.9; }
+  .m-voice::before { animation: none; }
+  .m-talk { opacity: 0.6; }
 }
 
 /* Badges on logos elsewhere: the team, the dock. */
@@ -411,9 +417,8 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 @keyframes m-fade { from { opacity: 0; } }
 @keyframes m-spin { to { rotate: 360deg; } }
 @keyframes m-join { from { opacity: 0; scale: 0.86; } }
-@keyframes m-line { from { stroke-dashoffset: 100; } }
-@keyframes m-run { 0% { opacity: 0; } 12%, 80% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes m-run-turn { to { rotate: var(--turn); } }
+@keyframes m-gone { to { opacity: 0; } }
+@keyframes m-voice { 0%, 100% { opacity: 0.55; scale: 1; } 50% { opacity: 1; scale: 1.05; } }
 @keyframes m-breathe { 50% { opacity: 0.4; } }
 @keyframes m-rise { from { opacity: 0; translate: 0 10px; } }
 @media (prefers-reduced-motion: reduce) {
