@@ -7,6 +7,7 @@ import { home, isAuto } from "./config.mjs";
 import * as E from "./entries.mjs";
 import { KIT } from "./kit.mjs";
 import * as N from "./notes.mjs";
+import { needsLeadHeadline, withLead } from "./outcome.mjs";
 import { clip, count, short } from "./plan.mjs";
 import * as R from "./repo.mjs";
 import * as Shape from "./schemas.mjs";
@@ -244,9 +245,12 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   const proof = ran.proof ?? (scripts ? keep : undefined);
 
   const ok = !falseNow().length;
-  const simple = yield* simply({ ok, unproven, answer: { ...d, claims } });
+  const simple = yield* simply({ ok, notes, unproven, answer: { ...d, claims } });
   return yield* code("finish", async () => {
-    const answer = { decision: d.decision, why: d.why, claims: claims.map(({ aside, but, ...c }) => c), rejected: d.rejected, unsure: d.unsure, next: d.next, ...(proof && { proof }) };
+    const answer = {
+      decision: d.decision, why: d.why, claims: claims.map(({ aside, but, ...c }) => c), rejected: d.rejected, unsure: d.unsure, next: d.next,
+      ...(proof && { proof }), ...(d.askedStatus && { askedStatus: d.askedStatus }), ...(d.bestLead && { bestLead: d.bestLead }),
+    };
     const out = {
       branch: "", ok, summary: d.decision, size: "", checks: claims.map((c) => `${c.text}: ${c.mark}`), unfinished: [], droppedTests: [],
       openFindings: wrong, notes, unproven, answer,
@@ -265,7 +269,11 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     if (closed.length) notes.push(`Settled ${count(closed.length, "point")} that earlier runs had left open.`);
     try { const first = folder(root) === "none"; if (share(root, root, id)) notes.push(`New notes are in ${FOLDER}. They go along with your next commit.${first ? ` ${FIRST}` : ""}`); } catch (e) { notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
     log({ type: "phase", phase: "done", plain: "Finished." });
-    log({ type: "end", ...out, plain: `${sure ? "" : ok ? "Not everything is confirmed yet. " : "Part of this did not hold. "}${simple?.answer ?? d.decision}` });
+    const leadLine = simple?.answer ?? withLead(d.decision, d.askedStatus, d.bestLead);
+    const plain = needsLeadHeadline(d.askedStatus, d.bestLead)
+      ? `${leadLine}${sure ? "" : ok ? " Not everything is confirmed yet." : " Part of this did not hold."}`
+      : `${sure ? "" : ok ? "Not everything is confirmed yet. " : "Part of this did not hold. "}${leadLine}`;
+    log({ type: "end", ...out, plain });
     await R.close(root, id);
     await R.drop(root, main.branch);
     return out;

@@ -4,13 +4,9 @@ import * as B from "./briefs.mjs";
 import { look } from "./follow.mjs";
 import { note } from "./runs.mjs";
 import * as Shape from "./schemas.mjs";
+import { finalizeSimple, formatLead, needsLeadHeadline, outcomeOf, withLead } from "./outcome.mjs";
 
-/** What the Explainer gets to read: the outcome, without the paths and scripts behind it. */
-export const outcomeOf = (end) => (end.answer ? {
-  decision: end.answer.decision, why: end.answer.why,
-  reasons: end.answer.claims.map((c) => ({ text: c.text, tested: c.mark ?? c.state })),
-  rejected: end.answer.rejected, nobodyKnows: end.answer.unsure, next: end.answer.next, careful: end.unproven,
-} : { summary: end.summary, finished: end.ok, checks: end.checks, notDone: end.unfinished, problems: end.openFindings, notChecked: end.unproven });
+export { finalizeSimple, formatLead, needsLeadHeadline, outcomeOf, withLead };
 
 /** `pick(tag, not)` returns a model or null. A result nobody could put in plain words is no reason to fail the run. */
 export const explain = ({ run, goal, project, outcome, code, pick }) => Effect.gen(function* () {
@@ -21,8 +17,9 @@ export const explain = ({ run, goal, project, outcome, code, pick }) => Effect.g
     tried.push(m.id);
     const r = yield* T3.agent.try(tag, { project, model: m.model, title: "Explainer", brief: B.ours(B.explain(goal, outcome)), returns: Shape.Simple, timeout: "5 minutes" });
     if (r.outcome !== "done") continue;
-    yield* code(`log ${tag}`, async () => note(run, { type: "simple", who: "Explainer", model: m.id, thread: r.thread?.threadId, ...r.value, plain: r.value.answer }));
-    return r.value;
+    const final = finalizeSimple(r.value, outcome);
+    yield* code(`log ${tag}`, async () => note(run, { type: "simple", who: "Explainer", model: m.id, thread: r.thread?.threadId, ...final, plain: final.answer }));
+    return final;
   }
   yield* code("log no explanation", async () => note(run, { type: "simple", who: "Explainer", failed: true, plain: "Nobody could put it in plain words right now." }));
   return null;
