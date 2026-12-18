@@ -74,6 +74,10 @@ export interface QuestionEvent extends Base {
   readonly type: "question";
   readonly id: string;
   readonly wait?: string;
+  /** Who asks. Logs from before this field: the Questioner. */
+  readonly who?: string;
+  /** Where things stand and why it matters, for somebody who saw none of the work. */
+  readonly context?: string;
   readonly title?: string;
   readonly choices?: ReadonlyArray<unknown>;
   readonly state?: "open" | "answered" | string;

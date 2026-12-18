@@ -14,8 +14,8 @@ type Part = {
 };
 /** The steps of a run that can be switched off. */
 export const PARTS: ReadonlyArray<Part> = [
-  { name: "Ask questions", info: { text: "The Questioner asks you one question, then why about your answer, until a weak point shows. At most five. Off: he only questions the Lead." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
-  { name: "Plan debate", info: { text: "The Questioner questions the Lead the same way before any work starts." }, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
+  { name: "Ask questions", info: { text: "Asks you only what nobody else can decide: a preference, a taste, a priority, feedback, or a yes to a download. Each question says first where things stand. At most three about the work. Off: the team decides." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
+  { name: "Plan debate", info: { text: "The Questioner questions the Lead's plan and claims with the Socratic method, before any work starts." }, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
   { name: "Hidden tests", onlyBuild: true, info: { text: "A model from another company writes tests the workers never see, and runs them on the finished work." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
   { name: "Manager checks", onlyBuild: true, info: { text: "Each manager reads its workers' work and can order one round of fixes." }, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
   { name: "Final review", onlyBuild: true, info: { text: "Models that didn't plan it read the finished work and report mistakes, which get fixed." }, get: (c) => c.review, set: (review) => ({ review }) },
