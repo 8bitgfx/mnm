@@ -141,7 +141,7 @@ export function Steps({ config, onChange }: { config: SwarmConfig; onChange: (ne
   return (
     <div className="m-list">
       {PARTS.map((p) => (
-        <Toggle key={p.name} name={p.name} info={p.info} note={`${p.onlyBuild ? "Builds only. " : ""}${p.says}`} on={p.get(config) ?? true} onChange={(v) => onChange(p.set(v))} />
+        <Toggle key={p.name} name={p.name} info={p.info} note={`${p.recommended ? "Recommended. " : ""}${p.onlyBuild ? "Builds only. " : ""}${p.says}`} on={p.get(config) ?? true} onChange={(v) => onChange(p.set(v))} />
       ))}
     </div>
   );

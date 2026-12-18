@@ -15,6 +15,7 @@ import { sh } from "./shell.mjs";
 import { squeeze } from "./squeeze.mjs";
 import { notComing } from "./team.mjs";
 import { told } from "./talk.mjs";
+import { formatPoint, hasIdea } from "./wildcard.mjs";
 
 /** Where the scripts that back an answer are kept, so that anyone can run them again. */
 const proofDir = (run) => path.join(home(), "proofs", run);
@@ -168,12 +169,25 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     if (!lead.value) return [];
     yield* sizing; // the stages stay in order for whoever looks
     yield* phase("review", "Someone else is trying to prove the answer wrong.");
-    return yield* Effect.all([
+    // The Wildcard looks for the bold alternative the safe draft passed over, next to the Referee and the Questioner; the Lead rules on it.
+    const bolding = config.wildcard === false ? Effect.succeed([]) : Effect.gen(function* () {
+      const w = yield* read("wildcard", "wildcard", "Wildcard", B.wildcardPlan({ goal, draft: without(lead.value) }), Shape.WildcardIdea, {
+        need: "wildcard", avoid: [lead.m.family], effort: config.council?.effort?.wildcard ?? "medium", timeout: "10 minutes", optional: true, now: true, once: true,
+      });
+      if (w?.value?.worktree) theirs.add(w.value.worktree);
+      if (!hasIdea(w?.value)) return [];
+      const p = formatPoint(w.value);
+      yield* code("log wildcard debate", async () => log({ type: "debate", to: "Lead", ...p, plain: `The Wildcard proposed a bold alternative: ${short(w.value.idea, 160)}` }));
+      return [p];
+    });
+    const [r, c, argued, wild, asked] = yield* Effect.all([
       test("first", lead.value),
       referee("referee", lead, lead.value, undefined, []),
       modes.debate ? challenge(lead, without(lead.value)) : Effect.succeed([]),
+      bolding,
       askPreferences(lead.value.questions, { summary: lead.value.decision, avoid: [lead.m.family] }),
-    ], { concurrency: 4 });
+    ], { concurrency: 5 });
+    return [r, c, [...argued, ...wild], asked];
   });
   // Next to everything up to the Lead's last word, so nobody of the council waits for the Librarian.
   const shelving = Effect.gen(function* () {

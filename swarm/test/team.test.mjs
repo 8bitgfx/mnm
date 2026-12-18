@@ -9,13 +9,14 @@ import { sized, swarm } from "./fake-swarm.mjs";
 const as = (o) => merge(DEFAULTS, o);
 
 test("the team a run expects follows its settings, and a small job lets some of them go", () => {
-  assert.deepEqual(expected(as({ mode: "plan" })), ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Referee"]);
-  assert.deepEqual(expected(as({ mode: "build" })), ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"]);
+  assert.deepEqual(expected(as({ mode: "plan" })), ["Questioner", "Dispatcher", "Lead", "Wildcard", "Scout", "Librarian", "Referee"]);
+  assert.deepEqual(expected(as({ mode: "build" })), ["Questioner", "Dispatcher", "Lead", "Wildcard", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"]);
   assert.deepEqual(expected(as({ mode: "build", straight: true })), ["Lead", "Harsh test writer", "Reviewer"]);
-  assert.deepEqual(expected(as({ mode: "build", harshTests: false, review: false })), ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian"]);
-  assert.deepEqual(expected(as({ mode: "build", size: "small", ask: false })), ["Questioner", "Dispatcher", "Lead", "Harsh test writer", "Reviewer"], "a small job set by hand still has the Dispatcher pick how hard to think, when that is on Auto");
-  assert.deepEqual(expected(as({ mode: "build", size: "small", ask: false, effort: LEVELS.high })), ["Questioner", "Lead", "Harsh test writer", "Reviewer"], "a small job with size and level set by hand: no Dispatcher, no Scout, one reviewer");
-  assert.deepEqual(expected(as({ mode: "build", ask: true, council: { debate: false } })), ["Dispatcher", "Lead", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"], "the Questioner questions only the team, so without a debate he doesn't come");
+  assert.deepEqual(expected(as({ mode: "build", harshTests: false, review: false })), ["Questioner", "Dispatcher", "Lead", "Wildcard", "Scout", "Librarian"]);
+  assert.deepEqual(expected(as({ mode: "build", wildcard: false })), ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"]);
+  assert.deepEqual(expected(as({ mode: "build", size: "small", ask: false })), ["Questioner", "Dispatcher", "Lead", "Wildcard", "Harsh test writer", "Reviewer"], "a small job set by hand still has the Dispatcher pick how hard to think, when that is on Auto");
+  assert.deepEqual(expected(as({ mode: "build", size: "small", ask: false, effort: LEVELS.high })), ["Questioner", "Lead", "Wildcard", "Harsh test writer", "Reviewer"], "a small job with size and level set by hand: no Dispatcher, no Scout, one reviewer");
+  assert.deepEqual(expected(as({ mode: "build", ask: true, council: { debate: false } })), ["Dispatcher", "Lead", "Wildcard", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"], "the Questioner questions only the team, so without a debate he doesn't come");
   assert.deepEqual(notComing(as({ mode: "plan" }), { size: "small", search: false }), ["Scout", "Librarian"]);
   assert.deepEqual(notComing(as({ mode: "build" }), { size: "large", search: false }), ["Scout"]);
   assert.deepEqual(notComing(as({ mode: "build" }), { size: "large", search: true }), []);
@@ -24,7 +25,7 @@ test("the team a run expects follows its settings, and a small job lets some of 
 test("a run names its team at the start, and who drops out when it is sized", async () => {
   const { events, names } = await swarm({}, { "Round?": "No" });
   const start = events.find((e) => e.type === "start"), plan = events.find((e) => e.type === "phase" && e.phase === "plan");
-  assert.deepEqual(start.team, ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"]);
+  assert.deepEqual(start.team, ["Questioner", "Dispatcher", "Lead", "Wildcard", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"]);
   assert.deepEqual(plan.skip, ["Scout", "Librarian", "Referee"]);
   // Everyone it still expects did come.
   const came = new Set(events.flatMap((e) => (e.type === "thinking" || e.type === "said" ? [e.who] : [])));

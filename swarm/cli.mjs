@@ -10,7 +10,7 @@ import * as F from "./mnm/follow.mjs";
 import * as N from "./mnm/notes.mjs";
 import { awake } from "./mnm/local.mjs";
 import { readModels } from "./mnm/providers.mjs";
-import { menu, rank, reason } from "./mnm/router.mjs";
+import { kindOf, menu, rank, reason } from "./mnm/router.mjs";
 import { addRule, removeRule, rules as standing, USER } from "./mnm/rules.mjs";
 import { inT3, launch } from "./mnm/launch.mjs";
 import { startable } from "./mnm/repo.mjs";
@@ -45,7 +45,7 @@ async function uninstall() {
 
 /** Who does what, with the kind of work and the reasoning level the workflow asks for. "others": prefers another maker than the Lead's. */
 const WORK = [
-  ["Lead", "council"], ["Questioner", "manager", { need: "council", effort: "medium", others: true }], ["Dispatcher", "manager", { need: "quick", effort: "medium" }],
+  ["Lead", "council"], ["Wildcard", "wildcard", { need: "wildcard", effort: "medium", others: true }], ["Questioner", "manager", { need: "council", effort: "medium", others: true }], ["Dispatcher", "manager", { need: "quick", effort: "medium" }],
   ["Scout", "worker", { need: "search", others: true }], ["managers", "manager"], ["hidden tests", "manager", { need: "tests", others: true }],
   ["worker, easy jobs", "worker", { difficulty: "easy" }], ["worker, medium jobs", "worker", { difficulty: "medium" }], ["worker, hard jobs", "worker", { difficulty: "hard" }],
   ["second try after a worker failed, and attempts at a score", "manager", { difficulty: "hard", need: "worker/hard" }],
@@ -56,7 +56,7 @@ async function models() {
   const lead = rank({ role: "council", config, models: all, aa, record })[0]?.family;
   const busy = []; // as in a run: each pick counts those above it, so the work is spread
   for (const [name, role, { effort, others, ...o } = {}] of WORK) {
-    const as = effort ? { ...config, effort: { ...config.effort, [role]: effort } } : config;
+    const as = effort ? { ...config, effort: { ...config.effort, [kindOf(role)]: effort } } : config;
     const rows = rank({ role, ...o, avoidFamilies: others && lead ? [lead] : [], busy, config: as, models: all, aa, record });
     console.log(`\n${name}${rows[0]?.effort ? ` (thinks: ${rows[0].effort})` : ""}`);
     if (rows[0]) console.log(`  why: ${reason(rows)}`);
@@ -68,9 +68,10 @@ async function models() {
 
 /** What --off can turn off, and the setting behind each. */
 const PARTS = {
-  questions: { ask: false }, debate: { council: { debate: false } }, tests: { harshTests: false }, checks: { laneReview: false },
+  questions: { ask: false }, debate: { council: { debate: false } }, wildcard: { wildcard: false }, tests: { harshTests: false }, checks: { laneReview: false },
   review: { review: false }, score: { improve: false }, free: { freeModels: false },
 };
+const ALIAS = { bold: "wildcard" };
 /** Takes `--name value` out of the arguments. Null when it isn't there. */
 function take(args, name) {
   const i = args.indexOf(name);
@@ -95,7 +96,7 @@ async function start(args, mode) {
   const file = take(args, "--notes"), notes = file && fs.readFileSync(file, "utf8").trim();
   const named = take(args, "--project"), project = path.resolve(named ?? ".");
   const only = take(args, "--models"), without = take(args, "--without"), size = take(args, "--size"), level = take(args, "--reasoning");
-  const turnOff = take(args, "--off"), off = turnOff ? commas(turnOff) : [], away = flag(args, "--user-away");
+  const turnOff = take(args, "--off"), off = turnOff ? commas(turnOff).map((x) => ALIAS[x] ?? x) : [], away = flag(args, "--user-away");
   const straight = flag(args, "--straight");
   if (straight && mode === "plan") throw new Error("Nothing was started. --straight is for build: it goes straight to building what you describe exactly.");
   const wake = flag(args, "--wake") && process.env.T3CODE_THREAD_ID;

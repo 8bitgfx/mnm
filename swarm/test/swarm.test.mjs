@@ -17,7 +17,7 @@ test("a small job: no managers, one reviewer, CI added, the user's branch left a
   assert.deepEqual(["examine 1", "lead", "1-core add 0", "reviewer"].map(told), [false, true, true, true], "the Questioner only questions");
   assert.equal(git(dir, "log", "--oneline").split("\n").length, 1);
   assert.equal(git(dir, "status", "--porcelain"), "");
-  assert.deepEqual([...names].sort(), ["1-core add 0", "breaker", "dispatcher", "examine 1", "lead", "reviewer", "settle", "vet questions"]);
+  assert.deepEqual([...names].sort(), ["1-core add 0", "breaker", "dispatcher", "examine 1", "lead", "reviewer", "settle", "vet questions", "wildcard"]);
   assert.deepEqual(events.filter((e) => e.type === "phase").map((e) => e.phase), ["plan", "questions", "build", "join", "test", "review", "done"]);
   assert.equal(events.find((e) => e.phase === "plan").size, "small");
   assert.ok(events.every((e) => e.plain), JSON.stringify(events.find((e) => !e.plain)));
@@ -31,7 +31,7 @@ test("a small job: no managers, one reviewer, CI added, the user's branch left a
 });
 
 test("debate, hidden tests and reviews can each be turned off", async () => {
-  const { out, names, events } = await swarm({ ...sized("normal") }, {}, { config: { council: { debate: false }, harshTests: false, review: false, laneReview: false } });
+  const { out, names, events } = await swarm({ ...sized("normal") }, {}, { config: { council: { debate: false }, wildcard: false, harshTests: false, review: false, laneReview: false } });
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.deepEqual(names, ["dispatcher", "scout", "lead", "1-core add 0"]);
   assert.deepEqual(events[0].steps, ["plan", "build", "join", "test"]);

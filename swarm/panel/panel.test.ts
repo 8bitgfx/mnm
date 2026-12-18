@@ -19,7 +19,7 @@ import { computerIn, keepComputers, placeOf as computerPlace, showJob } from "./
 import { allJobs, byDay, chains, find, onTab, tabsOf } from "./src/joblist";
 import { inScope, scopeOf, threadIn, type Scope } from "./src/scope";
 import { restIn } from "./src/host";
-import { about, allows, LEVELS, PARTS, providersInfo, SHOWN, shownOf, switchModel, toggleModel } from "./src/options";
+import { about, allows, LEVELS, PARTS, picksNote, providersInfo, SHOWN, shownOf, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { ago, atWork, clock, latest } from "./src/feed";
 import { doingNow } from "./src/Dial";
@@ -152,7 +152,7 @@ describe("the stage and settings", () => {
       assert.equal(p.get(p.set(true)), true, p.name);
       assert.equal(p.get(p.set(false)), false, p.name);
     }
-    assert.deepEqual(PARTS.map((p) => Object.keys(p.set(true))[0]), ["ask", "council", "harshTests", "laneReview", "review"]);
+    assert.deepEqual(PARTS.map((p) => Object.keys(p.set(true))[0]), ["ask", "council", "wildcard", "harshTests", "laneReview", "review"]);
     assert.equal(PARTS[1]?.set(false).council?.debate, false);
   });
 });
@@ -868,6 +868,10 @@ describe("the team", () => {
     assert.deepEqual(upFront(screens.mates, 3).map((m) => m.key), ["j0", "j2", "j18"]);
     assert.deepEqual(widths(groups.slice(0, 5), 4).map(({ group, wide }) => [group.title, wide]), [["Decides", 1], ["Looks up", 1], ["Tries things out", 2], ["Asks and checks", 4], ["Tests", 4]]);
   });
+  it("puts the Wildcard with those who try things out", () => {
+    const groupsWith = (...who: string[]) => { const events = [{ at: t(0), type: "start", goal: "g" }, ...who.map((w, i) => said(i + 1, w))] as SwarmEvent[], r = reduceEvents(events); return teamOf(r, mates(r, events)).map((g) => [g.title, g.mates.map((m) => m.key)]); };
+    assert.deepEqual(groupsWith("Wildcard", "Helper 1").at(-1), ["Tries things out", ["Wildcard", "Helper 1"]]);
+  });
   it("knows how long they thought", () => assert.equal(everyone.find((m) => m.key === "Lead")?.seconds, 4));
   it("remembers who was cut off when the run stopped, and who only wrote the ending", () => {
     const ended: SwarmEvent[] = [{ at: t(0), type: "start" }, { at: t(1), type: "thinking", who: "Lead", model: "m" }, job(2, "x", undefined, "Login", "working"), { at: t(3), type: "end", ok: false }, { at: t(4), type: "simple", answer: "It stopped." }];
@@ -1046,10 +1050,31 @@ describe("who to expect on the stage", () => {
   });
   it("gives every role of a full build a seat of its own next to four parts", () => {
     const lanes = ["a", "b", "c", "d"].map((id) => ({ id, title: id.toUpperCase(), tasks: [{ id: `${id}1`, title: `${id} one` }] }));
-    const team = ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"];
+    const team = ["Questioner", "Dispatcher", "Lead", "Wildcard", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"];
     const { orbs, scene } = seated([start("build", team), { at: t(1), type: "plan", lanes }]);
     const bosses = orbs.filter((o) => !o.boss).map((o) => scene.at.get(o.key)!);
+    assert.equal(bosses.length, team.length + 4);
     for (const a of bosses) for (const b of bosses) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.size, "no two seats on top of each other");
+  });
+  it("seats the Wildcard at a plan's table, next to the Questioner", () => {
+    const { orbs, scene, state } = seated([start("plan", [...plan, "Wildcard"])]);
+    assert.equal(state("Wildcard"), "waiting");
+    assert.equal(orbs.find((o) => o.key === "Wildcard")!.doing, "Proposes and tries a bold alternative");
+    assert.equal(scene.at.size, orbs.length);
+  });
+});
+
+describe("the Wildcard in Settings", () => {
+  it("is a step of plans and builds, recommended, with its own switch and one line", () => {
+    const part = PARTS.find((p) => p.name === "Wildcard")!;
+    assert.ok(!part.onlyBuild && part.recommended && part.says);
+    assert.match(part.info.text, /^Recommended\./);
+    assert.deepEqual([part.set(false), part.get({ wildcard: false }), part.get({ wildcard: true })], [{ wildcard: false }, false, true]);
+  });
+  it("suggests Gemini Neon only when it is there, and only for the Wildcard", () => {
+    const neon = [{ id: "codex:gpt-5.6-sol" }, { id: "antigravity:gemini-4-neon" }];
+    assert.equal(picksNote("wildcard", neon), `MnM picks · suggests ${modelName("antigravity:gemini-4-neon")} (medium)`);
+    assert.deepEqual([picksNote("wildcard", neon.slice(0, 1)), picksNote("wildcard", []), picksNote("explainer", neon)], ["MnM picks who", "MnM picks who", "MnM picks who"]);
   });
 });
 

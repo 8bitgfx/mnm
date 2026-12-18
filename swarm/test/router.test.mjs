@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseAA } from "../mnm/benchmarks.mjs";
 import { DEFAULTS, LEVELS, merge, withLevel } from "../mnm/config.mjs";
-import { choose, menu, pickEffort, rank, reason } from "../mnm/router.mjs";
+import { choose, kindOf, menu, pickEffort, rank, reason } from "../mnm/router.mjs";
 import { model } from "./helpers.mjs";
 
 const go = (o) => rank({ config: DEFAULTS, aa: {}, record: {}, ...o });
@@ -236,4 +236,22 @@ test("the user's own picks still decide who may work: spreading never brings in 
   const busy = Array(6).fill({ model: "claude-opus-5-5", family: "anthropic" });
   assert.deepEqual(go({ role: "manager", models, busy, config: { ...DEFAULTS, only: ["claude-opus-5-5"] } }).map((r) => r.model), ["claude-opus-5-5"]);
   assert.ok(!go({ role: "manager", models, busy, config: { ...DEFAULTS, off: ["gemini-4-neon"] } }).some((r) => r.model === "gemini-4-neon"));
+});
+
+test("the Wildcard is one of the council until somebody is picked for it, and best another family than the Lead", () => {
+  const all = [model("c:claude-opus-5-5"), model("g:gemini-4-neon"), model("c:claude-haiku-5-5")];
+  const bold = (o = {}, config = {}) => go({ role: "wildcard", models: all, config: merge(DEFAULTS, config), ...o }), ids = (rows) => rows.map((r) => r.model);
+  assert.equal(kindOf("wildcard"), "council");
+  assert.deepEqual(ids(bold()).sort(), ["claude-opus-5-5", "gemini-4-neon"]);
+  assert.deepEqual([bold()[0].need, bold()[0].role], ["wildcard", "council"]);
+  assert.equal(bold({ avoidFamilies: ["anthropic"] })[0].model, "gemini-4-neon");
+  assert.equal(bold({ avoidFamilies: ["google"] })[0].model, "claude-opus-5-5");
+  // No Gemini on this computer: nobody names one, and the Lead's own family is better than nobody.
+  assert.deepEqual(ids(bold({ models: [all[0]], avoidFamilies: ["anthropic"] })), ["claude-opus-5-5"]);
+  assert.deepEqual(ids(bold({ models: [] })), []);
+  assert.deepEqual(ids(bold({}, { roles: { wildcard: ["claude-haiku-5-5"] } })), ["claude-haiku-5-5"]);
+  assert.deepEqual(ids(bold({}, { only: ["claude-haiku-5-5"] })), ["claude-haiku-5-5"]);
+  assert.equal(bold({}, { effort: { council: "medium" } })[0].effort, "medium");
+  const { wildcard, ...old } = DEFAULTS.roles;
+  assert.equal(go({ role: "wildcard", models: all, config: { ...DEFAULTS, roles: old } }).length, 2, "settings from before there was one");
 });

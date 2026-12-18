@@ -55,8 +55,8 @@ export const crewDrop = (big: number) => big / 2 + GAP + NAME_HIGH + GAP + SMALL
  * talk the most. In a build the parts come right after the Lead, as they have the most people. Who joins takes their
  * place in this order, and the others make room.
  */
-const PLAN = ["Lead", "Questioner", "Referee", "Reviewer", "Judge", "Harsh test writer", "Scout", "Dispatcher", "Librarian"];
-const BUILD = ["Lead", "part 0", "part 1", "Questioner", "Scout", "Dispatcher", "part 2", "part 3", "Reviewer", "Harsh test writer", "Referee", "Judge", "Librarian"];
+const PLAN = ["Lead", "Questioner", "Wildcard", "Referee", "Reviewer", "Judge", "Harsh test writer", "Scout", "Dispatcher", "Librarian"];
+const BUILD = ["Lead", "part 0", "part 1", "Questioner", "Wildcard", "Scout", "Dispatcher", "part 2", "part 3", "Reviewer", "Harsh test writer", "Referee", "Judge", "Librarian"];
 
 export const RANK: Record<Orb["state"], number> = { working: 0, retrying: 0, failed: 1, stopped: 1, done: 2, ghost: 3, part: 3, waiting: 3 };
 

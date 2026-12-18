@@ -48,6 +48,10 @@ const decided = {
 };
 export const Decision = talk({ ...decided, questions: maybe(list(UserQuestion)) });
 export const Tried = talk({ result: S.Literals(["for", "less", "against", "unclear"]), weight: maybe(S.Literals(["solid", "thin"])), found: Text, worktree: Text });
+/** The Wildcard's bold alternative. Without an `idea` it passes: the safe way is the boldest sound one already. */
+const bold = { worktree: maybe(Text), idea: maybe(Text), whyBetter: maybe(Text), disprove: maybe(Text), cheapTest: maybe(Text) };
+export const WildcardIdea = talk(bold);
+export const WildcardWork = talk({ ...bold, summary: maybe(Text), blocked: maybe(Text), learned: maybe(Text) });
 /** `keep`: the numbers of the claims that stay, so that `claims` is only what is new. `tests`: experiments for the helpers, so that the Lead doesn't run them. */
 export const Final = talk({
   ...decided, keep: maybe(list(S.Number)), rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })),

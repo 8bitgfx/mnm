@@ -11,6 +11,7 @@ const PARTS = {
   Scout: ["find things that already exist and can be used", "Judging the plan or the code, measuring, planning and building"],
   Lead: ["decide what gets built, and write it down so that others can build it", "Writing and trying out the change (workers), its tests (workers and the test writer) and looking for mistakes in it (reviewers)"],
   "Lead of a council": ["settle the question", "Experiments (helpers), checking your claims (the Referee) and carrying out what you decide"],
+  Wildcard: ["propose and try one bold alternative the safe plan passed over", "Judging who won (code and tests decide), rewriting the safe plan, and arguing for its own sake"],
   Manager: ["split your part into jobs, and later see whether the part reaches its goal", "Writing code and fixing it yourself, running the checks (code does), style and other parts"],
   Helper: ["run the one experiment you were given", "Judging the answer, improving it, other experiments and fixing what you come across"],
   "Harsh test writer": ["write the hidden tests", "Building the feature, also as a draft, and planning it"],
