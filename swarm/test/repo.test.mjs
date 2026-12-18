@@ -25,11 +25,11 @@ test("a commit of ours leaves it alone too", async () => {
   assert.ok(fs.existsSync(half));
 });
 
-test("notes that tools leave in a copy stay out of the work, also when the project ignores them itself", async () => {
+test("notes that tools leave in a copy stay out of the work, also in a subfolder and when the project ignores them itself", async () => {
   for (const ignored of [".drip/\n.mnm/\n", "other/\n"]) {
     const root = repo({ "a.js": "1", ".gitignore": ignored }), c = await branch(root, `r9${ignored.length}`, "main", "HEAD"), own = path.join(tmp, `own${ignored.length}`);
     git(root, "worktree", "add", "-q", "--detach", own, c.branch);
-    for (const f of [".drip", ".mnm"]) { fs.mkdirSync(path.join(own, f)); fs.writeFileSync(path.join(own, f, "x"), "x"); }
+    for (const f of [".drip", ".mnm", "web/.drip", "web/.mnm"]) { fs.mkdirSync(path.join(own, f), { recursive: true }); fs.writeFileSync(path.join(own, f, "x"), "x"); }
     fs.writeFileSync(path.join(own, "b.js"), "2");
     assert.deepEqual((await collect(root, own, c.branch, "work", [])).changed, ["b.js"]);
   }
