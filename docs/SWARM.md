@@ -99,7 +99,7 @@ In Claude Code and Codex, setup also adds one small prompt hook: the first time 
 | :--- | :--- |
 | `mnm swarm ask "<question>"`, `build "<goal>"` | Starts. `--notes <file>` hands over what is known, `--wait` waits for the outcome, `--wake` sends the agent's T3 Code thread one message with the outcome when it ends |
 | `mnm swarm status [<run>]` | Who is at work and what is open |
-| `mnm swarm tell <run> [--to <name>] "<message>"` | Messages everyone, or one of them |
+| `mnm swarm tell <run> [--to <name>] "<message>"` | Messages everyone, or one of them. After the run ends, only a named AI with a thread can answer. The run stays closed |
 | `mnm swarm wait <run>`, `result <run>` | The outcome, when it is there or right now. `result --full` adds each claim and how it was tested. While a question is still being tested, `result` gives the draft. `wait --for 90` stops waiting after 90 minutes |
 | `mnm swarm stop <run>` | Ends it |
 
