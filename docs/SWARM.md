@@ -131,6 +131,17 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 
 Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it. The research skill uses it too once you have picked them (or tapped **Use these for research too**), unless you named models for that skill.
 
+### How code picks a model
+
+Code ranks every model a role may use; your lists, `--models` and `--without` decide who may, and ranking never adds anyone. Four things count, by role:
+
+- **Strength, price and speed.** The council (Lead, Questioner, reviewers) gets the strongest. Managers, the Scout, the Dispatcher, the Explainer and easy or medium workers get a cheaper, faster model unless the stronger one is clearly better. Hard work goes by strength.
+- **Quota left.** Of two accounts, the one with more of its limit left does more of the routine work. Free models and those on your own computer spend none of your limits. It counts little for the council.
+- **Another company.** Whoever checks the Lead's work (Questioner, Scout, hidden tests, reviewers) prefers another maker than the Lead's.
+- **Spreading the work.** Each job a model already has in this run ranks it a little lower for the next (half as much for another model of the same maker), so workers aren't all one model. Not for the council.
+
+`mnm swarm models` shows each role's pick with one line on why, such as `gemini-4-hydrogen over the stronger gemini-4-neon: cheaper, faster, gemini-4-neon is already busy in this run; routine managing, so price and speed count too`.
+
 To switch a model off for good, open Settings > AIs, tap the provider and flip the model's switch (`off` in `swarm.json`).
 
 ## Models on your own computer

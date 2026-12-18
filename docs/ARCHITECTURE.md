@@ -21,7 +21,7 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | what the simple version of an outcome says | `explain` in `swarm/mnm/briefs.mjs`, its shape in `schemas.mjs`; `swarm/mnm/explain.mjs` runs it |
 | what a run cost, and how that is counted | `swarm/mnm/spend.mjs` |
 | the order of a run | `swarm/mnm-swarm.ts`, search for `=====` |
-| how a model is picked | `swarm/mnm/router.mjs`; its data comes from `scores.mjs`, `benchmarks.mjs`, `providers.mjs` |
+| how a model is picked | `swarm/mnm/router.mjs` (`WEIGHTS`: strength, speed and price by role; `SHARE`: quota left and spreading a run's work; `reason`: the one line `swarm models` prints); its data comes from `scores.mjs`, `benchmarks.mjs`, `providers.mjs` |
 | whether a run can start, and what it says if not | `swarm/mnm/able.mjs` for the AIs, `startable` in `swarm/mnm/repo.mjs` for the folder |
 | when a run waits, goes on or gives up | `swarm/mnm/persist.mjs` decides; `turnOf` and `pick` in `swarm/mnm-swarm.ts` act inside a run, `watch.mjs` from the server |
 | what counts as a rule of the user's | `swarm/mnm/rules.mjs` |
