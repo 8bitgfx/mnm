@@ -12,7 +12,13 @@ const talk = (fields) => S.Struct({ ...fields, plain: maybe(Text) });
 const Stance = S.Literals(["agree", "dispute", "refine"]);
 export const Dispatch = S.Struct({ size: S.Literals(["small", "normal", "large"]), why: Text, search: maybe(S.Boolean), reasoning: S.Literals(["low", "medium", "high", "max"]) });
 /** One turn of the Questioner: his next question, or the end of the talk. */
-export const Ask = talk({ tests: maybe(Text), question: maybe(Text), where: maybe(Text), choices: maybe(list(Text)), weak: maybe(Text) });
+export const Ask = talk({ tests: maybe(Text), question: maybe(Text), where: maybe(Text), weak: maybe(Text) });
+/** One optional preference or feedback question for the user, with plain context. */
+export const UserQuestion = S.Struct({ context: Text, question: Text, choices: maybe(list(Text)) });
+/** Verdicts from the independent question-vetting gate before anything reaches the user. */
+export const Vetted = S.Struct({
+  verdicts: list(S.Struct({ n: S.Number, keep: S.Boolean, reason: Text, context: maybe(Text), question: maybe(Text), choices: maybe(list(Text)) })),
+});
 export const Reply = talk({ answer: Text });
 export const Found = talk({
   found: list(S.Struct({ what: Text, where: Text, effect: Text })), dealbreaker: maybe(Text),
@@ -29,7 +35,7 @@ const planned = {
   way: maybe(Text), leave: maybe(list(S.Struct({ step: S.Literals(["manager check", "hidden tests"]), why: Text }))),
   measure: maybe(S.Struct({ command: Text, better: S.Literals(["higher", "lower"]), files: list(Text), target: maybe(S.Number) })),
 };
-export const Plan = talk(planned);
+export const Plan = talk({ ...planned, questions: maybe(list(UserQuestion)) });
 export const Settled = talk({ ...planned, rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })) });
 
 // ---- Plan mode: an answer instead of a build ----
@@ -39,7 +45,7 @@ const decided = {
   decision: Text, why: Text, claims: list(Claim), rejected: list(S.Struct({ option: Text, why: Text })),
   unsure: list(Text), next: list(Text), worktree: Text,
 };
-export const Decision = talk(decided);
+export const Decision = talk({ ...decided, questions: maybe(list(UserQuestion)) });
 export const Tried = talk({ result: S.Literals(["for", "less", "against", "unclear"]), weight: maybe(S.Literals(["solid", "thin"])), found: Text, worktree: Text });
 /** `keep`: the numbers of the claims that stay, so that `claims` is only what is new. `tests`: experiments for the helpers, so that the Lead doesn't run them. */
 export const Final = talk({
