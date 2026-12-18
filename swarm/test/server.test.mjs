@@ -255,3 +255,12 @@ test("what the user says about MnM is noted, and sending needs the version they 
   assert.deepEqual((await post("/drop", { id: item.id })).json.items, []);
   assert.deepEqual((await call("GET", "/api/improve")).json.items, []);
 });
+
+test("a waiting panel: a panel that puts it in by itself is told so, an older one is told to restart", async () => {
+  fs.mkdirSync(path.join(dir, "t3-next"), { recursive: true }); fs.writeFileSync(path.join(dir, "t3-next/index.html"), "new");
+  try {
+    const now = (await call("GET", "/api/health?v=2")).json, old = (await call("GET", "/api/health")).json;
+    assert.equal(now.waiting, true); assert.match(now.news, /by itself/); assert.match(old.news, /Restart T3 Code/);
+  } finally { fs.rmSync(path.join(dir, "t3-next"), { recursive: true, force: true }); }
+  assert.deepEqual([(await call("GET", "/api/health?v=2")).json.waiting, (await call("GET", "/api/health?v=2")).json.news], [false, null]);
+});

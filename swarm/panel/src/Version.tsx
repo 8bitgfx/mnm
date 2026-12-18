@@ -7,14 +7,15 @@ import type { UpdateState } from "./types";
 import { useMountEffect } from "./useMountEffect";
 import { versionLine } from "./uptodate";
 
-/** What the server says about an update. When a new panel waits for a restart, a button shows it right away. */
+/** What the server says about an update. When a new panel waits, it comes in at the next pause (autoshow.ts), or now with the button. */
 export function UpdateNews({ text }: { text: string }) {
   const base = useInspectorUi((s) => s.baseUrl);
+  const waiting = useInspectorData((s) => s.waiting);
   const [busy, setBusy] = useState(false);
-  if (!text.includes("Restart T3 Code")) return <p className="m-when">{text}</p>;
+  if (!waiting) return <p className="m-when">{text}</p>;
   return (
     <div className="m-row">
-      <small className="grow">A new version of this panel is ready.</small>
+      <small className="grow">A new version of this panel is ready. It comes in when you pause; nothing is lost.</small>
       <button
         type="button"
         className="m-done"
@@ -40,7 +41,7 @@ export function Version() {
   const [said, setSaid] = useState<string | null>(null);
   // The version being installed, from the moment the user said yes.
   const [target, setTarget] = useState<string | null>(null);
-  const restart = useInspectorData((s) => (s.news?.includes("Restart T3 Code") ? s.news : null));
+  const restart = useInspectorData((s) => (s.waiting ? s.news : null));
   // It looks again now and then: an update can come in while this is open.
   useMountEffect(() => {
     const look = () => void api.update(base).then((now) => setState((old) => (old?.installing ? old : now)), () => {});

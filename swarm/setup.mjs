@@ -41,8 +41,8 @@ export function checkVersion(text) {
 const at = (...parts) => path.join(home(), ...parts);
 const logFile = () => at("t3-setup.log"), stampFile = () => at("t3-panel.json"), lockFile = () => at("t3-build.lock");
 /**
- * The newest panel, in place or waiting (U.aside): { version, print, t3code, full, pinned }. `fresh` is a quick one the user just
- * asked for; when the full one failed there is { tried, tries, why }. Older setups only made full ones and didn't say so.
+ * The newest panel, in place or waiting (U.aside): { version, print, t3code, full, pinned }.
+ * When the full one failed there is { tried, tries, why }. Older setups only made full ones and didn't say so.
  */
 export const panelNow = () => { const p = readJson(stampFile()); return p && { full: true, ...p }; };
 const note = ({ pinned, ...p }) => fs.writeFileSync(stampFile(), JSON.stringify({ ...p, ...(pinned && { pinned }) }, null, 2));
@@ -168,12 +168,13 @@ function have(version, t3code) {
   return now.print === print() ? (now.full ? "full" : "quick") : now.full ? "old" : null;
 }
 const makeQuick = (io, resources, into) => io.quick(resources, readText(path.join(SRC, "panel.html")), into);
-/** Hands over a finished panel. T3 Code's window reloads when it goes in its place, so `show` is only for when that is expected. */
+/** Hands over a finished panel. T3 Code's window reloads when it goes in its place, so only `show` puts it there at once; else it waits for a pause. */
 async function handOver(from, stamp, show) {
   fs.rmSync(U.aside(), { recursive: true, force: true, maxRetries: 5 });
   await U.move(from, U.aside());
   note(stamp);
   if (show) U.showPanel();
+  else U.showSafely(trusted(distOf(stamp.t3code)));
 }
 
 /** The part that takes minutes: the agents' tools and the full panel. Safe to repeat; does only what is missing. */
@@ -197,7 +198,8 @@ export async function finish({ byHand = false, ...how } = {}) {
       throw e;
     }
     stale = print() !== ours; // MnM was updated meanwhile, so this is yesterday's panel
-    if (!stale) await handOver(at("t3-built"), { version, print: ours, t3code, full: true, pinned }, byHand || panelNow()?.fresh || !trusted(distOf(t3code)));
+    // Even by hand, or right after the first setup: the user may be typing in T3 Code while this is built.
+    if (!stale) await handOver(at("t3-built"), { version, print: ours, t3code, full: true, pinned }, false);
     return true;
   } finally {
     fs.rmSync(lockFile(), { force: true });
@@ -255,7 +257,7 @@ async function put(args, how) {
       if (n >= 60) return busy();
       await new Promise((r) => setTimeout(r, io.pause));
     }
-  } else if (!is && makeQuick(io, t3.version === version ? t3.resources : null, at("t3-quick"))) made = { from: at("t3-quick"), full: false, fresh: true };
+  } else if (!is && makeQuick(io, t3.version === version ? t3.resources : null, at("t3-quick"))) made = { from: at("t3-quick"), full: false };
 
   // The panel starts the server from here. npx may clean up the folder this runs from.
   const app = at("app"), top = path.join(SRC, "..");
@@ -275,18 +277,18 @@ async function put(args, how) {
   // The research skill comes along. When that fails, the swarm is still the new one.
   if (U.updating()) try { io.skill(top); } catch (e) { console.error(`The research skill stayed as it was: ${e.message}`); }
 
-  if (made) await handOver(made.from, { ...stamp, full: made.full, fresh: made.fresh }, false);
+  if (made) await handOver(made.from, { ...stamp, full: made.full }, false);
   else if (is) {
     const { tried, tries, why, ...now } = panelNow(); // asked by hand, so a full panel that failed gets another chance
     if (!U.updating()) note({ ...now, pinned });
   } else note({ ...stamp, print: "", full: false });
-  if (!U.updating()) U.showPanel();
+  if (!U.updating()) U.showSafely(trusted(distOf(t3code)));
   U.settled();
   if (U.updating()) return;
 
   const now = have(version, t3code), byHand = args.includes("--wait") || !now;
   if (!now) console.log("This T3 Code can't be copied, so the panel is built from source. That takes about 10 minutes.");
-  else if (now !== "full") console.log(byHand ? "Building the full panel (about 10 minutes)" : `The full panel is being built in the background. Keep the computer on for about 10 minutes.${now === "quick" ? " T3 Code's window refreshes once when it is there." : " It shows when you restart T3 Code."}`);
+  else if (now !== "full") console.log(byHand ? "Building the full panel (about 10 minutes)" : `The full panel is being built in the background. Keep the computer on for about 10 minutes.${now === "quick" ? " T3 Code's window refreshes once when it is there and you pause." : " It comes in by itself when you pause in T3 Code."}`);
   return byHand ? () => finish({ ...how, byHand }) : io.later;
 }
 

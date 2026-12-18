@@ -3,12 +3,14 @@
 // Run: PORT=47822 SCENE=ask node swarm/panel/dev/mock-server.mjs   (SCENE: idle, plan, build, ask, done, proof, failed, asking, deciding, decided)
 // CROWD=25 STAGE=build|late|over is a run with that many AIs. PORT=0 takes any free port.
 // VERSION: current (the default), newer, unknown or mixed is what Settings finds. REFUSE="text" refuses every new job with that text.
+// MNM_WAITING=1: an update left a new panel waiting.
 import fs from "node:fs";
 import http from "node:http";
 import { DEFAULTS, merge } from "../../mnm/config.mjs";
 import { crowd } from "./crowd.mjs";
 
 const PORT = Number(process.env.PORT ?? 47821);
+let waiting = process.env.MNM_WAITING === "1";
 const RUN = "2026-12-15T09-00-00-login";
 const t = (s) => new Date(Date.parse("2026-12-15T09:00:00Z") + s * 1000).toISOString();
 const O = "claudeAgent:claude-opus-5-5", G = "antigravity:gemini-4-neon", S5 = "claudeAgent:claude-sonnet-5-5", D = "opencode:opencode/deepseek-v4.1-flash-free", A = "codex:gpt-5.6-sol", K = "opencode:opencode/kimi-k3";
@@ -184,7 +186,9 @@ http.createServer((req, res) => {
     }
     if (p === "/api/share") return json(req.method === "PUT" ? (sharing = { ...sharing, on: data.on }) : sharing);
     if (p === "/api/pick-folder") return json({ path: "C:\\code\\picked" });
-    if (p === "/api/health") return json({ ok: true, version: "fixture", news: process.env.MNM_NEWS ?? null });
+    // MNM_WAITING=1: a new panel waits, as after an update. It "goes in" once; the dock in T3 Code asks for that at a pause.
+    if (p === "/api/health") return json({ ok: true, version: "fixture", news: process.env.MNM_NEWS ?? (waiting ? "MnM was updated. The new panel comes in by itself as soon as you pause, without a restart." : null), waiting });
+    if (p === "/api/update/show") { const shown = waiting; waiting = false; console.log("update/show", shown); return json({ shown }); }
     if (p === "/api/runs" && req.method === "GET") return json(events.length ? [summary()] : []);
     if (p === `/api/runs/${RUN}`) return json({ id: RUN, events });
     if (p === `/api/runs/${RUN}/spend`) return json({ agents: [{ who: "Referee", model: A, cached: 2.1e6, tokens: 2.3e6, usd: 1.84, context: { used: 161000, max: 258400 } }, { who: "Lead", model: O, cached: 1.2e6, tokens: 1.3e6, usd: 0.97, context: { used: 90000, max: 1e6 } }, { who: "Scout", model: A, cached: 3e5, tokens: 3.4e5, usd: 0.21, context: null }, { who: "Questioner", model: G, cached: 2e5, tokens: 2.2e5, usd: 0.13, context: { used: 37000, max: 1048576 } }], total: { tokens: 4.16e6, usd: 3.15, priced: true }, missing: 0 });

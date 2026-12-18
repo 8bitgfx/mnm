@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { asText, sureness } from "./src/Answer";
+import { AWAY_MS, idle, QUIET_MS } from "./src/autoshow";
 import { modelName } from "./src/brands";
 import { activityOf, tokens } from "./src/activity";
 import { cast, headline, standing, talking, type Orb } from "./src/cast";
@@ -1042,5 +1043,19 @@ describe("checks and failures in plain words", () => {
     const all = tidyEntries({ entries: [{ id: "1", kind: "deadend", text: "a" }, { id: "2", kind: "result", end: "works", text: "b" }, { id: "3", kind: "x", end: "works", text: "c" }] });
     assert.deepEqual(endsOf(all), [{ end: "works", n: 2 }, { end: "failed", n: 1 }]);
     assert.match(kindAbout(all[0]!), /didn't work/);
+  });
+});
+
+describe("a new panel comes in by itself", () => {
+  const at = (still: number, more: Partial<Parameters<typeof idle>[0]> = {}) => idle({ now: 1e9, lastInput: 1e9 - still, focused: true, composing: false, pressed: false, ...more });
+  it("only when nobody types, clicks or drags", () => {
+    assert.equal(at(QUIET_MS - 1), false, "a pause to think is no pause");
+    assert.equal(at(QUIET_MS), true);
+    assert.equal(at(QUIET_MS * 5, { composing: true }), false, "halfway through a word in another script");
+    assert.equal(at(QUIET_MS * 5, { pressed: true }), false, "halfway through a drag");
+  });
+  it("sooner while the user is in another window", () => {
+    assert.equal(at(AWAY_MS, { focused: false }), true);
+    assert.equal(at(AWAY_MS - 1, { focused: false }), false, "just switched away, maybe to copy something back");
   });
 });

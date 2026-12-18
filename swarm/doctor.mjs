@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { findT3 } from "./frontend.mjs";
 import { t3Home } from "./mnm/config.mjs";
-import { aside, exists, installed } from "./update.mjs";
+import { aside, exists, installed, reloadSeen } from "./update.mjs";
 import { building, checkVersion, distOf, panelNow, stepsLeft, TRIES } from "./setup.mjs";
 
 const SETUP = "Run: npx -y github:8bitgfx/mnm";
@@ -20,7 +20,8 @@ export async function look({ t3 = findT3(), git = hasGit(), alive } = {}) {
   const now = panelNow();
   if (!now || !fs.existsSync(path.join(distOf(now.t3code), "index.html"))) add(false, "The panel", SETUP);
   else if (now.version !== t3.version && !now.pinned) add(null, `The panel was made for T3 Code ${now.version}`, "Restart T3 Code and it is made again. If it isn't: npx -y github:8bitgfx/mnm");
-  else if (exists(aside(), "index.html")) add(null, "The panel works, and a newer one is ready", "Restart T3 Code to see it.");
+  else if (exists(aside(), "index.html")) add(null, "The panel works, and a newer one is ready", "It comes in by itself when you pause in T3 Code, or click \"Show it now\" in the panel. No restart needed.");
+  else if (reloadSeen() === false) add(null, "A new panel is in place, but T3 Code's window hasn't loaded it yet", "Restart T3 Code to see it.");
   else if (now.full) add(true, "The panel");
   else if (building()) add(null, "The panel works. The full one is still being built", "Nothing to do. It takes about 10 minutes.");
   else if (now.tries >= TRIES) add(null, `The panel works, but the full one couldn't be built: ${now.why}`, `You can leave it like this: only what an AI is doing right now is missing, and MnM doesn't start by itself. To try again: ${SETUP.slice(5)}`);
