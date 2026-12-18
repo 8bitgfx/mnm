@@ -25,7 +25,7 @@ import { seen } from "./mnm/wake.mjs";
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
- | ask "<question>" | build "<goal>" [--straight] [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
+ | ask "<question>" | build "<goal>" [--straight] [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate,report] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
  | continue <run> "<what's new>" [--notes <file>] [--wake] [--wait]\
  | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | answer <run> "<what the user said>" | stop <run>\
  | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
@@ -69,7 +69,7 @@ async function models() {
 /** What --off can turn off, and the setting behind each. */
 const PARTS = {
   questions: { ask: false }, debate: { council: { debate: false } }, wildcard: { wildcard: false }, tests: { harshTests: false }, checks: { laneReview: false },
-  review: { review: false }, score: { improve: false }, free: { freeModels: false },
+  review: { review: false }, score: { improve: false }, free: { freeModels: false }, report: { showAndTell: false },
 };
 const ALIAS = { bold: "wildcard" };
 /** Takes `--name value` out of the arguments. Null when it isn't there. */

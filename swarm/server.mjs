@@ -24,6 +24,7 @@ import { setSharing, sharing } from "./mnm/share.mjs";
 import { t3Async, workflowsOn } from "./mnm/t3.mjs";
 import { awake } from "./mnm/local.mjs";
 import { keep, OWN_WORDS, tell, waitingFor } from "./mnm/talk.mjs";
+import { readReport } from "./mnm/showtell.mjs";
 import { spend } from "./mnm/spend.mjs";
 import { resume, watchRuns } from "./mnm/watch.mjs";
 import { drop, send as sendReport, view, watchForImprovements } from "./improve.mjs";
@@ -479,6 +480,12 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     },
     // Null when T3 Code's numbers can't be read.
     "GET /api/runs/:id/spend": async (req, res, id) => { readEvents(id); send(res, 200, await spend(id)); },
+    "GET /api/runs/:id/report": (req, res, id) => {
+      readEvents(id);
+      const file = new URL(req.url, "http://127.0.0.1").searchParams.get("file");
+      if (file !== null && !/^[a-z0-9-]{1,80}$/.test(file)) fail(400, "Bad report name");
+      send(res, 200, readReport(id, file ?? undefined) ?? fail(404, "No such report"));
+    },
     "POST /api/runs/:id/explain": async (req, res, id) => {
       const events = readEvents(id), project = events.find((e) => e.type === "start")?.project;
       if (!project || !events.some((e) => e.type === "end")) fail(409, "This run hasn't ended yet");
@@ -503,7 +510,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
   };
 
   async function route(req, res, url) {
-    const p = url.pathname.replace(/\/+$/, "") || "/", run = /^\/api\/runs\/([^/]+)(\/cancel|\/resume|\/answer|\/tell|\/spend|\/explain|\/continue)?$/.exec(p);
+    const p = url.pathname.replace(/\/+$/, "") || "/", run = /^\/api\/runs\/([^/]+)(\/cancel|\/resume|\/answer|\/tell|\/spend|\/explain|\/continue|\/report)?$/.exec(p);
     let id;
     if (run) try { id = decodeURIComponent(run[1]); } catch { fail(400, "Bad run id"); }
     const name = `${req.method} ${run ? `/api/runs/:id${run[2] ?? ""}` : p}`;

@@ -4,7 +4,7 @@ A council plans and reviews, managers split work, cheap workers write it, plain 
 
 Working on the code? Start at [ARCHITECTURE.md](ARCHITECTURE.md). Events and the local server: [SWARM-API.md](SWARM-API.md).
 
-State lives in `~/.mnm` (`MNM_HOME` overrides it): `runs/<run>.jsonl` events, `swarm.json` settings, `projects/<project>/notes.jsonl` the project's notebook, `notes/` long `--notes` on their way to a run, `scoreboard.jsonl` jobs passed per model, `aa-models.json` and other benchmark caches.
+State lives in `~/.mnm` (`MNM_HOME` overrides it): `runs/<run>.jsonl` events, `runs/<run>/report.md` and `report.json` (Show & Tell reports, plus `step-<n>-<slug>.md` for long steps), `swarm.json` settings, `projects/<project>/notes.jsonl` the project's notebook, `notes/` long `--notes` on their way to a run, `scoreboard.jsonl` jobs passed per model, `aa-models.json` and other benchmark caches.
 
 ## Use it
 
@@ -55,7 +55,8 @@ In plan mode the Lead drafts an answer, and the Questioner questions that draft.
 - **Rest the pointer on an AI** to see its objective and the tool it is using right now (inside T3 Code).
 - **Details**, the list button on top, holds the team, the cost, the steps, every check with its proof, what didn't work, and who disagreed and how it ended.
 - **Team.** Every AI of the run is a small tile, in groups by what they do: who decides, who asks and checks, who builds which part. The number is how long they have been at work, or what they were worth when they are done, or how long they took. Tap a tile for the model, tokens and context. A plus means it was at least that. Two jobs with the same name on the same model are counted as one, so they show their time.
-- **Simple or Full.** An outcome opens in plain words: what to do, why, how sure it is, what next. **Full** has every reason, how it was tested and what was not chosen. A cheap AI, the Explainer, writes the simple version from the finished answer; it decides nothing. Switch it off under Settings > More > Explain it simply. Who writes it: Settings > Models per role > Explainer.
+- **Simple or Full.** An outcome opens in plain words: what to do, why, how sure it is, what next. **Full** has every reason, how it was tested and what was not chosen. A cheap AI, the Explainer, runs once at the end when **Explain it simply** or **Show & Tell** is on (never for stopped runs); it decides nothing. With only **Show & Tell** on, its words go into the report and nowhere else. With both off it isn't asked. Switch it off under Settings > More > Explain it simply. Who writes it: Settings > Models per role > Explainer.
+- **Show & Tell.** When a job ends you get a report, mostly pictures and charts: first what is different now and why, then the checks, what is left, how the team worked, the time and the cost. Technical details are folded away at the end. Tap **Report** to open it; your agent gets the link with the outcome. A step, or one part of a build with several, that took 3 minutes or more gets a report of its own, under **Report so far**; those send your agent no message, only the end does. Code writes it and decides the verdict and what counts as unfinished; the Explainer only adds the words, and only at the end. The files are `report.md` and `step-<n>-<name>.md` in `~/.mnm/runs/<run>/`, each with its data as `.json`. Switch it off under Settings > More > Show & Tell (`showAndTell` in `swarm.json`), or for one run with `--off report`.
 - **Cost.** One bar shows which model the money went to, at API prices. Tap a model to see who ran on it, what each of them used and its tokens. With a subscription you don't pay that amount. "From" means some of it has no count or no price. The numbers are T3 Code's own.
 - **Earlier jobs** are under a finished one. Tap one to open it again.
 - **Go on with this.** "Wait, but..." after a job ended: tap **Go on with this** under it, say what is new, and a new run goes on from it. It knows what the earlier one was asked, what came out, what was left open, its next steps and its notes, and it stays in the same tab; the history shows it above the job it goes on from. Your tap is the go-ahead.
@@ -133,7 +134,7 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 
 `--user-away` is for when nobody is there to answer: questions are written down instead of waited for, the team says what it assumed, and the outcome lists them.
 
-`--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `wildcard` (alias `bold`), `tests` (hidden tests), `checks` (managers checking their part), `score` (beating a number; it has no switch in Settings, since it only runs when the goal is a number), `review` and `free` (free models).
+`--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `wildcard` (alias `bold`), `tests` (hidden tests), `checks` (managers checking their part), `score` (beating a number; it has no switch in Settings, since it only runs when the goal is a number), `review`, `free` (free models) and `report` (Show & Tell).
 
 Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it.
 

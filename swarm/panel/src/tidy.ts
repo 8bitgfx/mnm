@@ -1,18 +1,22 @@
 // Reads what the server sends, whatever its version: an event or a count that lacks something is mended or left out, never a crash. Pure.
 import type { AgentSpend, Answer, ModelSpend, Spend, SwarmEvent } from "./types";
 
-type Bag = Record<string, unknown>;
-const bag = (v: unknown): Bag | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Bag) : null);
-const str = (v: unknown) => (typeof v === "string" ? v : "");
+export type Bag = Record<string, unknown>;
+/** An object, or null for anything else. The one helper of its kind in the panel: import it from here. */
+export const bag = (v: unknown): Bag | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Bag) : null);
+/** A string, or "" for anything else. */
+export const str = (v: unknown) => (typeof v === "string" ? v : "");
+/** A string without the space around it, or "". */
+export const trimmed = (v: unknown) => str(v).trim();
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-const bags = (v: unknown) => (Array.isArray(v) ? v.map(bag).filter((x) => x !== null) : []);
+export const bags = (v: unknown) => (Array.isArray(v) ? v.map(bag).filter((x) => x !== null) : []);
 const texts = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
 
 /** The fields without which an event means nothing. A type that isn't here is newer than this panel, and is left out. */
 const NEEDS: { readonly [T in SwarmEvent["type"]]: ReadonlyArray<string> } = {
   start: [], phase: ["phase"], said: ["who"], thinking: ["who"], debate: ["from", "to"], question: ["id"], plan: [], job: ["job"], gate: ["name"],
   checks: [], thread: ["step", "thread"], saved: [], recall: ["who"], steer: ["from", "to", "text"], reply: ["who", "text"], rule: ["text"],
-  wait: ["state"], resumed: [], simple: [], end: [],
+  wait: ["state"], resumed: [], simple: [], report: ["file"], end: [],
 };
 
 const results = (v: unknown) => bags(v).map((r) => ({ ...r, name: str(r.name) || "A check", ok: r.ok === true, ...(r.failing !== undefined && { failing: texts(r.failing) }) }));

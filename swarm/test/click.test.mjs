@@ -36,8 +36,8 @@ const click = (name, options, play) => test(name, { skip: browser() ? false : "n
   assert.deepEqual(page.errors, []);
 });
 /** The user's agent starts a job, as it does from the chat. */
-const begin = async (m, dir, goal = "Which one?") => {
-  const r = await localFetch(`${m.url}/api/runs`, { method: "POST", headers: { "Content-Type": "application/json", "X-MnM": "1" }, body: JSON.stringify({ project: dir, goal, options: { mode: "plan" } }) });
+const begin = async (m, dir, goal = "Which one?", options = {}) => {
+  const r = await localFetch(`${m.url}/api/runs`, { method: "POST", headers: { "Content-Type": "application/json", "X-MnM": "1" }, body: JSON.stringify({ project: dir, goal, options: { mode: "plan", ...options } }) });
   assert.equal(r.status, 202);
 };
 const signals = (m) => m.asked.filter((a) => a[1] === "signal").map((a) => JSON.parse(a[2]));
@@ -297,4 +297,23 @@ click("a chat on another computer: the panel stays, lists that computer's jobs, 
     door.close();
     await page.says("MnM isn't running on the other computer.");
   } finally { door.close(); await there.close(); }
+});
+
+click("Report shows the pictures of a job that ended, and a job without a report has no such button", {}, async (m, page, dir) => {
+  await begin(m, dir, "Which report?", { ask: false });
+  await page.says("Which report?"); // until then an earlier job is on screen, with a report of its own
+  await page.until("the Report button", () => page.has("Report"));
+  await page.click("Report");
+  const picture = `document.querySelector('.m-sheet section[aria-label="What was decided, and why"]')?.innerText`;
+  assert.match(await page.until("the picture of the answer", () => page.js(picture)), /Fast\.\s+Decided\s+Use A\./);
+  assert.equal(await page.has("Copy the report"), true);
+  assert.equal(await page.has("Copy where it is"), true);
+  await page.key("Escape");
+  await page.until("the sheet to close", () => page.js(`!document.querySelector(".m-sheet")`));
+
+  await begin(m, dir, "And without one?", { ask: false, showAndTell: false });
+  await page.says("And without one?");
+  await m.until("the second job to end", () => m.events(m.last().id).some((e) => e.type === "end"));
+  await page.says("Use A.");
+  await page.until("no Report button", async () => !(await page.has("Report")) && !(await page.has("Report so far")));
 });

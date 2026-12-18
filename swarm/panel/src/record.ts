@@ -1,6 +1,7 @@
 // What stands behind a result: every check with its receipt, what failed, who disagreed, and what was looked up. Pure.
 import type { RunState } from "./reducer";
 import type { GateResult, SwarmEvent } from "./types";
+import { trimmed as str } from "./tidy";
 
 export interface Receipt extends GateResult {
   readonly at: string;
@@ -37,7 +38,6 @@ export interface RunRecord {
   readonly cached: number;
 }
 
-const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
 /** Every note once, with everyone who got it. One builder's id for it is left out. */

@@ -5,6 +5,7 @@ import { flat } from "./notes.mjs";
 import { short } from "./plan.mjs";
 import { runFile, runsDir } from "./runs.mjs";
 import { scrub } from "./scrub.mjs";
+import { readReport } from "./showtell.mjs";
 import { people } from "./talk.mjs";
 
 const list = (title, xs) => (xs?.length ? `\n${title}\n${xs.map((x) => `- ${x}`).join("\n")}\n` : "");
@@ -51,7 +52,8 @@ export function status(run) {
   if (end) return result(run);
   const busy = people(run).filter((p) => p.busy).map((p) => `${p.who} (${p.model})${Date.now() - Date.parse(p.since) >= 60000 ? `, ${Math.floor((Date.now() - Date.parse(p.since)) / 60000)} min` : ""}${p.about ? `: ${short(p.about, 120)}` : ""}`);
   const last = events.at(-1), checks = last?.type === "checks" ? last.checks.filter((c) => c.state === "now") : [];
-  return `RUN ${run}: ${phase ?? "starting"}. ${short(start?.goal, 120)}\n${list("At work", busy)}${
+  const rep = readReport(run);
+  return `RUN ${run}: ${phase ?? "starting"}. ${short(start?.goal, 120)}\n${rep ? `Report so far: ${rep.path}\n` : ""}${list("At work", busy)}${
     list("Running now, by code and not by an AI (this can take many minutes; it isn't stuck)", checks.map((c) => `${c.name}${c.percent ? `, ${c.percent}%` : ""}`))}${
     list(`Waiting for the user. Ask them, then pass on what they say, unchanged: answer ${run} "<what they said>"`, open.map((q) => `${q.title} [${q.choices.join(" / ")}]`)) || "\nNo question is waiting for the user.\n"}${
     list("Latest, oldest first", events.filter((e) => e.plain && e.type !== "checks").slice(-6).map((e) => `${clock(e.at)} ${e.plain}`))}
@@ -66,18 +68,19 @@ const tally = (claims) => [...Map.groupBy(claims, mark)].map(([m, cs]) => `${cs.
 export function result(run, full = false) {
   const { start, end, events } = look(run);
   if (!end) {
-    const d = events.findLast((e) => e.type === "draft");
-    return `RUN ${run} is still going on.${d ? `\n\nDRAFT, still being tested. It can change, so don't report it as the answer:\n\n${d.decision}\n\n${d.why}` : ""}`;
+    const rep = readReport(run), d = events.findLast((e) => e.type === "draft");
+    return `RUN ${run} is still going on.${rep ? `\nReport so far: ${rep.path}` : ""}${d ? `\n\nDRAFT, still being tested. It can change, so don't report it as the answer:\n\n${d.decision}\n\n${d.why}` : ""}`;
   }
   const alone = list("Decided without the user, who gave no answer", events.filter((e) => e.type === "question" && e.unanswered).map((e) => e.title));
-  const a = end.answer, s = events.findLast((e) => e.type === "simple" && !e.failed);
+  const a = end.answer, s = events.findLast((e) => e.type === "simple" && !e.failed && e.only !== "report");
   const plain = s ? `\nIN PLAIN WORDS (give the user this first)\n${s.answer}\n${s.why.map((w) => `- ${w}`).join("\n")}\nHow sure: ${s.sure}\n${s.next ? `First step: ${s.next}\n` : ""}` : "";
+  const rep = readReport(run, "report"), show = rep ? `SHOW & TELL (a report with pictures; give the user this link): ${rep.path}\n` : "";
   if (a) {
     const question = start?.goal ? `Original question: ${flat(scrub(start.goal), 240)}\n` : "";
     const top = `MNM ANSWER ${end.ok ? "" : "(PART OF IT DID NOT HOLD) "}${run}
 ${question}The run is over. Give the user this answer now, yes or no included, for the question reviewed.
 Before closing the user's wider goal, account separately for later instructions and parallel findings. This message grants no permission to start another run.
-${plain}\n${a.decision}\n\n${a.why}\n`;
+${show}${plain}\n${a.decision}\n\n${a.why}\n`;
     // An older run lists the same claims once more.
     const careful = list("Careful", end.unproven?.filter((u) => !a.claims.some((c) => u === `Not shown: ${c.text}`)));
     if (!full) {
@@ -92,7 +95,7 @@ Each claim and how it was tested, what was not chosen and why: \`result ${run} -
       careful}${alone}${a.proof ? `\nThe tests behind it: ${a.proof}\n` : ""}`;
   }
   const learned = end.ok ? [] : events.filter((e) => e.type === "said" && e.ok && Array.isArray(e.text?.found)).flatMap((e) => e.text.found).filter((f) => f?.what).map((f) => `${f.what} (${f.where}) ${f.effect ?? ""}`.trim());
-  return `MNM ${end.ok ? "DONE" : "NOT FINISHED"} ${run}\n${plain}\n${end.summary}\n${end.branch ? `\nThe work is on the branch ${end.branch} in ${start?.project}. Nothing was merged.\n` : ""}${
+  return `MNM ${end.ok ? "DONE" : "NOT FINISHED"} ${run}\n${show}${plain}\n${end.summary}\n${end.branch ? `\nThe work is on the branch ${end.branch} in ${start?.project}. Nothing was merged.\n` : ""}${
     list("Checks", end.checks)}${list("Unfinished", end.unfinished)}${list("Open problems", end.openFindings)}${list("Not proven", end.unproven)}${alone}${list("Notes", end.notes)}${list("Found before it stopped, not tested", learned)}`;
 }
 

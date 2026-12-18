@@ -77,6 +77,7 @@ export const picksNote = (role: string, usable: ReadonlyArray<{ readonly id: str
   return neon ? `MnM picks · suggests ${modelName(neon.id)} (medium)` : "MnM picks who";
 };
 export const SIMPLE_INFO: Info = { text: "A small AI says in a few plain sentences what came out, and chats answer the same way. The full answer stays one tap away. A few cents a job." };
+export const SHOW_INFO: Info = { text: "After a job, and after its long steps, MnM writes a short report: mostly pictures of what changed and why. Open it here, or ask your agent for it. At most one small AI call a job." };
 export const FREE_INFO: Info = { text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." };
 export const UPDATE_INFO: Info = { text: "A new version that passes its tests installs itself between jobs. If it fails, yours stays." };
 

@@ -32,7 +32,7 @@ export async function live({ agents = {}, reply = () => "Noted.", slow = 0, serv
   async function begin(r) {
     if (slow) await new Promise((ok) => setTimeout(ok, slow));
     if (r.status === "cancelled") return;
-    const play = script(agents);
+    const play = script({ explain: () => ({ answer: "Use A.", why: ["Fast."], sure: "Checked.", name: "Which one", how: "The council checked it.", left: [] }), ...agents });
     const t3 = install({
       replay: true,
       agents: async (c) => { if (held.has(c.name)) await new Promise((ok) => waiting.set(c.name, ok)); return play(c); },

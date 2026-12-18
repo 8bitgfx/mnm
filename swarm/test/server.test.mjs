@@ -264,3 +264,19 @@ test("a waiting panel: a panel that puts it in by itself is told so, an older on
   } finally { fs.rmSync(path.join(dir, "t3-next"), { recursive: true, force: true }); }
   assert.deepEqual([(await call("GET", "/api/health?v=2")).json.waiting, (await call("GET", "/api/health?v=2")).json.news], [false, null]);
 });
+
+test("report route validates run id and file name and returns 404 when missing", async () => {
+  const runs = path.join(dir, "runs");
+  fs.mkdirSync(runs, { recursive: true });
+  fs.writeFileSync(path.join(runs, "r-rep.jsonl"), '{"type":"start"}\n');
+  try {
+    assert.equal((await call("GET", "/api/runs/missing-run/report")).status, 404);
+    assert.equal((await call("GET", "/api/runs/BAD_ID/report")).status, 400);
+    assert.equal((await call("GET", "/api/runs/r-rep/report")).status, 404);
+    for (const bad of ["", "../x", "BAD", "a.b"]) {
+      assert.equal((await call("GET", `/api/runs/r-rep/report?file=${encodeURIComponent(bad)}`)).status, 400, bad);
+    }
+  } finally {
+    fs.rmSync(runs, { recursive: true, force: true });
+  }
+});

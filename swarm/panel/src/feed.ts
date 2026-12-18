@@ -2,6 +2,7 @@
 import type { Orb } from "./cast";
 import { plainLine, stateLabel } from "./plain";
 import type { SwarmEvent } from "./types";
+import { trimmed as str } from "./tidy";
 
 /** One thing somebody said or did. `i` is its place in the run, so each line keeps its key while new ones come in. */
 export interface Heard {
@@ -15,7 +16,6 @@ export interface Heard {
   readonly look: "working" | "done" | "failed" | "said" | "info";
 }
 
-const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 /** What one event says, or null when there is nothing worth a line. */
 export function heardOf(e: SwarmEvent, i: number): Heard | null {

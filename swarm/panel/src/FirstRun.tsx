@@ -1,6 +1,6 @@
 // The first-run screen: three short screens on what MnM is, then one choice at a time, each with a good answer already
 // picked. It takes the place of the swarm. The rules behind it are in tour.ts.
-import { CheckIcon, ChevronLeftIcon, CircleHelpIcon, HammerIcon, HeartHandshakeIcon, LightbulbIcon, MessageSquareTextIcon, RefreshCwIcon } from "lucide-react";
+import { CheckIcon, ChevronLeftIcon, CircleHelpIcon, HammerIcon, HeartHandshakeIcon, LightbulbIcon, MessageSquareTextIcon, PresentationIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { api } from "./api";
@@ -340,6 +340,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
               <Group name="For you" />
               <div className="m-list">
                 <Habit icon={<MessageSquareTextIcon className="lead" />} name="Explain it simply" says="Short, no jargon. Details are one tap away" on={config.simple !== false} onChange={(simple) => tap({ simple })} />
+                <Habit icon={<PresentationIcon className="lead" />} name="Show & Tell" says="A report in pictures: what changed, and why" on={config.showAndTell !== false} onChange={(showAndTell) => tap({ showAndTell })} />
                 <Habit icon={<CircleHelpIcon className="lead" />} name={ask.name} says="One at a time. No answer? Then the team decides" on={config.ask ?? true} onChange={(v) => tap(ask.set(v) as DeepPartial<SwarmConfig>)} />
                 <Habit icon={<RefreshCwIcon className="lead" />} name="Update by itself" says="New versions come in on their own" on={config.autoUpdate !== false} onChange={(autoUpdate) => tap({ autoUpdate })} />
               </div>
