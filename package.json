@@ -47,10 +47,11 @@
     "url": "https://github.com/8bitgfx/mnm.git"
   },
   "scripts": {
-    "test": "npm run test:skill && npm run test:swarm",
+    "test": "npm run test:skill && npm run test:swarm && npm run test:evil",
     "lint": "node bin/lint.mjs",
     "test:skill": "python -m tests",
     "test:swarm": "npm --prefix swarm test",
+    "test:evil": "node --test tests/evil/*.test.mjs",
     "build:panel": "npm --prefix swarm/panel run build",
     "doctor": "node bin/mnm.mjs doctor",
     "bump": "node bin/bump.mjs"

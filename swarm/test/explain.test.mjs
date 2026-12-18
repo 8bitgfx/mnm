@@ -1,5 +1,6 @@
 // The outcome in plain words: at the end of a run, later for one that had none, and never a reason for a run to fail.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { result } from "../mnm/follow.mjs";
 import { jsonLines, readText } from "../mnm/files.mjs";
@@ -64,4 +65,17 @@ test("workOf takes the last plan's parts and up to 20 finished or failed jobs wi
   assert.ok(!work.jobs.some((j) => j.label === "Still working"));
   assert.equal(outcomeOf({ summary: "s", ok: true, checks: [], unfinished: [], openFindings: [], unproven: [] }, work).work, work);
   assert.equal(outcomeOf({ answer: { decision: "d", why: "w", claims: [], rejected: [], unsure: [], next: [] }, unproven: [] }, work).work, undefined);
+});
+
+test("workOf and outcomeOf import cleanly without T3 globals", () => {
+  const url = new URL("../mnm/explain.mjs", import.meta.url).href;
+  const out = execFileSync(process.execPath, [
+    "--input-type=module",
+    "-e",
+    `import { workOf, outcomeOf } from ${JSON.stringify(url)}; console.log(JSON.stringify({ w: workOf([]), o: outcomeOf({ summary: "ok", ok: true, checks: [], unfinished: [], openFindings: [], unproven: [] }) }));`,
+  ], { encoding: "utf8" });
+  assert.deepEqual(JSON.parse(out), {
+    w: { parts: [], jobs: [] },
+    o: { summary: "ok", finished: true, checks: [], notDone: [], problems: [], notChecked: [] },
+  });
 });
