@@ -91,10 +91,10 @@ const WORDS = 40;
 const CODE_TALK = /\w\.(?:[cm]?[jt]sx?|py|rs|go|md|json|ya?ml|toml|sh|html|css|png|csv)\b|\w_\w|[<>=]=|[a-z]\w*\(|\w\/\w+\//;
 export const sayShorter = ({ question = "" }) => (CODE_TALK.test(question)
   ? `They would have to look that up to understand it. Ask the same thing in everyday words: say what it does, not what it is called in the code. One question, at most 25 words. The file, setting or number goes in where.
-Return tests, question, where, choices and weak, as before.`
+Return tests, question, where and weak, as before.`
   : question.split(/\s+/).length > WORDS || question.split("?").length > 2
   ? `That is too much at once: they can't answer it in one breath, and it argues your case for them. Which one small thing has to be granted first? Ask only that, in at most 25 words. Keep the rest for later turns.
-Return tests, question, choices and weak, as before.` : null);
+Return tests, question, where and weak, as before.` : null);
 
 /** The next turn, with the Lead. `last`: he has heard enough and only says what came to light. */
 export const why = ({ answer, last }) => `They answered:
