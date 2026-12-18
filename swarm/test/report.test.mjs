@@ -665,3 +665,61 @@ test("showtell writes nothing when showAndTell is off or when target folder cann
     else process.env.MNM_LONG_STEP = before;
   }
 });
+
+test("failed build without checks keeps visual >= text and pictures what failed", () => {
+  const rep = reportOf([
+    { at: at(0), type: "start", mode: "build", showAndTell: true, steps: ["plan", "build", "join", "test"], goal: "Build feature X" },
+    { at: at(0), type: "phase", phase: "plan" },
+    { at: at(1), type: "plan", summary: "One part", lanes: [{ id: "1-core", title: "Core", goal: "Implement X.", tasks: [{ id: "t1", title: "Write X", needs: [] }] }] },
+    { at: at(1), type: "phase", phase: "build" },
+    { at: at(3), type: "job", job: "1-core t1", lane: "1-core", label: "Write X", state: "failed", text: "Builder crashed." },
+    { at: at(4), type: "phase", phase: "done" },
+    { at: at(4), type: "simple", who: "Explainer", answer: "Nothing was built because the builder failed.", why: ["Builder crashed."], sure: "Not working.", changes: [], how: "One builder tried and failed.", left: ["Fix builder."] },
+    { at: at(4), type: "end", ok: false, summary: "All builders failed." },
+  ], { run: "fail-no-gates" });
+  checkInvariants(rep);
+  checkVisualRatio(rep);
+  assert.equal(rep.blocks.find((b) => b.title === "What is different now, and why"), undefined);
+  const pic = rep.blocks.find((b) => b.title === "What was asked for, and what happened");
+  assert.ok(pic && pic.kind === "flow");
+  assert.ok(pic.nodes.some((n) => n.label.startsWith("Asked for:")));
+  assert.ok(pic.nodes.some((n) => n.label === "Failed: Builder crashed." && n.state === "bad"));
+
+  // Even without lanes, jobs or checks, visual >= text holds
+  const bare = reportOf([
+    { at: at(0), type: "start", mode: "build", showAndTell: true, steps: ["plan", "build"], goal: "Build Y" },
+    { at: at(0), type: "phase", phase: "plan" },
+    { at: at(1), type: "phase", phase: "done" },
+    { at: at(1), type: "end", ok: false, summary: "Planning failed." },
+  ], { run: "fail-bare" });
+  checkInvariants(bare);
+  checkVisualRatio(bare);
+});
+
+test("costBars keeps high-token unpriced model when >6 models and notes omitted models", () => {
+  const spend = {
+    models: [
+      { model: "m-unknown", used: 1, tokens: 80000, cached: 0, usd: null, missing: 0 },
+      { model: "m-cheap", used: 1, tokens: 10000, cached: 0, usd: 0.12, missing: 0 },
+      { model: "m-dear", used: 2, tokens: 50000, cached: 0, usd: 3.45, missing: 0 },
+      { model: "m-4", used: 1, tokens: 10000, cached: 0, usd: 0.5, missing: 0 },
+      { model: "m-5", used: 1, tokens: 10000, cached: 0, usd: 0.4, missing: 0 },
+      { model: "m-6", used: 1, tokens: 10000, cached: 0, usd: 0.3, missing: 0 },
+      { model: "m-7", used: 1, tokens: 10000, cached: 0, usd: 0.01, missing: 0 },
+    ],
+    total: { tokens: 180000, usd: 4.78, priced: false },
+    missing: 0,
+  };
+  const rep = reportOf([
+    { at: at(0), type: "start", mode: "build", showAndTell: true, steps: ["plan", "build"], goal: "Many models" },
+    { at: at(0), type: "phase", phase: "build" },
+    { at: at(2), type: "end", ok: true, summary: "Done." },
+  ], { run: "cost-cap", spend });
+  const cost = rep.blocks.find((b) => b.kind === "bars" && b.title === "What it cost");
+  assert.ok(cost);
+  assert.equal(cost.items.length, 6);
+  assert.equal(cost.items[0].label, "m-dear");
+  assert.equal(cost.items.at(-1).label, "m-unknown");
+  assert.equal(cost.items.at(-1).say, "price unknown");
+  assert.match(cost.note, /6 of 7 models.*left out/);
+});
