@@ -110,7 +110,7 @@ async function start(args, mode) {
   if (SRC === path.join(home(), "app", "swarm")) await ui(["--background"]).catch(() => {});
   if (added) console.log(`Added ${added} to the projects in T3 Code. Agents can only work in those.`);
   console.log(`MNM RUN ${run} STARTED. The user can follow it in the MnM panel in T3 Code. The outcome: ${MNM} wait ${run}\nUntil it ends the question is open, so don't answer it for the user yourself. After that, do.`);
-  if (wake) console.log("This thread gets a message when it ends, and before that when it has a question for the user. So you can finish your turn.");
+  if (wake) console.log("This thread gets a message when it ends. Its questions for the user are asked in the MnM panel. So you can finish your turn.");
   if (waits) await wait([run]);
 }
 

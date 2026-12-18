@@ -1,5 +1,6 @@
 // When a job ends while the panel is open: a short chime, a notification and the sign for the confetti. Once per job.
-import { isNewEnd, outcomeOf, shouldNotify } from "./finish";
+// When a job asks the user something and they aren't looking: a notification, once per question. The chat isn't told.
+import { isNewEnd, newQuestion, outcomeOf, shouldNotify } from "./finish";
 import { reduceEvents } from "./reducer";
 import { resolveRunId, useInspectorData, useInspectorUi } from "./store";
 import { tidy } from "./tidy";
@@ -56,10 +57,46 @@ export function chime() {
   }
 }
 
+/** Questions already told about, in this window. */
+const told = new Set<string>();
+
+/** Shows a notification that opens this job in the panel when clicked. */
+function note(id: string, title: string, body: string, silent: boolean) {
+  try {
+    const shown = new Notification(title, { body, tag: `mnm ${id}`, silent });
+    shown.onclick = () => {
+      window.focus();
+      const { setOpen, selectRun } = useInspectorUi.getState();
+      setOpen(true);
+      // The newest isn't pinned, so the next job comes on screen by itself.
+      selectRun(useInspectorData.getState().runs[0]?.id === id ? null : id);
+      shown.close();
+    };
+  } catch {
+    // Some windows have no notifications.
+  }
+}
+
+/** Looking at this job right now, in the open panel of a window in front. */
+function looking(id: string) {
+  const ui = useInspectorUi.getState(), data = useInspectorData.getState();
+  const shown = resolveRunId(ui.selectedRun, data.runs, data.starting) === id;
+  return shown && ui.open && typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus();
+}
+
 let n = 0;
 /** Called with every streamed event, after the store has it. */
 export function onStreamed(id: string, raw: SwarmEvent) {
   const ui = useInspectorUi.getState(), data = useInspectorData.getState();
+  const asked = newQuestion(id, raw as { type?: string; state?: string; id?: string }, going, told);
+  if (asked) {
+    told.add(asked);
+    if (shouldNotify(ui.finish.notify, canNotify() && Notification.permission === "granted", looking(id))) {
+      const goal = data.runs.find((r) => r.id === id)?.goal ?? "";
+      note(id, "MnM has a question for you", String((raw as { title?: unknown }).title ?? goal), false);
+    }
+    return;
+  }
   if (!isNewEnd(id, raw.type, going, ui.celebrated)) return;
   going.delete(id);
   ui.celebrate(id);
@@ -68,7 +105,7 @@ export function onStreamed(id: string, raw: SwarmEvent) {
   const run = data.eventsRun === id ? data.run : reduceEvents([{ at: raw.at, type: "start", mode: end && "answer" in end && end.answer ? "plan" : "build", goal: summary?.goal ?? "" } as SwarmEvent, ...(end ? [end] : [])]);
   const { title, text, happy } = outcomeOf(run);
   const shown = resolveRunId(ui.selectedRun, data.runs, data.starting) === id;
-  const seen = shown && ui.open && typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus();
+  const seen = looking(id);
   const { confetti, sound, notify } = ui.finish;
   if (happy && sound) chime();
   if (happy && confetti && shown && ui.open) {
@@ -77,18 +114,5 @@ export function onStreamed(id: string, raw: SwarmEvent) {
     // Not seen in time, such as with the panel folded: it doesn't come later.
     setTimeout(() => useInspectorData.getState().party === party && useInspectorData.getState().setParty(null), 3000);
   }
-  if (!shouldNotify(notify, canNotify() && Notification.permission === "granted", seen)) return;
-  try {
-    const note = new Notification(title, { body: text, tag: `mnm ${id}`, silent: happy && sound });
-    note.onclick = () => {
-      window.focus();
-      const { setOpen, selectRun } = useInspectorUi.getState();
-      setOpen(true);
-      // The newest isn't pinned, so the next job comes on screen by itself.
-      selectRun(useInspectorData.getState().runs[0]?.id === id ? null : id);
-      note.close();
-    };
-  } catch {
-    // Some windows have no notifications.
-  }
+  if (shouldNotify(notify, canNotify() && Notification.permission === "granted", seen)) note(id, title, text, happy && sound);
 }
