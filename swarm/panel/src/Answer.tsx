@@ -6,6 +6,7 @@ import { api } from "./api";
 import { whyNotStarted } from "./failed";
 import { Fold } from "./Fold";
 import { GoOn } from "./GoOn";
+import { formatLead, withLead } from "./lead";
 import { showStarted } from "./live";
 import { roughly } from "./plain";
 import { elapsedSeconds, type RunState } from "./reducer";
@@ -25,7 +26,7 @@ const MARK = {
 const points = (title: string, xs: ReadonlyArray<string>) => (xs.length ? `\n${title}\n${xs.map((x) => `- ${x}`).join("\n")}\n` : "");
 /** The same as text, to paste elsewhere or to hand to the builders. */
 export const asText = (a: Decision) =>
-  `${a.decision}\n\n${a.why}\n${points("Stands on:", a.claims.map((c) => `${c.text} (${c.mark ?? MARK[c.state].label.toLowerCase()}: ${c.how})`))}${points("Not chosen:", a.rejected.map((r) => `${r.option}: ${r.why}`))}${points("Not shown:", a.unsure)}${points("Next:", a.next)}`;
+  `${withLead(a.decision, a.askedStatus, a.bestLead)}\n\n${a.why}${a.askedStatus ? `\nOutcome status: ${a.askedStatus}` : ""}${a.bestLead ? `\nPromising lead (${a.bestLead.strength}): ${formatLead(a.bestLead)}` : ""}\n${points("Stands on:", a.claims.map((c) => `${c.text} (${c.mark ?? MARK[c.state].label.toLowerCase()}: ${c.how})`))}${points("Not chosen:", a.rejected.map((r) => `${r.option}: ${r.why}`))}${points("Not shown:", a.unsure)}${points("Next:", a.next)}`;
 
 /** How far the reasons were checked, in one sentence. */
 export function sureness(claims: ReadonlyArray<Pick<Claim, "state">>): string {
@@ -85,7 +86,13 @@ function Full({ a }: { a: Decision }) {
   return (
     <>
       <section className="m-card m-rise" aria-label="The decision">
-        <Long className="m-q" lines={4}>{a.decision}</Long>
+        <Long className="m-q" lines={4}>{withLead(a.decision, a.askedStatus, a.bestLead)}</Long>
+        {a.bestLead ? (
+          <p className="m-first">
+            <small>Promising lead ({a.bestLead.strength})</small>
+            {formatLead(a.bestLead)}
+          </p>
+        ) : null}
       </section>
       <Sure claims={a.claims} />
       <div className="m-folds">
@@ -160,7 +167,7 @@ export function Answer({ answer, run, runId }: { answer: Decision; run: RunState
       {config ? <View config={config} /> : null}
       {simple ? (
         <>
-          <Simple run={run} runId={runId} short={answer.decision} />
+          <Simple run={run} runId={runId} short={withLead(answer.decision, answer.askedStatus, answer.bestLead)} />
           <Sure claims={answer.claims} />
         </>
       ) : (

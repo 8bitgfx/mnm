@@ -102,7 +102,52 @@ test("withLead and finalizeSimple enforce non-spin two-part headlines and handle
   );
   assert.equal(fin.askedStatus, "mixed");
   assert.equal(fin.bestLead.strength, "established");
-  assert.match(fin.answer, /^The main idea did not work; however, a established lead shows/);
+  assert.match(fin.answer, /^The main idea did not work; however, an established lead shows/);
+});
+
+test("withLead and finalizeSimple require failure/mixed before the lead, allow shared words when negated, handle abbreviations, and use 'an established'", () => {
+  const bestLead = {
+    finding: "Pages load faster on phones",
+    scope: "slow networks",
+    effect: "30% quicker",
+    strength: "suggestive",
+    verifyNext: "repeat the test with 100 phones",
+  };
+
+  // 1. First sentence without failure/mixed outcome before the lead must not be accepted as compliant.
+  const noFail = finalizeSimple(
+    { answer: "On phones, a suggestive lead shows pages load faster; next, repeat the test with 100 phones.", why: [], sure: "s" },
+    { decision: "The cache did not help overall.", askedStatus: "failed", bestLead },
+  );
+  assert.match(noFail.answer, /^The cache did not help overall; however, a suggestive lead shows Pages load faster on phones/);
+  const goodNews = withLead("Good news: it works, with a suggestive lead that the new cache speeds up phones; next, repeat it with 100 phones.", "failed", bestLead);
+  assert.match(goodNews, /^The main idea failed; however, a suggestive lead shows/);
+
+  // 2. Action-only head ("Keep the setup...") does not state the failure, so it falls back rather than hiding the failure.
+  const keepOnly = finalizeSimple(
+    { answer: "Keep the setup you have.", why: [], sure: "s" },
+    { decision: "Keep the setup you have.", askedStatus: "failed", bestLead },
+  );
+  assert.match(keepOnly.answer, /^The main idea failed; however, a suggestive lead shows Pages load faster on phones/);
+  const keepFirst = withLead("Keep the current setup. The test failed.", "failed", bestLead);
+  assert.match(keepFirst, /^The main idea failed; however, a suggestive lead shows .*\. The test failed\.$/);
+
+  // 3. Failure sentence sharing finding words is kept intact when it states the failure first.
+  const sharedWords = "The cache did not make pages load faster overall, but a suggestive lead shows 30% quicker pages on phones; next, repeat the test with 100 phones. Keep the old one.";
+  assert.equal(
+    finalizeSimple({ answer: sharedWords, why: [], sure: "s" }, { decision: "The cache did not make pages load faster overall. Keep the old one.", askedStatus: "failed", bestLead }).answer,
+    sharedWords,
+  );
+
+  // 5. Abbreviations like vs. and e.g. do not split the first sentence.
+  const vsRes = finalizeSimple({ answer: "The new plan vs. the old one made no difference. Keep the old one.", why: [], sure: "s" }, { decision: "No difference.", askedStatus: "failed", bestLead });
+  assert.match(vsRes.answer, /^The new plan vs\. the old one made no difference; however, a suggestive lead shows .*\. Keep the old one\.$/);
+  const egRes = finalizeSimple({ answer: "Storing pages, e.g. in memory, did not help.", why: [], sure: "s" }, { decision: "Did not help.", askedStatus: "failed", bestLead });
+  assert.match(egRes.answer, /^Storing pages, e\.g\. in memory, did not help; however, a suggestive lead shows .*\.$/);
+
+  // 7. Established lead uses "an established lead" and keeps negated "could not be established" heads.
+  const est = withLead("It could not be established that storing pages helps. Keep the old way.", "failed", { ...bestLead, strength: "established" });
+  assert.match(est, /^It could not be established that storing pages helps; however, an established lead shows .*\. Keep the old way\.$/);
 });
 
 test("live mixed-evidence plan run preserves askedStatus, bestLead, notes, and non-spin headline end-to-end", async () => {
@@ -187,7 +232,7 @@ test("replay via explainLater preserves askedStatus, bestLead, notes, and score 
   assert.match(planBrief, /"askedStatus":"mixed"/);
   const planSimple = of(planRun).at(-1);
   assert.equal(planSimple.askedStatus, "mixed");
-  assert.match(planSimple.answer, /^Do not ship schema v2; however, a established lead shows index hint halved query time.*next check: check write amplification on bulk inserts\./);
+  assert.match(planSimple.answer, /^Do not ship schema v2; however, an established lead shows index hint halved query time.*next check: check write amplification on bulk inserts\./);
 
   // Build replay
   const buildFirst = await swarm({}, answers, { config: { simple: false } });

@@ -201,6 +201,8 @@ export interface EndEvent extends Base {
   readonly notes?: unknown;
   /** Only in plan mode. */
   readonly answer?: Answer;
+  readonly askedStatus?: AskedStatus;
+  readonly bestLead?: BestLead;
 }
 /** The outcome in plain words. `failed`: no AI could write it. */
 export interface SimpleEvent extends Base {
@@ -210,6 +212,8 @@ export interface SimpleEvent extends Base {
   readonly why?: ReadonlyArray<string>;
   readonly sure?: string;
   readonly next?: string;
+  readonly askedStatus?: AskedStatus;
+  readonly bestLead?: BestLead;
 }
 /** What all the AIs on one model used together. */
 export interface ModelSpend {
@@ -241,6 +245,15 @@ export interface Spend {
   /** Turns nobody counted. */
   readonly missing: number;
 }
+export type AskedStatus = "supported" | "mixed" | "failed";
+export type LeadStrength = "established" | "suggestive" | "thin";
+export interface BestLead {
+  readonly finding: string;
+  readonly scope: string;
+  readonly effect: string;
+  readonly strength: LeadStrength;
+  readonly verifyNext: string;
+}
 export interface Answer {
   readonly decision: string;
   readonly why: string;
@@ -248,6 +261,8 @@ export interface Answer {
   readonly rejected: ReadonlyArray<{ readonly option: string; readonly why: string }>;
   readonly unsure: ReadonlyArray<string>;
   readonly next: ReadonlyArray<string>;
+  readonly askedStatus?: AskedStatus;
+  readonly bestLead?: BestLead;
 }
 /** The user, or their agent, told the team something. `to` is a name or "all". */
 export interface SteerEvent extends Base {
