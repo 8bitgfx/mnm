@@ -349,8 +349,8 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     if (typeof text !== "string" || !text.trim() || text.length > 5000) fail(400, "text must be a non-empty string");
     if (typeof to !== "string" || !to || to.length > 200) fail(400, "to must be a name, or all");
     const asks = waitingFor(readEvents(id)); // 404 when there is no such run
-    // What the user says to the Questioner while he waits for an answer is the answer. They shouldn't have to say it twice.
-    if (asks && to.toLowerCase() === "questioner" && text.trim().length <= 2000) {
+    // What the user says to whoever asked an open question is the answer. They shouldn't have to say it twice.
+    if (asks && to.toLowerCase() === (asks.who ?? "Questioner").toLowerCase() && text.trim().length <= 2000) {
       keep(id, USER, text.trim(), always === true, asks.title);
       await deliver(t3Run(id), asks.wait, OWN_WORDS, text.trim());
       return send(res, 202, { ok: true, answered: asks.wait });
