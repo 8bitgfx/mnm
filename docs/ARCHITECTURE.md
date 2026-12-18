@@ -100,8 +100,8 @@ Good to know before you edit:
 - **`swarm/mnm/` stays flat.** Install copies it file by file into a folder next to the workflow, and points the workflow at that.
 - **Code decides, agents advise.** Merging, checking, scoring and "done" are never left to an AI.
 - **The panel inside T3 Code comes twice.** The quick one is T3 Code's own frontend, copied on the user's computer, with `panel.html` added: seconds. The full one is built from T3 Code's source in the background: it also sees T3's threads and wakes the server. `~/.mnm/t3-panel.json` says which is there. Never put a ready-made frontend online: T3 Code's trademark policy doesn't allow copies with its name and logo.
-- **T3 Code reloads its window when its frontend changes.** So an update leaves the new one in `~/.mnm/t3-next` until T3 Code closes or opens.
-- **Three copies run on a computer:** the workflow in `~/.t3/workflows`, the server in `~/.mnm/app`, the panel inside T3 Code. `mnm swarm setup` updates all three; then restart T3 Code. `update.mjs` runs that same setup by itself.
+- **T3 Code reloads its window when its frontend's `index.html` changes.** A reload, not a restart: its server, chats and drafts and MnM's jobs go on. So an update leaves the new panel in `~/.mnm/t3-next`, and the panel puts it in place at the user's first pause (`panel/src/autoshow.ts`, or the "Show it now" button), or when T3 Code closes or opens. `t3-shown.json` and T3's `renderer-history.ndjson` (a `dom-ready` after it) tell `doctor` whether the window really reloaded.
+- **Three copies run on a computer:** the workflow in `~/.t3/workflows`, the server in `~/.mnm/app`, the panel inside T3 Code. `mnm swarm setup` updates all three, and nothing needs a restart of T3 Code: it reloads workflows when their folder changes, the server replaces itself, and the panel comes in as above. `update.mjs` runs that same setup by itself.
 
 ## Research skill
 

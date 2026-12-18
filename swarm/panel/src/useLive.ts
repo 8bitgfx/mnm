@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import { useAutoShow } from "./autoshow";
 import { keepComputers } from "./computer";
 import { loadActiveRun, refreshFirstRun, refreshModels, startLive } from "./live";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
@@ -15,6 +16,7 @@ export function useLive() {
   useMountEffect(() => keepComputers());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one stream, from the server the panel shows now
   useEffect(() => startLive(), [base]);
+  useAutoShow();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the run the panel should show
   useEffect(() => {
     if (up && active !== null && active !== shown) void loadActiveRun().catch(() => {});

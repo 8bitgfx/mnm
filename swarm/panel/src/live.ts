@@ -100,7 +100,7 @@ export function startLive(): () => void {
     healthTimer = null;
     const h = await api.health(base()).catch(() => null);
     if (stopped || !h) return;
-    data().setVersion(h.version ?? null, h.news ?? null);
+    data().setVersion(h.version ?? null, h.news ?? null, h.waiting === true);
     data().setWorkflows(h.workflows ?? null);
     if (h.workflows === false) healthTimer = setTimeout(() => void hear(), 2000);
   };

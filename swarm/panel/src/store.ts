@@ -152,6 +152,8 @@ interface DataState {
   workflows: boolean | null;
   /** What there is to say about updates, if anything. */
   news: string | null;
+  /** A new panel waits to be put in place, which reloads T3 Code's window (autoshow.ts). */
+  waiting: boolean;
   runs: RunSummary[];
   /** The jobs of the other computers, by computer ("" is this one), from a cheap look now and then. */
   lists: Readonly<Record<string, ReadonlyArray<RunSummary>>>;
@@ -175,7 +177,7 @@ interface DataState {
   /** Turns the panel to another server: puts back what it showed of that one before, or nothing. Returns what it showed of this one. */
   swap: (back: Partial<DataState> | undefined) => Partial<DataState>;
   setWaking: (w: boolean) => void;
-  setVersion: (version: string | null, news: string | null) => void;
+  setVersion: (version: string | null, news: string | null, waiting?: boolean) => void;
   setWorkflows: (on: boolean | null) => void;
   setRuns: (runs: RunSummary[]) => void;
   setStarting: (id: string | null) => void;
@@ -197,6 +199,7 @@ const NOTHING = {
   version: null,
   workflows: null,
   news: null,
+  waiting: false,
   runs: [],
   listed: false,
   starting: null,
@@ -224,7 +227,7 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   setParty: (party) => set({ party }),
   setServer: (server) => set(server === "up" ? { server, waking: false } : { server }),
   setWaking: (waking) => set({ waking }),
-  setVersion: (version, news) => set({ version, news }),
+  setVersion: (version, news, waiting = false) => set({ version, news, waiting }),
   setWorkflows: (workflows) => set({ workflows }),
   setRuns: (runs) => set({ runs, listed: true }),
   setStarting: (starting) => set({ starting }),
