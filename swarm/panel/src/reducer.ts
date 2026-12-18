@@ -19,6 +19,8 @@ export interface Question {
   readonly id: string;
   readonly wait: string | null;
   readonly title: string;
+  /** Where things stand and why it matters. */
+  readonly context: string | null;
   readonly choices: ReadonlyArray<{ readonly value: string; readonly label: string }>;
   readonly open: boolean;
   readonly choice: string | null;
@@ -218,6 +220,7 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
             id: e.id,
             wait: str(e.wait) ?? old?.wait ?? null,
             title: str(e.title) ?? old?.title ?? "A question",
+            context: str(e.context) ?? old?.context ?? null,
             choices: choices.length > 0 ? choices : (old?.choices ?? []),
             open: !answered,
             choice: str(e.choice) ?? old?.choice ?? null,
