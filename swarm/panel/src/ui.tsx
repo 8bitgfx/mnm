@@ -33,7 +33,7 @@ export const STEPS = [
 /** The steps of this kind of run: in plan mode nothing is built. */
 export const stepsOf = (value: Progress) => STEPS.filter((s) => value[s.key] !== null);
 
-const R = 14.5;
+export const R = 14.5;
 const point = (deg: number) => {
   const a = ((deg - 90) * Math.PI) / 180;
   return `${50 + R * Math.cos(a)} ${50 + R * Math.sin(a)}`;
@@ -67,8 +67,6 @@ export function Ring({ value, width = 3.6 }: { value: Progress; width?: number }
   );
 }
 
-/** A thin line that goes around outside the ring while code runs the checks. */
-export const Scan = () => <circle className="m-scan" cx={50} cy={50} r={R + 3.2} pathLength={100} strokeDasharray="16 84" />;
 
 /** The MnM mark (brand/mark.svg) in the middle of the ring while nothing runs. */
 export function Mark({ on }: { on: boolean }) {

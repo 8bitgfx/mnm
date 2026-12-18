@@ -39,10 +39,12 @@ import * as Shape from "./mnm/schemas.mjs";
 import { FIRST, FOLDER, folder, isOn, share } from "./mnm/share.mjs";
 import { loadBenchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
 import { sketch } from "./mnm/sketch.mjs";
+import { expected, notComing } from "./mnm/team.mjs";
 import { t3Async } from "./mnm/t3.mjs";
 import { OWN_WORDS, told, YOU_DECIDE } from "./mnm/talk.mjs";
 import { wrote } from "./mnm/thread.mjs";
 import { ready } from "./mnm/tools.mjs";
+import { mayAsk } from "./mnm/userask.mjs";
 import { wake } from "./mnm/wake.mjs";
 
 const { workflow, agent, ask, sleep, step, title, stop } = T3;
@@ -104,9 +106,11 @@ const swarm = Effect.fn(function* (payload, run) {
     N.write(repo.root, { kind: "goal", text: goal, by: byAgent ? "the user's agent" : "the user", run: id, proven: !byAgent });
     const d = detect(repo.main.dir);
     log({
-      type: "start", goal, version: version(), mode: config.mode, ...(straight && { straight: true }), project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id, ...(payload.wake && { wake: payload.wake }),
+      type: "start", goal, version: version(), mode: config.mode, ...(straight && { straight: true }), project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id, ...(payload.wake && { wake: payload.wake }), ...(payload.thread && { thread: payload.thread }),
       // The stages this run will go through, so that progress counts real ones. Straight to build asks nothing.
       steps: planning ? ["questions", "plan", "review"] : [...(straight ? [] : ["questions"]), "plan", "build", "join", "test", ...(config.review ? ["review"] : [])],
+      // Who will take part, so that the panel seats them from the start and nobody wonders where they are.
+      team: expected(config),
       plain: planning ? `Started. The council only thinks and tests; your files stay untouched${isOn(repo.root) ? `, apart from its notes in ${FOLDER}` : ""}.`
         : `Started${straight ? " straight to build: one plan, one strong worker, then the checks and a review" : ""}. Your own files stay untouched; the work happens in a copy.`,
     });
@@ -268,11 +272,19 @@ const swarm = Effect.fn(function* (payload, run) {
 
   /** Questions nobody answered. What the result takes for granted there has to be said. */
   const unheard = [];
-  /** Null when nobody answered in time or the user left it to us. */
-  const askUser = Effect.fn(function* (wait, question, options) {
+  /**
+   * Null when nobody answered in time or the user left it to us. `context`: where things stand, for a user who saw none of the work.
+   * `only`: why only the user can answer (see ONLY_USER in mnm/userask.mjs). Without one the team answers it, and the user isn't bothered.
+   */
+  const askUser = Effect.fn(function* (wait, question, options, { context, only } = {}) {
     if (!config.ask) return null;
+    const theirs = mayAsk({ question, only });
+    if (theirs) {
+      notes.push(theirs);
+      return null;
+    }
     const choices = [...new Set(options)];
-    const e = { type: "question", id: slug(wait), wait, title: question, choices, timeout: config.askTimeout };
+    const e = { type: "question", id: slug(wait), wait, title: question, ...(context?.trim() && { context: context.trim() }), choices, timeout: config.askTimeout };
     // It is asked in the panel only: the chat that started the job is the user's own, not MnM's.
     if (!config.away) yield* code(`open ${wait}`, async () => log({ ...e, state: "open", plain: `Question for you: ${question}` }));
     const a = config.away ? null : Option.getOrNull(yield* ask(wait, { title: question, choices, timeout: config.askTimeout }));
@@ -299,7 +311,7 @@ const swarm = Effect.fn(function* (payload, run) {
     let turn = config.ask ? yield* read("questioner", "manager", "Questioner", B.questioner(goal, config.mode === "plan"), Shape.Ask, o) : null;
     for (let n = 1; n <= TURNS.user && turn?.value?.question; n++) {
       const { question, choices = [] } = turn.value;
-      const a = yield* askUser(`question ${n}`, question, [...choices.slice(0, 3), OWN_WORDS, YOU_DECIDE]);
+      const a = yield* askUser(`question ${n}`, question, [...choices.slice(0, 3), OWN_WORDS, YOU_DECIDE], { only: "preference" });
       const answer = a && `${a.choice}${a.reason ? ` (${a.reason})` : ""}`;
       said.push({ question, answer });
       if (!a) break;
@@ -454,13 +466,17 @@ const swarm = Effect.fn(function* (payload, run) {
     const s = yield* read("scout", "worker", "Scout", B.scout(goal, false, elsewhere), Shape.Found, { need: "search", avoid: others, timeout: "15 minutes", keep: (v) => E.sources(v, goal) });
     const no = s.value?.dealbreaker;
     const a = no
-      ? yield* askUser("go anyway", `The Scout says this won't work or already exists: ${no} Build it anyway?`, ["Build it anyway", "Stop"])
+      ? yield* askUser("go anyway", `${no} Build it anyway?`, ["Build it anyway", "Stop"], {
+        only: "priority", context: "Before anything is built, one of the team looked for work that already exists. It found a reason this may not work, or may be done already.",
+      })
       : null;
     // Nothing new is downloaded unless the user says yes.
     const offers = a?.choice === "Stop" ? [] : (s.value?.tools ?? []).filter((t) => /^https:\/\//.test(t.url)).slice(0, 2)
       .map((t) => ({ name: N.flat(t.name, 60), url: N.flat(t.url, 200), why: N.flat(t.why, 200), install: N.flat(t.install, 200) }));
     const said = yield* all(offers.map((t, i) =>
-      askUser(`tool ${i + 1}`, `${t.name} would really help here. ${t.why} Can we download and use it? ${t.url}`, [USE_IT, "No, do without"])));
+      askUser(`tool ${i + 1}`, `${t.name} would really help here. ${t.why} Can we download and use it? ${t.url}`, [USE_IT, "No, do without"], {
+        only: "permission", context: "While looking around before the work starts, the team found a free tool that could help. Nothing is downloaded without your yes.",
+      })));
     const tools = offers.filter((_, i) => said[i]?.choice === USE_IT)
       .map((t) => `Use ${t.name} (${t.url}). They allowed the download. Install it in the project with: ${t.install}`);
     return { ...s, tools, stop: a?.choice === "Stop" ? no : "" };
@@ -532,7 +548,7 @@ const swarm = Effect.fn(function* (payload, run) {
     // The draft doesn't wait for the talk with the user. What they said reaches the Lead when both are done.
     const [talked, council] = yield* Effect.all([talk, Effect.gen(function* () {
       const { size, search, why } = yield* dispatch;
-      yield* phase("plan", `This looks like a ${size} job. ${why}`, { size, why });
+      yield* phase("plan", `This looks like a ${size} job. ${why}`, { size, why, skip: notComing(config, { size, search }) });
       return { ...(yield* planning(size, search)), size };
     })], { concurrency: 2 });
     const { size, lead, scout } = council, points = [...talked.points];
@@ -738,7 +754,7 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   yield* title(`Building: ${clip(plan.summary, 100)}`);
-  yield* phase("build", `Building ${count(lanes.length, "part")}${hidden ? ", while someone else writes hidden tests" : ""}.`);
+  yield* phase("build", `Building ${count(lanes.length, "part")}${hidden ? ", while someone else writes hidden tests" : ""}.`, hidden ? {} : { skip: ["Harsh test writer"] });
   // ===== 4. Join: put the parts together. It doesn't wait for the hidden tests =====
 
   /** Returns every part's results, and what is still missing after another try. */
@@ -819,7 +835,7 @@ const swarm = Effect.fn(function* (payload, run) {
       const bad = g.results.filter((r) => !r.ok && !r.known).map((r) => r.name).join(", ");
       log({
         type: "gate", name, ok: g.ok,
-        results: g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.reused && { reused: true }), ...(r.cmd && { cmd: r.cmd }), ...(r.skipped && { skipped: r.skipped }), ...(r.excused && { excused: r.excused.slice(0, 10) }), ...(r.failing && { failing: r.failing.slice(0, 10) }) })),
+        results: g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.reused && { reused: true }), ...(r.cmd && { cmd: r.cmd }), ...(r.skipped && { skipped: r.skipped }), ...(r.counts && { counts: r.counts }), ...(r.excused && { excused: r.excused.slice(0, 10) }), ...(r.failing && { failing: r.failing.slice(0, 10) }) })),
         ...(g.ok ? {} : { problem: clip(failures(g), 2000) }),
         plain: g.ok ? "All automatic checks passed." : `Not passing yet: ${bad}.`,
       });

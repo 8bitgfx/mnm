@@ -1,7 +1,7 @@
 // Development fixture: speaks the SWARM-API.md contract on 127.0.0.1:47821 with canned data.
 // FRESH=1 is a computer where nobody has used MnM: the first-run screen shows. Workflows goes on after WORKFLOWS ms.
-// Run: PORT=47822 SCENE=ask node swarm/panel/dev/mock-server.mjs   (SCENE: idle, plan, build, ask, done, failed, asking, deciding, decided)
-// CROWD=25 STAGE=build|late|over is a run with that many AIs.
+// Run: PORT=47822 SCENE=ask node swarm/panel/dev/mock-server.mjs   (SCENE: idle, plan, build, ask, done, proof, failed, asking, deciding, decided)
+// CROWD=25 STAGE=build|late|over is a run with that many AIs. PORT=0 takes any free port.
 // VERSION: current (the default), newer, unknown or mixed is what Settings finds. REFUSE="text" refuses every new job with that text.
 import fs from "node:fs";
 import http from "node:http";
@@ -84,8 +84,37 @@ const decided = [
 // SIMPLE=off: nobody has put it in plain words yet.
 const simple = { at: t(119), type: "simple", who: "Explainer", answer: "Keep the last 64 batches in memory, and stop saving them to disk.", why: ["Waiting for the disk took most of the time.", "64 fit in memory with room to spare."], sure: "Two of three reasons were double-checked.", next: "Add the memory cache to the loader." };
 if (process.env.SIMPLE !== "off") decided.splice(-1, 0, simple);
+// SCENE=proof: a finished build whose checks took three rounds, with a part that failed once and a hidden test the Judge dropped.
+const LOG = "> shop@1.0.0 test\n> node --test\n\n✔ login works (12ms)\n✖ reset link expires after use (8ms)\nℹ tests 48\nℹ pass 46\nℹ fail 2";
+const rounds = [
+  { at: t(150), type: "job", job: "m2", lane: "mail", label: "Retry mailer on 5xx", model: D, state: "retrying", step: "m2 0", checks: [{ name: "lint", ok: true }, { name: "test", ok: false }],
+    text: "### test failed\nThese are new since this work started:\ntest_mail_is_sent_again (tests.test_mail.TestMail.test_mail_is_sent_again)\n\n" + LOG },
+  { at: t(170), type: "job", job: "m2", lane: "mail", label: "Retry mailer on 5xx", model: S5, state: "done", step: "m2 1", seconds: 80, checks: [{ name: "lint", ok: true }, { name: "test", ok: true }],
+    text: "The mailer now tries again **twice** when the mail server is busy, and gives up after that.\n\n- Added `retry()` to src/mail.ts\n- Two new tests" },
+  { at: t(200), type: "gate", name: "build", ok: false, plain: "Not passing yet: test, harsh tests.", results: [
+    { name: "lint", ok: true, cmd: "npm run lint" }, { name: "types", ok: true, cmd: "npm run typecheck" }, { name: "build", ok: true, cmd: "npm run build" },
+    { name: "test", ok: false, cmd: "npm test", failing: ["tests.test_reset.TestReset.test_link_expires_after_use", "reset form shows an error for an unknown email"], counts: { passed: 46, failed: 2 } },
+    { name: "harsh tests", ok: false, cmd: "node --test tests/evil", failing: ["tests/evil/p3-reset-link-reused.test.mjs", "tests/evil/p7-login-locks-after-five.test.mjs"], counts: { passed: 8, failed: 2 } }],
+    problem: "### test failed (npm test)\nThese are new since this work started:\ntest_link_expires_after_use (tests.test_reset.TestReset.test_link_expires_after_use)\n\n" + LOG + "\n\n### harsh tests failed (node --test tests/evil)\n✖ tests/evil/p3-reset-link-reused.test.mjs" },
+  { at: t(230), type: "job", job: "repair build1", lane: "council", label: "Fix failing checks", model: S5, state: "done", step: "repair build1 0", seconds: 120, text: "A used reset link is now refused, and the form names an unknown email." },
+  { at: t(250), type: "gate", name: "build1", ok: false, plain: "Not passing yet: harsh tests.", results: [
+    { name: "lint", ok: true, cmd: "npm run lint", reused: true }, { name: "types", ok: true, cmd: "npm run typecheck", reused: true }, { name: "build", ok: true, cmd: "npm run build" },
+    { name: "test", ok: true, cmd: "npm test", counts: { passed: 50, failed: 0 } },
+    { name: "harsh tests", ok: false, cmd: "node --test tests/evil", failing: ["tests/evil/p7-login-locks-after-five.test.mjs"], counts: { passed: 9, failed: 1 } }],
+    problem: "### harsh tests failed (node --test tests/evil)\n✖ tests/evil/p7-login-locks-after-five.test.mjs\nExpected status 423, got 401" },
+  { at: t(280), type: "gate", name: "build2", ok: true, plain: "All automatic checks passed.", results: [
+    { name: "lint", ok: true, cmd: "npm run lint", reused: true }, { name: "types", ok: true, cmd: "npm run typecheck", reused: true }, { name: "build", ok: true, cmd: "npm run build", reused: true },
+    { name: "test", ok: true, cmd: "npm test", counts: { passed: 50, failed: 0 }, reused: true },
+    { name: "harsh tests", ok: true, cmd: "node --test tests/evil", excused: ["tests/evil/p7-login-locks-after-five.test.mjs"], counts: { passed: 9, failed: 0 } }] },
+];
+if (process.env.SCENE === "proof") {
+  const i = script.findIndex(([, e]) => e.type === "gate");
+  script.splice(i, 1, ...rounds.map((e) => ["done", e]));
+  script.push(["done", { at: t(313), type: "end", ok: true, branch: "mnm/email-login", summary: "Done", unfinished: [], openFindings: [], droppedTests: ["tests/evil/p7-login-locks-after-five.test.mjs: it expects a lock after five tries, and the goal says ten"], plain: "All done." }]);
+  script.splice(script.findIndex(([, e]) => e.type === "end"), 1);
+}
 const SCENES = ["idle", "plan", "ask", "build", "done"];
-const scene = SCENES.indexOf(process.env.SCENE ?? "build");
+const scene = SCENES.indexOf(process.env.SCENE === "proof" ? "done" : (process.env.SCENE ?? "build"));
 const fresh = !!process.env.FRESH, began = Date.now(), set = new Set();
 let scoresKey = false;
 const events = process.env.CROWD ? crowd(Number(process.env.CROWD), process.env.STAGE) : fresh ? [] : process.env.SCENE === "asking" ? [...planMode.slice(0, 5), { at: t(62), type: "thinking", who: "Lead", model: O, step: "answer 1" }] : process.env.SCENE === "deciding" ? planMode : process.env.SCENE === "decided" ? [...planMode, ...decided] : process.env.SCENE === "failed" ? [...planMode.slice(0, 5), { at: t(70), type: "end", ok: false, outcome: "failed", branch: "", summary: "No answer: Claude and Codex both stopped halfway, and nobody else may lead." }] : script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
@@ -112,6 +141,8 @@ const OLD = "1f3a9c27d0".padEnd(40, "0"), NEW = "9b21e07f44".padEnd(40, "0"), VE
 let update = { commit: VERSION === "unknown" ? null : OLD, installedAt: t(0), clean: VERSION !== "mixed", installing: false, current: false, newer: null, why: null, failed: false, ...(VERSION === "unknown" && { fix: "npx -y github:8bitgfx/mnm swarm setup" }) };
 let sharing = { on: false, there: 3 };
 let rules = [{ id: "n_1", text: "Always ask before you add a package" }];
+// CHECKS=1: code runs the checks right now.
+if (process.env.CHECKS) events.push({ at: t(98), type: "checks", name: "build", checks: [{ name: "types", state: "ok" }, { name: "test", state: "now", percent: 40 }, { name: "lint", state: "wait" }] });
 // SCENE=build with STILL=limit or STILL="gave up" shows a run that stands still.
 if (process.env.STILL === "limit") events.push({ at: t(99), type: "wait", state: "waiting", why: "limit", until: t(999), plain: "Waiting for Claude's limit, continues at 14:00." });
 if (process.env.STILL === "gave up") events.push({ at: t(99), type: "wait", state: "gave up", plain: "MnM tried to go on 3 times and it didn't help, so this run stands still. The reason: the provider cache is missing" });
@@ -180,4 +211,4 @@ http.createServer((req, res) => {
     if (p === "/api/runs" && req.method === "POST") return json({ ok: true }, 202);
     json({ error: "Not found" }, 404);
   });
-}).listen(PORT, "127.0.0.1", () => console.log(`fixture on http://127.0.0.1:${PORT}`));
+}).listen(PORT, "127.0.0.1", function () { console.log(`fixture on http://127.0.0.1:${this.address().port}`); });

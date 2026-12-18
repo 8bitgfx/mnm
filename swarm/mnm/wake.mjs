@@ -12,7 +12,8 @@ const send = async (thread, text, t3) => { if (isThread(thread)) await t3(["thre
 /** One message for each run, with the outcome in it. */
 export async function wake(thread, run, t3 = t3Async) {
   const { end } = look(run);
-  await send(thread, `run ${run} ${end?.outcome ? "stopped" : "ended"}.\n\n${clip(result(run), 5000)}`, t3);
+  const text = result(run), more = text.length > 5000 ? `\n… Read the rest before reporting: result ${run} --full` : "";
+  await send(thread, `run ${run} ${end?.outcome ? "stopped" : "ended"}.\n\n${clip(text, 5000 - more.length)}${more}`, t3);
 }
 
 /** T3 Code paused it, and MnM could not set it going again. */

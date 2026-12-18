@@ -7,6 +7,7 @@ import { lookAround, showJob } from "./computer";
 import { folderName, useHost } from "./host";
 import { byDay, find, HERE, same, useJobs, type Job } from "./joblist";
 import { refreshRuns } from "./live";
+import { jobName } from "./name";
 import { Sheet } from "./Sheet";
 import { useMountEffect } from "./useMountEffect";
 
@@ -26,7 +27,7 @@ function Row({ r, on, computer, onPick }: { r: Job; on: boolean; computer: strin
         {!r.endedAt ? null : r.ok ? <CheckIcon /> : <XIcon />}
       </span>
       <span className="grow">
-        <span className="m-one">{r.goal || "Untitled"}</span>
+        <span className="m-one">{jobName(r.goal) || "Untitled"}</span>
         <small className="m-one">{[time(r.startedAt), computer, r.project ? folderName(r.project) : ""].filter(Boolean).join(" · ")}</small>
       </span>
       <ChevronRightIcon className="chev" />

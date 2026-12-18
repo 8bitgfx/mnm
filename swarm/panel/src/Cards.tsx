@@ -46,6 +46,7 @@ function Ask({ q, runId }: { q: Question; runId: string }) {
   const say = () => void (words.trim() && answer(OWN_WORDS, words.trim()));
   return (
     <section className="m-card m-ask m-rise" aria-label="Question for you" ref={intoView}>
+      {q.context ? <p className="m-sub" style={{ marginBottom: 6 }}>{q.context}</p> : null}
       <p className="m-q">{q.title}</p>
       <p className="m-sub" role="status" style={{ marginTop: 6 }}>{sent ? "Sent. The team goes on with it." : `No answer in ${q.timeout ?? usual ?? "time"}? Then the team decides.`}</p>
       <div className="m-stackv">
@@ -192,6 +193,8 @@ export function News(props: {
   events: ReadonlyArray<SwarmEvent>;
   runId: string;
   onIssues: () => void;
+  /** The live view under the stage already says who does what: then the latest line isn't said again here. */
+  live?: boolean;
 }) {
   const { run, events } = props;
   if (run.end?.answer) return <Answer key={props.runId} answer={run.end.answer} run={run} runId={props.runId} />;
@@ -219,6 +222,7 @@ export function News(props: {
   if (first) return <Ask key={first.id} q={first} runId={props.runId} />;
   if (run.checking) return <Checking {...run.checking} />;
 
+  if (props.live) return null;
   const e = events.findLast((x) => (x.type === "said" && !x.quiet) || x.type === "debate" || x.type === "job");
   if (!e) {
     // Nobody has said anything yet: say who is at work and on what, so that it doesn't look stuck.

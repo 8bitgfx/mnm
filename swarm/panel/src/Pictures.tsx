@@ -1,5 +1,5 @@
 // The pictures of the first-run screen. Each shows what the words or the choices under it mean, and changes as they are tapped.
-import { CheckIcon, EllipsisIcon, ShieldCheckIcon, XIcon } from "lucide-react";
+import { CheckIcon, EllipsisIcon, ShieldCheckIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 
 import { progress } from "./milestones";
@@ -97,25 +97,5 @@ export function MeetPicture() {
         </span>
       ))}
     </div>
-  );
-}
-
-/** The colours and signs of the stage, so they are known before the first run. */
-export function SignsPicture() {
-  const signs = [
-    { look: "working", says: "Working", icon: <EllipsisIcon /> },
-    { look: "done", says: "Done", icon: <CheckIcon /> },
-    { look: "failed", says: "Failed", icon: <XIcon /> },
-    { look: "waiting", says: "Waiting", icon: null },
-  ];
-  return (
-    <ul className="m-legend m-pic-legend">
-      {signs.map((s) => (
-        <li key={s.look} data-look={s.look}>
-          <i>{s.icon}</i>
-          {s.says}
-        </li>
-      ))}
-    </ul>
   );
 }

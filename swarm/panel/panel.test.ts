@@ -16,13 +16,15 @@ import { endedEarly } from "./src/ended";
 import { whyNot, whyNotStarted } from "./src/failed";
 import { computerIn, keepComputers, placeOf as computerPlace, showJob } from "./src/computer";
 import { allJobs, byDay, find, tabsOf } from "./src/joblist";
+import { inScope, scopeOf, threadIn, type Scope } from "./src/scope";
 import { restIn } from "./src/host";
 import { about, allows, LEVELS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { ago, atWork, clock, latest } from "./src/feed";
 import { doingNow } from "./src/Dial";
 import { shorten } from "./src/Stage";
-import { along, arrange, crewDrop, GAP, NAME_HIGH, SMALL } from "./src/seats";
+import { along, arrange, crewDrop, GAP, NAME_HIGH, onTable, SMALL, stretch } from "./src/seats";
+import css from "./src/mnm.css?raw";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
 import { word } from "./src/Stage";
 import { onStreamed, seeGoing } from "./src/celebrate";
@@ -38,6 +40,13 @@ import { colorsOf, valueOf } from "./src/Spend";
 import { tidy, tidySpend, whoUsed } from "./src/tidy";
 import type { CheckStep, FirstRun, ModelsResponse, Report, SwarmConfig, SwarmEvent, UpdateState } from "./src/types";
 import { versionLine } from "./src/uptodate";
+import { heading, jobName } from "./src/name";
+import { readable } from "./src/testnames";
+import { headlineOf, proofOf, ranLine } from "./src/proofs";
+import { explain, sections } from "./src/failures";
+import { blocksOf } from "./src/Md";
+import { firstSentence, stepNote } from "./src/steps";
+import { endsOf, kindAbout } from "./src/shelf";
 
 const t = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
 
@@ -190,8 +199,21 @@ describe("every job, from every computer", () => {
   it("are one list, newest first, and only the chat's project when the user wants that", () => {
     assert.deepEqual(allJobs("", runs, lists).map((j) => `${j.where}:${j.id}`), ["pc-2:b", ":a", "pc-3:old"]);
     assert.deepEqual(allJobs("pc-2", [], lists).map((j) => j.id), ["old"], "the list of the computer on screen is its own");
-    assert.deepEqual(allJobs("", runs, lists, "c:\\p").map((j) => j.id), ["a"]);
-    assert.deepEqual(allJobs("", runs, lists, null).map((j) => j.id), ["a"]);
+    assert.deepEqual(allJobs("", runs, lists, (r) => inScope("folder", r, "c:\\p", null)).map((j) => j.id), ["a"]);
+    assert.deepEqual(allJobs("", runs, lists, (r) => inScope("folder", r, null, null)).map((j) => j.id), ["a"]);
+  });
+  it("show every job, the chat's folder, or the chat's own; a job from the panel counts for the chats of its folder", () => {
+    const mine = [job("x", "1", { thread: "t1" }), job("y", "2", { thread: "t2" }), job("z", "3"), job("w", "4", { project: "/q", thread: "t1" }), job("v", "5", { project: "/q" })];
+    const shown = (scope: Scope, project: string | null, thread: string | null) => mine.filter((j) => inScope(scope, j, project, thread)).map((j) => j.id).join("");
+    assert.equal(shown("everywhere", "C:/p", "t1"), "xyzwv");
+    assert.equal(shown("folder", "C:/p", "t1"), "xyz");
+    assert.equal(shown("chat", "C:/p", "t1"), "xzw", "its own jobs, also in another folder, and the panel's of its folder");
+    assert.equal(shown("chat", "C:/p", null), "xyz", "no chat on screen: the folder");
+    assert.equal(shown("chat", null, null), "xyzwv");
+  });
+  it("read the chat from T3 Code's address, and keep an old \"Only this chat's jobs\" as the folder", () => {
+    assert.deepEqual([threadIn("#/pc-1/chat-2"), threadIn("#/threads/pc-1/chat%203?x"), threadIn("#/settings/labs"), threadIn("#/pc-1"), threadIn("")], ["chat-2", "chat 3", null, null, null]);
+    assert.deepEqual([scopeOf({ perChat: true }), scopeOf({ perChat: false }), scopeOf(undefined), scopeOf({ scope: "chat", perChat: true }), scopeOf({ scope: "odd" })], ["folder", "everywhere", "everywhere", "chat", "everywhere"]);
   });
   it("are tabs while they run, are on screen, or ended while the panel was open; the rest is history", () => {
     const all = allJobs("", runs, lists);
@@ -214,7 +236,7 @@ describe("every job, from every computer", () => {
     g.fetch = async (url: string) => new Response(JSON.stringify(url.endsWith("/api/runs") ? lists[new URL(url).port] : { events: [] }));
     const ui = () => useInspectorUi.getState(), data = () => useInspectorData.getState();
     const tick = () => new Promise((ok) => setTimeout(ok, 40));
-    useInspectorUi.setState({ computer: null, away: false, baseUrl: "http://127.0.0.1:47821", computers: [], perChat: false, selectedRun: null });
+    useInspectorUi.setState({ computer: null, away: false, baseUrl: "http://127.0.0.1:47821", computers: [], scope: "everywhere", selectedRun: null });
     data().swap(undefined);
     data().setRuns(lists["47821"] as never);
     const stop = keepComputers(5, 10);
@@ -230,12 +252,12 @@ describe("every job, from every computer", () => {
       showJob({ id: "here-1", where: "" });
       await tick();
       assert.deepEqual([ui().baseUrl, ui().selectedRun, data().runs.map((r) => r.id)], ["http://127.0.0.1:47821", "here-1", ["here-1"]]);
-      ui().setPerChat(true);
+      ui().setScope("folder");
       await tick();
       assert.equal(ui().baseUrl, "http://127.0.0.1:47900", "it follows the chat once asked");
     } finally {
       stop();
-      ui().setPerChat(false);
+      ui().setScope("everywhere");
       Object.assign(g, before);
     }
   });
@@ -569,6 +591,45 @@ describe("who talks to whom on the stage", () => {
       }
     }
   });
+  it("has a light that turns from the start of the line to its end", () => {
+    const seat = (hour: number, rx: number, ry: number) => ({ x: 50 + rx * Math.sin((hour / 6) * Math.PI), y: 50 - ry * Math.cos((hour / 6) * Math.PI), size: 11 });
+    for (const [rx, ry] of [[35, 35], [31, 40]] as const) {
+      for (const [a, b] of [[0, 2.4], [3, 9], [11.05, 0.95], [9, 3]] as const) {
+        const d = along(seat(a, rx, ry), seat(b, rx, ry), { rx, ry }), { from, turn } = stretch(seat(a, rx, ry), seat(b, rx, ry), { rx, ry });
+        const n = d.match(/-?[\d.]+/g)!;
+        assert.equal(onTable(from, { rx, ry }), `${n[0]} ${n[1]}`, `${a} to ${b} starts where the line starts`);
+        assert.equal(onTable(from + turn, { rx, ry }), `${n[7]} ${n[8]}`, `${a} to ${b} ends where the line ends`);
+      }
+    }
+  });
+});
+
+describe("what moves on its own", () => {
+  // In T3 Code the panel shares its window with the chat. A loop that the page has to draw makes the whole window work on every frame.
+  const sheet = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector!.trim(), body: body! }));
+  it("loops only what the compositor plays by itself", () => {
+    const frames = new Map<string, string>();
+    for (const m of sheet.matchAll(/@keyframes ([\w-]+) \{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)) frames.set(m[1]!, m[2]!);
+    const loops = new Set(rules.filter((r) => /animation:[^;]*infinite/.test(r.body)).flatMap((r) => [...r.body.matchAll(/(?:animation:|,)\s*(m-[\w-]+)/g)].map((m) => m[1]!)));
+    assert.ok(loops.size >= 5, "finds the loops");
+    for (const name of loops) {
+      const props = [...(frames.get(name) ?? "").matchAll(/([\w-]+)\s*:/g)].map((m) => m[1]!);
+      assert.ok(props.length, `${name} has frames`);
+      for (const prop of props) assert.ok(["opacity", "transform", "rotate", "scale", "translate"].includes(prop), `${name} loops ${prop}, which the page draws again on every frame`);
+    }
+  });
+  it("never picks by tag after :has(), which would restyle every such tag when anything changes", () => {
+    // Commas inside :has(...) don't part selectors.
+    const has = rules.flatMap((r) => r.selector.split(/,(?![^()]*\))/)).filter((s) => s.includes(":has("));
+    assert.ok(has.length >= 3, "finds the :has() rules");
+    for (const s of has) {
+      let after = s.slice(s.indexOf(":has("));
+      for (let i = 0; i < 5 && after.includes(":has("); i++) after = after.replace(/:has\((?:[^()]|\([^()]*\))*\)/, "");
+      assert.ok(!after.includes(":has("), `${s} can be read`);
+      assert.doesNotMatch(after, /(^|[\s>+~])[a-z][a-z0-9]*(?![\w-])/, `${s} picks by tag after :has()`);
+    }
+  });
 });
 
 describe("the word under a name", () => {
@@ -807,9 +868,9 @@ describe("the finish", () => {
   });
   it("cheers what went well, and says calmly what didn't", () => {
     const won = outcomeOf(reduceEvents([start, good])), lost = outcomeOf(reduceEvents([start, stopped]));
-    assert.deepEqual([won.title, won.happy, lost.title, lost.happy], ["MnM: Decided", true, "MnM: Stopped", false]);
-    assert.match(won.text, /^Which one\?\n/);
-    assert.equal(outcomeOf(reduceEvents([{ ...start, goal: "x".repeat(300) }, good])).text.split("\n")[0]!.length, 90);
+    assert.deepEqual([won.title, won.happy, lost.title, lost.happy], ["MnM: Which one?", true, "MnM: Which one?", false]);
+    assert.match(won.text, /^Decided\. /);
+    assert.match(lost.text, /^Stopped\. /);
   });
   it("needs no notification when the job is in front of you", () => {
     assert.deepEqual([shouldNotify(true, true, false), shouldNotify(true, true, true), shouldNotify(true, false, false), shouldNotify(false, true, false)], [true, false, false, false]);
@@ -843,6 +904,147 @@ describe("the finish", () => {
   });
 });
 
+describe("a job's name", () => {
+  it("is the first words of its goal, never how it stands", () => {
+    const names = [
+      "Fix one problem in MnM, the project in this folder. Read AGENTS.md first and keep to it.",
+      "Make MnM, the project in this folder, better at its job: more correct answers, then faster",
+      "Are the changes made since review 2e007c054082 (commits dc1a4c4..HEAD, see notes) free of bugs?",
+      "Which one?",
+      "## Plan the **next** run\nwith details",
+      "",
+    ].map(jobName);
+    assert.deepEqual(names, ["Fix one problem in MnM…", "Make MnM better at its job", "Are the changes made since review 2e007c054082…", "Which one?", "Plan the next run", ""]);
+    assert.ok(names.every((n) => n.length <= 53));
+  });
+  it("goes on top, and the status under it", () => {
+    const ended = reduceEvents([{ at: t(0), type: "start", mode: "build", goal: "Add a dark mode to the settings. Keep it small." }, { at: t(8), type: "phase", phase: "done" }, { at: t(9), type: "end", ok: false }]);
+    const top = heading(jobName(ended.goal), headline(ended, false));
+    assert.equal(top.title, "Add a dark mode to the settings");
+    assert.match(top.sub, /^Needs a look\. /);
+    assert.deepEqual(heading("", { title: "Ready", sub: "Your team is waiting." }), { title: "Ready", sub: "Your team is waiting." });
+  });
+});
+
+describe("who to expect on the stage", () => {
+  const start = (mode: "plan" | "build", team: string[]): SwarmEvent => ({ at: t(0), type: "start", mode, goal: "g", team });
+  const seated = (events: SwarmEvent[]) => {
+    const run = reduceEvents(events), orbs = cast(run, null);
+    return { orbs, scene: arrange(orbs, run.mode), state: (k: string) => orbs.find((o) => o.key === k)?.state ?? null };
+  };
+  const plan = ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Referee"];
+  it("seats the whole team from the start, waiting until they work", () => {
+    const { orbs, scene, state } = seated([start("plan", plan), { at: t(1), type: "thinking", who: "Questioner", model: "m1" }]);
+    assert.deepEqual(orbs.map((o) => o.key).toSorted(), plan.toSorted());
+    assert.deepEqual([state("Questioner"), state("Referee"), state("Scout")], ["working", "waiting", "waiting"]);
+    assert.equal(scene.at.size, plan.length);
+    assert.equal(word(orbs.find((o) => o.key === "Referee")!), "Waiting");
+    assert.match(standing(orbs.find((o) => o.key === "Librarian")!), /turn/);
+  });
+  it("keeps their seat when they start", () => {
+    const before = seated([start("plan", plan)]).scene.at.get("Referee");
+    const after = seated([start("plan", plan), { at: t(1), type: "thinking", who: "Referee", model: "m2" }]);
+    assert.equal(after.state("Referee"), "working");
+    assert.deepEqual(after.scene.at.get("Referee"), before);
+  });
+  it("lets go of who won't come after all, and of everyone who never came once it is over", () => {
+    const small = seated([start("build", ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"]), { at: t(1), type: "phase", phase: "plan", size: "small", skip: ["Scout", "Librarian", "Referee"] }]);
+    assert.deepEqual([small.state("Scout"), small.state("Referee"), small.state("Reviewer")], [null, null, "waiting"]);
+    const over = seated([start("plan", plan), { at: t(1), type: "said", who: "Lead", model: "m1" }, { at: t(9), type: "end", ok: true }]);
+    assert.deepEqual(over.orbs.map((o) => o.key), ["Lead"]);
+  });
+  it("adds nobody to a run from an older version that named no team", () => {
+    assert.deepEqual(seated([{ at: t(0), type: "start", mode: "plan", goal: "g" }]).orbs, []);
+  });
+  it("gives every role of a full build a seat of its own next to four parts", () => {
+    const lanes = ["a", "b", "c", "d"].map((id) => ({ id, title: id.toUpperCase(), tasks: [{ id: `${id}1`, title: `${id} one` }] }));
+    const team = ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"];
+    const { orbs, scene } = seated([start("build", team), { at: t(1), type: "plan", lanes }]);
+    const bosses = orbs.filter((o) => !o.boss).map((o) => scene.at.get(o.key)!);
+    for (const a of bosses) for (const b of bosses) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.size, "no two seats on top of each other");
+  });
+});
+
+describe("checks and failures in plain words", () => {
+  const gate = (n: number, ok: boolean, results: object[], problem?: string): SwarmEvent =>
+    ({ at: t(100 + n), type: "gate", name: n ? `build${n}` : "build", ok, results, ...(problem && { problem }) }) as SwarmEvent;
+  const events: SwarmEvent[] = [
+    { at: t(1), type: "job", job: "a1", lane: "mail", label: "Send mail", state: "retrying", step: "a1 0", checks: [{ name: "lint", ok: true }, { name: "test", ok: false }], text: "### test failed\nThese are new since this work started:\ntest_mail_goes (tests.test_mail.TestMail.test_mail_goes)\n\n> npm test\nfail 1" },
+    { at: t(2), type: "job", job: "a1", lane: "mail", label: "Send mail", state: "done", step: "a1 1", checks: [{ name: "test", ok: true }], text: "The mail now goes out **twice** at most. Then it stops." },
+    gate(0, false, [
+      { name: "lint", ok: true, cmd: "npm run lint" }, { name: "lint", ok: false, known: true, cmd: "ruff check ." },
+      { name: "test", ok: false, cmd: "npm test", failing: ["tests.test_reset.TestReset.test_link_expires"], counts: { passed: 46, failed: 2 } },
+      { name: "harsh tests", ok: false, cmd: "node --test tests/evil", failing: ["tests/evil/p3-link-reused.test.mjs"], counts: { passed: 8, failed: 1 } },
+    ], "### test failed (npm test)\nThese are new since this work started:\ntest_link_expires (tests.test_reset.TestReset.test_link_expires)\n\nlog here"),
+    gate(1, true, [
+      { name: "lint", ok: true, reused: true, cmd: "npm run lint" }, { name: "test", ok: true, cmd: "npm test", counts: { passed: 48, failed: 0 } },
+      { name: "harsh tests", ok: true, cmd: "node --test tests/evil", excused: ["tests/evil/p3-link-reused.test.mjs"], counts: { passed: 9, failed: 0 } },
+    ]),
+  ];
+
+  it("turns test ids into words, and keeps where they are", () => {
+    const r = (id: string) => { const x = readable(id); return [x.text, x.where]; };
+    assert.deepEqual(r("tests.test_skill_files.TestSkillFiles.test_the_map_names_every_file"), ["The map names every file", "skill files tests"]);
+    assert.deepEqual(r("test_link_expires (tests.test_reset.TestReset.test_link_expires)"), ["Link expires", "reset tests"]);
+    assert.deepEqual(r("tests/test_a.py::TestA::test_saves_twice[big]"), ["Saves twice (big)", "tests/test_a.py"]);
+    assert.deepEqual(r("tests/evil/p11-swarm-redo-drops.test.mjs"), ["Swarm redo drops", "tests/evil/p11-swarm-redo-drops.test.mjs"]);
+    assert.deepEqual(r("TestLinkExpires"), ["Link expires", ""]);
+    assert.deepEqual(r("src/a.ts: 'x' is never used (2)"), ["'x' is never used", "src/a.ts"]);
+    assert.deepEqual(r("the plan doesn't wait for the checks"), ["The plan doesn't wait for the checks", ""]);
+  });
+
+  it("groups the checks by kind, with the latest result on the whole work and every round", () => {
+    const p = proofOf(events);
+    assert.deepEqual(p.checks.map((c) => [c.kind, c.outcome, c.rounds.join(" ")]), [["tests", "passed", "failed passed"], ["hidden", "passed", "failed passed"], ["lint", "passed", "known passed"]]);
+    assert.deepEqual([p.rounds, p.tally], [2, [{ passed: 1, failed: 2 }, { passed: 3, failed: 0 }]]);
+    assert.deepEqual(p.checks.map(headlineOf), ["All 48 tests pass", "All 9 hidden tests pass", "No problems found"]);
+    assert.deepEqual(p.checks[1]!.excused.map((x) => x.text), ["Link reused"]);
+    assert.match(ranLine(p.checks[2]!), /didn't run again/);
+    assert.match(p.summary, /^Everything passed on the finished work\. It took 2 rounds/);
+    assert.deepEqual(p.parts, [{ label: "Send mail", tries: ["failed", "passed"] }]);
+    const first = proofOf(events.slice(0, 3));
+    assert.deepEqual(first.checks.map(headlineOf), ["46 of 48 tests pass", "8 of 9 hidden tests pass", "Failed before this work too"]);
+    assert.equal(first.summary, "2 of 3 kinds of check still fail at the end: tests and hidden tests.");
+    assert.equal(proofOf([]).summary, "Nothing was checked on the whole work yet.");
+  });
+
+  it("says what a failure means first, with readable names, and keeps the log apart", () => {
+    const r = recordOf(reduceEvents(events), events);
+    const [part, round] = r.failures.map(explain);
+    assert.deepEqual([r.failures[0]!.fixed, r.failures[1]!.fixed, r.failures[1]!.what], [true, true, "Checks on the finished work, round 1"]);
+    assert.match(part!.lead, /^The first try at this part didn't pass its checks/);
+    assert.deepEqual(part!.names.map((n) => n.text), ["Mail goes"]);
+    assert.equal(part!.log, "Tests:\n> npm test\nfail 1");
+    assert.match(round!.lead, /^Some of the project's tests failed\. The team fixed it in a later round\./);
+    assert.deepEqual(round!.names.map((n) => n.text), ["Link expires", "Link reused"]);
+    assert.equal(explain({ what: "x", why: "Blocked: the port is taken.", from: "part" }).text, "Blocked: the port is taken.");
+    assert.deepEqual(explain({ what: "x", why: "tests/evil/p2-a-b.test.mjs: it asks too much", from: "dropped" }).names.map((n) => n.text), ["A b"]);
+    assert.deepEqual(sections("no headings here"), []);
+  });
+
+  it("reads the markdown AIs write, without letting HTML through", () => {
+    assert.deepEqual(blocksOf("## Done\nIt works\nnow.\n\n- one\n- two\n```\n<b>x</b>\n```"), [
+      { kind: "head", text: "Done" }, { kind: "para", text: "It works now." }, { kind: "list", items: ["one", "two"], numbered: false }, { kind: "code", text: "<b>x</b>" },
+    ]);
+  });
+
+  it("says in one line what each step did", () => {
+    const plan: SwarmEvent = { at: t(0), type: "plan", lanes: [{ id: "mail", title: "Email", tasks: [{ id: "a1", title: "Mail goes out" }] }] };
+    const all = [{ at: t(0), type: "start", goal: "g" } as SwarmEvent, plan, ...events];
+    const run = reduceEvents(all), steps = milestones(run);
+    const note = (label: string) => stepNote(steps.find((s) => s.label === label)!, run, all);
+    assert.equal(note("Plan made"), "The Lead split the work into one part: Email.");
+    assert.match(note("Mail goes out"), /built it, on try 2\. The mail now goes out twice at most\.$/);
+    assert.equal(firstSentence("### Head\n- **Bold** move. More."), "Bold move.");
+  });
+
+  it("explains each kind of library entry and counts how they ended", () => {
+    const all = tidyEntries({ entries: [{ id: "1", kind: "deadend", text: "a" }, { id: "2", kind: "result", end: "works", text: "b" }, { id: "3", kind: "x", end: "works", text: "c" }] });
+    assert.deepEqual(endsOf(all), [{ end: "works", n: 2 }, { end: "failed", n: 1 }]);
+    assert.match(kindAbout(all[0]!), /didn't work/);
+  });
+});
+
 describe("the live view", () => {
   const events = [
     { at: t(0), type: "start", goal: "g" },
@@ -864,7 +1066,7 @@ describe("the live view", () => {
   it("tells time as people do", () => {
     const at = Date.parse(t(0));
     assert.deepEqual([ago(t(0), at + 2000), ago(t(0), at + 12000), ago(t(0), at + 300000), ago(t(0), at + 7300000)], ["just now", "12 s ago", "5 min ago", "2 h ago"]);
-    assert.deepEqual([clock(t(0), at + 42000), clock(t(0), at + 725000), clock(t(0), at + 3723000)], ["0:42", "12:05", "1:02:03"]);
+    assert.deepEqual([clock(t(0), at + 42000), clock(t(0), at + 725000), clock(t(0), at + 3723000), clock(t(0), at + 3600000 * 74)], ["42 s", "12 min", "1 h 2 min", "3 d"]);
   });
 });
 
