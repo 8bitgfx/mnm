@@ -113,7 +113,7 @@ async function start(args, mode) {
 }
 
 /** Says what the team will only read part of. Nothing is cut without a word. */
-const tooLong = (what, text, most, rest) => (text?.length > most ? `NOTE: ${what} has ${text.length} characters. Each agent reads the first ${most}, and is told that the other ${text.length - most} were left out${rest}.` : "");
+const tooLong = (what, text, most, rest) => (text?.length > most ? `NOTE: ${what} has ${text.length} characters. Each agent reads ${most} of them, from the start and the end, and is told that the other ${text.length - most} in the middle were left out${rest}.` : "");
 
 /** What is said once a run is on its way. */
 async function started(run, { added, wake, waits, notes, from }) {
