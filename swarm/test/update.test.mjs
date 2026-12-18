@@ -160,6 +160,7 @@ test("setup: an update keeps the new panel aside, a failed build changes nothing
       return "";
     },
   };
+  fs.writeFileSync(path.join(process.env.T3CODE_HOME, "userdata/desktop-settings.json"), JSON.stringify({ customFrontend: { directory: dist } })); // T3 Code uses it
   process.env.MNM_UPDATE = NEW;
   try {
     await assert.rejects(setup([], how), /build failed/);
@@ -171,7 +172,8 @@ test("setup: an update keeps the new panel aside, a failed build changes nothing
   assert.deepEqual(U.installed(), { commit: NEW, clean: true });
   assert.ok(fs.existsSync(here("app/swarm/update.mjs")));
   assert.equal(read(dist, "index.html"), "old", "T3 Code would reload while somebody types");
-  assert.equal(U.news(), "MnM was updated. Restart T3 Code (close it and open it again) to see the new panel.");
+  assert.equal(U.news(), "MnM was updated. The new panel comes in by itself as soon as you pause, without a restart.");
+  assert.match(U.news({ old: true }), /Restart T3 Code/, "a panel from before autoshow.ts offers its button only then");
   assert.equal(U.showPanel(), true);
   assert.equal(read(dist, "index.html"), "new");
   assert.deepEqual(fs.readdirSync(path.join(dist, "assets")), ["new.js"]);
@@ -244,3 +246,28 @@ test("Update now waits only for a job's tests, and only the installed copy updat
     assert.deepEqual(went, [NEW]);
   });
 });
+
+test("a waiting panel goes in at once only where nobody can be typing, and T3 Code's own log says whether its window reloaded", () => withHome({ "t3-next/index.html": "new", "t3-panel.json": "{}" }, () => {
+  const t3code = folder({ "apps/web/dist/index.html": "old" }), dist = path.join(t3code, "apps/web/dist");
+  fs.writeFileSync(here("t3-panel.json"), JSON.stringify({ t3code }));
+  const runtime = path.join(process.env.T3CODE_HOME, "userdata/server-runtime.json"), log = path.join(process.env.T3CODE_HOME, "userdata/logs/renderer-history.ndjson");
+  const loaded = (ms) => fs.appendFileSync(log, JSON.stringify({ event: "dom-ready", surface: "main", timestampUnixMs: ms }) + "\n");
+  fs.writeFileSync(runtime, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+  try {
+    assert.equal(U.reloadSeen(), null, "nothing went in yet");
+    assert.equal(U.showSafely(true), false, "T3 Code is open and reloads when it changes: the panel waits for a pause");
+    assert.equal(read(dist, "index.html"), "old");
+    assert.equal(U.showSafely(false), true, "T3 Code doesn't use this folder yet, so nothing reloads");
+    assert.equal(read(dist, "index.html"), "new");
+    assert.equal(U.reloadSeen(), null, "no log to tell");
+    fs.mkdirSync(path.dirname(log), { recursive: true });
+    loaded(Date.now() - 60000);
+    assert.equal(U.reloadSeen(), false, "only a load from before");
+    loaded(Date.now() + 1000);
+    assert.equal(U.reloadSeen(), true);
+    fs.mkdirSync(here("t3-next"), { recursive: true }); fs.writeFileSync(here("t3-next/index.html"), "newer");
+    fs.writeFileSync(runtime, JSON.stringify({ pid: Number(execFileSync(process.execPath, ["-p", "process.pid"], { encoding: "utf8" })), startedAt: new Date().toISOString() }));
+    assert.equal(U.showSafely(true), true, "T3 Code is closed");
+    assert.equal(read(dist, "index.html"), "newer");
+  } finally { fs.rmSync(runtime, { force: true }); fs.rmSync(path.dirname(log), { recursive: true, force: true }); }
+}));

@@ -43,7 +43,8 @@ const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
 export const api = {
   health: (base: string) =>
-    call<{ version?: string; news?: string | null; workflows?: boolean | null }>(base, "/api/health"),
+    // v=2: this panel puts a waiting one in place by itself, so `news` needn't ask for a restart.
+    call<{ version?: string; news?: string | null; waiting?: boolean; workflows?: boolean | null }>(base, "/api/health?v=2"),
   runs: (base: string) => call<RunSummary[]>(base, "/api/runs"),
   run: (base: string, id: string) =>
     call<{ id: string; events: SwarmEvent[] }>(base, `/api/runs/${enc(id)}`),

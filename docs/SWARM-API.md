@@ -37,7 +37,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 
 | Route | Does |
 | :--- | :--- |
-| `GET /api/health` | `{ ok, version, build, news, workflows }`. `news` is the one line to show about updates, or null. `workflows` is false while Workflows is off in T3 Code, null when nobody can tell |
+| `GET /api/health` | `{ ok, version, build, news, waiting, workflows }`. `news` is the one line to show about updates, or null; without `?v=2` (a panel from before it put new ones in by itself) it asks for a restart. `waiting`: a new panel waits for `POST /api/update/show`. `workflows` is false while Workflows is off in T3 Code, null when nobody can tell |
 | `POST /api/quit` | Stops the server, so that an update can start the new one |
 | `GET /api/runs` | `[{ id, runId, goal, project, thread, startedAt, endedAt, phase, ok, waiting, mode }]`, newest first. `thread`: the T3 Code thread that started it, or null `waiting` counts the questions still open |
 | `GET /api/runs/:id` | `{ id, events }` |
@@ -58,7 +58,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `POST /api/setup/scores-key` | `{ key }` puts an Artificial Analysis key in MnM's vault and tries it: `{ works }`. Keys never come back out |
 | `GET /api/update` | `{ version, commit, installedAt, clean, installing, current, newer, why, failed, fix? }`. Asks nobody: `current` and `newer` are what the last look found, for a day. `commit` is null when nobody wrote it down, and then `fix` is the command that helps. `failed`: this `newer` didn't install before |
 | `POST /api/update/check` | Looks on GitHub and answers like `GET`. Installs nothing |
-| `POST /api/update/show` | Puts a new panel that waits for a restart in its place now; T3 Code reloads its window. `{ shown }` is false when none was waiting |
+| `POST /api/update/show` | Puts a waiting panel in its place now; T3 Code reloads its window (no restart). The panel calls it at the user's first pause, or on "Show it now". `{ shown }` is false when none was waiting |
 | `POST /api/update` | Installs the newer version, after looking again. Answers 202. 409 says why not: a run is at its tests, MnM is busy, nothing newer, or this isn't the installed copy. The server is replaced on the way, so ask `GET` until `installing` is false |
 | `GET /api/improve` | `kind` is `problem`, `wish` or `rethink` (MnM looked at itself). `{ items: [{ id, kind, state, by, at, seen, text, url, why, stopped, title?, body?, diff?, print? }] }`: what was noted about MnM. `state` is `new`, `fixing`, `ready`, `sent` or `known`. `title`, `body` and `diff` are exactly what would be sent |
 | `POST /api/improve` | `{ text, wish?, project? }` notes what the user says about MnM. Answers like `GET` |
