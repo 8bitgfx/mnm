@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { api } from "./api";
 import { Segment } from "./Choices";
+import { withLead } from "./lead";
 import type { RunState } from "./reducer";
 import { useSave } from "./save";
 import { useInspectorData, useInspectorUi } from "./store";
@@ -44,9 +45,10 @@ export function Simple({ run, runId, short }: { run: RunState; runId: string; sh
     }
   };
   if (s) {
+    const answer = withLead(s.answer, s.askedStatus ?? run.end?.answer?.askedStatus ?? run.end?.askedStatus, s.bestLead ?? run.end?.answer?.bestLead ?? run.end?.bestLead, short);
     return (
       <section className="m-card m-rise" aria-label="In plain words">
-        <p className="m-q">{s.answer}</p>
+        <p className="m-q">{answer}</p>
         <ul className="m-why">
           {s.why.map((w, i) => (
             <li key={i}>{w}</li>

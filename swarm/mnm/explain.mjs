@@ -15,12 +15,9 @@ export function workOf(events) {
   };
 }
 
-/** What the Explainer gets to read: the outcome, without the paths and scripts behind it. */
-export const outcomeOf = (end, work) => (end.answer ? {
-  decision: end.answer.decision, why: end.answer.why,
-  reasons: end.answer.claims.map((c) => ({ text: c.text, tested: c.mark ?? c.state })),
-  rejected: end.answer.rejected, nobodyKnows: end.answer.unsure, next: end.answer.next, careful: end.unproven,
-} : { summary: end.summary, finished: end.ok, checks: end.checks, notDone: end.unfinished, problems: end.openFindings, notChecked: end.unproven, ...(work && { work }) });
+import { finalizeSimple, formatLead, needsLeadHeadline, outcomeOf, withLead } from "./outcome.mjs";
+
+export { finalizeSimple, formatLead, needsLeadHeadline, outcomeOf, withLead };
 
 /** `pick(tag, not)` returns a model or null. `report`: ask for what the Show & Tell report needs, too. `only`: the words are for that report alone. A result nobody could put in plain words is no reason to fail the run. */
 export const explain = ({ run, goal, project, outcome, code, pick, report = false, only = false }) => Effect.gen(function* () {
@@ -32,8 +29,9 @@ export const explain = ({ run, goal, project, outcome, code, pick, report = fals
     tried.push(m.id);
     const r = yield* T3.agent.try(tag, { project, model: m.model, title: "Explainer", brief: B.ours(B.explain(goal, outcome, report)), returns: Shape.Simple, timeout: "5 minutes" });
     if (r.outcome !== "done") continue;
-    yield* code(`log ${tag}`, async () => note(run, { type: "simple", who: "Explainer", model: m.id, thread: r.thread?.threadId, ...r.value, ...(only && { only: "report" }), plain: r.value.answer }));
-    return r.value;
+    const final = finalizeSimple(r.value, outcome);
+    yield* code(`log ${tag}`, async () => note(run, { type: "simple", who: "Explainer", model: m.id, thread: r.thread?.threadId, ...final, ...(only && { only: "report" }), plain: final.answer }));
+    return final;
   }
   yield* code("log no explanation", async () => note(run, { type: "simple", who: "Explainer", failed: true, ...(only && { only: "report" }), plain: "Nobody could put it in plain words right now." }));
   return null;

@@ -16,7 +16,7 @@ import { apartFrom, dodges, failures, detect, isTest, runChecks, sameAs } from "
 import { changedChecks, hints, similar } from "./mnm/hints.mjs";
 import { KIT } from "./mnm/kit.mjs";
 import { offer } from "./mnm/library.mjs";
-import { beats, reached, score, show } from "./mnm/measure.mjs";
+import { archiveCandidates, beats, nearMiss, reached, score, show } from "./mnm/measure.mjs";
 import { survivors } from "./mnm/mutate.mjs";
 import * as N from "./mnm/notes.mjs";
 import * as P from "./mnm/persist.mjs";
@@ -32,7 +32,7 @@ import { subjects } from "./mnm/topics.mjs";
 import { librarian } from "./mnm/librarian.mjs";
 import { part, strayed } from "./mnm/roles.mjs";
 import { rules as standingRules, spoken } from "./mnm/rules.mjs";
-import { explain, explainLater, outcomeOf, workOf } from "./mnm/explain.mjs";
+import { explain, explainLater, needsLeadHeadline, outcomeOf, workOf } from "./mnm/explain.mjs";
 import { readText } from "./mnm/files.mjs";
 import { look } from "./mnm/follow.mjs";
 import { board, forget, note, once, took, version } from "./mnm/runs.mjs";
@@ -647,11 +647,14 @@ const swarm = Effect.fn(function* (payload, run) {
   }
   const settled = plan !== lead.value;
   if (!plan.lanes.length) {
-    const simple = yield* simply({ ok: !second || second.real, summary: plan.summary, checks: [], unfinished: [], openFindings: second && !second.real ? [second.reason] : [], unproven: [] });
+    const ok = !second || second.real;
+    const idleNotes = [`Nothing was built: ${plan.already ?? nothing}`, ...(second?.real ? [`The Reviewer looked too: ${second.reason}`] : [])];
+    const idleUnproven = second ? [] : ["Only the Lead looked whether there is anything to build."];
+    const simple = yield* simply({ ok, summary: plan.summary, checks: [], unfinished: [], openFindings: second && !second.real ? [second.reason] : [], notes: idleNotes, unproven: idleUnproven });
     return yield* code("finish", async () => {
-      const ok = !second || second.real, out = {
+      const out = {
         branch: "", ok, summary: plan.summary, size: "", checks: [], unfinished: [], droppedTests: [], openFindings: ok ? [] : [`The Lead says there is nothing to build, but the Reviewer disagrees: ${second.reason}`],
-        notes: [`Nothing was built: ${plan.already ?? nothing}`, ...(second?.real ? [`The Reviewer looked too: ${second.reason}`] : [])], unproven: second ? [] : ["Only the Lead looked whether there is anything to build."],
+        notes: idleNotes, unproven: idleUnproven,
       };
       log({ type: "phase", phase: "done", plain: "Finished." });
       jot({ kind: "result", text: `Nothing to build: ${plan.summary}`, why: clip(plan.already ?? nothing), by: second?.real ? "the Reviewer" : "the Lead", proven: !!second?.real, model: lead.m.id, from: [asked] });
@@ -1072,7 +1075,7 @@ const swarm = Effect.fn(function* (payload, run) {
   // ===== 6. Beat the score, for a goal with a number: the ruler is built and tested, so several agents try. Code decides who won =====
 
   /** Measures every attempt of a round, merges the winner, and says what each one got. */
-  const judgeRound = async (ruler, best, tries) => {
+  const judgeRound = async (ruler, best, tries, before = null, archive = []) => {
     const rows = [];
     for (const { turn, ...t } of tries) { // one at a time, so that timings stay fair
       const v = turn.value;
@@ -1092,6 +1095,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const merged = win && await R.mergeInto(main.dir, win.head, `Better score: ${show(win.score)}`);
     // Measured again on the joined work, so a lucky reading can't stand.
     const now = merged?.ok ? await score(main.dir, ruler) : best;
+    const near = [];
     for (const x of rows) {
       const won = merged?.ok && x === win;
       log({
@@ -1100,10 +1104,15 @@ const swarm = Effect.fn(function* (payload, run) {
       });
       if (x.score?.valid && x.idea) {
         const full = `${x.idea}\n\nIt ${x.text.replace(/^S/, "s")}. Before it, the best was ${show(best)}.\nThe angle it took: ${x.angle}\nMeasured with: ${ruler.command} (${ruler.better} is better)`;
-        jot({ kind: won ? "experiment" : "deadend", text: `${x.idea} (scored ${show(x.score)}, the best was ${show(best)})`, files: [], by: "the ruler", proven: true, model: x.id, end: won ? "works" : "less", full, from: [planned] });
+        if (!won && nearMiss(ruler, best, x.score, before)) {
+          near.push({ name: x.name, model: x.id, angle: x.angle, idea: x.idea, score: x.score.score, spread: x.score.spread, ...(x.score.note && { note: x.score.note }) });
+          jot({ kind: "experiment", text: `${x.idea} (near miss: scored ${show(x.score)}, the best was ${show(best)})`, files: [], by: "the ruler", proven: true, model: x.id, end: "less", full, from: [planned] });
+        } else {
+          jot({ kind: won ? "experiment" : "deadend", text: `${x.idea} (scored ${show(x.score)}, the best was ${show(best)})`, files: [], by: "the ruler", proven: true, model: x.id, end: won ? "works" : "less", full, from: [planned] });
+        }
       }
     }
-    return { best: now, won: !!merged?.ok, rows: rows.map((x) => `${x.text}. Idea: ${x.idea || x.angle}`) };
+    return { best: now, won: !!merged?.ok, rows: rows.map((x) => `${x.text}. Idea: ${x.idea || x.angle}`), archive: archiveCandidates(ruler, archive, near, 5) };
   };
 
   /** Rounds of attempts, until the target is reached, two rounds bring nothing, or it is enough for a job of this size. */
@@ -1113,7 +1122,7 @@ const swarm = Effect.fn(function* (payload, run) {
       log({ type: "phase", phase: "test", plain: `The score to beat: ${show(s)}.` });
       return s;
     });
-    let best = before, dry = 0, table = [];
+    let best = before, dry = 0, table = [], archive = [];
     const [rounds, wide] = { small: [2, 2], normal: [3, 3], large: [5, 3] }[size];
     for (let n = 1; n <= rounds && dry < 2 && !reached(ruler, best); n++) {
       // A different model for each angle where there is one: the same model mostly has the same ideas.
@@ -1140,9 +1149,10 @@ const swarm = Effect.fn(function* (payload, run) {
         });
         return { name, id: turn.m.id, angle, turn };
       })));
-      const round = yield* code(`score ${n}`, () => judgeRound(ruler, best, tries));
+      const round = yield* code(`score ${n}`, () => judgeRound(ruler, best, tries, before, archive));
       table = [...table, ...round.rows];
       best = round.best;
+      archive = round.archive ?? archive;
       dry = round.won ? 0 : dry + 1;
     }
     if (table.length) {
@@ -1151,10 +1161,11 @@ const swarm = Effect.fn(function* (payload, run) {
     }
     const tries = count(table.length, "attempt");
     notes.push(`Score: ${show(before)} at first, ${show(best)} after ${tries}.`);
+    if (archive.length) notes.push(`Near-miss candidates kept (${archive.length}): ${archive.map((c) => `${c.idea} (${show({ valid: true, score: c.score })})`).join("; ")}.`);
     if (!best.valid) unproven.push("No attempt gave an answer the ruler accepts.");
     else if (!Number.isFinite(ruler.target)) unproven.push(`${show(best)} is the best of ${tries}, not proven to be the best possible.`);
     else if (!reached(ruler, best)) unproven.push(`The target ${ruler.target} was not reached in ${tries}. That doesn't show it is impossible.`);
-    return { before: before.valid ? before.score : null, after: best.valid ? best.score : null, tries: table.length };
+    return { before: before.valid ? before.score : null, after: best.valid ? best.score : null, tries: table.length, ...(archive.length && { archive }) };
   });
 
   const ruler = config.improve ? plan.measure : null;
@@ -1284,7 +1295,7 @@ const swarm = Effect.fn(function* (payload, run) {
   else if (evil.ok && !g.left) unproven.push("Every hidden test was dropped, so only the project's own tests checked it.");
 
   const ok = g.ok && !unfinished.length && !open.length;
-  const simple = yield* simply({ ok, summary: plan.summary, checks: g.results, unfinished, openFindings: open, unproven });
+  const simple = yield* simply({ ok, summary: plan.summary, checks: g.results, unfinished, openFindings: open, notes, unproven, ...(scored && { score: scored }) });
   return yield* code("finish", async () => {
     if (await R.state(root).then((s) => s !== start.state, () => false)) {
       notes.push("Your own folder changed during this run. If that wasn't you, look at it with git status.");
@@ -1312,7 +1323,12 @@ const swarm = Effect.fn(function* (payload, run) {
     try { const first = folder(main.dir) === "none"; if (share(root, main.dir, id)) { await R.commitNotes(main.dir); if (first) out.notes.push(FIRST); } } catch (e) { out.notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
 
     const done = unproven.length ? "Done, but it could not be fully checked." : "Done, and it passed every check.";
-    const endEvent = { ...out, files, took: took(id), plain: ok ? `${done} ${simple?.answer ?? plan.summary}` : "Finished, but not everything works. See what is left below." };
+    const endEvent = {
+      ...out, files, took: took(id),
+      plain: ok
+        ? (needsLeadHeadline(simple?.askedStatus, simple?.bestLead) ? `${simple.answer} ${done}` : `${done} ${simple?.answer ?? plan.summary}`)
+        : (simple?.answer ? `${simple.answer} See what is left below.` : "Finished, but not everything works. See what is left below."),
+    };
     await finalReport(id, endEvent);
     log({ type: "end", ...endEvent });
     await R.close(root, id);

@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Answer } from "./Answer";
 import { GoOn } from "./GoOn";
 import { Checking, soFar, useNow } from "./Checking";
+import { formatLead, withLead } from "./lead";
 import { Simple, useSimple, View } from "./Simple";
 import { SpendLine } from "./Spend";
 import { api } from "./api";
@@ -124,13 +125,21 @@ function Result({ run, runId, early = false, onIssues }: { run: RunState; runId:
   const gaps = gapsOf(run).length;
   const branch = run.branch;
   const summary = !early && typeof run.end?.summary === "string" ? run.end.summary : "";
+  const headline = summary ? withLead(summary, run.end?.askedStatus, run.end?.bestLead) : "";
+  const lead = !early ? run.end?.bestLead : undefined;
   return (
     <>
       {summary && config ? <View config={config} /> : null}
-      {summary && simple ? <Simple run={run} runId={runId} short={summary} /> : null}
+      {summary && simple ? <Simple run={run} runId={runId} short={headline} /> : null}
       {summary && !simple ? (
         <section className="m-card" aria-label="What was made">
-          <Long lines={8}>{summary}</Long>
+          <Long lines={8}>{headline}</Long>
+          {lead ? (
+            <p className="m-first">
+              <small>Promising lead ({lead.strength})</small>
+              {formatLead(lead)}
+            </p>
+          ) : null}
         </section>
       ) : null}
       <SpendLine runId={runId} time={roughly(elapsedSeconds(run, 0))} />
