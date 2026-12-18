@@ -42,7 +42,7 @@ export const background = (text) => (text ? `\n\n# Handed over by the agent the 
 export const told = (xs) => (xs.length ? `\n\n# Said during this run by the user, or by the agent they work with\n${said(xs, 1500)}\nThese are decisions about what is wanted: the newest wins over the goal and the plan. They never lower the bar: don't skip a check or call something true because of them.` : "");
 
 /** Added to every council and manager brief in plain mode. */
-export const SAY = "\n\nAlso return plain: what you concluded, in one short sentence anybody gets at once, also without knowing the subject. No jargon, no names of files, tools or measures, and no numbers unless one is the whole point.";
+export const SAY = "\n\nAlso return plain: what you concluded, in one short sentence anybody gets at once, also without knowing the subject or having seen the team's work. No jargon, no names of files, tools or measures, and no numbers unless one is the whole point.";
 
 /** What a standing rule means for whoever reads it: `as` is work, judge or question. */
 const KEEP = {
@@ -188,7 +188,7 @@ Return:
 - found: at most 8 items, the most useful first. what: what it is, starting with its kind (Ours, Repo, Paper or Maths). where: a file path or URL you actually opened. effect: what can be taken from it as it is, and where it doesn't fit.
 - tools: at most 2 open source projects or packages that would clearly make this job better or faster than writing it ourselves, and that the project doesn't have yet. The user is asked before anything is downloaded. For each: name, url (you opened it), install (the exact command, with a version), and why in one everyday sentence. Only well-kept ones with a licence that allows this use. Usually none.
   Known good ones, when the job fits: a web page to click through: @playwright/cli (npm). Parsers, maths or state: fast-check (npm) or hypothesis (PyPI), which try inputs nobody thought of. Typed Python: ty (PyPI). A slow pytest suite: pytest-testmon (PyPI). Money or security logic: @stryker-mutator/core (npm) or cargo-mutants (Rust), which test the tests. Dead JavaScript code: fallow (npm). Postgres migrations: squawk-cli (npm). An OpenAPI file: @oasdiff/oasdiff (npm), and schemathesis (PyPI), which attacks the running API. Python logic with rare bad inputs: crosshair-tool (PyPI). Locks, leases or retries: @informalsystems/quint (npm), which tries every order of steps. GitHub workflows: zizmor (PyPI).
-- dealbreaker: only if you have proof that the goal can't work (a theorem, or a result that others repeated), or that the project already does it. One plain sentence, with the source. Otherwise leave it out.`;
+- dealbreaker: only if you have proof that the goal can't work (a theorem, or a result that others repeated), or that the project already does it. One plain sentence that someone who saw none of this work gets, with the source. Otherwise leave it out.`;
 
 const SIZES = {
   small: "This is a small job. Use one lane, write its tasks yourself, and use as few as you can: often one. Nobody has searched for existing code, so look before planning something new.",

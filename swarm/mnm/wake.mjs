@@ -26,10 +26,10 @@ export async function wake(thread, run, t3 = t3Async) {
 }
 
 /** A question goes where the user is talking already. What needs their yes, such as a download, stays a click of their own. */
-export async function passOn(thread, run, { title, choices, timeout }, t3 = t3Async) {
+export async function passOn(thread, run, { title, context, choices, timeout }, t3 = t3Async) {
   const offers = choices.filter((c) => c !== OWN_WORDS && c !== YOU_DECIDE);
-  await send(thread, `run ${run} has a question for the user.\n\n${title}\n${offers.map((c) => `- ${c}`).join("\n")}\n\n${choices.includes(OWN_WORDS)
-    ? `Ask them now, in these words, and say that their own words or "${YOU_DECIDE}" are fine too. Then pass on what they say, unchanged:\n${command()} answer ${run} "<what they said>"\n\nNever answer for them, also when you think you know.`
+  await send(thread, `run ${run} has a question for the user.\n\n${context ? `${context}\n\n` : ""}${title}\n${offers.map((c) => `- ${c}`).join("\n")}\n\n${choices.includes(OWN_WORDS)
+    ? `Ask them now, in these words${context ? " with what stands above it" : ""}, and say that their own words or "${YOU_DECIDE}" are fine too. Then pass on what they say, unchanged:\n${command()} answer ${run} "<what they said>"\n\nNever answer for them, also when you think you know.`
     : "This needs their own click, in the MnM panel. Tell them that it waits there."} Without an answer in ${timeout} the team decides.`, t3);
 }
 
