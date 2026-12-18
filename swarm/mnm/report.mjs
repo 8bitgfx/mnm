@@ -329,7 +329,7 @@ function tasksFlow(lanes, jobs) {
   );
   if (all.length < 2) return null;
   const truncated = all.length > 16;
-  const kept = truncated ? all.slice(0, 15) : all;
+  const kept = truncated ? all.slice(0, 16) : all;
   const idMap = new Map();
   kept.forEach((t, i) => {
     if (t.id) idMap.set(`${t.li}\0${t.id}`, `t${i}`);
@@ -347,7 +347,7 @@ function tasksFlow(lanes, jobs) {
       if (from && from !== to) edges.push({ from, to });
     }
   });
-  if (truncated) nodes.push({ id: "more", label: `and ${all.length - 15} more`, state: "plain" });
+  if (truncated) nodes.push({ id: "more", label: `and ${all.length - 16} more`, state: "plain" });
   return { kind: "flow", title: "How the parts fit together", nodes, edges };
 }
 
