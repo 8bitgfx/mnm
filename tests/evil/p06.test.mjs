@@ -4,13 +4,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as B from "../../swarm/mnm/briefs.mjs";
-import { install } from "../../swarm/test/fake-t3.mjs";
 import { swarm, task, write } from "../../swarm/test/fake-swarm.mjs";
 import { buildEvents, loadMnm, t } from "./_helper.mjs";
 
 // Contract: "workOf(events) in explain.mjs (pure) returns { parts: [{ title, goal }], jobs: [{ label, ok, said }] }: the parts of the last plan event, and the last state of every job that is done or failed, at most 20, said being its text cut at 600 characters."
 test("P6 workOf returns last plan parts and last done/failed state of at most 20 jobs with said cut at 600 chars", async () => {
-  install({ agents: () => ({}) });
   const { workOf } = await loadMnm("explain.mjs");
   assert.equal(typeof workOf, "function", "explain.mjs must export workOf");
   const longText = "x".repeat(900);
