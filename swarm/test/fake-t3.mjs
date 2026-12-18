@@ -3,7 +3,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Duration, Effect, Fiber, Option, Schedule, Schema } from "effect";
+import { ensureEffect } from "./helpers.mjs";
+
+await ensureEffect();
+const { Duration, Effect, Fiber, Option, Schedule, Schema } = await import("effect");
 
 /**
  * Results are stored by step name, as T3 does. With `replay`, the body is also cut off and run again from the top
