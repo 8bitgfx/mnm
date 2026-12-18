@@ -82,3 +82,9 @@ export function activityOf(thread: ThreadRecord): Activity {
 /** 1,234 becomes "1.2k". */
 export const tokens = (n: number) =>
   n < 1000 ? String(Math.round(n)) : n < 999_500 ? `${(n / 1000).toFixed(n < 9950 ? 1 : 0)}k` : n < 999_500_000 ? `${(n / 1e6).toFixed(n < 99.5e6 ? 1 : 0)}M` : `${(n / 1e9).toFixed(1)}B`;
+
+/** How full an AI's context is, in plain words. */
+export const memoryLine = (context: { used: number; max?: number | null }): string =>
+  context.max && context.max > 0
+    ? `Its memory is ${Math.min(100, Math.round((context.used / context.max) * 100))}% full.`
+    : `It holds ${tokens(context.used)} tokens in memory.`;
