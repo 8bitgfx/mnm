@@ -30,7 +30,7 @@ kit contract [number]      the contract of this run, or one part of it
 kit map [folder]           what each file defines
 kit same [base]            new functions that look like existing ones
 kit tests [base]           test files that reach what changed, nearest first
-kit run -- <command>       runs it when it is its turn, with test runners capped, and shows only what failed; the full output is kept. --about "<words>" before the --: shows the lines that fit instead
+kit run -- <command>       waits its turn, caps runner workers, and shows only what failed; the full output is kept. --about "<words>" before the --: shows the lines that fit instead
 kit log <id> [words]       that output again: the lines that fit these words best, or all of it
 kit docs <package> <question>  how the installed version of a library works
 kit cite <paper>           does it exist, and was it retracted (title, DOI or arXiv id)
