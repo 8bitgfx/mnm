@@ -80,6 +80,21 @@ test("withLead and finalizeSimple enforce non-spin two-part headlines and handle
   const good = "The main rewrite failed, though a suggestive lead shows batching cut latency by 18.5% on small payloads; next check: run a 24h soak test on production traffic.";
   assert.equal(withLead(good, "failed", lead1), good);
 
+  // Non-Latin leads are recognized as compliant on repeat passes.
+  for (const l of [
+    { finding: "кэш первой страницы вдвое сокращает ожидание", scope: "", effect: "", strength: "suggestive", verifyNext: "повторить проверку на телефонах" },
+    { finding: "המטמון מקצר את ההמתנה", scope: "", effect: "", strength: "suggestive", verifyNext: "לחזור על הבדיקה בטלפונים" },
+    { finding: "缓存", scope: "", effect: "", strength: "suggestive", verifyNext: "手机测试" },
+  ]) {
+    const once = withLead("The new index failed. Keep the old one.", "failed", l);
+    assert.equal(withLead(once, "failed", l), once);
+  }
+
+  // Non-spun heads sharing one finding word, a lone digit, or a digit substring keep their own wording.
+  assert.match(withLead("The caching plan failed.", "failed", { ...lead1, finding: "Caching the first page halves the wait" }), /^The caching plan failed; however, /);
+  assert.match(withLead("Version 12 was slower.", "failed", { ...lead1, finding: "2 workers cut latency" }), /^Version 12 was slower; however, /);
+  assert.match(withLead("The plan number 1 broke at 1.1.", "failed", { ...lead1, finding: "finding 缓存; $1 0.35 v2.1" }), /^The plan number 1 broke at 1\.1; however, /);
+
   // finalizeSimple resolves askedStatus/bestLead from outcome and enforces withLead.
   const fin = finalizeSimple(
     { answer: "The main idea did not work.", why: ["w"], sure: "low" },
