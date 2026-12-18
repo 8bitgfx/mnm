@@ -25,7 +25,7 @@ test("P21 duplicate task ids across lanes, unknown needs, and >16 tasks produce 
   assert.ok(partsFlow.edges.some((e) => e.from === apiSetup.id && e.to === apiWire.id), "API wire must depend on API setup");
   assert.ok(!partsFlow.edges.some((e) => e.from === uiSetup.id && e.to === apiWire.id), "API wire must not depend on UI setup");
 
-  // >16 tasks: 22 tasks -> 16 task nodes + "and 6 more"
+  // >16 tasks: 22 tasks -> 15 task nodes + "and 7 more" (at most 16 nodes total)
   const bigTasks = Array.from({ length: 22 }, (_, i) => ({
     id: `t${i}`, title: `Task ${i}`, needs: i > 0 ? [`t${i - 1}`, "t21"] : [], difficulty: "easy",
   }));
@@ -33,8 +33,8 @@ test("P21 duplicate task ids across lanes, unknown needs, and >16 tasks produce 
   const bigFlow = repBig.blocks.find((b) => b.kind === "flow" && b.title === "How the parts fit together");
   assert.ok(bigFlow);
   assertValidFlow(assert, bigFlow);
-  assert.ok(bigFlow.nodes.length <= 17, `expected <= 17 nodes (16 + overflow), got ${bigFlow.nodes.length}`);
-  assert.ok(bigFlow.nodes.some((n) => /and 6 more/i.test(n.label)), "expected 'and 6 more' overflow node");
+  assert.ok(bigFlow.nodes.length <= 16, `expected <= 16 nodes (15 + overflow), got ${bigFlow.nodes.length}`);
+  assert.ok(bigFlow.nodes.some((n) => /and 7 more/i.test(n.label)), "expected 'and 7 more' overflow node");
 });
 
 // P21: Seeded fuzz over random multi-lane task graphs with duplicate/weird/reserved ids and broken needs.
