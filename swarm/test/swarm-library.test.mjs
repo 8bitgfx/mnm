@@ -14,7 +14,7 @@ test("a build leaves its plan, finds, work and mistakes with how they ended, lin
   for (const w of "garden lamp river stone bread violin carpet engine ladder window basket candle feather anchor pepper".split(" ")) write(dir, `docs/${w}.md`, `# The ${w}\n\nWhere the ${w} stands.\n`);
   git(dir, "add", "-A"); git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "docs");
   const bug = { file: "src/add.js", line: 1, problem: "add ignores negative numbers", proof: "add(-1, 1) gave 2" };
-  const small = script()({ name: "lead" }), lead = (title, summary) => () => ({ ...small, summary, lanes: [{ ...small.lanes[0], tasks: [task("add", { title })] }] });
+  const { questions: _, ...small } = script()({ name: "lead" }), lead = (title, summary) => () => ({ ...small, summary, lanes: [{ ...small.lanes[0], tasks: [task("add", { title })] }] });
   const { out, events } = await swarm({
     ...sized("small"), lead: lead("Adding numbers", "Adds negative numbers with one function."), reviewer: () => ({ verdict: "FIX", findings: [bug] }),
     fix: ({ dir }) => { write(dir, "src/add.js", "// Also negative ones.\nexport const add = (a, b) => a + b;\n"); return { worktree: dir, summary: "Negative numbers add up" }; },
@@ -40,8 +40,8 @@ test("a build leaves its plan, finds, work and mistakes with how they ended, lin
     assert.throws(() => read(dir, mistake.id, { run: next, me: me(brief(judge)) }), /your role/, judge);
   }
   assert.match(read(dir, mistake.id, { run: next, me: me(brief("lead")) }), /add\(-1, 1\) gave 2/);
-  assert.equal(me(brief("questioner")), undefined, "the Questioner gets nothing new");
-  assert.doesNotMatch(brief("questioner"), /In the library|library (?:find|read)/);
+  assert.equal(me(brief("examine 1")), undefined, "the Questioner gets nothing new");
+  assert.doesNotMatch(brief("examine 1"), /In the library|library (?:find|read)/);
 });
 
 test("an answer keeps its experiments with their numbers, the finds and every claim", async () => {

@@ -10,9 +10,17 @@ import { localFetch, project, sized } from "./fake-swarm.mjs";
 import { live } from "./live.mjs";
 import { runFile } from "../mnm/runs.mjs";
 
-const lead = ({ dir }) => ({ worktree: dir, decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", how: "ran it" }], rejected: [], unsure: [], next: [] });
+const lead = ({ dir, brief }) => (/Plan this work/.test(brief)
+  ? { summary: "Adds numbers.", contract: "src/add.js", acceptance: ["works"], lanes: [{ id: "core", title: "Core", goal: "add", manager: "", tasks: [] }] }
+  : { worktree: dir, decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", how: "ran it" }], rejected: [], unsure: [], next: [] });
 const referee = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] });
-const agents = { ...sized("small", [{ question: "Faster at what?", choices: ["Reading", "Writing"] }, { question: "Why that?", choices: ["Users wait"] }]), lead, referee };
+const agents = {
+  ...sized("small", [
+    { context: "We found two ways to speed up this page, and your choice sets which one comes first.", question: "Faster at what?", choices: ["Reading", "Writing"] },
+    { context: "The two options trade off memory use against startup speed. Pick what matters more to you.", question: "Which matters more here?", choices: ["Lower memory", "Faster startup"] },
+  ]),
+  lead, referee,
+};
 const OWN = "In my own words";
 
 /** `play` gets everything there is (live.mjs), the page with a project chosen, and that project's folder. */
@@ -39,7 +47,7 @@ click("every way to answer reaches the run, and what is typed outlives a restart
   await begin(m, dir);
   await page.says("Faster at what?");
   await page.click("Writing");
-  await page.says("Why that?");
+  await page.says("Which matters more here?");
   assert.deepEqual(signals(m), [{ choice: "Writing" }]);
 
   const words = "-- \"slow\" 🐝";
@@ -47,10 +55,10 @@ click("every way to answer reaches the run, and what is typed outlives a restart
   await m.stop();
   await page.says("Asleep");
   await m.start();
-  await page.says("Why that?");
+  await page.says("Which matters more here?");
   assert.equal((await page.look(OWN)).value, words, "after a restart");
   await page.reload();
-  await page.says("Why that?");
+  await page.says("Which matters more here?");
   assert.equal((await page.look(OWN)).value, words, "after a reload");
 
   m.refuse = (a) => (a[1] === "signal" ? "T3 Code is closed" : null);
@@ -81,27 +89,28 @@ click("Build this shows at once and hands the answer over", { slow: 1500 }, asyn
 });
 
 click("talking to somebody: the dots stop, and what goes wrong says why", { reply: (_, text) => { if (text.includes("boom")) throw new Error("The thread is busy"); return "Because it is."; } }, async (m, page, dir) => {
-  m.held.add("lead");
+  m.held.add("referee");
   await begin(m, dir);
   await page.says("Faster at what?");
-  await page.click("Lead");
-  await page.type("Message Lead", "Use less memory");
+  await page.click("Referee");
+  await page.type("Message Referee", "Use less memory");
   await page.click("Send");
   await page.says("Use less memory");
   assert.equal(await dots(page), false, "nobody answers while at work");
-  await m.go("lead");
+  await m.until("Referee at work", () => m.last().t3?.seen.some((s) => s.name === "referee"));
+  await m.go("referee");
   await page.says("They answer here");
   assert.equal(await dots(page), false, "nor afterwards");
 
-  await page.type("Message Lead", "Why?");
+  await page.type("Message Referee", "Why?");
   await page.click("Send");
   await page.says("Because it is.");
-  await page.type("Message Lead", "boom");
+  await page.type("Message Referee", "boom");
   await page.click("Send");
   await page.says("No answer came back.");
   assert.equal(await dots(page), false);
 
-  await page.type("Message Lead", "x".repeat(300));
+  await page.type("Message Referee", "x".repeat(300));
   await page.click("Always", { only: "[role=switch]" });
   await page.click("Send");
   await page.sees("A rule can be 240 characters long");
@@ -191,7 +200,7 @@ click("a narrow panel: the price stays on one line, and a tap shows who made a m
 
 click("stopping says so, and the goal goes back in the chat for another try", {}, async (m, page, dir) => {
   assert.equal(await page.js(`document.querySelectorAll(".m-panel textarea").length`), 0, "the main page has no box to type in");
-  m.held.add("lead");
+  m.held.add("referee");
   await begin(m, dir);
   await page.says("Faster at what?");
   await page.click("Stop");
@@ -272,12 +281,12 @@ click("a chat on another computer: the panel stays, lists that computer's jobs, 
     await page.until("the job from the other computer", async () => (await fetched()) > 0);
     await page.says("Faster at what?");
     await page.click("Writing");
-    await page.says("Why that?");
+    await page.says("Which matters more here?");
     assert.deepEqual([signals(there), signals(here)], [[{ choice: "Writing" }], []]);
     // It stays there when the chat on screen changes.
     await page.js(`location.hash = "#/pc-1/chat-2"`);
     await page.wait(1500);
-    await page.says("Why that?");
+    await page.says("Which matters more here?");
     door.close();
     await page.says("MnM isn't running on the other computer.");
   } finally { door.close(); await there.close(); }

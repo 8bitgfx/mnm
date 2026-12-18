@@ -29,7 +29,7 @@ test("straight to build: no questions, no managers, one strong worker for the wh
   assert.equal(usual.out.ok, true, JSON.stringify(usual.out));
   assert.equal(straight.out.ok, true, JSON.stringify(straight.out));
   // Nobody asks, sizes, debates, manages or reads ahead; the Lead plans and one worker builds it all.
-  for (const n of ["questioner", "dispatcher", "scout", "examine 1", "settle", "manager 2-docs", "lane check 1-core", "referee"]) assert.ok(!straight.names.includes(n), n);
+  for (const n of ["questioner", "vet questions", "dispatcher", "scout", "examine 1", "settle", "manager 2-docs", "lane check 1-core", "referee"]) assert.ok(!straight.names.includes(n), n);
   assert.deepEqual(straight.names.filter((n) => /^\d-/.test(n)), ["1-all all 0"]);
   const brief = straight.t3.seen.find((s) => s.name === "1-all all 0").brief;
   assert.match(brief, /1\. add: write add\n2\. more: write more\n3\. docs: build docs/);

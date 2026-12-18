@@ -21,14 +21,14 @@ test("a quick question: the Lead answers, the Referee tests it, nobody builds an
   assert.deepEqual(out.unproven, []);
   assert.deepEqual(out.answer.claims.map((c) => c.state), ["checked"]);
   assert.ok(fs.existsSync(path.join(out.answer.proof, "a.mjs")));
-  assert.deepEqual([...names].sort(), ["dispatcher", "lead", "questioner", "referee"], "a small question has nothing to look up, so no Scout");
+  assert.deepEqual([...names].sort(), ["dispatcher", "examine 1", "lead", "referee"], "a small question runs Questioner against Lead and skips Scout");
   const of = (name) => t3.seen.find((s) => s.name === name);
-  for (const who of ["referee", "questioner"]) assert.notEqual(of(who).model.instanceId, of("lead").model.instanceId, `the ${who} is another AI than the Lead`);
-  assert.match(of("questioner").brief, /You work like Socrates/);
+  for (const who of ["referee", "examine 1"]) assert.notEqual(of(who).model.instanceId, of("lead").model.instanceId, `the ${who} is another AI than the Lead`);
+  assert.match(of("examine 1").brief, /You work like Socrates/);
   assert.equal(git(dir, "branch", "--list", "mnm/*"), "");
-  assert.deepEqual(events.filter((e) => e.type === "phase").map((e) => e.phase), ["questions", "plan", "review", "done"]);
+  assert.deepEqual(events.filter((e) => e.type === "phase").map((e) => e.phase), ["plan", "review", "done"]);
   // What the panel counts and shows as proof.
-  assert.deepEqual(events[0].steps, ["questions", "plan", "review"]);
+  assert.deepEqual(events[0].steps, ["plan", "questions", "review"]);
   assert.ok(events.filter((e) => e.type === "thinking").every((e) => e.step));
   assert.equal(events.find((e) => e.type === "gate").results[0].cmd, "node mnm-proof/a.mjs");
   assert.ok(events.every((e) => e.plain), JSON.stringify(events.find((e) => !e.plain)));
@@ -94,7 +94,7 @@ test("what is said during a run reaches those it concerns, and the handover neve
   assert.equal(told(id, "Core manager").length, 2); assert.equal(told(id, "Other manager").length, 1); assert.equal(told(id, "Referee", true).length, 2);
   const { t3 } = await swarm({ lead: ({ dir }) => answer([], { worktree: dir }), referee: held() }, {}, { ...plan, payload: { notes: "I am sure A wins", from: "agent" } });
   const brief = (n) => t3.seen.find((s) => s.name === n).brief;
-  assert.match(brief("lead"), /I am sure A wins/); assert.match(brief("questioner"), /I am sure A wins/);
+  assert.match(brief("lead"), /I am sure A wins/); assert.match(brief("examine 1"), /I am sure A wins/);
   assert.doesNotMatch(brief("referee"), /I am sure A wins/);
 });
 
@@ -202,4 +202,23 @@ test("a claim that stays is named by its number: it keeps its words, and neither
   assert.match(t3.seen.find((s) => s.name === "referee again").brief, /Check only claim 2;/);
   assert.deepEqual(out.answer.claims.map((c) => [c.text, c.state]), [["A", "checked"], ["C", "checked"]]);
   assert.equal(fs.readFileSync(count, "utf8"), "x");
+});
+
+test("plan mode: vetted preference answers reach settle and referee again, and turning debate off drops questions from steps", async () => {
+  const q = { context: "Both options work well, and your preference decides whether we optimize for speed or clarity.", question: "Which matters more here?", choices: ["Speed", "Clarity"] };
+  const lead = ({ dir }) => answer([claim("A is fast")], { worktree: dir, questions: [q] });
+  const { out, t3, names } = await swarm({
+    lead,
+    settle: ({ dir, brief }) => { assert.match(brief, /Which matters more here\? Clarity/); return { ...answer([claim("A is clear")], { worktree: dir, decision: "Use A clearly." }), rulings: [] }; },
+    referee: held("held"),
+    "referee again": held("held"),
+  }, { "Which matters more here?": "Clarity" }, plan);
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.ok(!names.includes("questioner") && names.includes("vet questions") && names.includes("examine 1"));
+  assert.match(t3.seen.find((s) => s.name === "referee again").brief, /Which matters more here\? Clarity/);
+
+  const noDebate = await swarm({ lead: ({ dir }) => answer([claim("A")], { worktree: dir }), referee: held("held") }, {}, { config: { mode: "plan", council: { debate: false } } });
+  assert.equal(noDebate.out.ok, true);
+  assert.deepEqual(noDebate.events[0].steps, ["plan", "review"]);
+  assert.ok(!noDebate.names.includes("examine 1"));
 });
