@@ -124,6 +124,18 @@ function testsBars(buildGates) {
   return items.length ? { kind: "bars", title: "Tests passed in each round", unit: "tests", items } : null;
 }
 
+function buildAskedFlow(title, flowTitle, items) {
+  if (!items.length) return null;
+  const nodes = [{ id: "a0", label: `Asked for: ${title}`, state: "plain" }];
+  const edges = [];
+  items.forEach((e, i) => {
+    const id = `n${i}`;
+    nodes.push({ id, label: e.label, state: e.state });
+    edges.push(e.goal ? { from: "a0", to: id, label: e.goal } : { from: "a0", to: id });
+  });
+  return { kind: "flow", title: flowTitle, nodes, edges };
+}
+
 function codeOutcomeFlow({ title, flowTitle, lanes, jobs, nowState }) {
   const done = jobs.filter((j) => j.lane !== "council" && j.state === "done");
   if (!done.length) return null;
@@ -144,15 +156,40 @@ function codeOutcomeFlow({ title, flowTitle, lanes, jobs, nowState }) {
       if (entries.length >= 4) break;
     }
   }
-  if (!entries.length) return null;
-  const nodes = [{ id: "a0", label: `Asked for: ${title}`, state: "plain" }];
-  const edges = [];
-  entries.forEach((e, i) => {
-    const id = `n${i}`, nowText = firstSentence(e.job.text) || str(e.job.label) || str(e.job.job);
-    nodes.push({ id, label: `Now: ${nowText}`, state: nowState });
-    edges.push(e.goal ? { from: "a0", to: id, label: e.goal } : { from: "a0", to: id });
-  });
-  return { kind: "flow", title: flowTitle, nodes, edges };
+  return buildAskedFlow(
+    title,
+    flowTitle,
+    entries.map((e) => ({
+      goal: e.goal,
+      label: `Now: ${firstSentence(e.job.text) || str(e.job.label) || str(e.job.job)}`,
+      state: nowState,
+    })),
+  );
+}
+
+function failedOutcomeFlow({ title, lanes, jobs, final, end }) {
+  if (end?.idle) return null;
+  const work = jobs.filter((j) => j.lane !== "council");
+  const itemFor = (j, fallbackLabel) => {
+    const failed = j.state === "failed";
+    const text = firstSentence(j.text) || str(j.label) || str(j.job) || fallbackLabel;
+    return { label: `${failed ? "Failed" : "Not finished"}: ${text}`, state: failed ? "bad" : "unsure" };
+  };
+  const items = [];
+  if (lanes.length) {
+    for (const l of lanes.slice(0, 4)) {
+      const hit = work.filter((j) => j.lane === l.id);
+      const goal = firstSentence(l.goal) || str(l.title);
+      if (hit.length) {
+        items.push({ goal, ...itemFor(hit.at(-1), str(l.title) || str(l.id)) });
+      } else {
+        items.push({ goal, label: `Not built: ${str(l.title) || str(l.id) || "Part"}`, state: final && end && !end.ok ? "bad" : "unsure" });
+      }
+    }
+  } else {
+    for (const j of work.slice(-4)) items.push({ goal: "", ...itemFor(j, "Job") });
+  }
+  return buildAskedFlow(title, "What was asked for, and what happened", items);
 }
 
 function buildOutcomeFlow({ title, simple, lanes, jobs, end, hasUnproven }) {
@@ -332,15 +369,25 @@ function timeBars(events, endMs) {
 
 function costBars(spend) {
   if (!spend || !Array.isArray(spend.models) || !spend.models.length) return null;
-  const sorted = [...spend.models]
-    .sort((a, b) => (b?.usd ?? -1) - (a?.usd ?? -1) || (Number(b?.tokens) || 0) - (Number(a?.tokens) || 0))
-    .slice(0, 6);
   const totalUsd = Number(spend.total?.usd ?? spend.models.reduce((s, m) => s + (typeof m?.usd === "number" ? m.usd : 0), 0)) || 0;
   const byTokens = totalUsd === 0;
-  const missing = Boolean(spend.missing) || spend.total?.priced === false || spend.models.some((m) => m?.usd === null || m?.usd === undefined || m?.missing);
+  const byTokensDesc = (a, b) => (Number(b?.tokens) || 0) - (Number(a?.tokens) || 0);
+  const unknownUsd = (m) => m?.usd === null || m?.usd === undefined;
+  let sorted;
+  if (byTokens) {
+    sorted = [...spend.models].sort(byTokensDesc).slice(0, 6);
+  } else {
+    const priced = spend.models.filter((m) => !unknownUsd(m)).sort((a, b) => Number(b.usd) - Number(a.usd) || byTokensDesc(a, b));
+    const unpriced = spend.models.filter(unknownUsd).sort(byTokensDesc);
+    // Reserve room for unpriced models when capping at 6 so high-token unpriced models are not hidden.
+    const keepUnpriced = Math.min(unpriced.length, 6 - Math.min(priced.length, 4));
+    const keepPriced = Math.min(priced.length, 6 - keepUnpriced);
+    sorted = [...priced.slice(0, keepPriced), ...unpriced.slice(0, keepUnpriced)];
+  }
+  const missing = Boolean(spend.missing) || spend.total?.priced === false || spend.models.some((m) => unknownUsd(m) || m?.missing);
   const items = sorted.map((m) => {
     const label = bareModel(m?.model);
-    const unknown = m?.usd === null || m?.usd === undefined;
+    const unknown = unknownUsd(m);
     if (byTokens) {
       const tokens = Math.max(0, Number(m?.tokens) || 0);
       return { label, value: tokens, say: unknown ? `${fmtTokens(tokens)} (price unknown)` : fmtTokens(tokens) };
@@ -348,10 +395,15 @@ function costBars(spend) {
     const usd = unknown ? 0 : Math.max(0, Number(m.usd) || 0);
     return { label, value: Math.round(usd * 10000) / 10000, say: unknown ? "price unknown" : `$${usd.toFixed(2)}` };
   });
-  const note = missing
-    ? "These are API prices (at least — some turns or prices were missing). With a subscription that is no extra bill."
-    : "These are API prices. With a subscription that is no extra bill.";
-  return { kind: "bars", title: "What it cost", unit: byTokens ? "tokens" : "dollars", items, note };
+  const omitted = spend.models.length - sorted.length;
+  const noteParts = [
+    missing
+      ? "These are API prices (at least — some turns or prices were missing)."
+      : "These are API prices.",
+    ...(omitted > 0 ? [`Showing ${sorted.length} of ${spend.models.length} models (${omitted} ${omitted === 1 ? "model" : "models"} left out).`] : []),
+    "With a subscription that is no extra bill.",
+  ];
+  return { kind: "bars", title: "What it cost", unit: byTokens ? "tokens" : "dollars", items, note: noteParts.join(" ") };
 }
 
 function howDoneText({ mode, simple, lanes, jobs, buildGates, claimsGates, events, end }) {
@@ -614,8 +666,12 @@ export function reportOf(events, { run = "", file = "report", step = null, label
     }
 
     // 2. Picture of the outcome (first visual block)
-    if (mode === "plan") add(planOutcomeFlow({ simple, end, hasUnproven }));
-    else add(buildOutcomeFlow({ title: runTitle, simple, lanes, jobs, end, hasUnproven }));
+    if (mode === "plan") {
+      add(planOutcomeFlow({ simple, end, hasUnproven }));
+    } else {
+      const outcome = buildOutcomeFlow({ title: runTitle, simple, lanes, jobs, end, hasUnproven });
+      add(outcome ?? failedOutcomeFlow({ title: runTitle, lanes, jobs, final, end }));
+    }
 
     // 3. Checks table (build) or What was chosen (plan)
     if (mode === "plan") {
@@ -685,6 +741,14 @@ export function reportOf(events, { run = "", file = "report", step = null, label
 
     // 10. What it cost
     add(costBars(spend));
+
+    // Keep visual blocks >= text blocks before Technical details when optional outcome/check blocks are absent.
+    const visuals = blocks.filter((b) => b.kind !== "text").length;
+    const texts = blocks.filter((b) => b.kind === "text").length;
+    if (visuals < texts) {
+      const howIdx = blocks.findIndex((b) => b.kind === "text" && b.title === "How it was done");
+      if (howIdx >= 0) blocks.splice(howIdx, 1);
+    }
 
     // 11. Technical details (always last, exactly one)
     add(finalDetails({ runId, mode, start, end, verdict, gates }));
