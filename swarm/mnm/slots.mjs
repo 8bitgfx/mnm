@@ -1,11 +1,10 @@
 // A limit on heavy checks across every run on this computer, so that several jobs don't run their test suites at once.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { home } from "./config.mjs";
 
 /** How many checks may run at once on this computer. A test suite often fills every core by itself. MNM_CHECKS overrides it. */
-export const most = () => Math.max(1, Number(process.env.MNM_CHECKS) || Math.min(2, Math.floor(os.availableParallelism() / 8) || 1));
+export const most = () => Math.max(1, Number(process.env.MNM_CHECKS) || 2);
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 
