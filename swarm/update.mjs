@@ -53,11 +53,32 @@ export const installed = () => readJson(record());
 
 // ---- is there something to install?
 
-const github = async (what) => {
+/**
+ * A GitHub token if this computer has one: GH_TOKEN, GITHUB_TOKEN, or the GitHub CLI's. Without one, GitHub allows 60 questions
+ * an hour for the whole network, which a few computers checking for updates use up.
+ */
+let known;
+export function token(env = process.env, cli = () => execFileSync("gh", ["auth", "token"], { encoding: "utf8", timeout: 5000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] })) {
+  if (env.GH_TOKEN || env.GITHUB_TOKEN) return env.GH_TOKEN || env.GITHUB_TOKEN;
+  if (known === undefined) { try { known = cli().trim() || null; } catch { known = null; } }
+  return known;
+}
+
+/** What a refusal from GitHub means, in words. */
+export function refused(status, headers) {
+  if ((status === 403 || status === 429) && headers.get("x-ratelimit-remaining") === "0") {
+    const at = new Date(Number(headers.get("x-ratelimit-reset")) * 1000);
+    const when = Number.isNaN(at.getTime()) ? "within the hour" : `at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    return `GitHub's hourly limit for this network is used up; it starts again ${when}. Signing in with the GitHub CLI (gh auth login) raises the limit.`;
+  }
+  return `GitHub answered ${status}`;
+}
+
+export const github = async (what, { key = token() } = {}) => {
   const res = await fetch(`https://api.github.com/repos/${REPO}/${what}`, {
-    headers: { "User-Agent": "mnm-updater", Accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(15000),
+    headers: { "User-Agent": "mnm-updater", Accept: "application/vnd.github+json", ...(key && { Authorization: `Bearer ${key}` }) }, signal: AbortSignal.timeout(15000),
   }).catch(() => { throw new Error("GitHub can't be reached right now. Try again later."); });
-  if (!res.ok) throw Object.assign(new Error(`GitHub answered ${res.status}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(refused(res.status, res.headers)), { status: res.status });
   return res.json();
 };
 

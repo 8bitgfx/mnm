@@ -271,3 +271,17 @@ test("a waiting panel goes in at once only where nobody can be typing, and T3 Co
     assert.equal(read(dist, "index.html"), "newer");
   } finally { fs.rmSync(runtime, { force: true }); fs.rmSync(path.dirname(log), { recursive: true, force: true }); }
 }));
+
+test("asking GitHub uses this computer's token, and a used-up limit is said in words", async () => {
+  const { github, refused, token } = await import("../update.mjs");
+  assert.equal(token({ GH_TOKEN: "abc" }), "abc");
+  const seen = [], real = globalThis.fetch;
+  globalThis.fetch = async (url, o) => { seen.push(o.headers); return new Response("{}", { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1700000000" } }); };
+  try {
+    await assert.rejects(github("git/ref/heads/main", { key: "abc" }), /hourly limit for this network is used up/);
+    assert.equal(seen[0].Authorization, "Bearer abc");
+    await assert.rejects(github("x", { key: null }), /hourly limit/);
+    assert.equal(seen[1].Authorization, undefined);
+  } finally { globalThis.fetch = real; }
+  assert.equal(refused(404, new Headers()), "GitHub answered 404");
+});
