@@ -9,7 +9,7 @@ import { pause, paused, resetIn } from "../mnm/providers.mjs";
 import { look } from "../mnm/watch.mjs";
 import { jsonLines, readText } from "../mnm/files.mjs";
 import { note, runFile } from "../mnm/runs.mjs";
-import { provider, sized, swarm, tmp } from "./fake-swarm.mjs";
+import { provider, swarm, tmp } from "./fake-swarm.mjs";
 
 const HOUR = 3600000, NOW = Date.parse("2026-12-15T12:00:00Z");
 const home = () => process.env.MNM_HOME;
@@ -95,7 +95,8 @@ test("with nobody left it waits for the limit to end, and then goes on in the sa
   threadError({ lead: "Claude usage limit reached" });
   const full = () => provider("claude", ["claude-opus-5-5"], { usageLimits: { windows: [{ id: "five_hour", label: "5 hours", usedPercent: 100, resetsAt: new Date(ends).toISOString() }] } });
   const onSleep = () => { everyone(); fs.rmSync(path.join(home(), "paused.json"), { force: true }); };
-  const { out, t3, events } = await swarm({ lead: failing("the agent's turn was cut short: failed", () => plan), questioner: ({ brief }) => { full(); return sized().questioner({ brief }); } }, {},
+  let tried = 0;
+  const { out, t3, events } = await swarm({ lead: () => { if (!tried++) { full(); throw new Error("the agent's turn was cut short: failed"); } return plan; } }, {},
     { replay: true, onSleep, config: { ask: false, only: ["claude-opus-5-5"] } });
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.ok(t3.slept.length >= 1);

@@ -84,7 +84,6 @@ const ASKED = `- tests: the words of theirs that your question examines, quoted.
 - question: your one question. Leave it out to stop.
 - where: only when you point at something you looked up: its file, line, setting or number. It stays out of the question.
 - weak: only when the talk laid it open: the weak point in one plain sentence, in their own words, without file names. Two things they said that can't both be true, or something everything rests on that nobody checked. Say what is weak, never how to repair it.`;
-const TAPS = '- choices: 2 or 3 short answers that different people would honestly give to this very question, for whoever would rather tap than type. Fair to each of them: none is yours, and the order means nothing. Leave them out when ready-made answers would put words in their mouth. They can always use their own.';
 
 /** How long his questions may be. A longer one argues instead of asking. */
 const WORDS = 40;
@@ -97,41 +96,24 @@ Return tests, question, where, choices and weak, as before.`
   ? `That is too much at once: they can't answer it in one breath, and it argues your case for them. Which one small thing has to be granted first? Ask only that, in at most 25 words. Keep the rest for later turns.
 Return tests, question, choices and weak, as before.` : null);
 
-/** He starts with whoever wants the work. `plan`: the council only has to answer it, nobody builds anything. */
-export const questioner = (goal, plan) => `You are the Questioner. ${plan ? "Someone wants a council of AIs to settle this, and will act on the answer" : "Someone is about to have a team of agents build this"}:
-
-${goal}
-
-Take a quick look at the project, so you don't ask what it already answers. Then talk with the person who wants this.
-
-${SOCRATES}
-${READ_ONLY}
-
-Ask your first question, about the belief that the rest hangs on. They asked for this work: what do they take to be true that makes them want it?
-Return:
-${ASKED}
-${TAPS}
-
-${PLAIN}`;
-
-/** The next turn, with either of them. `last`: he has heard enough and only says what came to light. */
-export const why = ({ answer, last, taps }) => `They answered:
+/** The next turn, with the Lead. `last`: he has heard enough and only says what came to light. */
+export const why = ({ answer, last }) => `They answered:
 
 ${answer}
 
 ${last ? "That was the last answer, so don't ask again. Did the talk lay a weak point open? Return weak if it did, and nothing if it all held."
     : `Question that answer, not the next topic. What does it mean, what does it rest on, and how do they know? Does it fit what they granted before? One short question, out of their own words. If they say something is for others to decide, leave it there. Stop when another question would change nothing.
-Return tests, question, where${taps ? ", choices" : ""} and weak, as before.`}`;
+Return tests, question, where and weak, as before.`}`;
 
-/** Then he does the same with the Lead. `fresh`: he did not talk with the user first. */
-export const examine = ({ goal, draft, plan, fresh, open }) => `${fresh ? `You are the Questioner. A council of AIs works on this:
+/** He questions the Lead about its draft with the Socratic method. `plan`: council answer instead of a build plan. */
+export const examine = ({ goal, draft, plan }) => `You are the Questioner. A council of AIs works on this:
 
 ${goal}
 
 ${SOCRATES}
 ${READ_ONLY}
 
-You talk with the Lead, who drafted` : `${open ? "They left your last question open, and that talk is over." : "That talk is over."} Now you talk with the Lead, who has not heard it yet and drafted`} this ${plan ? "answer" : "plan"}:
+You talk with the Lead, who drafted this ${plan ? "answer" : "plan"}:
 
 ${JSON.stringify(draft)}
 
@@ -149,6 +131,51 @@ ${question}${where ? `\n(It is about: ${where})` : ""}
 
 Answer that question and no more, honestly, in at most four sentences: yes or no first if it asks that, then what you know and how you know it (the file, the number, the command), in words he can repeat to someone who doesn't know the code. Don't argue ahead to where you think it leads. Look it up now if you can. "I assumed that" and "I don't know" are good answers here, and a smooth story is a bad one. Don't change your draft yet: you settle everything at the end. Leave no file changed for this.
 Return answer.`;
+
+// ---- Questions for the user: preferences, taste, priority, trade-offs and feedback only ----
+
+const USER_PREFS = `- questions: usually none, at most 3. Ask ONLY when only the user can decide: a preference, a taste, a priority, a trade-off, or feedback on a direction or result. If the team can answer it itself from the project or engineering judgment, decide it yourself and do not ask. Never test beliefs and never ask "why". Still take the likeliest reading in your draft so work proceeds if unanswered. For each:
+  - context: 1 or 2 plain, everyday sentences explaining where things stand and why this choice matters, for someone who saw none of the team's work (no file names, symbols or jargon).
+  - question: one short, plain question (under 25 words), everyday words only, no file names, symbols or jargon.
+  - choices: 2 or 3 short, fair options they can tap.`;
+
+const SOCRATIC_ASK = /^(?:why\b|how do you know\b|what (?:do you (?:mean|believe|think)|does .+ rest on|makes you think)\b|suppose\b)/i;
+
+/** Independent read-only vetting step before candidate questions reach the user. */
+export const vetUserQuestions = ({ goal, summary, questions }) => `You check candidate questions before they are shown to the user. Open no files and run nothing.
+
+# What the user asked for
+${goal.slice(0, 1500)}
+
+# Where things stand
+${summary || "Drafting an answer."}
+
+# Candidate questions
+${questions.map((q, i) => `${i + 1}. Context: ${q.context || "(none)"}\n   Question: ${q.question}${q.choices?.length ? `\n   Choices: ${q.choices.join(" | ")}` : ""}`).join("\n")}
+
+For each numbered candidate, decide whether ONLY the user can answer it (a preference, a taste, a priority, a trade-off, or feedback on a direction or result).
+Any question the team can answer itself ("this seems like a YOU question"), technical or implementation question, belief test, or Socratic "why" question MUST get keep: false with a short reason.
+For each keep: true item, ensure context is 1 or 2 plain, everyday sentences of where things stand and why this choice matters for someone who saw none of the team's work (rewrite in plain everyday words with zero code names or jargon if needed), question is one short plain question under 25 words, and choices has 2 or 3 short fair options when helpful.
+
+Return verdicts: one per candidate with n, keep, reason, and (when keep is true) context, question and choices.`;
+
+/** Deterministic code guard for a user question: null when valid, or a short plain rejection reason. */
+export function checkUserQuestion(q) {
+  const context = typeof q?.context === "string" ? q.context.trim() : "";
+  const question = typeof q?.question === "string" ? q.question.trim() : "";
+  const countWords = (s) => s.split(/\s+/).filter(Boolean).length;
+  if (!context) return "missing context";
+  const cw = countWords(context);
+  if (cw < 5 || cw > 60) return "context must be 1 or 2 plain sentences";
+  if ((context.match(/[.!?]+(?=\s|$)/g) ?? []).length > 3) return "context has too many sentences";
+  if (CODE_TALK.test(context)) return "context uses code jargon";
+  if (!question) return "missing question";
+  if (countWords(question) > WORDS) return "question is too long";
+  if (question.split("?").length > 2) return "more than one question at once";
+  if (CODE_TALK.test(question)) return "question uses code jargon";
+  if (SOCRATIC_ASK.test(question)) return "Socratic question is for the team, not the user";
+  return null;
+}
 
 // ---- The Dispatcher, the Scout and the Lead ----
 
@@ -199,12 +226,12 @@ const SIZES = {
 /** Straight to build: the user knows what they want, nobody questions it, and one strong worker builds the whole plan. */
 const STRAIGHT = "The user knows exactly what they want and asked to go straight to building: nobody questions the goal, and nobody searched for existing code, so look before planning something new. One strong worker builds your whole plan, in the order of your tasks, so write the tasks yourself and use as few as the work allows; there are no managers.";
 
-export const lead = ({ goal, size, left = [], found, checks, missing, menu, straight = false }) => `You are the Lead. Plan this work for a team of managers and workers. ${straight ? STRAIGHT : SIZES[size]}
+export const lead = ({ goal, size, left = [], found, checks, missing, menu, straight = false, ask = true }) => `You are the Lead. Plan this work for a team of managers and workers. ${straight ? STRAIGHT : SIZES[size]}
 
 # Goal
 ${goal}
 
-${straight ? "Nobody asks the user anything." : "The Questioner is talking with the user meanwhile. You hear what they said before anything is built."} Where the goal leaves something open, take the likeliest reading and write it in the contract, so it can be questioned. Follow the change to the end: does something that runs later undo it?
+${straight ? "Nobody asks the user anything." : `The Questioner will question your draft with you before anything is built.${ask ? "" : " Nobody asks the user anything."}`} Where the goal leaves something open, take the likeliest reading and write it in the contract, so it can be questioned. Follow the change to the end: does something that runs later undo it?
 
 You plan, you don't build. Read what you need, and run a command where only that answers a question the plan hangs on. Don't write the change, not even in a scratch copy to see whether it works: a worker does that next, and tests it. What you aren't sure of goes into that worker's instructions.
 
@@ -233,7 +260,7 @@ Return:
   - Reach the answer in two ways that share no code or assumption, in separate lanes, with a test that both agree. Ask for a proof or an exact check where one is possible, and for a search for counterexamples where it isn't.
 - way: only if this job is done better or faster in another way than "split it, write it, test it": how this team should work, in at most five sentences. Nothing here has to be done the usual way. A script that generates or converts everything instead of fifty edits by hand, a measurement before anyone builds, one worker who does it all because the parts hang together, the hardest question first. If the notes name a way that worked before, take it or a better one. Everybody who builds reads it.
 - leave: steps that would prove nothing on this job: "manager check" or "hidden tests", each with why. Hidden tests prove nothing where nothing runs, like a text or a setting. That they take time is no reason. The project's checks and the review always happen.
-- If tests or lint are missing, one task sets them up with the project's usual tools, as scripts the automatic checks can find ("test" and "lint" in package.json, or pytest and ruff in pyproject.toml). Keep new dependencies few. CI is added automatically.
+- If tests or lint are missing, one task sets them up with the project's usual tools, as scripts the automatic checks can find ("test" and "lint" in package.json, or pytest and ruff in pyproject.toml). Keep new dependencies few. CI is added automatically.${!straight && ask ? `\n${USER_PREFS}` : ""}
 
 # How to write a task
 ${TASK_RULES}
@@ -258,7 +285,7 @@ const TRY_IT = "You are in your own copy of the project. Nothing in it is kept e
 /** Tells the research skill's hook that this is one of the swarm's own AIs, and not the user asking for MnM. */
 export const ours = (brief) => `[MnM swarm] ${brief}`;
 
-export const advise = ({ goal, left = [] }) => `You are the Lead of a small council. Settle this, so that someone can act on it today:
+export const advise = ({ goal, left = [], ask = true }) => `You are the Lead of a small council. Settle this, so that someone can act on it today:
 
 ${goal}
 
@@ -269,7 +296,7 @@ ${left.length ? `\n# Left open by earlier runs (only if it matters here)\n${said
 ${OWN_COPY}
 
 Return:
-${DECISION}`;
+${DECISION}${ask ? `\n${USER_PREFS}` : ""}`;
 
 /** `only`: the numbers of the claims to check, when the others were already found true. */
 export const disprove = ({ goal, answers, decision, only, fresh = true }) => `${fresh ? "You are the Referee. Another AI answered the question below, and someone will act on it. You have one job: catch what is false in it." : `The Lead changed the answer. Check only ${only?.length ? `claim ${only.join(", ")}` : "what is new"}; the rest you already found true.`}
@@ -356,7 +383,7 @@ ${list(changed)}
 # Your claims so far
 ${claims.map((c, i) => `${i + 1}. ${c.text}`).join("\n") || "none"}
 
-Check each point yourself, the others can be wrong, but with a look, not a new study: this should take minutes. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the decision has to change. If a claim the decision stands on is false, change the decision, don't reword the claim. Keep to what is listed here.
+Check each point yourself, the others can be wrong, but with a look, not a new study: this should take minutes. A weak point the Questioner laid open came out of your own answers: if you can't show that it holds, the decision has to change. If a claim the decision stands on is false, change the decision, don't reword the claim. Keep to what is listed here.
 ${OWN_COPY}
 
 Return the answer as it is now, plus:
@@ -443,7 +470,7 @@ ${points.length ? points.map((p, i) => `${i + 1}. ${p.from} (${p.stance}) on ${p
 ${finds(found)}# What the user said meanwhile (these are decisions, not suggestions)
 ${list(changed)}
 
-Check each point yourself; the council can be wrong. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the plan has to change. ${LOOK}
+Check each point yourself; the council can be wrong. A weak point the Questioner laid open came out of your own answers: if you can't show that it holds, the plan has to change. ${LOOK}
 Return the whole plan again, changed only where needed, plus rulings: one per numbered point with n, stance (agree: you changed the plan, refine: you changed it another way, dispute: the plan stays) and text: your reason in one sentence.`;
 
 const TASK_RULES = `- id (lowercase, a-z 0-9 -), title (plain words, under 40 characters)
