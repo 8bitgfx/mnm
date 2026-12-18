@@ -5,7 +5,6 @@ import { Mark } from "./ui";
 
 const WIDTH = 2.2;
 /** Past this many steps the pieces would be crumbs: one bar that fills instead. */
-const MOST = 48;
 const DOING: Record<Milestone["part"], string> = { plan: "Planning", build: "Building", check: "Checking" };
 
 const point = (R: number, deg: number) => {
@@ -24,42 +23,22 @@ export function doingNow(steps: ReadonlyArray<Milestone>, mood: string): string 
 }
 
 /**
- * Steps that are done, of those that are known. No percentage: nobody knows how long research takes. You can count the
- * pieces: done is green, what goes on now is the working colour, one that failed is red, the rest are still to do.
- * In the middle it says so in words: "4 of 12 steps done", and what the team does now.
+ * Steps that are done, of those that are known, as one ring. No percentage: nobody knows how long research takes.
+ * In the middle only "4 of 12": the rest is in Details.
  */
-export function Dial({ steps, value, counted, size, mood = "busy" }: { steps: ReadonlyArray<Milestone>; value: Progress; counted: boolean; size: number; mood?: string }) {
+export function Dial({ steps, value, counted, size }: { steps: ReadonlyArray<Milestone>; value: Progress; counted: boolean; size: number; mood?: string }) {
   const R = size - WIDTH / 2;
   const n = counted ? steps.length : 0;
-  const gap = n > 24 ? 1.6 : n > 12 ? 2.5 : n > 1 ? 4 : 0, each = n ? 360 / n : 360;
-  // It fills from the top like any ring: what is done first, then what failed, what goes on now, and what is still to do.
-  const order = { done: 0, failed: 1, now: 2, todo: 3 } as const;
-  const sorted = steps.toSorted((a, b) => order[a.state] - order[b.state]);
-  const piece = (s: Milestone, i: number) => <path key={i} className="m-seg" data-state={s.state} d={arc(R, i * each + gap / 2, (i + 1) * each - gap / 2)} />;
-  const doing = counted ? doingNow(steps, mood) : "";
+  // One calm ring: a grey track and how much is done. The steps themselves are in Details.
   return (
     <g className="m-dial" strokeWidth={WIDTH}>
-      {n > MOST || n === 0 ? (
-        <>
-          <circle className="m-seg" cx={50} cy={50} r={R} />
-          {n ? <path className="m-seg" data-state="done" d={arc(R, 0, Math.min(359.99, (value.done / n) * 360))} opacity={value.done ? 1 : 0} /> : null}
-        </>
-      ) : (
-        sorted.map(piece)
-      )}
+      <circle className="m-seg" cx={50} cy={50} r={R} />
+      {n ? <path className="m-seg" data-state="done" d={arc(R, 0, Math.min(359.99, (value.done / n) * 360))} opacity={value.done ? 1 : 0} /> : null}
       <Mark on={!counted} />
       {counted ? (
-        <text className="m-total" x={50} y={doing ? 49 : 51}>
+        <text className="m-total" x={50} y={53}>
           {value.done}
           <tspan className="m-of"> of {value.total}</tspan>
-          <tspan className="m-steps" x={50} dy={4.6}>
-            steps done
-          </tspan>
-          {doing ? (
-            <tspan className="m-doing" x={50} dy={5.2} data-mood={mood}>
-              {doing}
-            </tspan>
-          ) : null}
         </text>
       ) : null}
     </g>
