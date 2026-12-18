@@ -474,7 +474,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const { results } = await runChecks(main.dir);
     return Object.fromEntries(results.filter((r) => !r.ok).map((r) => [r.name, r.failing ?? null]));
   }));
-  if (config.mode !== "plan") yield* Effect.forkChild(brokenBefore);
+  if (config.mode !== "plan") yield* Effect.forkDetach(brokenBefore);
 
 
   /** Looks for what already exists and what could help. Asks the user when it all looks pointless. */
@@ -561,7 +561,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const council = { ...(yield* planning(size, search)), size };
     const { lead, scout } = council;
     let askedUser = { answers: [], changed: [], points: [] }, debated = [];
-    if (lead.value && !scout?.stop) {
+    if (lead.value && (lead.value.lanes.length || lead.value.already) && !scout?.stop) {
       const { plain, questions, ...draft } = lead.value;
       if (modes.debate || (config.ask && questions?.length)) {
         yield* phase("questions", modes.debate ? "The Questioner is questioning the plan." : "Checking your preferences before building.");
@@ -1164,10 +1164,11 @@ const onEnd = (payload, end) => io(async () => {
     plain: `Stopped before it was finished. ${summary}`,
   });
   await wake(payload.wake, id);
-  await R.close(payload.project, id);
-  await R.drop(payload.project, R.startOf(id));
   const root = await R.rootOf(payload.project).catch(() => null);
   if (root) N.write(root, { kind: "result", text: `Stopped before it was finished: ${payload.goal}`, why: summary, by: "the checks", run: id, proven: true });
+  // Background checks on Windows can hold main.dir open while git worktree remove retries; finish cleanup without blocking stop.
+  const cleanup = R.close(payload.project, id).then(() => R.drop(payload.project, R.startOf(id))).catch(() => {});
+  await Promise.race([cleanup, new Promise((r) => setTimeout(r, 500).unref())]);
 });
 
 export default workflow("mnm-swarm", { version: 6, payload: Shape.Payload, returns: Shape.Result, concurrency: 4, onEnd }, swarm);
