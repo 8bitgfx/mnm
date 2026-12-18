@@ -98,8 +98,9 @@ export function arrange(orbs: ReadonlyArray<Orb>, mode: "plan" | "build" | "team
     shown.forEach((w, k) => at.set(w.key, { x: x(k), y, size: SMALL }));
     if (count) more.push({ x: x(circles - 1), y, size: SMALL, boss: o.key, count });
   });
-  // The same frame for the same number of seats, so the stage keeps its height while people come and go.
-  const above = r + big / 2 + 1, below = r + crewDrop(big) + SMALL / 2 + 1;
+  // The same frame for the same seats, so the stage keeps its height while people come and go; room for team rows only once there are teams.
+  const rows = seated.some((o) => teams.get(o.key)?.length);
+  const above = r + big / 2 + 1, below = r + (rows ? crewDrop(big) + SMALL / 2 : big / 2 + GAP + NAME_HIGH) + 1;
   return { tall: above + below, top: above, at, more, orbit: { rx: r, ry: r }, wide, ring: DIAL };
 }
 
