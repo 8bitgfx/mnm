@@ -43,7 +43,7 @@ import { t3Async } from "./mnm/t3.mjs";
 import { OWN_WORDS, told, YOU_DECIDE } from "./mnm/talk.mjs";
 import { wrote } from "./mnm/thread.mjs";
 import { ready } from "./mnm/tools.mjs";
-import { passOn, wake } from "./mnm/wake.mjs";
+import { wake } from "./mnm/wake.mjs";
 
 const { workflow, agent, ask, sleep, step, title, stop } = T3;
 
@@ -273,10 +273,8 @@ const swarm = Effect.fn(function* (payload, run) {
     if (!config.ask) return null;
     const choices = [...new Set(options)];
     const e = { type: "question", id: slug(wait), wait, title: question, choices, timeout: config.askTimeout };
-    if (!config.away) yield* code(`open ${wait}`, async () => {
-      log({ ...e, state: "open", plain: `Question for you: ${question}` });
-      await passOn(payload.wake, id, e);
-    });
+    // It is asked in the panel only: the chat that started the job is the user's own, not MnM's.
+    if (!config.away) yield* code(`open ${wait}`, async () => log({ ...e, state: "open", plain: `Question for you: ${question}` }));
     const a = config.away ? null : Option.getOrNull(yield* ask(wait, { title: question, choices, timeout: config.askTimeout }));
     if (!a) unheard.push(question);
     const words = a?.choice === OWN_WORDS ? a.reason?.trim() : a?.choice;

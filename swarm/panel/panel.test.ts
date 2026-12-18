@@ -23,7 +23,7 @@ import { along, arrange, NAME, type Scene } from "./src/seats";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
 import { word } from "./src/Stage";
 import { onStreamed, seeGoing } from "./src/celebrate";
-import { isNewEnd, outcomeOf, shouldNotify } from "./src/finish";
+import { isNewEnd, newQuestion, outcomeOf, shouldNotify } from "./src/finish";
 import { burst } from "./src/Party";
 // @ts-expect-error plain JavaScript, without types
 import { crowd } from "./dev/crowd.mjs";
@@ -773,6 +773,19 @@ describe("the library", () => {
     assert.deepEqual(linksOf(all[2]!, all).led.map((e) => e.id), ["n_3"]);
   });
   it("doesn't say the title twice", () => assert.equal(bodyOf(all[2]!, "Three parts\n\nFor: a login"), "For: a login"));
+});
+
+describe("a question", () => {
+  it("is news once, when it opens on a job seen going; answered ones, old jobs and repeats are not", () => {
+    const going = new Set(["r1"]), told = new Set<string>();
+    const open = { type: "question", state: "open", id: "q1" };
+    assert.equal(newQuestion("r1", open, going, told), "r1 q1");
+    told.add("r1 q1");
+    assert.equal(newQuestion("r1", open, going, told), null);
+    assert.equal(newQuestion("r1", { ...open, state: "answered", id: "q2" }, going, told), null);
+    assert.equal(newQuestion("old", { ...open, id: "q3" }, going, told), null);
+    assert.equal(newQuestion("r1", { type: "said" }, going, told), null);
+  });
 });
 
 describe("the finish", () => {

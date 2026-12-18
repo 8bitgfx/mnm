@@ -1,4 +1,4 @@
-// Which endings are celebrated, and what the notification says. Pure: the sound, the notification and the confetti are in celebrate.ts and Party.tsx.
+// Which endings are celebrated, which questions are news, and what the notification says. Pure: the sound, the notification and the confetti are in celebrate.ts and Party.tsx.
 import { headline } from "./cast";
 import { endedEarly } from "./ended";
 import type { RunState } from "./reducer";
@@ -16,6 +16,13 @@ export function outcomeOf(run: RunState): { title: string; text: string; happy: 
   const goal = (run.goal ?? "").replace(/\s+/g, " ").trim();
   const short = goal.length > 90 ? `${goal.slice(0, 89).trimEnd()}…` : goal;
   return { title: `MnM: ${title}`, text: short ? `${short}\n${sub}` : sub, happy: run.ok === true && !endedEarly(run) };
+}
+
+/** A question that just opened on a job going on, and not told before: its key, else null. Old ones never get here. */
+export function newQuestion(id: string, e: { type?: string; state?: string; id?: string }, going: ReadonlySet<string>, told: ReadonlySet<string>) {
+  if (e.type !== "question" || e.state !== "open" || !going.has(id)) return null;
+  const key = `${id} ${e.id ?? ""}`;
+  return told.has(key) ? null : key;
 }
 
 /** Somebody who looks at the job on screen sees it end, and needs no notification. */

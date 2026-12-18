@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { note } from "../mnm/runs.mjs";
 import { answer } from "../mnm/talk.mjs";
-import { passOn, stuck } from "../mnm/wake.mjs";
+import { stuck } from "../mnm/wake.mjs";
 import { startServer } from "../server.mjs";
 import { localFetch, sized, swarm } from "./fake-swarm.mjs";
 
@@ -49,15 +49,16 @@ test("what the user types to the Questioner while he waits is the answer; to any
   } finally { server.closeAllConnections(); server.close(); }
 });
 
-test("a question reaches the chat of the agent that started the run, and what the user says there goes back unchanged", async () => {
+test("a question stays in the panel, the chat of the agent that started the run only hears the outcome, and what the user says there goes back unchanged", async () => {
   const sent = [], t3 = async (a) => { sent.push(a); return "ok"; };
   const q = { type: "question", id: "question-1", wait: "question 1", title: "Why this one?", choices: ["It is fast", "In my own words", "You decide"], timeout: "10 minutes" };
-  // The workflow itself sends it, also when nobody looks at the panel.
+  // The chat is the user's own: MnM doesn't ask through it.
   const lead = ({ dir }) => ({ decision: "A", why: "w", claims: [], rejected: [], unsure: [], next: [], worktree: dir });
   await swarm({ ...sized("small", [{ question: "Faster at what?", choices: ["Reading"] }]), lead, referee: () => ({ verdicts: [] }) }, { "Faster at what?": "Reading" }, { config: { mode: "plan" }, payload: { wake: "a1-b2" } });
   const told = fs.readFileSync(path.join(process.env.MNM_HOME, "sent.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.deepEqual(told.map((s) => /has a question for the user|ended/.exec(s[1])?.[0]), ["has a question for the user", "ended"]);
-  assert.match(told[0][1], /^From MnM, not from the user[^]*Faster at what\?\n- Reading\n[^]*unchanged:\n.* answer \S+ "/);
+  assert.equal(told.length, 1);
+  assert.match(told[0][1], /^From MnM, not from the user: run \S+ ended/);
+  assert.doesNotMatch(told[0][1], /question for the user/);
 
   note("r-pass", { type: "start", goal: "g", project: "/p", runId: "run_3" });
   await assert.rejects(answer("r-pass", "Yes", t3), /No question is open/);
@@ -65,12 +66,10 @@ test("a question reaches the chat of the agent that started the run, and what th
   await answer("r-pass", "it is fast", t3); await answer("r-pass", "It \"feels\" right\nto me", t3); await answer("r-pass", "You decide", t3);
   assert.deepEqual(sent.map((a) => JSON.parse(a[2])), [{ choice: "It is fast" }, { choice: "In my own words", reason: "It \"feels\" right\nto me" }, { choice: "You decide" }]);
   assert.deepEqual(sent[0].slice(3), ["--run", "run_3", "--wait", "question 1"]);
-  // A download stays the user's own click, and without a thread nobody is bothered.
+  // Without a thread nobody is bothered.
   sent.length = 0;
-  await passOn("a1-b2", "r-pass", { title: "Can we download it?", choices: ["Yes, use it", "No, do without"], timeout: "10 minutes" }, t3);
-  assert.match(sent[0][3], /own click, in the MnM panel/); assert.doesNotMatch(sent[0][3], / answer r-pass/);
   await stuck("a1-b2", "r-pass", "A step broke.", t3); await stuck(undefined, "r-pass", "x", t3);
-  assert.equal(sent.length, 2); assert.match(sent[1][3], /stands still. A step broke/);
+  assert.equal(sent.length, 1); assert.match(sent[0][3], /stands still. A step broke/);
   note("r-pass", { type: "end", ok: true });
   await assert.rejects(answer("r-pass", "Yes", t3), /over/);
 });
