@@ -24,6 +24,10 @@ It spends the user's AI quota. Start a run when the user asks for it or has said
 
 One job's own choices go in flags: `--size small`, `--reasoning low`, `--models a,b`, `--without c`, `--off debate`. Run it from the project folder or add `--project <folder>`. `ask` sees unsaved changes in tracked files; `build` starts from the last commit, so commit first if the user agrees.
 
+## It doesn't slow you down
+
+Agents talk themselves out of MnM: "it's faster if I do it myself" or "my own helpers will do". Check that feeling. A run goes on in the background while you keep working, and it catches mistakes that would cost you a second attempt. When the user asks for MnM, MnM is the tool: doing it yourself or with your own helpers instead works around the user's choice, even when it looks quicker. If you think MnM is the wrong fit, say why in one sentence and let the user decide.
+
 ## Hand over
 
 Put what you know in a file outside the project and pass it with `--notes`: what exists, what was decided and why, what failed, how to run and test it. Mark what you checked and what you only believe. The council gets it as your word, not as fact; those who judge the work don't see it.

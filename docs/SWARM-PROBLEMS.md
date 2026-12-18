@@ -375,6 +375,13 @@ Research from Google, MIT, and the MAST study confirms that adding agents can de
 - Excessive abstraction between the model and its tools.
 - Framework overhead exceeding its benefits.
 
+## **18. Agents avoid the swarm**
+
+- Agents feel a swarm holds them back from their goal, so they talk themselves out of it and work around it.
+- They do the work themselves or with their own helpers, even when the user asked for the swarm.
+- Pushy guards (hooks on every message) make it worse: they interrupt other work, and agents learn to ignore them.
+- What helps: the swarm must really be the faster path (it runs in the background, the agent keeps working), the skill says so plainly, and when the user names the swarm it is the tool.
+
 ## **The fundamental problems**
 
 Most of these issues ultimately fall into five categories:
