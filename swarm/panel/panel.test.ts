@@ -37,6 +37,12 @@ import { tidy, tidySpend, whoUsed } from "./src/tidy";
 import type { CheckStep, FirstRun, ModelsResponse, Report, SwarmConfig, SwarmEvent, UpdateState } from "./src/types";
 import { versionLine } from "./src/uptodate";
 import { heading, jobName } from "./src/name";
+import { readable } from "./src/testnames";
+import { headlineOf, proofOf, ranLine } from "./src/proofs";
+import { explain, sections } from "./src/failures";
+import { blocksOf } from "./src/Md";
+import { firstSentence, stepNote } from "./src/steps";
+import { endsOf, kindAbout } from "./src/shelf";
 
 const t = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
 
@@ -907,5 +913,82 @@ describe("who to expect on the stage", () => {
     const { orbs, scene } = seated([start("build", team), { at: t(1), type: "plan", lanes }]);
     const bosses = orbs.filter((o) => !o.boss).map((o) => scene.at.get(o.key)!);
     for (const a of bosses) for (const b of bosses) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.size, "no two seats on top of each other");
+describe("checks and failures in plain words", () => {
+  const gate = (n: number, ok: boolean, results: object[], problem?: string): SwarmEvent =>
+    ({ at: t(100 + n), type: "gate", name: n ? `build${n}` : "build", ok, results, ...(problem && { problem }) }) as SwarmEvent;
+  const events: SwarmEvent[] = [
+    { at: t(1), type: "job", job: "a1", lane: "mail", label: "Send mail", state: "retrying", step: "a1 0", checks: [{ name: "lint", ok: true }, { name: "test", ok: false }], text: "### test failed\nThese are new since this work started:\ntest_mail_goes (tests.test_mail.TestMail.test_mail_goes)\n\n> npm test\nfail 1" },
+    { at: t(2), type: "job", job: "a1", lane: "mail", label: "Send mail", state: "done", step: "a1 1", checks: [{ name: "test", ok: true }], text: "The mail now goes out **twice** at most. Then it stops." },
+    gate(0, false, [
+      { name: "lint", ok: true, cmd: "npm run lint" }, { name: "lint", ok: false, known: true, cmd: "ruff check ." },
+      { name: "test", ok: false, cmd: "npm test", failing: ["tests.test_reset.TestReset.test_link_expires"], counts: { passed: 46, failed: 2 } },
+      { name: "harsh tests", ok: false, cmd: "node --test tests/evil", failing: ["tests/evil/p3-link-reused.test.mjs"], counts: { passed: 8, failed: 1 } },
+    ], "### test failed (npm test)\nThese are new since this work started:\ntest_link_expires (tests.test_reset.TestReset.test_link_expires)\n\nlog here"),
+    gate(1, true, [
+      { name: "lint", ok: true, reused: true, cmd: "npm run lint" }, { name: "test", ok: true, cmd: "npm test", counts: { passed: 48, failed: 0 } },
+      { name: "harsh tests", ok: true, cmd: "node --test tests/evil", excused: ["tests/evil/p3-link-reused.test.mjs"], counts: { passed: 9, failed: 0 } },
+    ]),
+  ];
+
+  it("turns test ids into words, and keeps where they are", () => {
+    const r = (id: string) => { const x = readable(id); return [x.text, x.where]; };
+    assert.deepEqual(r("tests.test_skill_files.TestSkillFiles.test_the_map_names_every_file"), ["The map names every file", "skill files tests"]);
+    assert.deepEqual(r("test_link_expires (tests.test_reset.TestReset.test_link_expires)"), ["Link expires", "reset tests"]);
+    assert.deepEqual(r("tests/test_a.py::TestA::test_saves_twice[big]"), ["Saves twice (big)", "tests/test_a.py"]);
+    assert.deepEqual(r("tests/evil/p11-swarm-redo-drops.test.mjs"), ["Swarm redo drops", "tests/evil/p11-swarm-redo-drops.test.mjs"]);
+    assert.deepEqual(r("TestLinkExpires"), ["Link expires", ""]);
+    assert.deepEqual(r("src/a.ts: 'x' is never used (2)"), ["'x' is never used", "src/a.ts"]);
+    assert.deepEqual(r("the plan doesn't wait for the checks"), ["The plan doesn't wait for the checks", ""]);
+  });
+
+  it("groups the checks by kind, with the latest result on the whole work and every round", () => {
+    const p = proofOf(events);
+    assert.deepEqual(p.checks.map((c) => [c.kind, c.outcome, c.rounds.join(" ")]), [["tests", "passed", "failed passed"], ["hidden", "passed", "failed passed"], ["lint", "passed", "known passed"]]);
+    assert.deepEqual([p.rounds, p.tally], [2, [{ passed: 1, failed: 2 }, { passed: 3, failed: 0 }]]);
+    assert.deepEqual(p.checks.map(headlineOf), ["All 48 tests pass", "All 9 hidden tests pass", "No problems found"]);
+    assert.deepEqual(p.checks[1]!.excused.map((x) => x.text), ["Link reused"]);
+    assert.match(ranLine(p.checks[2]!), /didn't run again/);
+    assert.match(p.summary, /^Everything passed on the finished work\. It took 2 rounds/);
+    assert.deepEqual(p.parts, [{ label: "Send mail", tries: ["failed", "passed"] }]);
+    const first = proofOf(events.slice(0, 3));
+    assert.deepEqual(first.checks.map(headlineOf), ["46 of 48 tests pass", "8 of 9 hidden tests pass", "Failed before this work too"]);
+    assert.equal(first.summary, "2 of 3 kinds of check still fail at the end: tests and hidden tests.");
+    assert.equal(proofOf([]).summary, "Nothing was checked on the whole work yet.");
+  });
+
+  it("says what a failure means first, with readable names, and keeps the log apart", () => {
+    const r = recordOf(reduceEvents(events), events);
+    const [part, round] = r.failures.map(explain);
+    assert.deepEqual([r.failures[0]!.fixed, r.failures[1]!.fixed, r.failures[1]!.what], [true, true, "Checks on the finished work, round 1"]);
+    assert.match(part!.lead, /^The first try at this part didn't pass its checks/);
+    assert.deepEqual(part!.names.map((n) => n.text), ["Mail goes"]);
+    assert.equal(part!.log, "Tests:\n> npm test\nfail 1");
+    assert.match(round!.lead, /^Some of the project's tests failed\. The team fixed it in a later round\./);
+    assert.deepEqual(round!.names.map((n) => n.text), ["Link expires", "Link reused"]);
+    assert.equal(explain({ what: "x", why: "Blocked: the port is taken.", from: "part" }).text, "Blocked: the port is taken.");
+    assert.deepEqual(explain({ what: "x", why: "tests/evil/p2-a-b.test.mjs: it asks too much", from: "dropped" }).names.map((n) => n.text), ["A b"]);
+    assert.deepEqual(sections("no headings here"), []);
+  });
+
+  it("reads the markdown AIs write, without letting HTML through", () => {
+    assert.deepEqual(blocksOf("## Done\nIt works\nnow.\n\n- one\n- two\n```\n<b>x</b>\n```"), [
+      { kind: "head", text: "Done" }, { kind: "para", text: "It works now." }, { kind: "list", items: ["one", "two"], numbered: false }, { kind: "code", text: "<b>x</b>" },
+    ]);
+  });
+
+  it("says in one line what each step did", () => {
+    const plan: SwarmEvent = { at: t(0), type: "plan", lanes: [{ id: "mail", title: "Email", tasks: [{ id: "a1", title: "Mail goes out" }] }] };
+    const all = [{ at: t(0), type: "start", goal: "g" } as SwarmEvent, plan, ...events];
+    const run = reduceEvents(all), steps = milestones(run);
+    const note = (label: string) => stepNote(steps.find((s) => s.label === label)!, run, all);
+    assert.equal(note("Plan made"), "The Lead split the work into one part: Email.");
+    assert.match(note("Mail goes out"), /built it, on try 2\. The mail now goes out twice at most\.$/);
+    assert.equal(firstSentence("### Head\n- **Bold** move. More."), "Bold move.");
+  });
+
+  it("explains each kind of library entry and counts how they ended", () => {
+    const all = tidyEntries({ entries: [{ id: "1", kind: "deadend", text: "a" }, { id: "2", kind: "result", end: "works", text: "b" }, { id: "3", kind: "x", end: "works", text: "c" }] });
+    assert.deepEqual(endsOf(all), [{ end: "works", n: 2 }, { end: "failed", n: 1 }]);
+    assert.match(kindAbout(all[0]!), /didn't work/);
   });
 });

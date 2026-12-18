@@ -22,6 +22,18 @@ const KIND: Record<string, string> = {
 };
 const END: Record<End, string> = { works: "Works", less: "Works less than hoped", failed: "Didn't work", thin: "Too small a test to say", open: "Still open" };
 export const kindName = (e: Entry) => KIND[e.kind] ?? "Note";
+/** What a kind of entry is, in one sentence. */
+const ABOUT: Record<string, string> = {
+  goal: "What you asked for, in your words.", decision: "A choice the team made, and why.", deadend: "Something that was tried and didn't work, so nobody tries it again.",
+  gotcha: "A trap in this project to watch out for.", result: "What a job ended with.", open: "A question nobody could answer yet.",
+  plan: "How the team meant to do a job.", experiment: "A test someone ran to find out whether an idea works.", work: "A piece of work that was done.",
+  source: "Something useful found outside this project: a page, a paper or a library.", mistake: "A mistake a reviewer found in the work.",
+  finding: "Something the team found out and checked.", topic: "What is known about one subject, summed up from many notes.",
+};
+export const kindAbout = (e: Entry) => ABOUT[e.kind] ?? "A note one of the AIs left for the next job.";
+/** How many entries ended each way, in the order of the bar. */
+export const endsOf = (all: ReadonlyArray<Entry>) =>
+  (["works", "less", "failed", "open", "thin"] as const).map((end) => ({ end, n: all.filter((e) => e.end === end).length })).filter((x) => x.n);
 export const endName = (end: End) => END[end];
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
