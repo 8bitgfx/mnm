@@ -1,11 +1,15 @@
-// What stands behind a result: the team and what it used, then steps, proof, failures, disagreements and context, folded away until you want them.
+// What stands behind a result: the team and what it used, then steps, checks, failures, disagreements and context, folded away until you want them.
 import { CheckIcon, MinusIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { tokens } from "./activity";
 import { Fold } from "./Fold";
 import { milestones, type Milestone } from "./milestones";
-import { notesOnce, recordOf, type Receipt, type RunRecord } from "./record";
+import { notesOnce, recordOf, type RunRecord } from "./record";
+import { proofOf } from "./proofs";
+import { ProofCard } from "./Proof";
+import { stepNote } from "./steps";
+import { Trouble } from "./Trouble";
 import { Person } from "./Person";
 import type { RunState } from "./reducer";
 import { Sheet } from "./Sheet";
@@ -13,7 +17,7 @@ import { SpendList, useSpend, worthOf } from "./Spend";
 import { mates, teamOf, usedBy } from "./mates";
 import { Team } from "./Team";
 import type { SwarmEvent } from "./types";
-import { Long, Rows } from "./ui";
+import { Long } from "./ui";
 
 const Nothing = ({ children }: { children: ReactNode }) => <p className="m-note left">{children}</p>;
 
@@ -29,29 +33,6 @@ function Badge({ state, label }: { state: Milestone["state"]; label?: string }) 
     <span className="m-badge flat" style={{ background: color }} role="img" aria-label={label ?? usual}>
       <Icon />
     </span>
-  );
-}
-
-const clock = (at: string) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-function Proof({ r }: { r: Receipt }) {
-  const said = [r.said, ...(r.failing ?? [])].filter(Boolean).join("\n");
-  const how = r.cached ? "passed earlier on the same files" : r.known ? "was already failing" : r.ok ? "passed" : "failed";
-  return (
-    <li>
-      <Badge state={r.ok ? "done" : r.known ? "todo" : "failed"} label={how} />
-      <div>
-        <p>{r.name}</p>
-        <small>
-          {r.of}, {how}, {clock(r.at)}
-        </small>
-        {r.cmd || said ? (
-          <details className="m-proof">
-            <summary>Show proof</summary>
-            <pre>{[r.cmd && `$ ${r.cmd}`, said].filter(Boolean).join("\n")}</pre>
-          </details>
-        ) : null}
-      </div>
-    </li>
   );
 }
 
@@ -103,7 +84,9 @@ export function Details({ run, runId, events, onClose }: { run: RunState; runId:
   const steps = milestones(run);
   const record = recordOf(run, events);
   const spend = useSpend(runId, !run.endedAt);
-  const { receipts, failures, disputes } = record;
+  const { failures, disputes } = record;
+  const proof = proofOf(events);
+  const passing = proof.checks.filter((c) => c.outcome !== "failed").length;
   const all = mates(run, events, spend);
   const [picked, setPicked] = useState<string | null>(null);
   const person = all.find((m) => m.key === picked);
@@ -120,30 +103,24 @@ export function Details({ run, runId, events, onClose }: { run: RunState; runId:
             {steps.map((s, i) => (
               <li key={i} data-state={s.state}>
                 <Badge state={s.state} />
-                <p>{s.label}</p>
+                <details className="m-stepline">
+                  <summary>{s.label}</summary>
+                  <small>{stepNote(s, run, events)}</small>
+                </details>
               </li>
             ))}
           </ul>
         )}
       </Fold>
-      <Fold name="Checks and proof" count={receipts.length ? `${receipts.filter((r) => r.ok).length} of ${receipts.length} passed` : "none yet"}>
+      <Fold name="Checks" count={proof.checks.length ? `${passing} of ${proof.checks.length} pass` : proof.parts.length ? "on the parts" : "none yet"}>
         {() =>
-          receipts.length ? (
-            <Rows all={receipts.toReversed()} first={8} row={(r, i) => <Proof key={receipts.length - i} r={r} />} />
-          ) : (
-            <Nothing>Nothing was checked by running it yet.</Nothing>
-          )
+          proof.checks.length || proof.parts.length ? <ProofCard proof={proof} /> : <Nothing>Nothing was checked by running it yet.</Nothing>
         }
       </Fold>
       <Fold name="What didn't work" count={String(failures.length)}>
         {() =>
           failures.length ? (
-            failures.map((f, i) => (
-              <div key={i} className="m-quote">
-                <b>{f.what}</b>
-                <Long lines={8}>{f.why}</Long>
-              </div>
-            ))
+            failures.map((f, i) => <Trouble key={i} f={f} />)
           ) : (
             <Nothing>No failed tries so far.</Nothing>
           )
