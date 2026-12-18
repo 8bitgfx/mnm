@@ -15,8 +15,6 @@ export function runnerWorkers({ cores = os.availableParallelism(), slots = most(
 const whole = (n) => Math.max(1, Math.floor(n));
 const KEYS = [
   "VITEST_MAX_WORKERS",
-  "VITEST_MAX_THREADS",
-  "VITEST_MAX_FORKS",
   "PYTEST_XDIST_AUTO_NUM_WORKERS",
   "JEST_WORKERS",
   "PLAYWRIGHT_WORKERS",
@@ -354,7 +352,7 @@ function firstConfig(dir, names, extra) {
 
 /** Reads any lower worker limits configured by the project itself so MnM never raises parallelism above them. */
 function configLimits(dir, pkg, extraCfg, runnerKey, baseEnv, cores) {
-  const out = { playwright: null, jest: null, vitest: { workers: null, threads: null, forks: null } };
+  const out = { playwright: null, jest: null, vitest: { workers: null, threads: null, forks: null, hasConfig: false } };
   if (!dir) return out;
   // sh() always sets CI="1" unless caller explicitly overrides CI in env.
   const env = { ...baseEnv, ...("CI" in baseEnv ? {} : { CI: "1" }) };
@@ -396,12 +394,46 @@ function configLimits(dir, pkg, extraCfg, runnerKey, baseEnv, cores) {
     const pools = propExprs(clean, "pool").map((e) => evalJs(e, vars, env, cores)).filter((r) => r.ok).map((r) => r.value);
     const pool = pools.at(-1);
     const wWithPool = minCap(w, pool === "forks" ? f : pool === "threads" ? t : null);
-    out.vitest = { workers: wWithPool, threads: t, forks: f };
+    out.vitest = { workers: wWithPool, threads: t, forks: f, hasConfig: true };
   }
   return out;
 }
 
 const isVitest = (cmd) => /^\s*(?:(?:npx|pnpm\s+exec|yarn|bunx)\s+)?vitest(?=\s|$)/.test(cmd);
+const OTHER_RUNNER = /^\s*(?:(?:npx|pnpm\s+exec|yarn|bunx)\s+)?(?:node(?:\.exe)?|jest|playwright|pytest|python(?:\d+(?:\.\d+)?)?|cargo|go)\b/i;
+
+function usesVitest(cmd, pkg, hasConfig) {
+  if (!cmd.trim()) return false;
+  if (/\bvitest\b/i.test(cmd)) return true;
+  const tm = /^\s*(?:npm|pnpm|yarn|bun)\s+(?:(test|t|tst)(?:\s|$)|run\s+([\w:.-]+))/.exec(cmd);
+  if (tm) {
+    const name = tm[2] ?? "test";
+    const raw = pkg?.scripts && Object.hasOwn(pkg.scripts, name) ? pkg.scripts[name] : "";
+    if (typeof raw === "string") {
+      if (/\bvitest\b/i.test(raw)) return true;
+      if (OTHER_RUNNER.test(raw)) return false;
+    }
+  }
+  const hasDep = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"].some((k) => {
+    const d = pkg?.[k];
+    return d && typeof d === "object" && Object.hasOwn(d, "vitest");
+  });
+  return (hasConfig || hasDep) && !OTHER_RUNNER.test(cmd);
+}
+
+/** Vitest 1-3 ignore VITEST_MAX_WORKERS and crash if MAX is set below default/config MIN without VITEST_MIN_*. */
+function applyVitestPoolEnv(outEnv, baseEnv, limits, n) {
+  for (const [cap, maxKey, minKey] of [
+    [limits.vitest.threads, "VITEST_MAX_THREADS", "VITEST_MIN_THREADS"],
+    [limits.vitest.forks, "VITEST_MAX_FORKS", "VITEST_MIN_FORKS"],
+  ]) {
+    if ((cap !== null && cap <= n) || baseEnv[maxKey]) continue;
+    const minVal = Number(baseEnv[minKey]);
+    if (Number.isFinite(minVal) && minVal > n) continue;
+    outEnv[maxKey] = String(n);
+    if (!baseEnv[minKey]) outEnv[minKey] = "1";
+  }
+}
 
 /** `cmd`, run in `dir`, with its test runner capped: run the `cmd` this returns with the `env` it returns. Only reads files in `dir`. */
 export function capCommand(cmd, dir = "", { workers = runnerWorkers(), env = process.env, cores = os.availableParallelism() } = {}) {
@@ -409,16 +441,17 @@ export function capCommand(cmd, dir = "", { workers = runnerWorkers(), env = pro
   const outEnv = runnerEnv(n, env);
   const pkg = dir ? parseJson(readText(path.join(dir, "package.json"))) : null;
   const { pm, script } = resolveScript(cmd, pkg);
-  const target = script || (CHAINED.test(cmd) ? "" : cmd);
+  const testScript = !script && !CHAINED.test(cmd) && /^\s*(?:npm|pnpm|yarn|bun)\s+(?:test|t|tst)(?:\s|$)/.test(cmd) && typeof pkg?.scripts?.test === "string" && !CHAINED.test(pkg.scripts.test) ? pkg.scripts.test : "";
+  const probe = script || testScript;
+  const target = probe || (CHAINED.test(cmd) ? "" : cmd);
   const runnerKey = runnerFor(target)?.key ?? (isVitest(target) ? "vitest" : "");
-  const extraCfg = configArg(cmd) || (script ? configArg(script) : "");
+  const extraCfg = configArg(cmd) || (probe ? configArg(probe) : "");
   const limits = configLimits(dir, pkg, extraCfg, runnerKey, env, cores);
 
   if (limits.playwright !== null && limits.playwright <= n) delete outEnv.PLAYWRIGHT_WORKERS;
   if (limits.jest !== null && limits.jest <= n) delete outEnv.JEST_WORKERS;
   if (limits.vitest.workers !== null && limits.vitest.workers <= n) delete outEnv.VITEST_MAX_WORKERS;
-  if (limits.vitest.threads !== null && limits.vitest.threads <= n) delete outEnv.VITEST_MAX_THREADS;
-  if (limits.vitest.forks !== null && limits.vitest.forks <= n) delete outEnv.VITEST_MAX_FORKS;
+  if (usesVitest(cmd, pkg, limits.vitest.hasConfig)) applyVitestPoolEnv(outEnv, env, limits, n);
 
   return { cmd: rewrite(cmd, script, pm, limits, n), env: outEnv, workers: n };
 }
