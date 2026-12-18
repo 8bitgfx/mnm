@@ -89,8 +89,8 @@ test("everybody gets the rules and the goal in the user's words, and the Questio
   const brief = (name) => t3.seen.find((s) => s.name.startsWith(name)).brief;
   for (const s of t3.seen.filter((x) => x.name === x.thread)) assert.match(s.brief, /Never use a library for maths/, s.name);
   for (const s of t3.seen.filter((x) => x.name === x.thread)) assert.match(s.brief, /Add numbers/, s.name);
-  assert.match(brief("questioner"), /don't limit your questions/);
-  assert.doesNotMatch(brief("questioner"), /Follow them;/);
+  assert.match(brief("examine 1"), /don't limit your questions/);
+  assert.doesNotMatch(brief("examine 1"), /Follow them;/);
   assert.match(brief("reviewer"), /never lower the bar/);
   assert.match(brief("1-core add"), /Follow them;/);
 });

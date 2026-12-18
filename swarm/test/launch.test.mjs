@@ -54,16 +54,20 @@ test("with the user away nothing waits for them, the Lead has to say what it too
   let settled = "", asked = false;
   const answer = { decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", how: "ran it" }], rejected: [], unsure: [], next: [] };
   const { out, names, events } = await swarm({
-    ...sized("small", [{ question: "For whom?", choices: ["Me", "All"] }]),
+    ...sized("small", [{ question: "For whom?", choices: ["Me", "All"] }, { question: "Which format?", choices: ["Short", "Detailed"] }]),
     lead: ({ dir }) => ({ ...answer, worktree: dir }),
-    settle: ({ dir, brief }) => { settled = brief; return { ...answer, worktree: dir, rulings: [{ n: 1, stance: "refine", text: "Taken as: me." }] }; },
+    settle: ({ dir, brief }) => { settled = brief; return { ...answer, worktree: dir, rulings: [{ n: 1, stance: "refine", text: "Taken as: me." }, { n: 2, stance: "refine", text: "Taken as: short." }] }; },
     referee: () => ({ verdicts: [{ n: 1, state: "held", how: "tried it" }] }),
   }, { "For whom?": () => { asked = true; return "All"; } }, { config: { mode: "plan" }, options: { away: true }, payload: { wake: "a1-b2" } });
   assert.equal(asked, false); assert.equal(out.ok, true, JSON.stringify(out));
-  assert.ok(names.has?.("questioner") ?? [...names].includes("questioner"), "the Questioner still asks");
+  assert.ok(!names.includes("questioner") && names.includes("vet questions") && names.includes("examine 1"), names.join());
   assert.match(settled, /"For whom\?" Nobody answered/);
+  assert.match(settled, /"Which format\?" Nobody answered/);
   const q = events.filter((e) => e.type === "question");
-  assert.deepEqual(q.map((e) => [e.state, e.unanswered]), [["answered", true]]);
+  assert.deepEqual(q.map((e) => [e.title, e.state, e.unanswered, e.who]), [
+    ["For whom?", "answered", true, "Lead"],
+    ["Which format?", "answered", true, "Lead"],
+  ]);
   const run = fs.readdirSync(path.join(process.env.MNM_HOME, "runs"))[0].slice(0, -6);
   assert.match(F.result(run), /Decided without the user[^\n]*\n- For whom\?/);
   // The agent that started it gets one message: that it is over, with what came out.
