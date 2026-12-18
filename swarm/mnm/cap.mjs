@@ -425,11 +425,9 @@ export function capCommand(cmd, dir = "", { workers = runnerWorkers(), env = pro
 
 function resolveScript(cmd, pkg) {
   if (CHAINED.test(cmd)) return { pm: "", name: "", script: "" };
-  const m = /^\s*(npm|pnpm|yarn|bun)\s+run\s+([\w:.-]+)\s*$/.exec(cmd)
-    ?? /^\s*(npm|pnpm)\s+(?:test|t|tst)\s*$/.exec(cmd)
-    ?? /^\s*(yarn)\s+test\s*$/.exec(cmd);
+  const m = /^\s*(npm|pnpm|yarn|bun)\s+run\s+([\w:.-]+)\s*$/.exec(cmd);
   if (!m) return { pm: "", name: "", script: "" };
-  const pm = m[1], name = m[2] ?? "test";
+  const [, pm, name] = m;
   const raw = pkg?.scripts && Object.hasOwn(pkg.scripts, name) ? pkg.scripts[name] : "";
   const script = typeof raw === "string" && !CHAINED.test(raw) ? raw : "";
   return { pm, name, script };
