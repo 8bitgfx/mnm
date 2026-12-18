@@ -24,12 +24,13 @@ import { isRunning, openQuestions } from "./reducer";
 import { Settings } from "./Settings";
 import { Still } from "./Still";
 import { Sheet } from "./Sheet";
+import { Happening } from "./Happening";
 import { Stage } from "./Stage";
 import { Stop } from "./Stop";
 import { Group } from "./Choices";
 import { Examples } from "./Examples";
 import { Tour } from "./FirstRun";
-import { showTour } from "./tour";
+import { isIntro, showTour } from "./tour";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { Copy, Long, Ring } from "./ui";
 import { UpdateNews } from "./Version";
@@ -108,10 +109,10 @@ function Body() {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div role="status">
             <h2 key={touring ? "tour" : title} className="m-title m-one">
-              {touring ? "Set up MnM" : title}
+              {touring ? (!at || isIntro(at) ? "Welcome to MnM" : "Set up MnM") : title}
             </h2>
           </div>
-          <Sub since={isRunning(run) && !down ? run.startedAt : null} text={touring ? (at === "go" ? (first.workflows === false ? "One switch is left." : "Your team is waiting.") : "Looks right? Just press Next.") : sub} />
+          <Sub since={isRunning(run) && !down ? run.startedAt : null} text={touring ? (!at || isIntro(at) ? "A quick look first." : at === "go" ? (first.workflows === false ? "One switch is left." : "Your team is waiting.") : "We picked good defaults. Just press Next.") : sub} />
         </div>
         {isRunning(run) && runId && !down ? (
           <button type="button" className="m-icon" aria-label="Stop" title="Stop" onClick={() => setSheet("stop")}>
@@ -146,6 +147,8 @@ function Body() {
         <Stage key={`${base} ${loaded ?? ""}`} orbs={orbs} mode={run.mode} value={value} steps={milestones(run)} mood={down ? "rest" : mood} talk={talking(run)} testing={!down && run.checking !== null} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} onCrew={(crew) => setSheet({ crew })} />
         <Party runId={runId} on={confetti} colors={[...new Set(orbs.flatMap((o) => (o.model ? [colorOf(o.model)] : [])))]} />
         </div>
+        {/* While it runs: who is at work on what, and the last few things said or done. */}
+        {!down && runId && run.startedAt && !run.endedAt ? <Happening orbs={orbs} events={events} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} /> : null}
         {down ? (
           <section className="m-card">
             <p style={{ fontWeight: 600 }}>{waking ? "One moment" : "Wake it up"}</p>
@@ -251,7 +254,7 @@ export function Rail() {
         <Ring value={value} width={5} />
       </svg>
       {waiting ? (
-        <span className="m-badge" style={{ background: "var(--m-red)", fontSize: 12 }}>
+        <span className="m-badge" style={{ background: "var(--m-fail)", fontSize: 12 }}>
           {waiting}
         </span>
       ) : null}

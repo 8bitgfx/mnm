@@ -1,6 +1,6 @@
-// The first-run screen: one choice at a time, each with a good answer already picked. It takes the place of the swarm.
-// The rules behind it are in tour.ts.
-import { CheckIcon, ChevronLeftIcon, CircleHelpIcon, HeartHandshakeIcon, MessageSquareTextIcon, RefreshCwIcon } from "lucide-react";
+// The first-run screen: three short screens on what MnM is, then one choice at a time, each with a good answer already
+// picked. It takes the place of the swarm. The rules behind it are in tour.ts.
+import { CheckIcon, ChevronLeftIcon, CircleHelpIcon, HammerIcon, HeartHandshakeIcon, LightbulbIcon, MessageSquareTextIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { api } from "./api";
@@ -10,27 +10,62 @@ import { Examples } from "./Examples";
 import { openProviders, useHost } from "./host";
 import { refreshFirstRun, refreshModels } from "./live";
 import { CONTRIBUTE_INFO, FREE_INFO, PARTS, providerOf, providersInfo, REVIEWERS_INFO, slug, type Info } from "./options";
-import { AnswerPicture, CheckPicture, TeamPicture } from "./Pictures";
+import { AnswerPicture, CheckPicture, MeetPicture, SignsPicture, TeamPicture } from "./Pictures";
 import { type DeepPartial, mergeConfig, useSave } from "./save";
 import { useInspectorUi } from "./store";
-import { companies, emptyRoles, pair, placeOf, reviewersNow, reviewersPicked, stepsFor, suggest, usableModels, type StepId } from "./tour";
+import { companies, emptyRoles, INTRO, isIntro, pair, placeOf, reviewersNow, reviewersPicked, stepsFor, suggest, usableModels, type StepId } from "./tour";
 import type { FirstRun, ModelsResponse, SwarmConfig } from "./types";
 import { AiLogo, Gauge, Switch } from "./ui";
 
 const SCORES_INFO: Info = { text: "MnM picks models by public test scores. A free key from Artificial Analysis adds more of them. It is kept in MnM's vault on this computer, and only sent to Artificial Analysis." };
 const SAYS: Record<StepId, { title: string; text: string }> = {
-  t3: { title: "First, in T3 Code", text: "Only you can do this. The tick comes by itself." },
-  ais: { title: "This is your team", text: "MnM only uses the AIs that are on." },
-  reviewers: { title: "Who checks the work?", text: "Pick two companies. One sees what the other misses." },
-  habits: { title: "Good habits", text: "All on is a good start. Change it any time in Settings." },
-  go: { title: "Ready", text: "Say \"ask MnM\" in your chat, or start from one of these." },
+  hello: { title: "A team of AIs that check each other", text: "MnM sits AIs from different companies at one table. They plan, build and test each other's work, so a mistake one AI makes, another one catches." },
+  when: { title: "When to use it", text: "For work where a wrong answer costs you. Small things? Just ask your agent as usual." },
+  how: { title: "How to start one", text: "Ask your agent in the chat, in your own words. Then watch it here." },
+  t3: { title: "Two switches in T3 Code", text: "Only you can switch these. The tick comes by itself." },
+  ais: { title: "Which AIs may join?", text: "MnM only uses the AIs you leave on, on the plans you already have." },
+  reviewers: { title: "Who checks the work?", text: "A checker from another company sees what the first AI misses. We picked good ones. Change later in Settings." },
+  habits: { title: "How MnM works with you", text: "Good defaults are on. Change later in Settings." },
+  go: { title: "You're ready", text: "In your chat, say \"ask MnM\" for a hard question or \"build with MnM\" for something big. Or start from one of these." },
 };
+
+/** The three screens before the setup: what MnM is, when to use it, and how. Pictures, not walls of text. */
+function Intro({ step }: { step: StepId }) {
+  if (step === "hello") return <MeetPicture />;
+  if (step === "when")
+    return (
+      <div className="m-uses">
+        <div className="m-use">
+          <LightbulbIcon aria-hidden />
+          <b>Hard questions</b>
+          <span>Which database fits us? Is the new code really faster?</span>
+          <small>You get an answer another AI tried to prove wrong.</small>
+        </div>
+        <div className="m-use">
+          <HammerIcon aria-hidden />
+          <b>Big builds</b>
+          <span>A new feature or a whole app, mostly from scratch.</span>
+          <small>A team builds and tests it on its own branch.</small>
+        </div>
+      </div>
+    );
+  return (
+    <>
+      <div className="m-pic m-pic-chat" aria-hidden>
+        <span className="m-bubble">ask MnM which cache is faster</span>
+        <span className="m-bubble">build with MnM a page with our stats</span>
+      </div>
+      <p className="m-sub m-legend-says">Here you see who is at work, what is done, and any question for you:</p>
+      <SignsPicture />
+    </>
+  );
+}
 
 /** Something the user has to do elsewhere. The box turns into a tick once it is done. */
 function Todo({ done, name, children, button }: { done: boolean; name: string; children: ReactNode; button?: { label: string; onClick: () => void } | undefined }) {
   return (
     <div className="m-row">
-      <span className={done ? "m-badge flat" : "m-badge flat open"} style={done ? { background: "var(--m-green)" } : undefined} role="img" aria-label={done ? "Done" : "Not done yet"}>
+      <span className={done ? "m-badge flat" : "m-badge flat open"} style={done ? { background: "var(--m-done)" } : undefined} role="img" aria-label={done ? "Done" : "Not done yet"}>
         {done ? <CheckIcon /> : null}
       </span>
       <span className="grow">
@@ -173,7 +208,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
 
   const workflows = (
     <Todo done={first.workflows === true} name="Workflows" button={host.openLabs && { label: "Show me", onClick: host.openLabs }}>
-      {first.workflows ? "On. Jobs can start." : "In T3 Code: Settings > Labs > Workflows. No job can start without it."}
+      {first.workflows ? "On. Jobs can start." : "MnM runs as a T3 Code workflow, so it needs this. Settings > Labs > Workflows."}
     </Todo>
   );
   const ask = PARTS[0]!;
@@ -189,9 +224,9 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
       }}
     >
       <div className="m-marks">
-        <span role="img" aria-label={`Step ${here + 1} of ${steps.length}`}>
+        <span role="img" aria-label={isIntro(step) ? `About MnM, ${here + 1} of ${INTRO.length}` : `Setup, step ${here - INTRO.length + 1} of ${steps.length - INTRO.length}`}>
           {steps.map((s, i) => (
-            <i key={s} data-on={i <= here || undefined} />
+            <i key={s} data-on={i <= here || undefined} data-intro={isIntro(s) || undefined} />
           ))}
         </span>
         {step === "go" ? null : (
@@ -213,12 +248,13 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
           </p>
         ) : null}
         <div key={step} className="m-rise">
+          {isIntro(step) ? <Intro step={step} /> : null}
           {step === "t3" ? (
             <div className="m-list">
               {first.workflows === null ? null : workflows}
               {began.usage ? (
                 <Todo done={!usage} name="See your limits" button={host.usage ? { label: "Allow", onClick: host.usage.ask } : host.openLabs && { label: "Show me", onClick: openProviders }}>
-                  {!usage ? "On. MnM sees what you have left." : host.usage ? `T3 asks if it may read the usage of ${usage}.` : `Settings > Providers > ${usage} > Usage access.`}
+                  {!usage ? "On. MnM sees what you have left." : host.usage ? `So MnM never picks an AI that is nearly out. T3 asks if it may read the usage of ${usage}.` : `So MnM never picks an AI that is nearly out. Settings > Providers > ${usage} > Usage access.`}
                 </Todo>
               ) : null}
             </div>
@@ -312,7 +348,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
                 </div>
               ) : (
                 <button type="button" className="m-link" onClick={() => setKeyed(true)}>
-                  Have a free Artificial Analysis key? MnM picks better with it
+                  Optional: add a free Artificial Analysis key so MnM can compare more models
                 </button>
               )}
             </>
@@ -334,7 +370,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
           </button>
         ) : null}
         <button type="button" className="m-btn main" onClick={next}>
-          {step === "go" ? "Done" : "Next"}
+          {step === "go" ? "Done" : step === INTRO.at(-1) ? "Set it up" : "Next"}
         </button>
       </div>
     </section>

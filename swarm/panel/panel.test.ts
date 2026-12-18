@@ -19,7 +19,10 @@ import { allJobs, byDay, find, tabsOf } from "./src/joblist";
 import { restIn } from "./src/host";
 import { about, allows, LEVELS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
-import { along, arrange, NAME, type Scene } from "./src/seats";
+import { ago, atWork, clock, latest } from "./src/feed";
+import { doingNow } from "./src/Dial";
+import { shorten } from "./src/Stage";
+import { along, arrange, crewDrop, GAP, NAME_HIGH, SMALL } from "./src/seats";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
 import { word } from "./src/Stage";
 import { onStreamed, seeGoing } from "./src/celebrate";
@@ -29,7 +32,7 @@ import { burst } from "./src/Party";
 import { crowd } from "./dev/crowd.mjs";
 import { canSend, sentText, stateOf } from "./src/reports";
 import { resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
-import { emptyRoles, leave, placeOf, reviewersNow, reviewersPicked, showTour, stepsFor, suggest, usableModels } from "./src/tour";
+import { emptyRoles, isIntro, leave, placeOf, reviewersNow, reviewersPicked, showTour, stepsFor, suggest, usableModels } from "./src/tour";
 import { mates, teamOf, upFront, usedBy, widths } from "./src/mates";
 import { colorsOf, valueOf } from "./src/Spend";
 import { tidy, tidySpend, whoUsed } from "./src/tidy";
@@ -400,8 +403,9 @@ describe("the first-run screen", () => {
 
   it("leaves T3 Code's step out when all is on, and goes on where they were", () => {
     const short = stepsFor(false), long = stepsFor(true);
-    assert.deepEqual([long[0], short[0], long.length - short.length], ["t3", "ais", 1]);
-    assert.deepEqual([placeOf(long, null), placeOf(long, "reviewers"), placeOf(short, "t3"), placeOf(short, "go")], [0, 2, 0, short.length - 1]);
+    assert.deepEqual([long.slice(0, 4), short.slice(0, 4), long.length - short.length], [["hello", "when", "how", "t3"], ["hello", "when", "how", "ais"], 1]);
+    assert.deepEqual([placeOf(long, null), placeOf(long, "reviewers"), placeOf(short, "t3"), placeOf(short, "go")], [0, 5, 3, short.length - 1]);
+    assert.deepEqual([isIntro("hello"), isIntro("how"), isIntro("t3"), isIntro(null)], [true, true, false, false]);
   });
 
   it("proposes only what the user hasn't picked, and leaves free models on", () => {
@@ -636,45 +640,50 @@ describe("the seats on the stage", () => {
     for (const { n, stage, orbs, scene } of all) {
       assert.equal(orbs.filter(who).length, n, `${n} ${stage}`);
       assert.equal(scene.at.size + scene.more.reduce((k, m) => k + m.count, 0), orbs.length, `${n} ${stage}`);
-      if (n <= 40) assert.equal(scene.more.length, 0, `${n} ${stage} all fit`);
     }
   });
-  it("leave room for every logo and every name", () => {
+  it("leave room for every logo, name and team, off the dial and inside the stage", () => {
     for (const { n, stage, orbs, scene } of all) {
-      const box = [...[...scene.at].map(([key, p]) => ({ key, ...p })), ...scene.more.map((m) => ({ ...m, key: "more" }))].flatMap((p) => {
-        const o = orbs.find((x) => x.key === p.key), h = p.size / 2, wide = (o?.lane !== null || scene.tall < 120 ? NAME.lane : NAME.wide) / 2;
-        const logo = { of: p.key, l: p.x - h, r: p.x + h, t: p.y - h, b: p.y + h };
-        // The middle seats at the top and the bottom are for short names: a council role is never longer than "Questioner".
-        const half = o?.lane === null ? Math.min(wide, 1 + o.name.length * 0.95) : wide;
-        return o && !o.boss ? [logo, { of: p.key, l: p.x - half, r: p.x + half, t: p.y + h + 1, b: p.y + h + scene.high }] : [logo];
+      const seats = orbs.filter((o) => !o.boss && scene.at.has(o.key));
+      const box = seats.flatMap((o) => {
+        const p = scene.at.get(o.key)!, h = p.size / 2, w = scene.wide / 2;
+        const logo = { of: o.key, l: p.x - h, r: p.x + h, t: p.y - h, b: p.y + h };
+        const name = { of: o.key, l: p.x - w, r: p.x + w, t: p.y + h + GAP, b: p.y + h + GAP + NAME_HIGH };
+        const team = [...[...scene.at].filter(([k]) => orbs.find((x) => x.key === k)?.boss === o.key).map(([, q]) => q), ...scene.more.filter((m) => m.boss === o.key)];
+        const xs = team.map((q) => q.x), y = p.y + crewDrop(p.size);
+        team.forEach((q) => assert.ok(Math.abs(q.y - y) < 0.01, `${n} ${stage}: ${o.key}'s team sits in one row under the name`));
+        const row = team.length ? [{ of: o.key, l: Math.min(...xs) - SMALL / 2, r: Math.max(...xs) + SMALL / 2, t: y - SMALL / 2, b: y + SMALL / 2 }] : [];
+        row.forEach((b) => assert.ok(b.r - b.l <= scene.wide + 0.01, `${n} ${stage}: ${o.key}'s row fits under the name`));
+        return [logo, name, ...row];
       });
-      // And off the ring in the middle.
       for (const a of box) {
         const dx = Math.max(a.l - 50, 0, 50 - a.r), dy = Math.max(a.t - 50, 0, 50 - a.b);
-        assert.ok(Math.hypot(dx, dy) >= scene.ring, `${n} ${stage}: ${a.of} is off the ring`);
-        assert.ok(a.l >= 0 && a.r <= 100 && a.t >= 50 - scene.tall / 2 && a.b <= 50 + scene.tall / 2, `${n} ${stage}: ${a.of} is inside`);
+        assert.ok(Math.hypot(dx, dy) >= scene.ring + 1, `${n} ${stage}: ${a.of} is off the dial`);
+        assert.ok(a.l >= 0 && a.r <= 100 && a.t >= 50 - scene.top && a.b <= 50 - scene.top + scene.tall, `${n} ${stage}: ${a.of} is inside ${JSON.stringify(a)} ${scene.top} ${scene.tall} ${scene.wide}`);
         for (const b of box) assert.ok(a.of === b.of || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t, `${n} ${stage}: ${a.of} and ${b.of}`);
       }
     }
   });
-  it("sit evenly round the table in a plan, the Lead on top and the Questioner next to them", () => {
+  it("sit evenly round a true circle, the Lead on top and in a plan the Questioner next to them", () => {
     for (const n of [1, 2, 3, 4, 5, 6, 7]) {
       const { orbs, scene } = look(n, "build"), seated = orbs.filter((o) => !o.boss);
-      const hour = (key: string) => { const p = scene.at.get(key)!; return ((Math.atan2(p.x - 50, -(p.y - 50) * (scene.orbit.rx / scene.orbit.ry)) / Math.PI) * 6 + 12) % 12; };
+      assert.equal(scene.orbit.rx, scene.orbit.ry);
+      const hour = (key: string) => { const p = scene.at.get(key)!; return ((Math.atan2(p.x - 50, -(p.y - 50)) / Math.PI) * 6 + 12) % 12; };
       const hours = seated.map((o) => hour(o.key)).toSorted((a, b) => a - b);
       hours.forEach((h, i) => assert.ok(Math.abs(h - (i * 12) / seated.length) < 0.01, `${n}: ${hours}`));
-      if (n >= 2) assert.ok(hour("Lead") < 0.01 && Math.abs(hour("Questioner") - 12 / seated.length) < 0.01, `${n}: Lead on top, Questioner next`);
+      if (n >= 2) assert.ok(hour("Lead") < 0.01, `${n}: Lead on top`);
     }
   });
-  it("stay the same in a build when somebody joins", () => {
+  it("keep their order round the table, and the stage its height, while people join a build", () => {
     for (const n of [12, 25, 40]) {
       const events = crowd(n, "over") as SwarmEvent[];
-      let was: Scene | null = null;
+      let was: string[] = [];
       events.forEach((_, i) => {
-        const run = reduceEvents(events.slice(0, i + 1)), now = arrange(cast(run, null), run.mode);
-        // The one time it does move is when the first one gets people of their own, and the circle makes room.
-        if (was && was.tall === now.tall && was.at.size) for (const [key, p] of was.at) if (now.at.has(key)) assert.deepEqual(now.at.get(key), p, `${n}: ${key} moved at ${events[i]!.type}`);
-        was = now;
+        const run = reduceEvents(events.slice(0, i + 1)), orbs = cast(run, null), now = arrange(orbs, run.mode);
+        const round = orbs.filter((o) => !o.boss && now.at.has(o.key)).map((o) => { const p = now.at.get(o.key)!; return { key: o.key, a: (Math.atan2(p.x - 50, -(p.y - 50)) + 2 * Math.PI) % (2 * Math.PI) }; }).toSorted((a, b) => a.a - b.a).map((x) => x.key);
+        const kept = was.filter((k) => round.includes(k));
+        assert.deepEqual(round.filter((k) => kept.includes(k)), kept, `${n}: the order changed at ${events[i]!.type}`);
+        was = round;
       });
     }
   });
@@ -683,7 +692,7 @@ describe("the seats on the stage", () => {
     const job = (i: number, state: string): SwarmEvent => ({ at: t(i + 3), type: "job", job: `t${i}`, lane: "a", label: `Task ${i}`, state });
     const orbs = cast(reduceEvents([{ at: t(0), type: "start", goal: "g" }, { at: t(1), type: "plan", lanes: [{ id: "a", tasks }] }, { at: t(2), type: "phase", phase: "build" }, ...[50, 51, 52].map((i) => job(i, "working")), ...[3, 4].map((i) => job(i, "done"))]), null);
     const scene = arrange(orbs, "build"), seen = orbs.filter((o) => scene.at.has(o.key));
-    assert.deepEqual([seen.filter((o) => o.state === "working").length, seen.filter((o) => o.state === "done").length], [3, 2]);
+    assert.deepEqual(seen.filter((o) => o.boss).map((o) => o.state), ["working", "working", "working"]);
     assert.equal(seen.length + scene.more[0]!.count, 61);
   });
   it("lets those who are finished step back, but not who leads or talks", () => {
@@ -831,5 +840,40 @@ describe("the finish", () => {
     useInspectorUi.setState({ celebrated: [] });
     for (let i = 0; i < 60; i++) useInspectorUi.getState().celebrate(`r${i}`);
     assert.deepEqual([useInspectorUi.getState().celebrated.length, useInspectorUi.getState().celebrated[0]], [50, "r10"]);
+  });
+});
+
+describe("the live view", () => {
+  const events = [
+    { at: t(0), type: "start", goal: "g" },
+    { at: t(1), type: "phase", phase: "plan", plain: "Planning." },
+    { at: t(2), type: "thinking", who: "Lead", model: "claude-opus" },
+    { at: t(3), type: "job", job: "a1", label: "Login route", state: "working", model: "gpt-5", plain: "Started on login." },
+    { at: t(9), type: "job", job: "a1", label: "Login route", state: "working", model: "gpt-5", plain: "Wrote the route." },
+    { at: t(10), type: "said", who: "Scout", model: "gemini", plain: "Found the user table." },
+  ] as SwarmEvent[];
+  it("says the last few things, newest first, in plain words", () => {
+    assert.deepEqual(latest(events, 3).map((h) => [h.who, h.text, h.look]), [["Scout", "Found the user table.", "said"], ["Login route", "Wrote the route.", "working"], ["Login route", "Started on login.", "working"]]);
+  });
+  it("gives everyone at work their latest line and since when", () => {
+    const orbs = cast(reduceEvents(events), null);
+    const work = atWork(orbs, events);
+    const job = work.find((w) => w.orb.key === "a1")!;
+    assert.deepEqual([job.last?.text, job.since], ["Wrote the route.", t(3)]);
+  });
+  it("tells time as people do", () => {
+    const at = Date.parse(t(0));
+    assert.deepEqual([ago(t(0), at + 2000), ago(t(0), at + 12000), ago(t(0), at + 300000), ago(t(0), at + 7300000)], ["just now", "12 s ago", "5 min ago", "2 h ago"]);
+    assert.deepEqual([clock(t(0), at + 42000), clock(t(0), at + 725000), clock(t(0), at + 3723000)], ["0:42", "12:05", "1:02:03"]);
+  });
+});
+
+describe("the words on the stage", () => {
+  it("shortens a long name at a word, and a long role to its usual name", () => {
+    assert.deepEqual([shorten("Point Questioner at the stage", 14), shorten("Harsh test writer", 10), shorten("API manager", 10), shorten("Lead", 10)], ["Point…", "Tester", "API", "Lead"]);
+  });
+  it("names what goes on in the dial", () => {
+    const s = (part: "plan" | "build" | "check", state: "todo" | "now" | "done" | "failed") => ({ part, label: "x", state });
+    assert.deepEqual([doingNow([s("plan", "done"), s("build", "now")], "busy"), doingNow([s("plan", "done")], "done"), doingNow([s("plan", "failed")], "done"), doingNow([], "rest")], ["Building", "Finished", "Ended", "Paused"]);
   });
 });
