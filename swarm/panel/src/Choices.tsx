@@ -116,8 +116,9 @@ type Effort = SwarmConfig["effort"];
 export function Reasoning({ effort, onPick }: { effort: Effort; onPick: (effort: Effort) => void }) {
   return (
     <>
-      <Group name="Reasoning level" info={LEVEL_INFO} />
+      <Group name="How hard the AIs think" info={LEVEL_INFO} />
       <Segment label="Reasoning level" choices={LEVELS.map((l) => ({ name: l.name, value: l.effort }))} at={levelOf(effort)} onPick={onPick} />
+      <p className="m-note">{LEVELS[levelOf(effort)]?.says ?? "Your own mix, set per role."}</p>
     </>
   );
 }

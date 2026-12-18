@@ -324,7 +324,7 @@ html.wco:has(.m-dock) {
 .m-seg button { transition: color 0.3s; color: var(--m-dim) !important; }
 .m-seg button[aria-checked="true"] { color: var(--m-text) !important; }
 /* Picked is plain to see: a choice in a bar is a raised pill with a green edge; a choice in a list gets a green edge and tick. */
-.m-seg[role=radiogroup]::before { background: var(--m-bg); box-shadow: 0 0 0 1.5px var(--m-green), 0 1px 3px rgb(0 0 0 / 0.12); }
+.m-seg[role=radiogroup]::before { background: color-mix(in srgb, var(--m-text) 16%, var(--m-bg)); box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
 .m-seg[role=radiogroup] button[aria-checked="true"] { font-weight: 650; }
 .m-choice { width: 100%; border: 0; background: none; text-align: left; }
 .m-choice[aria-checked="true"] { box-shadow: inset 0 0 0 1.5px var(--m-green); border-radius: var(--m-r); }
