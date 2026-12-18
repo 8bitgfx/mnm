@@ -23,8 +23,8 @@ export const DEFAULTS = {
     worker: ["*deepseek*", "claude-sonnet-5-5", "claude-haiku-5-5", "*sol*", "gemini-4-hydrogen"],
     explainer: [], // says the outcome in plain words. Empty: a model on the user's own computer when one is on, or else a cheap worker
   },
-  // How hard each role thinks, whatever the size of the job. The panel calls it Reasoning level. "auto" everywhere lets the Dispatcher pick one of LEVELS.
-  effort: { council: "max", manager: "high", worker: { easy: "low", medium: "medium", hard: "high" } },
+  // How hard each role thinks, whatever the size of the job. The panel calls it Reasoning level. "auto" lets the Dispatcher pick one of LEVELS for each job, so nobody pays for the deepest one without choosing it.
+  effort: { council: "auto", manager: "auto", worker: { easy: "auto", medium: "auto", hard: "auto" } },
   // Least quota (percent left) a provider needs before a role may use it.
   quotaFloor: { council: 30, manager: 20, worker: 5 },
   providers: {}, // { "codex": false } turns one off for the swarm only
@@ -57,12 +57,13 @@ export const LEVELS = {
   max: { council: "max", manager: "high", worker },
 };
 export const isAuto = (config) => config.effort.council === "auto";
-/** These settings with `level` filled in, when the level was left to MnM. */
+/** These settings with every "auto" filled in: from `level`, or from the council's own level when the user picked that. */
 export function withLevel(config, level) {
-  if (!isAuto(config)) return config;
-  const { effort } = config, full = LEVELS[level] ?? LEVELS.high, or = (own, left) => (own && own !== "auto" ? own : left);
+  const { effort } = config, open = (v) => !v || v === "auto";
+  if (![effort.council, effort.manager, ...Object.keys(worker).map((k) => effort.worker?.[k])].some(open)) return config;
+  const full = LEVELS[isAuto(config) ? level : effort.council] ?? LEVELS.high, or = (own, left) => (open(own) ? left : own);
   // Only what was left open: the Dispatcher and the Questioner ask for a level of their own before anybody picked one.
-  return { ...config, effort: { council: full.council, manager: or(effort.manager, full.manager), worker: Object.fromEntries(Object.entries(full.worker).map(([k, v]) => [k, or(effort.worker?.[k], v)])) } };
+  return { ...config, effort: { council: or(effort.council, full.council), manager: or(effort.manager, full.manager), worker: Object.fromEntries(Object.entries(full.worker).map(([k, v]) => [k, or(effort.worker?.[k], v)])) } };
 }
 
 // ---- What the panel and the command line may change, and the values each setting takes ----
