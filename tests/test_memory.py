@@ -133,8 +133,8 @@ class TestLongThreads(ProjectTestCase):
         memory.add_entry(st, "deadend", "builder", "Regex tokenizer for the parser", why="3x slower", reopen_if="the regex engine gets a JIT")
         memory.add_entry(st, "rule", "builder", "Never touch the public parser API")
         for i in range(120):
-            for kind in ("gotcha", "deadend", "discovery", "decision"):
-                memory.add_entry(st, kind, "builder", f"Unrelated note {i} about billing invoices and their long descriptions " * 3)
+            for kind in ("gotcha", "deadend", "discovery", "decision"):  # not a git project: "nogit" is what 480 runs of git would say
+                memory.add_entry(st, kind, "builder", f"Unrelated note {i} about billing invoices and their long descriptions " * 3, git_sha="nogit")
         memory.add_entry(st, "state", "builder", "Profiled; tokenizer takes 70%", next="try SIMD scanning in parser.py")
         pk = self.packet("builder", "--files", "parser.py", "--task", "speed up the parser tokenizer")
         self.assertLess(len(pk), 6400, "about 1500 tokens")
@@ -145,7 +145,7 @@ class TestLongThreads(ProjectTestCase):
         (self.proj / "parser.py").write_text("x = 2\n", encoding="utf-8")
         self.assertIn("FILES CHANGED SINCE: parser.py", self.packet("builder", "--files", "parser.py", "--task", "parser"))
         for i in range(30):  # many rules: shortened, never dropped
-            memory.add_entry(st, "rule", "builder", f"R{i}x: " + "keep it short " * 20)
+            memory.add_entry(st, "rule", "builder", f"R{i}x: " + "keep it short " * 20, git_sha="nogit")
         pk = self.packet("builder")
         self.assertTrue(all(f"R{i}x:" in pk for i in range(30)) and "Never touch the public" in pk)
 
