@@ -208,6 +208,17 @@ export interface SimpleEvent extends Base {
   readonly why?: ReadonlyArray<string>;
   readonly sure?: string;
   readonly next?: string;
+  /** The user switched plain words off: these are only for the report. */
+  readonly only?: "report";
+}
+/** A Show & Tell report was written: the final one, or one on the work so far. */
+export interface ReportEvent extends Base {
+  readonly type: "report";
+  readonly file: string;
+  readonly path?: string;
+  readonly title?: string;
+  readonly final?: boolean;
+  readonly step?: string;
 }
 /** What all the AIs on one model used together. */
 export interface ModelSpend {
@@ -307,6 +318,7 @@ export type SwarmEvent =
   | SteerEvent
   | ReplyEvent
   | SimpleEvent
+  | ReportEvent
   | EndEvent;
 
 export interface RunSummary {
@@ -379,6 +391,8 @@ export interface SwarmConfig {
   readonly autoUpdate?: boolean;
   /** Results and chat answers in plain words. */
   readonly simple?: boolean;
+  /** A report with pictures after each run and long step. Missing means on: older servers don't send it. */
+  readonly showAndTell?: boolean;
   /** Whether agents may fix MnM itself and offer the fix to everyone. Older versions don't have it. */
   readonly contribute?: Contribute;
 }
@@ -432,4 +446,5 @@ export interface RunOptions {
   readonly improve?: boolean;
   readonly review?: boolean;
   readonly ask?: boolean;
+  readonly showAndTell?: boolean;
 }

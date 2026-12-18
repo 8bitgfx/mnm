@@ -70,6 +70,8 @@ export function fallbackLabel(e: SwarmEvent): string {
       return `${e.from} told ${e.to}: ${e.text}`;
     case "simple":
       return "In plain words";
+    case "report":
+      return e.final ? "The report is ready." : "A report on the work so far is ready.";
     case "reply":
       return e.text;
     case "end":
