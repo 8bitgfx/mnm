@@ -143,8 +143,8 @@ function openSince() {
 }
 
 /**
- * Does an update have to wait for a moment? A run keeps the version it started with (mnm/versions.mjs), so one that is going on isn't in
- * the way. Only while its own code is at work, such as a project's tests, because T3 Code would start that again.
+ * May the workflow in T3 Code's folder change now? A run keeps the version it started with (mnm/versions.mjs), so one that is going on isn't in
+ * the way. Only while its own code is at work, such as a project's tests, because T3 Code would start that again. The rest of an update never waits.
  */
 export async function inTheWay(t3 = t3Async) {
   if (openSince() === 0 || workflowsOn() === false) return false; // nothing runs at all
@@ -168,6 +168,40 @@ export function lock() {
 }
 
 export const unlock = () => fs.rmSync(lockFile(), { force: true });
+
+// ---- the one part that waits. When T3 Code's workflows change it starts again each step of a run that takes longer than 15 seconds, such as a
+// ---- project's tests. So an update puts in everything else at once (app, server, panel, skill) and writes down that the workflow is owed.
+// ---- Until it goes in, a new run gets the old workflow, whole and with its own helpers, and keeps it after (mnm/versions.mjs).
+
+const owedFile = () => at("workflow-next.json");
+/** { commit, at } while the workflow of the installed app still has to go into T3 Code's folder, else null. */
+export const owed = () => readJson(owedFile());
+/** Writes down that the workflow of `commit` is owed, or with null that nothing is. */
+export function owe(commit) {
+  if (!commit) return fs.rmSync(owedFile(), { force: true });
+  fs.mkdirSync(home(), { recursive: true });
+  fs.writeFileSync(owedFile(), JSON.stringify({ commit, at: new Date().toISOString() }));
+}
+/** The plain line for people while it is owed. */
+export const owedNote = () => (owed() ? "MnM's job engine part follows by itself when the tests that are running now end." : null);
+
+const cli = (app, ...args) => new Promise((resolve, reject) => {
+  const p = spawn(process.execPath, [path.join(app, "swarm/cli.mjs"), ...args], { cwd: home(), stdio: "ignore", windowsHide: true });
+  p.on("error", reject);
+  p.on("exit", (code) => (code ? reject(new Error(`mnm swarm ${args[0]} exited with ${code}`)) : resolve()));
+});
+
+/** Puts the owed workflow in, from the installed app, once no run's own code is at work. True when it went in. A failure is tried again next time. */
+export async function land({ t3 = t3Async, put = () => cli(at("app"), "install") } = {}) {
+  if (!owed() || locked() || await inTheWay(t3)) return false;
+  if (!lock()) return false;
+  try {
+    if (!owed()) return false;
+    await put();
+    owe(null);
+    return true;
+  } finally { unlock(); }
+}
 
 const runSetup = (src, sha) => new Promise((resolve) => {
   const p = spawn(process.execPath, [path.join(src, "swarm/cli.mjs"), "setup"], {
@@ -300,8 +334,7 @@ function begin(sha, done = () => {}) {
 }
 
 /** "Update now". Setup looks once more before it replaces anything. */
-export async function updateNow({ t3 = t3Async, look = () => ask({ again: true }), go = begin, mine = isInstalled } = {}) {
-  if (await inTheWay(t3)) sayNo("A job is running its tests right now. Try again in a few minutes. You needn't wait until the job ends.");
+export async function updateNow({ look = () => ask({ again: true }), go = begin, mine = isInstalled } = {}) {
   if (!mine()) sayNo("This MnM runs from a folder of its own, so it doesn't update itself.");
   if (installing || locked()) sayNo("MnM is busy with an update or a report. Try again in a few minutes.");
   const { sha, why } = await look();
@@ -311,43 +344,50 @@ export async function updateNow({ t3 = t3Async, look = () => ask({ again: true }
 
 // ---- when
 
-/** For the server: looks soon after the start, then every hour, and every five minutes while something is in the way. */
+/**
+ * For the server: looks soon after the start, then every hour, and installs what it finds at once, also while a job runs its tests.
+ * Every minute it sees whether an owed workflow can go in.
+ */
 export function watchForUpdates() {
   if (!isInstalled()) return;
   const later = (ms) => setTimeout(look, ms).unref();
   async function look() {
-    let next = HOUR;
     try {
       if (loadConfig().autoUpdate && !installing && !locked()) {
         const { sha } = await ask();
-        if (sha && await inTheWay()) next = 5 * MINUTE;
-        else if (sha) return begin(sha, (code) => later(code === BUSY ? 5 * MINUTE : HOUR));
+        if (sha) return begin(sha, (code) => later(code === BUSY ? 5 * MINUTE : HOUR));
       }
     } catch {} // offline, or GitHub is busy: the next look is soon enough
-    later(next);
+    later(HOUR);
   }
   later(MINUTE / 4);
+  let landing = false;
+  setInterval(async () => {
+    if (landing || installing) return;
+    landing = true;
+    try { await land(); } catch {} finally { landing = false; }
+  }, MINUTE).unref();
 }
 
 /** mnm swarm update [--check] */
 export async function update(args) {
   const { sha, why } = await check({ again: true });
   console.log(sha ? `${why} (${sha.slice(0, 7)})` : why);
-  if (!sha || args.includes("--check")) return;
-  const wait = () => { console.log("A job is running its tests right now, so nothing was changed. Run this again in a few minutes."); process.exitCode = 1; };
+  if (args.includes("--check")) return;
+  if (!sha) { if (owed()) console.log((await land()) ? "MnM's job engine part went in." : owedNote()); return; }
   if (locked()) return console.log("Another update is under way already.");
-  if (await inTheWay()) return wait();
   const code = await install(sha);
-  if (code === BUSY) return wait();
+  if (code === BUSY) { console.log("MnM is busy with another update or its panel, so nothing was changed. Run this again in a few minutes."); process.exitCode = 1; return; }
   if (code) throw new Error("The update didn't install. The version you had is still there.");
   console.log(`MNM UPDATED TO ${sha.slice(0, 7)}. ${news() ?? ""}`.trim());
+  if (owedNote()) console.log(owedNote());
 }
 
 const oldCli = (app, ...args) => execFileSync(process.execPath, [path.join(app, "swarm/cli.mjs"), ...args], { cwd: home(), stdio: ["ignore", "inherit", "inherit"], windowsHide: true });
 
 /**
  * Puts a new version in the place of the old one, and the old one back when anything goes wrong.
- * The workflow goes first: cut off halfway, the app folder still names the old commit, so the next look tries again.
+ * The workflow goes first, or the note that it is owed: cut off halfway, the app folder still names the old commit, so the next look tries again.
  */
 export async function swap(app, { fill, workflow, run = oldCli }) {
   const next = `${app}-next`, old = `${app}-old`, gone = (d) => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

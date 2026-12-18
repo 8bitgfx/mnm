@@ -162,7 +162,7 @@ Anything OpenCode can reach works: Ollama, LM Studio and vLLM are found by OpenC
 
 MnM updates itself. While T3 Code is open it looks on GitHub every hour, and installs the newest version that has passed its tests. Your settings, runs and notebooks stay.
 
-- A job that is going on isn't in the way: it finishes with the version it started with, and new jobs get the new one. An update only waits while a job runs its tests, because T3 Code would start those again.
+- An update goes in at once, also while jobs run. A job finishes with the version it started with, and new jobs get the new one. Only the job engine part (the workflow in T3 Code's folder) waits while a job runs its tests, because T3 Code would start those again. The server puts it in by itself within a minute after they end; until then new jobs start on the version before, whole. `mnm swarm update` and `doctor` say so in one line.
 - When there is a new panel to show, **Show it now** puts it in place and T3 Code reloads its window. Otherwise it shows after the next restart. Nothing else needs one.
 - If an update fails, the version you had keeps working. After three failed tries MnM waits for the next version, and the panel says what to do.
 - A copy installed from your own checkout is only updated when it had no changes of its own and main is ahead of it. It never goes backwards.

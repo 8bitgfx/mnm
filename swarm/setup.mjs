@@ -77,6 +77,7 @@ export async function remove(workflows, { user = os.homedir(), port } = {}) {
     await (await import("./server.mjs")).retire(port, { any: true });
     const gone = (at) => fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     clear(workflows);
+    U.owe(null);
     for (const a of AGENTS) gone(path.join(user, a, "skills/mnm-swarm"));
     unhook(user);
     gone(path.join(home(), "app"));
@@ -157,7 +158,7 @@ export function building() {
 }
 
 /** What setup does to the world. Tests replace these, and `start`, which runs the installed app. */
-const REAL = { inTheWay: U.inTheWay, pause: 10000, find: findT3, quick, build, later, exec: execSync, tools: getTools };
+const REAL = { inTheWay: U.inTheWay, find: findT3, quick, build, later, exec: execSync, tools: getTools };
 const print = () => fingerprint(path.join(SRC, "panel"));
 
 /** Is the newest panel made for this T3 Code and this MnM? "full", "quick", "old" (a full one of an earlier MnM: still works) or null. */
@@ -251,18 +252,21 @@ async function put(args, how) {
       else { io.build({ version, t3code, into: at("t3-built"), exec: io.exec }); made = { from: at("t3-built"), full: true }; }
     }
     await io.tools();
-    // Ten minutes for a job to finish its tests. A run that is going on keeps its own version of the workflow.
-    for (let n = 0; await io.inTheWay(); n++) {
-      if (n >= 60) return busy();
-      await new Promise((r) => setTimeout(r, io.pause));
-    }
   } else if (!is && makeQuick(io, t3.version === version ? t3.resources : null, at("t3-quick"))) made = { from: at("t3-quick"), full: false };
 
   // The panel starts the server from here. npx may clean up the folder this runs from.
   const app = at("app"), top = path.join(SRC, "..");
   const from = U.updating() ? { commit: process.env.MNM_UPDATE, clean: true } : await U.sourceOf(top);
+  // While a job runs its tests, an update leaves the workflow for later (U.land): T3 Code would start those tests again. All else goes in now.
+  const later = U.updating() && await io.inTheWay(), was = U.owed()?.commit ?? null;
   await U.swap(app, {
-    workflow: io.install, run: io.start,
+    async workflow() {
+      if (later) { U.owe(process.env.MNM_UPDATE); return () => U.owe(was); }
+      const back = await io.install();
+      U.owe(null);
+      return typeof back === "function" ? () => { back(); U.owe(was); } : back;
+    },
+    run: io.start,
     fill(to) {
       for (const f of path.resolve(top) === path.resolve(app) ? fs.readdirSync(app) : APP) fs.cpSync(path.join(top, f), path.join(to, f), { recursive: true });
       if (path.resolve(top) !== path.resolve(app)) fs.writeFileSync(path.join(to, "installed.json"), JSON.stringify(from, null, 2));

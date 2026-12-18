@@ -8,7 +8,7 @@ import { look, verdict } from "../doctor.mjs";
 import { findT3, quick, shortPath, trusted } from "../frontend.mjs";
 import { catchUp, checkVersion, distOf, finish, foreignChanges, panelNow, remove, setup, steps, stepsLeft, teach } from "../setup.mjs";
 import { createServer, healthy } from "../server.mjs";
-import { aside, installed as commit, news, showPanel } from "../update.mjs";
+import { aside, installed as commit, land, news, owed, showPanel } from "../update.mjs";
 import { hookUp } from "../mnm/hookup.mjs";
 import { folder } from "./helpers.mjs";
 
@@ -162,17 +162,34 @@ test("an update with the quick panel: no build, kept aside, the pinned commit; a
   assert.equal(showPanel(), true); assert.equal(c.index(), "full");
 }));
 
-test("an update waits for a job's tests, then goes in while the job goes on, and gives up after a while", () => inHomes(async () => {
-  let asked = 0;
-  const c = computer(undefined, { inTheWay: async () => ++asked < 3 });
+test("while a job runs its tests an update puts in all but the workflow at once, and the workflow follows when they end", () => inHomes(async () => {
+  let testing = true;
+  const c = computer(undefined, { inTheWay: async () => testing });
   await c.go();
-  assert.equal(asked, 0, "by hand it doesn't wait");
+  assert.deepEqual([c.did.splice(0, 2), owed()], [["quick", "workflow"], null], "by hand it doesn't wait");
   c.did.length = 0;
   await update(c);
-  assert.deepEqual([asked, c.did, process.exitCode], [3, ["tools", "workflow", "ui"], undefined]);
-  c.io.inTheWay = async () => true; c.did.length = 0;
+  assert.deepEqual([c.did, process.exitCode, commit(), owed()?.commit], [["tools", "ui"], undefined, { commit: NEW, clean: true }, NEW], "app and server now, the workflow is owed");
+  assert.ok(fs.existsSync(path.join(process.env.MNM_HOME, "app/swarm/update.mjs")));
+  const put = async () => c.did.push("workflow"), idle = async (args) => (args[1] === "list" ? "[]" : "{}"), testsRun = async (args) => (args[1] === "list"
+    ? JSON.stringify(args.includes("running") ? [{ workflow: "mnm-swarm", runId: "r", version: 6 }] : []) : JSON.stringify({ steps: [{ kind: "step", status: "running" }] }));
+  c.did.length = 0;
+  assert.equal(await land({ t3: testsRun, put }), false);
+  assert.deepEqual([c.did, owed()?.commit], [[], NEW], "still owed while the tests run");
+  testing = false;
+  assert.equal(await land({ t3: idle, put }), true);
+  assert.deepEqual([c.did, owed()], [["workflow"], null]);
+  assert.equal(await land({ t3: idle, put }), false, "nothing owed any more");
+  // The old app comes back after a failure, and nothing is owed for it.
+  testing = true; c.did.length = 0;
+  const start = c.io.start;
+  c.io.start = () => { throw new Error("doesn't start"); };
+  await assert.rejects(update(c), /doesn't start/);
+  c.io.start = start;
+  assert.equal(owed(), null);
+  testing = false; c.did.length = 0;
   await update(c);
-  assert.deepEqual([c.did, process.exitCode], [["tools"], 75]);
+  assert.deepEqual([c.did, owed()], [["tools", "workflow", "ui"], null], "nothing in the way: all of it at once");
 }));
 
 test("an update waits while the full panel is being built", () => inHomes(async () => {
