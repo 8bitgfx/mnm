@@ -16,37 +16,46 @@ const splitFirst = (text) => {
   return { first: s.slice(0, i).trim(), rest: s.slice(i).trim() };
 };
 
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const BOUNDARY_RE = /(?:,\s+|;\s+|—|\s+-\s+|\s+(?:but|though|although|however|yet|while)\s+)/i;
+
+const rawTokensOf = (text) =>
+  String(text ?? "").toLowerCase().match(/[\p{L}\p{M}\p{N}]+(?:[.%-][\p{L}\p{M}\p{N}]+)*/gu) ?? [];
+
 const tokensOf = (text) => {
-  const raw = String(text ?? "").toLowerCase().match(/[a-z0-9]+(?:[.%-][a-z0-9]+)*/g) ?? [];
-  return [...new Set(raw.filter((t) => (/\d/.test(t) || t.length >= 3) && !STOP.has(t)))];
+  const raw = rawTokensOf(text);
+  const kept = raw.filter((t) => ((/\p{N}/u.test(t) && t.length >= 2) || t.length >= 3 || CJK.test(t)) && !STOP.has(t));
+  return [...new Set(kept.length ? kept : raw.filter((t) => !STOP.has(t)))];
 };
 
 const hasOverlap = (haystack, needle) => {
   const ts = tokensOf(needle);
   if (!ts.length) return false;
+  const hTokens = new Set(rawTokensOf(haystack));
   const h = haystack.toLowerCase();
-  const hits = ts.filter((t) => h.includes(t)).length;
+  const hits = ts.filter((t) => ((!/\p{N}/u.test(t) && t.length >= 3) || CJK.test(t) ? h.includes(t) : hTokens.has(t))).length;
   return hits >= Math.min(2, ts.length);
 };
 
 const isSpun = (sentence, bestLead) => {
   const s = String(sentence ?? "").trim();
   if (!s) return true;
-  const lower = s.toLowerCase();
-  const positions = [];
-  if (bestLead?.strength) {
-    const m = lower.match(new RegExp(`\\b${bestLead.strength.toLowerCase()}\\b`));
-    if (m) positions.push(m.index);
-  }
+  const boundary = s.match(BOUNDARY_RE);
+  const head = boundary ? s.slice(0, boundary.index) : s;
+  if (bestLead?.strength && new RegExp(`\\b${bestLead.strength}\\b`, "i").test(head)) return true;
   const fWords = tokensOf(bestLead?.finding).slice(0, 3);
-  for (const w of fWords) {
-    const idx = lower.indexOf(w);
-    if (idx !== -1) { positions.push(idx); break; }
+  if (!fWords.length) return false;
+  const headRaw = rawTokensOf(head);
+  const headTokens = new Set(headRaw);
+  const headLower = head.toLowerCase();
+  if (fWords.length === 1) {
+    const w = fWords[0];
+    if (CJK.test(w)) return headLower.startsWith(w);
+    const fRaw = rawTokensOf(bestLead?.finding);
+    return headRaw[0] === w || (fRaw.length >= 2 && headRaw[0] === fRaw[0] && headRaw[1] === fRaw[1]);
   }
-  if (!positions.length) return false;
-  const leadPos = Math.min(...positions);
-  const boundary = s.match(/(?:,\s+|;\s+|—|\s+-\s+|\s+(?:but|though|although|however|yet|while)\s+)/i);
-  return !boundary || boundary.index >= leadPos;
+  const hits = fWords.filter((w) => (CJK.test(w) ? headLower.includes(w) : headTokens.has(w))).length;
+  return hits >= 2;
 };
 
 const complies = (first, bestLead) => {
