@@ -220,8 +220,9 @@ async function models() {
     const rows = Object.entries(record).filter(([k]) => k.startsWith(`${m.id}|`)).map(([, r]) => r);
     return rows.length ? { n: rows.reduce((n, r) => n + r.n, 0), passed: rows.reduce((n, r) => n + r.passed, 0) } : null;
   };
-  const pick = (role, difficulty) => rank({ role, difficulty, config, models: all.filter((m) => up.has(m.id)), aa: bench, record }).slice(0, 4)
+  const pick = (role, difficulty, o = {}) => rank({ role, difficulty, config, models: all.filter((m) => up.has(m.id)), aa: bench, record, ...o }).slice(0, 4)
     .map((r) => ({ id: r.id, score: Math.round(r.score * 1000) / 1000, effort: r.effort, why: r.why }));
+  const wildConfig = { ...config, effort: { ...config.effort, council: config.council?.effort?.wildcard ?? "medium" } };
   return {
     providers: providers(config),
     models: all.map((m) => ({
@@ -229,7 +230,7 @@ async function models() {
       benchmarks: benchmarksFor(bench, m.model), record: own(m),
     })),
     picks: {
-      council: pick("council"), manager: pick("manager"),
+      council: pick("council"), wildcard: pick("wildcard", undefined, { need: "wildcard", config: wildConfig }), manager: pick("manager"),
       easy: pick("worker", "easy"), medium: pick("worker", "medium"), hard: pick("worker", "hard"),
     },
   };

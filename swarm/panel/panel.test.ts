@@ -18,7 +18,7 @@ import { computerIn, keepComputers, placeOf as computerPlace, showJob } from "./
 import { allJobs, byDay, find, tabsOf } from "./src/joblist";
 import { inScope, scopeOf, threadIn, type Scope } from "./src/scope";
 import { restIn } from "./src/host";
-import { about, allows, LEVELS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
+import { about, allows, LEVELS, PARTS, picksNote, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { along, arrange, NAME, type Scene } from "./src/seats";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
@@ -639,12 +639,31 @@ describe("what a model's number is made of", () => {
   });
 });
 
+/** No logo or name on top of another, on the ring in the middle, or off the stage. */
+const roomy = (of: string, orbs: ReadonlyArray<Orb>, scene: Scene) => {
+  const box = [...[...scene.at].map(([key, p]) => ({ key, ...p })), ...scene.more.map((m) => ({ ...m, key: "more" }))].flatMap((p) => {
+    const o = orbs.find((x) => x.key === p.key), h = p.size / 2, wide = (o?.lane !== null || scene.tall < 120 ? NAME.lane : NAME.wide) / 2;
+    const logo = { of: p.key, l: p.x - h, r: p.x + h, t: p.y - h, b: p.y + h };
+    // The middle seats at the top and the bottom are for short names: a council role is never longer than "Questioner".
+    const half = o?.lane === null ? Math.min(wide, 1 + o.name.length * 0.95) : wide;
+    return o && !o.boss ? [logo, { of: p.key, l: p.x - half, r: p.x + half, t: p.y + h + 1, b: p.y + h + scene.high }] : [logo];
+  });
+  // And off the ring in the middle.
+  for (const a of box) {
+    const dx = Math.max(a.l - 50, 0, 50 - a.r), dy = Math.max(a.t - 50, 0, 50 - a.b);
+    assert.ok(Math.hypot(dx, dy) >= scene.ring, `${of}: ${a.of} is off the ring`);
+    assert.ok(a.l >= 0 && a.r <= 100 && a.t >= 50 - scene.tall / 2 && a.b <= 50 + scene.tall / 2, `${of}: ${a.of} is inside`);
+    for (const b of box) assert.ok(a.of === b.of || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t, `${of}: ${a.of} and ${b.of}`);
+  }
+};
+
 describe("the seats on the stage", () => {
   const look = (n: number, stage: string) => {
     const run = reduceEvents(crowd(n, stage) as SwarmEvent[]), orbs = cast(run, null);
     return { orbs, run, scene: arrange(orbs, run.mode) };
   };
-  const all = [1, 2, 3, 4, 5, 6, 7, 10, 12, 18, 25, 33, 40, 60].flatMap((n) => ["build", "late", "over"].map((stage) => ({ n, stage, ...look(n, stage) })));
+  // 8 and 9 are too few for crowd() to make a late build of.
+  const all = [...Array(60).keys()].map((i) => i + 1).filter((n) => n < 8 || n > 9).flatMap((n) => ["build", "late", "over"].map((stage) => ({ n, stage, ...look(n, stage) })));
   const who = (o: Orb) => o.state !== "ghost" && o.state !== "part";
 
   it("count everybody, and drop nobody", () => {
@@ -656,20 +675,7 @@ describe("the seats on the stage", () => {
   });
   it("leave room for every logo and every name", () => {
     for (const { n, stage, orbs, scene } of all) {
-      const box = [...[...scene.at].map(([key, p]) => ({ key, ...p })), ...scene.more.map((m) => ({ ...m, key: "more" }))].flatMap((p) => {
-        const o = orbs.find((x) => x.key === p.key), h = p.size / 2, wide = (o?.lane !== null || scene.tall < 120 ? NAME.lane : NAME.wide) / 2;
-        const logo = { of: p.key, l: p.x - h, r: p.x + h, t: p.y - h, b: p.y + h };
-        // The middle seats at the top and the bottom are for short names: a council role is never longer than "Questioner".
-        const half = o?.lane === null ? Math.min(wide, 1 + o.name.length * 0.95) : wide;
-        return o && !o.boss ? [logo, { of: p.key, l: p.x - half, r: p.x + half, t: p.y + h + 1, b: p.y + h + scene.high }] : [logo];
-      });
-      // And off the ring in the middle.
-      for (const a of box) {
-        const dx = Math.max(a.l - 50, 0, 50 - a.r), dy = Math.max(a.t - 50, 0, 50 - a.b);
-        assert.ok(Math.hypot(dx, dy) >= scene.ring, `${n} ${stage}: ${a.of} is off the ring`);
-        assert.ok(a.l >= 0 && a.r <= 100 && a.t >= 50 - scene.tall / 2 && a.b <= 50 + scene.tall / 2, `${n} ${stage}: ${a.of} is inside`);
-        for (const b of box) assert.ok(a.of === b.of || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t, `${n} ${stage}: ${a.of} and ${b.of}`);
-      }
+      roomy(`${n} ${stage}`, orbs, scene);
     }
   });
   it("sit evenly round the table in a plan, the Lead on top and the Questioner next to them", () => {
@@ -739,6 +745,11 @@ describe("the team", () => {
     const screens = groups.find((g) => g.title === "Screens")!;
     assert.deepEqual(upFront(screens.mates, 3).map((m) => m.key), ["j0", "j2", "j18"]);
     assert.deepEqual(widths(groups.slice(0, 5), 4).map(({ group, wide }) => [group.title, wide]), [["Decides", 1], ["Looks up", 1], ["Tries things out", 2], ["Asks and checks", 4], ["Tests", 4]]);
+  });
+  it("puts the Wildcard with those who try things out", () => {
+    const groupsWith = (...who: string[]) => { const events = [{ at: t(0), type: "start", goal: "g" }, ...who.map((w, i) => said(i + 1, w))], r = reduceEvents(events); return teamOf(r, mates(r, events)).map((g) => [g.title, g.mates.map((m) => m.key)]); };
+    assert.deepEqual(groupsWith("Lead", "Wildcard"), [["Decides", ["Lead"]], ["Tries out", ["Wildcard"]]]);
+    assert.deepEqual(groupsWith("Wildcard", "Helper 1"), [["Tries things out", ["Wildcard", "Helper 1"]]]);
   });
   it("knows how long they thought", () => assert.equal(everyone.find((m) => m.key === "Lead")?.seconds, 4));
   it("remembers who was cut off when the run stopped, and who only wrote the ending", () => {
@@ -903,9 +914,38 @@ describe("who to expect on the stage", () => {
   });
   it("gives every role of a full build a seat of its own next to four parts", () => {
     const lanes = ["a", "b", "c", "d"].map((id) => ({ id, title: id.toUpperCase(), tasks: [{ id: `${id}1`, title: `${id} one` }] }));
-    const team = ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"];
-    const { orbs, scene } = seated([start("build", team), { at: t(1), type: "plan", lanes }]);
-    const bosses = orbs.filter((o) => !o.boss).map((o) => scene.at.get(o.key)!);
-    for (const a of bosses) for (const b of bosses) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.size, "no two seats on top of each other");
+    const team = ["Questioner", "Dispatcher", "Lead", "Wildcard", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"];
+    for (const who of [team, [...team, "Judge"]]) {
+      const before = seated([start("build", who)]), { orbs, scene } = seated([start("build", who), { at: t(1), type: "plan", lanes }]);
+      assert.equal(orbs.filter((o) => !o.boss && scene.at.has(o.key)).length, who.length + 4);
+      roomy(`${who.length} roles`, before.orbs, before.scene);
+      roomy(`${who.length} roles and four parts`, orbs, scene);
+      for (const w of who) assert.deepEqual(scene.at.get(w), before.scene.at.get(w), `${w} stays when the parts come`);
+    }
+  });
+  it("has room for a small build's team before there is a plan", () => {
+    const small = ["Questioner", "Dispatcher", "Lead", "Wildcard", "Harsh test writer", "Reviewer"], { orbs, scene } = seated([start("build", small)]);
+    roomy("small build", orbs, scene);
+  });
+  it("seats the Wildcard at a plan's table, helpers and all", () => {
+    const { orbs, scene, state } = seated([start("plan", [...plan, "Wildcard"]), ...[1, 2, 3].map((i): SwarmEvent => ({ at: t(i), type: "said", who: `Helper ${i}`, model: "m" }))]);
+    assert.equal(state("Wildcard"), "waiting");
+    assert.equal(orbs.find((o) => o.key === "Wildcard")!.doing, "Proposes and tries a bold alternative");
+    assert.equal(scene.at.size, orbs.length);
+    roomy("plan", orbs, scene);
+  });
+});
+
+describe("the Wildcard in Settings", () => {
+  it("is a step of plans and builds, recommended, with its own switch", () => {
+    const part = PARTS.find((p) => p.name === "Wildcard")!;
+    assert.ok(!part.onlyBuild);
+    assert.match(part.info.text, /^Recommended\./);
+    assert.deepEqual([part.set(false), part.get({ wildcard: false }), part.get({ wildcard: true })], [{ wildcard: false }, false, true]);
+  });
+  it("suggests Gemini Neon only when it is there, and only for the Wildcard", () => {
+    const neon = [{ id: "codex:gpt-5.6-sol" }, { id: "antigravity:gemini-4-neon" }];
+    assert.equal(picksNote("wildcard", neon), `MnM picks · suggests ${modelName("antigravity:gemini-4-neon")} (medium)`);
+    assert.deepEqual([picksNote("wildcard", neon.slice(0, 1)), picksNote("wildcard", []), picksNote("explainer", neon)], ["MnM picks", "MnM picks", "MnM picks"]);
   });
 });

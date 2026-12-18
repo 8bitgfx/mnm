@@ -6,7 +6,7 @@ import { modelName } from "./brands";
 import { Group, Name, Reasoning, Steps, Toggle } from "./Choices";
 import { Fold } from "./Fold";
 import { useHost } from "./host";
-import { about, allows, FREE_INFO, isOff, PARTS, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
+import { about, allows, FREE_INFO, isOff, PARTS, picksNote, plainList, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
 import { Improve } from "./Improve";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";
@@ -23,6 +23,7 @@ const ROLES = [
   { id: "manager", name: "Managers" },
   { id: "worker", name: "Workers" },
   { id: "explainer", name: "Explainer" },
+  { id: "wildcard", name: "Wildcard" },
 ] as const;
 const ROLES_INFO: Info = {
   text: "Which models may do which job. MnM picks the best of them for each task.",
@@ -32,6 +33,7 @@ const ROLES_INFO: Info = {
     ["Managers", "The Questioner, the Dispatcher, and in a build those who split, check and test the work."],
     ["Workers", "Do the tasks and fix what is found."],
     ["Explainer", "Says the outcome in plain words. Nobody picked: MnM chooses."],
+    ["Wildcard", "Proposes and tries a bold alternative to the safe plan. Nobody picked: MnM chooses."],
   ],
 };
 
@@ -146,7 +148,7 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
       <p className="m-note left">{ROLES_INFO.text}</p>
       <div className="m-list">
         {ROLES.map((r) => {
-          const auto = r.id === "explainer"; // with nobody picked, MnM chooses
+          const auto = r.id === "explainer" || r.id === "wildcard"; // with nobody picked, MnM chooses
           const list = config.roles[r.id] ?? (auto ? [] : config.roles.council);
           const allowed = usable.filter((m) => allows(list, m));
           const open = role === r.id;
@@ -160,7 +162,7 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
               >
                 <span className="grow">
                   {r.name}
-                  {allowed.length ? null : <small>{auto ? "MnM picks" : "Nobody who is on may do this"}</small>}
+                  {allowed.length ? null : <small>{auto ? picksNote(r.id, usable) : "Nobody who is on may do this"}</small>}
                 </span>
                 <span className="m-stack">
                   {allowed.slice(0, 4).map((m) => (
