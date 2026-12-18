@@ -58,6 +58,7 @@ In plan mode the Lead answers while the Questioner questions it. He comes from a
 - **Simple or Full.** An outcome opens in plain words: what to do, why, how sure it is, what next. **Full** has every reason, how it was tested and what was not chosen. A cheap AI, the Explainer, writes the simple version from the finished answer; it decides nothing. Switch it off under Settings > More > Explain it simply. Who writes it: Settings > Models per role > Explainer.
 - **Cost.** One bar shows which model the money went to, at API prices. Tap a model to see who ran on it, what each of them used and its tokens. With a subscription you don't pay that amount. "From" means some of it has no count or no price. The numbers are T3 Code's own.
 - **Earlier jobs** are under a finished one. Tap one to open it again.
+- **Go on with this.** "Wait, but..." after a job ended: tap **Go on with this** under it, say what is new, and a new run goes on from it. It knows what the earlier one was asked, what came out, what was left open, its next steps and its notes, and it stays in the same tab; the history shows it above the job it goes on from. Your tap is the go-ahead.
 - **When a job ends** while the panel is open, a job that went well gets a short burst of confetti and a soft chime, and you get a notification that says how it ended; a tap on it brings you back. One that ended badly gets only the notification. Each job gets this once: never when you open an old one, switch chats or reload. The panel asks if it may send notifications the first time you tap it while a job runs. Switch each part off under Settings > **When a job ends**; that is kept in the panel, not in `swarm.json`. No notification comes when you are looking at the job.
 
 ## Talk to the team
@@ -97,9 +98,10 @@ In Claude Code and Codex, setup also adds one small prompt hook: the first time 
 
 | Command | Does |
 | :--- | :--- |
-| `mnm swarm ask "<question>"`, `build "<goal>"` | Starts. `--notes <file>` hands over what is known, `--wait` waits for the outcome, `--wake` sends the agent's T3 Code thread one message with the outcome when it ends |
+| `mnm swarm ask "<question>"`, `build "<goal>"` | Starts. `--notes <file>` hands over what is known (each agent reads up to 60,000 characters of it; past that it is told how much is left out and where the whole file is, and the command says so), `--wait` waits for the outcome, `--wake` sends the agent's T3 Code thread one message with the outcome when it ends |
 | `mnm swarm status [<run>]` | Who is at work and what is open |
-| `mnm swarm tell <run> [--to <name>] "<message>"` | Messages everyone, or one of them. After the run ends, only a named AI with a thread can answer. The run stays closed |
+| `mnm swarm tell <run> [--to <name>] "<message>"` | Messages everyone, or one of them. After the run ends, only a named AI with a thread can answer. The run stays closed. Each agent reads up to 8,000 characters of a message; a longer one is cut where everyone sees how much is missing, and the command says so |
+| `mnm swarm continue <run> "<what's new>"` | Goes on with a finished run: a new run in the same project and mode, with what is new as its goal, that knows what the earlier one was asked, decided or built, left open, named as next steps and wrote in the notebook. `--notes <file>` adds more, `--wake` and `--wait` as for `ask`. Only on the user's say: it spends their quota |
 | `mnm swarm wait <run>`, `result <run>` | The outcome, when it is there or right now. `result --full` adds each claim and how it was tested. While a question is still being tested, `result` gives the draft. `wait --for 90` stops waiting after 90 minutes |
 | `mnm swarm stop <run>` | Ends it |
 
@@ -213,7 +215,7 @@ Agents run with T3 Code's own permissions, so "read only" and "stay in your copy
 - **A goal with a number** (the fastest, the shortest, a better bound): the team first builds a ruler that checks an answer from scratch and scores it, and hidden tests attack that ruler. Then several models try to beat the score, each from another angle, knowing what was tried before. Code measures one attempt at a time, three times, and a gain smaller than the noise doesn't count. Whoever touches the ruler is disqualified. Turn it off with `--off score`.
 - **A question**: the result is `ANSWER.md` and the code that shows it, reached in two ways that share nothing.
 - **No overclaiming**: the best score found is never called the best possible, and "no counterexample in 9 attempts" is listed as not proven.
-- **Nothing is forgotten**: what a run leaves open is handed to the next one, and only closed when a reviewer gives proof.
+- **Nothing is forgotten**: what a run leaves open is handed to the next one, and only closed when a reviewer gives proof. A question does the same: each point it couldn't settle (at most 8) is noted as open, the next Lead sees it under "Left open by earlier runs", and it is closed only when a Lead's answer settles it with proof.
 
 ## The Questioner
 

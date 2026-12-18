@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { api } from "./api";
 import { whyNotStarted } from "./failed";
 import { Fold } from "./Fold";
+import { GoOn } from "./GoOn";
 import { showStarted } from "./live";
 import { roughly } from "./plain";
 import { elapsedSeconds, type RunState } from "./reducer";
@@ -171,6 +172,7 @@ export function Answer({ answer, run, runId }: { answer: Decision; run: RunState
           {busy ? "Starting…" : "Build this"}
         </button>
         <Copy text={asText(answer)} name="Copy the full answer" />
+        <GoOn runId={runId} />
       </div>
       {error ? (
         <p role="alert" className="m-err">

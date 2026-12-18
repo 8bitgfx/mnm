@@ -1,8 +1,10 @@
-// mnm swarm setup | steps | doctor | update | install | uninstall | models | start, ask, build | status, wait, result, tell, stop | notes | improve | ui
+// mnm swarm setup | steps | doctor | update | install | uninstall | models | start, ask, build, continue | status, wait, result, tell, stop | notes | improve | ui
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { NOTES_MOST, TOLD_MOST } from "./mnm/briefs.mjs";
+import { goOn } from "./mnm/carry.mjs";
 import { home, LEVELS, loadConfig, MNM, t3Home, withLevel } from "./mnm/config.mjs";
 import * as F from "./mnm/follow.mjs";
 import * as N from "./mnm/notes.mjs";
@@ -23,6 +25,7 @@ const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
  | ask "<question>" | build "<goal>" [--straight] [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
+ | continue <run> "<what's new>" [--notes <file>] [--wake] [--wait]\
  | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | answer <run> "<what the user said>" | stop <run>\
  | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now|off|ask|auto] | ui [--port <n>] [--background]`;
 
@@ -106,12 +109,39 @@ async function start(args, mode) {
   if (!goal) throw new Error(`Say what you want: ${MNM} ask "<question>" | build "<goal>" [--project <folder>]`);
   await startable(project).catch((e) => { throw new Error(`Nothing was started. ${project}: ${e.message}${named ? "" : " Name it with --project <folder>."}`); });
   const { run, added } = await launch({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }), ...(wake && { wake }), ...(process.env.T3CODE_THREAD_ID && { thread: process.env.T3CODE_THREAD_ID }) });
+  await started(run, { added, wake, waits, notes });
+}
+
+/** Says what the team will only read part of. Nothing is cut without a word. */
+const tooLong = (what, text, most, rest) => (text?.length > most ? `NOTE: ${what} has ${text.length} characters. Each agent reads the first ${most}, and is told that the other ${text.length - most} were left out${rest}.` : "");
+
+/** What is said once a run is on its way. */
+async function started(run, { added, wake, waits, notes, from }) {
   // Whoever starts a job wants to see it, so the panel's server wakes up with it. Only the installed copy: it is the one that stays.
   if (SRC === path.join(home(), "app", "swarm")) await ui(["--background"]).catch(() => {});
   if (added) console.log(`Added ${added} to the projects in T3 Code. Agents can only work in those.`);
-  console.log(`MNM RUN ${run} STARTED. The user can follow it in the MnM panel in T3 Code. The outcome: ${MNM} wait ${run}\nUntil it ends the question is open, so don't answer it for the user yourself. After that, do.`);
+  console.log(`MNM RUN ${run} STARTED${from ? `, going on from ${from}` : ""}. The user can follow it in the MnM panel in T3 Code. The outcome: ${MNM} wait ${run}\nUntil it ends the question is open, so don't answer it for the user yourself. After that, do.`);
+  const long = tooLong("What the team was handed", notes, NOTES_MOST, ", and where the whole text is");
+  if (long) console.log(long);
   if (wake) console.log("This thread gets a message when it ends. Its questions for the user are asked in the MnM panel. So you can finish your turn.");
   if (waits) await wait([run]);
+}
+
+/** A new run that goes on from a finished one, with what is new. It knows what the earlier one asked, found, left open and wrote down. */
+async function goOnWith(args) {
+  const waits = flag(args, "--wait"), file = take(args, "--notes"), more = file ? fs.readFileSync(file, "utf8") : "";
+  const wake = flag(args, "--wake") && process.env.T3CODE_THREAD_ID;
+  if (wake === undefined) throw new Error("Nothing was started. --wake only works for an agent in a T3 Code thread. Use wait instead.");
+  const typo = args.find((a) => /^--?[a-z][\w-]*$/i.test(a));
+  if (typo) throw new Error(`There is no option ${typo}. Nothing was started. See: ${MNM} --help`);
+  const [id, ...words] = args;
+  if (!id) throw new Error(`${MNM} continue <run> "<what's new>" [--notes <file>]`);
+  const from = F.findRun(id), what = words.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
+  const { options, ...input } = goOn(from, { what, notes: more });
+  const ok = await (await import("./server.mjs")).runOptions(options);
+  const thread = process.env.T3CODE_THREAD_ID ?? input.thread;
+  const { run, added } = await launch({ ...input, options: ok, from: byUser() ? "user" : "agent", ...(wake && { wake }), ...(thread && { thread }) });
+  await started(run, { added, wake, waits, notes: input.notes, from });
 }
 
 /** A run by the start of its id. When it has no log, T3 Code says what became of it. */
@@ -146,7 +176,9 @@ async function say(args) {
   const to = take(args, "--to") ?? "all", always = flag(args, "--always"), [id, ...words] = args, run = F.findRun(id);
   const text = words.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
   if (!text) throw new Error(`${MNM} tell ${run} [--to <name>] "<message>". In this run: ${["all", ...people(run).map((p) => p.who)].join(", ")}`);
+  const long = tooLong("Your message", text, TOLD_MOST, ". Put the rest in a file in the project and name it in the message");
   const reply = await tell(run, { from: byUser() ? USER : "The user's agent", to, text, always });
+  if (long) console.log(long);
   console.log(reply ?? "PASSED ON. They read it at the start of their next step.");
 }
 
@@ -267,7 +299,7 @@ const COMMANDS = {
   },
   improve: async (args) => (await import("./improve.mjs")).improve(args, { save: (await import("./server.mjs")).saveConfig }),
   uninstall, tools, models, notes, rules, wait, tell: say, answer: reply, stop: halt,
-  start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"),
+  start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"), continue: goOnWith,
   status: (args) => (args.length ? show(F.status)(args) : console.log(F.overview())), result: (args) => { const full = args.includes("--full"); return show(async (run) => F.result(run, full) + await used(run, full))(args.filter((a) => a !== "--full")); },
 };
 
