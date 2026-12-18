@@ -45,7 +45,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `POST /api/runs/:id/explain` | Puts the outcome in plain words, for a run that ended without. Answers 202; it arrives as a `simple` event. 409 while the run goes on |
 | `GET /api/stream` | Server-sent events: `data: { run, event }` for every new line in any run. Comment line every 15 s |
 | `POST /api/runs` | `{ project, goal, options?, notes? }` starts a run. `notes` is text the council gets as background. `options` has the shape of the settings and counts for this run only. 400 when it can't start: the folder isn't a git project or has no commits, or a role has no AI with enough of its limit left. With `advice: true` the `error` is a whole sentence for the user. 502 when T3 Code refuses |
-| `POST /api/runs/:id/tell` | `{ to, text, always? }` messages one AI or `all`. `always` keeps it as a rule. To the Questioner while his question is open, it is the answer to that question. Answers 202; what comes back arrives as a `reply` event |
+| `POST /api/runs/:id/tell` | `{ to, text, always? }` messages one AI or `all`. `always` keeps it as a rule. To the Questioner while his question is open, it is the answer to that question. Answers 202 and replies arrive as `reply` events. After the run ends, only a named AI with a thread can reply. A broadcast or a message to an AI without a thread returns 409 and saves no rule |
 | `POST /api/runs/:id/cancel` | Cancels it |
 | `POST /api/runs/:id/resume` | Sets a paused run going now |
 | `POST /api/runs/:id/answer` | `{ wait, choice, reason?, always? }` answers a question. 400 when `choice` is none of its choices, 409 when nobody reads the answer any more: the time was up, it was answered, or the run is over |

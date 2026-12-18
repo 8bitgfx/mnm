@@ -77,6 +77,10 @@ test("a message says whether an answer follows, and one that nobody answers is s
   await m.go("referee");
   await m.until("the end", () => events(m, "end").length);
   assert.match((await cli("stop", run)).out, /over already/);
+  const before = events(m, "steer").length, late = await cli("tell", run, "Check memory too");
+  assert.equal(late.code, 1); assert.match(late.out, /run is over/); assert.doesNotMatch(late.out, /PASSED ON/);
+  assert.equal((await post(m, `/api/runs/${run}/tell`, { to: "all", text: "Check memory too" })).status, 409);
+  assert.equal(events(m, "steer").length, before);
 });
 
 test("what an agent hands over reaches the council however long it is", async (t) => {
