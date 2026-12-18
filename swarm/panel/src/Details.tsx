@@ -18,10 +18,10 @@ import { Long, Rows } from "./ui";
 const Nothing = ({ children }: { children: ReactNode }) => <p className="m-note left">{children}</p>;
 
 const MARK = {
-  done: { color: "var(--m-green)", Icon: CheckIcon, label: "Done" },
-  now: { color: "var(--m-plan)", Icon: MinusIcon, label: "Going on now" },
+  done: { color: "var(--m-done)", Icon: CheckIcon, label: "Done" },
+  now: { color: "var(--m-work)", Icon: MinusIcon, label: "Going on now" },
   todo: { color: "var(--m-on)", Icon: MinusIcon, label: "Not yet" },
-  failed: { color: "var(--m-red)", Icon: XIcon, label: "Failed" },
+  failed: { color: "var(--m-fail)", Icon: XIcon, label: "Failed" },
 } satisfies Record<Milestone["state"], object>;
 function Badge({ state, label }: { state: Milestone["state"]; label?: string }) {
   const { color, Icon, label: usual } = MARK[state];

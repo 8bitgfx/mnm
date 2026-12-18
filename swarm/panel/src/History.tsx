@@ -19,7 +19,7 @@ const time = (at: string | null | undefined) => {
 };
 
 function Row({ r, on, computer, onPick }: { r: Job; on: boolean; computer: string | null; onPick: () => void }) {
-  const [color, label] = !r.endedAt ? ["var(--m-plan)", "Going on"] : r.ok ? ["var(--m-green)", "Finished"] : ["var(--m-orange)", "Not finished, or with problems"];
+  const [color, label] = !r.endedAt ? ["var(--m-work)", "Going on"] : r.ok ? ["var(--m-done)", "Finished"] : ["var(--m-wait)", "Not finished, or with problems"];
   return (
     <button type="button" className="m-row" aria-current={on || undefined} title={r.goal ?? undefined} onClick={onPick}>
       <span className="m-badge flat" style={{ background: color }} role="img" aria-label={label}>

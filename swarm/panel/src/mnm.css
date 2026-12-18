@@ -1,6 +1,14 @@
 /* Swarm panel. Everything is scoped to [data-mnm]. In T3 Code it wears the user's own T3 theme; the
-   fallbacks are for the plain web page. Buttons are ink, colour is kept for the AIs and the progress.
-   Values and shapes come from brand/tokens.css: small corners, flat bar ends, and one 30 degree cut. */
+   fallbacks are for the plain web page. Values and shapes come from brand/tokens.css: small corners, flat bar
+   ends, and one 30 degree cut.
+
+   The colours. Each means one thing, everywhere in the panel, in light and in dark:
+     --m-accent  MnM itself: the main button, a switch that is on, what is picked. Also "working": going on now.
+     --m-done    done, passed, ready.
+     --m-fail    failed, didn't hold, an error.
+     --m-wait    waiting: for its turn, for you, or not confirmed.
+   Each has a soft version (-soft) for a background. The old names (--m-plan, --m-green, --m-red, --m-orange)
+   point at these, so nothing else needs to know. Text on a colour uses --m-on-accent. */
 [data-mnm] {
   --m-bg: var(--background, #f7f8f8);
   --m-text: var(--foreground, #121415);
@@ -9,10 +17,20 @@
   --m-dim: color-mix(in srgb, var(--m-text) 62%, var(--m-bg));
   --m-line: color-mix(in srgb, var(--m-text) 13%, transparent);
   --m-on: color-mix(in srgb, var(--m-text) 15%, var(--m-bg));
-  --m-plan: #3e5fbf;
-  --m-green: #14855f;
-  --m-orange: #bd7a0e;
-  --m-red: #c0362b;
+  --m-accent: #3457d5;
+  --m-on-accent: #fff;
+  --m-done: #11804f;
+  --m-fail: #c8321f;
+  --m-wait: #a35f00;
+  --m-work: var(--m-accent);
+  --m-accent-soft: color-mix(in srgb, var(--m-accent) 13%, transparent);
+  --m-done-soft: color-mix(in srgb, var(--m-done) 14%, transparent);
+  --m-fail-soft: color-mix(in srgb, var(--m-fail) 13%, transparent);
+  --m-wait-soft: color-mix(in srgb, var(--m-wait) 15%, transparent);
+  --m-plan: var(--m-work);
+  --m-green: var(--m-done);
+  --m-orange: var(--m-wait);
+  --m-red: var(--m-fail);
   --m-r: 8px;
   --m-r-in: 6px;
   --m-cut: 14px 8px;
@@ -28,14 +46,15 @@
   --m-bg: var(--background, #121415);
   --m-text: var(--foreground, #f1f3f3);
   --m-card: color-mix(in srgb, var(--m-text) 6%, var(--m-bg));
-  --m-plan: #8ca5f2;
-  --m-green: #3fbf95;
-  --m-orange: #e8ae4c;
-  --m-red: #f0796c;
+  --m-accent: #86a2ff;
+  --m-on-accent: #0c1430;
+  --m-done: #46c98b;
+  --m-fail: #ff7f6e;
+  --m-wait: #f2b54a;
 }
 [data-mnm] button { font: inherit; color: inherit; cursor: pointer; letter-spacing: inherit; }
 [data-mnm] button:disabled { cursor: default; }
-[data-mnm] :focus-visible { outline: 2px solid color-mix(in srgb, var(--m-text) 50%, transparent); outline-offset: 2px; }
+[data-mnm] :focus-visible { outline: 2px solid var(--m-accent); outline-offset: 2px; }
 :where([data-mnm]) :is(p, h2, h3) { margin: 0; padding: 0; list-style: none; }
 
 .m-panel { position: relative; display: flex; flex-direction: column; height: 100%; overflow: clip; background: var(--m-bg); }
@@ -51,7 +70,7 @@
 .m-jobs button:hover, .m-jobs [aria-pressed="true"] { background: var(--m-fill); }
 .m-jobs [aria-pressed="true"] { color: var(--m-text) !important; }
 .m-jobs svg { flex: none; width: 15px; height: 15px; }
-.m-jobs i { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--m-red); }
+.m-jobs i { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--m-fail); }
 .m-title { animation: m-rise 0.4s var(--m-ease); font-size: 22px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.3; }
 .m-sub { color: var(--m-dim); margin-top: 2px !important; }
 .m-icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: var(--m-r-in); background: none; color: var(--m-dim) !important; border: 0; position: relative; transition: transform 0.15s var(--m-ease), background 0.2s; }
@@ -68,82 +87,100 @@
 .m-stack > * + * { margin-left: -7px; }
 .m-stack .m-logo { box-shadow: 0 0 0 2px var(--m-card); }
 
-/* The swarm */
-@property --spin { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
-.m-stage { position: relative; margin: 0 auto; max-width: 440px; aspect-ratio: 100 / var(--tall, 100); container-type: size; transition: max-width 0.6s var(--m-ease), aspect-ratio 0.6s var(--m-ease); }
+/* The swarm: a round table, the progress dial in the middle, and under each seat its name and its team. */
+.m-stage { position: relative; margin: 0 auto; max-width: 440px; aspect-ratio: 100 / var(--tall, 100); container-type: size; }
 /* A question, the checks and a result get the room they need, the circle steps back. */
 .m-main:has(.m-ask, .m-checks, .m-view, .m-early) .m-stage { max-width: 290px; }
-.m-stage > svg { position: absolute; left: 0; top: calc(50cqh - 50cqw); width: 100cqw; height: 100cqw; overflow: visible; }
+.m-stage > svg { position: absolute; left: 0; top: calc((var(--top, 50) - 50) * 1cqw); width: 100cqw; height: 100cqw; overflow: visible; }
 /* The table they sit round: a hairline, so that a few in a big circle look seated, not scattered. */
-.m-table { fill: none; stroke: var(--m-line); stroke-width: 0.3; }
+.m-table { fill: none; stroke: var(--m-line); stroke-width: 0.35; }
 .m-orbit { position: absolute; inset: 0; }
-/* Who talks to whom: a faint line along the table in the speaker's colour, and a light that runs it to the listener now and then. */
+/* Who talks to whom: a faint line along the table in the speaker's colour, drawn once. Calm: nothing runs along it. */
 .m-talk { fill: none; stroke: currentColor; stroke-linecap: round; }
-.m-talk-line { stroke-width: 0.45; opacity: 0.5; }
+.m-talk-line { stroke-width: 0.5; opacity: 0.55; }
 .m-talk[data-new] .m-talk-line { stroke-dasharray: 100; animation: m-line 0.7s var(--m-ease) backwards; }
-.m-talk-run { stroke-width: 1.1; stroke-dasharray: 8 92; stroke-dashoffset: 8; animation: m-run 2.4s 0.4s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+.m-talk-run { display: none; }
 /* The swarm lies on a soft card, like the pictures of the first run. */
-.m-board { margin: 4px 0 14px; padding: 10px 0; border-radius: var(--m-r); background: var(--m-card); }
-/* The progress: a piece of the ring per step. Done is green, the step at work breathes, a step that failed is red. */
-.m-seg { fill: none; stroke: color-mix(in srgb, var(--m-text) 11%, transparent); transition: stroke 0.6s var(--m-ease), opacity 0.6s; }
-.m-seg[data-state="done"] { stroke: var(--m-green); }
-.m-seg[data-state="failed"] { stroke: var(--m-red); }
-.m-seg[data-state="now"] { stroke: color-mix(in srgb, var(--m-green) 55%, transparent); animation: m-breathe 2.8s ease-in-out infinite; }
+.m-board { margin: 4px 0 14px; padding: 12px 0 10px; border-radius: var(--m-r); background: var(--m-card); }
+
+/* The dial: a piece per step. Done is green, now is the working colour, failed is red, still to do is a faint track. */
+.m-seg { fill: none; stroke: color-mix(in srgb, var(--m-text) 12%, transparent); transition: stroke 0.6s var(--m-ease), opacity 0.6s; }
+.m-seg[data-state="done"] { stroke: var(--m-done); }
+.m-seg[data-state="failed"] { stroke: var(--m-fail); }
+.m-seg[data-state="now"] { stroke: var(--m-work); }
+/* What goes on now breathes, as one group: one animation, however many pieces. */
+.m-now:has(.m-seg) { animation: m-breathe 2.8s ease-in-out infinite; }
 .m-mark { fill: currentColor; opacity: 0; transition: opacity 0.4s var(--m-ease); }
 .m-mark[data-on] { opacity: 1; }
-.m-total { fill: currentColor; font-size: 8.4px; font-weight: 650; letter-spacing: -0.03em; text-anchor: middle; font-variant-numeric: tabular-nums; }
-.m-total .m-of { fill: var(--m-dim); font-weight: 500; }
-.m-total .m-steps { fill: var(--m-dim); font-size: 3.2px; font-weight: 500; letter-spacing: 0.01em; }
+.m-total { fill: currentColor; font-size: 7.6px; font-weight: 650; letter-spacing: -0.02em; text-anchor: middle; font-variant-numeric: tabular-nums; }
+.m-total .m-of { fill: var(--m-dim); font-size: 4.2px; font-weight: 550; letter-spacing: 0; }
+.m-total .m-steps { fill: var(--m-dim); font-size: 3.1px; font-weight: 500; letter-spacing: 0.01em; }
+.m-total .m-doing { fill: var(--m-work); font-size: 3.4px; font-weight: 650; letter-spacing: 0.01em; }
+.m-total .m-doing:is([data-mood="done"]) { fill: var(--m-done); }
+.m-total .m-doing:is([data-mood="rest"]) { fill: var(--m-dim); }
 /* Used by the small ring in the dock and the quota gauge. */
 .m-ring { fill: none; transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset 1.2s var(--m-ease); }
 .m-track { opacity: 0.16; }
 .m-arc { fill: none; transition: stroke-dashoffset 1.2s var(--m-ease), opacity 0.4s; }
 .m-arc.off { opacity: 0.2; }
 
-/* Everybody is a round logo of the same size: those with a role larger, the ones who work for them smaller. No tiles, no glow. */
-.m-orb { --gap: max(2px, 0.75cqw); --thick: max(1.5px, 0.55cqw); position: absolute; left: 0; top: 0; width: calc(var(--size) * 1cqw); height: calc(var(--size) * 1cqw); padding: 0; border: 0; background: none; border-radius: 50%; translate: calc(var(--x) * 1cqw - 50%) calc(50cqh + (var(--y) - 50) * 1cqw - 50%); transition: translate 0.6s var(--m-ease), width 0.6s var(--m-ease), height 0.6s var(--m-ease); }
-.m-orb[data-small] { --gap: max(1.5px, 0.45cqw); --thick: 1.5px; }
+/* Everybody is a round logo: those with a role larger, the ones who work for them smaller, in a row under their boss. */
+.m-orb { --ring: max(2px, 0.6cqw); position: absolute; left: 0; top: 0; width: calc(var(--size) * 1cqw); height: calc(var(--size) * 1cqw); padding: 0; border: 0; background: none; border-radius: 50%; translate: calc(var(--x) * 1cqw - 50%) calc((var(--top, 50) + var(--y) - 50) * 1cqw - 50%); transition: translate 0.6s var(--m-ease); }
+.m-orb[data-small] { --ring: 1.5px; }
 /* The little ones lie close together, so a finger may land just beside one. */
 .m-orb[data-small]::after { content: ""; position: absolute; inset: -1px; }
-.m-float { position: relative; display: block; width: 100%; height: 100%; transition: scale 0.2s var(--m-ease), opacity 0.5s var(--m-ease); }
+.m-float { position: relative; display: block; width: 100%; height: 100%; border-radius: 50%; transition: scale 0.2s var(--m-ease), opacity 0.4s var(--m-ease); }
 .m-orb .m-logo { width: 100% !important; height: 100% !important; border-radius: 50%; }
-@media (hover: hover) and (pointer: fine) { .m-orb:hover .m-float { scale: 1.06; } }
+/* The little ones in a row overlap a little, like a stack of faces: a ring in the card's colour keeps them apart. */
+.m-orb[data-small] .m-float { box-shadow: 0 0 0 1.5px var(--m-card); }
+@media (hover: hover) and (pointer: fine) { .m-orb:hover .m-float { scale: 1.06; } .m-orb[data-small]:hover { z-index: 2; } }
 .m-orb:active .m-float { scale: 0.95; }
 /* Who joins later comes in where they sit. The first drawing stands still. */
 .m-orb[data-new] .m-float { animation: m-join 0.45s var(--m-ease) backwards; }
 .m-orb[data-new] .m-tag { animation: m-fade 0.45s 0.1s var(--m-ease) backwards; }
-/* A planned job nobody has started: an empty place. */
-.m-orb[data-state="ghost"] { border: 2px dashed color-mix(in srgb, var(--m-text) 22%, transparent); scale: 0.62; }
+/* Waiting: an empty place, dashed, not yet a face. */
+.m-orb[data-state="ghost"] { border: 1.5px dashed color-mix(in srgb, var(--m-wait) 70%, transparent); background: var(--m-wait-soft); }
 .m-empty { flex: none; width: 30px; height: 30px; border: 1.5px dashed var(--m-line); border-radius: 50%; }
 /* Not an AI: a part of the work, or how many more there are. */
-.m-part { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: color-mix(in srgb, var(--m-text) 9%, var(--m-card)); color: var(--m-dim); font-size: max(10px, 2.7cqw); font-weight: 600; font-variant-numeric: tabular-nums; }
-.m-part svg { width: 46%; height: 46%; }
-/* Only who works moves: a thin arc in their own colour turns round the logo. It fades when they are done. */
-.m-float::before { content: ""; position: absolute; inset: calc(-1 * (var(--gap) + var(--thick))); padding: var(--thick); border-radius: 50%; background: conic-gradient(color-mix(in srgb, var(--glow) 14%, transparent) 0 30%, var(--glow)); mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box; opacity: 0; transition: opacity 0.5s var(--m-ease); animation: m-spin 2.4s linear infinite paused; pointer-events: none; }
-.m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::before { opacity: 1; animation-play-state: running; }
-/* Failed, or its work didn't hold: a still red ring. */
-.m-orb:is([data-state="failed"], [data-verdict="wrong"]) .m-float::before { opacity: 1; background: var(--m-red); }
+.m-part { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: color-mix(in srgb, var(--m-text) 10%, var(--m-card)); color: var(--m-text); font-size: max(10px, 2.5cqw); font-weight: 650; font-variant-numeric: tabular-nums; }
+.m-part svg { width: 46%; height: 46%; color: var(--m-dim); }
+
+/* The state of somebody with a role: a ring in its colour round the logo, and a sign at its corner. Working turns. */
+.m-float::before { content: ""; position: absolute; inset: calc(-2 * var(--ring)); padding: var(--ring); border-radius: 50%; background: var(--c, transparent); mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box; opacity: 0; transition: opacity 0.4s var(--m-ease); pointer-events: none; }
+.m-orb[data-look] .m-float::before { opacity: 1; }
+.m-orb[data-look="working"] { --c: var(--m-work); }
+.m-orb[data-look="done"] { --c: var(--m-done); }
+.m-orb[data-look="failed"] { --c: var(--m-fail); }
+.m-orb[data-look="stopped"] { --c: var(--m-dim); }
+/* Somebody with a role who works: the ring is an arc that turns. One per person at work, and only rotate moves. */
+.m-orb[data-look="working"]:not([data-small]) .m-float::before { background: conic-gradient(var(--m-work) 0 62%, color-mix(in srgb, var(--m-work) 18%, transparent) 62%); animation: m-spin 1.8s linear infinite; }
+/* Done is calm: only its green tick, no ring, so who is at work and who failed stand out. A little one also steps back. */
+.m-orb[data-look="done"] .m-float::before { opacity: 0; }
+.m-orb[data-small][data-look="done"] .m-float { opacity: 0.55; }
 .m-orb[data-state="stopped"] .m-float { opacity: 0.45; }
-/* Finished while others go on: the little ones step back a little, so who is at work stands out. */
-.m-orb[data-small][data-quiet] .m-float { opacity: 0.6; }
+.m-sign { position: absolute; right: -6%; bottom: -6%; display: grid; place-items: center; width: 38%; height: 38%; min-width: 15px; min-height: 15px; border-radius: 50%; background: var(--c); color: var(--m-on-accent); box-shadow: 0 0 0 2px var(--m-card); }
+.m-sign svg { width: 72%; height: 72%; stroke-width: 3.2; }
+.m-orb[data-small] .m-sign { right: -14%; bottom: -14%; width: 52%; height: 52%; min-width: 11px; min-height: 11px; box-shadow: 0 0 0 1.5px var(--m-card); }
+.m-orb[data-look="done"] .m-sign, .m-orb[data-look="failed"] .m-sign { animation: m-pop 0.35s var(--m-ease) backwards; }
 /* Pointing at someone with people shows their team: the others step back. */
 .m-stage[data-team] .m-orb[data-small]:not([data-mine]) .m-float { opacity: 0.25; }
 .m-stage[data-team] .m-orb[data-mine] .m-float { opacity: 1; }
-/* The name, and when there is room a word for what they do. */
-.m-tag { position: absolute; left: 50%; top: calc(100% + 1cqw); translate: -50% 0; display: flex; flex-direction: column; align-items: center; width: max-content; max-width: 21cqw; line-height: 1.25; text-align: center; pointer-events: none; }
-.m-tag > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.m-name { font-size: clamp(11px, 3.1cqw, 13px); font-weight: 600; color: var(--m-text); }
-.m-word { font-size: clamp(10px, 2.8cqw, 12px); color: var(--m-dim); }
-.m-orb:is([data-state="working"], [data-state="retrying"]) .m-word { color: var(--m-text); }
-.m-orb:is([data-state="failed"], [data-verdict="wrong"]) .m-word { color: var(--m-red); }
-.m-orb[data-verdict="passed"] .m-word { color: var(--m-green); }
-.m-orb[data-lane] .m-tag { max-width: 27cqw; }
-.m-stage[data-round] .m-tag { max-width: 27cqw; }
-.m-stage[data-mood="idle"] .m-name { color: var(--m-dim); font-weight: 500; }
+/* The name, one line, never wider than the seat's room. */
+.m-tag { position: absolute; left: 50%; top: calc(100% + 0.6cqw); translate: -50% 0; width: max-content; max-width: calc(var(--wide, 22) * 1cqw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(11px, 3cqw, 13px); font-weight: 600; line-height: calc(4.4cqw); text-align: center; color: var(--m-text); pointer-events: none; }
+.m-stage[data-mood="idle"] .m-tag { color: var(--m-dim); font-weight: 500; }
+.m-orb[data-look="failed"] .m-tag { color: var(--m-fail); }
+/* What the signs mean, under the table: only the ones on it now. */
+.m-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: 6px 12px 0; padding: 0; list-style: none; font-size: 12px; color: var(--m-dim); }
+.m-legend li { display: flex; align-items: center; gap: 5px; }
+.m-legend i { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--c); color: var(--m-on-accent); }
+.m-legend i svg { width: 10px; height: 10px; stroke-width: 3.2; }
+.m-legend [data-look="working"] { --c: var(--m-work); }
+.m-legend [data-look="done"] { --c: var(--m-done); }
+.m-legend [data-look="failed"] { --c: var(--m-fail); }
+.m-legend [data-look="waiting"] i { background: var(--m-wait-soft); border: 1.5px dashed var(--m-wait); }
 @media (prefers-reduced-motion: reduce) {
-  .m-orb:is([data-state="working"], [data-state="retrying"]) .m-float::before { background: var(--glow); }
-  .m-talk-run { display: none; }
-  .m-talk-line { opacity: 0.9; }
+  .m-orb[data-look="working"]:not([data-small]) .m-float::before { background: var(--m-work); }
+  .m-now:has(.m-seg) { animation: none; }
 }
 
 /* Badges on logos elsewhere: the team, the dock. */
@@ -163,7 +200,7 @@
 .m-words { margin-bottom: 14px; }
 .m-q { overflow-wrap: anywhere; font-size: 18px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; }
 .m-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 10px 16px; border: 0; border-radius: var(--m-r-in); background: var(--m-fill); font-weight: 550; transition: transform 0.15s var(--m-ease); }
-.m-btn.main { background: var(--m-text); color: var(--m-bg) !important; }
+.m-btn.main { background: var(--m-accent); color: var(--m-on-accent) !important; }
 .m-btn:disabled { opacity: 0.45; }
 /* The mark's cut end, kept for the thing you press. Where corner-shape is missing it stays a plain corner. */
 @supports (corner-shape: bevel) {
@@ -174,20 +211,20 @@
 .m-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); text-align: center; }
 .m-tiles b { display: block; white-space: nowrap; font-size: 24px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .m-tiles span { font-size: 14px; color: var(--m-dim); }
-.m-scan { fill: none; stroke: var(--m-orange); stroke-width: 0.8; transform-origin: 50px 50px; animation: m-scan 2.4s linear infinite; }
+.m-scan { fill: none; stroke: var(--m-work); stroke-width: 0.8; transform-origin: 50px 50px; animation: m-scan 2.4s linear infinite; }
 .m-checks { display: grid; gap: 12px; margin-top: 14px; }
 .m-check { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; column-gap: 10px; color: var(--m-dim); font-variant-numeric: tabular-nums; }
 .m-check[data-state="now"] { color: var(--m-text); }
 .m-check > svg { width: 17px; height: 17px; }
-.m-check[data-state="ok"] > svg { color: var(--m-green); }
-.m-check[data-state="bad"] > svg { color: var(--m-red); }
+.m-check[data-state="ok"] > svg { color: var(--m-done); }
+.m-check[data-state="bad"] > svg { color: var(--m-fail); }
 .m-check > i { justify-self: center; width: 8px; height: 8px; border-radius: 2px; background: var(--m-line); }
-.m-check[data-state="now"] > i { background: var(--m-orange); animation: m-type 1.4s ease-in-out infinite; }
+.m-check[data-state="now"] > i { background: var(--m-work); animation: m-type 1.4s ease-in-out infinite; }
 .m-check > small { font-size: 14px; color: var(--m-dim); }
 .m-check .track { grid-column: 2 / -1; height: 6px; margin-top: 7px; border-radius: 2px; overflow: hidden; background: var(--m-fill); }
-.m-check .track b { display: block; height: 100%; border-radius: 2px; background: var(--m-orange); transform-origin: left; transition: scale 0.8s var(--m-ease); }
+.m-check .track b { display: block; height: 100%; border-radius: 2px; background: var(--m-work); transform-origin: left; transition: scale 0.8s var(--m-ease); }
 .m-check .track b:not([style]) { width: 28%; animation: m-slide 1.8s ease-in-out infinite alternate; }
-.m-err { color: var(--m-red); font-size: 14px; margin-top: 8px !important; }
+.m-err { color: var(--m-fail); font-size: 14px; margin-top: 8px !important; }
 .m-err.stay { position: sticky; top: 0; z-index: 2; padding: 6px 0; background: var(--m-bg); }
 
 .m-box { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 16px; border-radius: var(--m-r); background: var(--m-card); box-shadow: 0 0 0 1px var(--m-line); transition: box-shadow 0.2s; }
@@ -197,7 +234,7 @@
 .m-box textarea { padding: 7px 0; max-height: 120px; field-sizing: content; }
 .m-box textarea::placeholder { color: var(--m-dim); }
 .m-box p { flex: 1; min-width: 0; padding: 7px 0 !important; }
-.m-send { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: 0; border-radius: 4px; transition: transform 0.15s var(--m-ease), background 0.2s; color: var(--m-bg) !important; background: var(--m-text); }
+.m-send { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: 0; border-radius: 4px; transition: transform 0.15s var(--m-ease), background 0.2s; color: var(--m-on-accent) !important; background: var(--m-accent); }
 .m-send:disabled { background: var(--m-fill); color: var(--m-dim) !important; }
 .m-send svg { width: 18px; height: 18px; stroke-width: 2.8; }
 .m-send.word { width: auto; padding: 0 14px; font-size: 14px !important; font-weight: 600 !important; }
@@ -281,7 +318,7 @@ html.wco:has(.m-dock) {
 .m-switch::before { content: ""; position: absolute; inset: -10px -6px; }
 .m-switch::after { content: ""; position: absolute; left: 4px; top: 4px; width: 16px; height: 16px; border-radius: 3px; background: var(--m-bg); transition: translate 0.25s var(--m-ease), width 0.2s var(--m-ease); }
 .m-switch:active::after { width: 20px; }
-.m-switch[aria-checked="true"] { background: color-mix(in srgb, var(--m-text) 58%, var(--m-bg)); }
+.m-switch[aria-checked="true"] { background: var(--m-accent); }
 .m-switch[aria-checked="true"]::after { translate: 16px 0; }
 .m-switch[aria-checked="true"]:active::after { translate: 12px 0; }
 .m-seg { position: relative; display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); padding: 2px; border-radius: var(--m-r); background: var(--m-fill); }
@@ -294,7 +331,7 @@ html.wco:has(.m-dock) {
 .m-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
 .m-pick { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 92px; padding: 14px 6px 10px; border: 0; border-radius: var(--m-r); background: var(--m-card); font-size: 12px !important; font-weight: 500; line-height: 1.25; text-align: center; overflow-wrap: anywhere; transition: background 0.2s, box-shadow 0.2s, transform 0.15s var(--m-ease); }
 .m-pick:active { transform: scale(0.97); }
-.m-pick[aria-checked="true"] { background: color-mix(in srgb, var(--m-text) 10%, var(--m-bg)); }
+.m-pick[aria-checked="true"] { background: var(--m-accent-soft); box-shadow: inset 0 0 0 1.5px var(--m-accent); }
 .m-pick[aria-checked="false"] { background: none; box-shadow: inset 0 0 0 1px var(--m-line); color: var(--m-dim) !important; }
 .m-pick[aria-checked="false"] .m-logo { filter: grayscale(1); opacity: 0.5; }
 .m-pick .m-logo { transition: filter 0.2s, opacity 0.2s; }
@@ -375,8 +412,8 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 }
 
 /* What an AI is doing, on hover and in its sheet */
-.m-peek { position: absolute; z-index: 5; left: clamp(0px, calc(var(--x) * 1cqw - 120px), calc(100cqw - 240px)); top: calc(50cqh + (var(--y) - 50 + var(--half)) * 1cqw + 10px); width: 240px; padding: 12px 14px; border-radius: var(--m-r); background: var(--m-bg); box-shadow: 0 8px 28px rgb(0 0 0 / 0.2), 0 0 0 1px var(--m-line); font-size: 14px; pointer-events: none; animation: m-fade 0.18s 0.12s backwards; }
-.m-peek[data-above] { top: auto; bottom: calc(50cqh - (var(--y) - 50 - var(--half)) * 1cqw + 10px); }
+.m-peek { position: absolute; z-index: 5; left: clamp(0px, calc(var(--x) * 1cqw - 120px), calc(100cqw - 240px)); top: calc((var(--top, 50) + var(--y) - 50 + var(--half)) * 1cqw + 10px); width: 240px; padding: 12px 14px; border-radius: var(--m-r); background: var(--m-bg); box-shadow: 0 8px 28px rgb(0 0 0 / 0.2), 0 0 0 1px var(--m-line); font-size: 14px; pointer-events: none; animation: m-fade 0.18s 0.12s backwards; }
+.m-peek[data-above] { top: auto; bottom: calc(100cqh - (var(--top, 50) + var(--y) - 50 - var(--half)) * 1cqw + 10px); }
 .m-now { margin-top: 8px !important; overflow-wrap: anywhere; }
 .m-now small { display: block; font-size: 12px; color: var(--m-dim); }
 
@@ -398,7 +435,7 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-lines small, .m-quote small { display: block; font-size: 13px; color: var(--m-dim); }
 .m-acts li { padding: 4px 0; font-size: 14px; overflow-wrap: anywhere; color: var(--m-dim); }
 .m-acts li[data-state="now"] { color: var(--m-text); }
-.m-acts li[data-state="failed"] { color: var(--m-red); }
+.m-acts li[data-state="failed"] { color: var(--m-fail); }
 .m-proof summary { cursor: pointer; font-size: 13px; color: var(--m-dim); }
 .m-proof pre { max-height: 180px; margin: 6px 0 0; padding: 8px 10px; overflow: auto; border-radius: var(--m-r-in); background: var(--m-fill); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .m-quote { padding: 8px 0; }
@@ -500,7 +537,10 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-marks { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 12px 6px 4px 20px; }
 .m-marks > span { display: flex; gap: 5px; }
 .m-marks i { width: 18px; height: 6px; transform: skewX(-30deg); background: var(--m-fill); transition: background 0.4s; }
-.m-marks i[data-on] { background: var(--m-dim); }
+.m-marks i[data-on] { background: var(--m-accent); }
+/* The three screens about MnM are dots, the setup steps bars, so you see where the setup begins. */
+.m-marks i[data-intro] { width: 6px; transform: none; border-radius: 50%; }
+.m-marks i[data-intro] + i:not([data-intro]) { margin-left: 6px; }
 .m-marks .m-link { margin: 0; }
 .m-says { padding: 8px 2px 16px; }
 .m-says .m-q { font-size: 20px; }
@@ -524,7 +564,7 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-pic { position: relative; display: grid; place-items: center; height: 188px; margin-bottom: 18px; border-radius: var(--m-r); background: var(--m-card); overflow: hidden; }
 .m-pic > * { grid-area: 1 / 1; }
 .m-pic-ring { width: 128px; height: 128px; animation: m-in 0.7s var(--m-ease) backwards; }
-.m-pic-ok { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--m-green); color: #fff; animation: m-in 0.5s 0.25s var(--m-ease) backwards; }
+.m-pic-ok { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--m-done); color: #fff; animation: m-in 0.5s 0.25s var(--m-ease) backwards; }
 .m-pic-ok svg { width: 24px; height: 24px; stroke-width: 3; }
 .m-pic-ai { translate: var(--px) var(--py); transition: opacity 0.3s, filter 0.3s, scale 0.35s var(--m-ease); animation: m-in 0.6s calc(0.12s + var(--i) * 0.05s) var(--m-ease) backwards; }
 .m-pic-ai[data-off] { opacity: 0.28; filter: grayscale(1); scale: 0.82; }
@@ -532,20 +572,20 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-pic-side[data-right] { flex-direction: row-reverse; translate: 112px 0; }
 .m-pic-side .m-logo { animation: m-in 0.45s var(--m-ease) backwards; }
 .m-pic-side b { width: 44px; height: 2px; background: repeating-linear-gradient(90deg, var(--m-line) 0 6px, transparent 6px 11px); transition: background 0.3s; }
-.m-pic-side b[data-on] { background: repeating-linear-gradient(90deg, var(--m-green) 0 6px, transparent 6px 11px); }
+.m-pic-side b[data-on] { background: repeating-linear-gradient(90deg, var(--m-done) 0 6px, transparent 6px 11px); }
 .m-pic-none { width: 54px; height: 54px; border-radius: 14px; box-shadow: inset 0 0 0 1.5px var(--m-line); }
 .m-pic-page { position: relative; display: grid; align-content: center; gap: 9px; width: 88px; height: 112px; padding: 0 16px; border-radius: 12px; background: var(--m-fill); }
 .m-pic-page > i { height: 5px; border-radius: 3px; background: var(--m-dim); opacity: 0.55; }
 .m-pic-page > i:nth-child(2) { width: 78%; }
 .m-pic-page > i:nth-child(4) { width: 52%; }
 .m-pic-page .m-badge { position: absolute; right: -10px; bottom: -10px; width: 30px; height: 30px; background: var(--m-fill); color: var(--m-dim); transition: background 0.3s, color 0.3s; }
-.m-pic-page .m-badge[data-on] { background: var(--m-green); color: #fff; }
+.m-pic-page .m-badge[data-on] { background: var(--m-done); color: #fff; }
 .m-pic-page .m-badge svg { width: 17px; height: 17px; }
 .m-pic-answer { display: grid; align-content: center; gap: 9px; width: min(300px, 78%); height: 128px; padding: 0 18px; border-radius: 12px; background: var(--m-fill); font-size: 14px; }
 .m-pic-answer > * { animation: m-fade 0.35s backwards; }
 .m-pic-answer b { font-size: 16px; font-weight: 600; }
 .m-pic-answer span { display: flex; align-items: center; gap: 9px; color: var(--m-dim); }
-.m-pic-answer span i { flex: none; width: 10px; height: 5px; transform: skewX(-30deg); background: var(--m-green); }
+.m-pic-answer span i { flex: none; width: 10px; height: 5px; transform: skewX(-30deg); background: var(--m-done); }
 .m-pic-answer em { height: 5px; border-radius: 3px; background: var(--m-dim); opacity: 0.45; }
 .m-row > svg.lead { flex: none; width: 20px; height: 20px; color: var(--m-dim); }
 .m-split > b:last-child { flex: none; white-space: nowrap; }
@@ -577,3 +617,55 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-set-folds .m-more .m-list { margin: 0 -16px; background: none; }
 .m-set-folds .m-more > .m-note { margin: 0 0 6px; }
 .m-set-folds .m-more .m-group:first-child { margin-top: 4px !important; }
+
+/* The first run's introduction: what MnM is, when to use it, how to start one */
+.m-pic-table { width: 176px; height: 176px; overflow: visible; }
+.m-pic-table circle { fill: none; stroke: var(--m-line); stroke-width: 0.8; }
+.m-pic-pass { fill: none; stroke: var(--m-done); stroke-width: 1.4; stroke-linecap: round; stroke-dasharray: 3 3; opacity: 0.8; }
+.m-pic-mark { width: 76px; height: 76px; color: var(--m-text); }
+.m-pic-ai { position: relative; }
+.m-pic-sign { position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--m-done); color: var(--m-on-accent); box-shadow: 0 0 0 2px var(--m-card); }
+.m-pic-sign[data-look="working"] { background: var(--m-work); }
+.m-pic-sign svg { width: 13px; height: 13px; stroke-width: 3.2; }
+.m-uses { display: grid; gap: 10px; }
+.m-use { display: grid; grid-template-columns: 36px 1fr; column-gap: 12px; row-gap: 2px; padding: 16px; border-radius: var(--m-r); background: var(--m-card); }
+.m-use > svg { grid-row: 1 / span 3; width: 36px; height: 36px; padding: 8px; border-radius: 50%; background: var(--m-accent-soft); color: var(--m-accent); }
+.m-use b { font-size: 16px; font-weight: 650; }
+.m-use small { font-size: 13px; color: var(--m-dim); }
+.m-pic-chat { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 10px; padding: 0 20px; }
+.m-pic-chat > * { grid-area: auto; }
+.m-bubble { max-width: 90%; padding: 9px 14px; border-radius: 14px 14px 3px 14px; background: var(--m-accent); color: var(--m-on-accent); font-size: 14px; animation: m-rise 0.45s var(--m-ease) backwards; }
+.m-bubble + .m-bubble { animation-delay: 0.15s; }
+.m-legend-says { margin: 4px 0 10px !important; text-align: center; }
+.m-pic-legend { margin: 0; font-size: 13px; color: var(--m-text); }
+.m-pic-legend i { width: 18px; height: 18px; }
+.m-pic-legend i svg { width: 12px; height: 12px; }
+
+/* The live view while a run goes on: who is at work, a clock that ticks, and the latest lines. Calm: one pulse, new lines rise in. */
+.m-live { margin: -4px 0 14px; padding: 4px 0 6px; border-radius: var(--m-r); background: var(--m-card); }
+.m-live-head { display: flex; align-items: center; gap: 8px; padding: 8px 16px 4px; font-size: 13px; font-weight: 650; letter-spacing: 0.02em; }
+.m-live-head span { margin-left: auto; font-weight: 400; color: var(--m-dim); letter-spacing: 0; }
+.m-pulse { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--m-work); }
+.m-pulse::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--m-work); animation: m-ping 1.8s var(--m-ease) infinite; }
+.m-live-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 16px; border: 0; background: none; text-align: left; transition: background 0.2s; }
+.m-live-row:hover { background: var(--m-fill); }
+.m-live-row .grow { flex: 1; min-width: 0; }
+.m-live-row b { display: block; font-size: 14px; font-weight: 600; }
+.m-live-row em { font-style: normal; font-weight: 400; color: var(--m-dim); }
+.m-live-face { position: relative; flex: none; display: grid; }
+.m-live-face .m-logo { border-radius: 50%; box-shadow: 0 0 0 2px var(--m-card), 0 0 0 3.5px var(--m-work); }
+.m-live-what { display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 13px !important; line-height: 1.35; color: var(--m-text) !important; opacity: 0.85; animation: m-rise 0.4s var(--m-ease) backwards; }
+.m-live-clock { flex: none; align-self: flex-start; margin-top: 2px; padding: 2px 7px; border-radius: 10px; background: var(--m-accent-soft); color: var(--m-work); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.m-live-work + .m-feed { margin-top: 4px; border-top: 1px solid var(--m-line); }
+.m-feed { margin: 0; padding: 6px 16px 4px; list-style: none; }
+.m-feed li { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; font-size: 13px; line-height: 1.35; color: var(--m-dim); animation: m-rise 0.4s var(--m-ease) backwards; }
+.m-feed li:first-child { color: var(--m-text); }
+.m-feed li .grow { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.m-feed li b { font-weight: 600; color: var(--m-text); }
+.m-feed li > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--m-line); translate: 0 -1px; }
+.m-feed li[data-look="working"] > i { background: var(--m-work); }
+.m-feed li[data-look="done"] > i { background: var(--m-done); }
+.m-feed li[data-look="failed"] > i { background: var(--m-fail); }
+.m-feed li[data-look="said"] > i { background: var(--m-dim); }
+.m-feed time { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+@keyframes m-ping { 0% { opacity: 0.6; scale: 1; } 80%, 100% { opacity: 0; scale: 2.6; } }
