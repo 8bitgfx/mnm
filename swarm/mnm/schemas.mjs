@@ -34,10 +34,15 @@ export const Settled = talk({ ...planned, rulings: list(S.Struct({ n: S.Number, 
 
 // ---- Plan mode: an answer instead of a build ----
 
+export const AskedStatus = S.Literals(["supported", "mixed", "failed"]);
+export const LeadStrength = S.Literals(["established", "suggestive", "thin"]);
+export const BestLead = S.Struct({ finding: Text, scope: Text, effect: Text, strength: LeadStrength, verifyNext: Text });
+const NearMiss = S.Struct({ name: Text, model: Text, angle: Text, idea: Text, score: S.Number, spread: S.Number, note: maybe(Text) });
 const Claim = S.Struct({ text: Text, how: Text, basis: maybe(S.Literals(["measured", "source", "argued"])), check: maybe(Text) });
 const decided = {
   decision: Text, why: Text, claims: list(Claim), rejected: list(S.Struct({ option: Text, why: Text })),
   unsure: list(Text), next: list(Text), worktree: Text,
+  askedStatus: maybe(AskedStatus), bestLead: maybe(BestLead),
   closed: maybe(list(S.Struct({ note: Text, proof: Text }))), // what earlier runs left open and this one settled
 };
 export const Decision = talk(decided);
@@ -53,6 +58,7 @@ export const Tested = talk({
 export const Answer = S.Struct({
   decision: Text, why: Text, claims: list(S.Struct({ text: Text, state: S.Literals(["checked", "wrong", "unsure"]), mark: Text, how: Text, check: maybe(Text) })),
   rejected: list(S.Struct({ option: Text, why: Text })), unsure: list(Text), next: list(Text), proof: maybe(Text),
+  askedStatus: maybe(AskedStatus), bestLead: maybe(BestLead),
 });
 
 /** What the Librarian found in the files. */
@@ -62,7 +68,7 @@ export const Cards = S.Struct({ cards: list(S.Struct({ file: Text, what: Text, p
 export const Topics = S.Struct({ topics: list(S.Struct({ title: Text, short: Text, lines: list(S.Struct({ text: Text, from: list(S.Number) })) })) });
 
 /** The outcome in plain words, from the Explainer. */
-export const Simple = S.Struct({ answer: Text, why: list(Text), sure: Text, next: maybe(Text) });
+export const Simple = S.Struct({ answer: Text, why: list(Text), sure: Text, next: maybe(Text), askedStatus: maybe(AskedStatus), bestLead: maybe(BestLead) });
 
 // ---- Managers and builders ----
 
@@ -100,5 +106,6 @@ export const Payload = S.Struct({
 export const Result = S.Struct({
   branch: Text, ok: S.Boolean, summary: Text, size: Text, checks: list(Text), unfinished: list(Text),
   droppedTests: list(Text), openFindings: list(Text), notes: list(Text), unproven: list(Text),
-  score: maybe(S.Struct({ before: S.NullOr(S.Number), after: S.NullOr(S.Number), tries: S.Number })), answer: maybe(Answer),
+  score: maybe(S.Struct({ before: S.NullOr(S.Number), after: S.NullOr(S.Number), tries: S.Number, archive: maybe(list(NearMiss)) })), answer: maybe(Answer),
+  askedStatus: maybe(AskedStatus), bestLead: maybe(BestLead),
 });

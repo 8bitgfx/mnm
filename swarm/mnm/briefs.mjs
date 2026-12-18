@@ -266,7 +266,9 @@ ${menu}`;
 
 // ---- Plan mode ----
 
-const DECISION = `- decision: what to do, at most 40 words, in words someone outside this work understands. Pick one. "It depends" is only an answer with the exact thing it depends on. Settings, amounts and conditions go in next, numbers in claims.
+const DECISION = `- decision: what to do, at most 40 words, in words someone outside this work understands. Pick one. "It depends" is only an answer with the exact thing it depends on. Settings, amounts and conditions go in next, numbers in claims. When askedStatus is "failed" or "mixed" and bestLead has strength "suggestive" or "established", the first sentence of decision must state the failed or mixed main outcome first, then the lead, its strength, and verifyNext.
+- askedStatus: "supported", "mixed", or "failed" — an honest grade of the main idea asked about. Never call a failed main idea "supported" because of a side result.
+- bestLead: optional, when a side result or subgroup looks promising even if the main idea failed or was mixed: { finding, scope, effect, strength ("established", "suggestive", or "thin"), verifyNext }.
 - why: at most four sentences of at most 25 words.
 - claims: at most 4 statements the decision stands on, each one something that could turn out false. For each: text (one fact in one plain sentence of at most 25 words, with at most one or two numbers), how (what you ran, read or worked out; all other numbers, files and URLs go here), basis (measured: you ran or counted it; source: you read it somewhere; argued: you worked it out), and check only where you already have a command that tests it: run from the project root, under two minutes, it ends with exit code 0 only if the claim is true (its scripts in mnm-proof/). Most claims need none: the file or page in how is enough, so write no script only to have one.
 - rejected: the other serious options, each with the one reason it lost.
@@ -396,10 +398,12 @@ ${cut(goal, 4000)}
 ${JSON.stringify(outcome)}
 
 Return:
-- answer: what to do, or what came out. At most 25 words.
+- answer: what to do, or what came out. At most 25 words — except when askedStatus is "failed" or "mixed" with a "suggestive" or "established" bestLead (or notes has a promising partial finding after a failed main idea), in which case its first sentence (up to 45 words) must state the failed/mixed main outcome first, then the lead, its exact strength ("suggestive" or "established"), and the next check. Never spin a failed main idea as a win, and never drop partial results from notes.
 - why: 2 or 3 reasons, each one short sentence of at most 15 words.
 - sure: how sure this is, in at most 15 words. Say it when nobody double-checked it or a part turned out false. Never sound surer than the outcome is.
 - next: the one thing to do first, at most 20 words. Leave it out when there is nothing to do.
+- askedStatus: optional, carry over from outcome when present ("supported", "mixed", or "failed").
+- bestLead: optional, carry over from outcome when present.
 
 How to write:
 - Words you would use with a friend. If a technical thing matters, say what it does, not what it is called.
