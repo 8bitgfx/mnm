@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -43,4 +43,29 @@ test("a command handed over in words keeps its quotes", () => {
     const out = execFileSync(process.execPath, [kit, "run", "--", "node", "-e", "console.log(process.argv[1] + '|' + \"b's\")", "one & two"], { encoding: "utf8", env: { ...process.env, MNM_HOME: home } });
     assert.match(out, /^one & two\|b's\n/);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test("kit run waits its turn, and caps the test runner it starts", async () => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "mnm-kit-"))), slots = path.join(dir, "home", "slots"), saw = path.join(dir, "saw");
+  const { VITEST_MAX_WORKERS, PYTEST_XDIST_AUTO_NUM_WORKERS, ...env } = process.env;
+  fs.mkdirSync(slots, { recursive: true });
+  fs.writeFileSync(path.join(slots, "0"), String(process.pid)); // somebody else's check
+  // What it finds while it runs: whose turn it is, and its caps.
+  fs.writeFileSync(path.join(dir, "a.test.cjs"), `require("node:fs").writeFileSync("saw", JSON.stringify([require("node:fs").readFileSync("home/slots/0", "utf8"),
+    process.execArgv.filter((a) => /concurrency/.test(a)), process.env.VITEST_MAX_WORKERS, process.env.PYTEST_XDIST_AUTO_NUM_WORKERS])); require("node:test")("a", () => {});`);
+  try {
+    const p = spawn(process.execPath, [fileURLToPath(new URL("../mnm/kit.mjs", import.meta.url)), "run", "--", "node", "--test", "a.test.cjs"], {
+      cwd: dir, env: { ...env, MNM_HOME: path.join(dir, "home"), MNM_CHECKS: "1", MNM_SLOT_WAIT: "10", MNM_RUNNER_WORKERS: "3" },
+    });
+    let out = "";
+    for (const s of [p.stdout, p.stderr]) s.on("data", (b) => { out += b; });
+    const ended = new Promise((r) => p.on("close", r));
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.ok(!fs.existsSync(saw) && p.exitCode === null, `it didn't wait: ${out}`);
+    fs.rmSync(path.join(slots, "0"));
+    assert.equal(await ended, 0, out);
+    assert.match(out, /\[exit 0/); assert.doesNotMatch(out, /wait/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(saw, "utf8")), [String(p.pid), ["--test-concurrency=3"], "3", "3"]);
+    assert.deepEqual(fs.readdirSync(slots), [], "its place is given back");
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });

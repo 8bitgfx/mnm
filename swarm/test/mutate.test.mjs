@@ -6,6 +6,8 @@ import { test } from "node:test";
 import { flips, survivors } from "../mnm/mutate.mjs";
 import { folder } from "./helpers.mjs";
 
+process.env.MNM_HOME = folder({}); // it takes a place among the checks, and not among the user's own
+
 test("a flip never touches strings, comments or tests", () => {
   const diff = (f, l) => `+++ b/${f}\n@@ -0,0 +7,1 @@\n+${l}`;
   assert.deepEqual(flips(diff("src/a.js", 'if (a > b) say("x > y"); // c < d')), [{ file: "src/a.js", n: 7, at: 5, from: " > ", to: " >= " }]);
@@ -16,7 +18,7 @@ test("a flip never touches strings, comments or tests", () => {
 });
 
 test("a change a Python test does notice is never reported as unnoticed", async () => {
-  const dir = folder({ "area.py": "def area(w, h):\n    return 0\n", "check.py": "from area import area\nassert area(3, 2) == 6\n" }), g = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: dir });
+  const dir = folder({ "area.py": "def area(w, h):\n    return 0\n", "check.py": "import os\nfrom area import area\nassert os.listdir(os.environ['MNM_HOME'] + '/slots') == ['0']  # it is our turn\nassert area(3, 2) == 6\n" }), g = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: dir });
   g("init", "-q"); g("add", "."); g("commit", "-qm", "a");
   fs.writeFileSync(path.join(dir, "area.py"), "def area(w, h):\n    big = w + 100\n    return w * h\n");
   g("commit", "-qam", "b");
