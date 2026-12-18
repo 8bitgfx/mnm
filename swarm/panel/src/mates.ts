@@ -115,7 +115,7 @@ const COUNCIL: ReadonlyArray<readonly [key: string, title: string, who: RegExp]>
   ["decide", "Decides", /^Lead$/],
   ["ask", "Asks and checks", /^(Questioner|Referee|Reviewer|Judge)\b/],
   ["look", "Looks up", /^Scout$/],
-  ["try", "Tries things out", /^(Helper|Attempt) \d/],
+  ["try", "Tries things out", /^(Wildcard|(Helper|Attempt) \d)/],
   ["test", "Tests", /\btest(er| writer)$/i],
   ["lead", "Leads a part", /\smanager$/i],
   ["chore", "Chores", /./],

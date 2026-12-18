@@ -41,6 +41,7 @@ const ROLE: Record<string, string> = {
   Dispatcher: "Sizes up the job",
   Scout: "Finds what already exists: your own work, open source, papers and proven maths",
   Lead: "Makes the plan and settles it",
+  Wildcard: "Proposes and tries a bold alternative",
   Librarian: "Sums up long files, so nobody has to read them again",
   Reviewer: "Looks for bugs",
   Referee: "Catches what is false",
