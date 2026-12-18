@@ -868,17 +868,18 @@ const swarm = Effect.fn(function* (payload, run) {
   });
   // Not from the work itself: that grows meanwhile, and neither the test writer nor the Wildcard starts from it.
   const startRef = hidden || runWildcard ? yield* code("branch start", () => R.mark(root, id, start.base)) : null;
-  const [evil, { gaps, idle, beside }, , wild] = yield* Effect.all([
+  const [evil, safe, , wild] = yield* Effect.all([
     hidden ? breaking(startRef) : Effect.succeed({ ok: false, off: true }),
     assemble,
     size === "small" || straight ? Effect.void : reading,
     runWildcard ? wildcardBuild(startRef) : Effect.succeed({ ok: false, off: true }),
   ], { concurrency: 4 });
+  let { idle, beside } = safe;
   const known = yield* brokenBefore;
 
   // What is already known to be missing or unsure.
   if (straight) notes.push("Straight to build: nobody questioned the goal, and one worker built the whole plan.");
-  unfinished.push(...(straight ? [] : plan.lanes.slice(4)).map((l) => `${l.title}: not started, one run takes at most 4 parts`), ...gaps);
+  unfinished.push(...(straight ? [] : plan.lanes.slice(4)).map((l) => `${l.title}: not started, one run takes at most 4 parts`), ...safe.gaps);
   if (!settled && disputes.length) notes.push(`The Lead never settled these objections: ${disputes.map((p) => p.text).join("; ")}`);
   if (start.dirty) notes.push(`${start.dirty} unsaved change(s) in your folder were not included.`);
   if (Object.keys(known).length) notes.push(`Already failing before this run: ${Object.keys(known).join(", ")}.`);
@@ -980,12 +981,6 @@ const swarm = Effect.fn(function* (payload, run) {
         else if (beats(plan.measure, wScore, sScore)) { tie = false; reason = `The safe build beat Wildcard on the ruler (${show(sScore)} vs ${show(wScore)})`; }
       }
       log({
-        type: "gate", name: "wildcard", ok: wildGate.ok,
-        results: wildGate.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.cmd && { cmd: r.cmd }), ...(r.skipped && { skipped: r.skipped }), ...(r.excused && { excused: r.excused.slice(0, 10) }), ...(r.failing && { failing: r.failing.slice(0, 10) }) })),
-        ...(wildGate.ok ? {} : { problem: clip(failures(wildGate), 2000) }),
-        plain: winner === "wildcard" ? `The Wildcard's build won: ${reason}.` : tie ? "Both builds passed every check. Keeping the safe build and saving the Wildcard's on its own branch." : `The safe build stayed: ${reason}.`,
-      });
-      log({
         type: "debate", from: "Wildcard", to: "Lead", stance: winner === "wildcard" ? "agree" : "refine",
         about: "a bold alternative", text: `${wild.idea}${wild.whyBetter ? `\nWhy better: ${wild.whyBetter}` : ""}\nOutcome: ${reason}`,
         plain: winner === "wildcard" ? `Wildcard won: ${reason}.` : tie ? "Wildcard tied the safe build: both passed every check." : `Safe build kept: ${reason}.`,
@@ -1008,6 +1003,10 @@ const swarm = Effect.fn(function* (payload, run) {
       return { won: false, altBranch: null, reason };
     });
     if (contest.won) {
+      // Wildcard replaced main.dir whole, so the discarded safe build's gaps, overflow parts, idle, and beside items no longer apply.
+      unfinished.length = 0;
+      idle = [];
+      beside = [];
       notes.push(`Wildcard won and replaced the safe build on ${main.branch}: ${clip(wild.idea, 200)} (${contest.reason}).`);
       g = yield* gate("wildcard");
     } else if (contest.altBranch) {
