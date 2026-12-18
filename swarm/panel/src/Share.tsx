@@ -52,7 +52,7 @@ export function Share({ project, onChooseProject }: { project: string | null; on
           {on ? ". In mnm-notes, with your next commit" : there ? `. ${there} shared ${there === 1 ? "note" : "notes"} here already` : ""}
         </small>
         {failed ? (
-          <small role="alert" style={{ color: "var(--m-red)" }}>
+          <small role="alert" style={{ color: "var(--m-fail)" }}>
             {failed}
           </small>
         ) : null}

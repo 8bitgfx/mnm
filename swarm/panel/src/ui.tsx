@@ -23,10 +23,11 @@ export function AiLogo({ model, size = 32 }: { model: string | null; size?: numb
   );
 }
 
+/** The parts of a run. On the ring each fills in the colour of done: colour means a state, never a part. */
 export const STEPS = [
-  { key: "plan", label: "Plan", color: "var(--m-plan)" },
-  { key: "build", label: "Build", color: "var(--m-green)" },
-  { key: "check", label: "Check", color: "var(--m-orange)" },
+  { key: "plan", label: "Plan", color: "var(--m-done)" },
+  { key: "build", label: "Build", color: "var(--m-done)" },
+  { key: "check", label: "Check", color: "var(--m-done)" },
 ] as const;
 
 /** The steps of this kind of run: in plan mode nothing is built. */
@@ -92,7 +93,7 @@ export function Total({ value }: { value: Progress }) {
 export function Gauge({ percent }: { percent: number }) {
   const length = 2 * Math.PI * 12;
   const color =
-    percent >= 40 ? "var(--m-green)" : percent >= 15 ? "var(--m-orange)" : "var(--m-red)";
+    percent >= 40 ? "var(--m-done)" : percent >= 15 ? "var(--m-wait)" : "var(--m-fail)";
   return (
     <svg width={36} height={36} viewBox="0 0 32 32" role="img" aria-label={`${percent}% left`}>
       <g stroke={color} strokeWidth={3}>

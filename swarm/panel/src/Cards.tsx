@@ -195,6 +195,8 @@ export function News(props: {
   events: ReadonlyArray<SwarmEvent>;
   runId: string;
   onIssues: () => void;
+  /** The live view under the stage already says who does what: then the latest line isn't said again here. */
+  live?: boolean;
 }) {
   const { run, events } = props;
   if (run.end?.answer) return <Answer key={props.runId} answer={run.end.answer} run={run} runId={props.runId} />;
@@ -222,6 +224,7 @@ export function News(props: {
   if (first) return <Ask key={first.id} q={first} runId={props.runId} />;
   if (run.checking) return <Checking {...run.checking} />;
 
+  if (props.live) return null;
   const e = events.findLast((x) => (x.type === "said" && !x.quiet) || x.type === "debate" || x.type === "job");
   if (!e) {
     // Nobody has said anything yet: say who is at work and on what, so that it doesn't look stuck.

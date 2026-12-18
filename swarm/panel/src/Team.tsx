@@ -24,7 +24,7 @@ function Badge({ m }: { m: Mate }) {
   const bad = m.state === "failed" || m.verdict === "wrong";
   if (!bad && m.state !== "done") return null;
   return (
-    <span className="m-badge" style={{ background: bad ? "var(--m-red)" : m.verdict ? "var(--m-green)" : "var(--m-dim)" }}>
+    <span className="m-badge" style={{ background: bad ? "var(--m-fail)" : m.verdict ? "var(--m-done)" : "var(--m-dim)" }}>
       {bad ? <XIcon /> : m.verdict ? <ShieldCheckIcon /> : <CheckIcon />}
     </span>
   );

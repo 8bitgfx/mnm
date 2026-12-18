@@ -108,7 +108,7 @@ click("talking to somebody: the dots stop, and what goes wrong says why", { repl
 });
 
 click("in Settings every outcome is in sight", {}, async (m, page) => {
-  await page.click("Settings");
+  await page.click("More"); await page.click("Settings");
   // Which jobs the tabs show: three choices, the picked one plain to see, and kept after a reload.
   await page.click("This chat", { only: "[role=radio]" });
   await page.says("Only the jobs started from the chat on screen.");
@@ -152,7 +152,7 @@ click("the finish comes once, when a job ends in front of you, and never again w
   const finishes = () => page.js(`document.querySelectorAll(".m-ripple, .m-party").length`);
   // An old job, opened again, plays nothing.
   written(OLD, [{ at: at(-9000), type: "start", mode: "plan", goal: "An old one", project: dir }, { at: at(-8000), type: "end", ok: true, answer: { decision: "Use B." } }]);
-  await page.click("History");
+  await page.click("More"); await page.click("History");
   await page.click("An old one", { only: ".m-day .m-row .m-one" });
   await page.says("Use B.");
   assert.equal(await finishes(), 0, "an old job");
@@ -225,14 +225,14 @@ click("a long list of jobs: an earlier one opens from the history, and the other
   run("an-earlier-run", 1000, "The earlier one", "Use B.");
   run("a-later-run", 2000, "The later one", "Use C.");
   await page.says("Use C.");
-  await page.click("History");
+  await page.click("More"); await page.click("History");
   await page.sees("Today");
   await page.click("The earlier one", { only: ".m-day .m-row .m-one" });
   await page.says("Use B.");
   await page.click("The later one", { only: ".m-jobs button" });
   await page.says("Use C.");
   // The arrow keys choose, and there is one stop for Tab.
-  await page.click("Settings");
+  await page.click("More"); await page.click("Settings");
   assert.equal(await page.js(`document.querySelectorAll("[aria-label='Reasoning level'][role=radiogroup] [tabindex='0']").length`), 1);
   await page.click("Low", { only: "[role=radio]" });
   await page.key("ArrowRight");
@@ -271,7 +271,7 @@ click("a chat on another computer: the panel stays, lists that computer's jobs, 
     const fetched = () => page.js(`performance.getEntriesByType("resource").filter((r) => r.name.includes(":${door.port}/api/runs/")).length`);
     await page.wait(1500);
     assert.equal(await fetched(), 0);
-    await page.click("History");
+    await page.click("More"); await page.click("History");
     await page.sees("Other computer");
     await page.js(`[...document.querySelectorAll(".m-day .m-row")].find((e) => e.innerText.includes("Other computer")).click()`);
     await page.until("the job from the other computer", async () => (await fetched()) > 0);
