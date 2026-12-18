@@ -1,7 +1,7 @@
 // The progress in the middle of the stage: one piece of the ring for each step, filled as it gets done. Drawn in a 100 by 100 box.
 
 import type { Milestone, Progress } from "./milestones";
-import { Mark, Scan } from "./ui";
+import { Mark } from "./ui";
 
 const WIDTH = 2.2;
 /** Past this many steps the pieces would be crumbs: one bar that fills instead. */
@@ -17,7 +17,7 @@ const arc = (R: number, from: number, to: number) => `M${point(R, from)}A${R} ${
  * Steps that are done, of those that are known. No percentage: nobody knows how long research takes. You can count the
  * pieces: what is done is filled, the step at work now glows softly, one that failed is red.
  */
-export function Dial({ steps, value, counted, testing, size }: { steps: ReadonlyArray<Milestone>; value: Progress; counted: boolean; testing: boolean; size: number }) {
+export function Dial({ steps, value, counted, size }: { steps: ReadonlyArray<Milestone>; value: Progress; counted: boolean; size: number }) {
   const R = size - WIDTH / 2;
   const n = counted ? steps.length : 0;
   const gap = n > 24 ? 1.6 : n > 12 ? 2.5 : n > 1 ? 4 : 0, each = n ? 360 / n : 360;
@@ -34,7 +34,6 @@ export function Dial({ steps, value, counted, testing, size }: { steps: Readonly
       ) : (
         sorted.map((s, i) => <path key={i} className="m-seg" data-state={s.state} d={arc(R, i * each + gap / 2, (i + 1) * each - gap / 2)} />)
       )}
-      {testing ? <Scan /> : null}
       <Mark on={!counted} />
       {counted ? (
         <text className="m-total" x={50} y={52}>

@@ -161,16 +161,24 @@ export function arrange(orbs: ReadonlyArray<Orb>, mode: "plan" | "build" | "team
   return { tall: TALL, at, more, orbit: ELLIPSE, high: NAME.high, ring: 15 };
 }
 
-/** From one seat to another along the table, the short way round, so talk never crosses the ring or anybody's line. */
-export function along(a: Place, b: Place, orbit: Orbit) {
+/** Where talk from one seat to another runs on the table, as angles in radians, clockwise from the top: it starts at `from` and turns by `turn`. */
+export function stretch(a: Place, b: Place, orbit: Orbit): { from: number; turn: number; dir: 1 | -1 } {
   const angle = (p: Place) => Math.atan2((p.x - 50) / orbit.rx, -(p.y - 50) / orbit.ry);
-  const point = (t: number) => `${(50 + orbit.rx * Math.sin(t)).toFixed(2)} ${(50 - orbit.ry * Math.cos(t)).toFixed(2)}`;
   const a0 = angle(a);
   let turn = angle(b) - a0;
   while (turn <= -Math.PI) turn += 2 * Math.PI;
   while (turn > Math.PI) turn -= 2 * Math.PI;
   // It starts and stops just off the logos.
-  const r = (orbit.rx + orbit.ry) / 2, off = (p: Place) => (p.size / 2 + 2) / r, dir = Math.sign(turn) || 1;
-  const from = a0 + dir * off(a), to = a0 + turn - dir * off(b);
-  return `M${point(from)}A${orbit.rx} ${orbit.ry} 0 ${Math.abs(to - from) > Math.PI ? 1 : 0} ${dir > 0 ? 1 : 0} ${point(to)}`;
+  const r = (orbit.rx + orbit.ry) / 2, off = (p: Place) => (p.size / 2 + 2) / r, dir = turn < 0 ? -1 : 1;
+  const from = a0 + dir * off(a);
+  return { from, turn: a0 + turn - dir * off(b) - from, dir };
+}
+
+/** The point on the table at angle `t`. */
+export const onTable = (t: number, orbit: Orbit) => `${(50 + orbit.rx * Math.sin(t)).toFixed(2)} ${(50 - orbit.ry * Math.cos(t)).toFixed(2)}`;
+
+/** From one seat to another along the table, the short way round, so talk never crosses the ring or anybody's line. */
+export function along(a: Place, b: Place, orbit: Orbit) {
+  const { from, turn, dir } = stretch(a, b, orbit);
+  return `M${onTable(from, orbit)}A${orbit.rx} ${orbit.ry} 0 ${Math.abs(turn) > Math.PI ? 1 : 0} ${dir > 0 ? 1 : 0} ${onTable(from + turn, orbit)}`;
 }

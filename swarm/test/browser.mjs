@@ -20,9 +20,10 @@ const FIND = `(name, only) => {
   return all.find((e) => name_(e) === name) ?? all.find((e) => [e.placeholder, e.innerText?.replace(/\\s+/g, " ").trim()].includes(name)) ?? all.find((e) => name_(e).startsWith(name));
 }`;
 
-export async function open(url, { width = 490, height = 860 } = {}) {
+/** `motion`: things move as they do for most people. Without it the browser asks for less motion, so nothing slides under a click. */
+export async function open(url, { width = 490, height = 860, motion = false } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-browser-"));
-  const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${home}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--force-prefers-reduced-motion", "about:blank"];
+  const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${home}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", ...(motion ? [] : ["--force-prefers-reduced-motion"]), "about:blank"];
   if (process.platform === "linux") args.unshift("--no-sandbox"); // where CI runs it as root
   const p = spawn(browser(), args, { stdio: "ignore", windowsHide: true });
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
