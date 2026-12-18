@@ -340,6 +340,13 @@ describe("plan mode", () => {
 
     for (const [t0, status, s, p] of [
       ["On phones, a suggestive lead shows pages load faster; next, repeat the test with 100 phones.", "failed", "suggestive", "The cache did not help overall."],
+      ["On slower phones, a suggestive lead shows pages load faster; next, repeat the test with 100 phones.", "failed", "suggestive", "The cache did not help overall."],
+      ["With no extra cost on phones, a suggestive lead shows pages load faster; next, repeat the test with 100 phones.", "failed", "suggestive", "The cache did not help overall."],
+      ["Do not switch to the new cache.", "failed", "suggestive", "Do not switch to the new cache."],
+      ["Keep what you have, with no changes.", "failed", "suggestive", "Keep what you have, with no changes."],
+      ["Sales stayed flat overall, but a suggestive lead shows pages load faster; next, repeat the test with 100 phones.", "failed", "suggestive", "Sales stayed flat."],
+      ["Sales did not rise after Jan. 5 at all.", "failed", "suggestive", ""],
+      ["The answer is no. Keep the old setup.", "failed", "suggestive", ""],
       ["The cache did not make pages load faster overall, but a suggestive lead shows 30% quicker pages on phones; next, repeat the test with 100 phones.", "failed", "suggestive", ""],
       ["The new plan vs. the old one made no difference. Keep the old one.", "failed", "established", ""],
       ["It could not be established that storing pages helps.", "failed", "established", ""],
