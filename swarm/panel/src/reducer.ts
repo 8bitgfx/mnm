@@ -1,5 +1,7 @@
 // Turns a run's event list into display state. Pure: no store, no network.
 import type {
+  AskedStatus,
+  BestLead,
   CheckStep,
   DebateEvent,
   EndEvent,
@@ -93,7 +95,7 @@ export interface RunState {
   /** Why it stands still right now, or null. */
   readonly still: WaitEvent | null;
   /** The outcome in plain words, and how often somebody tried to write it. */
-  readonly simple: { readonly answer: string; readonly why: ReadonlyArray<string>; readonly sure: string; readonly next: string | null } | null;
+  readonly simple: { readonly answer: string; readonly why: ReadonlyArray<string>; readonly sure: string; readonly next: string | null; readonly askedStatus?: AskedStatus; readonly bestLead?: BestLead } | null;
   readonly simpleTries: number;
   readonly end: EndEvent | null;
   readonly lastAt: string | null;
@@ -209,7 +211,7 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
       return {
         ...base,
         simpleTries: s.simpleTries + 1,
-        simple: e.failed || !str(e.answer) ? s.simple : { answer: e.answer!, why: e.why ?? [], sure: e.sure ?? "", next: str(e.next) },
+        simple: e.failed || !str(e.answer) ? s.simple : { answer: e.answer!, why: e.why ?? [], sure: e.sure ?? "", next: str(e.next), ...(e.askedStatus && { askedStatus: e.askedStatus }), ...(e.bestLead && { bestLead: e.bestLead }) },
       };
     case "reply":
       return { ...base, talk: [...s.talk, { who: e.who, from: e.who, text: e.text, mine: false }] };

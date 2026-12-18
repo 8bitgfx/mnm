@@ -7,7 +7,7 @@ import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
 import { note } from "../mnm/runs.mjs";
-import { wake } from "../mnm/wake.mjs";
+import { outcome, wake } from "../mnm/wake.mjs";
 import { tmp } from "./fake-swarm.mjs";
 
 /** Plays T3 Code's server: a ticket for the session's token, then one answer on the socket for each command. */
@@ -111,4 +111,21 @@ test("an agent that read the ending itself with wait or result gets no message a
     await wake("a1-b2", "w-early", cli([]));
     assert.equal(server.commands.length, 1);
   } finally { server.close(); }
+});
+
+test("outcome keeps the full two-part sentence including next check when decision plus lead exceeds 400 characters", () => {
+  const run = "w-long-lead";
+  const decision = "The proposed global caching layer did not improve overall page load latency across standard desktop traffic and should not be shipped.";
+  const bestLead = {
+    finding: "precomputing the first above-the-fold payload reduced median first-byte latency on mobile devices",
+    scope: "low-bandwidth mobile sessions during the two weeks of the test",
+    effect: "32% faster initial render",
+    strength: "suggestive",
+    verifyNext: "run a 200-user randomized split test on 3G connections",
+  };
+  note(run, { type: "start", goal: "Speed up page loads", runId: `t3-${run}` });
+  note(run, { type: "end", ok: true, answer: { decision, why: "w", claims: [], rejected: [], unsure: [], next: [], askedStatus: "failed", bestLead } });
+  const text = outcome(run);
+  assert.ok(text.length > 400, text);
+  assert.ok(text.includes(`next check: ${bestLead.verifyNext}.`), text);
 });
