@@ -89,7 +89,9 @@ export function weigh(claims, ran, verdicts) {
   });
 }
 
-const without = ({ plain, rulings, worktree, tests, keep, ...d }) => d;
+const without = ({ plain, rulings, worktree, tests, keep, closed, ...d }) => d;
+/** At most this many points an answer leaves open go into the notebook, as a build does with what it didn't finish. */
+const OPEN = 8;
 const HELPERS = 3; // experiments at once
 /** The claims the Lead kept, in their old words, and then the new ones. */
 export function merge(before, { keep = [], claims }) {
@@ -116,7 +118,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   }));
   const answering = yield* Effect.cached(Effect.gen(function* () {
     if (auto) yield* sizing;
-    return yield* read("lead", "council", "Lead", B.advise({ goal, left: start.left.map((x) => x.text) }), Shape.Decision);
+    return yield* read("lead", "council", "Lead", B.advise({ goal, left: start.left.map((x) => `${x.text} [${x.id}]`) }), Shape.Decision);
   }));
 
   const keep = proofDir(id), known = new Map(), passed = new Map(), theirs = new Set(); // where the Referee and the helpers worked
@@ -250,9 +252,15 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
       openFindings: wrong, notes, unproven, answer,
     };
     const sure = ok && !unproven.length;
-    jot({ kind: "decision", text: d.decision, why: clip(`${d.why}${sure ? "" : ` Not shown: ${[...wrong, ...open.map((c) => c.text), ...unproven].join("; ")}`}`, 600), by: "the council", proven: sure, model: lead.m.id,
+    const decided = jot({ kind: "decision", text: d.decision, why: clip(`${d.why}${sure ? "" : ` Not shown: ${[...wrong, ...open.map((c) => c.text), ...unproven].join("; ")}`}`, 600), by: "the council", proven: sure, model: lead.m.id,
       ...E.answer({ goal, answer, unproven, ok, sure }), from: N.own(root).filter((n) => n.run === id && ["goal", "source", "experiment"].includes(n.kind)).map((n) => n.id) });
     for (const f of E.findings({ goal, claims })) jot({ ...f, from: [N.idOf("goal", N.flat(goal, 400))] });
+    // What nobody could show stays open for the next run's Lead, until one settles it with proof, as in a build.
+    const where = `asked in the run ${id}, ${new Date().toISOString().slice(0, 10)}`;
+    for (const text of d.unsure.slice(0, OPEN)) jot({ kind: "open", text, why: where, by: "the council", proven: true, end: "open", ...(decided && { from: [decided] }) });
+    const closed = [...(lead.value.closed ?? []), ...(d.closed ?? [])].filter((c, i, all) => c.proof && start.left.some((x) => x.id === c.note) && all.findIndex((o) => o.note === c.note) === i);
+    for (const c of closed) N.forget(root, c.note, c.proof);
+    if (closed.length) notes.push(`Settled ${count(closed.length, "point")} that earlier runs had left open.`);
     try { const first = folder(root) === "none"; if (share(root, root, id)) notes.push(`New notes are in ${FOLDER}. They go along with your next commit.${first ? ` ${FIRST}` : ""}`); } catch (e) { notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
     log({ type: "phase", phase: "done", plain: "Finished." });
     log({ type: "end", ...out, plain: `${sure ? "" : ok ? "Not everything is confirmed yet. " : "Part of this did not hold. "}${simple?.answer ?? d.decision}` });
