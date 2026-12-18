@@ -250,8 +250,14 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
       openFindings: wrong, notes, unproven, answer,
     };
     const sure = ok && !unproven.length;
-    jot({ kind: "decision", text: d.decision, why: clip(`${d.why}${sure ? "" : ` Not shown: ${[...wrong, ...open.map((c) => c.text), ...unproven].join("; ")}`}`, 600), by: "the council", proven: sure, model: lead.m.id,
+    const decision = jot({ kind: "decision", text: d.decision, why: clip(`${d.why}${sure ? "" : ` Not shown: ${[...wrong, ...open.map((c) => c.text), ...unproven].join("; ")}`}`, 600), by: "the council", proven: sure, model: lead.m.id,
       ...E.answer({ goal, answer, unproven, ok, sure }), from: N.own(root).filter((n) => n.run === id && ["goal", "source", "experiment"].includes(n.kind)).map((n) => n.id) });
+    // A follow-up question needs the uncertainties, even when the decision itself held.
+    // Keep these local and distinct from the checks a build still has to pass.
+    const questions = new Set(d.unsure.map((s) => N.flat(s, 360)).filter(Boolean));
+    for (const q of [...questions].slice(0, 8).reverse()) {
+      jot({ kind: "open", text: `Council question: ${q}`, why: goal, by: "the council", proven: false, here: true, end: "open", from: decision ? [decision] : [] });
+    }
     for (const f of E.findings({ goal, claims })) jot({ ...f, from: [N.idOf("goal", N.flat(goal, 400))] });
     try { const first = folder(root) === "none"; if (share(root, root, id)) notes.push(`New notes are in ${FOLDER}. They go along with your next commit.${first ? ` ${FIRST}` : ""}`); } catch (e) { notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
     log({ type: "phase", phase: "done", plain: "Finished." });

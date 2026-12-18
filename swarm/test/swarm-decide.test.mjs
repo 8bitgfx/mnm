@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { told } from "../mnm/talk.mjs";
+import * as N from "../mnm/notes.mjs";
 import { note } from "../mnm/runs.mjs";
 import { git, project, sized, swarm, write } from "./fake-swarm.mjs";
 
@@ -11,6 +12,22 @@ const claim = (text, check) => ({ text, how: "ran it", ...(check && { check }) }
 const answer = (claims, o = {}) => ({ decision: "Use A.", why: "It is faster.", claims, rejected: [{ option: "B", why: "slow" }], unsure: [], next: ["Switch to A"], ...o });
 const held = (...states) => () => ({ verdicts: states.map((state, i) => ({ n: i + 1, state, how: "tried it" })) });
 const plan = { config: { mode: "plan" } };
+
+test("a follow-up Lead sees the previous council's open questions as unproven local notes", async () => {
+  const questions = ["Does it handle empty input?", "What happens at peak load?"];
+  const ask = (unsure, dir) => swarm({
+    lead: (c) => answer([claim("A")], { worktree: c.dir, unsure }), referee: held("held"),
+  }, {}, { ...plan, dir });
+  const { dir } = await ask(["", ...questions, ...questions]);
+  const open = N.open(dir);
+  assert.equal(open.length, 2);
+  assert.ok(open.every((n) => !n.proven && n.here && n.end === "open" && n.from.length));
+  const again = await ask(Array.from({ length: 10 }, (_, i) => `What about case ${i}?`), dir);
+  const brief = again.t3.seen.find((s) => s.name === "lead").brief;
+  const left = brief.split("# Left open by earlier runs")[1];
+  for (const q of questions) assert.ok(left?.includes(q), brief);
+  assert.equal(N.open(dir).filter((n) => n.text.includes("What about case")).length, 8);
+});
 
 test("a quick question: the Lead answers, the Referee tests it, nobody builds and nothing is left behind", async () => {
   const { out, t3, names, events, dir } = await swarm({

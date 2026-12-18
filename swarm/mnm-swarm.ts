@@ -102,7 +102,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const blobs = await R.blobs(repo.main.dir);
     const recall = (as) => N.recalled(repo.root, { as, text: goal, blobs, skipRun: id }), lines = (xs) => xs.map((x) => x.line).join("\n");
     const known = { plan: recall("plan"), judge: recall("judge") }, book = { plan: lines(known.plan), judge: lines(known.judge) };
-    const left = N.open(repo.root).slice(0, 8).map(({ id, text, why }) => ({ id, text: `${text}${why ? ` (${why})` : ""}` }));
+    const left = N.open(repo.root).filter((n) => planning || n.by !== "the council").slice(0, 8).map(({ id, text, why }) => ({ id, text: `${text}${why ? ` (${why})` : ""}` }));
     N.write(repo.root, { kind: "goal", text: goal, by: byAgent ? "the user's agent" : "the user", run: id, proven: !byAgent });
     const d = detect(repo.main.dir);
     log({
