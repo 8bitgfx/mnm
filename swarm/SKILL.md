@@ -36,7 +36,7 @@ Put what you know in a file outside the project and pass it with `--notes`: what
 
 1. Start the run. It prints `MNM RUN <id> STARTED`.
 2. In a T3 Code thread add `--wake`: you get a message when it stands still or ends. Its questions for the user are asked in the MnM panel, not through you. Go on with your work or end your turn. Elsewhere run `MNM wait <id> --for 90` in the background; exit code 2 means still going: run it again.
-3. `MNM status <id>` says who works on what; `MNM result <id>` gives a question's draft so far. Don't poll.
+3. `MNM status <id>` says who works on what; `MNM result <id>` gives a question's draft so far. Both name `Report so far: <path>` once a long step or part finishes. Don't poll.
 
 While it runs, the question is open: don't give the user your own yes or no on it, and don't agree to spend money on it. What one AI says before the end is its view, not MnM's. If the outcome contradicts something you said, say so in your first sentence.
 
@@ -50,6 +50,6 @@ Questions from the team are for the user, and the MnM panel asks them: don't rep
 
 ## The outcome
 
-`MNM result <id>` is the short version; `--full` adds every claim, how it was tested and what was not chosen. If it starts with IN PLAIN WORDS, give the user that first, as it is; otherwise the decision. Then whatever is FALSE, not confirmed or not proven: never leave that out, never call it proven. A build is on `mnm/<id>/main`; judge it as BUILD.md says and leave merging to the user.
+`MNM result <id>` is the short version; `--full` adds every claim, how it was tested and what was not chosen. If it gives a `SHOW & TELL` report link, give the user that link and, where your app can open files, open it. If it starts with IN PLAIN WORDS, give the user that first, as it is; otherwise the decision. Then whatever is FALSE, not confirmed or not proven: never leave that out, never call it proven. A build is on `mnm/<id>/main`; judge it as BUILD.md says and leave merging to the user.
 
 What earlier runs found in a project: `MNM notes <folder>`, `--open <id>` for one in full. Something wrong with MnM itself: `MNM improve note "<what happened>" --did "<...>" --expected "<...>"` (`--wish` for an idea, `--user` for the user's words).
