@@ -446,7 +446,7 @@ ${list(changed)}
 Check each point yourself; the council can be wrong. A weak point the Questioner laid open came out of your own answers or the user's: if you can't show that it holds, the plan has to change. ${LOOK}
 Return the whole plan again, changed only where needed, plus rulings: one per numbered point with n, stance (agree: you changed the plan, refine: you changed it another way, dispute: the plan stays) and text: your reason in one sentence.`;
 
-const TASK_RULES = `- id (lowercase, a-z 0-9 -), title (plain words, under 40 characters)
+const TASK_RULES = `- id (lowercase, a-z 0-9 -), title (under 40 characters, in words the user understands without knowing the code: "Second opinion when the checks disagree", not "Re-ask Judge on mismatch")
 - instructions: what has to be true afterwards, where it goes, and the signatures it needs. Exactly how for an easy task, because its worker is fast and literal. A worker for a hard task is as good as you: give it the problem and what you know, not the steps. It sees only this, the contract and the user's goal. It also writes normal tests for its own code.
 - files: the files it may change. Tasks that run together must not share files.
 - needs: ids of tasks in this lane that must finish first. Every entry makes someone wait, so avoid them: the contract already fixes the interfaces.

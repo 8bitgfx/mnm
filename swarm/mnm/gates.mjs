@@ -159,6 +159,36 @@ export function apart(checks, extra, folder = "tests/evil") {
 /** How many tests were skipped, as the usual runners say at the end: "3 skipped", "skipped=3", "# skipped 3". */
 export const skipped = (out) => Number(/(?:(\d+) skipped|\bskipped[= ](\d+))/.exec(out.replace(COLOURS, "").slice(-3000))?.slice(1).find(Boolean) ?? 0);
 
+/** Where a test runner sums up: one line each, with the numbers in it. */
+const SUMS = [
+  /^\s*(?:ℹ|#) (pass|fail) (\d+)\s*$/, // node --test, TAP
+  /^=*\s*(\d+ (?:passed|failed|errors?)\b.*) in [\d.]+m?s\b/, // pytest
+  /^test result: \w+\. (\d+ passed; \d+ failed)/, // cargo test
+  /^\s*Tests:?\s+(.*\d+ passed.*)$/, // jest, vitest
+];
+const count_ = (line, word) => [...line.matchAll(new RegExp(`(\\d+) ${word}`, "g"))].reduce((a, m) => a + Number(m[1]), 0);
+/**
+ * How many tests passed and failed, from the summary lines of node --test, TAP, pytest, unittest, cargo, jest and vitest.
+ * Several runs in one output are added up. Null when it prints none of them, such as go test.
+ */
+export function tally(out) {
+  const n = { passed: 0, failed: 0 };
+  let found = false;
+  for (const l of out.replace(COLOURS, "").split("\n")) {
+    const m = SUMS.map((re) => re.exec(l.trimEnd())).find(Boolean);
+    if (!m) continue;
+    found = true;
+    if (m[2] !== undefined) n[m[1] === "pass" ? "passed" : "failed"] += Number(m[2]);
+    else { n.passed += count_(m[1], "passed"); n.failed += count_(m[1], "failed") + count_(m[1], "errors?"); }
+  }
+  for (const m of out.replace(COLOURS, "").matchAll(/^Ran (\d+) tests? in [\d.]+s\s*\n+\s*(OK|FAILED)\b(?: \(([^)]*)\))?/gm)) { // unittest
+    const bad = count_((m[3] ?? "").replace(/(\w+)=(\d+)/g, "$2 $1"), "(?:failures|errors)");
+    const skip = Number(/skipped=(\d+)/.exec(m[3] ?? "")?.[1] ?? 0);
+    n.failed += bad; n.passed += Number(m[1]) - bad - skip; found = true;
+  }
+  return found ? n : null;
+}
+
 const tail = (name) => name.split("::").at(-1).trim();
 /** Is this failed test one of those that were ruled wrong? `wrong`: [{ file, test }]. Every case of a test with several counts. */
 const ruled = (name, wrong) => wrong.some((w) => {
@@ -243,9 +273,9 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     if (c.whole && r.code === 5) r = await inTurn(() => sh(c.whole, dir, { timeout, most, hear })); // pytest found no other tests
     if (!r.ok && /No module named ruff\b/.test(r.out)) { const ours = await use("ruff", ["check", "."], dir); if (!ours.missing) r = ours; } // not installed here, and MnM has it
     if (!r.ok || !past.hit) past.keep(r.ok);
-    const missed = r.ok && /^(test|harsh tests)$/.test(c.name) ? skipped(r.out) : 0;
+    const tests = /^(test|harsh tests)$/.test(c.name), missed = r.ok && tests ? skipped(r.out) : 0, counts = tests && !cached ? tally(r.out) : null;
     const said = r.ok ? { known: false, failing: null, log: "", ...(missed && { skipped: missed }) } : blame(c.name, r.out, dir, known, !expect.includes(c.name) && changed);
-    const result = apartFrom({ name: c.name, cmd: c.cmd, ok: r.ok, ...(cached && { cached }), ...said, ...(!r.ok && cut(r, said.failing) && { cut: true }) }, wrong);
+    const result = apartFrom({ name: c.name, cmd: c.cmd, ok: r.ok, ...(cached && { cached }), ...said, ...(counts && { counts }), ...(!r.ok && cut(r, said.failing) && { cut: true }) }, wrong);
     done[i] = result;
     now(i, { state: result.ok || result.known ? "ok" : "bad" });
     return result.ok || result.known;
