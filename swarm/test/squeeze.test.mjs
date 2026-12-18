@@ -69,3 +69,12 @@ test("kit run waits its turn, and caps the test runner it starts", async () => {
     assert.deepEqual(fs.readdirSync(slots), [], "its place is given back");
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });
+
+test("kit help notes that kit run waits its turn and caps runner workers", () => {
+  const out = execFileSync(process.execPath, [fileURLToPath(new URL("../mnm/kit.mjs", import.meta.url))], {
+    encoding: "utf8", env: { ...process.env, MNM_HOME: os.tmpdir() },
+  });
+  const line = out.split("\n").find((l) => l.startsWith("kit run "));
+  assert.match(line ?? "", /wait.*turn/i);
+  assert.match(line ?? "", /cap.*worker/i);
+});
