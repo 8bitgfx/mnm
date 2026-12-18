@@ -219,3 +219,9 @@ test("what an answer leaves unsure is remembered as open, at most 8, until a lat
   assert.ok(!still.includes(left[0].id), "settled with proof"); assert.ok(still.includes(left[1].id), "no proof, no closing");
   assert.match(next.out.notes.join(), /Settled 1 point that earlier runs had left open/);
 });
+
+test("an open point said twice, or empty, doesn't push another one past the limit", async () => {
+  const twice = Array.from({ length: 8 }, () => "Does it handle empty input?");
+  const { dir } = await swarm({ lead: ({ dir }) => answer([claim("A")], { worktree: dir, unsure: ["", ...twice, "does it handle  empty input?", "What happens at peak load?"] }), referee: held("held") }, {}, plan);
+  assert.deepEqual(notesOf(dir).filter((n) => n.kind === "open").map((n) => n.text), ["Does it handle empty input?", "What happens at peak load?"]);
+});

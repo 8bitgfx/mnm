@@ -257,7 +257,9 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     for (const f of E.findings({ goal, claims })) jot({ ...f, from: [N.idOf("goal", N.flat(goal, 400))] });
     // What nobody could show stays open for the next run's Lead, until one settles it with proof, as in a build.
     const where = `asked in the run ${id}, ${new Date().toISOString().slice(0, 10)}`;
-    for (const text of d.unsure.slice(0, OPEN)) jot({ kind: "open", text, why: where, by: "the council", proven: true, end: "open", ...(decided && { from: [decided] }) });
+    // The same point twice, or an empty one, would take the place of another before the limit.
+    const seen = new Set(), points = d.unsure.map((u) => N.flat(u, 400)).filter((u) => u && !seen.has(u.toLowerCase()) && seen.add(u.toLowerCase()));
+    for (const text of points.slice(0, OPEN)) jot({ kind: "open", text, why: where, by: "the council", proven: true, end: "open", ...(decided && { from: [decided] }) });
     const closed = [...(lead.value.closed ?? []), ...(d.closed ?? [])].filter((c, i, all) => c.proof && start.left.some((x) => x.id === c.note) && all.findIndex((o) => o.note === c.note) === i);
     for (const c of closed) N.forget(root, c.note, c.proof);
     if (closed.length) notes.push(`Settled ${count(closed.length, "point")} that earlier runs had left open.`);
