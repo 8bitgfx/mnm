@@ -25,13 +25,14 @@ import { isRunning, openQuestions } from "./reducer";
 import { Settings } from "./Settings";
 import { Still } from "./Still";
 import { Sheet } from "./Sheet";
+import { Happening } from "./Happening";
 import { Stage } from "./Stage";
 import { Stop } from "./Stop";
 import { Group } from "./Choices";
 import { Examples } from "./Examples";
 import { heading, jobName } from "./name";
 import { Tour } from "./FirstRun";
-import { showTour } from "./tour";
+import { isIntro, showTour } from "./tour";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { Copy, Long, Ring } from "./ui";
 import { UpdateNews } from "./Version";
@@ -112,23 +113,19 @@ function Body() {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div role="status">
             <h2 key={touring ? "tour" : title} className="m-title m-one">
-              {touring ? "Set up MnM" : title}
+              {touring ? (!at || isIntro(at) ? "Welcome to MnM" : "Set up MnM") : title}
             </h2>
           </div>
-          <Sub since={isRunning(run) && !down ? run.startedAt : null} text={touring ? (at === "go" ? (first.workflows === false ? "One switch is left." : "Your team is waiting.") : "Looks right? Just press Next.") : sub} />
+          <Sub since={isRunning(run) && !down ? run.startedAt : null} text={touring ? (!at || isIntro(at) ? "A quick look first." : at === "go" ? (first.workflows === false ? "One switch is left." : "Your team is waiting.") : "We picked good defaults. Just press Next.") : sub} />
         </div>
-        {/* Few buttons: the history and Settings are used often; the rest is under More. */}
-        <button type="button" className="m-icon" aria-label="History" title="History" onClick={() => setSheet("history")}>
-          <HistoryIcon />
-        </button>
-        <button type="button" className="m-icon" aria-label="Settings" title="Settings" onClick={() => setSheet("settings")}>
-          <SettingsIcon />
-        </button>
+        {/* One menu holds everything else, so the top bar stays calm: the title, and this. */}
         <More
           items={[
+            { label: "History", icon: <HistoryIcon />, onPick: () => setSheet("history") },
             ...(run.startedAt ? [{ label: "Details", icon: <ListChecksIcon />, onPick: () => setSheet("details") }] : []),
             { label: "Chat", icon: <MessageCircleIcon />, onPick: () => setSheet("chat") },
-            ...(isRunning(run) && runId && !down ? [{ label: "Stop", icon: <SquareIcon fill="currentColor" />, onPick: () => setSheet("stop") }] : []),
+            { label: "Settings", icon: <SettingsIcon />, onPick: () => setSheet("settings") },
+            ...(isRunning(run) && runId && !down ? [{ label: "Stop", icon: <SquareIcon fill="currentColor" />, onPick: () => setSheet("stop"), danger: true }] : []),
           ]}
         />
         {host.hide ? (
@@ -145,6 +142,8 @@ function Body() {
         <Stage key={`${base} ${loaded ?? ""}`} orbs={orbs} mode={run.mode} value={value} steps={milestones(run)} mood={down ? "rest" : mood} talk={talking(run)} testing={!down && run.checking !== null} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} onCrew={(crew) => setSheet({ crew })} />
         <Party runId={runId} on={confetti} colors={[...new Set(orbs.flatMap((o) => (o.model ? [colorOf(o.model)] : [])))]} />
         </div>
+        {/* While it runs: who is at work on what, and the last few things said or done. */}
+        {!down && runId && run.startedAt && !run.endedAt ? <Happening orbs={orbs} events={events} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} /> : null}
         {down ? (
           <section className="m-card">
             <p style={{ fontWeight: 600 }}>{waking ? "One moment" : "Wake it up"}</p>
@@ -182,7 +181,7 @@ function Body() {
             {run.still ? <Still still={run.still} runId={runId} /> : null}
             <div aria-live={run.endedAt ? "off" : "polite"}>
               <Guard again={events.length}>
-                <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />
+                <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} live={!down} />
               </Guard>
             </div>
           </div>
@@ -251,7 +250,7 @@ export function Rail() {
         <Ring value={value} width={5} />
       </svg>
       {waiting ? (
-        <span className="m-badge" style={{ background: "var(--m-red)", fontSize: 12 }}>
+        <span className="m-badge" style={{ background: "var(--m-fail)", fontSize: 12 }}>
           {waiting}
         </span>
       ) : null}

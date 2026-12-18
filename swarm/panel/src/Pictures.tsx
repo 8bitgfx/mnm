@@ -1,5 +1,5 @@
-// The pictures of the first-run screen. Each shows what the choices under it do, and changes as they are tapped.
-import { CheckIcon, ShieldCheckIcon } from "lucide-react";
+// The pictures of the first-run screen. Each shows what the words or the choices under it mean, and changes as they are tapped.
+import { CheckIcon, EllipsisIcon, ShieldCheckIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 
 import { progress } from "./milestones";
@@ -68,6 +68,34 @@ export function AnswerPicture({ simple }: { simple: boolean }) {
           [96, 88, 99, 74, 93, 97, 82].map((w, i) => <em key={i} style={{ width: `${w}%` }} />)
         )}
       </span>
+    </div>
+  );
+}
+
+/** Three AIs from three companies round one table, each checking the next: what MnM is, in one look. */
+export function MeetPicture() {
+  const who = [
+    { model: "claude-opus", x: 0, y: -58, sign: "done" },
+    { model: "gpt-5", x: 64, y: 34, sign: "working" },
+    { model: "gemini-3", x: -64, y: 34, sign: "done" },
+  ] as const;
+  return (
+    <div className="m-pic" aria-hidden>
+      <svg viewBox="0 0 100 100" className="m-pic-table">
+        <circle cx={50} cy={50} r={36} />
+        <path className="m-pic-pass" d="M 61 16 A 36 36 0 0 1 84 62" />
+        <path className="m-pic-pass" d="M 72 80 A 36 36 0 0 1 28 80" />
+        <path className="m-pic-pass" d="M 16 62 A 36 36 0 0 1 39 16" />
+      </svg>
+      <svg viewBox="28 28 44 44" className="m-pic-mark">
+        <Mark on />
+      </svg>
+      {who.map((w, i) => (
+        <span key={w.model} className="m-pic-ai" style={{ "--px": `${w.x}px`, "--py": `${w.y}px`, "--i": i } as CSSProperties}>
+          <AiLogo model={w.model} size={46} />
+          <i className="m-pic-sign" data-look={w.sign}>{w.sign === "done" ? <CheckIcon /> : <EllipsisIcon />}</i>
+        </span>
+      ))}
     </div>
   );
 }

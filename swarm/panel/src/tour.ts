@@ -6,8 +6,11 @@ import type { FirstRun, Mode, ModelInfo, ModelsResponse, SwarmConfig } from "./t
 
 /** new: never seen. open: on screen. later: skipped halfway. done: went through it. */
 export type Tour = "new" | "open" | "later" | "done";
-const ORDER = ["t3", "ais", "reviewers", "habits", "tabs", "go"] as const;
+/** First three short screens that say what MnM is, when to use it and how; then the setup. */
+const ORDER = ["hello", "when", "how", "t3", "ais", "reviewers", "habits", "tabs", "go"] as const;
 export type StepId = (typeof ORDER)[number];
+export const INTRO: ReadonlyArray<StepId> = ["hello", "when", "how"];
+export const isIntro = (step: StepId | null | undefined) => !!step && INTRO.includes(step);
 
 /** Comes by itself only for somebody new, or to go on after a reload. Never over a run, unless asked for. */
 export const showTour = (tour: Tour, fresh: boolean, running: boolean, asked: boolean) =>
