@@ -37,6 +37,8 @@ export interface StartEvent extends Base {
   readonly project?: string;
   readonly branch?: string;
   readonly runId?: string;
+  /** The finished run this one goes on from. */
+  readonly parent?: string;
 }
 export interface PhaseEvent extends Base {
   readonly type: "phase";
@@ -316,6 +318,8 @@ export interface RunSummary {
   readonly project?: string | null;
   /** The T3 Code thread whose agent started it. None from the panel. */
   readonly thread?: string | null;
+  /** The finished run this one goes on from ("Go on with this"). */
+  readonly parent?: string | null;
   readonly startedAt?: string | null;
   readonly endedAt?: string | null;
   readonly phase?: string | null;

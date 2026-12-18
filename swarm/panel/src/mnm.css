@@ -648,3 +648,7 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-stepline > summary::after { content: " \203A"; color: var(--m-dim); }
 .m-lines .m-names li { display: list-item; padding: 2px 0; }
 .m-proof > p { font-weight: 400; }
+
+/* A run that goes on from the one below it, in the history */
+.m-row.m-goes-on { padding-left: 28px; }
+.m-row > .m-went { position: absolute; left: 8px; width: 14px; height: 14px; color: var(--m-dim); }

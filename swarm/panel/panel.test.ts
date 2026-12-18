@@ -15,7 +15,7 @@ import { ApiError } from "./src/api";
 import { endedEarly } from "./src/ended";
 import { whyNot, whyNotStarted } from "./src/failed";
 import { computerIn, keepComputers, placeOf as computerPlace, showJob } from "./src/computer";
-import { allJobs, byDay, find, tabsOf } from "./src/joblist";
+import { allJobs, byDay, chains, find, onTab, tabsOf } from "./src/joblist";
 import { inScope, scopeOf, threadIn, type Scope } from "./src/scope";
 import { restIn } from "./src/host";
 import { about, allows, LEVELS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
@@ -217,6 +217,15 @@ describe("every job, from every computer", () => {
     assert.deepEqual(tabsOf(all, "old", "pc-3", Date.parse("2026-03-02T10:30:00Z")).map((j) => j.id), ["b", "a", "old"]);
     assert.deepEqual(tabsOf(all, null, "", Date.parse("2026-03-03T00:00:00Z")).map((j) => j.id), ["b"]);
     assert.deepEqual(tabsOf(all, "b", "", Date.parse("2026-03-03T00:00:00Z")).map((j) => j.id), ["b"], "the same id on another computer is another job");
+  });
+  it("share one tab and one place in the history with the runs that go on from them", () => {
+    const at = (h: number) => `2026-03-02T${String(h).padStart(2, "0")}:00:00Z`;
+    const all = [job("c", at(12), { parent: "b", endedAt: null }), job("other", at(11)), job("b", at(10), { parent: "a", endedAt: at(10) }), job("a", "2026-02-20T09:00:00Z", { endedAt: at(9) })].map((j) => ({ ...j, where: "" }));
+    const opened = Date.parse(at(8));
+    assert.deepEqual(tabsOf(all, "a", "", opened).map((j) => j.id), ["c", "other"], "the newest run of a chain stands for it");
+    assert.ok(onTab(all, all[0]!, "a", "")); assert.ok(!onTab(all, all[1]!, "a", ""));
+    assert.deepEqual(chains(all).map((r) => [r.job.id, r.goesOn]), [["c", true], ["b", true], ["a", false], ["other", false]]);
+    assert.deepEqual(byDay(chains(all), Date.parse(at(20))).map((d) => d.jobs.map((r) => r.job.id).join("")), ["cbaother"], "a chain stays under the day of its newest run, though it began in February");
   });
   it("are found by words, and grouped by day", () => {
     const now = Date.parse("2026-03-02T20:00:00");
