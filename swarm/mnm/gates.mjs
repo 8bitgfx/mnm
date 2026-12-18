@@ -23,23 +23,54 @@ const SCRIPTS = { lint: ["lint"], types: ["typecheck", "type-check", "check-type
 /** Tests that only pytest runs: unittest finds none in them. */
 const PYTEST = /^\s*(import pytest\b|from pytest\b|(async )?def test_\w*\((?!self\b))/m;
 
+const pmOf = (d) => LOCKS[Object.keys(LOCKS).find((f) => has(d, f))] ?? "npm";
+/** How to install a package folder's dependencies, or nothing when it has none. `at` is the folder, from the project. */
+function install(dir, at = "") {
+  const d = path.join(dir, at), pkg = parseJson(read(d, "package.json")) ?? {}, pm = pmOf(d);
+  if (!Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).length) return [];
+  const npm = has(d, "package-lock.json") ? "npm ci --no-audit --no-fund" : "npm install --no-audit --no-fund --no-package-lock";
+  return [{ cmd: pm === "npm" ? npm : `${pm} install`, unless: path.posix.join(at, "node_modules"), ...(at && { at }) }];
+}
+
+/** Package folders below the project, a few levels down: `sub/pkg`. */
+function packages(dir, at = "", depth = 3) {
+  if (!depth) return [];
+  let names = [];
+  try { names = fs.readdirSync(path.join(dir, at), { withFileTypes: true }).filter((e) => e.isDirectory() && !/^(\.|node_modules$)/.test(e.name)).map((e) => e.name); } catch {}
+  return names.flatMap((n) => { const sub = path.posix.join(at, n); return [...(has(dir, `${sub}/package.json`) ? [sub] : []), ...packages(dir, sub, depth - 1)]; });
+}
+
+/**
+ * The nested package folders a check runs in, such as `npm --prefix swarm test`: a fresh copy has none of their
+ * dependencies either. Follows `npm run x` to the scripts it calls.
+ */
+function nested(dir, s, keys) {
+  const seen = new Set(), todo = [...keys];
+  while (todo.length) {
+    const k = todo.pop();
+    if (seen.has(k) || !s[k]) continue;
+    seen.add(k);
+    for (const m of s[k].matchAll(/\b(?:npm|pnpm|yarn|bun) (?:run )?([\w:.-]+)/g)) todo.push(m[1]);
+  }
+  const text = [...seen].map((k) => s[k]).join("\n");
+  const esc = (p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return packages(dir).filter((p) => new RegExp(`(^|[\\s'"=])(\\./)?${esc(p)}/?($|[\\s'"&;|)])`, "m").test(text));
+}
+
 /** What this project can check about itself, and what is missing. */
 export function detect(dir) {
   const checks = [], setup = [], missing = [], kinds = [];
   if (has(dir, "package.json")) {
     kinds.push("node");
-    const pkg = parseJson(read(dir, "package.json")) ?? {};
-    const pm = LOCKS[Object.keys(LOCKS).find((f) => has(dir, f))] ?? "npm";
-    if (Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).length) {
-      const npm = has(dir, "package-lock.json") ? "npm ci --no-audit --no-fund" : "npm install --no-audit --no-fund --no-package-lock";
-      setup.push({ cmd: pm === "npm" ? npm : `${pm} install`, unless: "node_modules" });
-    }
-    const s = pkg.scripts ?? {};
+    const pkg = parseJson(read(dir, "package.json")) ?? {}, pm = pmOf(dir);
+    setup.push(...install(dir));
+    const s = pkg.scripts ?? {}, used = [];
     for (const [name, keys] of Object.entries(SCRIPTS)) {
       const key = keys.find((k) => s[k] && !/no test specified/.test(s[k]));
-      if (key) checks.push({ name, cmd: `${pm} run ${key}` });
+      if (key) { checks.push({ name, cmd: `${pm} run ${key}` }); used.push(key); }
       else if (name === "lint" || name === "test") missing.push(name);
     }
+    for (const at of nested(dir, s, used)) setup.push(...install(dir, at));
   }
   const pyFiles = (d) => (has(dir, d) ? fs.readdirSync(path.join(dir, d)).filter((f) => /^test_.*\.py$/.test(f)) : []);
   const pyTests = ["tests", "test"].find((d) => pyFiles(d).length);
@@ -80,7 +111,7 @@ export function ciFile(dir) {
     const all = [...tools, ...reqs, ...self];
     if (all.length) steps.push(`      - run: python -m pip install ${all.join(" ")}`);
   }
-  for (const s of setup) steps.push(`      - run: ${s.cmd}`);
+  for (const s of setup) steps.push(`      - run: ${s.cmd}${s.at ? `\n        working-directory: ${s.at}` : ""}`);
   for (const c of checks) steps.push(`      - name: ${c.name}\n        run: ${c.cmd}`);
   return `name: CI
 
@@ -254,8 +285,8 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
   const { checks: all, setup } = detect(dir), checks = only ? [] : all.filter((c) => !skip.includes(c.name));
   for (const s of setup) {
     if (s.unless && has(dir, s.unless)) continue;
-    const r = await sh(s.cmd, dir, { timeout });
-    if (!r.ok) return { ok: false, results: [{ name: "install", ok: false, log: squeeze(r.out) }] };
+    const r = await sh(s.cmd, path.join(dir, s.at ?? ""), { timeout });
+    if (!r.ok) return { ok: false, results: [{ name: "install", ok: false, log: (s.at ? `In ${s.at}:\n` : "") + squeeze(r.out) }] };
   }
   const gone = only ? [] : expect.filter((n) => !all.some((c) => c.name === n));
   const results = gone.map((name) => ({ name, ok: false, log: `The project had a "${name}" check before this work, and now it is gone. Bring it back.` }));

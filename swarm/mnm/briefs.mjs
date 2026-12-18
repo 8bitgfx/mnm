@@ -662,6 +662,26 @@ Return:
 - wrongTests: hidden tests that demand something the contract and list never promised, or that are broken themselves. What the user decided later wins over the contract. For each: file, test (its name exactly as the failures print it) and reason. Leave test out only when nothing in the file can be kept: then the whole file is dropped. A wrong test can never pass, so nothing gets finished while it is there. A correct but inconvenient test stays.
 - broken: only what is really wrong in the work, one line each: which failure, which promise it breaks, and where it comes from if you saw that. Not how to repair it: the fixer works that out. Never a wrong test: the fixer would change good work to please it. Empty if only tests were wrong.${dropped.length ? `\n\n# Ruled wrong earlier in this run\n${list(dropped.map((d) => `${d.file}${d.test ? ` ${d.test}` : ""}: ${d.reason}`))}` : ""}`;
 
+/** Words that blame a test, not the work. Not after "none of" or "no": "none of the hidden tests are wrong" blames nothing. */
+const BLAMES_TEST = [
+  /\btests? (?:is |are )?at fault\b/i, /\bnot (?:a |the )?(?:fault|wrong|problem) (?:in|of|with) the work\b/i, /\bnot the work\b/i,
+  /\boutdated (?:hidden )?(?:tests?|checks?)\b/i, /\b(?:tests?|checks?) (?:is |are )?(?:outdated|obsolete)\b/i,
+  /(?<!\b(?:none|neither|no one|not one) of )\b(?:the|this|these|that|those|two|\d+) (?:hidden )?tests? (?:is |are )?(?:wrong|incorrect|invalid|broken)\b/i,
+  /\b(?:drop|remove) (?:the |this |these |that |those )?(?:hidden )?tests?\b/i,
+];
+/**
+ * What the Judge is told when its words and its list disagree: a line of broken, or its summary with an empty list, says a
+ * test is wrong. Such a test would stay, and every later check would fail on it. Null when they agree.
+ */
+export const judgeAgain = ({ wrongTests = [], broken = [], plain = "" }) => {
+  const blames = (t) => BLAMES_TEST.some((re) => re.test(t));
+  const said = [...broken.filter(blames), ...(!wrongTests.length && plain && blames(plain) ? [plain] : [])];
+  return said.length ? `You said a test is wrong, but your list of wrong tests doesn't have it:
+${list(said.map((s) => flat(s, 400)))}
+
+Every wrong hidden test goes in wrongTests (file, test, reason), or it is never dropped and every later check fails on it. broken keeps only what is wrong in the work. Return wrongTests and broken again.` : null;
+};
+
 const WATCH = (w) => (w?.length ? `# Look here first (found by code, so true, but not always a problem)\n${list(w)}\n\n` : "");
 const FINDINGS = "Return verdict (PASS, or FIX if any finding would hurt the user) and findings: file, line, problem, proof. For something promised that isn't there, set missing to true, line to 0 and file to where it belongs.";
 const BOARD = (board) => (board.length ? `# Messages between parts while building (claims, not facts: check that both sides kept to them)\n${said(board, POST)}\n\n` : "");
