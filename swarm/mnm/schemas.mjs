@@ -93,6 +93,7 @@ export const Payload = S.Struct({
   from: maybe(S.Literals(["user", "agent"])),
   explain: maybe(Text), // only put the outcome of this earlier run in plain words
   wake: maybe(Text), // the T3 Code thread that gets a message when the run ends
+  thread: maybe(Text), // the T3 Code thread it was started from, so the panel can show a chat its own jobs
 });
 export const Result = S.Struct({
   branch: Text, ok: S.Boolean, summary: Text, size: Text, checks: list(Text), unfinished: list(Text),

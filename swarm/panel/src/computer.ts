@@ -33,6 +33,8 @@ const bridge = () => (window as unknown as { desktopBridge?: { preview?: Partial
 const ui = () => useInspectorUi.getState();
 const data = () => useInspectorData.getState();
 const here = () => keyOf(ui().computer, ui().away);
+/** The panel goes with the chat on screen: it shows only that chat's project or that chat's jobs. */
+const follows = () => ui().scope !== "everywhere";
 
 /** Where this computer's MnM answers: the page's own server outside T3 Code. */
 let home = DEFAULT_BASE;
@@ -82,7 +84,7 @@ export function showJob(job: Pick<Job, "id" | "where">, newest = false): void {
 
 /** A cheap look at the jobs of every computer that isn't on screen. Not while the panel shows only the chat's project. */
 export async function lookAround(): Promise<void> {
-  if (!bridge()?.forwardPort || ui().perChat) return;
+  if (!bridge()?.forwardPort || follows()) return;
   await Promise.all(
     [HERE, ...ui().computers].filter((w) => w !== here()).map(async (where) => {
       const base = await baseOf(where);
@@ -114,7 +116,7 @@ export function keepComputers(every = 1000, lists = 20000): () => void {
     if (asking || Date.now() < rest) return;
     const computer = restore ?? computerIn(location.hash);
     if (!computer) return;
-    if (computer !== restore && (ui().perChat ? computer === settled : met.has(computer))) return;
+    if (computer !== restore && (follows() ? computer === settled : met.has(computer))) return;
     asking = true;
     const place = await placeOf(ports as Ports, computer);
     asking = false;
@@ -135,7 +137,7 @@ export function keepComputers(every = 1000, lists = 20000): () => void {
       if (place.away && !ui().away && ui().computer === computer) await goTo(computer, ui().selectedRun);
       return;
     }
-    if (!ui().perChat) {
+    if (!follows()) {
       void lookAround();
       return;
     }
@@ -144,9 +146,9 @@ export function keepComputers(every = 1000, lists = 20000): () => void {
   };
   // Switching back to every job forgets which chat it followed.
   const off = useInspectorUi.subscribe((s, before) => {
-    if (s.perChat === before.perChat) return;
+    if ((s.scope === "everywhere") === (before.scope === "everywhere")) return;
     settled = null;
-    if (!s.perChat) void lookAround();
+    if (s.scope === "everywhere") void lookAround();
   });
   void look();
   const timer = setInterval(() => void look(), every);
