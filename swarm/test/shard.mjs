@@ -54,7 +54,7 @@ export const read = () => Object.fromEntries(fs.readdirSync(here).filter((f) => 
 
 const run = (p) => new Promise((done) => {
   const only = (p.only ?? []).map((n) => `--test-name-pattern=^${n.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$`), t = Date.now();
-  const c = spawn(process.execPath, ["--test", "--test-reporter=spec", ...only, path.join(here, p.file)], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, MNM_CHECKS: process.env.MNM_CHECKS ?? "64" } }); // tests set their own limit on checks at once
+  const c = spawn(process.execPath, ["--test", "--test-reporter=spec", ...only, path.join(here, p.file)], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, MNM_CHECKS: process.env.MNM_CHECKS ?? "64", MNM_HEADROOM: process.env.MNM_HEADROOM ?? "0", MNM_SLOT_COOLDOWN: process.env.MNM_SLOT_COOLDOWN ?? "0" } }); // tests set their own limit on checks at once
   let out = "";
   for (const s of [c.stdout, c.stderr]) s.setEncoding("utf8").on("data", (b) => { out += b; });
   c.on("close", (code) => {
