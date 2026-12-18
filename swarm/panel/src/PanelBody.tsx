@@ -119,11 +119,13 @@ function Body() {
           <Sub since={isRunning(run) && !down ? run.startedAt : null} text={touring ? (!at || isIntro(at) ? "A quick look first." : at === "go" ? (first.workflows === false ? "One switch is left." : "Your team is waiting.") : "We picked good defaults. Just press Next.") : sub} />
         </div>
         {/* One menu holds everything else, so the top bar stays calm: the title, and this. */}
+        <button type="button" className="m-icon" aria-label="Chat" title="Chat with MnM" onClick={() => setSheet("chat")}>
+          <MessageCircleIcon />
+        </button>
         <More
           items={[
             { label: "History", icon: <HistoryIcon />, onPick: () => setSheet("history") },
             ...(run.startedAt ? [{ label: "Details", icon: <ListChecksIcon />, onPick: () => setSheet("details") }] : []),
-            { label: "Chat", icon: <MessageCircleIcon />, onPick: () => setSheet("chat") },
             { label: "Settings", icon: <SettingsIcon />, onPick: () => setSheet("settings") },
             ...(isRunning(run) && runId && !down ? [{ label: "Stop", icon: <SquareIcon fill="currentColor" />, onPick: () => setSheet("stop"), danger: true }] : []),
           ]}

@@ -25,12 +25,12 @@ export const PARTS: ReadonlyArray<Part> = [
 // One choice instead of five reasoning settings. The level is the council's; workers go by how hard their task is.
 type Effort = SwarmConfig["effort"];
 const worker = { easy: "low", medium: "medium", hard: "high" };
-export const LEVELS: ReadonlyArray<{ name: string; effort: Effort }> = [
-  { name: "Auto", effort: { council: "auto", manager: "auto", worker: { easy: "auto", medium: "auto", hard: "auto" } } },
-  { name: "Low", effort: { council: "low", manager: "low", worker: { easy: "low", medium: "low", hard: "medium" } } },
-  { name: "Medium", effort: { council: "medium", manager: "medium", worker } },
-  { name: "High", effort: { council: "high", manager: "high", worker } },
-  { name: "Max", effort: { council: "max", manager: "high", worker } },
+export const LEVELS: ReadonlyArray<{ name: string; effort: Effort; says: string }> = [
+  { name: "Auto", effort: { council: "auto", manager: "auto", worker: { easy: "auto", medium: "auto", hard: "auto" } }, says: "MnM decides per job: quick questions stay fast, hard goals think longer. Best for most." },
+  { name: "Low", effort: { council: "low", manager: "low", worker: { easy: "low", medium: "low", hard: "medium" } }, says: "Fastest and cheapest. Good for small, simple jobs." },
+  { name: "Medium", effort: { council: "medium", manager: "medium", worker }, says: "Balanced: a bit slower, more careful." },
+  { name: "High", effort: { council: "high", manager: "high", worker }, says: "Thinks harder before answering. Slower, uses more of your limits." },
+  { name: "Max", effort: { council: "max", manager: "high", worker }, says: "Slowest and dearest. Only for the hardest problems." },
 ];
 export const LEVEL_INFO: Info = {
   text: "How long models think. Higher is smarter, slower, and uses more of your limits.",

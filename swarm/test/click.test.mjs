@@ -184,7 +184,7 @@ click("a narrow panel: the price stays on one line, and a tap shows who made a m
   await page.sees("Harsh test writer");
   await page.click("Done");
   // What is long can be opened, and what is short has no button that does nothing.
-  await page.click("More"); await page.click("Chat");
+  await page.click("Chat");
   await page.click("Show all");
   await page.says("Show less");
   assert.equal(await page.js(`document.querySelectorAll(".m-sheet .m-rest").length`), 1);
