@@ -57,8 +57,9 @@ test("a late answer names its own question and a long wake points back to the mi
   }
   const sent = [];
   await wake("host", "buffer", async (args) => { sent.push(args.at(-1)); });
-  assert.equal(sent.length, 1);
-  assert.match(sent[0], /Original question: Would a larger buffer help\?[^]*wider goal[^]*parallel[^]*IN PLAIN WORDS[^]*result buffer --full/);
-  assert.ok(sent[0].split("\n\n").slice(1).join("\n\n").length <= 5000);
+  await wake("host", "buffer", async (args) => { sent.push(args.at(-1)); }); // T3 Code ran the end again
+  assert.equal(sent.length, 1, "one message for each run");
+  assert.match(sent[0], /^From MnM, not from the user: run buffer ended\. No\.\n\nRead the whole result before you tell the user: .* result buffer$/);
+  assert.ok(sent[0].length < 300, "the outcome, then where the rest is");
   assert.doesNotMatch(sent[0], /token=example|Count duplicate reads/);
 });

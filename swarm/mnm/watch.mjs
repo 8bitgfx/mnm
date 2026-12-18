@@ -8,6 +8,9 @@ import { note, runFile, runsDir } from "./runs.mjs";
 import { t3Async } from "./t3.mjs";
 import { stuck } from "./wake.mjs";
 
+/** How long a run has to stand still before the agent that started it is told. */
+export const STILL = 15 * 60000;
+
 /** Runs that have a log and no end yet: those are worth asking T3 about. */
 const unfinished = () => {
   try {
@@ -36,9 +39,13 @@ export async function look(t3 = t3Async, now = Date.now()) {
     const d = decideRun({ row, events, reset: resetAfter(now) }, now);
     if (d.act === "wait") sayWaiting(id, { until: d.until, why: "paused", plain: d.plain });
     if (d.act === "resume") await resume(id, row.runId, t3).catch(() => note(id, { type: "resumed", plain: `T3 Code couldn't set it going at ${clock(now, now)}. Trying again later.` }));
-    if (d.act === "give up" && events.findLast((e) => e.type === "wait")?.plain !== d.plain) {
-      note(id, { type: "wait", state: "gave up", plain: d.plain });
-      await stuck(events.find((e) => e.type === "start").wake, id, d.plain, t3);
+    if (d.act === "give up") {
+      // One stall lasts from the last time it went on. The panel shows it at once; the agent's chat hears of it only when it
+      // still stands still a while later, so a run that the user stops or sets going meanwhile costs it no message.
+      const stall = events.filter((e) => e.type === "resumed").length, since = events.slice(events.findLastIndex((e) => e.type === "resumed") + 1);
+      const gave = since.find((e) => e.type === "wait" && e.state === "gave up");
+      if (!gave) note(id, { at: new Date(now).toISOString(), type: "wait", state: "gave up", plain: d.plain });
+      else if (now - Date.parse(gave.at) >= STILL) await stuck(events.find((e) => e.type === "start").wake, id, gave.plain, t3, stall);
     }
   }
 }
