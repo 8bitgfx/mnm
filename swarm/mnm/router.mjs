@@ -8,14 +8,42 @@ import { LADDER, METRICS, NEEDS, SPEED, benchmarksFor, costOf, costUnit, evidenc
  */
 const WEIGHTS = {
   council: { quality: 0.92, speed: 0.04, cost: 0.04 },
-  manager: { quality: 0.75, speed: 0.1, cost: 0.15 },
+  manager: { quality: 0.65, speed: 0.15, cost: 0.2 }, // splits and checks work: routine, so the frontier only where it is clearly better
   quick: { quality: 0.4, speed: 0.3, cost: 0.3 }, // the Dispatcher: one look and one word
-  search: { quality: 0.7, speed: 0.12, cost: 0.18 }, // the Scout. He reads a lot, so a worker does it, and the Lead checks what he brings
-  tests: { quality: 0.7, speed: 0.1, cost: 0.2 }, // writes a lot, but a wrong test costs a ruling and a round of checks
+  search: { quality: 0.55, speed: 0.2, cost: 0.25 }, // the Scout. He reads a lot, so a worker does it, and the Lead checks what he brings
+  tests: { quality: 0.6, speed: 0.15, cost: 0.25 }, // writes a lot, but a wrong test costs a ruling and a round of checks
   plain: { quality: 0.5, speed: 0.2, cost: 0.3 }, // the Explainer, when no local model is on
   "worker/easy": { quality: 0.4, speed: 0.2, cost: 0.4 },
   "worker/medium": { quality: 0.45, speed: 0.2, cost: 0.35 },
   "worker/hard": { quality: 0.8, speed: 0.08, cost: 0.12 },
+};
+/**
+ * `room`: how much the quota left on a model's account counts, so the account with more left does more of the work.
+ * `spread`: how much a model already busy in this run is ranked down, so one run doesn't put everything on one model
+ * (half as much for another model of the same maker). The council gets the best: little of either counts there.
+ */
+const SHARE = {
+  council: { room: 0.05, spread: 0 },
+  manager: { room: 0.3, spread: 0.15 },
+  quick: { room: 0.3, spread: 0.15 },
+  search: { room: 0.3, spread: 0.2 },
+  tests: { room: 0.3, spread: 0.2 },
+  plain: { room: 0.3, spread: 0.1 },
+  "worker/easy": { room: 0.3, spread: 0.25 },
+  "worker/medium": { room: 0.3, spread: 0.2 },
+  "worker/hard": { room: 0.1, spread: 0.1 },
+};
+/** What a role is for, in a few words, for the one line that says why a model was picked. */
+const AIM = {
+  council: "judging, so strength counts most",
+  manager: "routine managing, so price and speed count too",
+  quick: "one quick look, so cheap and fast wins",
+  search: "a lot of reading, so cheap and fast counts",
+  tests: "tests must be right, but price counts too",
+  plain: "plain words, so cheap and fast wins",
+  "worker/easy": "easy work, so cheap and fast wins",
+  "worker/medium": "medium work, so price counts as much as strength",
+  "worker/hard": "hard work, so strength counts most",
 };
 const TIE = { score: 0.96, quality: 0.05 }; // as good, and closer than this? That is noise, and then the cheaper one does it
 const PRIOR_JOBS = 5; // our own record outweighs the public benchmarks after about this many jobs
@@ -64,12 +92,12 @@ export const kindOf = (role) => ({ reviewer: "council", explainer: "worker" })[r
  * `aa` is the merged benchmark data from loadBenchmarks(). `need` picks which benchmarks count (see NEEDS in
  * benchmarks.mjs): it defaults to the role, and "quick", "search", "tests" and "plain" are for the Dispatcher, the Scout, the harsh test writer and the Explainer.
  */
-export function rank({ role, difficulty = "medium", need, models, config, aa = {}, record = {}, avoidFamilies = [], exclude = [] }) {
+export function rank({ role, difficulty = "medium", need, models, config, aa = {}, record = {}, avoidFamilies = [], exclude = [], busy = [] }) {
   const names = config.roles[role], allow = names.map(glob), asked = role;
   role = kindOf(role);
   const floor = config.quotaFloor[role];
   need ??= needOf(role, difficulty);
-  const w = WEIGHTS[need];
+  const w = WEIGHTS[need], share = SHARE[need];
   const { effort } = withLevel(config, "high"); // nobody has picked a level yet
   const level = building(need), wanted = level ? effort.worker[level] : role === "worker" ? effort.worker[difficulty] : effort[role];
   // Passing building jobs says nothing about judging work. Whoever judges is measured by how often a second reviewer agreed.
@@ -93,7 +121,7 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   const rows = full.length || !only.length ? full : able.filter((m) => m.quota.left > 0);
   // Searching and trying things out writes none of the project's code. Where no worker model is switched on or free, a manager's does it, so a setup with one big model works too.
   if (!rows.length && asked === "worker" && (need === "search" || config.mode === "plan")) {
-    return rank({ role: "manager", difficulty, need, models, config: { ...config, effort: { ...effort, manager: wanted } }, aa, record, avoidFamilies, exclude });
+    return rank({ role: "manager", difficulty, need, models, config: { ...config, effort: { ...effort, manager: wanted } }, aa, record, avoidFamilies, exclude, busy });
   }
   for (const r of rows) {
     // A free model that lacks the level thinks longer instead of shorter: that costs nothing, and a job that comes back does.
@@ -125,12 +153,18 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
     // Behind pace, and less than half left? Lean on someone else. Before that a busy hour is no reason to take a worse or dearer one.
     const pace = r.quota?.ahead ? clamp(r.quota.left / Math.min(50, r.quota.ahead)) : 1;
     const avoid = avoidFamilies.includes(r.family);
-    r.score = (w.quality * quality + w.speed * speed + w.cost * cheap) * (0.5 + 0.5 * pace) * (avoid ? 0.6 : 1);
+    // Free and on your own computer spend none of your limits; a limit nobody reports counts as half used.
+    const left = r.local || r.free ? 100 : r.quota?.left ?? 50, room = 1 - share.room + share.room * clamp(left / 100);
+    const same = busy.filter((b) => b.model === r.model).length, kin = busy.filter((b) => b.model !== r.model && b.family && b.family === r.family).length;
+    r.busy = same + kin / 2;
+    const spread = 1 / (1 + share.spread * r.busy);
+    r.score = (w.quality * quality + w.speed * speed + w.cost * cheap) * (0.5 + 0.5 * pace) * (avoid ? 0.6 : 1) * room * spread;
     // Free and fast is not a reason to trust a model with hard work. Quality data or three passed jobs is.
     if ((r.free || r.local) && q == null && level === "hard" && (r.own?.passed ?? 0) < 3) r.score *= 0.6;
     // Work that comes back is paid for twice, so free is no bargain when most of it does.
     if (level && r.count.n >= 3) r.score *= clamp(0.4 + r.count.passed / r.count.n);
-    r.parts = { quality, speed, cheap, fast, pace };
+    r.parts = { quality, speed, cheap, fast, pace, left, room, spread };
+    r.avoided = avoid;
     r.usd = costOf(r.aa);
     r.why = why(r, ev, avoid);
   }
@@ -161,7 +195,36 @@ function why(r, ev, avoid) {
   if (r.own?.n) f.push(`passed ${r.own.passed} of ${r.own.n} of our jobs`);
   if (r.quota) f.push(p.pace < 0.8 ? `${Math.round(r.quota.left)}% quota left, behind pace, so used less` : `${Math.round(r.quota.left)}% quota left`);
   if (avoid) f.push("same maker as the other side, ranked down");
+  if (r.busy && r.parts.spread < 1) f.push(`already busy in this run, ranked down to spread the work`);
   return f.join("; ");
+}
+
+const pct = (r) => `${Math.round(r.parts.left)}%`;
+/**
+ * One plain line on why the first of `rows` is the pick: what this role is for, and what made it win over a model that is
+ * stronger on paper, if there is one. Deterministic: it reads only the numbers rank() put on the rows.
+ */
+export function reason(rows) {
+  const [r] = rows;
+  if (!r) return "no model is available for this job";
+  const aim = AIM[r.need] ?? "";
+  if (rows.length === 1) return `${r.model}: the only model allowed for this job with enough quota left`;
+  const stronger = rows.slice(1).filter((x) => x.parts.quality > r.parts.quality + 0.02).sort((a, b) => b.parts.quality - a.parts.quality)[0];
+  if (!stronger) {
+    const next = rows[1], edge = [];
+    if (r.family && next.family && r.family !== next.family && next.avoided) edge.push(`another company than the Lead's`);
+    if (!r.free && !r.local && r.parts.left - next.parts.left >= 15) edge.push(`more quota left (${pct(r)} against ${pct(next)})`);
+    return `${r.model}: the strongest for this job${edge.length ? `, with ${edge.join(" and ")}` : ""}; ${aim}`;
+  }
+  const because = [];
+  if (r.parts.cheap - stronger.parts.cheap >= 0.1) because.push(r.free || r.local ? "free" : "cheaper");
+  if (r.parts.speed - stronger.parts.speed >= 0.1) because.push("faster");
+  if (r.free || r.local) { if (!stronger.free && !stronger.local && stronger.parts.left < 85) because.push(`spends none of your limits (${stronger.model} has ${pct(stronger)} left)`); }
+  else if (r.parts.left - stronger.parts.left >= 15) because.push(`on an account with more quota left (${pct(r)} against ${pct(stronger)})`);
+  if (stronger.avoided && !r.avoided) because.push("from another company than the Lead");
+  if (stronger.parts.spread < r.parts.spread) because.push(`${stronger.model} is already busy in this run`);
+  if (stronger.parts.pace < r.parts.pace) because.push(`${stronger.model} is using its limit too fast`);
+  return `${r.model} over the stronger ${stronger.model}: ${because.length ? because.join(", ") : "better on the whole for this job"}; ${aim}`;
 }
 
 /** The table an AI sees when it picks: the few numbers that mattered for the role, named. */
