@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { home } from "./config.mjs";
 import { parseJson, readText, sweep } from "./files.mjs";
 import { git, sh } from "./shell.mjs";
+import { inTurn } from "./slots.mjs";
 import { squeeze } from "./squeeze.mjs";
 import { use } from "./tools.mjs";
 
@@ -216,7 +217,8 @@ async function proven(dir, cmd) {
  * `skip` names checks that aren't worth their time now. `wrong` lists hidden tests that were ruled wrong. `passed` lists
  * commands that passed on these very files a moment ago: they aren't run again, and leave no result.
  * The checks run side by side, as they don't depend on each other: a gate takes as long as its slowest check, not their
- * sum. Only `first` and a build go before the others, alone: the tests may need what the build makes.
+ * sum. Only `first` and a build go before the others, alone: the tests may need what the build makes. Across all jobs on
+ * this computer only a few checks run at once (slots.mjs), so several jobs don't pin the CPU together.
  */
 export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, most = 45 * 60000, tell, skip = [], wrong = [], passed = [] } = {}) {
   const { checks: all, setup } = detect(dir), checks = only ? [] : all.filter((c) => !skip.includes(c.name));
@@ -236,8 +238,9 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     now(i, { state: "now" });
     const hear = tell && ((out) => { const percent = percentOf(out); if (percent !== null && percent >= (states[i].percent ?? 0) + 5) now(i, { percent }); });
     const past = await proven(dir, c.cmd), cached = past.hit && !real;
-    let r = cached ? { ok: true, out: "" } : await sh(c.cmd, dir, { timeout, most, hear });
-    if (c.whole && r.code === 5) r = await sh(c.whole, dir, { timeout, most, hear }); // pytest found no other tests
+    // Other jobs on this computer may be running their checks too: a test suite often fills every core by itself.
+    let r = cached ? { ok: true, out: "" } : await inTurn(() => sh(c.cmd, dir, { timeout, most, hear }), { wait: () => now(i, { state: "wait" }) });
+    if (c.whole && r.code === 5) r = await inTurn(() => sh(c.whole, dir, { timeout, most, hear })); // pytest found no other tests
     if (!r.ok && /No module named ruff\b/.test(r.out)) { const ours = await use("ruff", ["check", "."], dir); if (!ours.missing) r = ours; } // not installed here, and MnM has it
     if (!r.ok || !past.hit) past.keep(r.ok);
     const missed = r.ok && /^(test|harsh tests)$/.test(c.name) ? skipped(r.out) : 0;

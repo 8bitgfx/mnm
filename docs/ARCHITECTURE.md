@@ -26,7 +26,7 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | when a run waits, goes on or gives up | `swarm/mnm/persist.mjs` decides; `turnOf` and `pick` in `swarm/mnm-swarm.ts` act inside a run, `watch.mjs` from the server |
 | what counts as a rule of the user's | `swarm/mnm/rules.mjs` |
 | a swarm setting | `DEFAULTS` and `ALLOWED` in `swarm/mnm/config.mjs`, then `PARTS` in `swarm/panel/src/options.ts` |
-| the checks work has to pass | `swarm/mnm/gates.mjs`; `DODGES` is refused, `EXCUSES` goes to the reviewers |
+| the checks work has to pass | `swarm/mnm/gates.mjs`; `DODGES` is refused, `EXCUSES` goes to the reviewers. Only a few checks run at once across all jobs on the computer, below normal priority: `slots.mjs` |
 | what may be asked of the user | `mayAsk` in `swarm/mnm/userask.mjs`: only what the user alone can decide. `askUser` in `swarm/mnm-swarm.ts` asks it, with a `context` first |
 | what may be sent to GitHub, and what a fix may touch | `check`, `checkDiff` and `HANDS_OFF` in `swarm/mnm/privacy.mjs` |
 | a helper command for agents | `swarm/mnm/kit.mjs` |

@@ -1,5 +1,6 @@
 // Running other programs: shell commands that may fail or hang, and git.
 import { spawn, execFile } from "node:child_process";
+import os from "node:os";
 
 /**
  * Run a shell command. Never throws. Kills the whole process tree after `timeout` ms. With `most`, that is how long it may
@@ -12,6 +13,8 @@ export function sh(command, cwd, { timeout = 600000, most, env, hear } = {}) {
   return new Promise((done) => {
     const p = spawn(command, { cwd, shell: true, windowsHide: true, detached: process.platform !== "win32",
       env: { ...inherited, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1", ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    // Below normal, so the user's own work stays smooth; on Windows what it starts inherits that.
+    try { os.setPriority(p.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
     let out = "", late = 0, over = false, gone = false, t, grace;
     const t0 = Date.now();
     const add = (b) => { out += b; if (out.length > 400000) out = out.slice(-200000); if (most && !late && !gone) arm(); hear?.(out); };
