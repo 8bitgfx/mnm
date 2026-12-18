@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { ensureEffect } from "./helpers.mjs";
 
 /** Seconds of the slow files, measured on GitHub's Windows. Only for the balance: what isn't here counts as quick. */
 const TOOK = {
@@ -58,6 +59,7 @@ const run = (p) => new Promise((done) => {
 });
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  await ensureEffect();
   const [i, n] = (process.argv[2] ?? "1/1").split("/").map(Number), t = Date.now();
   if (!(i >= 1 && i <= n)) throw new Error("node test/shard.mjs <part>/<parts>, such as 2/5");
   const todo = split(pieces(read()), n)[i - 1], done = [], next = async () => { for (let p; (p = todo.shift());) done.push(await run(p)); };
