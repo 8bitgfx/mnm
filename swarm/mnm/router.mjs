@@ -8,6 +8,7 @@ import { LADDER, METRICS, NEEDS, SPEED, benchmarksFor, costOf, costUnit, evidenc
  */
 const WEIGHTS = {
   council: { quality: 0.92, speed: 0.04, cost: 0.04 },
+  wildcard: { quality: 0.85, speed: 0.08, cost: 0.07 }, // one bold idea, tried once
   manager: { quality: 0.75, speed: 0.1, cost: 0.15 },
   quick: { quality: 0.4, speed: 0.3, cost: 0.3 }, // the Dispatcher: one look and one word
   search: { quality: 0.7, speed: 0.12, cost: 0.18 }, // the Scout. He reads a lot, so a worker does it, and the Lead checks what he brings
@@ -56,8 +57,8 @@ function ownRecord(record, model, kind) {
   return { own: own.n ? own : null, count: { n: count.n + own.n, passed: count.passed + own.passed } };
 }
 
-/** Reviewers have a list of models of their own, but think and spend like the rest of the council; so does the Explainer, like the workers. */
-export const kindOf = (role) => ({ reviewer: "council", explainer: "worker" })[role] ?? role;
+/** Reviewers have a list of models of their own, but think and spend like the rest of the council, and so does the Wildcard; the Explainer like the workers. */
+export const kindOf = (role) => ({ reviewer: "council", wildcard: "council", explainer: "worker" })[role] ?? role;
 
 /**
  * Every model this role may use now, best first. Each carries the numbers behind its rank.
@@ -65,10 +66,11 @@ export const kindOf = (role) => ({ reviewer: "council", explainer: "worker" })[r
  * benchmarks.mjs): it defaults to the role, and "quick", "search", "tests" and "plain" are for the Dispatcher, the Scout, the harsh test writer and the Explainer.
  */
 export function rank({ role, difficulty = "medium", need, models, config, aa = {}, record = {}, avoidFamilies = [], exclude = [] }) {
-  const names = config.roles[role], allow = names.map(glob), asked = role;
+  // Nobody picked for the Wildcard? Then it is somebody of the council.
+  const names = config.roles[role === "wildcard" && !config.roles.wildcard?.length ? "council" : role], allow = names.map(glob), asked = role;
   role = kindOf(role);
   const floor = config.quotaFloor[role];
-  need ??= needOf(role, difficulty);
+  need ??= asked === "wildcard" ? asked : needOf(role, difficulty);
   const w = WEIGHTS[need];
   const { effort } = withLevel(config, "high"); // nobody has picked a level yet
   const level = building(need), wanted = level ? effort.worker[level] : role === "worker" ? effort.worker[difficulty] : effort[role];

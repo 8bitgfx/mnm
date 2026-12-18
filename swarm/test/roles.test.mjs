@@ -13,6 +13,12 @@ test("a role is known by its name, and a job by what it builds is a worker", () 
   assert.ok(part("Worker").length < 900 && part("Scout").length < 1100, "everybody pays for every line");
 });
 
+test("the Wildcard has a part of its own, and may write code", () => {
+  assert.equal(roleOf("Wildcard"), "Wildcard");
+  assert.match(part("Wildcard"), /You only propose and try one bold alternative the safe plan passed over\.\nNot yours: judging who won/);
+  assert.deepEqual(strayed("Wildcard", ["src/a.mjs"]), []);
+});
+
 test("code in the wrong hands is counted, scripts of those who may try things are not", () => {
   const files = ["C:/tmp/scratch/gates.mjs", "C:/tmp/scratch/gates.mjs", "notes.md"];
   assert.equal(strayed("Lead", files).length, 1);

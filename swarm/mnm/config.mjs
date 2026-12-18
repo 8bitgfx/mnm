@@ -22,6 +22,7 @@ export const DEFAULTS = {
     manager: ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon", "gemini-4-carbon", "*astra*", "gemini-4-hydrogen"],
     worker: ["*deepseek*", "claude-sonnet-5-5", "claude-haiku-5-5", "*sol*", "gemini-4-hydrogen"],
     explainer: [], // says the outcome in plain words. Empty: a model on the user's own computer when one is on, or else a cheap worker
+    wildcard: [], // proposes and tries a bold alternative. Empty: the best of the council, from another family than the Lead when there is one
   },
   // How hard each role thinks, whatever the size of the job. The panel calls it Reasoning level. "auto" everywhere lets the Dispatcher pick one of LEVELS.
   effort: { council: "max", manager: "high", worker: { easy: "low", medium: "medium", hard: "high" } },
@@ -35,7 +36,8 @@ export const DEFAULTS = {
   plain: true, // ask agents for an everyday-words sentence about what they did
   simple: true, // results and chat answers in everyday words; the details stay one tap away
   // Each of these buys safety with time and quota. Small jobs skip the debate and the lane review anyway.
-  council: { debate: true, effort: { quick: "medium" } }, // quick: Questioner and Scout, who shouldn't keep the rest waiting
+  council: { debate: true, effort: { quick: "medium", wildcard: "medium" } }, // quick: Questioner and Scout, who shouldn't keep the rest waiting
+  wildcard: true, // one more AI proposes and tries a bold alternative; code and tests decide whether it wins
   harshTests: true, // hidden tests by another model family
   laneReview: true, // each manager checks its finished part
   improve: true, // when the goal is a number, let several agents try to beat the score
@@ -76,7 +78,7 @@ const switches = (v) => v && typeof v === "object" && !Array.isArray(v) && Objec
 const ALLOWED = {
   mode: (v) => ["plan", "build"].includes(v),
   straight: bool,
-  roles: { council: list, reviewer: list, manager: list, worker: list, explainer: list },
+  roles: { council: list, reviewer: list, manager: list, worker: list, explainer: list, wildcard: list },
   effort: { council: str(20), manager: str(20), worker: { easy: str(20), medium: str(20), hard: str(20) } },
   quotaFloor: { council: percent, manager: percent, worker: percent },
   providers: switches,
@@ -85,6 +87,7 @@ const ALLOWED = {
   workers: (v) => Number.isInteger(v) && v >= 1 && v <= 32,
   askTimeout: str(50),
   council: { debate: bool },
+  wildcard: bool,
   harshTests: bool,
   laneReview: bool,
   improve: bool,
