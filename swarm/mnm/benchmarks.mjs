@@ -34,6 +34,8 @@ export const METRICS = {
 export const NEEDS = {
   // Plan and review: think carefully, do not make things up, know engineering.
   council: { intel: 3, eng: 2, hallu: 2, arenaHard: 1.5, gpqa: 1 },
+  // Wildcard: find a clever way that the others passed over, and build it.
+  wildcard: { arenaHard: 3, intel: 2.5, eng: 2, code: 1.5, gpqa: 1 },
   // Harsh test writer: write code that breaks other code, and reason about edge cases.
   tests: { arenaCode: 2.5, code: 2.5, arenaHard: 2, eng: 2, intel: 1.5, gpqa: 1 },
   // Dispatcher: understand a job at a glance.

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
-import { apart, apartFrom, ciFile, detect, dodges, excused, failing, percentOf, problems, runChecks, skipped, touched } from "../mnm/gates.mjs";
+import { apart, apartFrom, ciFile, detect, dodges, excused, failing, passed, percentOf, problems, runChecks, skipped, touched } from "../mnm/gates.mjs";
 import { sh } from "../mnm/shell.mjs";
 import { folder } from "./helpers.mjs";
 import { put, repo, tmp } from "./repos.mjs";
@@ -52,6 +52,30 @@ test("a lint that this work switched on answers only for the files of this work"
 
 test("names of failed tests are read from the usual runners", () => {
   assert.deepEqual(failing("✖ adds (1.2ms)\nnot ok 3 - takes 2\nFAILED tests/test_a.py::test_x - boom\n✖ failing tests:\n--- FAIL: TestGo (0.00s)"), ["adds", "takes 2", "tests/test_a.py::test_x", "TestGo"]);
+});
+
+test("passed tests are counted from what the usual runners say, and nobody guesses", () => {
+  const says = [
+    ["\u2139 tests 5\n\u2139 pass 4\n\u2139 fail 1", 4], ["# tests 3\r\n# pass 3\r\n# fail 0", 3], ["\u001b[34m\u2139 pass 0\u001b[39m", 0],
+    ["\u2139 pass 7\n\u2139 fail 1\n" + "    at long stack\n".repeat(1000), 7], // node says it before the failures
+    ["\u001b[32m=== 12 passed\u001b[0m, 2 skipped in 1.2s ===", 12], ["= 2 failed, 3 passed, 1 xpassed in 1s =", 3],
+    ["Test Suites: 1 failed, 1 passed, 2 total\nTests:       2 failed, 5 passed, 7 total\nSnapshots:   9 passed, 9 total", 5], // jest
+    ["Test Suites: 1 failed, 1 passed, 2 total\nTests:       2 failed, 2 total", 0],
+    [" Test Files  2 passed (2)\n      Tests  6 passed (6)", 6], // vitest
+    ["test result: ok. 4 passed; 0 failed; 0 ignored\n\ntest result: FAILED. 2 passed; 1 failed\n\ntest result: ok. 0 passed; 0 failed", 6], // cargo, then the tests in its docs
+    ["Ran 4 tests in 0.1s\n\nOK (skipped=1)", 4], ["Ran 1 test in 0.1s\n\nOK", 1], ["Ran 9 tests in 0.1s\n\nFAILED (failures=2, errors=1)", 6],
+    ["Ran 5 tests in 0.1s\n\nFAILED (errors=1, expected failures=2)", 4], ["Ran 1 test in 0.1s\n\nFAILED (failures=3)", 0], ["Ran 3 tests in 0.1s", null],
+    ["--- PASS: TestA (0.00s)\n    --- PASS: TestA/one (0.00s)\n--- FAIL: TestB (0.00s)", 2], ["--- FAIL: TestB (0.00s)\nFAIL", 0], ["--- PASS: TestA (0.00s)\n" + "x\n".repeat(5000), 1],
+    ["ok  \texample.com/a\t0.1s", null], ["all good", null], ["", null],
+  ];
+  for (const [out, n] of says) assert.equal(passed(out), n, out.slice(0, 80));
+});
+
+test("a test run says how many passed, also when it failed, and a lint or a remembered pass says nothing", async () => {
+  const d = repo({ "say.js": "console.log(process.argv[2]); process.exit(Number(process.argv[3]))" });
+  const run = async (name, say, code, o) => (await runChecks(d, { only: true, real: true, extra: [{ name, cmd: `node say.js "${say}" ${code}` }], ...o })).results[0];
+  assert.deepEqual([(await run("test", "3 passed", 0)).passed, (await run("harsh tests", "1 failed, 2 passed", 1)).passed], [3, 2]);
+  for (const r of [await run("lint", "3 passed", 0), await run("test", "fine", 0), await run("test", "3 passed", 0, { real: false })]) assert.ok(r.ok && !("passed" in r), JSON.stringify(r));
 });
 
 test("lint and type problems are told apart, so a new one is not excused by an old one", () => {
@@ -143,11 +167,11 @@ test("a command ends when it ends, whatever it leaves running, and only silence 
 });
 
 test("checks run side by side, a build goes first, and what just passed on the same files isn't run again", async () => {
-  const d = repo({ "x.txt": "both" }), wait = (ms, tag) => `node -e "setTimeout(() => require('fs').appendFileSync('order', '${tag}'), ${ms})"`;
-  const t0 = Date.now();
-  const r = await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: wait(1500, "a") }, { name: "b", cmd: wait(1500, "b") }, { name: "build", cmd: wait(10, "B") }] });
-  // One after the other this took 3 seconds and more; side by side it takes as long as the slowest.
-  assert.ok(r.ok && Date.now() - t0 < 2900, `${Date.now() - t0} ms`);
+  // Each of the two passes only when it meets the other one at work, so this holds on a slow computer too.
+  const meet = "const fs = require('fs'), [me, other] = process.argv.slice(2), t = Date.now(); fs.appendFileSync('order', me);\n(function look() { if (fs.readFileSync('order', 'utf8').includes(other)) return; if (Date.now() - t > 20000) process.exit(1); setTimeout(look, 20); })();\n";
+  const d = repo({ "meet.js": meet }), wait = (ms, tag) => `node -e "setTimeout(() => require('fs').appendFileSync('order', '${tag}'), ${ms})"`;
+  const r = await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: "node meet.js a b" }, { name: "b", cmd: "node meet.js b a" }, { name: "build", cmd: wait(1000, "B") }] });
+  assert.ok(r.ok, "one waited for the other to end");
   assert.match(fs.readFileSync(path.join(d, "order"), "utf8"), /^B/);
   const again = await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: wait(10, "A") }, { name: "c", cmd: 'node -e "process.exit(1)"' }], passed: [wait(10, "A")] });
   assert.deepEqual(again.results.map((x) => x.name), ["c"]);
