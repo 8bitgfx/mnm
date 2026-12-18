@@ -39,3 +39,28 @@ export function beats(m, a, b) {
   return (m.better === "lower" ? a.score - b.score : b.score - a.score) > Math.max(a.spread, b.spread);
 }
 export const reached = (m, a) => a.valid && Number.isFinite(m.target) && (m.better === "lower" ? a.score <= m.target : a.score >= m.target);
+
+/** True when a valid candidate beat best/before, or fell within spread or relative tolerance of best. */
+export function nearMiss(ruler, best, candidate, before = null, tolerance = 0.05) {
+  if (!candidate?.valid) return false;
+  if (!best?.valid || beats(ruler, best, candidate) || (before?.valid && beats(ruler, before, candidate))) return true;
+  const gap = ruler.better === "lower" ? candidate.score - best.score : best.score - candidate.score;
+  return gap <= Math.max(best.spread ?? 0, candidate.spread ?? 0, Math.abs(best.score) * tolerance);
+}
+
+/** Deduplicates near-miss candidates by idea, keeps the best score per idea, sorts best-first, and caps at limit. */
+export function archiveCandidates(ruler, archive = [], candidates = [], limit = 5) {
+  const byIdea = new Map();
+  for (const c of [...archive, ...candidates]) {
+    const key = String(c?.idea ?? "").trim().toLowerCase();
+    if (!key || !Number.isFinite(c?.score)) continue;
+    const prev = byIdea.get(key);
+    if (!prev) { byIdea.set(key, c); continue; }
+    const better = ruler.better === "lower" ? c.score < prev.score : c.score > prev.score;
+    const tie = c.score === prev.score && (c.spread ?? 0) < (prev.spread ?? 0);
+    if (better || tie) byIdea.set(key, c);
+  }
+  return [...byIdea.values()]
+    .sort((a, b) => (ruler.better === "lower" ? a.score - b.score : b.score - a.score) || ((a.spread ?? 0) - (b.spread ?? 0)))
+    .slice(0, limit);
+}
