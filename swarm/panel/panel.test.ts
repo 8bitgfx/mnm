@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import { asText, sureness } from "./src/Answer";
 import { modelName } from "./src/brands";
-import { activityOf, tokens } from "./src/activity";
+import { activityOf, memoryLine, tokens } from "./src/activity";
 import { cast, headline, standing, talking, type Orb } from "./src/cast";
 import { soFar } from "./src/Checking";
 import { milestones, progress } from "./src/milestones";
@@ -17,7 +17,7 @@ import { whyNot, whyNotStarted } from "./src/failed";
 import { computerIn, keepComputers, placeOf as computerPlace, showJob } from "./src/computer";
 import { allJobs, byDay, find, tabsOf } from "./src/joblist";
 import { restIn } from "./src/host";
-import { about, allows, LEVELS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
+import { about, allows, LEVELS, PARTS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { along, arrange, NAME, type Scene } from "./src/seats";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
@@ -130,6 +130,17 @@ describe("the stage and settings", () => {
     const models = ["claude-opus-5", "claude-opus-6", "gemini-4"];
     assert.deepEqual(toggleModel(["claude-*", "gpt-*"], models, "claude-opus-5"), ["claude-opus-6", "gpt-*"]);
     assert.deepEqual(toggleModel(["claude-*"], models, "gemini-4"), ["claude-*", "gemini-4"]);
+  });
+
+  it("explains every step and keeps its setting keys", () => {
+    assert.equal(PARTS[0]?.name, "Ask questions");
+    for (const p of PARTS) {
+      assert.ok(p.says.trim().length > 0, p.name);
+      assert.equal(p.get(p.set(true)), true, p.name);
+      assert.equal(p.get(p.set(false)), false, p.name);
+    }
+    assert.deepEqual(PARTS.map((p) => Object.keys(p.set(true))[0]), ["ask", "council", "harshTests", "laneReview", "review"]);
+    assert.equal(PARTS[1]?.set(false).council?.debate, false);
   });
 });
 
@@ -377,6 +388,10 @@ describe("what stands behind a result", () => {
     assert.deepEqual([a.now, a.objective, a.cached], ["Running python bench.py", "Time it", 0.75]);
     assert.deepEqual(a.actions.map((x) => x.state), ["now", "done"]);
     assert.deepEqual([tokens(950), tokens(1234), tokens(50_000)], ["950", "1.2k", "50k"]);
+    assert.equal(memoryLine({ used: 46_000, max: 200_000 }), "Its memory is 23% full.");
+    assert.equal(memoryLine({ used: 250_000, max: 200_000 }), "Its memory is 100% full.");
+    assert.equal(memoryLine({ used: 45_000 }), "It holds 45k tokens in memory.");
+    assert.equal(memoryLine({ used: 45_000, max: 0 }), "It holds 45k tokens in memory.");
   });
 });
 

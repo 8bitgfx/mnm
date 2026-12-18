@@ -111,6 +111,7 @@ click("in Settings every outcome is in sight", {}, async (m, page) => {
   await page.click("Settings");
   await page.click("Improve MnM", { only: "summary" });
   await page.click("Steps", { only: "summary" });
+  await page.sees("The Questioner asks you before the work starts");
   await page.type("A new rule", "z".repeat(300));
   await page.click("Add this rule");
   await page.sees("A rule can be 240 characters long");
