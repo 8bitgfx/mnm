@@ -50,7 +50,15 @@ test("a Questioner question that is too long, or several at once, goes back to h
   assert.equal(new Set(t3.seen.filter((s) => s.name.startsWith("examine")).map((s) => s.thread)).size, 1);
   assert.equal(sayShorter({ question: "What do you mean by fast?" }), null); assert.equal(sayShorter({ weak: "Nobody looked." }), null);
   // Names from the code belong in `where`, and the Lead still gets them.
-  for (const q of ["Why does finish_all.py run first?", "Is conf >= 0.35 right?", "Who calls repair_region()?"]) assert.match(sayShorter({ question: q }), /everyday words/, q);
+  for (const q of ["Why does finish_all.py run first?", "Is conf >= 0.35 right?", "Who calls repair_region()?"]) {
+    const redo = sayShorter({ question: q });
+    assert.match(redo, /everyday words/, q);
+    assert.match(redo, /Return tests, question, where and weak, as before\./, q);
+    assert.doesNotMatch(redo, /choices/, q);
+  }
+  const tooLong = sayShorter({ question: "For whom? And when?" });
+  assert.match(tooLong, /Return tests, question, where and weak, as before\./);
+  assert.doesNotMatch(tooLong, /choices/);
   for (const q of ["Is it faster than 3.5 seconds, e.g. on a phone?", "Did you check the last step and/or the first?"]) assert.equal(sayShorter({ question: q }), null, q);
   assert.match(answerHim("Why does that step run first?", "finish.py:5"), /first\?\n\(It is about: finish\.py:5\)/);
 });

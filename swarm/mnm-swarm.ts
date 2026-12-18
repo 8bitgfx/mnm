@@ -108,7 +108,7 @@ const swarm = Effect.fn(function* (payload, run) {
       // The stages this run will go through, so that progress counts real ones. Straight to build asks nothing.
       steps: planning
         ? ["plan", ...(config.council.debate ? ["questions"] : []), "review"]
-        : ["plan", ...(!straight && (config.council.debate || config.ask) ? ["questions"] : []), "build", "join", "test", ...(config.review ? ["review"] : [])],
+        : ["plan", ...(!straight && config.council.debate ? ["questions"] : []), "build", "join", "test", ...(config.review ? ["review"] : [])],
       plain: planning ? `Started. The council only thinks and tests; your files stay untouched${isOn(repo.root) ? `, apart from its notes in ${FOLDER}` : ""}.`
         : `Started${straight ? " straight to build: one plan, one strong worker, then the checks and a review" : ""}. Your own files stay untouched; the work happens in a copy.`,
     });
