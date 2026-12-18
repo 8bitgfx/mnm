@@ -1,9 +1,47 @@
 // What the tests share: a folder with files in it, and a model as readModels() returns it.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { familyOf } from "../mnm/providers.mjs";
+
+const SWARM_DIR = path.resolve(import.meta.dirname, "..");
+
+/** Ensures `effect` is resolvable from `swarm/test/` (installing `swarm/node_modules` once if missing, serialized across parallel test workers). */
+export async function ensureEffect({ dir = SWARM_DIR, has, install } = {}) {
+  const ready = has ?? (() => {
+    if (dir !== SWARM_DIR) return fs.existsSync(path.join(dir, "node_modules/effect/package.json"));
+    try { import.meta.resolve("effect"); return true; } catch { return false; }
+  });
+  const lock = path.join(os.tmpdir(), `mnm-swarm-deps-${crypto.createHash("sha256").update(path.resolve(dir)).digest("hex").slice(0, 12)}.lock`);
+  if (ready() && !fs.existsSync(lock)) return;
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    try { fs.mkdirSync(lock); break; } catch (e) {
+      if (e?.code !== "EEXIST") throw e;
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > 120_000) { fs.rmSync(lock, { recursive: true, force: true }); continue; } } catch {}
+      if (Date.now() >= deadline) throw new Error(`Timed out waiting for ${lock}`);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+  try {
+    if (ready()) return;
+    if (install) { await install(dir); return; }
+    await new Promise((ok, no) => {
+      const p = spawn("npm ci --ignore-scripts --no-audit --no-fund --prefer-offline", {
+        cwd: dir, shell: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+      });
+      let out = "";
+      p.stdout.on("data", (b) => { out += b; });
+      p.stderr.on("data", (b) => { out += b; });
+      p.on("error", no);
+      p.on("close", (code) => (code === 0 ? ok() : no(new Error(`npm ci in ${dir} failed (${code}):\n${out}`))));
+    });
+  } finally {
+    fs.rmSync(lock, { recursive: true, force: true });
+  }
+}
 
 /** A new folder with these files. What isn't text is written as JSON. */
 export const folder = (files) => {
