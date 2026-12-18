@@ -858,7 +858,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const tried = [];
     for (let n = 1; !g.ok && n <= ROUNDS && stuck < 2; n++) {
       const brief = B.judge({ goal, contract, acceptance, log: g.problem, dropped });
-      const j = yield* read(`judge ${name}${n}`, "reviewer", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family], like: "manager" });
+      const j = yield* read(`judge ${name}${n}`, "reviewer", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family], like: "manager", redo: B.judgeAgain });
       if (!j.value) break;
       const wrong = j.value.wrongTests.filter((w) => w.file.startsWith(R.EVIL + "/"));
       dropped.push(...wrong);

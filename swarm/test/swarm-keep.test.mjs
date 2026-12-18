@@ -75,6 +75,27 @@ test("one wrong test is dropped without its file, and nothing is run or repaired
   assert.match(out.notes.join(), /Not covered: negative numbers/);
 });
 
+test("a Judge that calls a test wrong in its words but not in its list is asked again, and the test is dropped", async () => {
+  const blame = "TEST AT FAULT, NOT THE WORK - letters in tests/evil/add.test.js demands what nobody promised";
+  const { out, names, t3 } = await swarm({
+    breaker: ({ dir }) => {
+      write(dir, "tests/evil/add.test.js", evilTest("test('adds', () => assert.equal(add(2, 3), 5)); test('letters', () => assert.equal(add('a', 1), 7));"));
+      return { worktree: dir, summary: "t", command: "node --test tests/evil/add.test.js" };
+    },
+    judge: () => ({ wrongTests: [], broken: [blame] }),
+    "judge build1 shorter": () => ({ wrongTests: [{ file: "tests/evil/add.test.js", test: "letters", reason: "nobody promised letters" }], broken: [] }),
+  });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.ok(names.includes("judge build1 shorter"), names.join());
+  assert.match(t3.seen.find((s) => s.name === "judge build1 shorter").brief, /your list of wrong tests doesn't have it[\s\S]*letters/);
+  assert.deepEqual(out.droppedTests, ["tests/evil/add.test.js letters: nobody promised letters"]);
+  const { judgeAgain } = await import("../mnm/briefs.mjs");
+  for (const v of [{ broken: ["add is missing"] }, { plain: "None of the hidden tests are wrong; the work is missing." }, { wrongTests: [{}], broken: ["add is missing"], plain: "The test letters is wrong." }])
+    assert.equal(judgeAgain(v), null, JSON.stringify(v));
+  for (const v of [{ broken: ["NOT a fault in the work, 2 outdated checks: test_a and test_b in tests/evil/t.py"] }, { plain: "These two hidden tests are wrong." }])
+    assert.ok(judgeAgain(v), JSON.stringify(v));
+});
+
 test("who runs out of time hands over what is there: a builder's files and the hidden tests", async () => {
   const good = script();
   const { out, names } = await swarm({
