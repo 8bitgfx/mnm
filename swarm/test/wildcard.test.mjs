@@ -84,7 +84,7 @@ test("build mode: Wildcard passing 2/2 vs 1/2 hidden tests wins under replay and
   assert.match(show("src/add.js"), /wildcard-2of2/);
   assert.equal(wildBranches(dir), "", "winning Wildcard lands on main, no extra wildcard branch");
   assert.match(out.notes.join("\n"), /Wildcard won/);
-  assert.ok(events.some((e) => e.type === "gate" && e.name === "wildcard" && e.ok));
+  assert.equal(events.filter((e) => e.type === "gate" && e.name === "wildcard" && e.ok).length, 1);
   assert.ok(notesOf(dir).some((n) => n.kind === "experiment" && /Wildcard: Direct arithmetic/.test(n.text)));
 });
 
@@ -145,6 +145,7 @@ test("build mode: Wildcard that breaks lint, dodges tests, or touches tests/evil
   assert.equal(brokenLint.out.ok, true, JSON.stringify(brokenLint.out));
   assert.equal(wildBranches(brokenLint.dir), "");
   assert.match(brokenLint.out.notes.join("\n"), /Kept the safe build/);
+  assert.deepEqual(brokenLint.events.filter((e) => e.type === "gate").map((e) => [e.name, e.ok]), [["build", true]]);
 
   const dodged = await swarm({
     ...sized("small"),
@@ -171,6 +172,54 @@ test("build mode: Wildcard that breaks lint, dodges tests, or touches tests/evil
   assert.equal(wildBranches(evilTouch.dir), "");
   assert.doesNotMatch(evilTouch.show("src/add.js"), /evil-touch/);
   assert.match(evilTouch.out.notes.join("\n"), /touched tests\/evil\//);
+});
+
+test("build mode: winning Wildcard clears the discarded safe build's gaps, overflow lanes, idle, and beside items", async () => {
+  let sawReview = "";
+  const lane = (id, title, t) => ({ id, title, goal: title, manager: "", tasks: [t] });
+  const { out, dir, show } = await swarm({
+    ...sized("small"),
+    lead: () => ({
+      summary: "Adds numbers.",
+      contract: "src/add.js exports add(a, b)",
+      acceptance: ["add(2, 3) is 5"],
+      lanes: [
+        lane("l1", "Add", { id: "add", title: "add", instructions: "write add", files: ["src/add.js"], needs: [], difficulty: "easy", model: "" }),
+        lane("l2", "Already", { id: "already", title: "already", instructions: "check already", files: ["src/already.js"], needs: [], difficulty: "easy", model: "" }),
+        lane("l3", "Extra", { id: "extra", title: "extra", instructions: "write extra", files: ["src/extra.js"], needs: [], difficulty: "easy", model: "" }),
+        lane("l4", "Four", { id: "four", title: "four", instructions: "write four", files: ["src/four.js"], needs: [], difficulty: "easy", model: "" }),
+        lane("l5", "Five", { id: "five", title: "five", instructions: "write five", files: ["src/five.js"], needs: [], difficulty: "easy", model: "" }),
+      ],
+    }),
+    work: ({ name, dir }) => {
+      if (name.startsWith("1-")) return { worktree: dir, summary: "", blocked: "Safe worker hit a dead end" };
+      if (name.startsWith("2-")) return { worktree: dir, summary: "already done", already: "safe idle claim" };
+      if (name.startsWith("3-")) {
+        write(dir, "src/extra.js", "export const extra = 1;\n");
+        write(dir, "src/unrequested.js", "export const unrequested = 1;\n");
+        return { worktree: dir, summary: "wrote extra" };
+      }
+      write(dir, "src/four.js", "export const four = 4;\n");
+      return { worktree: dir, summary: "wrote four" };
+    },
+    wildcard: ({ dir }) => {
+      write(dir, "src/add.js", "export const add = (a, b) => a + b;\n// wildcard-complete\n");
+      return { worktree: dir, summary: "complete add", idea: "Direct implementation", whyBetter: "Works end to end" };
+    },
+    reviewer: ({ brief }) => {
+      sawReview = brief;
+      return { verdict: "PASS", findings: [] };
+    },
+  });
+
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.deepEqual(out.unfinished, []);
+  assert.deepEqual(out.openFindings, []);
+  assert.match(show("src/add.js"), /wildcard-complete/);
+  assert.doesNotMatch(sawReview, /safe idle claim/);
+  assert.doesNotMatch(sawReview, /unrequested\.js/);
+  assert.equal(notesOf(dir).some((n) => n.kind === "open"), false);
+  assert.ok(notesOf(dir).some((n) => n.kind === "result" && n.end === "works"));
 });
 
 test("Wildcard failure or usage limit never retries or escalates to a second model in plan or build mode", async () => {
