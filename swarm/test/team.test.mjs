@@ -1,7 +1,7 @@
 // Who a run says will come, so the panel can seat them early, and questions to the user: only theirs to decide, and standing on their own.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULTS, merge } from "../mnm/config.mjs";
+import { DEFAULTS, LEVELS, merge } from "../mnm/config.mjs";
 import { notComing, expected } from "../mnm/team.mjs";
 import { mayAsk } from "../mnm/userask.mjs";
 import { sized, swarm } from "./fake-swarm.mjs";
@@ -13,7 +13,8 @@ test("the team a run expects follows its settings, and a small job lets some of 
   assert.deepEqual(expected(as({ mode: "build" })), ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"]);
   assert.deepEqual(expected(as({ mode: "build", straight: true })), ["Lead", "Harsh test writer", "Reviewer"]);
   assert.deepEqual(expected(as({ mode: "build", harshTests: false, review: false })), ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian"]);
-  assert.deepEqual(expected(as({ mode: "build", size: "small", ask: false })), ["Lead", "Harsh test writer", "Reviewer"], "a small job set by hand: no sizing, no Scout, one reviewer");
+  assert.deepEqual(expected(as({ mode: "build", size: "small", ask: false })), ["Dispatcher", "Lead", "Harsh test writer", "Reviewer"], "a small job set by hand still has the Dispatcher pick how hard to think, when that is on Auto");
+  assert.deepEqual(expected(as({ mode: "build", size: "small", ask: false, effort: LEVELS.high })), ["Lead", "Harsh test writer", "Reviewer"], "a small job with size and level set by hand: no Dispatcher, no Scout, one reviewer");
   assert.deepEqual(notComing(as({ mode: "plan" }), { size: "small", search: false }), ["Scout", "Librarian"]);
   assert.deepEqual(notComing(as({ mode: "build" }), { size: "large", search: false }), ["Scout"]);
   assert.deepEqual(notComing(as({ mode: "build" }), { size: "large", search: true }), []);
