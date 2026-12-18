@@ -118,7 +118,8 @@ test("setup is done at once, builds the full panel afterwards, and skips what is
   chosen(fs.realpathSync(distOf(panelNow().t3code)));
   await finish(c.io);
   assert.deepEqual(c.did.splice(0), ["tools", "build"]);
-  assert.deepEqual([panelNow().full, c.index(), news()], [true, "full", null], "the first one shows as setup said");
+  assert.deepEqual([panelNow().full, news()], [true, "MnM was updated. The new panel comes in by itself as soon as you pause, without a restart."], "T3 Code uses it now, and the user may be typing");
+  assert.equal(showPanel(), true); assert.equal(c.index(), "full");
   await c.go("--wait");
   assert.deepEqual(c.did.splice(0), ["workflow", "ui", "tools"], "nothing is made again");
 }));
@@ -139,6 +140,7 @@ test("an update with the quick panel: no build, kept aside, the pinned commit; a
   const c = computer();
   await c.go();
   age(); fs.writeFileSync(path.join(distOf(panelNow().t3code), "index.html"), "before");
+  chosen(fs.realpathSync(distOf(panelNow().t3code))); // T3 Code uses it, so it would reload
   c.did.length = 0;
   const before = [panelNow(), commit()], start = c.io.start;
   c.io.start = () => { if (!c.did.includes("failed")) { c.did.push("failed"); throw new Error("doesn't start"); } };
@@ -153,12 +155,12 @@ test("an update with the quick panel: no build, kept aside, the pinned commit; a
   assert.equal(fs.existsSync(skill(".codex")), false, "and added nowhere");
   assert.deepEqual(c.did, ["quick", "tools", "workflow", "ui"]);
   assert.deepEqual([commit(), c.index()], [{ commit: NEW, clean: true }, "before"]);
-  assert.match(news(), /Restart T3 Code/);
+  assert.match(news(), /comes in by itself/);
   assert.equal(showPanel(), true); assert.match(c.index(), /mnm-panel/);
   // The full panel that follows wasn't announced to anybody, so it waits too.
   chosen(fs.realpathSync(distOf(panelNow().t3code)));
   await finish(c.io);
-  assert.match(c.index(), /mnm-panel/); assert.match(news(), /Restart T3 Code/);
+  assert.match(c.index(), /mnm-panel/); assert.match(news(), /comes in by itself/);
   assert.equal(showPanel(), true); assert.equal(c.index(), "full");
 }));
 

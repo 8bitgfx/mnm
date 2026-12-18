@@ -27,7 +27,7 @@ import { spend } from "./mnm/spend.mjs";
 import { resume, watchRuns } from "./mnm/watch.mjs";
 import { drop, send as sendReport, view, watchForImprovements } from "./improve.mjs";
 import * as updates from "./update.mjs";
-import { news, reopened, showPanel, watchForUpdates } from "./update.mjs";
+import { news, reloadSeen, reopened, showPanel, waiting, watchForUpdates } from "./update.mjs";
 
 export const PORT = 47821;
 /** What T3 Code's window calls itself. */
@@ -397,7 +397,11 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
 
   const ROUTES = {
     "GET /": page,
-    "GET /api/health": (req, res) => send(res, 200, { ok: true, build: BUILD, version: version(), news: news(), workflows: workflowsOn() }),
+    // `?v=2` is a panel that puts a waiting one in place by itself when the user pauses; to an older one, `news` says to restart.
+    "GET /api/health": (req, res) => {
+      const now = new URL(req.url, "http://x").searchParams.get("v") === "2";
+      send(res, 200, { ok: true, build: BUILD, version: version(), news: news({ old: !now }), waiting: waiting(), workflows: workflowsOn() });
+    },
     // Runs live in T3 Code, so nothing is lost when this server makes way for a newer one.
     "POST /api/quit": (req, res) => {
       send(res, 200, { ok: true });
@@ -414,8 +418,15 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
       await update.ask({ again: true }).catch((e) => fail(502, e.message));
       send(res, 200, installedNow(update));
     },
-    // The user wants to see the new panel now. T3 Code reloads its window by itself when its frontend changes.
-    "POST /api/update/show": (req, res) => send(res, 200, { shown: showPanel() }),
+    // The user clicked, or paused. T3 Code reloads its window by itself when its frontend changes; its own log says whether it did.
+    "POST /api/update/show": (req, res) => {
+      const shown = showPanel();
+      send(res, 200, { shown });
+      if (shown) setTimeout(() => {
+        const seen = reloadSeen();
+        if (seen !== null) console.log(seen ? "T3 Code's window reloaded with the new panel." : "A new panel is in place, but T3 Code's window hasn't reloaded. It shows when T3 Code opens again.");
+      }, 20000).unref();
+    },
     "POST /api/update": async (req, res) => {
       await update.updateNow({ t3 }).catch((e) => fail(e.status ?? 502, e.message));
       send(res, 202, installedNow(update));

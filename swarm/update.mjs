@@ -183,11 +183,15 @@ export async function install(sha, { from = `https://github.com/${REPO}.git`, se
 /** After a setup that worked, what failed before no longer matters. */
 export const settled = () => fs.rmSync(failFile(), { force: true });
 
-// ---- the panel inside T3 Code. T3 Code reloads its window as soon as its frontend changes, so an update keeps the new
-// ---- one aside until T3 Code is closed or has only just opened.
+// ---- the panel inside T3 Code. T3 Code reloads its window as soon as index.html in its frontend changes (a reload, not a
+// ---- restart: its server, its chats and MnM's jobs go on). So an update keeps the new one aside until nobody can be typing:
+// ---- the panel asks for it when the user pauses (autoshow.ts), or T3 Code is closed or has only just opened.
 
 export const aside = () => at("t3-next");
 const ready = () => exists(aside(), "index.html");
+/** A new panel waits to be put in place. */
+export const waiting = ready;
+const shownFile = () => at("t3-shown.json");
 /** Puts the new panel in T3 Code's frontend folder, if one is waiting. */
 export function showPanel() {
   const t3code = readJson(at("t3-panel.json"))?.t3code;
@@ -201,15 +205,35 @@ export function showPanel() {
     if (f.isFile() && !exists(aside(), path.relative(dist, file))) fs.rmSync(file, { force: true });
   }
   fs.rmSync(aside(), { recursive: true, force: true, maxRetries: 5 });
+  fs.writeFileSync(shownFile(), JSON.stringify({ at: Date.now() }));
   return true;
+}
+
+/** Now, when nobody can be typing in T3 Code: it is closed, or doesn't use this frontend (`watched` false). Else the panel does it. */
+export const showSafely = (watched) => (!watched || openSince() === 0 ? showPanel() : false);
+
+/**
+ * Did T3 Code's window load again since the last new panel went in? Its own log has a "dom-ready" for each load.
+ * Null: no panel went in, or there is no log to tell.
+ */
+export function reloadSeen() {
+  const shown = readJson(shownFile())?.at;
+  if (!Number.isFinite(shown)) return null;
+  let text;
+  try {
+    const file = path.join(t3Home(), "userdata/logs/renderer-history.ndjson"), size = fs.statSync(file).size, fd = fs.openSync(file, "r");
+    try { const buf = Buffer.alloc(Math.min(size, 1 << 20)); fs.readSync(fd, buf, 0, buf.length, size - buf.length); text = buf.toString("utf8"); } finally { fs.closeSync(fd); }
+  } catch { return null; }
+  return jsonLines(text).some((e) => e.event === "dom-ready" && e.surface === "main" && e.timestampUnixMs >= shown);
 }
 
 /** T3 Code was closed and opened again since a new panel is waiting, but nobody saw it close. Then this is the moment to show it. */
 export const reopened = () => ready() && openSince() > fs.statSync(path.join(aside(), "index.html")).mtimeMs;
 
 /** The one line the panel shows about updates, or null. */
-export function news() {
-  if (ready()) return "MnM was updated. Restart T3 Code (close it and open it again) to see the new panel.";
+export function news({ old = false } = {}) {
+  // A panel from before autoshow.ts only offers its button when it reads "Restart T3 Code".
+  if (ready()) return old ? "MnM was updated. Restart T3 Code (close it and open it again) to see the new panel." : "MnM was updated. The new panel comes in by itself as soon as you pause, without a restart.";
   return readJson(failFile())?.tries >= TRIES ? `An update didn't install. Run this in a terminal: ${SETUP}` : null;
 }
 
