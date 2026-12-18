@@ -111,6 +111,8 @@ jobs:
         with:
           node-version: "22"
       - run: python -m tests
+        env:
+          MNM_TEST_JOBS: 8 # a machine of its own: all of it, as before
       - name: ${{ needs.plan.outputs.skill-receipt || 'Passed, without a receipt' }}
         run: "true"
         shell: bash
@@ -144,6 +146,7 @@ jobs:
       - name: Test
         env:
           PART: ${{ matrix.part }}
+          MNM_TEST_JOBS: 4 # a machine of its own: all of it, as before
         run: node test/shard.mjs "$(echo "$PART" | sed -E 's/.*-([0-9]+)of([0-9]+)$/\1\/\2/')"
       - name: ${{ needs.plan.outputs.swarm-receipt || 'Passed, without a receipt' }}
         run: "true"

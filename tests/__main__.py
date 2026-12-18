@@ -32,9 +32,30 @@ def run(name):
     return ok, int(n.group(1)) if n else 0
 
 
+def jobs():
+    """How many classes run at once: MNM_TEST_JOBS, or a quarter of the cores, as for the swarm's tests (swarm/test/shard.mjs)."""
+    try:
+        return max(1, int(os.environ["MNM_TEST_JOBS"]))
+    except (KeyError, ValueError):
+        return max(2, (os.cpu_count() or 2) // 4)
+
+
+def below_normal():
+    """So that the tests leave the computer usable. What they start inherits it."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)  # BELOW_NORMAL_PRIORITY_CLASS
+        else:
+            os.nice(10)
+    except Exception:
+        pass
+
+
 def main():
     t, todo = time.time(), list(parts([a.replace(".py", "") for a in sys.argv[1:]]))
-    with ThreadPoolExecutor(min(16, (os.cpu_count() or 2) * 2)) as pool:
+    below_normal()
+    with ThreadPoolExecutor(jobs()) as pool:
         done = list(pool.map(run, [n for f, n in todo if f not in ALONE]))
     done += [run(n) for f, n in todo if f in ALONE]
     bad = sum(not ok for ok, _ in done)
