@@ -1,5 +1,6 @@
 // What a run writes in the library, made by code out of what the run already knows. No AI is asked for any of it. Pure.
 // Each returns a note for `write` in notes.mjs: one line to find it by, and a full text with the numbers.
+import { formatLead } from "./outcome.mjs";
 import { clip, place, short } from "./plan.mjs";
 
 const list = (title, xs) => (xs?.length ? `${title}\n${xs.map((x) => `- ${x}`).join("\n")}` : "");
@@ -46,6 +47,7 @@ export const findings = ({ goal, claims }) => claims.filter((c) => ["checked", "
 /** The council's answer, with every claim, how it was tested and what was not chosen. */
 export const answer = ({ goal, answer: a, unproven, ok, sure }) => ({
   end: sure ? "works" : ok ? "thin" : "failed",
-  full: text(`Question: ${goal}`, a.decision, a.why, list("What it stands on", a.claims.map((c) => `[${c.mark}] ${c.text} (${c.how})`)), list("Not chosen", a.rejected.map((r) => `${r.option}: ${r.why}`)),
+  full: text(`Question: ${goal}`, a.decision, a.why, a.askedStatus && `Outcome status: ${a.askedStatus}`, a.bestLead && `Promising lead (${a.bestLead.strength}): ${formatLead(a.bestLead)}`,
+    list("What it stands on", a.claims.map((c) => `[${c.mark}] ${c.text} (${c.how})`)), list("Not chosen", a.rejected.map((r) => `${r.option}: ${r.why}`)),
     list("Nobody could show", a.unsure), list("Not confirmed", unproven), list("Next", a.next)),
 });

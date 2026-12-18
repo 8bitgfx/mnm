@@ -1,5 +1,5 @@
 // Reads what the server sends, whatever its version: an event or a count that lacks something is mended or left out, never a crash. Pure.
-import type { AgentSpend, Answer, ModelSpend, Spend, SwarmEvent } from "./types";
+import type { AgentSpend, Answer, AskedStatus, BestLead, LeadStrength, ModelSpend, Spend, SwarmEvent } from "./types";
 
 export type Bag = Record<string, unknown>;
 /** An object, or null for anything else. The one helper of its kind in the panel: import it from here. */
@@ -21,9 +21,19 @@ const NEEDS: { readonly [T in SwarmEvent["type"]]: ReadonlyArray<string> } = {
 
 const results = (v: unknown) => bags(v).map((r) => ({ ...r, name: str(r.name) || "A check", ok: r.ok === true, ...(r.failing !== undefined && { failing: texts(r.failing) }) }));
 
+const statusOf = (v: unknown): AskedStatus | undefined => (v === "supported" || v === "mixed" || v === "failed" ? v : undefined);
+const strengthOf = (v: unknown): LeadStrength | undefined => (v === "established" || v === "suggestive" || v === "thin" ? v : undefined);
+const leadOf = (v: unknown): BestLead | undefined => {
+  const l = bag(v);
+  const strength = l && strengthOf(l.strength);
+  if (!l || !strength) return undefined;
+  return { finding: str(l.finding), scope: str(l.scope), effect: str(l.effect), strength, verifyNext: str(l.verifyNext), ...(str(l.failure) && { failure: str(l.failure) }) };
+};
+
 function answerOf(v: unknown): Answer | undefined {
   const a = bag(v);
   if (!a || !str(a.decision)) return undefined;
+  const askedStatus = statusOf(a.askedStatus), bestLead = leadOf(a.bestLead);
   return {
     decision: str(a.decision),
     why: str(a.why),
@@ -31,6 +41,8 @@ function answerOf(v: unknown): Answer | undefined {
     rejected: bags(a.rejected).map((r) => ({ option: str(r.option), why: str(r.why) })),
     unsure: texts(a.unsure),
     next: texts(a.next),
+    ...(askedStatus && { askedStatus }),
+    ...(bestLead && { bestLead }),
   };
 }
 
@@ -47,8 +59,15 @@ export function tidy(v: unknown): SwarmEvent | null {
   if (e.type === "job" && e.checks !== undefined) out.checks = results(e.checks);
   if (e.type === "checks") out.checks = bags(e.checks).filter((c) => str(c.name));
   if (e.type === "saved") Object.assign(out, { from: num(e.from), to: num(e.to) });
-  if (e.type === "simple") Object.assign(out, { why: texts(e.why), sure: str(e.sure) });
-  if (e.type === "end") out.answer = answerOf(e.answer);
+  if (e.type === "simple") {
+    const askedStatus = statusOf(e.askedStatus), bestLead = leadOf(e.bestLead);
+    Object.assign(out, { why: texts(e.why), sure: str(e.sure), askedStatus, bestLead });
+  }
+  if (e.type === "end") {
+    out.answer = answerOf(e.answer);
+    out.askedStatus = statusOf(e.askedStatus);
+    out.bestLead = leadOf(e.bestLead);
+  }
   return out as unknown as SwarmEvent;
 }
 
