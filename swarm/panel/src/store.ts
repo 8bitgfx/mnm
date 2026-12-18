@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 
 import { DEFAULT_BASE } from "./api";
 import { reduceEvent, reduceEvents, emptyRun, type RunState } from "./reducer";
+import { scopeOf, type Scope } from "./scope";
 import { tidy } from "./tidy";
 import { leave, type StepId, type Tour } from "./tour";
 import type { FirstRun, ModelsResponse, RunSummary, SwarmConfig, SwarmEvent } from "./types";
@@ -34,9 +35,9 @@ interface UiState {
   computers: ReadonlyArray<string>;
   addComputer: (computer: string) => void;
   dropComputer: (computer: string) => void;
-  /** Off: the panel is one place for every job, whatever chat is on screen. On: it shows the jobs of that chat's project. */
-  perChat: boolean;
-  setPerChat: (on: boolean) => void;
+  /** Which jobs the tabs and the history show: every one, the project of the chat on screen, or that chat's own (scope.ts). */
+  scope: Scope;
+  setScope: (scope: Scope) => void;
   /** Chosen by hand, until the window closes. null follows the project on screen. */
   project: string | null;
   /** What is typed in a box and not sent, by where it belongs. A question or a person can leave the screen while somebody types. */
@@ -85,8 +86,8 @@ export const useInspectorUi = create<UiState>()(
       computers: [],
       addComputer: (c) => set((s) => (s.computers.includes(c) ? {} : { computers: [...s.computers, c] })),
       dropComputer: (c) => set((s) => ({ computers: s.computers.filter((x) => x !== c) })),
-      perChat: false,
-      setPerChat: (perChat) => set({ perChat }),
+      scope: "everywhere",
+      setScope: (scope) => set({ scope }),
       project: null,
       drafts: {},
       tour: "new",
@@ -110,8 +111,12 @@ export const useInspectorUi = create<UiState>()(
       name: "mnm.swarm-inspector.v2",
       // Another computer's port is new in every window, so it is found again; until then this one shows.
       // A store saved before these were there keeps every new default.
-      merge: (saved, now) => ({ ...now, ...(saved as Partial<UiState>), finish: { ...now.finish, ...(saved as Partial<UiState> | undefined)?.finish } }),
-      partialize: ({ open, width, selectedRun, computer, away, computers, perChat, drafts, tour, tourAt, finish, celebrated, askedNotify }) => ({
+      // The switch "Only this chat's jobs" (perChat) became the scope.
+      merge: (saved, now) => {
+        const { perChat: _, ...kept } = (saved ?? {}) as Partial<UiState> & { perChat?: boolean };
+        return { ...now, ...kept, scope: scopeOf(saved as { scope?: unknown; perChat?: unknown }), finish: { ...now.finish, ...kept.finish } };
+      },
+      partialize: ({ open, width, selectedRun, computer, away, computers, scope, drafts, tour, tourAt, finish, celebrated, askedNotify }) => ({
         finish,
         celebrated,
         askedNotify,
@@ -120,7 +125,7 @@ export const useInspectorUi = create<UiState>()(
         selectedRun,
         computer: away ? computer : null,
         computers,
-        perChat,
+        scope,
         drafts,
         tour,
         tourAt,

@@ -8,7 +8,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 
 | type | fields |
 | :--- | :--- |
-| `start` | `mode` (`plan`, `build`), `straight?` (true for a build that goes straight to building: no questions, one strong worker), `steps` (the stages this run goes through), `goal, project, branch, runId` (T3 workflow run id), `version` (the commit of MnM) |
+| `start` | `mode` (`plan`, `build`), `straight?` (true for a build that goes straight to building: no questions, one strong worker), `steps` (the stages this run goes through), `goal, project, branch, runId` (T3 workflow run id), `version` (the commit of MnM), `thread?` (the T3 Code thread whose agent started it; none from the panel), `wake?` (the thread told when it ends) |
 | `phase` | `phase`: `questions`, `plan`, `build`, `join`, `test`, `review`, `done`. The `plan` phase adds `size` (`small`, `normal`, `large`) and `why` |
 | `thinking` | `who, model, about`. Someone started work; their `said` follows. `about`: what a helper is finding out |
 | `said` | `who` (Questioner, Dispatcher, Scout, Lead, Reviewer, Referee, Judge, Harsh test writer, "<part> manager"), `role` (`council` or `manager`), `model, ok, text` (string or object), `thread?, quiet?` (shown elsewhere already), `strayed?` (how many files of code it wrote, although its role writes none) |
@@ -39,7 +39,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | :--- | :--- |
 | `GET /api/health` | `{ ok, version, build, news, workflows }`. `news` is the one line to show about updates, or null. `workflows` is false while Workflows is off in T3 Code, null when nobody can tell |
 | `POST /api/quit` | Stops the server, so that an update can start the new one |
-| `GET /api/runs` | `[{ id, runId, goal, project, startedAt, endedAt, phase, ok, waiting, mode }]`, newest first. `waiting` counts the questions still open |
+| `GET /api/runs` | `[{ id, runId, goal, project, thread, startedAt, endedAt, phase, ok, waiting, mode }]`, newest first. `thread`: the T3 Code thread that started it, or null `waiting` counts the questions still open |
 | `GET /api/runs/:id` | `{ id, events }` |
 | `GET /api/runs/:id/spend` | `{ agents: [{ who, model, input, cached, written, output, tokens, usd, context }], models: [{ model, used, tokens, cached, usd, missing }], total: { tokens, usd, priced }, missing }`. `models` adds up everyone on the same model (`used`: how many AIs), and is what the panel shows. `input` leaves out what came from the cache. `usd` is what it is worth at API prices, null when the model has no known price. `missing`: turns nobody counted. null without T3 Code's numbers |
 | `POST /api/runs/:id/explain` | Puts the outcome in plain words, for a run that ended without. Answers 202; it arrives as a `simple` event. 409 while the run goes on |

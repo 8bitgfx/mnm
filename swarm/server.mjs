@@ -90,7 +90,7 @@ function summary(id, events, mtime) {
   const asked = new Map(events.filter((e) => e.type === "question").map((e) => [e.id, e.state])); // the last state of each
   const waiting = end ? 0 : [...asked.values()].filter((s) => s === "open").length;
   const phase = events.findLast((e) => e.type === "phase")?.phase;
-  return { id, runId: start?.runId ?? null, goal: start?.goal ?? "", mode: start?.mode ?? "build", project: start?.project ?? "", startedAt: start?.at ?? mtime,
+  return { id, runId: start?.runId ?? null, goal: start?.goal ?? "", mode: start?.mode ?? "build", project: start?.project ?? "", thread: start?.thread ?? null, startedAt: start?.at ?? mtime,
     endedAt: end?.at ?? null, phase: end ? "done" : phase ?? null, ok: end ? end.ok : null, waiting };
 }
 

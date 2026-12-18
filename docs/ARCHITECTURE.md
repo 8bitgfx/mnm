@@ -37,13 +37,13 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | the team and the cost in Details | Who is in which group, and which count is whose: `swarm/panel/src/mates.ts`. The tiles: `Team.tsx`. The cost bar: `Spend.tsx` |
 | the first-run screen | Steps and what is picked: `swarm/panel/src/tour.ts`. The screen: `FirstRun.tsx`, its pictures `Pictures.tsx`. What is still missing: `swarm/mnm/firstrun.mjs` |
 | what the panel says | Settings: `swarm/panel/src/options.ts`. Why a run ended: `ended.ts`. Why one didn't start: `failed.ts`. The version: `uptodate.ts`. Reports on MnM: `reports.ts` |
-| the swarm's panel | `swarm/panel/src/`. `PanelBody.tsx` is the whole screen |
+| the swarm's panel | `swarm/panel/src/`. `PanelBody.tsx` is the whole screen. The top bar has History, Settings and `More.tsx`, a menu for Details, Chat and Stop |
 | what MnM is for, and what a change to it must not make worse | `docs/SWARM-PROBLEMS.md`: the problems swarms have, and the yardstick |
-| which computer's MnM the panel shows | `swarm/panel/src/computer.ts`: the one of the job on screen; it learns the other computers from the chats the user opens, and T3 Code carries their port. With "Only this chat's jobs" (`perChat` in `store.ts`) it goes with the chat |
+| which computer's MnM the panel shows | `swarm/panel/src/computer.ts`: the one of the job on screen; it learns the other computers from the chats the user opens, and T3 Code carries their port. With "This project" or "This chat" (`scope` in `store.ts`, the choices in `scope.ts`) it goes with the chat |
 | what the panel does with an odd or older event | `swarm/panel/src/tidy.ts` mends it or leaves it out; `Guard.tsx` catches what can't be drawn |
 | the library in the panel | `swarm/panel/src/Library.tsx`; groups, search and links are `shelf.ts` |
 | what agents are suggested to read, and when | `suggest` in `swarm/mnm/shelf.mjs`; where it shows: `hint` in `kit.mjs` |
-| the job tabs and the history | Which jobs, from which computer, which are tabs, and the days: `swarm/panel/src/joblist.ts`. The tabs: `Jobs.tsx`. The history (the clock in the top bar): `History.tsx` |
+| the job tabs and the history | Which jobs, from which computer, which are tabs, and the days: `swarm/panel/src/joblist.ts`. The tabs: `Jobs.tsx`. The history (the clock in the top bar): `History.tsx`. Which jobs they show (everywhere, the chat's folder or the chat's own; a job knows its chat by `thread` in its start event): `scope.ts` |
 | what happens when a job ends while the panel is open | Which endings count and what the notification says: `swarm/panel/src/finish.ts`. The chime, the notification and when to ask for it: `celebrate.ts`. The confetti: `Party.tsx`, its CSS under "The finish" in `mnm.css`. The switches are `finish` in the panel's own store, `store.ts` |
 | how Settings is laid out | `swarm/panel/src/Settings.tsx` and `EveryRun.tsx`: most used open, the rest in folds. A new on/off setting is one `Toggle` line (`Choices.tsx`) |
 | what a research reviewer checks | `skills/mnm/agents/<role>.md` |

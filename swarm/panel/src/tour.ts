@@ -6,7 +6,7 @@ import type { FirstRun, Mode, ModelInfo, ModelsResponse, SwarmConfig } from "./t
 
 /** new: never seen. open: on screen. later: skipped halfway. done: went through it. */
 export type Tour = "new" | "open" | "later" | "done";
-const ORDER = ["t3", "ais", "reviewers", "habits", "go"] as const;
+const ORDER = ["t3", "ais", "reviewers", "habits", "tabs", "go"] as const;
 export type StepId = (typeof ORDER)[number];
 
 /** Comes by itself only for somebody new, or to go on after a reload. Never over a run, unless asked for. */
