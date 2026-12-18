@@ -76,6 +76,9 @@ test("setup teaches the agents that are installed, with a command that works her
   const text = fs.readFileSync(path.join(user, ".claude/skills/mnm-swarm/SKILL.md"), "utf8");
   assert.match(text, /^---\nname: mnm-swarm\n/); assert.match(text, /cli\.mjs" *`/); assert.doesNotMatch(text, /\{\{/);
   assert.ok(Buffer.byteLength(text) < 5500, "the skill stays short; detail is in BUILD.md next to it");
+  assert.match(text, /IN PLAIN WORDS[^]*FALSE[^]*parallel workers[^]*next check/);
+  assert.match(text, /MNM tell <id>[^]*cannot reopen[^]*authorized[^]*MNM ask[^]*--notes/);
+  assert.match(text, /one-off review[^]*permission/i);
   assert.match(text, /\[BUILD\.md\]\(BUILD\.md\)/);
   const build = fs.readFileSync(path.join(user, ".claude/skills/mnm-swarm/BUILD.md"), "utf8");
   assert.match(build, /--straight/); assert.match(build, /mnm\/<id>\/main/); assert.doesNotMatch(build, /\{\{/);

@@ -9,6 +9,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-talk-"));
 process.env.MNM_HOME = tmp;
 const { people, tell, told } = await import("../mnm/talk.mjs");
 const F = await import("../mnm/follow.mjs");
+const { wake } = await import("../mnm/wake.mjs");
 const { note } = await import("../mnm/runs.mjs");
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -42,4 +43,22 @@ test("a run can be followed by the start of its id, and the outcome names what d
   const full = F.result("r1", true);
   assert.match(full, /\[FALSE\] A is fast[\s\S]*\[only argued, not tested\] Z \(a guess\)[\s\S]*- B: old/); assert.doesNotMatch(full, /Not shown: Z/);
   assert.equal(F.findRun("r"), "r1"); assert.throws(() => F.findRun("zz"), /No run starts/);
+});
+
+test("a late answer names its own question and a long wake points back to the missing evidence", async () => {
+  const answer = { decision: "Keep the buffer.", why: "No gain. ".repeat(700), claims: [], rejected: [], unsure: [], next: ["Count duplicate reads."] };
+  note("buffer", { type: "start", goal: "Would a larger\nbuffer help? token=example" });
+  note("buffer", { type: "simple", answer: "No.", why: ["It took as long."], sure: "One file." });
+  note("buffer", { type: "end", ok: true, answer });
+  for (const full of [false, true]) {
+    const text = F.result("buffer", full);
+    assert.match(text, /Original question: Would a larger buffer help\? \[removed\]/);
+    assert.match(text, /IN PLAIN WORDS[^]*No\.\n[^]*One file\.[^]*Keep the buffer\.[^]*Count duplicate reads/);
+  }
+  const sent = [];
+  await wake("host", "buffer", async (args) => { sent.push(args.at(-1)); });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /Original question: Would a larger buffer help\?[^]*wider goal[^]*parallel[^]*IN PLAIN WORDS[^]*result buffer --full/);
+  assert.ok(sent[0].split("\n\n").slice(1).join("\n\n").length <= 5000);
+  assert.doesNotMatch(sent[0], /token=example|Count duplicate reads/);
 });

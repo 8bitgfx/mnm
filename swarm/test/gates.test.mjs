@@ -8,6 +8,7 @@ import { folder } from "./helpers.mjs";
 import { put, repo, tmp } from "./repos.mjs";
 
 process.env.MNM_HOME = path.join(tmp, "home");
+process.env.MNM_CHECKS ??= "64"; // the side-by-side checks here are measured without the limit across jobs
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
 
 test("project checks are found, gaps are listed, and CI runs the same commands", () => {
