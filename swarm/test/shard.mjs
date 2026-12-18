@@ -9,16 +9,16 @@ import { pathToFileURL } from "node:url";
 
 /** Seconds of the slow files, measured on GitHub's Windows. Only for the balance: what isn't here counts as quick. */
 const TOOK = {
-  swarm: 121, "swarm-build": 110, "swarm-fast": 45, "swarm-plan": 95, "swarm-keep": 93, "swarm-review": 80, click: 60, privacy: 57, improve: 51, "swarm-score": 47, persist: 39, library: 33, "swarm-again": 33, "swarm-share": 33,
-  "swarm-decide": 32, "swarm-library": 29, cards: 28, share: 25, topics: 20, explain: 20, rules: 20, local: 19, gates: 18, repo: 12, autoshow: 18, setup: 8, launch: 5, smooth: 45,
+  swarm: 121, "swarm-build": 110, "swarm-fast": 45, "swarm-plan": 95, "swarm-keep": 93, "swarm-review": 80, click: 130, privacy: 57, improve: 51, "swarm-score": 47, persist: 39, library: 33, "swarm-again": 33, "swarm-share": 33,
+  "swarm-decide": 32, "swarm-library": 29, cards: 90, share: 25, topics: 20, explain: 20, rules: 20, local: 19, gates: 18, repo: 12, autoshow: 18, setup: 8, launch: 5, smooth: 45,
 };
 const PIECE = 25; // seconds a piece may take before it is worth a cut. Each has to start Node again
 /** These have one server or browser for all their tests. */
-const WHOLE = new Set(["click", "server", "live"]);
+const WHOLE = new Set(["server", "live"]);
 
-/** The names of a file's tests, or null when they can't all be read from it. */
+/** The names of a file's tests, or null when they can't all be read from it. click.test.mjs names its tests with click(). */
 export function names(text) {
-  const all = text.match(/^test\(/gm)?.length ?? 0, read = [...text.matchAll(/^test\(("(?:[^"\\\n]|\\.)*")/gm)].map((m) => JSON.parse(m[1]));
+  const all = text.match(/^(?:test|click)\(/gm)?.length ?? 0, read = [...text.matchAll(/^(?:test|click)\(("(?:[^"\\\n]|\\.)*")/gm)].map((m) => JSON.parse(m[1]));
   return read.length === all && new Set(read).size === all ? read : null;
 }
 
@@ -42,6 +42,12 @@ export function split(all, n) {
   return groups.map((g) => g.has);
 }
 
+/**
+ * How many pieces run at once: MNM_TEST_JOBS, or a quarter of the cores. Each piece starts git, Node and its checks besides
+ * itself, so that keeps the suite to about half the computer.
+ */
+export const jobs = (env = process.env, cores = os.availableParallelism()) => Math.max(1, Math.floor(Number(env.MNM_TEST_JOBS)) || Math.max(2, Math.floor(cores / 4)));
+
 const here = import.meta.dirname;
 export const read = () => Object.fromEntries(fs.readdirSync(here).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => [f, fs.readFileSync(path.join(here, f), "utf8")]));
 
@@ -60,8 +66,11 @@ const run = (p) => new Promise((done) => {
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const [i, n] = (process.argv[2] ?? "1/1").split("/").map(Number), t = Date.now();
   if (!(i >= 1 && i <= n)) throw new Error("node test/shard.mjs <part>/<parts>, such as 2/5");
+  // Below normal, as the checks of a run are, so that the tests don't starve their own checks and the computer stays smooth.
+  // What it starts inherits that.
+  try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
   const todo = split(pieces(read()), n)[i - 1], done = [], next = async () => { for (let p; (p = todo.shift());) done.push(await run(p)); };
-  await Promise.all(Array.from({ length: Math.max(2, Math.min(14, os.availableParallelism())) }, next));
+  await Promise.all(Array.from({ length: jobs() }, next));
   const bad = done.filter((d) => !d.ok).length;
   console.log(`${done.reduce((a, d) => a + d.n, 0)} tests in ${Math.round((Date.now() - t) / 1000)} s, ${bad ? `${bad} of ${done.length} pieces FAILED` : "all passed"}`);
   process.exitCode = bad ? 1 : 0;

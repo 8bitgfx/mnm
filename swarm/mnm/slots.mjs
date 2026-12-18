@@ -23,8 +23,8 @@ function take(dir, n) {
   return null;
 }
 
-/** Runs `job` once a place is free and gives the place back after. `wait` is told once that it waits. */
-export async function inTurn(job, { wait, every = 1000 } = {}) {
+/** Runs `job` once a place is free and gives the place back after. `wait` is told once that it waits. Tests look more often, with MNM_SLOT_WAIT. */
+export async function inTurn(job, { wait, every = Number(process.env.MNM_SLOT_WAIT) || 1000 } = {}) {
   const dir = path.join(home(), "slots");
   fs.mkdirSync(dir, { recursive: true });
   let at = take(dir, most()), told = false;

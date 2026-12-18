@@ -12,6 +12,14 @@ process.env.MNM_T3_CACHES = path.join(tmp, "caches");
 process.env.MNM_CHECKS ??= "64"; // stand-in runs are timed without the limit on checks across jobs
 process.env.MNM_T3 = path.join(import.meta.dirname, "fake-cli.mjs"); // so that no test ever reaches the real T3 Code
 fs.mkdirSync(process.env.MNM_T3_CACHES, { recursive: true });
+// npm only to run a project's scripts takes a second of start-up for each check: fake-npm.mjs does the same at once.
+process.env.MNM_FAKE_NPM = path.join(tmp, "bin");
+fs.mkdirSync(process.env.MNM_FAKE_NPM);
+const fakeNpm = path.join(import.meta.dirname, "fake-npm.mjs");
+fs.writeFileSync(path.join(tmp, "bin", "npm.cmd"), `@"${process.execPath}" "${fakeNpm}" %*\r\n`);
+fs.writeFileSync(path.join(tmp, "bin", "npm"), `#!/bin/sh\nexec "${process.execPath}" "${fakeNpm}" "$@"\n`, { mode: 0o755 });
+process.env.PATH = `${process.env.MNM_FAKE_NPM}${path.delimiter}${process.env.PATH}`;
+process.env.MNM_SLOT_WAIT = "50"; // a check that waits for its turn looks again soon, instead of every second
 /** For a test that talks to its own server on this computer. */
 export const localFetch = globalThis.fetch;
 globalThis.fetch = async (url, o) => { if (/^http:\/\/127\.0\.0\.1:/.test(url)) return localFetch(url, o); throw new Error("no network in tests"); };
