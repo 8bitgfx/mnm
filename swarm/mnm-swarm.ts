@@ -61,8 +61,8 @@ const JOIN = (branch) => `Run \`git merge --no-commit ${branch}\` in your copy a
 /** For work that builds on something nobody finished. */
 const WITHOUT = (missing) => (missing.length ? `\n\n# Not there yet\nYou build on these, but they weren't finished. Do your own part as the contract says; leave theirs alone.\n${missing.map((m) => `- ${m.label}: ${clip(m.problem, 300)}`).join("\n")}` : "");
 const USE_IT = "Yes, use it";
-/** How many questions the Questioner may ask each of them. He usually stops earlier. */
-const TURNS = { user: 5, lead: 8 };
+/** How many preference questions may reach the user, and how many Socratic turns the Questioner may take with the Lead. */
+const TURNS = { user: 3, lead: 8 };
 
 async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need) {
   const config = effort ? { ...base, effort: { ...base.effort, [kindOf(role)]: effort } } : base;
@@ -106,7 +106,9 @@ const swarm = Effect.fn(function* (payload, run) {
     log({
       type: "start", goal, version: version(), mode: config.mode, ...(straight && { straight: true }), project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id, ...(payload.wake && { wake: payload.wake }),
       // The stages this run will go through, so that progress counts real ones. Straight to build asks nothing.
-      steps: planning ? ["questions", "plan", "review"] : [...(straight ? [] : ["questions"]), "plan", "build", "join", "test", ...(config.review ? ["review"] : [])],
+      steps: planning
+        ? ["plan", ...(config.council.debate ? ["questions"] : []), "review"]
+        : ["plan", ...(!straight && (config.council.debate || config.ask) ? ["questions"] : []), "build", "join", "test", ...(config.review ? ["review"] : [])],
       plain: planning ? `Started. The council only thinks and tests; your files stay untouched${isOn(repo.root) ? `, apart from its notes in ${FOLDER}` : ""}.`
         : `Started${straight ? " straight to build: one plan, one strong worker, then the checks and a review" : ""}. Your own files stay untouched; the work happens in a copy.`,
     });
@@ -269,12 +271,12 @@ const swarm = Effect.fn(function* (payload, run) {
   /** Questions nobody answered. What the result takes for granted there has to be said. */
   const unheard = [];
   /** Null when nobody answered in time or the user left it to us. */
-  const askUser = Effect.fn(function* (wait, question, options) {
+  const askUser = Effect.fn(function* (wait, question, options, { who = "Lead", context = "" } = {}) {
     if (!config.ask) return null;
     const choices = [...new Set(options)];
-    const e = { type: "question", id: slug(wait), wait, title: question, choices, timeout: config.askTimeout };
+    const e = { type: "question", id: slug(wait), wait, title: question, ...(context && { context }), choices, timeout: config.askTimeout, who };
     // It is asked in the panel only: the chat that started the job is the user's own, not MnM's.
-    if (!config.away) yield* code(`open ${wait}`, async () => log({ ...e, state: "open", plain: `Question for you: ${question}` }));
+    if (!config.away) yield* code(`open ${wait}`, async () => log({ ...e, state: "open", plain: `Question for you: ${context ? `${context} ` : ""}${question}` }));
     const a = config.away ? null : Option.getOrNull(yield* ask(wait, { title: question, choices, timeout: config.askTimeout }));
     if (!a) unheard.push(question);
     const words = a?.choice === OWN_WORDS ? a.reason?.trim() : a?.choice;
@@ -291,42 +293,68 @@ const swarm = Effect.fn(function* (payload, run) {
   const asking = { need: "council", avoid: others, effort: config.council.effort.quick, timeout: "10 minutes", redo: B.sayShorter, say: (v) => v.question ?? v.weak ?? "I have no more questions." };
   const laidOpen = (about, weak) => (weak ? [{ from: "Questioner", stance: "dispute", about, text: weak }] : []);
 
-  /** The Questioner talks with the user: a question, their answer, why about that answer. Ends when they stop, or he does. */
-  const talk = Effect.gen(function* () {
+  /** Vets candidate user questions through an independent AI gate and code guard, then asks only approved preferences. */
+  const askPreferences = Effect.fn(function* (questions = [], { summary = "", avoid = others } = {}) {
+    if (!config.ask || !questions?.length) return { answers: [], changed: [], points: [] };
+    const raw = questions.map((q) => ({
+      context: String(q?.context ?? "").trim(),
+      question: String(q?.question ?? "").trim(),
+      choices: (q?.choices ?? []).map((c) => String(c ?? "").trim()).filter(Boolean),
+    })).filter((q) => q.question).slice(0, TURNS.user);
+    if (!raw.length) return { answers: [], changed: [], points: [] };
+
+    // Layer 1: an independent fast model from another family drops team-answerable or Socratic questions.
+    let kept = raw;
+    const m = yield* pick("vet questions", "manager", { need: "quick", avoid, effort: "medium", optional: true, now: true });
+    if (m) {
+      const r = yield* agent.try("vet questions", {
+        project: home, model: m.model, title: "Question check",
+        brief: B.ours(B.vetUserQuestions({ goal, summary, questions: raw })),
+        returns: Shape.Vetted, timeout: "5 minutes",
+      });
+      if (r.outcome === "done") {
+        const byN = new Map((r.value.verdicts ?? []).map((v) => [v.n, v]));
+        kept = raw.flatMap((orig, i) => {
+          const v = byN.get(i + 1);
+          if (!v?.keep) return [];
+          return [{
+            context: String(v.context ?? orig.context).trim(),
+            question: String(v.question ?? orig.question).trim(),
+            choices: (v.choices ?? orig.choices).map((c) => String(c ?? "").trim()).filter(Boolean),
+          }];
+        });
+      }
+    }
+
+    // Layer 2: deterministic code guard enforces plain context and blocks code jargon or Socratic openers.
+    const approved = kept.filter((q) => B.checkUserQuestion(q) === null);
     const said = [];
-    // The question has its own card and line in the chat, so it isn't repeated there.
-    const o = { ...asking, quiet: (v) => Boolean(v.question) };
-    let turn = config.ask ? yield* read("questioner", "manager", "Questioner", B.questioner(goal, config.mode === "plan"), Shape.Ask, o) : null;
-    for (let n = 1; n <= TURNS.user && turn?.value?.question; n++) {
-      const { question, choices = [] } = turn.value;
-      const a = yield* askUser(`question ${n}`, question, [...choices.slice(0, 3), OWN_WORDS, YOU_DECIDE]);
+    for (let n = 1; n <= approved.length; n++) {
+      const q = approved[n - 1];
+      const a = yield* askUser(`question ${n}`, q.question, [...q.choices.slice(0, 3), OWN_WORDS, YOU_DECIDE], { who: "Lead", context: q.context });
       const answer = a && `${a.choice}${a.reason ? ` (${a.reason})` : ""}`;
-      said.push({ question, answer });
-      if (!a) break;
-      yield* code(`note answer ${n}`, async () => jot({ kind: "decision", text: `"${a.choice}", when asked: ${question}`, why: a.reason, by: "the user", proven: true }));
-      const next = yield* read(`questioner ${n + 1}`, "manager", "Questioner", B.why({ answer, last: n === TURNS.user, taps: true }), Shape.Ask, { ...o, after: turn });
-      if (!next.value) break;
-      turn = next;
+      said.push({ question: q.question, answer });
+      if (!a) {
+        if (config.away) continue;
+        break;
+      }
+      yield* code(`note answer ${n}`, async () => jot({ kind: "decision", text: `"${a.choice}", when asked: ${q.question}`, why: a.reason, by: "the user", proven: true }));
     }
     const heard = said.filter((x) => x.answer);
     return {
-      turn: turn?.value ? turn : null, open: heard.length < said.length,
       answers: said.map((x) => `${x.question} ${x.answer ?? "Not answered: the team decides."}`),
       changed: heard.map((x) => `${x.question} ${x.answer}`),
-      points: [
-        ...laidOpen("what the goal rests on", heard.length ? turn.value.weak : ""),
-        ...said.filter((x) => unheard.includes(x.question)).map((x) => ({
-          from: "MnM", stance: "dispute", about: "a question the user didn't answer",
-          text: `"${x.question}" Nobody answered. Pick the most likely answer, say which one you took, and say what would change with another.`,
-        })),
-      ],
+      points: said.filter((x) => unheard.includes(x.question)).map((x) => ({
+        from: "MnM", stance: "dispute", about: "a question the user didn't answer",
+        text: `"${x.question}" Nobody answered. Pick the most likely answer, say which one you took, and say what would change with another.`,
+      })),
     };
   });
 
-  /** Then he questions the Lead about the draft in the same way. What that lays open is for the Lead to settle. */
-  const examine = Effect.fn(function* (lead, draft, talked) {
-    const brief = B.examine({ goal, draft, plan: config.mode === "plan", fresh: !talked.turn, open: talked.open });
-    let turn = yield* read("examine 1", "manager", "Questioner", brief, Shape.Ask, { ...asking, ...(talked.turn && { after: talked.turn }) });
+  /** The Questioner questions the Lead about its draft with the Socratic method. What that lays open is for the Lead to settle. */
+  const examine = Effect.fn(function* (lead, draft) {
+    const brief = B.examine({ goal, draft, plan: config.mode === "plan" });
+    let turn = yield* read("examine 1", "manager", "Questioner", brief, Shape.Ask, { ...asking });
     for (let n = 1; n <= TURNS.lead && turn.value?.question; n++) {
       const { question } = turn.value;
       const a = yield* read(`answer ${n}`, "council", "Lead", B.answerHim(question, turn.value.where), Shape.Reply, { after: lead, timeout: "10 minutes", say: (v) => v.answer });
@@ -446,7 +474,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const { results } = await runChecks(main.dir);
     return Object.fromEntries(results.filter((r) => !r.ok).map((r) => [r.name, r.failing ?? null]));
   }));
-  if (config.mode !== "plan") yield* Effect.forkChild(brokenBefore);
+  if (config.mode !== "plan") yield* Effect.forkDetach(brokenBefore);
 
 
   /** Looks for what already exists and what could help. Asks the user when it all looks pointless. */
@@ -454,21 +482,21 @@ const swarm = Effect.fn(function* (payload, run) {
     const s = yield* read("scout", "worker", "Scout", B.scout(goal, false, elsewhere), Shape.Found, { need: "search", avoid: others, timeout: "15 minutes", keep: (v) => E.sources(v, goal) });
     const no = s.value?.dealbreaker;
     const a = no
-      ? yield* askUser("go anyway", `The Scout says this won't work or already exists: ${no} Build it anyway?`, ["Build it anyway", "Stop"])
+      ? yield* askUser("go anyway", `The Scout says this won't work or already exists: ${no} Build it anyway?`, ["Build it anyway", "Stop"], { who: "Scout" })
       : null;
     // Nothing new is downloaded unless the user says yes.
     const offers = a?.choice === "Stop" ? [] : (s.value?.tools ?? []).filter((t) => /^https:\/\//.test(t.url)).slice(0, 2)
       .map((t) => ({ name: N.flat(t.name, 60), url: N.flat(t.url, 200), why: N.flat(t.why, 200), install: N.flat(t.install, 200) }));
     const said = yield* all(offers.map((t, i) =>
-      askUser(`tool ${i + 1}`, `${t.name} would really help here. ${t.why} Can we download and use it? ${t.url}`, [USE_IT, "No, do without"])));
+      askUser(`tool ${i + 1}`, `${t.name} would really help here. ${t.why} Can we download and use it? ${t.url}`, [USE_IT, "No, do without"], { who: "Scout" })));
     const tools = offers.filter((_, i) => said[i]?.choice === USE_IT)
       .map((t) => `Use ${t.name} (${t.url}). They allowed the download. Install it in the project with: ${t.install}`);
     return { ...s, tools, stop: a?.choice === "Stop" ? no : "" };
   });
 
   /** The draft is questioned by the Questioner, for the Lead to settle. */
-  const challenge = Effect.fn(function* (lead, draft, talked) {
-    const points = yield* examine(lead, draft, talked);
+  const challenge = Effect.fn(function* (lead, draft) {
+    const points = yield* examine(lead, draft);
     yield* code("log debate", async () => points.forEach((p) => log({ type: "debate", to: "Lead", ...p, plain: `The Questioner found a weak point: ${p.text}` })));
     return points;
   });
@@ -494,7 +522,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const simply = (end) => (config.simple ? explain({ run: id, goal, project: home, outcome: outcomeOf(end), code, pick: pickExplainer(config, code) }) : Effect.succeed(null));
 
   if (config.mode === "plan") {
-    const out = yield* decide({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, others, reading });
+    const out = yield* decide({ goal, id, start, code, log, phase, read, askPreferences, challenge, jot, dispatch, simply, others, reading });
     return out.failed ? yield* stop(out.failed) : out;
   }
 
@@ -506,7 +534,7 @@ const swarm = Effect.fn(function* (payload, run) {
     }));
     const draft = (found) => read("lead", "council", "Lead", B.lead({
       goal, size, left: start.left.map((x) => x.text), found: found?.map((f) => `${f.what} (${f.where}): ${f.effect}`),
-      checks: start.checks, missing: start.missing, menu: menus.manager, straight,
+      checks: start.checks, missing: start.missing, menu: menus.manager, straight, ask: config.ask,
     }) + B.workerMenus(menus), Shape.Plan);
 
     if (!search) return { menus, lead: yield* draft([]) };
@@ -528,19 +556,22 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   const opening = straight ? direct : Effect.gen(function* () {
-    yield* phase("questions", "Looking at your project and working out what to ask you.");
-    // The draft doesn't wait for the talk with the user. What they said reaches the Lead when both are done.
-    const [talked, council] = yield* Effect.all([talk, Effect.gen(function* () {
-      const { size, search, why } = yield* dispatch;
-      yield* phase("plan", `This looks like a ${size} job. ${why}`, { size, why });
-      return { ...(yield* planning(size, search)), size };
-    })], { concurrency: 2 });
-    const { size, lead, scout } = council, points = [...talked.points];
-    if (size !== "small" && modes.debate && lead.value && !scout?.stop) {
-      const { plain, ...draft } = lead.value;
-      points.push(...(yield* challenge(lead, draft, talked)));
+    const { size, search, why } = yield* dispatch;
+    yield* phase("plan", `This looks like a ${size} job. ${why}`, { size, why });
+    const council = { ...(yield* planning(size, search)), size };
+    const { lead, scout } = council;
+    let askedUser = { answers: [], changed: [], points: [] }, debated = [];
+    if (lead.value && (lead.value.lanes.length || lead.value.already) && !scout?.stop) {
+      const { plain, questions, ...draft } = lead.value;
+      if (modes.debate || (config.ask && questions?.length)) {
+        yield* phase("questions", modes.debate ? "The Questioner is questioning the plan." : "Checking your preferences before building.");
+      }
+      [askedUser, debated] = yield* Effect.all([
+        askPreferences(questions, { summary: lead.value.summary, avoid: [lead.m.family] }),
+        modes.debate ? challenge(lead, draft) : Effect.succeed([]),
+      ], { concurrency: 2 });
     }
-    return { ...council, points, answers: talked.answers, changed: [...(scout?.tools ?? []), ...talked.changed] };
+    return { ...council, points: [...askedUser.points, ...debated], answers: askedUser.answers, changed: [...(scout?.tools ?? []), ...askedUser.changed] };
   });
 
   const { menus, scout, lead, points, size, answers, changed } = yield* opening;
@@ -1133,10 +1164,11 @@ const onEnd = (payload, end) => io(async () => {
     plain: `Stopped before it was finished. ${summary}`,
   });
   await wake(payload.wake, id);
-  await R.close(payload.project, id);
-  await R.drop(payload.project, R.startOf(id));
   const root = await R.rootOf(payload.project).catch(() => null);
   if (root) N.write(root, { kind: "result", text: `Stopped before it was finished: ${payload.goal}`, why: summary, by: "the checks", run: id, proven: true });
+  // Background checks on Windows can hold main.dir open while git worktree remove retries; finish cleanup without blocking stop.
+  const cleanup = R.close(payload.project, id).then(() => R.drop(payload.project, R.startOf(id))).catch(() => {});
+  await Promise.race([cleanup, new Promise((r) => setTimeout(r, 500).unref())]);
 });
 
 export default workflow("mnm-swarm", { version: 6, payload: Shape.Payload, returns: Shape.Result, concurrency: 4, onEnd }, swarm);
