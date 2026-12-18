@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { findT3 } from "./frontend.mjs";
 import { t3Home } from "./mnm/config.mjs";
-import { aside, exists, installed, reloadSeen } from "./update.mjs";
+import { aside, exists, installed, owedNote, reloadSeen } from "./update.mjs";
 import { building, checkVersion, distOf, panelNow, stepsLeft, TRIES } from "./setup.mjs";
 
 const SETUP = "Run: npx -y github:8bitgfx/mnm";
@@ -17,6 +17,7 @@ export async function look({ t3 = findT3(), git = hasGit(), alive } = {}) {
   add(git, "git", "Install it from https://git-scm.com/downloads. MnM keeps each job on its own branch.");
   const flow = path.join(process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows"), "mnm-swarm.ts");
   add(fs.existsSync(flow), "MnM is one of T3 Code's workflows", SETUP);
+  if (owedNote()) add(null, owedNote(), "Nothing to do. Runs go on meanwhile with the version they have.");
   const now = panelNow();
   if (!now || !fs.existsSync(path.join(distOf(now.t3code), "index.html"))) add(false, "The panel", SETUP);
   else if (now.version !== t3.version && !now.pinned) add(null, `The panel was made for T3 Code ${now.version}`, "Restart T3 Code and it is made again. If it isn't: npx -y github:8bitgfx/mnm");

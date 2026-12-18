@@ -443,7 +443,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
       }, 20000).unref();
     },
     "POST /api/update": async (req, res) => {
-      await update.updateNow({ t3 }).catch((e) => fail(e.status ?? 502, e.message));
+      await update.updateNow().catch((e) => fail(e.status ?? 502, e.message));
       send(res, 202, installedNow(update));
     },
     "GET /api/improve": (req, res) => send(res, 200, view()),

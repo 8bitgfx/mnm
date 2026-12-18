@@ -232,9 +232,8 @@ test("a new panel also shows when T3 Code was opened again and nobody saw it clo
   } finally { fs.rmSync(file); }
 }));
 
-test("Update now waits only for a job's tests, and only the installed copy updates itself", async () => {
-  const went = [], how = (over) => ({ t3: busy({ kind: "agent" }), look: async () => ({ sha: NEW }), go: (sha) => went.push(sha), mine: () => true, ...over });
-  await withHome({ "runs/a.jsonl": '{"type":"start","runId":"t3"}\n' }, () => assert.rejects(U.updateNow(how({ t3: busy({ kind: "step" }) })), { status: 409, message: /running its tests/ }));
+test("Update now goes in also while a job runs its tests, and only the installed copy updates itself", async () => {
+  const went = [], how = (over) => ({ look: async () => ({ sha: NEW }), go: (sha) => went.push(sha), mine: () => true, ...over });
   await withHome({}, async () => {
     await assert.rejects(U.updateNow(how({ mine: () => false })), { status: 409 });
     U.lock();
@@ -246,6 +245,31 @@ test("Update now waits only for a job's tests, and only the installed copy updat
     assert.deepEqual(went, [NEW]);
   });
 });
+
+test("while tests run, a new run gets the old workflow whole and keeps it after the owed one went in", () => withHome({ "runs/a.jsonl": '{"type":"start","runId":"t3"}\n' }, async () => {
+  const { place } = await import("../mnm/versions.mjs"), dir = folder({});
+  const release = (name) => {
+    const d = folder({ "mnm-swarm.ts": `import { x } from "./mnm/a.mjs";\nexport default workflow("mnm-swarm", { version: 6 }, ${name});\n`, "a.mjs": `// ${name}` });
+    return { flow: path.join(d, "mnm-swarm.ts"), helpers: { "a.mjs": path.join(d, "a.mjs") } };
+  };
+  const loads = () => Object.fromEntries(fs.readdirSync(dir).filter((f) => f.endsWith(".ts")).map((f) => {
+    const text = read(dir, f), helpers = /from "\.\/([^/]+)\//.exec(text)[1];
+    return [f, `${/version: (\d+)/.exec(text)[1]} ${read(dir, helpers, "a.mjs").slice(3)}`];
+  }));
+  await place(dir, release("old"), busy({ kind: "agent" }));
+  U.owe(NEW); // the update put in the new app, and the workflow waits for the tests
+  // A run started now gets what T3 Code has: the old workflow with the old helpers, nothing of the new.
+  assert.deepEqual(loads(), { "mnm-swarm.ts": "6 old" });
+  const put = () => place(dir, release("new"), busy({ kind: "agent" }, "running"));
+  assert.equal(await U.land({ t3: busy({ kind: "step" }), put }), false);
+  assert.deepEqual(loads(), { "mnm-swarm.ts": "6 old" });
+  assert.equal(await U.land({ t3: busy({ kind: "agent" }), put }), true);
+  assert.deepEqual(loads(), { "mnm-swarm-v6.ts": "6 old", "mnm-swarm.ts": "7 new" }, "the run goes on with version 6, new runs get 7");
+  assert.equal(U.owed(), null);
+  U.owe(NEW);
+  await assert.rejects(U.land({ t3: busy({ kind: "agent" }), put: async () => { throw new Error("no"); } }), /no/);
+  assert.deepEqual([U.owed()?.commit, U.locked()], [NEW, false], "tried again next time");
+}));
 
 test("a waiting panel goes in at once only where nobody can be typing, and T3 Code's own log says whether its window reloaded", () => withHome({ "t3-next/index.html": "new", "t3-panel.json": "{}" }, () => {
   const t3code = folder({ "apps/web/dist/index.html": "old" }), dist = path.join(t3code, "apps/web/dist");
