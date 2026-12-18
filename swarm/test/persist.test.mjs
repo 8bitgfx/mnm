@@ -134,3 +134,23 @@ test("the server sets a paused run going again, says when, gives up honestly, an
   assert.deepEqual(log("aaa").filter((e) => e.state === "gave up").map((e) => /Step broke/.test(e.plain)), [true]);
   for (const id of ["bbb", "ccc", "ddd"]) assert.ok(!log(id).some((e) => ["wait", "resumed"].includes(e.type)), id);
 });
+
+test("the agent's chat hears of a stall once, and only when the run still stands still a while later", async () => {
+  const { STILL } = await import("../mnm/watch.mjs");
+  const sent = [], row = (detail) => ({ runId: "eee", workflow: "mnm-swarm", status: "paused", detail, updatedAt: new Date(NOW).toISOString(), resumesAt: null, retired: true });
+  let rows = [row("first")];
+  note("eee", { type: "start", goal: "g", runId: "eee", wake: "chat-1" });
+  const t3 = async (a) => { if (a[0] === "thread") sent.push(a.at(-1)); return JSON.stringify(a[1] === "list" ? rows : {}); };
+  await look(t3, NOW); await look(t3, NOW + 60000);
+  assert.deepEqual(sent, [], "the panel shows it at once; the chat waits whether it goes on");
+  rows = [row("second")]; // T3 Code words it otherwise each time it is asked
+  for (const ms of [STILL, STILL + 60000, 3 * STILL]) await look(t3, NOW + ms);
+  assert.equal(sent.length, 1); assert.match(sent[0], /run eee stands still/);
+
+  note("fff", { type: "start", goal: "g", runId: "fff", wake: "chat-2" });
+  rows = [{ ...row("x"), runId: "fff" }];
+  await look(t3, NOW);
+  note("fff", { type: "end", ok: false, outcome: "cancelled" }); // the user stopped it meanwhile: only the end is news
+  await look(t3, NOW + 2 * STILL);
+  assert.equal(sent.length, 1);
+});

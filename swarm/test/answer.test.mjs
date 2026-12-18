@@ -69,7 +69,10 @@ test("a question stays in the panel, the chat of the agent that started the run 
   // Without a thread nobody is bothered.
   sent.length = 0;
   await stuck("a1-b2", "r-pass", "A step broke.", t3); await stuck(undefined, "r-pass", "x", t3);
-  assert.equal(sent.length, 1); assert.match(sent[0][3], /stands still. A step broke/);
+  await stuck("a1-b2", "r-pass", "A step broke again.", t3);
+  assert.equal(sent.length, 1, "once for each stall"); assert.match(sent[0][3], /stands still. A step broke/);
+  await stuck("a1-b2", "r-pass", "Stuck once more.", t3, 1);
+  assert.equal(sent.length, 2, "it went on, and stands still again");
   note("r-pass", { type: "end", ok: true });
   await assert.rejects(answer("r-pass", "Yes", t3), /over/);
 });
