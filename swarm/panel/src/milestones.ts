@@ -51,8 +51,9 @@ export function milestones(run: RunState): Milestone[] {
       }),
     );
   });
+  const debated = (i: number) => i < order.indexOf("plan") || !(run.finished || at > i) || run.said.some((s) => s.who === "Questioner") || busy("Questioner");
   return [
-    ...stage("plan", "Plan questioned", "questions"),
+    ...(debated(order.indexOf("questions")) ? stage("plan", "Plan questioned", "questions") : []),
     step("plan", "Plan made", run.lanes.length > 0, run.phase === "plan"),
     ...work,
     ...stage("check", "Parts joined", "join"),

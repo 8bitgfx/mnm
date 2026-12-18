@@ -22,7 +22,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `rule` | `id, text`. Something the user said is kept for every run of this project |
 | `wait` | `state` (`waiting`, `over`, `gave up`), `until?` (ISO time), `why?` (`limit`: the run waits by itself, `paused`: T3 paused it), `who?`. The run stands still, or goes on again |
 | `resumed` | A paused run was set going again |
-| `question` | `id, wait` (T3 ask name), `title, choices, state` (`open`, `answered`), `timeout` (how long it waits, such as "10 minutes"), `choice?`, `unanswered?` (true: the time was up, so "You decide" isn't the user's choice). "In my own words" is answered with the words as `reason` |
+| `question` | `id, wait` (T3 ask name), `title, context?, choices, state` (`open`, `answered`), `timeout` (how long it waits, such as "10 minutes"), `who?` (who asked, such as `Lead` or `Scout`), `choice?`, `unanswered?` (true: the time was up, so "You decide" isn't the user's choice). "In my own words" is answered with the words as `reason` |
 | `plan` | `summary, contract?, lanes: [{ id, title, goal, tasks?: [{ id, title, difficulty, needs }] }]` |
 | `job` | `job` (unique), `lane` (a lane id or `council`), `label, model, difficulty, state` (`working`, `retrying`, `done`, `failed`), `text, seconds?, thread?, why?` (why this model) |
 | `checks` | `name, checks: [{ name, state` (`wait`, `now`, `ok`, `bad`)`, percent? }]`. How far the checks of the finished work are, each time that changes. A `gate` with the same name follows |
@@ -45,7 +45,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `POST /api/runs/:id/explain` | Puts the outcome in plain words, for a run that ended without. Answers 202; it arrives as a `simple` event. 409 while the run goes on |
 | `GET /api/stream` | Server-sent events: `data: { run, event }` for every new line in any run. Comment line every 15 s |
 | `POST /api/runs` | `{ project, goal, options?, notes? }` starts a run. `notes` is text the council gets as background. `options` has the shape of the settings and counts for this run only. 400 when it can't start: the folder isn't a git project or has no commits, or a role has no AI with enough of its limit left. With `advice: true` the `error` is a whole sentence for the user. 502 when T3 Code refuses |
-| `POST /api/runs/:id/tell` | `{ to, text, always? }` messages one AI or `all`. `always` keeps it as a rule. To the Questioner while his question is open, it is the answer to that question. Answers 202; what comes back arrives as a `reply` event |
+| `POST /api/runs/:id/tell` | `{ to, text, always? }` messages one AI or `all`. `always` keeps it as a rule. To whoever asked an open question (normally `Lead`, or `Scout`; `Questioner` in older logs without `who`), it is the answer to that question. Answers 202 (with `answered` when it answered a question); what comes back arrives as a `reply` event |
 | `POST /api/runs/:id/cancel` | Cancels it |
 | `POST /api/runs/:id/resume` | Sets a paused run going now |
 | `POST /api/runs/:id/answer` | `{ wait, choice, reason?, always? }` answers a question. 400 when `choice` is none of its choices, 409 when nobody reads the answer any more: the time was up, it was answered, or the run is over |

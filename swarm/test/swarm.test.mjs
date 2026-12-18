@@ -31,9 +31,10 @@ test("a small job: no managers, one reviewer, CI added, the user's branch left a
 });
 
 test("debate, hidden tests and reviews can each be turned off", async () => {
-  const { out, names } = await swarm({ ...sized("normal") }, {}, { config: { council: { debate: false }, harshTests: false, review: false, laneReview: false } });
+  const { out, names, events } = await swarm({ ...sized("normal") }, {}, { config: { council: { debate: false }, harshTests: false, review: false, laneReview: false } });
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.deepEqual(names, ["dispatcher", "scout", "lead", "1-core add 0"]);
+  assert.deepEqual(events[0].steps, ["plan", "build", "join", "test"]);
 });
 
 test("the Lead and the reviewers think as hard as the power setting says, on small jobs too", async () => {
