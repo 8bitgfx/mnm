@@ -1,7 +1,7 @@
 // Development fixture: speaks the SWARM-API.md contract on 127.0.0.1:47821 with canned data.
 // FRESH=1 is a computer where nobody has used MnM: the first-run screen shows. Workflows goes on after WORKFLOWS ms.
 // Run: PORT=47822 SCENE=ask node swarm/panel/dev/mock-server.mjs   (SCENE: idle, plan, build, ask, done, proof, failed, asking, deciding, decided)
-// CROWD=25 STAGE=build|late|over is a run with that many AIs.
+// CROWD=25 STAGE=build|late|over is a run with that many AIs. PORT=0 takes any free port.
 // VERSION: current (the default), newer, unknown or mixed is what Settings finds. REFUSE="text" refuses every new job with that text.
 import fs from "node:fs";
 import http from "node:http";
@@ -141,6 +141,8 @@ const OLD = "1f3a9c27d0".padEnd(40, "0"), NEW = "9b21e07f44".padEnd(40, "0"), VE
 let update = { commit: VERSION === "unknown" ? null : OLD, installedAt: t(0), clean: VERSION !== "mixed", installing: false, current: false, newer: null, why: null, failed: false, ...(VERSION === "unknown" && { fix: "npx -y github:8bitgfx/mnm swarm setup" }) };
 let sharing = { on: false, there: 3 };
 let rules = [{ id: "n_1", text: "Always ask before you add a package" }];
+// CHECKS=1: code runs the checks right now.
+if (process.env.CHECKS) events.push({ at: t(98), type: "checks", name: "build", checks: [{ name: "types", state: "ok" }, { name: "test", state: "now", percent: 40 }, { name: "lint", state: "wait" }] });
 // SCENE=build with STILL=limit or STILL="gave up" shows a run that stands still.
 if (process.env.STILL === "limit") events.push({ at: t(99), type: "wait", state: "waiting", why: "limit", until: t(999), plain: "Waiting for Claude's limit, continues at 14:00." });
 if (process.env.STILL === "gave up") events.push({ at: t(99), type: "wait", state: "gave up", plain: "MnM tried to go on 3 times and it didn't help, so this run stands still. The reason: the provider cache is missing" });
@@ -209,4 +211,4 @@ http.createServer((req, res) => {
     if (p === "/api/runs" && req.method === "POST") return json({ ok: true }, 202);
     json({ error: "Not found" }, 404);
   });
-}).listen(PORT, "127.0.0.1", () => console.log(`fixture on http://127.0.0.1:${PORT}`));
+}).listen(PORT, "127.0.0.1", function () { console.log(`fixture on http://127.0.0.1:${this.address().port}`); });
