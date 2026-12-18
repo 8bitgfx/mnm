@@ -46,7 +46,7 @@ test("every setup has somebody for the Scout: a cheap model where there is one, 
 });
 
 test("low quota also lowers the reasoning level", () => {
-  const at = (left) => go({ role: "council", models: [model("claude:claude-opus-5-5", left)] })[0].effort;
+  const at = (left) => go({ role: "council", config: merge(DEFAULTS, { effort: LEVELS.max }), models: [model("claude:claude-opus-5-5", left)] })[0].effort;
   assert.equal(at(90), "max");
   assert.equal(at(40), "xhigh");
 });

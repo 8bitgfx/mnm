@@ -6,6 +6,7 @@ export type Info = { text: string; choices?: ReadonlyArray<readonly [string, str
 
 type Part = {
   name: string;
+  says: string;
   info: Info;
   /** Plan jobs never do this. */
   onlyBuild?: boolean;
@@ -14,11 +15,11 @@ type Part = {
 };
 /** The steps of a run that can be switched off. */
 export const PARTS: ReadonlyArray<Part> = [
-  { name: "Ask questions", info: { text: "The Questioner asks you one question, then why about your answer, until a weak point shows. At most five. Off: he only questions the Lead." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
-  { name: "Plan debate", info: { text: "The Questioner questions the Lead the same way before any work starts." }, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
-  { name: "Hidden tests", onlyBuild: true, info: { text: "A model from another company writes tests the workers never see, and runs them on the finished work." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
-  { name: "Manager checks", onlyBuild: true, info: { text: "Each manager reads its workers' work and can order one round of fixes." }, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
-  { name: "Final review", onlyBuild: true, info: { text: "Models that didn't plan it read the finished work and report mistakes, which get fixed." }, get: (c) => c.review, set: (review) => ({ review }) },
+  { name: "Ask questions", says: "The Questioner asks you before the work starts", info: { text: "The Questioner asks you one question, then why about your answer, until a weak point shows. At most five. Off: he only questions the Lead." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
+  { name: "Question the plan", says: "The Questioner tests the plan before the work starts", info: { text: "The Questioner questions the Lead the same way before any work starts." }, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
+  { name: "Hidden tests", says: "Another AI writes tests the builders never see", onlyBuild: true, info: { text: "A model from another company writes tests the workers never see, and runs them on the finished work." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
+  { name: "Check each part", says: "Managers look over their workers' work", onlyBuild: true, info: { text: "Each manager reads its workers' work and can order one round of fixes." }, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
+  { name: "Final review", says: "AIs that didn't plan it look for mistakes", onlyBuild: true, info: { text: "Models that didn't plan it read the finished work and report mistakes, which get fixed." }, get: (c) => c.review, set: (review) => ({ review }) },
 ];
 // "Optimize score" (config `improve`) has no switch here: it only does something when the goal is a number, and then it is wanted. `--off score` still turns it off for one job.
 

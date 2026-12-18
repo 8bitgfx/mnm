@@ -18,11 +18,11 @@ import { AiLogo, Gauge, Switch } from "./ui";
 import { Version } from "./Version";
 
 const ROLES = [
-  { id: "council", name: "Council" },
-  { id: "reviewer", name: "Reviewers" },
-  { id: "manager", name: "Managers" },
-  { id: "worker", name: "Workers" },
-  { id: "explainer", name: "Explainer" },
+  { id: "council", name: "Council", says: "Plans and decides" },
+  { id: "reviewer", name: "Reviewers", says: "Check the work" },
+  { id: "manager", name: "Managers", says: "Question, split and test the work" },
+  { id: "worker", name: "Workers", says: "Do the work" },
+  { id: "explainer", name: "Explainer", says: "Says the outcome in plain words" },
 ] as const;
 const ROLES_INFO: Info = {
   text: "Which models may do which job. MnM picks the best of them for each task.",
@@ -67,6 +67,12 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
           const theirs = models.models.filter((m) => providerOf(m) === p.id);
           const active = theirs.filter((m) => !isOff(config, m.id));
           const open = company === p.id && on.has(p.id);
+          const count = on.has(p.id) && theirs.length
+            ? active.length === theirs.length
+              ? `${theirs.length} ${theirs.length === 1 ? "model" : "models"}`
+              : `${active.length} of ${theirs.length} models on`
+            : null;
+          const details = [count, p.quota ? `${Math.round(p.quota.left)}% left` : null].filter(Boolean);
           return (
             <Fragment key={p.id}>
               <div className="m-row">
@@ -81,13 +87,7 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
                   <span className="grow">
                     {p.name}
                     {p.note ? <small>{p.note}</small> : null}
-                    {on.has(p.id) && theirs.length ? (
-                      <small>
-                        {active.length === theirs.length
-                          ? `${theirs.length} ${theirs.length === 1 ? "model" : "models"}`
-                          : `${active.length} of ${theirs.length} models on`}
-                      </small>
-                    ) : null}
+                    {details.length ? <small>{details.join(" · ")}</small> : null}
                   </span>
                   {on.has(p.id) && theirs.length ? <ChevronRightIcon className="chev" /> : null}
                 </button>
@@ -158,7 +158,7 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
               >
                 <span className="grow">
                   {r.name}
-                  {allowed.length ? null : <small>{auto ? "MnM picks" : "Nobody who is on may do this"}</small>}
+                  <small>{allowed.length ? r.says : auto ? `${r.says}. MnM picks who` : "Nobody who is on may do this"}</small>
                 </span>
                 <span className="m-stack">
                   {allowed.slice(0, 4).map((m) => (
@@ -214,7 +214,8 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
             <Toggle name="Free models" info={FREE_INFO} note="May train on your code" on={config.freeModels} onChange={(freeModels) => save({ freeModels })} />
             <div className="m-row">
               <div className="grow">
-                <Name name="Parallel workers" info={{ text: "Workers each manager runs at once. More is faster and uses your limits sooner." }} />
+                <Name name="Workers at once" info={{ text: "Workers each manager runs at once. More is faster and uses your limits sooner." }} />
+                <small>More is faster, and uses your limits sooner</small>
               </div>
               <b style={{ fontWeight: 600 }}>{config.workers}</b>
               <span className="m-step">

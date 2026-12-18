@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { benchmarksFor, parseAA } from "../mnm/benchmarks.mjs";
-import { DEFAULTS } from "../mnm/config.mjs";
+import { DEFAULTS, LEVELS, merge } from "../mnm/config.mjs";
 import { menu, rank } from "../mnm/router.mjs";
 import { hasKey, loadBenchmarks, readRecord, recordJob, saveScoresKey } from "../mnm/scores.mjs";
 import { folder, model } from "./helpers.mjs";
@@ -28,7 +28,7 @@ test("several benchmarks, matched to the reasoning level, explain each pick; a s
   assert.equal(benchmarksFor(all, "model-a", "low").m.eng, 10);
   assert.equal(benchmarksFor(all, "model-a", "max").m.eng, 50);
   assert.equal(benchmarksFor(all, "model-a").m.eng, 50);
-  const rows = go({ role: "council", models: [model("c:claude-opus-5-5", 80)], aa: { ...all, claudeopus55: all.modela } });
+  const rows = go({ role: "council", config: merge(DEFAULTS, { effort: LEVELS.max }), models: [model("c:claude-opus-5-5", 80)], aa: { ...all, claudeopus55: all.modela } });
   assert.match(rows[0].why, /engineering index 50/);
   assert.match(menu(rows), /engineering index 50/);
   assert.deepEqual(await loadBenchmarks({ fetcher: async () => { throw new Error("offline"); }, now: NOW + 1 }), all); // cached copy
