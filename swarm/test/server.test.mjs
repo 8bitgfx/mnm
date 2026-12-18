@@ -91,6 +91,31 @@ test("a run's own settings are checked before it starts, and go along with it", 
   own.closeAllConnections(); own.close();
 });
 
+test("a finished job can be gone on with: the tap starts a run that knows it, and the list says whose continuation it is", async () => {
+  const caches = path.join(dir, "caches-go-on");
+  fs.mkdirSync(caches, { recursive: true });
+  fs.writeFileSync(path.join(caches, "c.json"), JSON.stringify({ enabled: true, status: "ready", instanceId: "c", models: [{ slug: "claude-opus-5-5" }] }));
+  process.env.MNM_T3_CACHES = caches;
+  const sent = [], own = await startServer(0, { t3: async (a) => { if (a[0] === "workflow") sent.push(JSON.parse(a.at(-1))); return '{"runId":"r0000000000child"}'; } });
+  const project = repo({ a: "1" }), runs = path.join(dir, "runs"), line = (e) => JSON.stringify({ at: "2026-01-01T00:00:00Z", ...e });
+  fs.mkdirSync(runs, { recursive: true });
+  fs.writeFileSync(path.join(runs, "older.jsonl"), [line({ type: "start", goal: "Which cache?", mode: "plan", project, thread: "t-1" }), line({ type: "end", ok: true, summary: "Redis.", answer: { decision: "Redis.", why: "Fast.", claims: [], rejected: [], unsure: ["Cost at scale"], next: [] } }), ""].join("\n"));
+  fs.writeFileSync(path.join(runs, "going.jsonl"), line({ type: "start", goal: "g", project }) + "\n");
+  fs.writeFileSync(path.join(runs, "child.jsonl"), line({ type: "start", goal: "g", project, parent: "older" }) + "\n");
+  const goOn = (id, text) => fetch(`http://127.0.0.1:${own.address().port}/api/runs/${id}/continue`, { method: "POST", headers: { "X-MnM": "1" }, body: JSON.stringify({ text }) }).then(async (r) => [r.status, await r.json()]);
+  assert.equal((await goOn("older", ""))[0], 400);
+  assert.equal((await goOn("nothing", "more"))[0], 404);
+  assert.match((await goOn("going", "more"))[1].error, /still going/);
+  assert.deepEqual(await goOn("older", "But the cost turned out low"), [202, { ok: true, run: "0000000child", parent: "older" }]);
+  assert.equal(sent.length, 1);
+  assert.deepEqual([sent[0].parent, sent[0].thread, sent[0].from, sent[0].options], ["older", "t-1", "user", { mode: "plan" }]);
+  assert.match(sent[0].goal, /^But the cost turned out low/); assert.match(sent[0].notes, /Left open\n- Cost at scale/);
+  const { json } = await call("GET", "/api/runs");
+  fs.rmSync(runs, { recursive: true });
+  assert.equal(json.find((r) => r.id === "child").parent, "older"); assert.equal(json.find((r) => r.id === "older").parent, null);
+  own.closeAllConnections(); own.close();
+});
+
 test("a job that can't start says why", async () => {
   let says = null;
   const own = await startServer(0, { t3: async () => { if (says) throw new Error(says); return '{"runId":"r1"}'; } });

@@ -1,11 +1,11 @@
-// Every job from before, by day, from every computer the panel knows: opened from the clock in the top bar.
-import { CheckIcon, ChevronRightIcon, SearchIcon, XIcon } from "lucide-react";
+// Every job from before, by day, from every computer the panel knows: opened from the clock in the top bar. A run that goes on from another stands above it.
+import { CheckIcon, ChevronRightIcon, CornerDownRightIcon, SearchIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Group } from "./Choices";
 import { lookAround, showJob } from "./computer";
 import { folderName, useHost } from "./host";
-import { byDay, find, HERE, same, useJobs, type Job } from "./joblist";
+import { byDay, chains, find, HERE, same, useJobs, type Job } from "./joblist";
 import { refreshRuns } from "./live";
 import { jobName } from "./name";
 import { Sheet } from "./Sheet";
@@ -19,10 +19,11 @@ const time = (at: string | null | undefined) => {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 };
 
-function Row({ r, on, computer, onPick }: { r: Job; on: boolean; computer: string | null; onPick: () => void }) {
+function Row({ r, on, computer, goesOn, onPick }: { r: Job; on: boolean; computer: string | null; goesOn: boolean; onPick: () => void }) {
   const [color, label] = !r.endedAt ? ["var(--m-plan)", "Going on"] : r.ok ? ["var(--m-green)", "Finished"] : ["var(--m-orange)", "Not finished, or with problems"];
   return (
-    <button type="button" className="m-row" aria-current={on || undefined} title={r.goal ?? undefined} onClick={onPick}>
+    <button type="button" className={goesOn ? "m-row m-goes-on" : "m-row"} aria-current={on || undefined} title={r.goal ?? undefined} onClick={onPick}>
+      {goesOn ? <CornerDownRightIcon className="m-went" role="img" aria-label="Goes on from the job below" /> : null}
       <span className="m-badge flat" style={{ background: color }} role="img" aria-label={label}>
         {!r.endedAt ? null : r.ok ? <CheckIcon /> : <XIcon />}
       </span>
@@ -56,14 +57,15 @@ export function History({ onClose }: { onClose: () => void }) {
         </label>
       ) : null}
       {!jobs.length ? <p className="m-note">No jobs yet. Ask MnM in your chat.</p> : !found.length ? <p className="m-note">Nothing like that.</p> : null}
-      {byDay(found).map(({ day, jobs: those }) => (
+      {byDay(chains(found)).map(({ day, jobs: those }) => (
         <section key={day} className="m-day">
           <Group name={day} />
           <div className="m-list">
-            {those.map((r) => (
+            {those.map(({ job: r, goesOn }) => (
               <Row
                 key={`${r.where} ${r.id}`}
                 r={r}
+                goesOn={goesOn}
                 on={same(r, shown, where)}
                 computer={nameOf(r.where)}
                 onPick={() => {

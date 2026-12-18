@@ -106,7 +106,7 @@ const swarm = Effect.fn(function* (payload, run) {
     N.write(repo.root, { kind: "goal", text: goal, by: byAgent ? "the user's agent" : "the user", run: id, proven: !byAgent });
     const d = detect(repo.main.dir);
     log({
-      type: "start", goal, version: version(), mode: config.mode, ...(straight && { straight: true }), project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id, ...(payload.wake && { wake: payload.wake }), ...(payload.thread && { thread: payload.thread }),
+      type: "start", goal, version: version(), mode: config.mode, ...(straight && { straight: true }), project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id, ...(payload.wake && { wake: payload.wake }), ...(payload.thread && { thread: payload.thread }), ...(payload.parent && { parent: payload.parent }),
       // The stages this run will go through, so that progress counts real ones. Straight to build asks nothing.
       steps: planning ? ["questions", "plan", "review"] : [...(straight ? [] : ["questions"]), "plan", "build", "join", "test", ...(config.review ? ["review"] : [])],
       // Who will take part, so that the panel seats them from the start and nobody wonders where they are.
@@ -231,7 +231,7 @@ const swarm = Effect.fn(function* (payload, run) {
       if (o.after || as === "question") return { heard, titles: [] };
       return { heard, titles: await welcome(name, { who: label, as: as === "judge" ? "judge" : "plan", had: o.bare ? [] : start.had[o.book ?? "plan"], text: o.need === "quick" || o.bare ? "" : goal }) };
     });
-    const first = o.after ? "" : o.bare ? part(label) + B.rules(start.rules, as) + (yield* code(`project ${name}`, async () => cardsFor(root, await R.blobs(main.dir), brief))) : o.need === "quick" ? part(label) + B.rules(start.rules, as) + B.background((start.notes ?? payload.notes)?.slice(0, 3000)) : standing(as, name, label) + (as === "work" ? yield* code(`project ${name}`, async () => forPlan(root, await R.blobs(main.dir), goal) + subjects(root)) : "") + B.notebook(start.book[o.book ?? "plan"]) + B.shelf(titles) + (judging || label.endsWith(" manager") ? "" : B.background(start.notes ?? payload.notes));
+    const first = o.after ? "" : o.bare ? part(label) + B.rules(start.rules, as) + (yield* code(`project ${name}`, async () => cardsFor(root, await R.blobs(main.dir), brief))) : o.need === "quick" ? part(label) + B.rules(start.rules, as) + B.background(start.notes ?? payload.notes, { most: B.QUICK_NOTES, file: payload.notesFile }) : standing(as, name, label) + (as === "work" ? yield* code(`project ${name}`, async () => forPlan(root, await R.blobs(main.dir), goal) + subjects(root)) : "") + B.notebook(start.book[o.book ?? "plan"]) + B.shelf(titles) + (judging || label.endsWith(" manager") ? "" : B.background(start.notes ?? payload.notes, { file: payload.notesFile }));
     const limit = o.timeout ?? "30 minutes"; // a safety net. Nobody is told, because a limit invites them to fill it
     const text = brief + first + B.told(heard) + (config.plain && !o.say && o.need !== "quick" ? B.SAY : "");
     const anew = o.after ? B.takeOver(o.after.anew, o.after.value, text) : text; // for a model that has to take over
