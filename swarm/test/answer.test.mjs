@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { note } from "../mnm/runs.mjs";
-import { answer } from "../mnm/talk.mjs";
+import { answer, tell, told } from "../mnm/talk.mjs";
 import { stuck } from "../mnm/wake.mjs";
 import { startServer } from "../server.mjs";
 import { localFetch, sized, swarm } from "./fake-swarm.mjs";
@@ -72,4 +72,19 @@ test("a question stays in the panel, the chat of the agent that started the run 
   assert.equal(sent.length, 1); assert.match(sent[0][3], /stands still. A step broke/);
   note("r-pass", { type: "end", ok: true });
   await assert.rejects(answer("r-pass", "Yes", t3), /over/);
+});
+
+test("after the end only an existing thread can answer, and it speaks for itself", async () => {
+  const run = "closed", sent = [], t3 = async (args) => { sent.push(args); return "One file."; };
+  note(run, { type: "start", goal: "Check memory" });
+  note(run, { type: "said", who: "Lead", thread: "t-lead" });
+  note(run, { type: "thinking", who: "Scout" });
+  note(run, { type: "end", ok: false });
+  await assert.rejects(tell(run, { to: "Scout", text: "How many?" }, t3), { status: 409 });
+  await assert.rejects(tell(run, { always: true, text: "Count files" }, t3), /rules --add/);
+  assert.deepEqual(told(run, "Scout"), []);
+  assert.match(await tell(run, { to: "Lead", text: "How many?" }, t3), /Lead alone[^]*One file\./);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].slice(0, 4), ["thread", "send", "--wait", "t-lead"]);
+  assert.doesNotMatch(sent[0][4], /work goes on|Everyone it concerns/);
 });

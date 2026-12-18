@@ -48,11 +48,11 @@ export function people(run) {
   return [...by.values()];
 }
 
-const ASK = (from, text, who) => `${from} says, while the work goes on:
+const ASK = (from, text, who, over) => `${from} says, ${over ? "after the run ended" : "while the work goes on"}:
 
 ${text}
 
-${loadConfig().simple ? "Answer so that anybody gets it: at most 3 short sentences, everyday words, no jargon, no names of files or measures unless they ask for them." : "Answer them in a few plain sentences."} ${from === USER && who !== "Questioner" ? "They saw none of the team's work: start with where things stand, and explain anything of it you mention. " : ""}${who === "Questioner" ? "You stay the Questioner: no advice and no opinion. If what they say leaves something to question, ask one short question about it. If not, or if they leave it to the team, say in one sentence, in their words, what you heard. " : ""}Don't change any file for this, and stay in your role. Everyone it concerns gets this message too.`;
+${loadConfig().simple ? "Answer so that anybody gets it: at most 3 short sentences, everyday words, no jargon, no names of files or measures unless they ask for them." : "Answer them in a few plain sentences."} ${from === USER && who !== "Questioner" ? "They saw none of the team's work: start with where things stand, and explain anything of it you mention. " : ""}${who === "Questioner" ? "You stay the Questioner: no advice and no opinion. If what they say leaves something to question, ask one short question about it. If not, or if they leave it to the team, say in one sentence, in their words, what you heard. " : ""}Don't change any file for this, and stay in your role. ${over ? "Only you are being asked. The run stays closed." : "Everyone it concerns gets this message too."}`;
 
 /** Keeps what the user said for later runs of the same project, when it is a rule. Never from anybody else. `asked`: the question they answered with it. */
 export function keep(run, from, text, always, asked) {
@@ -76,12 +76,18 @@ export async function tell(run, { from = USER, to = "all", text, always }, t3 = 
   if (to !== "all" && !one) {
     throw Object.assign(new Error(`Nobody is called "${to}". There is: ${["all", ...team.map((p) => p.who)].join(", ")}`), { status: 404 });
   }
-  keep(run, from, text, always);
   const over = eventsOf(run).some((e) => e.type === "end"), answers = !!one?.thread && (!one.busy || over);
+  if (over && !answers) {
+    const help = always ? 'To keep it as a rule, add it in the MnM panel or with rules --add "<rule>".'
+      : "Only one AI of the run that has its own chat can still answer, for itself. A new review needs the user's go-ahead.";
+    throw Object.assign(new Error(`This run is over, so nothing was sent. ${help}`), { status: 409 });
+  }
+  keep(run, from, text, always);
   note(run, { type: "steer", from, to: one?.who ?? "all", text, reply: answers, plain: `${from} told ${one ? `the ${one.who}` : "everyone"}: ${text}` });
   if (!answers) return null;
   // As JSON on one line it would lose the line breaks on Windows, so the message goes in as an argument without a shell.
-  const reply = await t3(["thread", "send", "--wait", one.thread, ASK(from, text, one.who)], { timeout: 600000 }).then((out) => out.trim(), () =>
+  const reply = await t3(["thread", "send", "--wait", one.thread, ASK(from, text, one.who, over)], { timeout: 600000 }).then((out) =>
+    over ? `${one.who} alone replied. The run stays closed.\n${out.trim()}` : out.trim(), () =>
     over ? "No answer came back. Try again later." : "No answer came back. The team still reads your message at its next step.");
   note(run, { type: "reply", who: one.who, model: one.model, text: reply, plain: reply });
   return reply;
