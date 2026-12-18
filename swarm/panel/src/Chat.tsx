@@ -65,7 +65,8 @@ export function Chat(props: {
         );
       case "start":
         return e.goal ? <Me key={key}>{e.goal}</Me> : null;
-      case "question":
+      case "question": {
+        const asker = e.who ?? "Questioner";
         return noAnswer(e) ? (
           <p key={key} className="m-when">
             No answer came, so the team decides.
@@ -75,10 +76,11 @@ export function Chat(props: {
             <Me key={key}>{e.choice}</Me>
           ) : null
         ) : (
-          <Them key={key} who="Questioner" model={modelOf("Questioner")} to="you">
-            {e.title}
+          <Them key={key} who={asker} model={modelOf(asker)} to="you">
+            {e.context ? `${e.context}\n\n${e.title}` : e.title}
           </Them>
         );
+      }
       case "said": {
         const talk = talkOf(props.events, i);
         return e.quiet ? null : (

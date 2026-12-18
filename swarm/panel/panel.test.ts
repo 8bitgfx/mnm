@@ -307,6 +307,16 @@ describe("progress", () => {
     assert.equal(progress(over).check, 0.5);
   });
 
+  it("reaches the last step of a plan with the debate off, and names the plan's questioning in a build", () => {
+    const begin = (...steps: string[]): SwarmEvent => ({ at: t(0), type: "start", mode: "plan", goal: "x", ...(steps.length && { steps }) });
+    const said = (who: string): SwarmEvent => ({ at: t(1), type: "said", who, text: "ok" });
+    const examined = (...all: SwarmEvent[]) => milestones(reduceEvents(all)).some((m) => m.label === "Question examined");
+    const p = progress(reduceEvents([begin("plan", "review"), said("Lead"), said("Referee"), { at: t(2), type: "phase", phase: "done" }]));
+    assert.deepEqual([p.done, p.total], [3, 3]);
+    assert.deepEqual([examined(begin("plan", "review")), examined(begin("plan", "questions", "review")), examined(begin()), examined(begin("plan", "review"), said("Questioner"))], [false, true, true, true]);
+    assert.ok(milestones(reduceEvents([start])).some((m) => m.label === "Plan questioned"));
+  });
+
   it("does not call a stopped run complete", () => {
     const p = progress(reduceEvents([start, plan, build, { at: t(5), type: "end", ok: false, branch: "", summary: "Cancelled" }]));
     assert.deepEqual([p.done, p.total], [2, 6]);
@@ -785,6 +795,21 @@ describe("a question", () => {
     assert.equal(newQuestion("r1", { ...open, state: "answered", id: "q2" }, going, told), null);
     assert.equal(newQuestion("old", { ...open, id: "q3" }, going, told), null);
     assert.equal(newQuestion("r1", { type: "said" }, going, told), null);
+  });
+  it("says who asks and where things stand, also once it is answered", () => {
+    const open = { at: t(1), type: "question", id: "q1", state: "open", title: "Which look?", who: "Lead", context: "Both pages work. The look decides who feels at home." };
+    const e = tidy(open), done = tidy({ at: t(2), type: "question", id: "q1", state: "answered", choice: "Calm" });
+    assert.ok(e?.type === "question" && done);
+    assert.deepEqual([e.who, e.context], [open.who, open.context]);
+    assert.deepEqual(reduceEvents([e, done]).questions.map((q) => [q.context, q.open]), [[open.context, false]]);
+  });
+  it("reads logs without an asker or context, and drops what isn't text", () => {
+    for (const odd of [{}, { who: 3, context: { a: 1 } }, { who: "", context: "" }]) {
+      const e = tidy({ type: "question", id: "q1", title: "Which?", ...odd });
+      assert.ok(e?.type === "question");
+      assert.deepEqual([e.who, e.context], [undefined, undefined]);
+      assert.equal(reduceEvents([e]).questions[0]?.context, null);
+    }
   });
 });
 
