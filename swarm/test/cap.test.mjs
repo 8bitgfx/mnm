@@ -87,7 +87,7 @@ test("Node positional, eval and quoted-flag invocations run without being corrup
   assert.match(qr.out, /(?:#|ℹ) pass 1\b/);
 });
 
-test("a package.json script (including npm test and npm t) gets the flag handed on, and the file isn't touched", () => {
+test("a package.json script gets the flag handed on, and the file isn't touched", () => {
   const d = folder({ "package.json": { scripts: {
     test: "node --test", node: "node --test", flags: "node --test --test-reporter=spec", "test:jest": "jest --ci", e2e: "playwright test",
     files: "node --test test/a.mjs", cli: "node --no-warnings cli.mjs --test", chained: "node --test && jest", piped: "jest | tee log", sub: "jest $(ls)",
@@ -99,16 +99,9 @@ test("a package.json script (including npm test and npm t) gets the flag handed 
       assert.equal(capped(`${pm} run ${name}`, d), `${pm} run ${name}${sep}${flag}`);
     }
   }
-  for (const [cmd, want] of [
-    ["npm test", "npm test -- --test-concurrency=3"],
-    ["npm t", "npm t -- --test-concurrency=3"],
-    ["npm tst", "npm tst -- --test-concurrency=3"],
-    ["pnpm test", "pnpm test --test-concurrency=3"],
-    ["pnpm t", "pnpm t --test-concurrency=3"],
-    ["yarn test", "yarn test --test-concurrency=3"],
-    ["bun test", "bun test"],
-    ["npm test -- --watch", "npm test -- --watch"],
-  ]) assert.equal(capped(cmd, d), want);
+  for (const cmd of ["npm test", "npm t", "npm tst", "pnpm test", "pnpm t", "pnpm tst", "yarn test", "bun test", "npm test -- --watch"]) {
+    assert.equal(capped(cmd, d), cmd);
+  }
   for (const name of ["files", "cli", "chained", "piped", "sub", "n1", "j1", "j2", "p1", "vitest", "empty", "odd", "missing", "constructor", "node -- --watch"]) assert.equal(capped(`npm run ${name}`, d), `npm run ${name}`);
   assert.equal(capped("npm run node"), "npm run node", "no folder");
   for (const bad of [{}, { "package.json": "not json" }, { "package.json": {} }]) assert.equal(capped("npm run node", folder(bad)), "npm run node");
@@ -134,9 +127,10 @@ test("project configs with a lower worker limit or serial execution are never ra
   assert.equal(capCommand("playwright test", pwFour, { workers: 2, env: {} }).cmd, "playwright test --workers=2");
 
   const jestPkg = folder({ "package.json": { scripts: { test: "jest" }, jest: { maxWorkers: 1 } } });
-  const rJest = capCommand("npm test", jestPkg, { workers: 7, env: {} });
-  assert.equal(rJest.cmd, "npm test");
+  const rJest = capCommand("npm run test", jestPkg, { workers: 7, env: {} });
+  assert.equal(rJest.cmd, "npm run test");
   assert.equal("JEST_WORKERS" in rJest.env, false);
+  assert.equal(capCommand("npm test", jestPkg, { workers: 7, env: {} }).cmd, "npm test");
 
   const jestPct = folder({ "jest.config.js": 'module.exports = { maxWorkers: "10%" };' });
   assert.equal(capCommand("jest", jestPct, { workers: 7, env: {}, cores: 28 }).cmd, "jest");
@@ -171,7 +165,7 @@ test("Node really runs the test files one after the other, called directly and t
   const MS = 400, names = ["a", "b", "c"];
   const body = (n) => `import { test } from "node:test"; import fs from "node:fs";
 test("${n}", async () => { const from = Date.now(); await new Promise((r) => setTimeout(r, ${MS})); fs.writeFileSync("${n}.json", JSON.stringify([from, Date.now()])); });`;
-  for (const cmd of ["node --test a.test.mjs b.test.mjs c.test.mjs", "npm run test", "npm test", "npm t"]) {
+  for (const cmd of ["node --test a.test.mjs b.test.mjs c.test.mjs", "npm run test"]) {
     const d = folder({ "package.json": { scripts: { test: "node --test" } }, ...Object.fromEntries(names.map((n) => [`${n}.test.mjs`, body(n)])) });
     const c = capCommand(cmd, d, { workers: 1 }), t = Date.now(), r = await sh(c.cmd, d, { env: c.env, timeout: 60000 });
     assert.ok(r.ok, r.out);
