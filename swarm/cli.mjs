@@ -10,7 +10,7 @@ import * as F from "./mnm/follow.mjs";
 import * as N from "./mnm/notes.mjs";
 import { awake } from "./mnm/local.mjs";
 import { readModels } from "./mnm/providers.mjs";
-import { menu, rank } from "./mnm/router.mjs";
+import { menu, rank, reason } from "./mnm/router.mjs";
 import { addRule, removeRule, rules as standing, USER } from "./mnm/rules.mjs";
 import { inT3, launch } from "./mnm/launch.mjs";
 import { startable } from "./mnm/repo.mjs";
@@ -54,11 +54,14 @@ const WORK = [
 async function models() {
   const config = withLevel(loadConfig(), "high"), all = await awake(readModels()), aa = await loadBenchmarks(), record = readRecord();
   const lead = rank({ role: "council", config, models: all, aa, record })[0]?.family;
+  const busy = []; // as in a run: each pick counts those above it, so the work is spread
   for (const [name, role, { effort, others, ...o } = {}] of WORK) {
     const as = effort ? { ...config, effort: { ...config.effort, [role]: effort } } : config;
-    const rows = rank({ role, ...o, avoidFamilies: others && lead ? [lead] : [], config: as, models: all, aa, record });
+    const rows = rank({ role, ...o, avoidFamilies: others && lead ? [lead] : [], busy, config: as, models: all, aa, record });
     console.log(`\n${name}${rows[0]?.effort ? ` (thinks: ${rows[0].effort})` : ""}`);
+    if (rows[0]) console.log(`  why: ${reason(rows)}`);
     console.log(menu(rows) || "  none available");
+    if (rows[0]) busy.push({ model: rows[0].model, family: rows[0].family });
   }
   console.log(Object.keys(aa).length ? `\nBenchmarks: ${credits().join("; ")}` : "\nNo benchmark data. Add a free Artificial Analysis key named AA_API_KEY.");
 }
