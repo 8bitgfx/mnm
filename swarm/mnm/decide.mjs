@@ -15,6 +15,7 @@ import { sh } from "./shell.mjs";
 import { squeeze } from "./squeeze.mjs";
 import { notComing } from "./team.mjs";
 import { told } from "./talk.mjs";
+import { formatPoint, hasIdea } from "./wildcard.mjs";
 
 /** Where the scripts that back an answer are kept, so that anyone can run them again. */
 const proofDir = (run) => path.join(home(), "proofs", run);
@@ -172,7 +173,18 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
       const [{ size }, talked] = [yield* sizing, yield* talking];
       return size === "small" || !modes.debate ? [] : yield* challenge(lead, without(lead.value), talked);
     });
-    return yield* Effect.all([test("first", lead.value), referee("referee", lead, lead.value), arguing], { concurrency: 3 });
+    const bolding = config.wildcard === false ? Effect.succeed([]) : Effect.gen(function* () {
+      const w = yield* read("wildcard", "wildcard", "Wildcard", B.wildcardPlan({ goal, draft: without(lead.value), answers: (yield* talking).answers }), Shape.WildcardIdea, {
+        need: "wildcard", avoid: [lead.m.family], effort: config.council?.effort?.wildcard ?? "medium", timeout: "10 minutes", optional: true, now: true, once: true,
+      });
+      if (w?.value?.worktree) theirs.add(w.value.worktree);
+      if (!hasIdea(w?.value)) return [];
+      const p = formatPoint(w.value);
+      yield* code("log wildcard debate", async () => log({ type: "debate", to: "Lead", ...p, plain: `The Wildcard proposed a bold alternative: ${short(w.value.idea, 160)}` }));
+      return [p];
+    });
+    const [r, c, argued, wild] = yield* Effect.all([test("first", lead.value), referee("referee", lead, lead.value), arguing, bolding], { concurrency: 4 });
+    return [r, c, [...argued, ...wild]];
   });
   // Next to everything up to the Lead's last word, so nobody of the council waits for the Librarian.
   const shelving = Effect.gen(function* () {

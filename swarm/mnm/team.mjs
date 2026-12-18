@@ -13,6 +13,7 @@ export function expected(config) {
     ...(config.ask || debate ? ["Questioner"] : []),
     ...(small && !isAuto(config) ? [] : ["Dispatcher"]),
     "Lead",
+    ...(config.wildcard === false ? [] : ["Wildcard"]),
     ...(plan && !debate ? [] : ["Scout"]),
     "Librarian",
     ...(plan ? ["Referee"] : [...(config.harshTests ? ["Harsh test writer"] : []), ...(config.review ? ["Reviewer", "Referee"] : [])]),

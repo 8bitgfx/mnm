@@ -26,23 +26,24 @@ export interface Scene {
 
 /** The sizes of somebody with a role, of somebody who works for them, and the room a name under a logo needs. */
 export const BIG = 11, SMALL = 7, NAME = { wide: 21, lane: 27, high: 5.5 };
-/** Few on stage: larger, on a round table, each with a name and a word for what they are doing. */
+/** A plan's council, or the models before the first run: larger, on a round table, each with a name and a word for what they are doing. */
 const ROUND = { r: 35, size: 13, tall: 106, high: 9 };
 /** How many fit in the arc behind somebody at a round table. */
 const BEHIND = 7;
-const TALL = 120, GAP = 7.75, REACH = 44, ELLIPSE = { rx: 31, ry: 40 };
+const TALL = 120, GAP = 7.75, REACH = 44, ELLIPSE = { rx: 33, ry: 48 };
 
 /**
  * A plan's council sits evenly around the table in this order, the Lead on top and the Questioner next to them, as
  * they talk the most. Who joins takes their place in the order, and the others make room.
  */
-const ORDER = ["Lead", "Questioner", "Referee", "Reviewer", "Judge", "Harsh test writer", "Scout", "Dispatcher", "Librarian"];
+const ORDER = ["Lead", "Questioner", "Wildcard", "Referee", "Reviewer", "Judge", "Harsh test writer", "Scout", "Dispatcher", "Librarian"];
 /**
  * A build has many more, so every role has its own seat for the whole run, in hours of a clock, and nobody moves when
  * somebody else joins. The four parts of a build sit towards the corners, where there is the most room for their people.
+ * All 14 seats just fit: after moving one, run the tests in panel.test.ts.
  */
-const BUILD: Record<string, number> = { Lead: 12, Scout: 3, Questioner: 6, Dispatcher: 9, Reviewer: 0.95, Referee: 11.05, "Harsh test writer": 5.05, Judge: 6.95 };
-const LANES = [2.1, 8.1, 9.9, 3.9];
+const BUILD: Record<string, number> = { Lead: 12, "Harsh test writer": 0.72, Wildcard: 1.64, Scout: 3.1, Reviewer: 5.1, Questioner: 6, Referee: 6.9, Librarian: 8.9, Dispatcher: 10.36, Judge: 11.28 };
+const LANES = [2.42, 8.19, 9.58, 3.81];
 /** How many parts of a build have a seat. A run has at most this many. */
 export const PARTS = LANES.length;
 
@@ -101,10 +102,9 @@ export function arrange(orbs: ReadonlyArray<Orb>, mode: "plan" | "build" | "team
   const at = new Map<string, Place>(), more: (Place & { boss: string; count: number })[] = [];
   const bosses = orbs.filter((o) => !o.boss), teams = new Map<string, Orb[]>();
   for (const o of orbs) if (o.boss) teams.set(o.boss, [...(teams.get(o.boss) ?? []), o]);
-  // A plan's council is small, so it keeps its round table also when the Lead gets helpers.
-  const crowded = mode === "build" && (teams.size > 0 || bosses.some((o) => o.lane !== null) || bosses.length > 8);
+  // A plan's council is small, so it keeps its round table also when the Lead gets helpers. A build's seats only fit on the long one.
+  const crowded = mode === "build";
   const round = { tall: ROUND.tall, at, more, orbit: { rx: ROUND.r, ry: ROUND.r }, high: ROUND.high, ring: 16.6 };
-  // Nobody works for anybody yet: fewer of them, so larger, on a round table.
   const put = (o: Orb, hour: number) => at.set(o.key, crowded ? { ...on(hour, ELLIPSE.rx, ELLIPSE.ry), size: BIG } : { ...on(hour, ROUND.r, ROUND.r), size: ROUND.size });
   if (mode === "team") {
     bosses.forEach((o, i) => put(o, (i / bosses.length) * 12));

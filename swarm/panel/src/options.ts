@@ -1,4 +1,5 @@
 // What can be chosen in Settings, and what a tap does to the saved lists. No components here.
+import { modelName } from "./brands";
 import type { Contribute, RunOptions, SwarmConfig } from "./types";
 
 /** What an info button shows: a sentence, then what each choice means. */
@@ -16,6 +17,7 @@ type Part = {
 export const PARTS: ReadonlyArray<Part> = [
   { name: "Ask questions", info: { text: "The Questioner asks you one question, then why about your answer, until a weak point shows. At most five. Off: he only questions the Lead." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
   { name: "Plan debate", info: { text: "The Questioner questions the Lead the same way before any work starts." }, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
+  { name: "Wildcard", info: { text: "Recommended. One extra AI proposes and tries a bold alternative the safe plan passed over; plain code and tests decide if it wins." }, get: (c) => c.wildcard, set: (wildcard) => ({ wildcard }) },
   { name: "Hidden tests", onlyBuild: true, info: { text: "A model from another company writes tests the workers never see, and runs them on the finished work." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
   { name: "Manager checks", onlyBuild: true, info: { text: "Each manager reads its workers' work and can order one round of fixes." }, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
   { name: "Final review", onlyBuild: true, info: { text: "Models that didn't plan it read the finished work and report mistakes, which get fixed." }, get: (c) => c.review, set: (review) => ({ review }) },
@@ -53,6 +55,11 @@ export const providersInfo = ({ council, manager, worker }: SwarmConfig["quotaFl
   ],
 });
 export const REVIEWERS_INFO: Info = { text: "The Reviewer, the Referee and the Judge check the work. Best from another company than the planner. Research asks them too, once you picked them." };
+/** What stands under a role nobody was picked for. The Wildcard's suggestion only names a model that is there. */
+export const picksNote = (role: string, usable: ReadonlyArray<{ readonly id: string }>) => {
+  const neon = role === "wildcard" ? usable.find((m) => /gemini.*neon/i.test(m.id)) : undefined;
+  return neon ? `MnM picks · suggests ${modelName(neon.id)} (medium)` : "MnM picks";
+};
 /** The plain version is extra: nothing is left out of the full one. */
 export const SIMPLE_INFO: Info = { text: "A small AI says in a few plain sentences what came out, and chats answer the same way. The full answer stays one tap away. A few cents a job." };
 export const FREE_INFO: Info = { text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." };
