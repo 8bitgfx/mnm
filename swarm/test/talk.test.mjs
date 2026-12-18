@@ -56,8 +56,9 @@ test("a late answer names its own question and a long wake points back to the mi
     assert.match(text, /IN PLAIN WORDS[^]*No\.\n[^]*One file\.[^]*Keep the buffer\.[^]*Count duplicate reads/);
   }
   const sent = [];
-  await wake("host", "buffer", async (args) => { sent.push(args.at(-1)); });
-  await wake("host", "buffer", async (args) => { sent.push(args.at(-1)); }); // T3 Code ran the end again
+  const queued = async (args) => { sent.push(args.at(-1)); }, noSteer = async () => { throw new Error("an older T3 Code"); };
+  await wake("host", "buffer", queued, noSteer);
+  await wake("host", "buffer", queued, noSteer); // T3 Code ran the end again
   assert.equal(sent.length, 1, "one message for each run");
   assert.match(sent[0], /^From MnM, not from the user: run buffer ended\. No\.\n\nRead the whole result before you tell the user: .* result buffer$/);
   assert.ok(sent[0].length < 300, "the outcome, then where the rest is");
