@@ -138,6 +138,9 @@ export function build({ version, t3code, into, exec }) {
   const work = at("t3-panel"); // a copy, because npx may clean up the folder this runs from. Its node_modules are kept
   for (const f of ["src", "t3"]) fs.rmSync(path.join(work, f), { recursive: true, force: true });
   for (const f of ["src", "t3", "package.json", "package-lock.json"]) fs.cpSync(path.join(panel, f), path.join(work, f), { recursive: true });
+  // The panel shares the headline rules with the swarm (src/lead.ts); they come along beside it.
+  fs.mkdirSync(path.join(work, "mnm"), { recursive: true });
+  for (const f of ["outcome.mjs", "outcome.d.mts"]) fs.copyFileSync(path.join(panel, "../mnm", f), path.join(work, "mnm", f));
   run("npm ci --ignore-scripts --no-audit --no-fund", work);
   fs.rmSync(into, { recursive: true, force: true });
   run(`node "${path.join(work, "t3/build.mjs")}" "${t3code}" "${into}"`);

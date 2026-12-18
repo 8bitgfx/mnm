@@ -13,7 +13,10 @@ fs.rmSync(to, { recursive: true, force: true });
 fs.cpSync(path.join(here, "../src"), to, { recursive: true, filter: (f) => !f.endsWith("main.tsx") });
 fs.copyFileSync(path.join(here, "T3Mount.tsx"), path.join(to, "T3Mount.tsx"));
 // lead.ts imports the one copy of the headline rules from swarm/mnm; T3 Code gets it beside the panel.
-for (const f of ["outcome.mjs", "outcome.d.mts"]) fs.copyFileSync(path.join(here, "../../mnm", f), path.join(to, f));
+// In the repo the rules are in swarm/mnm; in setup's copy of the panel they are in its own mnm folder.
+const rules = [path.join(here, "../../mnm"), path.join(here, "../mnm")].find((d) => fs.existsSync(path.join(d, "outcome.mjs")));
+if (!rules) throw new Error("outcome.mjs is missing next to the panel");
+for (const f of ["outcome.mjs", "outcome.d.mts"]) fs.copyFileSync(path.join(rules, f), path.join(to, f));
 fs.writeFileSync(path.join(to, "lead.ts"), fs.readFileSync(path.join(to, "lead.ts"), "utf8").replace("../../mnm/outcome.mjs", "./outcome.mjs"));
 // Where setup keeps MnM itself. Forward slashes and double quotes work in PowerShell, cmd, bash and zsh.
 const cli = path.join(process.env.MNM_HOME || path.join(os.homedir(), ".mnm"), "app/swarm/cli.mjs").replace(/\\/g, "/");
