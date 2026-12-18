@@ -9,8 +9,6 @@ import { folder } from "./helpers.mjs";
 
 const KEYS = [
   "VITEST_MAX_WORKERS",
-  "VITEST_MAX_THREADS",
-  "VITEST_MAX_FORKS",
   "PYTEST_XDIST_AUTO_NUM_WORKERS",
   "JEST_WORKERS",
   "PLAYWRIGHT_WORKERS",
@@ -29,11 +27,20 @@ test("all checks together get half the cores, and each at least one worker", () 
 test("the environment caps every runner, but keeps what the user set", () => {
   assert.deepEqual(runnerEnv(3, {}), Object.fromEntries(KEYS.map((k) => [k, "3"])));
   assert.equal(runnerEnv(0.5, {}).GOMAXPROCS, "1");
-  const base = Object.freeze({ GOMAXPROCS: "9", VITEST_MAX_THREADS: "4", JEST_WORKERS: "", OTHER: "x" }), env = runnerEnv(2, base);
-  assert.deepEqual(Object.keys(env), KEYS.filter((k) => k !== "GOMAXPROCS" && k !== "VITEST_MAX_THREADS"));
+  const base = Object.freeze({ GOMAXPROCS: "9", VITEST_MAX_WORKERS: "4", JEST_WORKERS: "", OTHER: "x" }), env = runnerEnv(2, base);
+  assert.deepEqual(Object.keys(env), KEYS.filter((k) => k !== "GOMAXPROCS" && k !== "VITEST_MAX_WORKERS"));
   assert.equal(env.JEST_WORKERS, "2");
-  assert.equal(env.VITEST_MAX_FORKS, "2");
   assert.deepEqual(capCommand("cargo test", "", { workers: 2.5, env: base }), { cmd: "cargo test", env, workers: 2 });
+  const vBase = Object.freeze({ GOMAXPROCS: "9", VITEST_MAX_THREADS: "4", VITEST_MIN_FORKS: "2" });
+  const vRes = capCommand("vitest run", "", { workers: 3, env: vBase });
+  assert.equal(vRes.env.VITEST_MAX_THREADS, undefined);
+  assert.equal(vRes.env.VITEST_MIN_THREADS, undefined);
+  assert.equal(vRes.env.VITEST_MAX_FORKS, "3");
+  assert.equal(vRes.env.VITEST_MIN_FORKS, undefined);
+  const vHighMin = capCommand("vitest run", "", { workers: 2, env: { VITEST_MIN_FORKS: "4" } });
+  assert.equal(vHighMin.env.VITEST_MAX_FORKS, undefined);
+  assert.equal(vHighMin.env.VITEST_MAX_THREADS, "2");
+  assert.equal(vHighMin.env.VITEST_MIN_THREADS, "1");
 });
 
 test("a runner that only listens to its command line gets the flag there", () => {
@@ -59,12 +66,15 @@ test("a command that is chained, capped already or something else stays as it is
     "node -- --test", 'node -e "console.log(\'node --test\')"', 'node -p "1" --test', "node --test-reporter=spec a.mjs", "node-gyp --test",
     "jest --maxWorkers=8", "jest --maxWorkers 50%", "jest -w 8", "jest --runInBand", "jest -i", "jest -- src", "jest-cli", "npx playwright install",
     "playwright test --workers=8", "playwright test --workers 8", "playwright test -j 8", "playwright test -j8",
-    "vitest run", "pytest -q", "cargo test", "go test ./...", "node test/shard.mjs", "npm run lint", "",
+    "pytest -q", "cargo test", "go test ./...", "node test/shard.mjs", "npm run lint", "",
   ]) {
     const r = capCommand(cmd, "", { workers: 3, env: {} });
     assert.equal(r.cmd, cmd);
     assert.deepEqual(r.env, runnerEnv(3, {}));
   }
+  const vr = capCommand("vitest run", "", { workers: 3, env: {} });
+  assert.equal(vr.cmd, "vitest run");
+  assert.deepEqual(vr.env, { ...runnerEnv(3, {}), VITEST_MAX_THREADS: "3", VITEST_MIN_THREADS: "1", VITEST_MAX_FORKS: "3", VITEST_MIN_FORKS: "1" });
 });
 
 test("Node positional, eval and quoted-flag invocations run without being corrupted", async () => {
@@ -148,17 +158,36 @@ test("project configs with a lower worker limit or serial execution are never ra
     const rv = capCommand("vitest run", vd, { workers: 7, env: {} });
     assert.equal(rv.env.VITEST_MAX_WORKERS, undefined, cfg);
     assert.equal(rv.env.VITEST_MAX_THREADS, undefined, cfg);
+    assert.equal(rv.env.VITEST_MIN_THREADS, undefined, cfg);
     assert.equal(rv.env.VITEST_MAX_FORKS, undefined, cfg);
+    assert.equal(rv.env.VITEST_MIN_FORKS, undefined, cfg);
   }
   const vThreads = folder({ "vitest.config.ts": "export default { test: { poolOptions: { threads: { maxThreads: 1 } } } };" });
   const rvt = capCommand("vitest run", vThreads, { workers: 7, env: {} });
   assert.equal(rvt.env.VITEST_MAX_THREADS, undefined);
+  assert.equal(rvt.env.VITEST_MIN_THREADS, undefined);
   assert.equal(rvt.env.VITEST_MAX_FORKS, "7");
+  assert.equal(rvt.env.VITEST_MIN_FORKS, "1");
   const vHigh = folder({ "vite.config.ts": "export default { test: { maxWorkers: 16 } };" });
   const rvh = capCommand("vitest run", vHigh, { workers: 7, env: {} });
   assert.equal(rvh.env.VITEST_MAX_WORKERS, "7");
   assert.equal(rvh.env.VITEST_MAX_THREADS, "7");
+  assert.equal(rvh.env.VITEST_MIN_THREADS, "1");
   assert.equal(rvh.env.VITEST_MAX_FORKS, "7");
+  assert.equal(rvh.env.VITEST_MIN_FORKS, "1");
+  const vMinForks = folder({
+    "package.json": { scripts: { test: "vitest run" } },
+    "vitest.config.ts": "export default { test: { pool: 'forks', poolOptions: { forks: { minForks: 8 } } } };",
+  });
+  for (const cmd of ["vitest run", "npm run test", "npm test", "pnpm test"]) {
+    const r = capCommand(cmd, vMinForks, { workers: 3, env: {} });
+    assert.equal(r.env.VITEST_MAX_FORKS, "3", cmd);
+    assert.equal(r.env.VITEST_MIN_FORKS, "1", cmd);
+    assert.equal(r.env.VITEST_MAX_THREADS, "3", cmd);
+    assert.equal(r.env.VITEST_MIN_THREADS, "1", cmd);
+  }
+  const viteOnly = folder({ "package.json": { scripts: { test: "node --test" } }, "vite.config.ts": "export default { plugins: [] };" });
+  assert.equal(capCommand("npm run test", viteOnly, { workers: 3, env: {} }).env.VITEST_MAX_THREADS, undefined);
 });
 
 test("Node really runs the test files one after the other, called directly and through npm", async () => {
