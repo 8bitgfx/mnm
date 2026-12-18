@@ -21,6 +21,21 @@ test("project checks are found, gaps are listed, and CI runs the same commands",
   assert.equal(ciFile(folder({ "a.txt": "" })), null);
 });
 
+test("a nested package folder that a check runs in gets its dependencies first, one it doesn't use is left alone", async () => {
+  const d = folder({
+    "package.json": { scripts: { test: "npm run test:sub", "test:sub": "npm --prefix sub test", build: "npm --prefix other run build" } },
+    "sub/package.json": { scripts: { test: "node -e \"require('dep')\"" }, dependencies: { dep: "file:../dep" } },
+    "dep/package.json": { name: "dep", version: "1.0.0", main: "index.js" }, "dep/index.js": "",
+    "other/package.json": { dependencies: { left: "1" } }, "unused/package.json": { dependencies: { gone: "1" } },
+  });
+  assert.deepEqual(detect(d).setup.map((s) => s.at).sort(), ["other", "sub"]);
+  assert.match(ciFile(d), /npm install[^\n]*\n\s+working-directory: sub/);
+  fs.writeFileSync(path.join(d, "package.json"), JSON.stringify({ scripts: { test: "npm run test:sub", "test:sub": "npm --prefix sub test" } }));
+  const r = await runChecks(d);
+  assert.ok(r.ok, JSON.stringify(r.results));
+  assert.ok(fs.existsSync(path.join(d, "sub/node_modules/dep")));
+});
+
 test("dodging the checks is caught, honest work is not", () => {
   const diff = (file, line) => `+++ b/${file}\n+${line}`;
   for (const [f, l] of [["a.test.js", "it.skip('x', () => {})"], ["t.py", "@pytest.mark.skip"], ["a.ts", "// @ts-ignore"], ["a.js", "/* eslint-disable */"], ["package.json", '"test": "node --test || true"']])
