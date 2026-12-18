@@ -16,6 +16,7 @@ export function word(o: Orb): string {
   if (o.state === "retrying") return "Fixing";
   if (o.state === "failed") return "Failed";
   if (o.state === "stopped") return "Stopped";
+  if (o.state === "waiting") return "Waiting";
   if (o.state !== "done") return "";
   return o.verdict === "passed" ? "Checked" : o.verdict === "wrong" ? "Didn't hold" : "Done";
 }

@@ -164,7 +164,7 @@ export function widths(groups: ReadonlyArray<Group>, columns: number): { group: 
   return rows.flatMap(({ left, cards }) => cards.map((c, i) => (i === cards.length - 1 ? { ...c, wide: c.wide + left } : c)));
 }
 
-const WEIGHT: Record<Mate["state"], number> = { working: 0, retrying: 0, failed: 1, stopped: 1, done: 2, part: 3, ghost: 3 };
+const WEIGHT: Record<Mate["state"], number> = { working: 0, retrying: 0, failed: 1, stopped: 1, done: 2, part: 3, ghost: 3, waiting: 3 };
 /** The `n` to show of a big group, in their own order: the first one, who leads it, then who is at work or failed. */
 export function upFront(all: ReadonlyArray<Mate>, n: number): Mate[] {
   if (all.length <= n) return [...all];

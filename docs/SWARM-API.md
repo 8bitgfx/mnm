@@ -8,7 +8,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 
 | type | fields |
 | :--- | :--- |
-| `start` | `mode` (`plan`, `build`), `straight?` (true for a build that goes straight to building: no questions, one strong worker), `steps` (the stages this run goes through), `goal, project, branch, runId` (T3 workflow run id), `version` (the commit of MnM), `thread?` (the T3 Code thread whose agent started it; none from the panel), `wake?` (the thread told when it ends) |
+| `start` | `mode` (`plan`, `build`), `straight?` (true for a build that goes straight to building: no questions, one strong worker), `steps` (the stages this run goes through), `team` (the roles that will take part, in the order they start; builders, managers, helpers and the Judge come later, the plan names them), `goal, project, branch, runId` (T3 workflow run id), `version` (the commit of MnM), `thread?` (the T3 Code thread whose agent started it; none from the panel), `wake?` (the thread told when it ends) |
 | `phase` | `phase`: `questions`, `plan`, `build`, `join`, `test`, `review`, `done`. The `plan` phase adds `size` (`small`, `normal`, `large`) and `why` |
 | `thinking` | `who, model, about`. Someone started work; their `said` follows. `about`: what a helper is finding out |
 | `said` | `who` (Questioner, Dispatcher, Scout, Lead, Reviewer, Referee, Judge, Harsh test writer, "<part> manager"), `role` (`council` or `manager`), `model, ok, text` (string or object), `thread?, quiet?` (shown elsewhere already), `strayed?` (how many files of code it wrote, although its role writes none) |
@@ -22,7 +22,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `rule` | `id, text`. Something the user said is kept for every run of this project |
 | `wait` | `state` (`waiting`, `over`, `gave up`), `until?` (ISO time), `why?` (`limit`: the run waits by itself, `paused`: T3 paused it), `who?`. The run stands still, or goes on again |
 | `resumed` | A paused run was set going again |
-| `question` | `id, wait` (T3 ask name), `title, choices, state` (`open`, `answered`), `timeout` (how long it waits, such as "10 minutes"), `choice?`, `unanswered?` (true: the time was up, so "You decide" isn't the user's choice). "In my own words" is answered with the words as `reason` |
+| `question` | `id, wait` (T3 ask name), `title, context?` (where things stand, said before the question), `choices, state` (`open`, `answered`), `timeout` (how long it waits, such as "10 minutes"), `choice?`, `unanswered?` (true: the time was up, so "You decide" isn't the user's choice). "In my own words" is answered with the words as `reason` |
 | `plan` | `summary, contract?, lanes: [{ id, title, goal, tasks?: [{ id, title, difficulty, needs }] }]` |
 | `job` | `job` (unique), `lane` (a lane id or `council`), `label, model, difficulty, state` (`working`, `retrying`, `done`, `failed`), `text, seconds?, thread?, why?` (why this model) |
 | `checks` | `name, checks: [{ name, state` (`wait`, `now`, `ok`, `bad`)`, percent? }]`. How far the checks of the finished work are, each time that changes. A `gate` with the same name follows |
