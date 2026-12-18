@@ -32,11 +32,23 @@ export const LEVELS: ReadonlyArray<{ name: string; effort: Effort; says: string 
   { name: "High", effort: { council: "high", manager: "high", worker }, says: "Thinks harder before answering. Slower, uses more of your limits." },
   { name: "Max", effort: { council: "max", manager: "high", worker }, says: "Slowest and dearest. Only for the hardest problems." },
 ];
+/** What the panel shows: three plain choices, Auto in the middle. Medium and Max stay for the command line. */
+export const SHOWN: ReadonlyArray<{ name: string; level: string; says: string }> = [
+  { name: "Fast", level: "Low", says: "Quick answers that use the least of your limits. For small questions." },
+  { name: "Auto", level: "Auto", says: "Each AI thinks as hard as its job needs. Best for almost everyone." },
+  { name: "Deep", level: "High", says: "Every AI thinks longer. For hard problems: slower, and uses more of your limits." },
+];
+/** Which of the three a setting amounts to. Max shows as Deep; Medium, set by command, shows none. */
+export const shownOf = (effort: Effort) => {
+  const name = LEVELS[levelOf(effort)]?.name;
+  return SHOWN.findIndex((s) => s.level === (name === "Max" ? "High" : name));
+};
 export const LEVEL_INFO: Info = {
-  text: "How long models think. Higher is smarter, slower, and uses more of your limits.",
+  text: "Trade speed for care. Longer thinking catches more mistakes, but takes longer and uses more of your AI limits.",
   choices: [
-    ["Auto", "MnM picks, by how tricky the goal is."],
-    ["Low to Max", "For the council and managers. Workers go by how hard their task is."],
+    ["Fast", "Small questions."],
+    ["Auto", "Most jobs. MnM picks per step."],
+    ["Deep", "Hard problems, when being right matters most."],
   ],
 };
 /** The place of the level that these settings amount to, or -1. */

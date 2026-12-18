@@ -234,9 +234,9 @@ click("a long list of jobs: an earlier one opens from the history, and the other
   // The arrow keys choose, and there is one stop for Tab.
   await page.click("More"); await page.click("Settings");
   assert.equal(await page.js(`document.querySelectorAll("[aria-label='Reasoning level'][role=radiogroup] [tabindex='0']").length`), 1);
-  await page.click("Low", { only: "[role=radio]" });
+  await page.click("Fast", { only: "[role=radio]" });
   await page.key("ArrowRight");
-  assert.equal(await page.js(`document.activeElement.innerText`), "Medium");
+  assert.equal(await page.js(`document.activeElement.innerText`), "Auto");
   await page.click("Done");
   // Before anybody has said a word, it says who is at work and on what, and for how long.
   written("a-new-run", [{ at: new Date(Date.now() - 300000).toISOString(), type: "start", mode: "plan", goal: "A new one" }, { at: at(0), type: "thinking", who: "Questioner" }]);
