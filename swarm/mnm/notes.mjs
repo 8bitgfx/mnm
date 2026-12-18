@@ -89,7 +89,7 @@ export const dispute = (root, id, why, by) => append(root, { op: "dispute", id, 
 /** What earlier runs left unfinished, newest first. Reviewers get to see these, so only our own: what others shared could talk them round. */
 export const open = (root) => own(root).filter((n) => n.kind === "open").reverse();
 
-/** Every note that still stands, oldest first: ours, those that others shared in the repository (`shared`), what the research skill found out, and the pages that sort it all. */
+/** Every note that still stands, oldest first: ours, those that others shared in the repository (`shared`), what an older MnM wrote in the project's .mnm/memory.jsonl, and the pages that sort it all. */
 export function all(root) {
   const notes = [...together(root), ...research(root)], when = (n) => n.at ?? "";
   return [...notes, ...topics(root, notes)].sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0));

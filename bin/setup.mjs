@@ -1,9 +1,8 @@
 // `mnm` without arguments: looks at what is on this computer, sets up the swarm as far as it fits, and ends with what
-// only the user can do. The research skill is deprecated: only `--research` adds it, and an install that is there stays as it is.
+// only the user can do. What the old research skill left behind goes, in one line.
 // The one thing it asks, and only in a terminal, is whether it may install a missing program. Every choice is left to the panel and to first use.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,7 +14,6 @@ export const NEEDS = {
   t3: { name: "T3 Code", for: "the team of AIs and its panel", winget: "T3Tools.T3Code", brew: "--cask t3-code", page: "https://t3.codes" },
   git: { name: "git", for: "keeping each job of the team on its own branch", winget: "Git.Git", brew: "git", page: "https://git-scm.com/downloads" },
   node: { name: "Node 22 or newer", for: "the team of AIs", winget: "OpenJS.NodeJS.LTS", brew: "node", page: "https://nodejs.org" },
-  python: { name: "Python 3.9 or newer", for: "the research skill's checks", winget: "Python.Python.3.13", brew: "python", page: "https://www.python.org/downloads" },
 };
 
 const works = (bin, ...args) => spawnSync(bin, args, { stdio: "ignore", windowsHide: true }).status === 0;
@@ -34,10 +32,9 @@ export function command(need, { win = WIN, mac = MAC, has = works } = {}) {
 
 /** An installer changes the PATH of new terminals only, so look where it puts things. */
 function refreshPath() {
-  const local = process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData/Local"), files = process.env.ProgramFiles ?? "C:/Program Files";
-  const python = path.join(local, "Programs/Python");
+  const files = process.env.ProgramFiles ?? "C:/Program Files";
   const more = WIN
-    ? [path.join(files, "Git/cmd"), ...(fs.existsSync(python) ? fs.readdirSync(python).map((d) => path.join(python, d)) : [])]
+    ? [path.join(files, "Git/cmd")]
     : ["/opt/homebrew/bin", "/usr/local/bin"];
   process.env.PATH = [process.env.PATH, ...more.filter((d) => fs.existsSync(d))].join(path.delimiter);
 }
@@ -52,9 +49,9 @@ export function swarm(args) {
 const t3Version = async () => (await import("../swarm/frontend.mjs")).findT3().version;
 
 /**
- * The whole setup. `m` is what bin/mnm.mjs knows about the research skill, and `m.research` whether it was asked for;
- * `io` is the outside world, which tests replace.
- * Returns true when at least one of the two tools works now.
+ * The whole setup. `m` is what bin/mnm.mjs gives it: `cli`, how it is run, and `clean`, which takes away what the old research skill
+ * left and says so in a line (or null). `io` is the outside world, which tests replace.
+ * Returns true when the team of AIs works now.
  */
 export async function everything(m, io = {}) {
   const { person = !!(process.stdin.isTTY && process.stdout.isTTY), has = works, t3 = t3Version, node = process.version, team = swarm, get = command,
@@ -80,19 +77,11 @@ export async function everything(m, io = {}) {
     if (!found) missing.push(`${need.name}, for ${need.for}. ${cmd ? `Run: ${cmd}` : `Get it: ${need.page}`}`);
     return found;
   };
-  const python = m.research && (await check("python", () => atLeast(m.python(), 3, 9)));
   // Without Node 22 nobody can look for T3 Code, so then that isn't called missing.
   const app = (await check("node", () => atLeast(node, 22, 0))) && (await check("t3", t3));
   if (app) await check("git", () => has("git", "--version"));
 
-  let skill = false, notes = [];
-  if (!m.research) console.log(`Research skill: not added. It is deprecated; to add it anyway: ${m.cli} --research`);
-  else if (!m.agents.length) console.log("Research skill: skipped. There is no Claude Code, Codex, Gemini CLI, Cursor, Antigravity or OpenCode here yet.");
-  else if (python) {
-    console.log(`Adding the research skill to ${m.labels(m.agents)}`);
-    notes = m.install((line) => { if (line.includes("NOT registered")) console.log(`  ${line.replace("[ok] ", "")}`); });
-    skill = true;
-  }
+  try { const gone = m.clean?.(); if (gone) console.log(gone); } catch (e) { console.log(`The old research skill couldn't be taken away: ${e.message}. Try: ${m.cli} uninstall`); }
 
   const ready = !!app && team(["setup", "--no-steps"]);
 
@@ -100,12 +89,10 @@ export async function everything(m, io = {}) {
 
   if (missing.length) console.log(`\nStill missing:\n${missing.map((x) => `  - ${x}`).join("\n")}\nAfter that, run this again: ${m.cli}`);
   if (app && !ready) console.log(`\nThe team of AIs isn't set up yet. The message above says why. After that, run this again: ${m.cli}`);
-  for (const n of notes) console.log(`\nOnly the user can do this: ${n}`);
-  if (skill) console.log('\nMNM SKILL READY. Tell your agent: "Use mnm. <your question>". It asks the user which models may review, at first use.');
   if (ready) {
     console.log("");
     team(["steps", ...(person ? ["--wait"] : [])]);
   }
-  if (!skill && !ready) process.exitCode = 1;
-  return skill || ready;
+  if (!ready) process.exitCode = 1;
+  return ready;
 }

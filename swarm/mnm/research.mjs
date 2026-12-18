@@ -1,5 +1,5 @@
-// What the research skill wrote down about a project (.mnm/memory.jsonl, see skills/mnm/scripts/memory.py), as notes of the library:
-// measured findings, dead ends, open questions, sources. Only read here: the file stays the skill's own, and none of it is shared.
+// What an older MnM wrote down about a project (.mnm/memory.jsonl), as notes of the library: measured findings, dead ends,
+// open questions, sources. Only read here: the file stays as it is, and none of it is shared.
 import path from "node:path";
 import { jsonLines, readText } from "./files.mjs";
 import { flat, idOf } from "./notes.mjs";

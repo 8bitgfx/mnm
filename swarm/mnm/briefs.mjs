@@ -278,7 +278,7 @@ const WEIGH = "Weigh a result by what its test could show. A tiny test, such as 
 const OWN_COPY = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/. Don't commit, push, switch branches or touch other folders.";
 const TRY_IT = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/, so try things out there: a quick test beats an opinion. Don't commit, push, switch branches or touch other folders.";
 
-/** Tells the research skill's hook that this is one of the swarm's own AIs, and not the user asking for MnM. */
+/** Tells MnM's prompt hook (mention.mjs) that this is one of the swarm's own AIs, and not the user asking for MnM. */
 export const ours = (brief) => `[MnM swarm] ${brief}`;
 
 export const advise = ({ goal, left = [] }) => `You are the Lead of a small council. Settle this, so that someone can act on it today:

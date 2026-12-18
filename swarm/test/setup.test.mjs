@@ -150,12 +150,7 @@ test("an update with the quick panel: no build, kept aside, the pinned commit; a
   await assert.rejects(update(c), /doesn't start/);
   assert.deepEqual([[panelNow(), commit()], c.index(), news()], [before, "before", null]);
   c.did.length = 0; c.io.start = start;
-  const skill = (host) => path.join(os.homedir(), host, "skills/mnm/SKILL.md");
-  fs.mkdirSync(path.dirname(skill(".claude")), { recursive: true }); fs.writeFileSync(skill(".claude"), "old");
-  fs.mkdirSync(path.join(os.homedir(), ".codex"), { recursive: true });
   await update(c);
-  assert.match(fs.readFileSync(skill(".claude"), "utf8"), /^---\nname: mnm/, "the research skill is updated where it is");
-  assert.equal(fs.existsSync(skill(".codex")), false, "and added nowhere");
   assert.deepEqual(c.did, ["quick", "tools", "workflow", "ui"]);
   assert.deepEqual([commit(), c.index()], [{ commit: NEW, clean: true }, "before"]);
   assert.match(news(), /comes in by itself/);
@@ -239,28 +234,30 @@ test("one command sets up what fits, asks only a person, and says what is missin
   const run = async (io, m = {}) => {
     const did = [];
     said.length = 0;
-    const ok = await everything({ cli: "mnm", research: true, agents: ["codex"], labels: (x) => x.join(), python: () => "Python 3.12.1", install: () => (did.push("skill"), ["trust the hooks"]), ...m },
+    const ok = await everything({ cli: "mnm", clean: () => (did.push("clean"), "Took away the old research skill"), ...m },
     { person: false, has: () => true, t3: async () => "0.1.16", node: "v22.1.0", team: (args) => did.push(args.join(" ")), get: () => null, ask: () => assert.fail("asked an agent"), ...io });
     return { ok: !!ok, did, text: said.join("\n") };
   };
   const all = await run({});
-  assert.deepEqual(all.did, ["skill", "setup --no-steps", "steps"]);
-  const swarmOnly = await run({}, { research: false, python: () => assert.fail("Python is only for the research skill") });
-  assert.deepEqual([swarmOnly.ok, swarmOnly.did], [true, ["setup --no-steps", "steps"]], "the deprecated research skill only comes with --research");
-  assert.match(swarmOnly.text, /deprecated.*mnm --research/);
-  assert.match(all.text, /trust the hooks/); assert.doesNotMatch(all.text, /Still missing/); assert.match(all.text, /at first use/);
+  assert.deepEqual([all.ok, all.did], [true, ["clean", "setup --no-steps", "steps"]]);
+  assert.match(all.text, /Took away the old research skill/, "what the old skill left goes, in one line"); assert.doesNotMatch(all.text, /Still missing/);
+  const nothingLeft = await run({}, { clean: () => null });
+  assert.doesNotMatch(nothingLeft.text, /research/i, "and nothing is said when nothing was there");
+  const broken = await run({}, { clean: () => { throw new Error("locked"); } });
+  assert.deepEqual([broken.ok, broken.did], [true, ["setup --no-steps", "steps"]], "a leftover that can't go doesn't stop the setup");
+  assert.match(broken.text, /locked.*mnm uninstall/);
   const bare = await run({ t3: async () => null });
-  assert.deepEqual([bare.ok, bare.did], [true, ["skill"]]); assert.match(bare.text, /T3 Code, for .*https:\/\/t3\.codes/);
-  const old = await run({ node: "v18.0.0", t3: () => assert.fail("needs Node 22") }, { python: () => "Python 3.8.1" });
-  assert.deepEqual([old.ok, old.did], [false, []]); assert.match(old.text, /Node 22.*\n?/); assert.match(old.text, /Python 3\.9/);
+  assert.deepEqual([bare.ok, bare.did], [false, ["clean"]]); assert.match(bare.text, /T3 Code, for .*https:\/\/t3\.codes/);
+  const old = await run({ node: "v18.0.0", t3: () => assert.fail("needs Node 22") });
+  assert.deepEqual([old.ok, old.did], [false, ["clean"]]); assert.match(old.text, /Node 22.*\n?/);
 
   const answers = ["y"], cmds = [];
   let here = false;
   const person = await run({ person: true, get: (n) => `get ${n.name}`, ask: async () => answers.shift(), run: (c) => { cmds.push(c); here = true; }, t3: async () => (here ? "0.1.16" : null) });
   assert.deepEqual(cmds, ["get T3 Code"]);
-  assert.deepEqual(person.did, ["skill", "setup --no-steps", "steps --wait"]);
+  assert.deepEqual(person.did, ["clean", "setup --no-steps", "steps --wait"]);
   const no = await run({ person: true, get: () => "install it", ask: async () => "", run: () => assert.fail("installed without a yes"), t3: async () => null });
-  assert.deepEqual(no.did, ["skill"], "Enter installs nothing");
+  assert.deepEqual(no.did, ["clean"], "Enter installs nothing");
 }));
 
 test("what a missing program costs and the one way to get it", () => {

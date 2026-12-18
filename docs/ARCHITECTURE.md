@@ -1,17 +1,8 @@
 # How the repo is laid out
 
-Two tools that share a name and a goal, and no code at run time. Each can be changed without reading the other.
+MnM is the swarm: a team of AIs that plans, builds and checks a job in T3 Code's workflow engine. Node 22, TypeScript and React; it lives in `swarm/`, its tests in `swarm/test/` and `swarm/panel/panel.test.ts`, and the user guide is [SWARM.md](SWARM.md).
 
-| | Swarm | Research skill (deprecated, only on request) |
-| :--- | :--- | :--- |
-| Does | Plans, builds and checks a job with many AIs | Makes one agent's claims survive review |
-| Runs in | T3 Code's workflow engine | Claude Code, Codex, Gemini CLI, Cursor, Antigravity, OpenCode |
-| Written in | Node 22, TypeScript, React | Python 3.9+, standard library only |
-| Lives in | `swarm/` | `skills/mnm/` |
-| Tests | `swarm/test/`, `swarm/panel/panel.test.ts` | `tests/`, side by side with `python -m tests` |
-| User guide | [SWARM.md](SWARM.md) | [SKILL.md](../skills/mnm/SKILL.md), [HOSTS.md](HOSTS.md) |
-
-Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`), `bin/setup.mjs` (`mnm` without arguments: the swarm as far as it fits this computer; the research skill only with `--research`), `bin/bump.mjs` (`npm run bump` raises the version everywhere), `bin/lint.mjs` (`npm run lint`), `.github/workflows/ci.yml` (the checks on GitHub; [CI-esta](https://github.com/gigaverse-app/ci-esta) leaves out what already passed with the same files), `brand/` (logo, colours), `docs/`, `hooks/` and `.claude-plugin/` (the skill as a Claude Code plugin).
+Around it: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`; `uninstall` and every setup take away what the old research skill left: its copies, hooks and MCP server), `bin/setup.mjs` (`mnm` without arguments: the swarm as far as it fits this computer), `bin/bump.mjs` (`npm run bump` raises the version everywhere), `bin/lint.mjs` (`npm run lint`), `.github/workflows/ci.yml` (the checks on GitHub; [CI-esta](https://github.com/gigaverse-app/ci-esta) leaves out what already passed with the same files), `brand/` (logo, colours), `docs/`.
 
 ## I want to change...
 
@@ -52,14 +43,8 @@ Shared: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mj
 | how much of a hand-over or a message an agent reads | `NOTES_MOST`, `TOLD_MOST` and `cut` in `swarm/mnm/briefs.mjs`: whatever is cut says how many characters are missing |
 | what happens when a job ends while the panel is open | Which endings count and what the notification says: `swarm/panel/src/finish.ts`. The chime, the notification and when to ask for it: `celebrate.ts`. The confetti: `Party.tsx`, its CSS under "The finish" in `mnm.css`. The switches are `finish` in the panel's own store, `store.ts` |
 | how Settings is laid out | `swarm/panel/src/Settings.tsx` and `EveryRun.tsx`: most used open, the rest in folds. A new on/off setting is one `Toggle` line (`Choices.tsx`) |
-| what a research reviewer checks | `skills/mnm/agents/<role>.md` |
-| the rules for a field | `skills/mnm/domains/<field>/DOMAIN.md` |
-| a research check | `skills/mnm/scripts/checks.py`, or `audit.py` for ML data |
-| alarms during a long run | `skills/mnm/scripts/watchdog.py`, guide in `protocols/long-runs.md` |
-| what blocks a claim | `skills/mnm/scripts/ledger.py`, `guard.py` |
-| the research panel | `skills/mnm/scripts/panel/` (page), `chat_server.py` (server) |
 | what the one setup command checks, asks and says | `bin/setup.mjs`; the steps left for the user are `stepsLeft` in `swarm/setup.mjs` |
-| where the skill installs | `HOSTS` in `bin/mnm.mjs` |
+| what is taken away of the old research skill | `HOSTS` and `ENFORCE` in `bin/mnm.mjs` |
 
 ## Swarm
 
@@ -80,20 +65,20 @@ swarm/
 ├── panel/t3/         Puts the panel inside T3 Code
 ├── panel.html        Built from panel/src. Don't edit
 └── test/             fake-t3.mjs plays T3, fake-swarm.mjs plays the AIs, fake-npm.mjs runs a project's scripts without npm's start-up. shard.mjs runs the tests in
-                      pieces, side by side, below normal priority: a quarter of the cores at once, or MNM_TEST_JOBS (also for `python -m tests`). live.mjs joins
+                      pieces, side by side, below normal priority: a quarter of the cores at once, or MNM_TEST_JOBS. live.mjs joins
                       them to the real server, page and command line; browser.mjs clicks in the page. Test there what passes from one piece to another
 ```
 
 | `swarm/mnm/` | |
 | :--- | :--- |
 | The run | `decide` (plan mode), `talk` (messages to the team), `follow` (looking at a run from outside), `carry` (going on with a finished run), `explain` (the outcome in plain words), `spend` (tokens, context and what they are worth, for each model), `briefs` (prompts), `roles` (each role's one job, and who did another's), `lean` (hands builders `ponytail.md`, the original), `contract` (the parts of it one job needs), `sketch` (a project in numbers, for the Dispatcher), `team` (who will take part, for the panel), `userask` (what may be put to the user), `schemas` (shape of answers), `plan` (job order, contract, the one job of a straight build), `repo` (branches, merges), `runs` (event log, and where a build's time went), `notes` (notebook), `entries` (what a run writes in it), `share` (notes in the project's own repo), `rules` (the user's standing rules, kept in the notebook), `persist` (why something stopped and what to do), `able` (is there an AI for every role), `launch` (starts a run in T3 Code), `wake` (tells the agent that started it that it ended), `watch` (sets paused runs going again), `versions` (several versions of the workflow side by side in T3 Code) |
-| The library | `librarian` (a cheap model sums up long files and sorts notes, part of the workflow), `cards` (picks the files, checks and keeps the cards), `topics` (what is known, by subject), `research` (what the research skill found out, read only), `library` (finding, reading and suggesting, for agents and the panel), `shelf` (the word index and the ranking), `reading` (who was told or opened what), `thread` (what an agent wrote, opened and changed, from T3 Code's data) |
+| The library | `librarian` (a cheap model sums up long files and sorts notes, part of the workflow), `cards` (picks the files, checks and keeps the cards), `topics` (what is known, by subject), `research` (what an older MnM wrote in a project's `.mnm/memory.jsonl`, read only), `library` (finding, reading and suggesting, for agents and the panel), `shelf` (the word index and the ranking), `reading` (who was told or opened what), `thread` (what an agent wrote, opened and changed, from T3 Code's data) |
 | Checking | `gates` (the project's checks), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
 | Models | `router` (picks), `providers` (what is usable, quota), `local` (models on the user's own computer), `scores` and `benchmarks` (how good) |
 | Improving MnM | `improve` (the list of problems and wishes), `evolve` (when MnM rethinks itself, and the numbers of its last runs), `privacy` (the gate before anything becomes public), `scrub` (keys and folders out of a text) |
 | The user's agent | `mention` (the prompt hook: the first time a chat names MnM, load the skill), `hookup` (puts that hook and `/mnm` in, and takes them out) |
 | For the agents | `kit` (the commands), `code` (search), `elsewhere` (the user's other projects, for the Scout), `cite` (papers), `docs` and `packages` (libraries), `web`, `squeeze` (short output), `tools` (downloads) |
-| Basics | `config`, `firstrun` (what is still to set up), `files`, `words`, `scrub` (takes keys and folders out of text that leaves), `shell`, `t3` |
+| Basics | `config`, `vault.py` (API keys, kept safe by the operating system; Python 3.9+ standard library, the only Python in MnM), `firstrun` (what is still to set up), `files`, `words`, `scrub` (takes keys and folders out of text that leaves), `shell`, `t3` |
 
 Good to know before you edit:
 
@@ -106,47 +91,13 @@ Good to know before you edit:
 - **T3 Code reloads its window when its frontend's `index.html` changes.** A reload, not a restart: its server, chats and drafts and MnM's jobs go on. So an update leaves the new panel in `~/.mnm/t3-next`, and the panel puts it in place at the user's first pause (`panel/src/autoshow.ts`, or the "Show it now" button), or when T3 Code closes or opens. `t3-shown.json` and T3's `renderer-history.ndjson` (a `dom-ready` after it) tell `doctor` whether the window really reloaded.
 - **Three copies run on a computer:** the workflow in `~/.t3/workflows`, the server in `~/.mnm/app`, the panel inside T3 Code. `mnm swarm setup` updates all three, and nothing needs a restart of T3 Code: it reloads workflows when their folder changes, the server replaces itself, and the panel comes in as above. `update.mjs` runs that same setup by itself.
 
-## Research skill
-
-```text
-skills/mnm/
-├── SKILL.md          Where an agent starts: modes, team, how to work
-├── agents/           One prompt per reviewer
-├── protocols/        Loaded when a mode or stage starts
-├── domains/          Per field: rulers, usual mistakes, checks, tools
-├── references/       Config, model choice, documents that test a Referee
-└── scripts/          Runs without AI
-```
-
-| `scripts/` | |
-| :--- | :--- |
-| Checks | `audit` (ML data), `checks` (proofs, speed, statistics, counterexamples) |
-| A run that is going | `watchdog` (budget, crash, hang, spike, plateau; stages the user approves; side jobs) |
-| Records | `ledger` (runs, champions, alarms), `memory` (what is known), `chain` (tamper-evident lines), `jsonl`, `sessions` |
-| Reviews | `council` (runs the reviewers), `replies` (what a reply must contain), `packet` (what each role may see), `quoting` (text from others can't give orders) |
-| Research | `research` (token budget, competing hypotheses, crucial experiments, what to do next) |
-| Keeping to it | `guard` (host hooks), `mcp_server` (the one door for agents) |
-| Panel | `chat_server`, `panelpage` and `panel/`, `chat` (command line), `asks` (questions) |
-| Basics | `mnmconfig`, `vault` (API keys) |
-
-In a project it writes `.mnm/`: memory, receipts and chat.
-
-What holds it together:
-
-1. **Free in how to think, strict in what is claimed.** The agent picks the method; gates only apply to claims.
-2. **Use a field's own tools.** Lean, hyperfine and CrossHair do the work. MnM turns their output into a verdict.
-3. **Reviewers don't inherit the Builder's story.** A packet separates checked facts from assumptions.
-4. **Knowledge can be reopened.** Settled items say what would reopen them.
-5. **A check is tested first.** It counts only after it catches a planted mistake and passes a clean case.
-
 ## One place for each fact
 
 Link to it instead of writing it again.
 
 | | |
 | :--- | :--- |
-| Version | `package.json`. Also in `.claude-plugin/plugin.json`, `mcp_server.py` and the README badge; a test compares them |
+| Version | `package.json`. Also the README badge; a test compares them |
 | Settings of the swarm | `swarm/mnm/config.mjs` |
-| Config of the skill | `skills/mnm/references/setup.md` |
 | Events and server routes | [SWARM-API.md](SWARM-API.md) |
 | Colours, type, logo | `brand/BRAND.md` |

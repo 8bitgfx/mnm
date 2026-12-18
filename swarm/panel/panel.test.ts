@@ -19,7 +19,7 @@ import { computerIn, keepComputers, placeOf as computerPlace, showJob } from "./
 import { allJobs, byDay, chains, find, onTab, tabsOf } from "./src/joblist";
 import { inScope, scopeOf, threadIn, type Scope } from "./src/scope";
 import { restIn } from "./src/host";
-import { about, allows, LEVELS, plainList, providersInfo, SHOWN, shownOf, switchModel, toggleModel } from "./src/options";
+import { about, allows, LEVELS, providersInfo, SHOWN, shownOf, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { ago, atWork, clock, latest } from "./src/feed";
 import { doingNow } from "./src/Dial";
@@ -487,8 +487,7 @@ describe("the panel says what really happens", () => {
     assert.equal(openQuestions(reduceEvents([start, q({ state: "open", choice: undefined, timeout: "10 minutes" })]))[0]?.timeout, "10 minutes");
   });
 
-  it("gives research plain names, and says when it has none yet", () => {
-    assert.deepEqual(plainList(["gpt-*", "gone-1", "nobody-*", "gpt-a"], ["gpt-a", "gpt-b"]), ["gpt-a", "gpt-b", "gone-1"]);
+  it("knows when the reviewers were picked by plain name", () => {
     const first: FirstRun = { fresh: false, set: ["roles", "roles.council"], workflows: true, usage: [], scoresKey: false };
     const config = (reviewer: string[]) => ({ ...DEFAULTS, roles: { ...DEFAULTS.roles, reviewer } }) as SwarmConfig;
     const picked = { ...first, set: ["roles.reviewer"] };

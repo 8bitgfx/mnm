@@ -45,7 +45,7 @@ export function reviewersNow(config: SwarmConfig, usable: ReadonlyArray<ModelInf
   return [...new Set((config.roles.reviewer ?? config.roles.council).flatMap((p) => usable.filter((m) => allows([p], m)).map((m) => slug(m.id))))];
 }
 
-/** Research only reads reviewers that were picked, by plain name. */
+/** Whether the user picked the reviewers, each by its plain name. */
 export const reviewersPicked = (first: FirstRun, config: SwarmConfig) =>
   first.set.includes("roles.reviewer") && !(config.roles.reviewer ?? []).some((p) => p.includes("*"));
 

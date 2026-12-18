@@ -1,4 +1,4 @@
-// What the research skill found out is in the library too, and the Librarian sorts everything known into pages by subject.
+// What an older MnM found out (.mnm/memory.jsonl) is in the library too, and the Librarian sorts everything known into pages by subject.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { overview, read } from "../mnm/library.mjs";
@@ -13,7 +13,7 @@ const memory = (dir, rows) => write(dir, ".mnm/memory.jsonl", `${rows.map((r) =>
 const FOUND = Array.from({ length: 12 }, (_, i) => line(`m${10 + i}`, "discovery", `Cache size ${100 + i} gives ${40 + i}.5 ms on 20 repeats.`));
 const as = (dir, role) => { const r = { run: "r", me: keyOf("r", role) }; begins(dir, { ...r, who: role, as: role, had: [] }); return r; };
 
-test("what the research skill found out is in the library with its later history, for whoever plans or builds and not for judges", () => {
+test("what an older MnM found out is in the library with its later history, for whoever plans or builds and not for judges", () => {
   const dir = project();
   memory(dir, [line("m10", "discovery", "Caching halves the frame time, 41 to 20 ms.", { evidence: "runs/a.json" }), line("m11", "question", "Is disk enough?"), line("m12", "falsified", "Disk is as fast"), line("m13", "discovery", "Nine is best"), line("m14", "rule", "Always ask"),
     { op: "resolve", id: "m11", outcome: "No, 40 ms slower" }, { op: "retire", id: "m13", why: "the ruler was broken" }]);

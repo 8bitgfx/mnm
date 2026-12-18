@@ -32,7 +32,6 @@ const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>]
 /** Returns what takes it back. */
 async function install() {
   const helpers = Object.fromEntries(fs.readdirSync(path.join(SRC, "mnm")).map((f) => [f, path.join(SRC, "mnm", f)]));
-  helpers["vault.py"] = path.join(SRC, "../skills/mnm/scripts/vault.py");
   const back = await place(DIR, { flow: path.join(SRC, "mnm-swarm.ts"), helpers }, t3Async);
   console.log(`MNM SWARM INSTALLED (${DIR})`);
   return back;
