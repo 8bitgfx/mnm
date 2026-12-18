@@ -7,12 +7,13 @@ import { modelName } from "./brands";
 import { Group } from "./Choices";
 import { Fold } from "./Fold";
 import { folderName, useHost } from "./host";
-import { bodyOf, endName, groupsOf, kindName, linksOf, search, type End, type Entry } from "./shelf";
+import { Md } from "./Md";
+import { bodyOf, endName, endsOf, groupsOf, kindAbout, kindName, linksOf, search, type End, type Entry } from "./shelf";
 import { showRun } from "./live";
 import { when } from "./plain";
 import { Sheet } from "./Sheet";
 import { useInspectorData, useInspectorUi } from "./store";
-import { AiLogo, Long } from "./ui";
+import { AiLogo } from "./ui";
 import { useMountEffect } from "./useMountEffect";
 
 const NEWEST = 5, FIRST = 12;
@@ -59,6 +60,7 @@ function One({ e, all, project, onPick, onClose, onRun }: { e: Entry; all: Reado
   return (
     <Sheet title={kindName(e)} onClose={onClose}>
       <p className="m-lib-title">{e.text}</p>
+      <p className="m-sub m-lib-about">{kindAbout(e)}</p>
       <div className="m-lib-who">
         {e.model ? <AiLogo model={e.model} size={26} /> : null}
         <span>{[e.model ? modelName(e.model) : "", e.by.replace(/^(the|a) /, (w) => w.charAt(0).toUpperCase() + w.slice(1)), when(e.at)].filter(Boolean).join(" · ")}</span>
@@ -73,7 +75,7 @@ function One({ e, all, project, onPick, onClose, onRun }: { e: Entry; all: Reado
       {e.shared ? <p className="m-sub">From somebody else who works on this project.</p> : null}
       {body ? (
         <section className="m-card m-lib-body">
-          <Long lines={16}>{body}</Long>
+          <Md text={body} short />
         </section>
       ) : null}
       {e.files.length ? (
@@ -110,6 +112,32 @@ function One({ e, all, project, onPick, onClose, onRun }: { e: Entry; all: Reado
   );
 }
 
+const KEY: Record<End, string> = { works: "worked", less: "less than hoped", failed: "didn't work", open: "still open", thin: "too small a test to say" };
+const TONE: Record<End, string> = { works: "var(--m-green)", less: "var(--m-orange)", failed: "var(--m-red)", open: "var(--m-dim)", thin: "var(--m-on)" };
+/** How the tries in it ended, as one bar with a key. */
+function Ends({ entries }: { entries: ReadonlyArray<Entry> }) {
+  const ends = endsOf(entries), all = ends.reduce((a, x) => a + x.n, 0);
+  if (!all) return null;
+  return (
+    <figure className="m-ends">
+      <svg viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label={ends.map((x) => `${x.n} ${KEY[x.end]}`).join(", ")}>
+        {ends.map((x, i) => {
+          const at = ends.slice(0, i).reduce((a, y) => a + y.n, 0);
+          return <rect key={x.end} x={(at / all) * 100} width={(x.n / all) * 100} height={8} fill={TONE[x.end]} />;
+        })}
+      </svg>
+      <figcaption>
+        {ends.map((x) => (
+          <span key={x.end}>
+            <i style={{ background: TONE[x.end] }} />
+            {`${x.n} ${KEY[x.end]}`}
+          </span>
+        ))}
+      </figcaption>
+    </figure>
+  );
+}
+
 export interface Shown {
   readonly project: string;
   readonly entries: ReadonlyArray<Entry>;
@@ -122,6 +150,8 @@ export function Library({ shown: { entries, project }, onClose }: { shown: Shown
   return (
     <>
       <Sheet title="Library" full onClose={onClose}>
+        <p className="m-sub m-lib-intro">{`What the AIs learned about ${folderName(project)} in earlier jobs: what worked, what didn't and what is still open. Every new job reads it first, so nobody walks into the same dead end twice.`}</p>
+        <Ends entries={entries} />
         <label className="m-box m-find">
           <SearchIcon aria-hidden />
           <input type="text" aria-label="Search the library" placeholder={`Search ${folderName(project)}`} value={words} onChange={(e) => setWords(e.target.value)} />

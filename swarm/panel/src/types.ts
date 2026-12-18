@@ -127,6 +127,13 @@ export interface GateResult {
   /** The end of what it printed. */
   readonly said?: string;
   readonly failing?: ReadonlyArray<string>;
+  /** How many tests passed and failed, where the test runner says so. */
+  readonly counts?: { readonly passed: number; readonly failed: number };
+  /** Hidden tests a Judge ruled wrong, so they don't count against the work. */
+  readonly excused?: ReadonlyArray<string>;
+  /** Passed in the round before on the same files, so it didn't run again. */
+  readonly reused?: boolean;
+  readonly skipped?: number;
 }
 export interface GateEvent extends Base {
   readonly type: "gate";

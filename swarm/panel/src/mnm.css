@@ -577,3 +577,49 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-set-folds .m-more .m-list { margin: 0 -16px; background: none; }
 .m-set-folds .m-more > .m-note { margin: 0 0 6px; }
 .m-set-folds .m-more .m-group:first-child { margin-top: 4px !important; }
+
+/* Checks, what didn't work, steps and the library, in plain words (Proof.tsx, Trouble.tsx, Charts.tsx, Md.tsx) */
+.m-proof-top { display: flex; align-items: flex-end; gap: 16px; padding: 2px 0 10px; border-bottom: 1px solid var(--m-line); margin-bottom: 4px; }
+.m-proof-top > p { flex: 1; font-size: 14px; }
+.m-proof-top figure { margin: 0; text-align: center; }
+.m-proof-top figcaption, .m-rounds text { font-size: 11px; fill: var(--m-dim); color: var(--m-dim); }
+.m-kind-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; }
+.m-kind-head span { font-size: 14px; color: var(--m-dim); }
+.m-bar { display: block; width: 100%; height: 6px; margin: 7px 0 2px; }
+.m-kind-rounds { display: flex; align-items: center; gap: 8px; margin-top: 6px !important; }
+.m-kind-rounds small { display: inline !important; }
+.m-strip { flex: none; display: block; }
+.m-proof { margin-top: 6px; }
+.m-proof > p, .m-trouble > p { margin-top: 6px !important; font-size: 14px; }
+.m-names { margin: 4px 0 0 !important; padding: 0 0 0 18px !important; font-size: 14px; }
+.m-names li { padding: 2px 0; overflow-wrap: anywhere; }
+.m-names li[data-bad] { color: var(--m-red); }
+.m-names small { display: block; font-size: 12px; color: var(--m-dim); }
+.m-dim { color: var(--m-dim); }
+.m-tech { margin-top: 8px; }
+.m-tech summary { cursor: pointer; font-size: 12px; color: var(--m-dim); }
+.m-tech pre { max-height: 180px; margin: 6px 0 0; padding: 8px 10px; overflow: auto; border-radius: var(--m-r-in); background: var(--m-fill); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.m-parts { margin: 4px 0 0 !important; padding: 0 !important; list-style: none; }
+.m-parts li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 14px; }
+.m-trouble-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.m-fixed { flex: none; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--m-green) 16%, transparent); color: var(--m-green); font-size: 12px; font-weight: 500; }
+.m-md { font-size: 14px; overflow-wrap: anywhere; }
+.m-md.cut { max-height: 12em; overflow: hidden; mask-image: linear-gradient(#000 70%, transparent); }
+.m-md > * { margin: 6px 0 0 !important; }
+.m-md-head { font-weight: 600; }
+.m-md ul, .m-md ol { padding-left: 18px !important; }
+.m-md code { padding: 0 3px; border-radius: 3px; background: var(--m-fill); font-size: 12.5px; }
+.m-md pre { padding: 8px 10px; overflow: auto; border-radius: var(--m-r-in); background: var(--m-fill); font-size: 12px; white-space: pre-wrap; }
+.m-stepline { flex: 1; min-width: 0; }
+.m-stepline > summary { cursor: pointer; list-style: none; overflow-wrap: anywhere; }
+.m-stepline > summary::-webkit-details-marker { display: none; }
+.m-stepline > small { margin-top: 3px; }
+.m-lib-intro { margin-bottom: 10px !important; font-size: 14px; }
+.m-lib-about { margin: -8px 0 8px !important; font-size: 14px; }
+.m-ends { margin: 0 0 14px; }
+.m-ends svg { display: block; width: 100%; height: 8px; border-radius: 4px; }
+.m-ends figcaption { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 13px; color: var(--m-dim); }
+.m-ends i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; }
+.m-stepline > summary::after { content: " \203A"; color: var(--m-dim); }
+.m-lines .m-names li { display: list-item; padding: 2px 0; }
+.m-proof > p { font-weight: 400; }
