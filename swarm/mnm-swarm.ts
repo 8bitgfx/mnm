@@ -32,12 +32,14 @@ import { subjects } from "./mnm/topics.mjs";
 import { librarian } from "./mnm/librarian.mjs";
 import { part, strayed } from "./mnm/roles.mjs";
 import { rules as standingRules, spoken } from "./mnm/rules.mjs";
-import { explain, explainLater, outcomeOf } from "./mnm/explain.mjs";
+import { explain, explainLater, outcomeOf, workOf } from "./mnm/explain.mjs";
 import { readText } from "./mnm/files.mjs";
+import { look } from "./mnm/follow.mjs";
 import { board, forget, note, once, took, version } from "./mnm/runs.mjs";
 import * as Shape from "./mnm/schemas.mjs";
 import { FIRST, FOLDER, folder, isOn, share } from "./mnm/share.mjs";
 import { loadBenchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
+import { finalReport, partReport, stepReport } from "./mnm/showtell.mjs";
 import { sketch } from "./mnm/sketch.mjs";
 import { expected, notComing } from "./mnm/team.mjs";
 import { t3Async } from "./mnm/t3.mjs";
@@ -93,7 +95,10 @@ const swarm = Effect.fn(function* (payload, run) {
     const known = book.split("\n").filter(Boolean);
     if (known.length || found.length) log({ type: "recall", who, notes: known, found });
   };
-  const phase = (name, plain, more = {}) => code(`phase ${name}`, async () => log({ type: "phase", phase: name, plain, ...more }));
+  const phase = (name, plain, more = {}) => code(`phase ${name}`, async () => {
+    await stepReport(id);
+    log({ type: "phase", phase: name, plain, ...more });
+  });
   yield* title(`MnM: ${goal.split("\n")[0].slice(0, 80)}`);
 
   const start = yield* code("start", async () => {
@@ -106,7 +111,7 @@ const swarm = Effect.fn(function* (payload, run) {
     N.write(repo.root, { kind: "goal", text: goal, by: byAgent ? "the user's agent" : "the user", run: id, proven: !byAgent });
     const d = detect(repo.main.dir);
     log({
-      type: "start", goal, version: version(), mode: config.mode, ...(straight && { straight: true }), project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id, ...(payload.wake && { wake: payload.wake }), ...(payload.thread && { thread: payload.thread }),
+      type: "start", goal, version: version(), mode: config.mode, ...(straight && { straight: true }), ...(config.showAndTell && { showAndTell: true }), project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id, ...(payload.wake && { wake: payload.wake }), ...(payload.thread && { thread: payload.thread }),
       // The stages this run will go through, so that progress counts real ones. Straight to build asks nothing.
       steps: planning ? ["questions", "plan", "review"] : [...(straight ? [] : ["questions"]), "plan", "build", "join", "test", ...(config.review ? ["review"] : [])],
       // Who will take part, so that the panel seats them from the start and nobody wonders where they are.
@@ -506,8 +511,14 @@ const swarm = Effect.fn(function* (payload, run) {
   /** Reads for everybody who comes later, next to the real work. Never holds anything up for long, and a small job has too little to read. */
   const reading = librarian({ run: id, goal, root, dir: main.dir, project: home, workspace: copyOf(main.branch), code,
     pick: (name) => code(name, async () => choose(await ranked(config, "worker", "medium", [], [], undefined, "plain")) ?? null) });
-  /** How it ended, so that anybody gets it. Null when the user turned that off or no AI is free. */
-  const simply = (end) => (config.simple ? explain({ run: id, goal, project: home, outcome: outcomeOf(end), code, pick: pickExplainer(config, code) }) : Effect.succeed(null));
+  /** How it ended, so that anybody gets it. One call does for the outcome and the report. Null when the user doesn't want the outcome in plain words or no AI is free. */
+  const simply = Effect.fn(function* (end) {
+    const { simple, showAndTell: report } = config;
+    if (!simple && !report) return null;
+    const work = report && !end.answer ? yield* code("work done", async () => workOf(look(id).events)) : null;
+    const said = yield* explain({ run: id, goal, project: home, outcome: outcomeOf(end, work), code, pick: pickExplainer(config, code), report, only: !simple });
+    return simple ? said : null;
+  });
 
   if (config.mode === "plan") {
     const out = yield* decide({ goal, id, start, code, log, phase, read, talk, challenge, jot, dispatch, simply, others, reading });
@@ -603,7 +614,9 @@ const swarm = Effect.fn(function* (payload, run) {
       };
       log({ type: "phase", phase: "done", plain: "Finished." });
       jot({ kind: "result", text: `Nothing to build: ${plan.summary}`, why: clip(plan.already ?? nothing), by: second?.real ? "the Reviewer" : "the Lead", proven: !!second?.real, model: lead.m.id, from: [asked] });
-      log({ type: "end", ...out, idle: true, plain: ok ? `Nothing had to be built. ${simple?.answer ?? plan.summary}` : "Nothing was built, and the team doesn't agree that this is right. See below." });
+      const end = { ...out, idle: true, plain: ok ? `Nothing had to be built. ${simple?.answer ?? plan.summary}` : "Nothing was built, and the team doesn't agree that this is right. See below." };
+      await finalReport(id, end);
+      log({ type: "end", ...end });
       await R.close(root, id);
       await R.drop(root, main.branch);
       await R.drop(root, R.startOf(id));
@@ -680,7 +693,7 @@ const swarm = Effect.fn(function* (payload, run) {
 
   /** One part: its manager splits it unless the Lead already did, a team builds it, and the manager checks it once. */
   const lane = Effect.fn(function* (l) {
-    const target = yield* code(`branch ${l.id}`, () => R.branch(root, id, l.id, main.branch));
+    const target = yield* code(`branch ${l.id}`, async () => ({ ...await R.branch(root, id, l.id, main.branch), since: Date.now() }));
     const who = `${l.title} manager`, others = lanes.filter((x) => x.id !== l.id).map((x) => `${x.id} (${x.title}): ${x.goal}`);
     let tasks = l.tasks, boss = null;
     if (!tasks.length) {
@@ -759,7 +772,11 @@ const swarm = Effect.fn(function* (payload, run) {
 
   /** Returns every part's results, and what is still missing after another try. */
   const assemble = Effect.gen(function* () {
-    const built = yield* all(lanes.map(lane)), gaps = [];
+    const built = yield* all(lanes.map((l) => Effect.gen(function* () {
+      const b = yield* lane(l);
+      if (lanes.length > 1) yield* code(`report ${l.id}`, () => partReport(id, { id: l.id, title: l.title, since: b.target.since }));
+      return b;
+    }))), gaps = [];
     yield* phase("join", "Putting the parts together.");
     for (const [i, b] of built.entries()) {
       const l = lanes[i];
@@ -1106,6 +1123,7 @@ const swarm = Effect.fn(function* (payload, run) {
       notes.push("Your own folder changed during this run. If that wasn't you, look at it with git status.");
     }
     if (await R.addCi(main.dir)) notes.push("Added a CI file that runs the same checks on GitHub.");
+    const files = (await R.changedFiles(main.dir, start.base).catch(() => [])).slice(0, 200);
     const out = {
       branch: main.branch, ok, summary: plan.summary, size: await R.stat(main.dir, start.base),
       checks: g.results, unfinished, openFindings: open, notes, unproven,
@@ -1127,7 +1145,9 @@ const swarm = Effect.fn(function* (payload, run) {
     try { const first = folder(main.dir) === "none"; if (share(root, main.dir, id)) { await R.commitNotes(main.dir); if (first) out.notes.push(FIRST); } } catch (e) { out.notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
 
     const done = unproven.length ? "Done, but it could not be fully checked." : "Done, and it passed every check.";
-    log({ type: "end", ...out, took: took(id), plain: ok ? `${done} ${simple?.answer ?? plan.summary}` : "Finished, but not everything works. See what is left below." });
+    const endEvent = { ...out, files, took: took(id), plain: ok ? `${done} ${simple?.answer ?? plan.summary}` : "Finished, but not everything works. See what is left below." };
+    await finalReport(id, endEvent);
+    log({ type: "end", ...endEvent });
     await R.close(root, id);
     await R.drop(root, R.startOf(id));
     return out;
@@ -1144,10 +1164,12 @@ const onEnd = (payload, end) => io(async () => {
   forget(end.id);
   const id = runName(end.id), summary = end.reason ?? end.outcome;
   if (end.outcome === "completed") return wake(payload.wake, id);
-  note(id, {
-    type: "end", branch: "", ok: false, outcome: end.outcome, summary, size: "", checks: [], unfinished: [], droppedTests: [], openFindings: [], notes: [], unproven: [],
+  const stopped = {
+    branch: "", ok: false, outcome: end.outcome, summary, size: "", checks: [], unfinished: [], droppedTests: [], openFindings: [], notes: [], unproven: [],
     plain: `Stopped before it was finished. ${summary}`,
-  });
+  };
+  await finalReport(id, stopped);
+  note(id, { type: "end", ...stopped });
   await wake(payload.wake, id);
   await R.close(payload.project, id);
   await R.drop(payload.project, R.startOf(id));

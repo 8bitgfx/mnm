@@ -43,3 +43,25 @@ test("a run that ended before can be explained from the panel, into its own log"
   const later = await swarm({ explain: () => simple }, {}, { dir: first.dir, payload: input }).catch((e) => e);
   assert.deepEqual(of(run).map((e) => e.answer), [simple.answer], String(later));
 });
+
+test("workOf takes the last plan's parts and up to 20 finished or failed jobs with clipped text, and outcomeOf skips it in plan mode", async () => {
+  const { install } = await import("./fake-t3.mjs");
+  install({ agents: () => ({}) });
+  const { outcomeOf, workOf } = await import("../mnm/explain.mjs");
+  const long = "x".repeat(700);
+  const events = [
+    { type: "plan", lanes: [{ id: "1-old", title: "Old", goal: "g0" }] },
+    { type: "plan", lanes: [{ id: "1-a", title: "Part A", goal: "Build A" }, { id: "2-b", title: "Part B", goal: "Build B" }] },
+    { type: "job", job: "j0", label: "Still working", state: "working", text: "busy" },
+    { type: "job", job: "j1", label: "Job 1", state: "working", text: "" },
+    { type: "job", job: "j1", label: "Job 1", state: "done", text: long },
+    ...Array.from({ length: 22 }, (_, i) => ({ type: "job", job: `k${i}`, label: `K${i}`, state: i % 2 ? "failed" : "done", text: `text ${i}` })),
+  ];
+  const work = workOf(events);
+  assert.deepEqual(work.parts, [{ title: "Part A", goal: "Build A" }, { title: "Part B", goal: "Build B" }]);
+  assert.equal(work.jobs.length, 20);
+  assert.deepEqual(work.jobs[0], { label: "Job 1", ok: true, said: "x".repeat(600) });
+  assert.ok(!work.jobs.some((j) => j.label === "Still working"));
+  assert.equal(outcomeOf({ summary: "s", ok: true, checks: [], unfinished: [], openFindings: [], unproven: [] }, work).work, work);
+  assert.equal(outcomeOf({ answer: { decision: "d", why: "w", claims: [], rejected: [], unsure: [], next: [] }, unproven: [] }, work).work, undefined);
+});
