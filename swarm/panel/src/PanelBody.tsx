@@ -16,6 +16,8 @@ import { Jobs } from "./Jobs";
 import { same, useJobs } from "./joblist";
 import { Library, LibraryDoor, type Shown } from "./Library";
 import { refreshFirstRun } from "./live";
+// With its ending: without it, Windows takes report.ts.
+import { ReportDoor, ReportSheet } from "./Report.tsx";
 import { milestones, progress } from "./milestones";
 import { More } from "./More";
 import { Party } from "./Party";
@@ -36,7 +38,7 @@ import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { Copy, Long, Ring } from "./ui";
 import { UpdateNews } from "./Version";
 
-type Open = "chat" | "details" | "settings" | "history" | "issues" | "project" | "stop" | Orb | { readonly crew: string } | null;
+type Open = "chat" | "details" | "settings" | "history" | "issues" | "project" | "stop" | Orb | { readonly crew: string } | { readonly reportOf: string } | null;
 
 const WAKE = "npx -y github:8bitgfx/mnm swarm ui --background";
 
@@ -185,6 +187,7 @@ function Body() {
                 <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} />
               </Guard>
             </div>
+            <ReportDoor reports={run.reports} onOpen={() => setSheet({ reportOf: runId })} />
           </div>
         ) : !down && !off && !begins && !loading && !runId ? (
           <>
@@ -205,8 +208,10 @@ function Body() {
           }}
         />
       ) : null}
-      <Guard key={typeof sheet === "string" ? sheet : sheet && ("key" in sheet ? sheet.key : `crew ${sheet.crew}`)} onClose={close}>
+      <Guard key={typeof sheet === "string" ? sheet : sheet && ("key" in sheet ? sheet.key : "crew" in sheet ? `crew ${sheet.crew}` : `report ${sheet.reportOf}`)} onClose={close}>
       {sheet === "details" ? <Details key={runId} run={run} runId={runId} events={events} onClose={close} /> : null}
+      {/* It stays on its own run when a newer one takes the screen. */}
+      {sheet && typeof sheet === "object" && "reportOf" in sheet ? <ReportSheet runId={sheet.reportOf} reports={sheet.reportOf === runId ? run.reports : []} onClose={close} /> : null}
       {sheet === "history" ? <History onClose={close} /> : null}
       {sheet === "chat" ? <Chat run={run} runId={runId} events={events} onClose={close} /> : null}
       {sheet === "stop" && runId && isRunning(run) ? <Stop runId={runId} goal={run.goal} onClose={close} /> : null}
