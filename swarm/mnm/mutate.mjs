@@ -1,8 +1,10 @@
 // Do the tests notice anything? Flips one operator on a changed line and runs them again. If they still pass, nothing checks that line.
 import fs from "node:fs";
 import path from "node:path";
+import { capCommand } from "./cap.mjs";
 import { detect, isTest } from "./gates.mjs";
 import { git, sh } from "./shell.mjs";
+import { inTurn } from "./slots.mjs";
 
 const FLIPS = [
   [/ >= /, " > "], [/ <= /, " < "], [/ > /, " >= "], [/ < /, " <= "],
@@ -46,10 +48,17 @@ export async function survivors(dir, base, extra = [], { tries = 16, budget = 45
   const cmds = [...detect(dir).checks.filter((c) => c.name === "test"), ...extra].map((c) => c.cmd);
   const all = flips(await git(dir, "diff", "-U0", `${base}..HEAD`));
   if (!cmds.length || !all.length) return [];
+  return inTurn(() => tryAll(dir, cmds, all, tries, budget)); // one turn for all of it: the clock below must not count waiting
+}
+
+async function tryAll(dir, cmds, all, tries, budget) {
   await git(dir, "checkout", "-q", "--", "."); // in case an earlier try was cut off halfway
   const t0 = Date.now();
   const passes = async (timeout) => {
-    for (const c of cmds) if (!(await sh(c, dir, { timeout })).ok) return false;
+    for (const c of cmds) {
+      const capped = capCommand(c, dir);
+      if (!(await sh(capped.cmd, dir, { timeout, env: capped.env })).ok) return false;
+    }
     return true;
   };
   if (!(await passes(budget / 4))) return [];

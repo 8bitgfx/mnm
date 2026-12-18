@@ -1,37 +1,114 @@
-// A limit on heavy checks across every run on this computer, so that several jobs don't run their test suites at once.
+// A limit on heavy checks across every run on this computer: so many at once, with CPU and memory kept free for the user.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { home } from "./config.mjs";
 
+export const MIN_FREE_RATIO = 0.25; // of the memory, which stays free
+export const MIN_CPU_HEADROOM = 0.2; // of the CPU, which no check reserves
+export const DEFAULT_CPU_PER_CHECK = 0.4;
+export const MEM_PER_CHECK_RATIO = 0.1;
+export const MAX_MEM_PER_CHECK = 4 * 1024 ** 3;
+export const DEFAULT_COOLDOWN_MS = 3000; // between two starts, so that the first one's memory shows before the next is let in
+
 /** How many checks may run at once on this computer. A test suite often fills every core by itself. MNM_CHECKS overrides it. */
-export const most = () => Math.max(1, Number(process.env.MNM_CHECKS) || 2);
+export const most = () => Math.max(1, Math.floor(Number(process.env.MNM_CHECKS)) || 2);
+
+/** Milliseconds between two starts. MNM_SLOT_COOLDOWN overrides it, and "0" means none. */
+export function cooldownMs() {
+  const raw = process.env.MNM_SLOT_COOLDOWN?.trim(), ms = Number(raw);
+  return raw && Number.isFinite(ms) && ms >= 0 ? Math.floor(ms) : DEFAULT_COOLDOWN_MS;
+}
+
+/** MNM_HEADROOM=0 leaves only the number of checks and the cooldown. */
+export const headroomOn = () => process.env.MNM_HEADROOM !== "0";
+
+/** What one check reserves (cpu, mem) and what all of them together must leave (minFree) or stay under (maxCpu). */
+export function budget({ totalMem = os.totalmem(), cores = os.availableParallelism() } = {}) {
+  const total = Math.max(0, totalMem);
+  return {
+    cpu: Math.max(DEFAULT_CPU_PER_CHECK, 1 / Math.max(1, cores)),
+    mem: Math.min(MAX_MEM_PER_CHECK, Math.round(total * MEM_PER_CHECK_RATIO)),
+    minFree: Math.round(total * MIN_FREE_RATIO),
+    maxCpu: 1 - MIN_CPU_HEADROOM,
+  };
+}
+
+/** May one more check start beside `active` others? By what is reserved, never by how busy the CPU is this instant. One may always run. */
+export function canAdmit({
+  active = 0, limit = most(), freeMem = os.freemem(), totalMem = os.totalmem(), cores = os.availableParallelism(), sinceLaunch = Infinity,
+  cooldown = cooldownMs(), headroom = headroomOn(), cpuBudget, memBudget, minFreeRatio = MIN_FREE_RATIO, minCpuHeadroom = MIN_CPU_HEADROOM,
+} = {}) {
+  if (active <= 0) return { ok: true, reason: "first" };
+  if (active >= limit) return { ok: false, reason: "slots" };
+  if (cooldown > 0 && sinceLaunch < cooldown) return { ok: false, reason: "cooldown" };
+  if (headroom) {
+    const b = budget({ totalMem, cores }), floor = Math.round(Math.max(0, totalMem) * minFreeRatio);
+    if ((active + 1) * (cpuBudget ?? b.cpu) > 1 - minCpuHeadroom + 1e-9) return { ok: false, reason: "cpu" };
+    if (totalMem > 0 && freeMem - (active + 1) * (memBudget ?? b.mem) < floor) return { ok: false, reason: "memory" };
+  }
+  return { ok: true, reason: "ok" };
+}
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 
-/** Takes a free place, or null. A place whose owner has died is free. */
-function take(dir, n) {
-  for (let i = 0; i < n; i++) {
-    const at = path.join(dir, String(i));
+/** The places in use, and when the newest was taken. A place whose owner has died is freed first. */
+function look(dir) {
+  const used = new Set();
+  let newest = 0;
+  for (const name of fs.readdirSync(dir).filter((f) => /^\d+$/.test(f))) {
+    const at = path.join(dir, name);
     try {
-      fs.writeFileSync(at, String(process.pid), { flag: "wx" });
-      return at;
-    } catch {
-      const pid = Number(fs.readFileSync(at, "utf8").trim() || 0);
-      if (pid && pid !== process.pid && !alive(pid)) { fs.rmSync(at, { force: true }); i--; }
+      const pid = Number(fs.readFileSync(at, "utf8").trim());
+      if (pid && pid !== process.pid && !alive(pid)) { fs.rmSync(at, { force: true }); continue; }
+      newest = Math.max(newest, fs.statSync(at).mtimeMs);
+    } catch (e) {
+      if (e.code === "ENOENT") continue; // given back while we looked
     }
+    used.add(Number(name));
   }
-  return null;
+  return { used, newest };
 }
 
-/** Runs `job` once a place is free and gives the place back after. `wait` is told once that it waits. Tests look more often, with MNM_SLOT_WAIT. */
-export async function inTurn(job, { wait, every = Number(process.env.MNM_SLOT_WAIT) || 1000 } = {}) {
-  const dir = path.join(home(), "slots");
+const readLast = (file) => { try { return Number(fs.readFileSync(file, "utf8")) || 0; } catch { return 0; } };
+
+/**
+ * Runs `job` once there is room for it (canAdmit) and gives its place back after. `wait` is told once that it waits. Tests look
+ * more often, with MNM_SLOT_WAIT. In slots/ is one file per check, named by number and holding only a pid: older versions of MnM
+ * that still run read them too. So the time of the last start, for the cooldown, is beside it in slots.last.
+ */
+export async function inTurn(job, {
+  wait, every = Math.max(1, Number(process.env.MNM_SLOT_WAIT) || 1000), cooldown = cooldownMs(), headroom = headroomOn(), limit = most(),
+  mem = () => ({ free: os.freemem(), total: os.totalmem() }), cores = os.availableParallelism(), now = Date.now, ...budgets
+} = {}) {
+  const dir = path.join(home(), "slots"), lastFile = path.join(home(), "slots.last");
   fs.mkdirSync(dir, { recursive: true });
-  let at = take(dir, most()), told = false;
+  let at, told = false, refused = 0;
   while (!at) {
-    if (!told) { told = true; wait?.(); }
+    const { used, newest } = look(dir), time = now();
+    // Another process may have taken its place and not yet written slots.last. A test's own clock can't be compared with file times.
+    const last = Math.max(readLast(lastFile), now === Date.now ? newest : 0);
+    const { free: freeMem, total: totalMem } = mem();
+    const { ok } = canAdmit({
+      ...budgets, active: used.size, limit, freeMem, totalMem, cores: typeof cores === "function" ? cores() : cores, cooldown, headroom,
+      sinceLaunch: last <= 0 || last > time + 5000 ? Infinity : Math.max(0, time - last), // a time in the future: the clock was set back
+    });
+    if (ok) {
+      let i = 0;
+      while (used.has(i)) i++;
+      const place = path.join(dir, String(i));
+      try {
+        fs.writeFileSync(place, String(process.pid), { flag: "wx" });
+        at = place;
+        try { fs.writeFileSync(lastFile, String(time)); } catch {} // the file's own time still tells the others
+        break;
+      } catch (e) {
+        if (e.code === "EEXIST") continue; // somebody was quicker: count again
+        // Windows says this for a moment about a file that is just being deleted. If it stays, the folder can't be written.
+        if (!["EPERM", "EACCES", "EBUSY"].includes(e.code) || ++refused > 20) throw e;
+      }
+    } else if (!told) { told = true; wait?.(); }
     await new Promise((r) => setTimeout(r, every));
-    at = take(dir, most());
   }
   try { return await job(); } finally { fs.rmSync(at, { force: true }); }
 }

@@ -10,6 +10,8 @@ export const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 
 process.env.MNM_HOME = path.join(tmp, "home");
 process.env.MNM_T3_CACHES = path.join(tmp, "caches");
 process.env.MNM_CHECKS ??= "64"; // stand-in runs are timed without the limit on checks across jobs
+process.env.MNM_HEADROOM ??= "0"; // and without waiting for free CPU and memory
+process.env.MNM_SLOT_COOLDOWN ??= "0";
 process.env.MNM_T3 = path.join(import.meta.dirname, "fake-cli.mjs"); // so that no test ever reaches the real T3 Code
 fs.mkdirSync(process.env.MNM_T3_CACHES, { recursive: true });
 // npm only to run a project's scripts takes a second of start-up for each check: fake-npm.mjs does the same at once.

@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { capCommand } from "./cap.mjs";
 import { home } from "./config.mjs";
 import { parseJson, readText, sweep } from "./files.mjs";
 import { git, sh } from "./shell.mjs";
@@ -279,13 +280,15 @@ async function proven(dir, cmd) {
  * commands that passed on these very files a moment ago: they aren't run again, and leave no result.
  * The checks run side by side, as they don't depend on each other: a gate takes as long as its slowest check, not their
  * sum. Only `first` and a build go before the others, alone: the tests may need what the build makes. Across all jobs on
- * this computer only a few checks run at once (slots.mjs), so several jobs don't pin the CPU together.
+ * this computer only a few checks and installs run at once (slots.mjs), each with its test runner capped (cap.mjs), so several
+ * jobs don't pin the CPU together.
  */
 export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, most = 45 * 60000, tell, skip = [], wrong = [], passed = [] } = {}) {
   const { checks: all, setup } = detect(dir), checks = only ? [] : all.filter((c) => !skip.includes(c.name));
   for (const s of setup) {
     if (s.unless && has(dir, s.unless)) continue;
-    const r = await sh(s.cmd, path.join(dir, s.at ?? ""), { timeout });
+    // Looked at again once it is its turn: somebody else may have installed it meanwhile.
+    const r = await inTurn(() => (s.unless && has(dir, s.unless) ? { ok: true, out: "" } : sh(s.cmd, path.join(dir, s.at ?? ""), { timeout })));
     if (!r.ok) return { ok: false, results: [{ name: "install", ok: false, log: (s.at ? `In ${s.at}:\n` : "") + squeeze(r.out) }] };
   }
   const gone = only ? [] : expect.filter((n) => !all.some((c) => c.name === n));
@@ -300,8 +303,15 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     const hear = tell && ((out) => { const percent = percentOf(out); if (percent !== null && percent >= (states[i].percent ?? 0) + 5) now(i, { percent }); });
     const past = await proven(dir, c.cmd), cached = past.hit && !real;
     // Other jobs on this computer may be running their checks too: a test suite often fills every core by itself.
-    let r = cached ? { ok: true, out: "" } : await inTurn(() => sh(c.cmd, dir, { timeout, most, hear }), { wait: () => now(i, { state: "wait" }) });
-    if (c.whole && r.code === 5) r = await inTurn(() => sh(c.whole, dir, { timeout, most, hear })); // pytest found no other tests
+    const run = (cmd) => {
+      const capped = capCommand(cmd, dir);
+      return inTurn(() => {
+        if (states[i].state === "wait") now(i, { state: "now" });
+        return sh(capped.cmd, dir, { timeout, most, hear, env: capped.env });
+      }, { wait: () => now(i, { state: "wait" }) });
+    };
+    let r = cached ? { ok: true, out: "" } : await run(c.cmd);
+    if (c.whole && r.code === 5) r = await run(c.whole); // pytest found no other tests
     if (!r.ok && /No module named ruff\b/.test(r.out)) { const ours = await use("ruff", ["check", "."], dir); if (!ours.missing) r = ours; } // not installed here, and MnM has it
     if (!r.ok || !past.hit) past.keep(r.ok);
     const tests = /^(test|harsh tests)$/.test(c.name), missed = r.ok && tests ? skipped(r.out) : 0, counts = tests && !cached ? tally(r.out) : null;
