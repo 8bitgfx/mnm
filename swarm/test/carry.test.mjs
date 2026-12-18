@@ -37,11 +37,11 @@ test("a run that is still going, or a word of nothing, is not gone on with", () 
 });
 
 test("handed-over notes are no longer cut without a word: what is left out is counted, and where the whole text is", () => {
-  const long = `${"a".repeat(30000)}THE GOOD RESULT${"b".repeat(40000)}`;
+  const long = `${"a".repeat(25000)}THE GOOD RESULT${"b".repeat(45000)}`;
   const brief = B.background(long, { file: "C:/notes/x.md" });
   assert.match(brief, /THE GOOD RESULT/, "the old limit of 20,000 characters cut this off");
-  assert.match(brief, new RegExp(`… \\[${long.length - B.NOTES_MOST} more characters left out; the whole text is in C:/notes/x\\.md\\]$`));
-  assert.match(B.background("x".repeat(5000), { most: B.QUICK_NOTES }), /\[2000 more characters left out\]$/);
+  assert.match(brief, new RegExp(`b … \\[${long.length - B.NOTES_MOST} more characters left out here; the whole text is in C:/notes/x\\.md\\] … b+$`));
+  assert.match(B.background("x".repeat(5000), { most: B.QUICK_NOTES }), /x … \[2000 more characters left out here\] … x{1500}$/);
   assert.equal(B.background("short"), "\n\n# Handed over by the agent the user was working with (its own words, so check what matters before relying on it)\nshort");
 });
 
@@ -49,13 +49,25 @@ test("a message during a run is read up to far more than before, and a cut one s
   const told = B.told([`From the user: ${"x".repeat(3000)} END`]);
   assert.match(told, / END\n/, "the old limit of 1,500 characters cut this off");
   const cut = B.told(["y".repeat(B.TOLD_MOST + 10)]);
-  assert.match(cut, /… \[10 more characters left out\]/);
+  assert.match(cut, /y … \[10 more characters left out here\] … y/);
   assert.match(B.told(Array.from({ length: 27 }, (_, i) => `m${i}`)), /\(2 earlier ones left out\)/);
+});
+
+test("a long handover or message keeps its end too, where the result that changes the answer often is, and never half an emoji", () => {
+  const notes = `ASKED${"a".repeat(B.NOTES_MOST + 5000)}MEASURED`;
+  const brief = B.background(notes);
+  assert.match(brief, /ASKED[^]* \[5013 more characters left out here\] [^]*MEASURED$/, "the end of the handover was lost");
+  assert.match(B.background(notes, { most: B.QUICK_NOTES }), /ASKED[^]*MEASURED$/, "the quick brief lost it even sooner");
+  assert.match(B.told([`From the user: ${"x".repeat(B.TOLD_MOST)} so check memory too`]), /so check memory too\n/);
+  for (const at of [B.QUICK_NOTES / 2 - 1, B.QUICK_NOTES / 2]) {
+    const emoji = `${"a".repeat(at)}😀${"b".repeat(B.QUICK_NOTES)}😀${"c".repeat(B.QUICK_NOTES / 2 - 1)}`;
+    assert.ok(B.background(emoji, { most: B.QUICK_NOTES }).isWellFormed());
+  }
 });
 
 test("the command line says when the team will read only part of a message", () => {
   note("r-told", { type: "start", goal: "g", project: tmp });
   const r = cli("tell", "r-told", "z".repeat(B.TOLD_MOST + 5));
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, new RegExp(`NOTE: Your message has ${B.TOLD_MOST + 5} characters. Each agent reads the first ${B.TOLD_MOST}, and is told that the other 5 were left out`));
+  assert.match(r.stdout, new RegExp(`NOTE: Your message has ${B.TOLD_MOST + 5} characters. Each agent reads ${B.TOLD_MOST} of them, from the start and the end, and is told that the other 5 in the middle were left out`));
 });
