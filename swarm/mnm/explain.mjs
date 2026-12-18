@@ -3,7 +3,6 @@
 import * as B from "./briefs.mjs";
 import { look } from "./follow.mjs";
 import { note } from "./runs.mjs";
-import * as Shape from "./schemas.mjs";
 import { finalReport, readReport } from "./showtell.mjs";
 
 /** The plan's parts and the last state of every finished or failed job, for the Explainer to tell what changed and why. */
@@ -25,6 +24,7 @@ export const outcomeOf = (end, work) => (end.answer ? {
 
 /** `pick(tag, not)` returns a model or null. `report`: ask for what the Show & Tell report needs, too. `only`: the words are for that report alone. A result nobody could put in plain words is no reason to fail the run. */
 export const explain = ({ run, goal, project, outcome, code, pick, report = false, only = false }) => Effect.gen(function* () {
+  const Shape = yield* Effect.promise(() => import("./schemas.mjs"));
   const tried = [];
   for (const tag of ["explain", "explain again"]) {
     const m = yield* pick(`pick ${tag}`, tried);

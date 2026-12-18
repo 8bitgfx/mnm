@@ -465,7 +465,7 @@ test("stopped run and empty log never throw and follow stopped wording", () => {
   assert.doesNotThrow(() => markdown(null));
 });
 
-test("tasks graph caps at 16 nodes with an overflow node", () => {
+test("tasks graph caps at 16 task nodes with an overflow node", () => {
   const tasks = Array.from({ length: 20 }, (_, i) => ({ id: `t${i}`, title: `Task ${i}`, needs: i ? [`t${i - 1}`] : [] }));
   const rep = reportOf([
     { at: at(0), type: "start", mode: "build", showAndTell: true, steps: ["plan", "build"], goal: "Many tasks" },
@@ -474,8 +474,8 @@ test("tasks graph caps at 16 nodes with an overflow node", () => {
   ], { run: "many1" });
   checkInvariants(rep);
   const flow = rep.blocks.find((b) => b.title === "How the parts fit together");
-  assert.equal(flow.nodes.length, 16);
-  assert.equal(flow.nodes.at(-1).label, "and 5 more");
+  assert.equal(flow.nodes.length, 17);
+  assert.equal(flow.nodes.at(-1).label, "and 4 more");
 });
 
 test("hostile text in prose, tables, charts, details and arrows cannot break Markdown or Mermaid", () => {
