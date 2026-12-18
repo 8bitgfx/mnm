@@ -315,6 +315,16 @@ describe("progress", () => {
     assert.deepEqual([p.done, p.total], [3, 3]);
     assert.deepEqual([examined(begin("plan", "review")), examined(begin("plan", "questions", "review")), examined(begin()), examined(begin("plan", "review"), said("Questioner"))], [false, true, true, true]);
     assert.ok(milestones(reduceEvents([start])).some((m) => m.label === "Plan questioned"));
+    const buildWith = (steps: string[], ...extra: SwarmEvent[]) => milestones(reduceEvents([
+      { at: t(0), type: "start", mode: "build", goal: "x", steps },
+      { at: t(1), type: "phase", phase: "plan" },
+      ...extra,
+      { at: t(2), type: "phase", phase: "build" },
+      { at: t(3), type: "phase", phase: "done" },
+    ]));
+    assert.equal(buildWith(["plan", "questions", "build", "join", "test", "review"]).some((m) => m.label === "Plan questioned"), false);
+    assert.equal(buildWith(["plan", "build", "join", "test", "review"]).some((m) => m.label === "Plan questioned"), false);
+    assert.equal(buildWith(["plan", "questions", "build", "join", "test", "review"], said("Questioner")).find((m) => m.label === "Plan questioned")?.state, "done");
   });
 
   it("does not call a stopped run complete", () => {
