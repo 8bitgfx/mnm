@@ -4,6 +4,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { apart, apartFrom, ciFile, detect, dodges, excused, failing, percentOf, problems, runChecks, skipped, tally, touched } from "../mnm/gates.mjs";
 import { sh } from "../mnm/shell.mjs";
+import { inTurn } from "../mnm/slots.mjs";
 import { folder } from "./helpers.mjs";
 import { put, repo, tmp } from "./repos.mjs";
 
@@ -162,10 +163,10 @@ test("a command ends when it ends, whatever it leaves running, and only silence 
 
 test("checks run side by side, a build goes first, and what just passed on the same files isn't run again", async () => {
   const d = repo({ "x.txt": "both" }), wait = (ms, tag) => `node -e "setTimeout(() => require('fs').appendFileSync('order', '${tag}'), ${ms})"`;
-  const t0 = Date.now();
-  const r = await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: wait(1500, "a") }, { name: "b", cmd: wait(1500, "b") }, { name: "build", cmd: wait(10, "B") }] });
-  // One after the other this took 3 seconds and more; side by side it takes as long as the slowest.
-  assert.ok(r.ok && Date.now() - t0 < 2900, `${Date.now() - t0} ms`);
+  // Each ends well only once it has seen the other at work: one after the other, the first waits in vain. A time limit failed on a busy computer.
+  const meet = (me, other) => `node -e "const fs = require('fs'); fs.writeFileSync('${me}.on', ''); setInterval(() => { if (fs.existsSync('${other}.on')) { fs.appendFileSync('order', '${me}'); process.exit(0); } }, 20); setTimeout(() => process.exit(1), 30000)"`;
+  const r = await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: meet("a", "b") }, { name: "b", cmd: meet("b", "a") }, { name: "build", cmd: wait(10, "B") }] });
+  assert.ok(r.ok, JSON.stringify(r.results));
   assert.match(fs.readFileSync(path.join(d, "order"), "utf8"), /^B/);
   const again = await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: wait(10, "A") }, { name: "c", cmd: 'node -e "process.exit(1)"' }], passed: [wait(10, "A")] });
   assert.deepEqual(again.results.map((x) => x.name), ["c"]);
@@ -184,3 +185,53 @@ test("how many tests passed and failed is read from the usual runners' summaries
   for (const [out, [passed, failed]] of cases) assert.deepEqual(tally(out), { passed, failed }, out);
   assert.equal(tally("ok  example.com/x 0.1s\nall good"), null);
 });
+
+/** Runs `f` with these variables set, or unset where undefined, and one check at a time. */
+async function oneAtATime(vars, f) {
+  const all = { MNM_CHECKS: "1", MNM_SLOT_WAIT: "10", ...vars }, before = Object.fromEntries(Object.keys(all).map((k) => [k, process.env[k]]));
+  const set = (o) => { for (const [k, v] of Object.entries(o)) if (v === undefined) delete process.env[k]; else process.env[k] = v; };
+  set(all);
+  try { return await f(); } finally { set(before); }
+}
+/** Holds the only place until `free()`. */
+async function hold() {
+  const start = Promise.withResolvers(), stop = Promise.withResolvers(), done = inTurn(async () => { start.resolve(); await stop.promise; });
+  await start.promise;
+  return { free: () => { stop.resolve(); return done; } };
+}
+
+test("a package install waits its turn like a check, and isn't done twice", () => oneAtATime({}, async () => {
+  const d = folder({
+    "package.json": { scripts: { test: "node -e 0", preinstall: "node seen.js" }, dependencies: { dep: "file:dep" } },
+    "dep/package.json": { name: "dep", version: "1.0.0" }, held: "",
+    // An install beside the line would find the place held by somebody else, or held by nobody.
+    "seen.js": "const fs = require('fs'); fs.appendFileSync('seen', JSON.stringify([fs.existsSync('held'), fs.readdirSync(process.env.MNM_HOME + '/slots')]) + '\\n')",
+  });
+  const place = await hold(), both = Promise.all([runChecks(d), runChecks(d)]);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(!fs.existsSync(path.join(d, "node_modules")));
+  fs.rmSync(path.join(d, "held"));
+  await place.free();
+  for (const r of await both) assert.ok(r.ok, JSON.stringify(r.results));
+  assert.equal(fs.readFileSync(path.join(d, "seen"), "utf8"), '[false,["0"]]\n');
+  assert.ok(fs.existsSync(path.join(d, "node_modules/dep")));
+}));
+
+test("a check that had to wait says so, and says when it starts; one that didn't says nothing twice", () => oneAtATime({}, async () => {
+  const d = repo({ "x.txt": "turn" }), place = await hold();
+  const go = async (more) => { const heard = []; await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: "node -e 0" }], tell: ([s]) => { heard.push(s.state); more?.(s.state); } }); return heard; };
+  assert.deepEqual(await go((s) => { if (s === "wait") place.free(); }), ["now", "wait", "now", "ok"]);
+  assert.deepEqual(await go(), ["now", "ok"]);
+}));
+
+test("a check's test runner is capped, and the project's own command stays what is reported and what CI runs", () =>
+  oneAtATime({ MNM_RUNNER_WORKERS: "3", VITEST_MAX_WORKERS: undefined, PYTEST_XDIST_AUTO_NUM_WORKERS: undefined }, async () => {
+    const saw = `require("node:fs").appendFileSync("saw", JSON.stringify([process.execArgv.filter((a) => /concurrency/.test(a)), process.env.VITEST_MAX_WORKERS, process.env.PYTEST_XDIST_AUTO_NUM_WORKERS]) + "\\n");`;
+    const d = folder({ "package.json": { scripts: { test: "node --test" } }, "a.test.cjs": `${saw} require("node:test")("a", () => {});` }), yml = ciFile(d);
+    const r = await runChecks(d, { extra: [{ name: "harsh tests", cmd: "node --test a.test.cjs" }] });
+    assert.ok(r.ok, JSON.stringify(r.results));
+    assert.deepEqual(r.results.map((x) => x.cmd), ["npm run test", "node --test a.test.cjs"]);
+    assert.equal(fs.readFileSync(path.join(d, "saw"), "utf8"), '[["--test-concurrency=3"],"3","3"]\n'.repeat(2));
+    assert.equal(ciFile(d), yml);
+    assert.match(yml, /run: npm run test\n/); assert.doesNotMatch(yml, /concurrency/);
+  }));
