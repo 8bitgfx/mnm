@@ -12,6 +12,7 @@ import { refreshFirstRun, refreshModels } from "./live";
 import { CONTRIBUTE_INFO, FREE_INFO, PARTS, providerOf, providersInfo, REVIEWERS_INFO, slug, type Info } from "./options";
 import { AnswerPicture, CheckPicture, TeamPicture } from "./Pictures";
 import { type DeepPartial, mergeConfig, useSave } from "./save";
+import { SCOPES } from "./scope";
 import { useInspectorUi } from "./store";
 import { companies, emptyRoles, pair, placeOf, reviewersNow, reviewersPicked, stepsFor, suggest, usableModels, type StepId } from "./tour";
 import type { FirstRun, ModelsResponse, SwarmConfig } from "./types";
@@ -23,6 +24,7 @@ const SAYS: Record<StepId, { title: string; text: string }> = {
   ais: { title: "This is your team", text: "MnM only uses the AIs that are on." },
   reviewers: { title: "Who checks the work?", text: "Pick two companies. One sees what the other misses." },
   habits: { title: "Good habits", text: "All on is a good start. Change it any time in Settings." },
+  tabs: { title: "Which jobs do you see?", text: "In the tabs and the history. Change it any time in Settings." },
   go: { title: "Ready", text: "Say \"ask MnM\" in your chat, or start from one of these." },
 };
 
@@ -115,6 +117,8 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
   const at = useInspectorUi((s) => s.tourAt);
   const setTour = useInspectorUi((s) => s.setTour);
   const leaveTour = useInspectorUi((s) => s.leaveTour);
+  const scope = useInspectorUi((s) => s.scope);
+  const setScope = useInspectorUi((s) => s.setScope);
   const { save, failed } = useSave(config);
   const scroll = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
@@ -316,6 +320,30 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
                 </button>
               )}
             </>
+          ) : null}
+
+          {step === "tabs" ? (
+            <div className="m-list" role="radiogroup" aria-label="Which jobs do you see?">
+              {SCOPES.map((s) => (
+                <button
+                  key={s.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={scope === s.value}
+                  className="m-row m-choice"
+                  onClick={() => {
+                    setTour("open", step);
+                    setScope(s.value);
+                  }}
+                >
+                  <span className="grow">
+                    {s.name}
+                    <small>{s.says}</small>
+                  </span>
+                  <CheckIcon className="m-tick" />
+                </button>
+              ))}
+            </div>
           ) : null}
 
           {step === "go" ? (

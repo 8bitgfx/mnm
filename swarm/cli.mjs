@@ -105,7 +105,7 @@ async function start(args, mode) {
   const goal = args.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
   if (!goal) throw new Error(`Say what you want: ${MNM} ask "<question>" | build "<goal>" [--project <folder>]`);
   await startable(project).catch((e) => { throw new Error(`Nothing was started. ${project}: ${e.message}${named ? "" : " Name it with --project <folder>."}`); });
-  const { run, added } = await launch({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }), ...(wake && { wake }) });
+  const { run, added } = await launch({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }), ...(wake && { wake }), ...(process.env.T3CODE_THREAD_ID && { thread: process.env.T3CODE_THREAD_ID }) });
   // Whoever starts a job wants to see it, so the panel's server wakes up with it. Only the installed copy: it is the one that stays.
   if (SRC === path.join(home(), "app", "swarm")) await ui(["--background"]).catch(() => {});
   if (added) console.log(`Added ${added} to the projects in T3 Code. Agents can only work in those.`);

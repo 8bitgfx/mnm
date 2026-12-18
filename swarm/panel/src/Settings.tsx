@@ -3,10 +3,11 @@ import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
 import { allowNotify, notifyBlocked } from "./celebrate";
-import { Group, Toggle } from "./Choices";
+import { Group, Segment, Toggle } from "./Choices";
 import { EveryRun } from "./EveryRun";
 import { useHost } from "./host";
 import { refreshFirstRun, refreshModels } from "./live";
+import { SCOPES } from "./scope";
 import { Sheet } from "./Sheet";
 import { useInspectorData, useInspectorUi } from "./store";
 import { useMountEffect } from "./useMountEffect";
@@ -14,8 +15,9 @@ import { useMountEffect } from "./useMountEffect";
 export function Settings({ onClose, onSetup, onChooseProject }: { onClose: () => void; onSetup: () => void; onChooseProject: () => void }) {
   const models = useInspectorData((s) => s.models);
   const config = useInspectorData((s) => s.config);
-  const perChat = useInspectorUi((s) => s.perChat);
-  const setPerChat = useInspectorUi((s) => s.setPerChat);
+  const scope = useInspectorUi((s) => s.scope);
+  const setScope = useInspectorUi((s) => s.setScope);
+  const at = SCOPES.findIndex((s) => s.value === scope);
   const down = useInspectorData((s) => s.server === "down");
   const waking = useInspectorData((s) => s.waking);
   const version = useInspectorData((s) => s.version);
@@ -57,9 +59,9 @@ export function Settings({ onClose, onSetup, onChooseProject }: { onClose: () =>
           ) : null
         }
       />
-      <div className="m-list after">
-        <Toggle name="Only this chat's jobs" note="Tabs and history show the project of the chat on screen" on={perChat} onChange={setPerChat} />
-      </div>
+      <Group name="Tabs and history show" />
+      <Segment label="Tabs and history show" choices={SCOPES.map((s) => ({ name: s.name, value: s.value }))} at={at} onPick={setScope} />
+      <p className="m-note">{SCOPES[at]?.says}</p>
       {version ? <p className="m-when">MnM {version}</p> : null}
     </Sheet>
   );
