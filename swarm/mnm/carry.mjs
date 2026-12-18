@@ -1,6 +1,7 @@
 // Going on with a finished run: what it hands to the run that continues it, so the user can say "wait, but..." without starting from nothing.
 import { look } from "./follow.mjs";
 import * as N from "./notes.mjs";
+import { formatLead } from "./outcome.mjs";
 
 const list = (title, xs) => (xs?.length ? `\n## ${title}\n${xs.map((x) => `- ${x}`).join("\n")}\n` : "");
 /** What the notebook has from that run, apart from its goal and the user's rules: those come anyway. */
@@ -12,7 +13,7 @@ export function carried(run, { start, end }) {
   let book = [];
   try { book = root ? N.own(root).filter((n) => !SKIP.has(n.kind) && (n.runs ?? [n.run]).includes(run)) : []; } catch {}
   const came = a
-    ? `${a.decision}\n\n${a.why}\n${list("The claims it stood on", a.claims?.map((c) => `[${c.mark ?? c.state}] ${c.text} (${c.how})`))}${list("Not chosen", a.rejected?.map((r) => `${r.option}: ${r.why}`))}`
+    ? `${a.decision}\n\n${a.why}${a.bestLead ? `\n\nPromising lead (${a.bestLead.strength}): ${formatLead(a.bestLead)}` : ""}\n${list("The claims it stood on", a.claims?.map((c) => `[${c.mark ?? c.state}] ${c.text} (${c.how})`))}${list("Not chosen", a.rejected?.map((r) => `${r.option}: ${r.why}`))}`
     : `${end.summary ?? ""}\n${end.branch ? `\nIts work is on the branch ${end.branch}. Nothing was merged.\n` : ""}${list("Checks", end.checks)}`;
   return `# This goes on from an earlier MnM run (${run}, ${String(end.at ?? start.at ?? "").slice(0, 10)})
 The user saw how it ended and wants to go on from there with what is new. Build on it; don't start again from nothing, and don't take it as proven where it says it wasn't.
@@ -21,7 +22,7 @@ The user saw how it ended and wants to go on from there with what is new. Build 
 ${start.goal ?? ""}
 
 ## What came out${end.ok ? "" : " (not everything held or was finished)"}
-${came}${list("Left open", [...(a?.unsure ?? []), ...(end.unfinished ?? []), ...(end.openFindings ?? []), ...(end.unproven ?? [])])}${list("Next steps it named", a?.next)}${
+${came}${list("Left open", [...(a?.unsure ?? []), ...(end.unfinished ?? []), ...(end.openFindings ?? []), ...(end.unproven ?? [])])}${list("Next steps it named", a?.next)}${list("Notes", end.notes)}${
   list("What it wrote in the project's notebook", book.map((n) => `[${N.KINDS[n.kind]}${n.end ? `, ${N.ENDS[n.end]}` : ""}, ${n.id}] ${n.text}${n.why ? ` Why: ${n.why}` : ""}`))}`;
 }
 
