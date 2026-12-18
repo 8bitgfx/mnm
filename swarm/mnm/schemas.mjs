@@ -61,7 +61,11 @@ export const Cards = S.Struct({ cards: list(S.Struct({ file: Text, what: Text, p
 export const Topics = S.Struct({ topics: list(S.Struct({ title: Text, short: Text, lines: list(S.Struct({ text: Text, from: list(S.Number) })) })) });
 
 /** The outcome in plain words, from the Explainer. */
-export const Simple = S.Struct({ answer: Text, why: list(Text), sure: Text, next: maybe(Text) });
+export const Simple = S.Struct({
+  answer: Text, why: list(Text), sure: Text, next: maybe(Text),
+  name: maybe(Text), changes: maybe(list(S.Struct({ before: Text, now: Text, why: Text }))),
+  how: maybe(Text), left: maybe(list(Text)),
+});
 
 // ---- Managers and builders ----
 

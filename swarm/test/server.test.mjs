@@ -230,3 +230,19 @@ test("what the user says about MnM is noted, and sending needs the version they 
   assert.deepEqual((await post("/drop", { id: item.id })).json.items, []);
   assert.deepEqual((await call("GET", "/api/improve")).json.items, []);
 });
+
+test("report route validates run id and file name and returns 404 when missing", async () => {
+  const runs = path.join(dir, "runs");
+  fs.mkdirSync(runs, { recursive: true });
+  fs.writeFileSync(path.join(runs, "r-rep.jsonl"), '{"type":"start"}\n');
+  try {
+    assert.equal((await call("GET", "/api/runs/missing-run/report")).status, 404);
+    assert.equal((await call("GET", "/api/runs/BAD_ID/report")).status, 400);
+    assert.equal((await call("GET", "/api/runs/r-rep/report")).status, 404);
+    for (const bad of ["", "../x", "BAD", "a.b"]) {
+      assert.equal((await call("GET", `/api/runs/r-rep/report?file=${encodeURIComponent(bad)}`)).status, 400, bad);
+    }
+  } finally {
+    fs.rmSync(runs, { recursive: true, force: true });
+  }
+});
