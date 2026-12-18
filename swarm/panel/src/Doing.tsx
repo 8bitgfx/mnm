@@ -1,5 +1,5 @@
 // What an AI is working on this moment: its own objective, the tool it uses, and how full its context is.
-import { tokens, type Activity } from "./activity";
+import { memoryLine, type Activity } from "./activity";
 import type { Orb } from "./cast";
 import { useHost } from "./host";
 
@@ -37,13 +37,7 @@ function Lines({ orb, now, full }: { orb: Orb; now: Activity | undefined; full: 
           </ul>
         </details>
       ) : null}
-      {full && context ? (
-        <p className="m-note left">
-          Context: {tokens(context.used)}
-          {context.max ? ` of ${tokens(context.max)}` : ""} tokens.
-          {now && now.cached !== null ? ` ${Math.round(now.cached * 100)}% of its latest request came from the cache.` : ""}
-        </p>
-      ) : null}
+      {full && context ? <p className="m-note left">{memoryLine(context)}</p> : null}
     </>
   );
 }
