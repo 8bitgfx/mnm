@@ -2,12 +2,12 @@
 import { LayersIcon } from "lucide-react";
 import { useId, useState, type CSSProperties, type FocusEvent, type PointerEvent } from "react";
 
-import { colorOf, modelName } from "./brands";
+import { modelName } from "./brands";
 import { standing, type Orb, type Talk } from "./cast";
 import { Dial } from "./Dial";
 import type { Milestone, Progress } from "./milestones";
 import { Peek } from "./Peek";
-import { along, arrange, crewDrop, GAP, NAME_HIGH, onTable, SMALL, stretch, type Orbit, type Place } from "./seats";
+import { along, arrange, crewDrop, GAP, handOver, NAME_HIGH, SMALL, voice } from "./seats";
 import { AiLogo } from "./ui";
 
 /** What somebody is doing, in one word. */
@@ -72,7 +72,16 @@ export function Stage(props: {
   const [over, setOver] = useState<string | null>(null);
   // Who was there when the stage was first drawn stands still; only who joins later comes in.
   const [first] = useState(() => new Set(orbs.map((o) => o.key)));
-  const [said] = useState(() => (talk ? `${talk.from} ${talk.to}` : null));
+  // When the talk moves on, the old line fades out under the new one. The first drawing stands still.
+  const [last, setLast] = useState<Talk | null>(talk ?? null);
+  const [gone, setGone] = useState<Talk | null>(null);
+  const [moved, setMoved] = useState(false);
+  if (handOver(last, talk) || (!last && talk)) {
+    if (last) setGone(last);
+    setLast(talk ?? null);
+    setMoved(true);
+  }
+  const was = gone && at.get(gone.from), wasTo = gone && at.get(gone.to);
   const names = new Map(orbs.map((o) => [o.key, o.name]));
   const peek = orbs.find((o) => o.key === over && o.name && at.has(o.key));
   const seated = orbs.flatMap((o) => (at.has(o.key) ? [{ o, p: at.get(o.key)! }] : []));
@@ -97,7 +106,6 @@ export function Stage(props: {
       ...(row ? [{ key: `${o.key} row`, x: p.x - wide / 2, y: p.y + crewDrop(p.size) - SMALL / 2 - 0.4, w: wide, h: SMALL + 0.8 }] : []),
     ];
   });
-  const talker = colorOf(orbs.find((o) => o.key === talk?.from)?.model);
   return (
     <>
       <div className="m-stage" data-mood={mood} data-testing={testing || undefined} data-team={over && orbs.some((o) => o.boss === over) ? "" : undefined} style={{ "--tall": tall, "--top": top, "--wide": wide } as CSSProperties}>
@@ -112,12 +120,12 @@ export function Stage(props: {
           </mask>
           <g mask={`url(#${cut})`}>
             <circle className="m-table" cx={50} cy={50} r={orbit.rx} />
-            {from && to ? <Line key={`${talk.from} ${talk.to}`} d={along(from, to, orbit)} color={talker} fresh={said !== `${talk.from} ${talk.to}`} /> : null}
+            {was && wasTo ? <path key={`out ${gone.from} ${gone.to}`} className="m-talk" data-out="" d={along(was, wasTo, orbit)} onAnimationEnd={() => setGone(null)} /> : null}
+            {from && to ? <path key={`${talk.from} ${talk.to}`} className="m-talk" data-new={moved || undefined} d={along(from, to, orbit)} /> : null}
           </g>
           <Dial steps={steps} value={value} counted={counted} size={size} mood={mood} />
         </svg>
         {testing ? <Scan r={size + 2.4} /> : null}
-        {from && to ? <Run key={`${talk.from} ${talk.to}`} a={from} b={to} orbit={orbit} holes={holes} color={talker} /> : null}
         <div className="m-orbit">
           {seated.map(({ o, p }) => {
             const style = { "--x": p.x, "--y": p.y, "--size": p.size } as CSSProperties;
@@ -130,6 +138,8 @@ export function Stage(props: {
               o.state === "part" ? "" : modelName(o.model),
               o.state === "part" ? "" : o.name ? standing(o) : "Ready",
               works ? `${works} in this team` : "",
+              talk && voice(o.key, talk) === "speaks" ? `talking to ${names.get(talk.to) || talk.to}` : "",
+              talk && voice(o.key, talk) === "hears" ? `thinking about what ${names.get(talk.from) || talk.from} said` : "",
             ];
             return (
               <button
@@ -141,6 +151,7 @@ export function Stage(props: {
                 data-lane={o.lane ?? undefined}
                 data-small={o.boss ? "" : undefined}
                 data-quiet={o.quiet || undefined}
+                data-voice={voice(o.key, talk)}
                 data-mine={over && o.boss === over ? "" : undefined}
                 data-new={fresh}
                 style={style}
@@ -153,6 +164,7 @@ export function Stage(props: {
                 aria-label={[o.name, ...what].filter(Boolean).join(", ")}
               >
                 <span className="m-float">
+                  <span className="m-voice" />
                   <span className="m-whirl" />
                   {o.state === "part" ? (
                     <span className="m-part">
@@ -188,15 +200,6 @@ export function Stage(props: {
   );
 }
 
-/** Who talks to whom: a faint line along the table, drawn once from the one who spoke. */
-function Line({ d, color, fresh }: { d: string; color: string; fresh: boolean }) {
-  return (
-    <g className="m-talk" data-new={fresh || undefined} style={{ color } as CSSProperties}>
-      <path className="m-talk-line" d={d} pathLength={100} />
-    </g>
-  );
-}
-
 /** Where a name sits, so the table and the talk pass under it. In the stage's units. */
 interface Hole {
   readonly key: string;
@@ -213,39 +216,6 @@ function Scan({ r }: { r: number }) {
       <svg viewBox="0 0 100 100">
         <circle cx={50} cy={50} r={r} pathLength={100} strokeDasharray="16 84" />
       </svg>
-    </div>
-  );
-}
-
-/**
- * The light that runs along the talk to the one who thinks about it. A dash that moves along a line is drawn again on every
- * frame, and keeps the whole window drawing. This one is a short piece of the table that turns round its middle instead,
- * which the compositor plays by itself: clipped to the stretch between the two, and cut where the names are.
- */
-function Run({ a, b, orbit, holes, color }: { a: Place; b: Place; orbit: Orbit; holes: ReadonlyArray<Hole>; color: string }) {
-  const { from, turn, dir } = stretch(a, b, orbit);
-  const dash = `M${onTable(from - 0.08 * turn, orbit)}A${orbit.rx} ${orbit.rx} 0 0 ${dir > 0 ? 1 : 0} ${onTable(from, orbit)}`;
-  const wedge = Array.from({ length: 25 }, (_, i) => {
-    const t = from + (turn * i) / 24;
-    return `${(50 + 1.5 * orbit.rx * Math.sin(t)).toFixed(2)}% ${(50 - 1.5 * orbit.ry * Math.cos(t)).toFixed(2)}%`;
-  });
-  const cut = (f: (h: Hole) => string, all: string) => [all, ...holes.map(f)].join(", ");
-  const style = {
-    color,
-    clipPath: `polygon(50% 50%, ${wedge.join(", ")})`,
-    maskImage: cut(() => "linear-gradient(#000 0 0)", "linear-gradient(#000 0 0)"),
-    maskSize: cut((h) => `calc(${h.w.toFixed(2)} * 1cqw) calc(${h.h.toFixed(2)} * 1cqw)`, "100% 100%"),
-    maskPosition: cut((h) => `calc(${h.x.toFixed(2)} * 1cqw) calc(${h.y.toFixed(2)} * 1cqw)`, "0 0"),
-    maskRepeat: "no-repeat",
-    maskComposite: cut(() => "add", "subtract"),
-  } as CSSProperties;
-  return (
-    <div className="m-run" style={style} aria-hidden>
-      <div className="m-run-turn" style={{ "--turn": `${((turn * 180) / Math.PI).toFixed(2)}deg` } as CSSProperties}>
-        <svg viewBox="0 0 100 100">
-          <path d={dash} />
-        </svg>
-      </div>
     </div>
   );
 }

@@ -24,7 +24,7 @@ import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { ago, atWork, clock, latest } from "./src/feed";
 import { doingNow } from "./src/Dial";
 import { shorten } from "./src/Stage";
-import { along, arrange, crewDrop, GAP, NAME_HIGH, onTable, SMALL, stretch } from "./src/seats";
+import { along, arrange, crewDrop, GAP, handOver, NAME_HIGH, onTable, SMALL, stretch, voice } from "./src/seats";
 import css from "./src/mnm.css?raw";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
 import { word } from "./src/Stage";
@@ -640,7 +640,7 @@ describe("who talks to whom on the stage", () => {
       }
     }
   });
-  it("has a light that turns from the start of the line to its end", () => {
+  it("knows where the line starts and ends, just off the two logos", () => {
     const seat = (hour: number, rx: number, ry: number) => ({ x: 50 + rx * Math.sin((hour / 6) * Math.PI), y: 50 - ry * Math.cos((hour / 6) * Math.PI), size: 11 });
     for (const [rx, ry] of [[35, 35], [31, 40]] as const) {
       for (const [a, b] of [[0, 2.4], [3, 9], [11.05, 0.95], [9, 3]] as const) {
@@ -650,6 +650,30 @@ describe("who talks to whom on the stage", () => {
         assert.equal(onTable(from + turn, { rx, ry }), `${n[7]} ${n[8]}`, `${a} to ${b} ends where the line ends`);
       }
     }
+  });
+  it("marks only the two who talk: the one who spoke, and the one who thinks about it", () => {
+    const talk = { from: "Questioner", to: "Lead" };
+    assert.deepEqual(["Questioner", "Lead", "Referee"].map((k) => voice(k, talk)), ["speaks", "hears", undefined]);
+    assert.equal(voice("Lead", null), undefined, "no talk, no cue");
+    assert.equal(voice("Lead", { from: "Lead", to: "Lead" }), undefined, "nobody talks to themselves");
+  });
+  it("fades the old line out when the talk moves on, and keeps a line that stays", () => {
+    const a = { from: "Questioner", to: "Lead" }, b = { from: "Lead", to: "Questioner" };
+    assert.equal(handOver(a, b), a, "the other way round: the old one fades");
+    assert.equal(handOver(a, null), a, "the talk ends: it fades");
+    assert.equal(handOver(a, { ...a }), null, "the same two: nothing fades");
+    assert.equal(handOver(null, a), null, "the first line only comes in");
+  });
+  it("is calm: no light runs along the line, the cue only fades and breathes, and stands still for reduced motion", () => {
+    const sheet = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    assert.doesNotMatch(sheet, /\.m-run\b/, "nothing travels between the two");
+    const talk = /\.m-talk\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "";
+    assert.match(talk, /var\(--m-work\)/, "the line wears the working colour");
+    assert.match(talk, /non-scaling-stroke/, "a hairline at any width of the panel");
+    const breath = /@keyframes m-voice \{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/.exec(sheet)?.[1] ?? "";
+    assert.deepEqual([...new Set([...breath.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1]))].sort(), ["opacity", "scale"]);
+    const still = [...sheet.matchAll(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("");
+    assert.match(still, /\.m-voice::before\s*\{\s*animation:\s*none/, "no breathing for reduced motion");
   });
 });
 
