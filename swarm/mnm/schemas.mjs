@@ -38,6 +38,7 @@ const Claim = S.Struct({ text: Text, how: Text, basis: maybe(S.Literals(["measur
 const decided = {
   decision: Text, why: Text, claims: list(Claim), rejected: list(S.Struct({ option: Text, why: Text })),
   unsure: list(Text), next: list(Text), worktree: Text,
+  closed: maybe(list(S.Struct({ note: Text, proof: Text }))), // what earlier runs left open and this one settled
 };
 export const Decision = talk(decided);
 export const Tried = talk({ result: S.Literals(["for", "less", "against", "unclear"]), weight: maybe(S.Literals(["solid", "thin"])), found: Text, worktree: Text });
@@ -94,6 +95,7 @@ export const Payload = S.Struct({
   explain: maybe(Text), // only put the outcome of this earlier run in plain words
   wake: maybe(Text), // the T3 Code thread that gets a message when the run ends
   thread: maybe(Text), // the T3 Code thread it was started from, so the panel can show a chat its own jobs
+  parent: maybe(Text), // the finished run this one goes on from (carry.mjs)
 });
 export const Result = S.Struct({
   branch: Text, ok: S.Boolean, summary: Text, size: Text, checks: list(Text), unfinished: list(Text),

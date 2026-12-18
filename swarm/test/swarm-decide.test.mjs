@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { all as notesOf } from "../mnm/notes.mjs";
 import { told } from "../mnm/talk.mjs";
 import { note } from "../mnm/runs.mjs";
 import { git, project, sized, swarm, write } from "./fake-swarm.mjs";
@@ -202,4 +203,19 @@ test("a claim that stays is named by its number: it keeps its words, and neither
   assert.match(t3.seen.find((s) => s.name === "referee again").brief, /Check only claim 2;/);
   assert.deepEqual(out.answer.claims.map((c) => [c.text, c.state]), [["A", "checked"], ["C", "checked"]]);
   assert.equal(fs.readFileSync(count, "utf8"), "x");
+});
+
+test("what an answer leaves unsure is remembered as open, at most 8, until a later Lead settles it with proof", async () => {
+  const unsure = Array.from({ length: 10 }, (_, i) => `Open point ${i + 1}`);
+  const first = await swarm({ lead: ({ dir }) => answer([claim("A")], { worktree: dir, unsure }), referee: held("held") }, {}, plan);
+  const left = notesOf(first.dir).filter((n) => n.kind === "open");
+  assert.deepEqual(left.map((n) => n.text), unsure.slice(0, 8), "a question run left nothing open for the next one");
+  assert.ok(left.every((n) => n.by === "the council" && n.end === "open" && n.from?.length === 1));
+  const next = await swarm({
+    lead: ({ dir }) => answer([claim("A")], { worktree: dir, closed: [{ note: left[0].id, proof: "Measured it: 3x." }, { note: "n_invented", proof: "x" }, { note: left[1].id, proof: "" }] }), referee: held("held"),
+  }, {}, { ...plan, dir: first.dir });
+  assert.match(next.t3.seen.find((s) => s.name === "lead").brief, new RegExp(`Left open by earlier runs[^]*Open point 1 \\(asked in the run [^)]*\\) \\[${left[0].id}\\][^]*return it in closed`));
+  const still = notesOf(first.dir).filter((n) => n.kind === "open").map((n) => n.id);
+  assert.ok(!still.includes(left[0].id), "settled with proof"); assert.ok(still.includes(left[1].id), "no proof, no closing");
+  assert.match(next.out.notes.join(), /Settled 1 point that earlier runs had left open/);
 });
