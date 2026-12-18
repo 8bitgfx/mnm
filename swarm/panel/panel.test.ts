@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { asText, sureness } from "./src/Answer";
+import { formatLead, withLead } from "./src/lead";
+// @ts-expect-error plain JavaScript, without types
+import { formatLead as coreFormatLead, withLead as coreWithLead } from "../mnm/outcome.mjs";
 import { AWAY_MS, idle, QUIET_MS } from "./src/autoshow";
 import { modelName } from "./src/brands";
 import { activityOf, memoryLine, tokens } from "./src/activity";
@@ -318,6 +321,33 @@ describe("plan mode", () => {
     const fell = { ...answer, claims: [...answer.claims, { text: "It is the fastest", state: "wrong" as const, how: "Timed both" }] };
     assert.match(headline(reduceEvents([...asked, { at: t(5), type: "end", ok: true, branch: "", summary: "Decided", answer: fell }]), false).sub, /one of its reasons fell/);
     assert.match(asText(answer), /^Use SQLite[^]*held when tested: Timed it[^]*Not shown:\n- Ten users/);
+  });
+
+  it("repairs the decision headline and preserves askedStatus and bestLead in asText and tidy", () => {
+    const bestLead = { finding: "Pages load faster on phones", scope: "slow networks", effect: "30% quicker", strength: "suggestive" as const, verifyNext: "repeat the test with 100 phones" };
+    const mixed = { ...answer, decision: "Keep the setup you have.", askedStatus: "failed" as const, bestLead };
+    const text = asText(mixed);
+    assert.match(text, /^The main idea failed; however, a suggestive lead shows Pages load faster on phones, 30% quicker, slow networks; next check: repeat the test with 100 phones\./);
+    assert.match(text, /Outcome status: failed/);
+    assert.match(text, /Promising lead \(suggestive\):/);
+
+    const tidied = tidy({ type: "end", ok: true, answer: mixed });
+    assert.equal(tidied?.type, "end");
+    if (tidied?.type === "end") {
+      assert.equal(tidied.answer?.askedStatus, "failed");
+      assert.deepEqual(tidied.answer?.bestLead, bestLead);
+    }
+
+    for (const [t0, status, s, p] of [
+      ["On phones, a suggestive lead shows pages load faster; next, repeat the test with 100 phones.", "failed", "suggestive", "The cache did not help overall."],
+      ["The cache did not make pages load faster overall, but a suggestive lead shows 30% quicker pages on phones; next, repeat the test with 100 phones.", "failed", "suggestive", ""],
+      ["The new plan vs. the old one made no difference. Keep the old one.", "failed", "established", ""],
+      ["It could not be established that storing pages helps.", "failed", "established", ""],
+    ] as const) {
+      const l = { ...bestLead, strength: s };
+      assert.equal(withLead(t0, status, l, p), coreWithLead(t0, status, l, p), t0);
+      assert.equal(formatLead(l), coreFormatLead(l), s);
+    }
   });
 
   it("keeps what was said to an AI and what it answered", () => {
