@@ -123,27 +123,56 @@ test("withLead and finalizeSimple require failure/mixed before the lead, allow s
   const goodNews = withLead("Good news: it works, with a suggestive lead that the new cache speeds up phones; next, repeat it with 100 phones.", "failed", bestLead);
   assert.match(goodNews, /^The main idea failed; however, a suggestive lead shows/);
 
-  // 2. Action-only head ("Keep the setup...") does not state the failure, so it falls back rather than hiding the failure.
+  // 2. Action-only head ("Keep the setup...", "Do not...", "Keep what you have, with no changes.") does not state the failure, so it falls back while keeping the advice.
   const keepOnly = finalizeSimple(
     { answer: "Keep the setup you have.", why: [], sure: "s" },
     { decision: "Keep the setup you have.", askedStatus: "failed", bestLead },
   );
-  assert.match(keepOnly.answer, /^The main idea failed; however, a suggestive lead shows Pages load faster on phones/);
+  assert.match(keepOnly.answer, /^The main idea failed; however, a suggestive lead shows Pages load faster on phones.*Keep the setup you have\.$/);
   const keepFirst = withLead("Keep the current setup. The test failed.", "failed", bestLead);
-  assert.match(keepFirst, /^The main idea failed; however, a suggestive lead shows .*\. The test failed\.$/);
+  assert.match(keepFirst, /^The main idea failed; however, a suggestive lead shows .*\. Keep the current setup\. The test failed\.$/);
+  for (const advice of ["Do not switch to the new cache.", "Keep what you have, with no changes.", "Do not ship schema v2.", "Drop the global rewrite."]) {
+    const res = finalizeSimple({ answer: advice, why: [], sure: "s" }, { decision: advice, askedStatus: "failed", bestLead });
+    assert.match(res.answer, new RegExp(`^The main idea failed; however, a suggestive lead shows .*${advice.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), advice);
+  }
 
-  // 3. Failure sentence sharing finding words is kept intact when it states the failure first.
+  // 1b. Prepositional modifiers with listed negative words ("On slower phones", "With no extra cost") do not count as stating the failure.
+  for (const leadFirst of [
+    "On slower phones, a suggestive lead shows pages load faster; next, repeat the test with 100 phones.",
+    "With no extra cost on phones, a suggestive lead shows pages load faster; next, repeat the test with 100 phones.",
+    "With no extra cost on phones, it works, though a suggestive lead shows pages load faster; next, repeat the test with 100 phones.",
+  ]) {
+    const repaired = finalizeSimple({ answer: leadFirst, why: [], sure: "s" }, { decision: "The cache did not help overall.", askedStatus: "failed", bestLead });
+    assert.match(repaired.answer, /^The cache did not help overall; however, a suggestive lead shows Pages load faster on phones/, leadFirst);
+  }
+
+  // 3. Failure sentence sharing finding words or using non-listed failure wording ("stayed flat") is kept intact.
   const sharedWords = "The cache did not make pages load faster overall, but a suggestive lead shows 30% quicker pages on phones; next, repeat the test with 100 phones. Keep the old one.";
   assert.equal(
     finalizeSimple({ answer: sharedWords, why: [], sure: "s" }, { decision: "The cache did not make pages load faster overall. Keep the old one.", askedStatus: "failed", bestLead }).answer,
     sharedWords,
   );
+  const flatBoth = "Sales stayed flat overall, but a suggestive lead shows pages load faster; next, repeat the test with 100 phones.";
+  assert.equal(
+    finalizeSimple({ answer: flatBoth, why: [], sure: "s" }, { decision: "Sales stayed flat.", askedStatus: "failed", bestLead }).answer,
+    flatBoth,
+  );
+  assert.match(
+    finalizeSimple({ answer: "Sales stayed flat.", why: [], sure: "s" }, { decision: "Sales stayed flat.", askedStatus: "failed", bestLead }).answer,
+    /^Sales stayed flat; however, a suggestive lead shows Pages load faster on phones/,
+  );
 
-  // 5. Abbreviations like vs. and e.g. do not split the first sentence.
+  // 5. Abbreviations like vs., e.g., Jan. 5, and no. 5 do not split the sentence, while sentence-final "no." does.
   const vsRes = finalizeSimple({ answer: "The new plan vs. the old one made no difference. Keep the old one.", why: [], sure: "s" }, { decision: "No difference.", askedStatus: "failed", bestLead });
   assert.match(vsRes.answer, /^The new plan vs\. the old one made no difference; however, a suggestive lead shows .*\. Keep the old one\.$/);
   const egRes = finalizeSimple({ answer: "Storing pages, e.g. in memory, did not help.", why: [], sure: "s" }, { decision: "Did not help.", askedStatus: "failed", bestLead });
   assert.match(egRes.answer, /^Storing pages, e\.g\. in memory, did not help; however, a suggestive lead shows .*\.$/);
+  const janRes = finalizeSimple({ answer: "Sales did not rise after Jan. 5 at all.", why: [], sure: "s" }, { decision: "Sales did not rise.", askedStatus: "failed", bestLead });
+  assert.match(janRes.answer, /^Sales did not rise after Jan\. 5 at all; however, a suggestive lead shows .*\.$/);
+  const noEndRes = finalizeSimple({ answer: "The answer is no. Keep the old setup.", why: [], sure: "s" }, { decision: "The answer is no.", askedStatus: "failed", bestLead });
+  assert.match(noEndRes.answer, /^The answer is no; however, a suggestive lead shows .*\. Keep the old setup\.$/);
+  const noNumRes = finalizeSimple({ answer: "Option no. 5 did not work. Keep the old one.", why: [], sure: "s" }, { decision: "Option no. 5 did not work.", askedStatus: "failed", bestLead });
+  assert.match(noNumRes.answer, /^Option no\. 5 did not work; however, a suggestive lead shows .*\. Keep the old one\.$/);
 
   // 7. Established lead uses "an established lead" and keeps negated "could not be established" heads.
   const est = withLead("It could not be established that storing pages helps. Keep the old way.", "failed", { ...bestLead, strength: "established" });
@@ -159,7 +188,7 @@ test("live mixed-evidence plan run preserves askedStatus, bestLead, notes, and n
     verifyNext: "measure memory overhead under 10k req/s",
   };
   const mixedLead = ({ dir }) => ({
-    decision: "Drop the global rewrite; however, a suggestive lead shows cold-start cache cut p95 by 22%.",
+    decision: "Global rewrite broke consistency; however, a suggestive lead shows cold-start cache cut p95 by 22%.",
     why: "Global rewrite broke consistency.",
     askedStatus: "failed",
     bestLead,
@@ -188,12 +217,12 @@ test("live mixed-evidence plan run preserves askedStatus, bestLead, notes, and n
 
   const simpleEv = of(run).at(-1);
   assert.equal(simpleEv.askedStatus, "failed");
-  assert.match(simpleEv.answer, /^Drop the global rewrite; however, a suggestive lead shows cold-start cache cut p95 by 22%.*next check: measure memory overhead under 10k req\/s\./);
+  assert.match(simpleEv.answer, /^Global rewrite broke consistency; however, a suggestive lead shows cold-start cache cut p95 by 22%.*next check: measure memory overhead under 10k req\/s\./);
 
   const endEv = events.findLast((e) => e.type === "end");
-  assert.match(endEv.plain, /^Drop the global rewrite; however, a suggestive lead shows/);
+  assert.match(endEv.plain, /^Global rewrite broke consistency; however, a suggestive lead shows/);
   assert.match(result(run), /Promising lead \(suggestive\):/);
-  assert.match(wakeOutcome(run), /^Drop the global rewrite; however, a suggestive lead shows/);
+  assert.match(wakeOutcome(run), /^Global rewrite broke consistency; however, a suggestive lead shows/);
 
   const c = carried(run, { start: events.find((e) => e.type === "start"), end: endEv });
   assert.match(c, /Promising lead \(suggestive\):/);
@@ -211,7 +240,7 @@ test("replay via explainLater preserves askedStatus, bestLead, notes, and score 
     verifyNext: "check write amplification on bulk inserts",
   };
   const mixedLead = ({ dir }) => ({
-    decision: "Do not ship schema v2; however, an established lead shows index hint halved query time.",
+    decision: "Schema v2 broke migrations; however, an established lead shows index hint halved query time.",
     why: "Schema v2 broke migrations.",
     askedStatus: "mixed",
     bestLead,
@@ -227,12 +256,12 @@ test("replay via explainLater preserves askedStatus, bestLead, notes, and score 
   const planRun = planFirst.events.find((e) => e.type === "start").runId;
   let planBrief = "";
   await swarm({
-    explain: ({ brief }) => { planBrief = brief; return { answer: "Do not ship schema v2.", why: ["Migrations failed."], sure: "Checked." }; },
+    explain: ({ brief }) => { planBrief = brief; return { answer: "Schema v2 broke migrations.", why: ["Migrations failed."], sure: "Checked." }; },
   }, {}, { dir: planFirst.dir, payload: { project: planFirst.dir, goal: "g", explain: planRun } }).catch((e) => e);
   assert.match(planBrief, /"askedStatus":"mixed"/);
   const planSimple = of(planRun).at(-1);
   assert.equal(planSimple.askedStatus, "mixed");
-  assert.match(planSimple.answer, /^Do not ship schema v2; however, an established lead shows index hint halved query time.*next check: check write amplification on bulk inserts\./);
+  assert.match(planSimple.answer, /^Schema v2 broke migrations; however, an established lead shows index hint halved query time.*next check: check write amplification on bulk inserts\./);
 
   // Build replay
   const buildFirst = await swarm({}, answers, { config: { simple: false } });
