@@ -2,7 +2,7 @@
 import { isAuto } from "./config.mjs";
 import { kindOf, rank } from "./router.mjs";
 
-const NAME = { council: "the council", reviewer: "the reviewers", manager: "the managers", worker: "the workers" };
+const NAME = { council: "the council", reviewer: "the reviewers", manager: "the managers", worker: "the workers", wildcard: "the Wildcard" };
 
 /** The roles this run can't do without. `first` ones start at once; for the others a run waits by itself when a limit is in the way. */
 function needed(config) {
@@ -13,6 +13,8 @@ function needed(config) {
     ...(first ? [{ role: "manager", first: true }] : []),
     ...(plan || config.review ? [{ role: "reviewer" }] : []),
     ...(plan ? [] : [{ role: "worker" }]),
+    // With nobody picked it is one of the council, and that is looked at already.
+    ...(config.wildcard !== false && !config.straight && config.roles.wildcard?.length ? [{ role: "wildcard" }] : []),
   ];
 }
 

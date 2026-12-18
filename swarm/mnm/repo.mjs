@@ -157,6 +157,27 @@ export function mergeInto(target, commit, message) {
   });
 }
 
+/** Makes the files of `target` those of `commit`, as one new commit on top. What git ignores, such as node_modules, stays. */
+export function adopt(target, commit, message) {
+  return locked(target, async () => {
+    try {
+      await git(target, "read-tree", "--reset", "-u", commit);
+      await git(target, "clean", "-fdq");
+      await commitStaged(target, message);
+      return { ok: true, problem: "" };
+    } catch (e) {
+      await git(target, "reset", "-q", "--hard").catch(() => {}); // all of it or nothing
+      return { ok: false, problem: e.message };
+    }
+  });
+}
+
+/** Keeps a commit on a branch of the run, for work that wasn't merged but that the user may want to see. */
+export function keepBranch(root, run, name, commit) {
+  const br = `mnm/${run}/${name}`;
+  return locked(root, () => git(root, "branch", "-f", br, commit).then(() => br));
+}
+
 /** Puts the hidden tests, exactly as their author wrote them, onto a branch. */
 export async function plantEvil(dir, commit, drop = []) {
   await git(dir, "rm", "-rqf", "--ignore-unmatch", EVIL);

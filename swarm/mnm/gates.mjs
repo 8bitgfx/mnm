@@ -158,6 +158,29 @@ export function apart(checks, extra, folder = "tests/evil") {
 /** How many tests were skipped, as the usual runners say at the end: "3 skipped", "skipped=3", "# skipped 3". */
 export const skipped = (out) => Number(/(?:(\d+) skipped|\bskipped[= ](\d+))/.exec(out.replace(COLOURS, "").slice(-3000))?.slice(1).find(Boolean) ?? 0);
 
+/**
+ * How many tests passed, as the usual runners say, or null when they don't. Node prints its sum before the failures, which can be
+ * long, so it may stand anywhere. Jest and vitest also count files and snapshots, so their own "Tests" line goes first.
+ */
+export function passed(out) {
+  const all = out.replace(COLOURS, ""), end = all.slice(-4000), last = (re, text = end) => [...text.matchAll(re)].at(-1);
+  const node = last(/[ℹ#]\s*pass\s+(\d+)/g) ?? last(/^[ℹ#] pass (\d+)\s*$/gm, all);
+  if (node) return Number(node[1]);
+  const cargo = [...all.matchAll(/^test result: .*?\b(\d+) passed\b/gm)]; // one line for each program with tests
+  if (cargo.length) return cargo.reduce((n, m) => n + Number(m[1]), 0);
+  const sum = last(/^\s*Tests:?\s+\d.*\b(?:passed|failed)\b.*$/gm);
+  const some = last(/\b(\d+)\s+passed\b/g, sum?.[0]);
+  if (sum || some) return Number(some?.[1] ?? 0);
+  const unit = last(/Ran\s+(\d+)\s+tests?/g);
+  if (unit) {
+    const after = end.slice(unit.index), bad = /FAILED\s*\(([^)]+)\)/.exec(after)?.[1];
+    if (bad) return Math.max(0, [/(?<!expected )failures=(\d+)/, /errors=(\d+)/].reduce((n, re) => n - Number(re.exec(bad)?.[1] ?? 0), Number(unit[1])));
+    if (/\bOK\b/.test(after)) return Number(unit[1]);
+  }
+  const go = (word) => all.match(new RegExp(`^[ \\t]*--- ${word}:`, "gm"))?.length ?? 0;
+  return go("PASS") || (go("FAIL") ? 0 : null);
+}
+
 const tail = (name) => name.split("::").at(-1).trim();
 /** Is this failed test one of those that were ruled wrong? `wrong`: [{ file, test }]. Every case of a test with several counts. */
 const ruled = (name, wrong) => wrong.some((w) => {
@@ -218,7 +241,7 @@ async function proven(dir, cmd) {
  * The checks run side by side, as they don't depend on each other: a gate takes as long as its slowest check, not their
  * sum. Only `first` and a build go before the others, alone: the tests may need what the build makes.
  */
-export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, most = 45 * 60000, tell, skip = [], wrong = [], passed = [] } = {}) {
+export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, most = 45 * 60000, tell, skip = [], wrong = [], passed: before = [] } = {}) {
   const { checks: all, setup } = detect(dir), checks = only ? [] : all.filter((c) => !skip.includes(c.name));
   for (const s of setup) {
     if (s.unless && has(dir, s.unless)) continue;
@@ -227,7 +250,7 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
   }
   const gone = only ? [] : expect.filter((n) => !all.some((c) => c.name === n));
   const results = gone.map((name) => ({ name, ok: false, log: `The project had a "${name}" check before this work, and now it is gone. Bring it back.` }));
-  const queue = [...apart(checks, extra), ...extra].filter((c) => !passed.includes(c.cmd)).sort((a, b) => (b.name === first) - (a.name === first));
+  const queue = [...apart(checks, extra), ...extra].filter((c) => !before.includes(c.cmd)).sort((a, b) => (b.name === first) - (a.name === first));
   const states = queue.map((c) => ({ name: c.name, state: "wait" }));
   const now = (i, more) => { states[i] = { ...states[i], ...more }; tell?.(states.map((s) => ({ ...s }))); };
   const done = Array.from({ length: queue.length });
@@ -240,9 +263,9 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     if (c.whole && r.code === 5) r = await sh(c.whole, dir, { timeout, most, hear }); // pytest found no other tests
     if (!r.ok && /No module named ruff\b/.test(r.out)) { const ours = await use("ruff", ["check", "."], dir); if (!ours.missing) r = ours; } // not installed here, and MnM has it
     if (!r.ok || !past.hit) past.keep(r.ok);
-    const missed = r.ok && /^(test|harsh tests)$/.test(c.name) ? skipped(r.out) : 0;
+    const tests = /^(test|harsh tests)$/.test(c.name), missed = r.ok && tests ? skipped(r.out) : 0, pass = tests && !cached ? passed(r.out) : null;
     const said = r.ok ? { known: false, failing: null, log: "", ...(missed && { skipped: missed }) } : blame(c.name, r.out, dir, known, !expect.includes(c.name) && changed);
-    const result = apartFrom({ name: c.name, cmd: c.cmd, ok: r.ok, ...(cached && { cached }), ...said, ...(!r.ok && cut(r, said.failing) && { cut: true }) }, wrong);
+    const result = apartFrom({ name: c.name, cmd: c.cmd, ok: r.ok, ...(cached && { cached }), ...(pass !== null && { passed: pass }), ...said, ...(!r.ok && cut(r, said.failing) && { cut: true }) }, wrong);
     done[i] = result;
     now(i, { state: result.ok || result.known ? "ok" : "bad" });
     return result.ok || result.known;
