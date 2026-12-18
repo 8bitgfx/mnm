@@ -12,6 +12,7 @@ import * as R from "./repo.mjs";
 import * as Shape from "./schemas.mjs";
 import { FIRST, FOLDER, folder, share } from "./share.mjs";
 import { sh } from "./shell.mjs";
+import { finalReport } from "./showtell.mjs";
 import { squeeze } from "./squeeze.mjs";
 import { notComing } from "./team.mjs";
 import { told } from "./talk.mjs";
@@ -255,7 +256,9 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
     for (const f of E.findings({ goal, claims })) jot({ ...f, from: [N.idOf("goal", N.flat(goal, 400))] });
     try { const first = folder(root) === "none"; if (share(root, root, id)) notes.push(`New notes are in ${FOLDER}. They go along with your next commit.${first ? ` ${FIRST}` : ""}`); } catch (e) { notes.push(`The notes could not be shared: ${clip(e.message, 160)}`); }
     log({ type: "phase", phase: "done", plain: "Finished." });
-    log({ type: "end", ...out, plain: `${sure ? "" : ok ? "Not everything is confirmed yet. " : "Part of this did not hold. "}${simple?.answer ?? d.decision}` });
+    const end = { ...out, plain: `${sure ? "" : ok ? "Not everything is confirmed yet. " : "Part of this did not hold. "}${simple?.answer ?? d.decision}` };
+    await finalReport(id, end);
+    log({ type: "end", ...end });
     await R.close(root, id);
     await R.drop(root, main.branch);
     return out;

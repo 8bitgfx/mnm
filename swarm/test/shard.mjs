@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 /** Seconds of the slow files, measured on GitHub's Windows. Only for the balance: what isn't here counts as quick. */
 const TOOK = {
   swarm: 121, "swarm-build": 110, "swarm-fast": 45, "swarm-plan": 95, "swarm-keep": 93, "swarm-review": 80, click: 60, privacy: 57, improve: 51, "swarm-score": 47, persist: 39, library: 33, "swarm-again": 33, "swarm-share": 33,
-  "swarm-decide": 32, "swarm-library": 29, cards: 28, share: 25, topics: 20, explain: 20, rules: 20, local: 19, gates: 18, repo: 12, setup: 8, launch: 5, smooth: 45,
+  "swarm-decide": 32, "swarm-library": 29, "show-tell": 60, cards: 28, share: 25, topics: 20, explain: 20, rules: 20, local: 19, gates: 18, repo: 12, setup: 8, launch: 5, smooth: 45,
 };
 const PIECE = 25; // seconds a piece may take before it is worth a cut. Each has to start Node again
 /** These have one server or browser for all their tests. */
