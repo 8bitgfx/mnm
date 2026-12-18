@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { capCommand } from "./cap.mjs";
 import { card } from "./cards.mjs";
 import { cite } from "./cite.mjs";
 import * as C from "./code.mjs";
@@ -15,6 +16,7 @@ import { reading } from "./reading.mjs";
 import { blobs } from "./repo.mjs";
 import { note, runFile } from "./runs.mjs";
 import { git, sh } from "./shell.mjs";
+import { inTurn } from "./slots.mjs";
 import { matches, outline, seek, squeeze } from "./squeeze.mjs";
 import { ready, use } from "./tools.mjs";
 
@@ -28,7 +30,7 @@ kit contract [number]      the contract of this run, or one part of it
 kit map [folder]           what each file defines
 kit same [base]            new functions that look like existing ones
 kit tests [base]           test files that reach what changed, nearest first
-kit run -- <command>       runs it and shows only what failed; the full output is kept. --about "<words>" before the --: shows the lines that fit instead
+kit run -- <command>       runs it when it is its turn, with test runners capped, and shows only what failed; the full output is kept. --about "<words>" before the --: shows the lines that fit instead
 kit log <id> [words]       that output again: the lines that fit these words best, or all of it
 kit docs <package> <question>  how the installed version of a library works
 kit cite <paper>           does it exist, and was it retracted (title, DOI or arXiv id)
@@ -127,7 +129,8 @@ const COMMANDS = {
     const about = words[0] === "--about" ? words.splice(0, 2)[1] ?? "" : "";
     const command = asTyped(words[0] === "--" ? words.slice(1) : words);
     if (!command) throw new Error("Say what to run: kit run -- npm test");
-    const r = await sh(command, process.cwd(), { timeout: 1800000 });
+    const capped = capCommand(command, process.cwd());
+    const r = await inTurn(() => sh(capped.cmd, process.cwd(), { timeout: 1800000, env: capped.env }));
     const json = r.out.length > 3500 ? outline(r.out) : null;
     const id = keep(json ? JSON.stringify(JSON.parse(r.out), null, 1) : r.out); // one endless line can't be searched
     const short = (about && r.out.length > 1500 ? seek(r.out, about.split(/\s+/)) : json) ?? (r.ok ? squeeze(r.out, 900) : squeeze(r.out));
