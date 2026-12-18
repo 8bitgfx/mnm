@@ -1,8 +1,8 @@
-// The tabs: jobs that run, the one on screen, and those that ended while the panel was open. Older ones are in the history.
+// The tabs: jobs that run, the one on screen, and those that ended while the panel was open. Older ones are in the history. A job that was gone on with shares its tab with the run that goes on from it.
 import { CheckIcon, XIcon } from "lucide-react";
 
 import { showJob } from "./computer";
-import { same, tabsOf, useJobs } from "./joblist";
+import { onTab, tabsOf, useJobs } from "./joblist";
 import { jobName } from "./name";
 
 /** A job that ends while you look at another one stays in the row, so you see that it did. */
@@ -19,7 +19,7 @@ export function Jobs() {
     <div className="m-jobs" role="group" aria-label="Jobs">
       <div>
       {here.map((r) => {
-        const on = same(r, shown, where);
+        const on = onTab(jobs, r, shown, where);
         return (
           <button key={`${r.where} ${r.id}`} type="button" aria-pressed={on} title={r.goal ?? undefined} ref={on ? inSight : undefined} onClick={() => showJob(r)}>
             <span className="m-one">{jobName(r.goal) || "Untitled"}</span>

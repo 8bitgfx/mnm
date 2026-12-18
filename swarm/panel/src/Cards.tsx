@@ -3,6 +3,7 @@ import { ArrowUpIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Answer } from "./Answer";
+import { GoOn } from "./GoOn";
 import { Checking, soFar, useNow } from "./Checking";
 import { Simple, useSimple, View } from "./Simple";
 import { SpendLine } from "./Spend";
@@ -158,6 +159,7 @@ function Result({ run, runId, early = false, onIssues }: { run: RunState; runId:
           </button>
         ) : null}
         {branch ? <Copy text={branch} name="Copy branch name" main={!issues && !early} /> : null}
+        {early ? null : <GoOn runId={runId} />}
       </div>
       {branch ? <p className="m-note">{early ? "What was finished is on this branch." : "Your project is unchanged so far. To get the work in, ask your agent to merge this branch."}</p> : null}
     </>

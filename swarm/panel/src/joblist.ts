@@ -28,9 +28,47 @@ export function allJobs(here: string, runs: ReadonlyArray<RunSummary>, lists: Re
 
 export const same = (a: Job, id: string | null, where: string) => a.id === id && a.where === where;
 
-/** Few tabs: what runs, what is on screen, and what ended while the panel was open. The rest is in the history. */
+const key = (where: string, id: string) => `${where} ${id}`;
+
+/** The first run of the chain a job belongs to: the one that was gone on with, and gone on with again ("Go on with this"). Itself when it goes on from nothing. */
+export function firstOf<T extends Job>(jobs: ReadonlyArray<T>, job: T): T {
+  let at = job;
+  for (const seen = new Set<string>(); at.parent && !seen.has(at.id); ) {
+    seen.add(at.id);
+    const up = jobs.find((j) => j.where === at.where && j.id === at.parent);
+    if (!up) break;
+    at = up;
+  }
+  return at;
+}
+
+/** Is this tab the chain of the job on screen? */
+export function onTab(jobs: ReadonlyArray<Job>, tab: Job, shown: string | null, where: string): boolean {
+  const it = jobs.find((j) => same(j, shown, where));
+  return !!it && firstOf(jobs, it) === firstOf(jobs, tab);
+}
+
+/**
+ * Few tabs: what runs, what is on screen, and what ended while the panel was open. The rest is in the history.
+ * A chain of runs that go on from each other is one tab, under its newest run.
+ */
 export function tabsOf(jobs: ReadonlyArray<Job>, shown: string | null, where: string, openedAt: number): Job[] {
-  return jobs.filter((j) => !j.endedAt || same(j, shown, where) || Date.parse(j.endedAt) > openedAt).slice(0, 8);
+  const later = new Set(jobs.flatMap((j) => (j.parent ? [key(j.where, j.parent)] : [])));
+  return jobs.filter((j) => !later.has(key(j.where, j.id)) && (!j.endedAt || onTab(jobs, j, shown, where) || Date.parse(j.endedAt) > openedAt)).slice(0, 8);
+}
+
+/**
+ * The history's rows: each chain together, where its newest run stands, newest first. `goesOn`: it goes on from the row below.
+ * `at` is when its chain last started something, so that a chain stays under one day.
+ */
+export function chains<T extends Job>(jobs: ReadonlyArray<T>): { job: T; goesOn: boolean; startedAt: string | null | undefined }[] {
+  const firsts = jobs.map((j) => firstOf(jobs, j)), placed = new Set<T>();
+  return jobs.flatMap((j, i) => {
+    const first = firsts[i]!;
+    if (placed.has(first)) return [];
+    placed.add(first);
+    return jobs.filter((_, k) => firsts[k] === first).map((m) => ({ job: m, goesOn: m !== first, startedAt: j.startedAt }));
+  });
 }
 
 /** Every word somewhere in the goal or the folder. */
@@ -43,8 +81,8 @@ export function find(jobs: ReadonlyArray<Job>, words: string): Job[] {
 }
 
 /** "Today", "Yesterday", else the day, in the order they come. */
-export function byDay(jobs: ReadonlyArray<Job>, now = Date.now()): { day: string; jobs: Job[] }[] {
-  const days: { day: string; jobs: Job[] }[] = [];
+export function byDay<T extends { readonly startedAt?: string | null }>(jobs: ReadonlyArray<T>, now = Date.now()): { day: string; jobs: T[] }[] {
+  const days: { day: string; jobs: T[] }[] = [];
   const today = new Date(now).toDateString(), yesterday = new Date(now - 864e5).toDateString();
   for (const j of jobs) {
     const d = new Date(j.startedAt ?? NaN);

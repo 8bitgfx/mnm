@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { lacking } from "./mnm/able.mjs";
+import { goOn } from "./mnm/carry.mjs";
 import { benchmarksFor } from "./mnm/benchmarks.mjs";
 import { checkSettings, configFile, home, loadConfig, merge } from "./mnm/config.mjs";
 import { jsonLines } from "./mnm/files.mjs";
@@ -90,7 +91,7 @@ function summary(id, events, mtime) {
   const asked = new Map(events.filter((e) => e.type === "question").map((e) => [e.id, e.state])); // the last state of each
   const waiting = end ? 0 : [...asked.values()].filter((s) => s === "open").length;
   const phase = events.findLast((e) => e.type === "phase")?.phase;
-  return { id, runId: start?.runId ?? null, goal: start?.goal ?? "", mode: start?.mode ?? "build", project: start?.project ?? "", thread: start?.thread ?? null, startedAt: start?.at ?? mtime,
+  return { id, runId: start?.runId ?? null, goal: start?.goal ?? "", mode: start?.mode ?? "build", project: start?.project ?? "", thread: start?.thread ?? null, parent: start?.parent ?? null, startedAt: start?.at ?? mtime,
     endedAt: end?.at ?? null, phase: end ? "done" : phase ?? null, ok: end ? end.ok : null, waiting };
 }
 
@@ -325,6 +326,20 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     send(res, 202, { ok: true, run });
   }
 
+  /** "Go on with this" on a finished job: a new run that knows what this one found, with what is new. The user's tap is the go-ahead. */
+  async function goOnWith(req, res, id) {
+    const { text } = await body(req);
+    if (typeof text !== "string" || !text.trim() || text.length > 50000) fail(400, "Say what is new: text must be a non-empty string");
+    readEvents(id); // 404 when there is no such run
+    let input;
+    try { input = goOn(id, { what: text }); } catch (e) { fail(e.status ?? 400, e.message); }
+    if (!isFolder(input.project)) advise("This job's folder isn't there any more.");
+    await startable(input.project).catch((e) => advise(e.message));
+    const { run } = await launch({ ...input, options: await runOptions(input.options), from: "user" }, { t3 })
+      .catch((e) => (workflowsOn() === false ? advise("Turn on Workflows first, in T3 Code's Settings under Labs.") : fail(502, e.message)));
+    send(res, 202, { ok: true, run, parent: id });
+  }
+
   async function answer(req, res, id) {
     const { wait, choice, reason, always } = await body(req);
     if (typeof wait !== "string" || !wait || wait.startsWith("-")) fail(400, "wait must be the question's wait name"); // such as "question 1"
@@ -472,10 +487,11 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     },
     "POST /api/runs/:id/answer": answer,
     "POST /api/runs/:id/tell": message,
+    "POST /api/runs/:id/continue": goOnWith,
   };
 
   async function route(req, res, url) {
-    const p = url.pathname.replace(/\/+$/, "") || "/", run = /^\/api\/runs\/([^/]+)(\/cancel|\/resume|\/answer|\/tell|\/spend|\/explain)?$/.exec(p);
+    const p = url.pathname.replace(/\/+$/, "") || "/", run = /^\/api\/runs\/([^/]+)(\/cancel|\/resume|\/answer|\/tell|\/spend|\/explain|\/continue)?$/.exec(p);
     let id;
     if (run) try { id = decodeURIComponent(run[1]); } catch { fail(400, "Bad run id"); }
     const name = `${req.method} ${run ? `/api/runs/:id${run[2] ?? ""}` : p}`;
