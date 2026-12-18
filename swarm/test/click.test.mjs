@@ -76,7 +76,7 @@ click("Build this shows at once and hands the answer over", { slow: 1500 }, asyn
   assert.equal(m.runs.size, 2);
   const { input } = m.last();
   assert.equal(input.options.mode, "build"); assert.equal(input.goal, "Which one?"); assert.match(input.notes, /^Use A\./);
-  await page.click("Stop"); await page.click("Yes, stop");
+  await page.click("More"); await page.click("Stop"); await page.click("Yes, stop");
   await page.says("Stopped");
 });
 
@@ -109,6 +109,11 @@ click("talking to somebody: the dots stop, and what goes wrong says why", { repl
 
 click("in Settings every outcome is in sight", {}, async (m, page) => {
   await page.click("Settings");
+  // Which jobs the tabs show: three choices, the picked one plain to see, and kept after a reload.
+  await page.click("This chat", { only: "[role=radio]" });
+  await page.says("Only the jobs started from the chat on screen.");
+  assert.equal(await page.js(`JSON.parse(localStorage["mnm.swarm-inspector.v2"]).state.scope`), "chat");
+  await page.click("Everywhere", { only: "[role=radio]" });
   await page.click("Improve MnM", { only: "summary" });
   await page.click("Steps", { only: "summary" });
   await page.type("A new rule", "z".repeat(300));
@@ -179,7 +184,7 @@ click("a narrow panel: the price stays on one line, and a tap shows who made a m
   await page.sees("Harsh test writer");
   await page.click("Done");
   // What is long can be opened, and what is short has no button that does nothing.
-  await page.click("Chat");
+  await page.click("More"); await page.click("Chat");
   await page.click("Show all");
   await page.says("Show less");
   assert.equal(await page.js(`document.querySelectorAll(".m-sheet .m-rest").length`), 1);
@@ -194,7 +199,7 @@ click("stopping says so, and the goal goes back in the chat for another try", {}
   m.held.add("lead");
   await begin(m, dir);
   await page.says("Faster at what?");
-  await page.click("Stop");
+  await page.click("More"); await page.click("Stop");
   await page.sees("Stop the team?");
   await page.click("Yes, stop");
   await page.says("You stopped this job.");

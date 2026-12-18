@@ -16,6 +16,7 @@ import { endedEarly } from "./src/ended";
 import { whyNot, whyNotStarted } from "./src/failed";
 import { computerIn, keepComputers, placeOf as computerPlace, showJob } from "./src/computer";
 import { allJobs, byDay, find, tabsOf } from "./src/joblist";
+import { inScope, scopeOf, threadIn, type Scope } from "./src/scope";
 import { restIn } from "./src/host";
 import { about, allows, LEVELS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
@@ -187,8 +188,21 @@ describe("every job, from every computer", () => {
   it("are one list, newest first, and only the chat's project when the user wants that", () => {
     assert.deepEqual(allJobs("", runs, lists).map((j) => `${j.where}:${j.id}`), ["pc-2:b", ":a", "pc-3:old"]);
     assert.deepEqual(allJobs("pc-2", [], lists).map((j) => j.id), ["old"], "the list of the computer on screen is its own");
-    assert.deepEqual(allJobs("", runs, lists, "c:\\p").map((j) => j.id), ["a"]);
-    assert.deepEqual(allJobs("", runs, lists, null).map((j) => j.id), ["a"]);
+    assert.deepEqual(allJobs("", runs, lists, (r) => inScope("folder", r, "c:\\p", null)).map((j) => j.id), ["a"]);
+    assert.deepEqual(allJobs("", runs, lists, (r) => inScope("folder", r, null, null)).map((j) => j.id), ["a"]);
+  });
+  it("show every job, the chat's folder, or the chat's own; a job from the panel counts for the chats of its folder", () => {
+    const mine = [job("x", "1", { thread: "t1" }), job("y", "2", { thread: "t2" }), job("z", "3"), job("w", "4", { project: "/q", thread: "t1" }), job("v", "5", { project: "/q" })];
+    const shown = (scope: Scope, project: string | null, thread: string | null) => mine.filter((j) => inScope(scope, j, project, thread)).map((j) => j.id).join("");
+    assert.equal(shown("everywhere", "C:/p", "t1"), "xyzwv");
+    assert.equal(shown("folder", "C:/p", "t1"), "xyz");
+    assert.equal(shown("chat", "C:/p", "t1"), "xzw", "its own jobs, also in another folder, and the panel's of its folder");
+    assert.equal(shown("chat", "C:/p", null), "xyz", "no chat on screen: the folder");
+    assert.equal(shown("chat", null, null), "xyzwv");
+  });
+  it("read the chat from T3 Code's address, and keep an old \"Only this chat's jobs\" as the folder", () => {
+    assert.deepEqual([threadIn("#/pc-1/chat-2"), threadIn("#/threads/pc-1/chat%203?x"), threadIn("#/settings/labs"), threadIn("#/pc-1"), threadIn("")], ["chat-2", "chat 3", null, null, null]);
+    assert.deepEqual([scopeOf({ perChat: true }), scopeOf({ perChat: false }), scopeOf(undefined), scopeOf({ scope: "chat", perChat: true }), scopeOf({ scope: "odd" })], ["folder", "everywhere", "everywhere", "chat", "everywhere"]);
   });
   it("are tabs while they run, are on screen, or ended while the panel was open; the rest is history", () => {
     const all = allJobs("", runs, lists);
@@ -211,7 +225,7 @@ describe("every job, from every computer", () => {
     g.fetch = async (url: string) => new Response(JSON.stringify(url.endsWith("/api/runs") ? lists[new URL(url).port] : { events: [] }));
     const ui = () => useInspectorUi.getState(), data = () => useInspectorData.getState();
     const tick = () => new Promise((ok) => setTimeout(ok, 40));
-    useInspectorUi.setState({ computer: null, away: false, baseUrl: "http://127.0.0.1:47821", computers: [], perChat: false, selectedRun: null });
+    useInspectorUi.setState({ computer: null, away: false, baseUrl: "http://127.0.0.1:47821", computers: [], scope: "everywhere", selectedRun: null });
     data().swap(undefined);
     data().setRuns(lists["47821"] as never);
     const stop = keepComputers(5, 10);
@@ -227,12 +241,12 @@ describe("every job, from every computer", () => {
       showJob({ id: "here-1", where: "" });
       await tick();
       assert.deepEqual([ui().baseUrl, ui().selectedRun, data().runs.map((r) => r.id)], ["http://127.0.0.1:47821", "here-1", ["here-1"]]);
-      ui().setPerChat(true);
+      ui().setScope("folder");
       await tick();
       assert.equal(ui().baseUrl, "http://127.0.0.1:47900", "it follows the chat once asked");
     } finally {
       stop();
-      ui().setPerChat(false);
+      ui().setScope("everywhere");
       Object.assign(g, before);
     }
   });

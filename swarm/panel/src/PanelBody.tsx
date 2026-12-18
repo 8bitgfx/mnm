@@ -17,6 +17,7 @@ import { same, useJobs } from "./joblist";
 import { Library, LibraryDoor, type Shown } from "./Library";
 import { refreshFirstRun } from "./live";
 import { milestones, progress } from "./milestones";
+import { More } from "./More";
 import { Party } from "./Party";
 import { Person } from "./Person";
 import { Projects } from "./Projects";
@@ -113,25 +114,20 @@ function Body() {
           </div>
           <Sub since={isRunning(run) && !down ? run.startedAt : null} text={touring ? (at === "go" ? (first.workflows === false ? "One switch is left." : "Your team is waiting.") : "Looks right? Just press Next.") : sub} />
         </div>
-        {isRunning(run) && runId && !down ? (
-          <button type="button" className="m-icon" aria-label="Stop" title="Stop" onClick={() => setSheet("stop")}>
-            <SquareIcon fill="currentColor" style={{ width: 13 }} />
-          </button>
-        ) : null}
-        {run.startedAt ? (
-          <button type="button" className="m-icon" aria-label="Details" title="Details" onClick={() => setSheet("details")}>
-            <ListChecksIcon />
-          </button>
-        ) : null}
+        {/* Few buttons: the history and Settings are used often; the rest is under More. */}
         <button type="button" className="m-icon" aria-label="History" title="History" onClick={() => setSheet("history")}>
           <HistoryIcon />
-        </button>
-        <button type="button" className="m-icon" aria-label="Chat" title="Chat" onClick={() => setSheet("chat")}>
-          <MessageCircleIcon />
         </button>
         <button type="button" className="m-icon" aria-label="Settings" title="Settings" onClick={() => setSheet("settings")}>
           <SettingsIcon />
         </button>
+        <More
+          items={[
+            ...(run.startedAt ? [{ label: "Details", icon: <ListChecksIcon />, onPick: () => setSheet("details") }] : []),
+            { label: "Chat", icon: <MessageCircleIcon />, onPick: () => setSheet("chat") },
+            ...(isRunning(run) && runId && !down ? [{ label: "Stop", icon: <SquareIcon fill="currentColor" />, onPick: () => setSheet("stop") }] : []),
+          ]}
+        />
         {host.hide ? (
           <button type="button" className="m-icon" aria-label="Hide" title="Hide" onClick={host.hide}>
             <PanelRightCloseIcon />

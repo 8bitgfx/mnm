@@ -301,6 +301,8 @@ export interface RunSummary {
   readonly runId?: string | null;
   readonly goal?: string | null;
   readonly project?: string | null;
+  /** The T3 Code thread whose agent started it. None from the panel. */
+  readonly thread?: string | null;
   readonly startedAt?: string | null;
   readonly endedAt?: string | null;
   readonly phase?: string | null;
