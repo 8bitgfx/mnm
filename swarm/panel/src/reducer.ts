@@ -56,6 +56,16 @@ export interface Gate {
   readonly at: string;
 }
 
+/** One Show & Tell report of the run. */
+export interface ReportFile {
+  readonly file: string;
+  /** Where the Markdown file is, on the computer the run was on. */
+  readonly path: string | null;
+  readonly title: string | null;
+  readonly final: boolean;
+  readonly at: string;
+}
+
 export interface RunState {
   readonly mode: Mode;
   readonly goal: string | null;
@@ -95,6 +105,7 @@ export interface RunState {
   /** The outcome in plain words, and how often somebody tried to write it. */
   readonly simple: { readonly answer: string; readonly why: ReadonlyArray<string>; readonly sure: string; readonly next: string | null } | null;
   readonly simpleTries: number;
+  readonly reports: ReadonlyArray<ReportFile>;
   readonly end: EndEvent | null;
   readonly lastAt: string | null;
 }
@@ -128,6 +139,7 @@ export const emptyRun: RunState = {
   still: null,
   simple: null,
   simpleTries: 0,
+  reports: [],
   end: null,
   lastAt: null,
 };
@@ -206,11 +218,14 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
     case "steer":
       return { ...base, talk: [...s.talk, { who: e.to, from: e.from, text: e.text, mine: true, asked: e.reply === true }] };
     case "simple":
+      if (e.only === "report") return base;
       return {
         ...base,
         simpleTries: s.simpleTries + 1,
         simple: e.failed || !str(e.answer) ? s.simple : { answer: e.answer!, why: e.why ?? [], sure: e.sure ?? "", next: str(e.next) },
       };
+    case "report":
+      return { ...base, reports: upsert(s.reports, (r) => r.file === e.file, () => ({ file: e.file, path: str(e.path), title: str(e.title), final: e.final === true, at })) };
     case "reply":
       return { ...base, talk: [...s.talk, { who: e.who, from: e.who, text: e.text, mine: false }] };
     case "question": {

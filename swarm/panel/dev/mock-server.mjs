@@ -2,6 +2,7 @@
 // FRESH=1 is a computer where nobody has used MnM: the first-run screen shows. Workflows goes on after WORKFLOWS ms.
 // Run: PORT=47822 SCENE=ask node swarm/panel/dev/mock-server.mjs   (SCENE: idle, plan, build, ask, done, proof, failed, asking, deciding, decided)
 // CROWD=25 STAGE=build|late|over is a run with that many AIs. PORT=0 takes any free port.
+// REPORT=off|late: no Show & Tell report, or the final one only comes while the one so far is read.
 // VERSION: current (the default), newer, unknown or mixed is what Settings finds. REFUSE="text" refuses every new job with that text.
 import fs from "node:fs";
 import http from "node:http";
@@ -124,6 +125,40 @@ let config = merge(DEFAULTS, {
   providers: fresh ? {} : { codex: true },
   ...(process.env.CONTRIBUTE && { contribute: "off" }),
 });
+// Show & Tell: a build has a report so far and, once done, the final one; a decided question has a final one. REPORT=off: none. REPORT=late: the final one comes 5 s after the page asks for a report.
+const DIR = `C:\\Users\\you\\.mnm\\runs\\${RUN}\\`;
+const flow = (title, nodes, edges) => ({ kind: "flow", title, nodes: nodes.map(([id, label, state = "plain"]) => ({ id, label, state })), edges: edges.map(([from, to, label]) => ({ from, to, ...(label && { label }) })) });
+const details = { kind: "details", title: "Technical details", items: [{ title: "Outcome", lines: [`Run: ${RUN}`, "Branch: mnm/email-login", "Size: 14 files, 612 lines added, 48 removed"] }, { title: "Files changed", lines: Array.from({ length: 14 }, (_, i) => `src/login/part-${i + 1}.ts`) }, { title: "Checks", lines: ["test: npm test, 50 passed, 0 failed", "harsh tests: node --test tests/evil, 9 passed, 0 failed"] }] };
+const parts = [["api", "API", "ok"], ["ui", "Screens", "ok"], ["mail", "Email", "bad"]];
+const team = flow("How the team worked", [["goal", "Email login with a reset flow"], ...parts, ["join", "Put together", "ok"], ["checks", "Automatic checks: passed in round 3", "ok"], ["review", "Double-check by another AI", "ok"], ["out", "Done, but not everything could be checked", "unsure"]], [...parts.flatMap(([id]) => [["goal", id], [id, "join"]]), ["join", "checks"], ["checks", "review"], ["review", "out"]]);
+const tasks = flow("How the parts fit together", [["a1", "Login route"], ["a2", "Reset route"], ["a3", "Log out"], ["u1", "Login form"], ["u2", "Reset form"], ["m1", "Email text"], ["m2", "Send email"]], [["a1", "a2"], ["a1", "a3"], ["a1", "u1"], ["a2", "u2"], ["u1", "u2"], ["m1", "m2"]]);
+const minutes = (title, ...items) => ({ kind: "bars", title, unit: "minutes", items: items.map(([label, value]) => ({ label, value, say: value < 1 ? "under a minute" : `${value} min` })) });
+const cost = { kind: "bars", title: "What it cost", unit: "dollars", items: [{ label: "gpt-5.6-sol", value: 2.05, say: "$2.05" }, { label: "claude-opus-5-5", value: 0.97, say: "$0.97" }, { label: "kimi-k3", value: 0, say: "price unknown" }], note: "These are API prices, at least. With a subscription it is no extra bill." };
+const REPORTS = {
+  "step-1-build": { final: false, step: "build", ok: null, title: "So far: Building is done", verdict: "Still working", blocks: [
+    { kind: "text", title: "What just happened", text: "Building is done. It took 24.5 minutes.", items: ["The login page now works.", "Password reset works."] },
+    flow("What is done so far", [["asked", "Asked for: Add email login with a reset flow"], ["n1", "Now: The login page works.", "unsure"], ["n2", "Now: The reset email is written.", "unsure"]], [["asked", "n1", "People need a way in that they can't forget."], ["asked", "n2", "Without the email nobody can reset anything."]]),
+    tasks, minutes("Where the time went", ["Asking", 0.4], ["Planning", 3.2], ["Building", 24.5]), { kind: "text", title: "What comes next", text: "Putting it together" }, details] },
+  report: { final: true, step: null, ok: true, title: "Email login with a reset flow", verdict: "Done, but not everything could be checked", blocks: [
+    { kind: "text", title: "What came out", text: "People can log in with their email now, and get back in when they forget the password.", items: ["Most people who left had forgotten their password.", "The old page had no way back in."] },
+    flow("What is different now, and why", [["b1", "Before: Who forgot the password was locked out for good"], ["n1", "Now: A link by email lets them pick a new one", "unsure"], ["b2", "Before: A reset link worked again and again"], ["n2", "Now: Each link works once, for one hour", "unsure"], ["b3", "Before: The mailer gave up when the mail server was busy"], ["n3", "Now: It tries again twice", "unsure"]], [["b1", "n1", "Four in ten people who stopped using the shop had only lost their password."], ["b2", "n2", "Anybody who found an old email could have taken over the account."], ["b3", "n3", "A reset email that never comes is the same as no reset at all."]]),
+    { kind: "table", title: "Checks, before and after", head: ["Check", "First try", "At the end"], rows: [["Code style", "✅ passed", "✅ passed"], ["The project's own tests", "❌ failed", "✅ passed"], ["Hidden tests", "❌ failed", "✅ passed"], ["Types", "⚠️ failed before this work too", "⚠️ failed before this work too"]] },
+    { kind: "bars", title: "Tests passed in each round", unit: "tests", items: [["Round 1", 54, 58], ["Round 2", 59, 60], ["Round 3", 59, 59]].map(([label, value, of]) => ({ label, value, of, say: `${value} of ${of}` })) },
+    { kind: "text", title: "What is left or uncertain", items: ["Nobody sent a real email yet.", "1 thing could not be checked", "The work waits on its own branch. Nothing was merged."] },
+    { kind: "text", title: "How it was done", text: "Three teams built the routes, the screens and the email side by side. Another AI wrote tests they never saw." },
+    team, tasks, minutes("Where the time went", ["Asking", 0.4], ["Planning", 3.2], ["Building", 24.5], ["Testing", 6.1]), cost, details] },
+};
+const DECIDED = { final: true, step: null, ok: true, title: "Which cache the trainer should use", verdict: "Answered, and it held when tested", blocks: [
+  { kind: "text", title: "What came out", text: "Keep the last 64 batches in memory, and stop saving them to disk." },
+  flow("What was decided, and why", [["r1", "Waiting for the disk took most of the time.", "ok"], ["r2", "64 batches fit in memory with room to spare.", "ok"], ["r3", "It also helps on the real box.", "unsure"], ["d", "Decided: Keep the last 64 batches in memory.", "ok"]], [["r1", "d"], ["r2", "d"], ["r3", "d"]]),
+  { kind: "table", title: "What was chosen", head: ["Option", "Chosen", "Why"], rows: [["Keep 64 batches in memory", "✅ yes", "Reading from disk was three quarters of each step."], ["A bigger disk cache", "no", "It was no faster than no cache at all."]] }, details] };
+if (process.env.SCENE === "decided") REPORTS.report = DECIDED;
+const reported = (file, at) => ({ at, type: "report", file, path: `${DIR}${file}.md`, title: REPORTS[file].title, final: REPORTS[file].final, ...(REPORTS[file].step && { step: REPORTS[file].step }), plain: REPORTS[file].final ? "The report is ready." : "A report on the work so far is ready." });
+if (process.env.REPORT !== "off" && !process.env.CROWD) {
+  if (events.some((e) => e.type === "phase" && e.phase === "build")) events.splice(events.findLastIndex((e) => e.type === "job") + 1, 0, reported("step-1-build", t(95)));
+  const end = events.findIndex((e) => e.type === "end" && !e.outcome);
+  if (end > 0 && process.env.REPORT !== "late") events.splice(end, 0, reported("report", events[end].at));
+}
 const row = (id, free = false) => ({ id, provider: id.split(":")[0], free });
 const pick = (id) => ({ id, score: 0.8, why: "Best score" });
 const models = () => ({
@@ -188,6 +223,15 @@ http.createServer((req, res) => {
     if (p === "/api/runs" && req.method === "GET") return json(events.length ? [summary()] : []);
     if (p === `/api/runs/${RUN}`) return json({ id: RUN, events });
     if (p === `/api/runs/${RUN}/spend`) return json({ agents: [{ who: "Referee", model: A, cached: 2.1e6, tokens: 2.3e6, usd: 1.84, context: { used: 161000, max: 258400 } }, { who: "Lead", model: O, cached: 1.2e6, tokens: 1.3e6, usd: 0.97, context: { used: 90000, max: 1e6 } }, { who: "Scout", model: A, cached: 3e5, tokens: 3.4e5, usd: 0.21, context: null }, { who: "Questioner", model: G, cached: 2e5, tokens: 2.2e5, usd: 0.13, context: { used: 37000, max: 1048576 } }], total: { tokens: 4.16e6, usd: 3.15, priced: true }, missing: 0 });
+    if (p === `/api/runs/${RUN}/report`) {
+      const there = events.filter((e) => e.type === "report"), asked = new URL(req.url, "http://x").searchParams.get("file");
+      if (asked !== null && !/^[a-z0-9-]{1,80}$/.test(asked)) return json({ error: "Not a report's name" }, 400);
+      const e = asked ? there.find((x) => x.file === asked) : (there.find((x) => x.final) ?? there.at(-1));
+      if (!e) return json({ error: "No such report" }, 404);
+      if (process.env.REPORT === "late" && !there.some((x) => x.final)) setTimeout(() => push(reported("report", new Date().toISOString())), 5000);
+      const r = { run: RUN, file: e.file, at: e.at, ...REPORTS[e.file] };
+      return json({ file: e.file, path: e.path, markdown: `# ${r.title}\n\n**${r.verdict}**\n`, report: r });
+    }
     if (p === `/api/runs/${RUN}/explain`) { setTimeout(() => push({ ...simple, at: new Date().toISOString() }), 2500); return json({ ok: true }, 202); }
     if (p === "/api/models") return json(models());
     if (p.startsWith("/api/improve")) return json({ items: [{ id: "r1", state: "ready", text: "kit find crashed on a folder with very deep nesting", url: null, why: [], stopped: false, title: "[from MnM] kit find crashed", body: "**What happened:** kit find crashed on a folder with very deep nesting", diff: "+export const one = 2;", print: "x" }] });

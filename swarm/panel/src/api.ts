@@ -81,6 +81,9 @@ export const api = {
   removeRule: (base: string, project: string, id: string) =>
     call<{ rules: Rule[] }>(base, "/api/rules/remove", { method: "POST", ...json({ project, id }) }),
   spend: (base: string, id: string) => call<unknown>(base, `/api/runs/${enc(id)}/spend`).then(tidySpend),
+  /** Without `file`: the final report, else the newest one so far. */
+  report: (base: string, id: string, file?: string) =>
+    call<{ file: string; path: string; markdown: string; report: unknown }>(base, `/api/runs/${enc(id)}/report${file ? `?file=${enc(file)}` : ""}`),
   explain: (base: string, id: string) => call<unknown>(base, `/api/runs/${enc(id)}/explain`, { method: "POST", ...json({}) }),
   resume: (base: string, id: string) => call<unknown>(base, `/api/runs/${enc(id)}/resume`, { method: "POST", ...json({}) }),
   pickFolder: (base: string, from: string | null) =>
