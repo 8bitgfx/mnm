@@ -31,6 +31,8 @@ export interface StartEvent extends Base {
   readonly mode?: Mode;
   /** The stages this run goes through. */
   readonly steps?: ReadonlyArray<string>;
+  /** The roles that will take part, so they can be seated before they work. Missing in logs of older versions. */
+  readonly team?: ReadonlyArray<string>;
   readonly goal?: string;
   readonly project?: string;
   readonly branch?: string;
@@ -39,6 +41,8 @@ export interface StartEvent extends Base {
 export interface PhaseEvent extends Base {
   readonly type: "phase";
   readonly phase: string;
+  /** Roles of the start's `team` that won't come after all. */
+  readonly skip?: ReadonlyArray<string>;
 }
 export interface SaidEvent extends Base {
   readonly type: "said";
@@ -75,6 +79,8 @@ export interface QuestionEvent extends Base {
   readonly id: string;
   readonly wait?: string;
   readonly title?: string;
+  /** Where things stand, in a sentence or two, so the question makes sense to someone who saw none of the work. */
+  readonly context?: string;
   readonly choices?: ReadonlyArray<unknown>;
   readonly state?: "open" | "answered" | string;
   readonly choice?: string;

@@ -76,7 +76,15 @@ export function Chat(props: {
           ) : null
         ) : (
           <Them key={key} who="Questioner" model={modelOf("Questioner")} to="you">
-            {e.title}
+            {e.context ? (
+              <>
+                <span style={{ color: "var(--m-dim)" }}>{e.context}</span>
+                <br />
+                {e.title}
+              </>
+            ) : (
+              e.title
+            )}
           </Them>
         );
       case "said": {

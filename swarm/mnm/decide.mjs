@@ -13,6 +13,7 @@ import * as Shape from "./schemas.mjs";
 import { FIRST, FOLDER, folder, share } from "./share.mjs";
 import { sh } from "./shell.mjs";
 import { squeeze } from "./squeeze.mjs";
+import { notComing } from "./team.mjs";
 import { told } from "./talk.mjs";
 
 /** Where the scripts that back an answer are kept, so that anyone can run them again. */
@@ -107,7 +108,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, talk, challeng
   const talking = yield* Effect.cached(talk);
   const sizing = yield* Effect.cached(Effect.gen(function* () {
     const { size, search, why } = yield* dispatch;
-    yield* phase("plan", `This looks like a ${size} question. ${why}`, { size, why });
+    yield* phase("plan", `This looks like a ${size} question. ${why}`, { size, why, skip: notComing(config, { size, search: search && modes.debate }) });
     return { size, search: search && modes.debate };
   }));
   const scouting = yield* Effect.cached(Effect.gen(function* () {

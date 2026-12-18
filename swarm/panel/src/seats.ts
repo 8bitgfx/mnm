@@ -36,7 +36,7 @@ const TALL = 120, GAP = 7.75, REACH = 44, ELLIPSE = { rx: 31, ry: 40 };
  * A plan's council sits evenly around the table in this order, the Lead on top and the Questioner next to them, as
  * they talk the most. Who joins takes their place in the order, and the others make room.
  */
-const ORDER = ["Lead", "Questioner", "Referee", "Reviewer", "Judge", "Harsh test writer", "Scout", "Dispatcher"];
+const ORDER = ["Lead", "Questioner", "Referee", "Reviewer", "Judge", "Harsh test writer", "Scout", "Dispatcher", "Librarian"];
 /**
  * A build has many more, so every role has its own seat for the whole run, in hours of a clock, and nobody moves when
  * somebody else joins. The four parts of a build sit towards the corners, where there is the most room for their people.
@@ -75,7 +75,7 @@ function spots(seats: ReadonlyArray<{ hour: number; lane: boolean }>, tall: numb
 }
 const BUILD_SPOTS = spots([...Object.values(BUILD).map((hour) => ({ hour, lane: false })), ...LANES.map((hour) => ({ hour, lane: true }))], TALL);
 
-export const RANK: Record<Orb["state"], number> = { working: 0, retrying: 0, failed: 1, stopped: 1, done: 2, ghost: 3, part: 3 };
+export const RANK: Record<Orb["state"], number> = { working: 0, retrying: 0, failed: 1, stopped: 1, done: 2, ghost: 3, part: 3, waiting: 3 };
 
 /** Who gets which of the first `room` places: everyone at their own when they fit, else whoever is at work first. Who can keeps their place. */
 function settle(team: ReadonlyArray<Orb>, room: number): Map<number, Orb> {

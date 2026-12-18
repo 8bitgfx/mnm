@@ -148,7 +148,7 @@ click("the finish comes once, when a job ends in front of you, and never again w
   await page.click("Enough questions, you decide");
   await page.says("Decided");
   await page.until("the notification", async () => (await page.js("window.notes.length")) === 1);
-  assert.match(await page.js("window.notes[0].join(' ')"), /^MnM: Decided Which one\?/);
+  assert.match(await page.js("window.notes[0].join(' ')"), /^MnM: Which one\? Decided\. /);
   const finishes = () => page.js(`document.querySelectorAll(".m-ripple, .m-party").length`);
   // An old job, opened again, plays nothing.
   written(OLD, [{ at: at(-9000), type: "start", mode: "plan", goal: "An old one", project: dir }, { at: at(-8000), type: "end", ok: true, answer: { decision: "Use B." } }]);

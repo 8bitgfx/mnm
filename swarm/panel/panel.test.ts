@@ -36,6 +36,7 @@ import { colorsOf, valueOf } from "./src/Spend";
 import { tidy, tidySpend, whoUsed } from "./src/tidy";
 import type { CheckStep, FirstRun, ModelsResponse, Report, SwarmConfig, SwarmEvent, UpdateState } from "./src/types";
 import { versionLine } from "./src/uptodate";
+import { heading, jobName } from "./src/name";
 
 const t = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
 
@@ -812,9 +813,9 @@ describe("the finish", () => {
   });
   it("cheers what went well, and says calmly what didn't", () => {
     const won = outcomeOf(reduceEvents([start, good])), lost = outcomeOf(reduceEvents([start, stopped]));
-    assert.deepEqual([won.title, won.happy, lost.title, lost.happy], ["MnM: Decided", true, "MnM: Stopped", false]);
-    assert.match(won.text, /^Which one\?\n/);
-    assert.equal(outcomeOf(reduceEvents([{ ...start, goal: "x".repeat(300) }, good])).text.split("\n")[0]!.length, 90);
+    assert.deepEqual([won.title, won.happy, lost.title, lost.happy], ["MnM: Which one?", true, "MnM: Which one?", false]);
+    assert.match(won.text, /^Decided\. /);
+    assert.match(lost.text, /^Stopped\. /);
   });
   it("needs no notification when the job is in front of you", () => {
     assert.deepEqual([shouldNotify(true, true, false), shouldNotify(true, true, true), shouldNotify(true, false, false), shouldNotify(false, true, false)], [true, false, false, false]);
@@ -845,5 +846,66 @@ describe("the finish", () => {
     useInspectorUi.setState({ celebrated: [] });
     for (let i = 0; i < 60; i++) useInspectorUi.getState().celebrate(`r${i}`);
     assert.deepEqual([useInspectorUi.getState().celebrated.length, useInspectorUi.getState().celebrated[0]], [50, "r10"]);
+  });
+});
+
+describe("a job's name", () => {
+  it("is the first words of its goal, never how it stands", () => {
+    const names = [
+      "Fix one problem in MnM, the project in this folder. Read AGENTS.md first and keep to it.",
+      "Make MnM, the project in this folder, better at its job: more correct answers, then faster",
+      "Are the changes made since review 2e007c054082 (commits dc1a4c4..HEAD, see notes) free of bugs?",
+      "Which one?",
+      "## Plan the **next** run\nwith details",
+      "",
+    ].map(jobName);
+    assert.deepEqual(names, ["Fix one problem in MnM…", "Make MnM better at its job", "Are the changes made since review 2e007c054082…", "Which one?", "Plan the next run", ""]);
+    assert.ok(names.every((n) => n.length <= 53));
+  });
+  it("goes on top, and the status under it", () => {
+    const ended = reduceEvents([{ at: t(0), type: "start", mode: "build", goal: "Add a dark mode to the settings. Keep it small." }, { at: t(8), type: "phase", phase: "done" }, { at: t(9), type: "end", ok: false }]);
+    const top = heading(jobName(ended.goal), headline(ended, false));
+    assert.equal(top.title, "Add a dark mode to the settings");
+    assert.match(top.sub, /^Needs a look\. /);
+    assert.deepEqual(heading("", { title: "Ready", sub: "Your team is waiting." }), { title: "Ready", sub: "Your team is waiting." });
+  });
+});
+
+describe("who to expect on the stage", () => {
+  const start = (mode: "plan" | "build", team: string[]): SwarmEvent => ({ at: t(0), type: "start", mode, goal: "g", team });
+  const seated = (events: SwarmEvent[]) => {
+    const run = reduceEvents(events), orbs = cast(run, null);
+    return { orbs, scene: arrange(orbs, run.mode), state: (k: string) => orbs.find((o) => o.key === k)?.state ?? null };
+  };
+  const plan = ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Referee"];
+  it("seats the whole team from the start, waiting until they work", () => {
+    const { orbs, scene, state } = seated([start("plan", plan), { at: t(1), type: "thinking", who: "Questioner", model: "m1" }]);
+    assert.deepEqual(orbs.map((o) => o.key).toSorted(), plan.toSorted());
+    assert.deepEqual([state("Questioner"), state("Referee"), state("Scout")], ["working", "waiting", "waiting"]);
+    assert.equal(scene.at.size, plan.length);
+    assert.equal(word(orbs.find((o) => o.key === "Referee")!), "Waiting");
+    assert.match(standing(orbs.find((o) => o.key === "Librarian")!), /turn/);
+  });
+  it("keeps their seat when they start", () => {
+    const before = seated([start("plan", plan)]).scene.at.get("Referee");
+    const after = seated([start("plan", plan), { at: t(1), type: "thinking", who: "Referee", model: "m2" }]);
+    assert.equal(after.state("Referee"), "working");
+    assert.deepEqual(after.scene.at.get("Referee"), before);
+  });
+  it("lets go of who won't come after all, and of everyone who never came once it is over", () => {
+    const small = seated([start("build", ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"]), { at: t(1), type: "phase", phase: "plan", size: "small", skip: ["Scout", "Librarian", "Referee"] }]);
+    assert.deepEqual([small.state("Scout"), small.state("Referee"), small.state("Reviewer")], [null, null, "waiting"]);
+    const over = seated([start("plan", plan), { at: t(1), type: "said", who: "Lead", model: "m1" }, { at: t(9), type: "end", ok: true }]);
+    assert.deepEqual(over.orbs.map((o) => o.key), ["Lead"]);
+  });
+  it("adds nobody to a run from an older version that named no team", () => {
+    assert.deepEqual(seated([{ at: t(0), type: "start", mode: "plan", goal: "g" }]).orbs, []);
+  });
+  it("gives every role of a full build a seat of its own next to four parts", () => {
+    const lanes = ["a", "b", "c", "d"].map((id) => ({ id, title: id.toUpperCase(), tasks: [{ id: `${id}1`, title: `${id} one` }] }));
+    const team = ["Questioner", "Dispatcher", "Lead", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"];
+    const { orbs, scene } = seated([start("build", team), { at: t(1), type: "plan", lanes }]);
+    const bosses = orbs.filter((o) => !o.boss).map((o) => scene.at.get(o.key)!);
+    for (const a of bosses) for (const b of bosses) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.size, "no two seats on top of each other");
   });
 });

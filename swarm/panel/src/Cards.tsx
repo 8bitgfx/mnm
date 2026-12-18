@@ -46,6 +46,7 @@ function Ask({ q, runId }: { q: Question; runId: string }) {
   const say = () => void (words.trim() && answer(OWN_WORDS, words.trim()));
   return (
     <section className="m-card m-ask m-rise" aria-label="Question for you" ref={intoView}>
+      {q.context ? <p className="m-sub" style={{ marginBottom: 6 }}>{q.context}</p> : null}
       <p className="m-q">{q.title}</p>
       <p className="m-sub" role="status" style={{ marginTop: 6 }}>{sent ? "Sent. The team goes on with it." : `No answer in ${q.timeout ?? usual ?? "time"}? Then the team decides.`}</p>
       <div className="m-stackv">

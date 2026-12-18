@@ -124,6 +124,7 @@
 /* Failed, or its work didn't hold: a still red ring. */
 .m-orb:is([data-state="failed"], [data-verdict="wrong"]) .m-float::before { opacity: 1; background: var(--m-red); }
 .m-orb[data-state="stopped"] .m-float { opacity: 0.45; }
+.m-orb[data-state="waiting"] :is(.m-float, .m-tag) { opacity: 0.4; filter: grayscale(1); }
 /* Finished while others go on: the little ones step back a little, so who is at work stands out. */
 .m-orb[data-small][data-quiet] .m-float { opacity: 0.6; }
 /* Pointing at someone with people shows their team: the others step back. */
