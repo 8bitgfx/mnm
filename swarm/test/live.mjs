@@ -102,8 +102,8 @@ export async function live({ agents = {}, reply = () => "Noted.", slow = 0, serv
   const api = {
     url: `http://127.0.0.1:${port}`, port, project, runs, asked, held, until, stop, refuse: null,
     start: async () => { server = await startServer(port, opts); },
-    /** Lets somebody who is held go on. */
-    go: async (name) => { held.delete(name); (await until(`${name} to be at work`, () => waiting.get(name)))(); waiting.delete(name); },
+    /** Lets somebody who is held go on. They may still have to start, and are held until then: let go too early, they would never show up here. */
+    go: async (name) => { const on = await until(`${name} to be at work`, () => waiting.get(name)); held.delete(name); waiting.delete(name); on(); },
     /** The time for a question is up. */
     expire: (id, wait) => runs.get(id).waits.get(wait).answer(null),
     events: (id) => { try { return fs.readFileSync(runFile(runName(id)), "utf8").trim().split("\n").map((l) => JSON.parse(l)); } catch { return []; } },

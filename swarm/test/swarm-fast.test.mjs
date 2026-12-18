@@ -5,12 +5,14 @@ import path from "node:path";
 import { test } from "node:test";
 import { evilTest, git, project, sized, swarm, task, tmp, write } from "./fake-swarm.mjs";
 
-/** A project whose test check takes `ms` and writes a line to `witness` every time it runs. */
-function slow(ms, witness) {
-  const dir = project(), at = witness.replace(/\\/g, "/");
-  write(dir, "slow.js", `setTimeout(() => require("fs").appendFileSync(${JSON.stringify(at)}, "x"), ${ms});\n`);
+/**
+ * A project whose test check writes a line to `witness` every time it runs: once the file `go` is there, or after `ms` at the
+ * latest. With `go` the test says when the check may end, so how busy the computer is doesn't decide what happens first.
+ */
+function slow(ms, witness, go = "") {
+  const dir = project(), [at, start] = [witness, go].map((f) => JSON.stringify(f.replace(/\\/g, "/")));
+  write(dir, "slow.cjs", `const fs = require("fs"), t = Date.now();\nconst tick = () => (${start} && fs.existsSync(${start})) || Date.now() - t > ${ms} ? fs.appendFileSync(${at}, "x") : setTimeout(tick, 20);\ntick();\n`);
   write(dir, "package.json", JSON.stringify({ type: "module", scripts: { test: "node slow.cjs && node --test test/", lint: "node --check src/a.js" } }));
-  fs.renameSync(path.join(dir, "slow.js"), path.join(dir, "slow.cjs"));
   git(dir, "add", "-A"); git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "slow");
   return dir;
 }
@@ -47,16 +49,18 @@ test("straight to build: no questions, no managers, one strong worker for the wh
 });
 
 test("the plan doesn't wait for the project's checks: only the work they judge does", async () => {
-  const witness = path.join(tmp, "checked-before");
+  const witness = path.join(tmp, "checked-before"), go = path.join(tmp, "settled");
   let settled = null;
-  const { out } = await swarm({ settle: () => { settled = fs.existsSync(witness); return { summary: "Adds numbers.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes: [lane("core", [task("add")])], rulings: [] }; } },
-    { "Round?": "No" }, { dir: slow(2000, witness) });
+  const { out } = await swarm({ settle: () => { settled = fs.existsSync(witness); fs.writeFileSync(go, ""); return { summary: "Adds numbers.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes: [lane("core", [task("add")])], rulings: [] }; } },
+    { "Round?": "No" }, { dir: slow(60000, witness, go) });
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.equal(settled, false, "the Lead settled the plan only once the checks from before had ended");
-  // A run without a plan stops at once, not when the checks end.
-  const t0 = Date.now(), stopped = await swarm({ lead: () => ({ summary: "?", contract: "", acceptance: [], lanes: [] }) }, { "Round?": "No" }, { dir: slow(8000, path.join(tmp, "never")) }).catch((e) => e);
+  // A run without a plan stops at once, not when the checks end: they haven't written their line yet.
+  const never = path.join(tmp, "never"), over = path.join(tmp, "over");
+  const stopped = await swarm({ lead: () => ({ summary: "?", contract: "", acceptance: [], lanes: [] }) }, { "Round?": "No" }, { dir: slow(60000, never, over) }).catch((e) => e);
   assert.match(String(stopped.message), /No plan/);
-  assert.ok(Date.now() - t0 < 7000, `${Date.now() - t0} ms`);
+  assert.equal(fs.existsSync(never), false, "the run waited for the checks to end");
+  fs.writeFileSync(over, "");
 });
 
 test("a gate after a hidden test file was ruled wrong runs only what failed: the work is the same, so what passed still passes", async () => {

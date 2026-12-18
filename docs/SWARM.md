@@ -115,7 +115,7 @@ Nobody waits for what they don't need. The Lead plans while the project's checks
 
 ## Settings
 
-One screen with your usual settings (`swarm.json`): the reasoning level, your AIs, your rules and what happens when a job ends on top; Models per role, Steps, More and Improve MnM folded below. The (i) beside a setting says what it does. What should be different for one job, you say in your chat, such as "ask MnM, small job, only Claude". Your agent turns that into flags:
+One screen with your usual settings (`swarm.json`): the reasoning level, your AIs, your rules and what happens when a job ends on top; Models per role, Steps, More and Improve MnM folded below. The (i) beside a setting says what it does. Until you choose a reasoning level it is Auto: MnM picks one for each job. What should be different for one job, you say in your chat, such as "ask MnM, small job, only Claude". Your agent turns that into flags:
 
 ```
 mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,debate --size small --reasoning low
