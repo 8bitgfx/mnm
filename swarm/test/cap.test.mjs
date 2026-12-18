@@ -7,7 +7,18 @@ import { capCommand, runnerEnv, runnerWorkers } from "../mnm/cap.mjs";
 import { sh } from "../mnm/shell.mjs";
 import { folder } from "./helpers.mjs";
 
-const KEYS = ["VITEST_MAX_WORKERS", "PYTEST_XDIST_AUTO_NUM_WORKERS", "JEST_WORKERS", "PLAYWRIGHT_WORKERS", "MNM_TEST_JOBS", "CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "GOMAXPROCS"];
+const KEYS = [
+  "VITEST_MAX_WORKERS",
+  "VITEST_MAX_THREADS",
+  "VITEST_MAX_FORKS",
+  "PYTEST_XDIST_AUTO_NUM_WORKERS",
+  "JEST_WORKERS",
+  "PLAYWRIGHT_WORKERS",
+  "MNM_TEST_JOBS",
+  "CARGO_BUILD_JOBS",
+  "RUST_TEST_THREADS",
+  "GOMAXPROCS",
+];
 const capped = (cmd, dir) => capCommand(cmd, dir, { workers: 3, env: {} }).cmd;
 
 test("all checks together get half the cores, and each at least one worker", () => {
@@ -18,9 +29,10 @@ test("all checks together get half the cores, and each at least one worker", () 
 test("the environment caps every runner, but keeps what the user set", () => {
   assert.deepEqual(runnerEnv(3, {}), Object.fromEntries(KEYS.map((k) => [k, "3"])));
   assert.equal(runnerEnv(0.5, {}).GOMAXPROCS, "1");
-  const base = Object.freeze({ GOMAXPROCS: "9", JEST_WORKERS: "", OTHER: "x" }), env = runnerEnv(2, base);
-  assert.deepEqual(Object.keys(env), KEYS.filter((k) => k !== "GOMAXPROCS"));
+  const base = Object.freeze({ GOMAXPROCS: "9", VITEST_MAX_THREADS: "4", JEST_WORKERS: "", OTHER: "x" }), env = runnerEnv(2, base);
+  assert.deepEqual(Object.keys(env), KEYS.filter((k) => k !== "GOMAXPROCS" && k !== "VITEST_MAX_THREADS"));
   assert.equal(env.JEST_WORKERS, "2");
+  assert.equal(env.VITEST_MAX_FORKS, "2");
   assert.deepEqual(capCommand("cargo test", "", { workers: 2.5, env: base }), { cmd: "cargo test", env, workers: 2 });
 });
 
@@ -30,6 +42,8 @@ test("a runner that only listens to its command line gets the flag there", () =>
     ["node --test a.test.mjs b.test.mjs", "node --test --test-concurrency=3 a.test.mjs b.test.mjs"],
     ["node --import tsx --test --test-reporter=spec test/", "node --import tsx --test --test-concurrency=3 --test-reporter=spec test/"],
     ['"C:\\Program Files\\nodejs\\node.exe" --test a.mjs', '"C:\\Program Files\\nodejs\\node.exe" --test --test-concurrency=3 a.mjs'],
+    ['node --test-name-pattern "foo --test bar" --test p.test.mjs', 'node --test-name-pattern "foo --test bar" --test --test-concurrency=3 p.test.mjs'],
+    ['node --test-name-pattern="foo --test bar" --test p.test.mjs', 'node --test-name-pattern="foo --test bar" --test --test-concurrency=3 p.test.mjs'],
     ["jest", "jest --maxWorkers=3"],
     ["npx jest --ci src", "npx jest --ci src --maxWorkers=3"],
     ["pnpm exec jest", "pnpm exec jest --maxWorkers=3"],
@@ -41,7 +55,8 @@ test("a runner that only listens to its command line gets the flag there", () =>
 test("a command that is chained, capped already or something else stays as it is, and still gets the environment", () => {
   for (const cmd of [
     "node --test && echo ok", "node --test || true", "jest; echo", "jest | tee log", "jest & wait", "jest\necho", "jest `ls`", "jest $(ls)",
-    "node --test --test-concurrency=8", "node --test --test-concurrency 8 a.mjs", "node app.mjs --test", "node --test-reporter=spec a.mjs", "node-gyp --test",
+    "node --test --test-concurrency=8", "node --test --test-concurrency 8 a.mjs", "node app.mjs --test", "node --no-warnings cli.mjs --test",
+    "node -- --test", 'node -e "console.log(\'node --test\')"', 'node -p "1" --test', "node --test-reporter=spec a.mjs", "node-gyp --test",
     "jest --maxWorkers=8", "jest --maxWorkers 50%", "jest -w 8", "jest --runInBand", "jest -i", "jest -- src", "jest-cli", "npx playwright install",
     "playwright test --workers=8", "playwright test --workers 8", "playwright test -j 8", "playwright test -j8",
     "vitest run", "pytest -q", "cargo test", "go test ./...", "node test/shard.mjs", "npm run lint", "",
@@ -52,10 +67,30 @@ test("a command that is chained, capped already or something else stays as it is
   }
 });
 
-test("a package.json script gets the flag handed on, and the file isn't touched", () => {
+test("Node positional, eval and quoted-flag invocations run without being corrupted", async () => {
+  const d = folder({
+    "cli.mjs": 'import { parseArgs } from "node:util"; const { values } = parseArgs({ options: { test: { type: "boolean" } }, strict: true }); if (!values.test) process.exit(1);',
+    "p.test.mjs": 'import { test } from "node:test"; test("foo --test bar", () => {});',
+  });
+  for (const cmd of [
+    "node --no-warnings cli.mjs --test",
+    "node -e \"process.exit('run node --test here' === 'run node --test here' ? 0 : 42)\"",
+  ]) {
+    const c = capCommand(cmd, d, { workers: 2, env: {} });
+    assert.equal(c.cmd, cmd);
+    assert.equal((await sh(c.cmd, d, { env: c.env })).ok, true, cmd);
+  }
+  const q = capCommand('node --test-name-pattern "foo --test bar" --test p.test.mjs', d, { workers: 2, env: {} });
+  assert.equal(q.cmd, 'node --test-name-pattern "foo --test bar" --test --test-concurrency=2 p.test.mjs');
+  const qr = await sh(q.cmd, d, { env: q.env });
+  assert.equal(qr.ok, true, qr.out);
+  assert.match(qr.out, /(?:#|ℹ) pass 1\b/);
+});
+
+test("a package.json script (including npm test and npm t) gets the flag handed on, and the file isn't touched", () => {
   const d = folder({ "package.json": { scripts: {
-    node: "node --test", flags: "node --test --test-reporter=spec", "test:jest": "jest --ci", e2e: "playwright test",
-    files: "node --test test/a.mjs", chained: "node --test && jest", piped: "jest | tee log", sub: "jest $(ls)",
+    test: "node --test", node: "node --test", flags: "node --test --test-reporter=spec", "test:jest": "jest --ci", e2e: "playwright test",
+    files: "node --test test/a.mjs", cli: "node --no-warnings cli.mjs --test", chained: "node --test && jest", piped: "jest | tee log", sub: "jest $(ls)",
     n1: "node --test --test-concurrency=8", j1: "jest -w 8", j2: "jest --runInBand", p1: "playwright test -j 8", vitest: "vitest run", empty: "", odd: 5,
   } } });
   const file = path.join(d, "package.json"), before = fs.readFileSync(file, "utf8");
@@ -64,18 +99,79 @@ test("a package.json script gets the flag handed on, and the file isn't touched"
       assert.equal(capped(`${pm} run ${name}`, d), `${pm} run ${name}${sep}${flag}`);
     }
   }
-  for (const name of ["files", "chained", "piped", "sub", "n1", "j1", "j2", "p1", "vitest", "empty", "odd", "missing", "constructor", "node -- --watch"]) assert.equal(capped(`npm run ${name}`, d), `npm run ${name}`);
+  for (const [cmd, want] of [
+    ["npm test", "npm test -- --test-concurrency=3"],
+    ["npm t", "npm t -- --test-concurrency=3"],
+    ["npm tst", "npm tst -- --test-concurrency=3"],
+    ["pnpm test", "pnpm test --test-concurrency=3"],
+    ["pnpm t", "pnpm t --test-concurrency=3"],
+    ["yarn test", "yarn test --test-concurrency=3"],
+    ["bun test", "bun test"],
+    ["npm test -- --watch", "npm test -- --watch"],
+  ]) assert.equal(capped(cmd, d), want);
+  for (const name of ["files", "cli", "chained", "piped", "sub", "n1", "j1", "j2", "p1", "vitest", "empty", "odd", "missing", "constructor", "node -- --watch"]) assert.equal(capped(`npm run ${name}`, d), `npm run ${name}`);
   assert.equal(capped("npm run node"), "npm run node", "no folder");
   for (const bad of [{}, { "package.json": "not json" }, { "package.json": {} }]) assert.equal(capped("npm run node", folder(bad)), "npm run node");
   assert.equal(fs.readFileSync(file, "utf8"), before);
   assert.deepEqual(fs.readdirSync(d), ["package.json"]);
 });
 
+test("project configs with a lower worker limit or serial execution are never raised", () => {
+  const pwCi = folder({
+    "package.json": { scripts: { e2e: "playwright test" } },
+    "playwright.config.ts": "// workers: 9\nexport default defineConfig({ workers: process.env.CI ? 1 : undefined });\n",
+  });
+  const rPw7 = capCommand("playwright test", pwCi, { workers: 7, env: {} });
+  assert.equal(rPw7.cmd, "playwright test");
+  assert.equal("PLAYWRIGHT_WORKERS" in rPw7.env, false);
+  assert.equal(capCommand("npm run e2e", pwCi, { workers: 7, env: {} }).cmd, "npm run e2e");
+  const rPwNoCi = capCommand("playwright test", pwCi, { workers: 7, env: { CI: "" } });
+  assert.equal(rPwNoCi.cmd, "playwright test --workers=7");
+  assert.equal(rPwNoCi.env.PLAYWRIGHT_WORKERS, "7");
+
+  const pwFour = folder({ "playwright.config.ts": "export default { workers: 4 };" });
+  assert.equal(capCommand("playwright test", pwFour, { workers: 7, env: {} }).cmd, "playwright test");
+  assert.equal(capCommand("playwright test", pwFour, { workers: 2, env: {} }).cmd, "playwright test --workers=2");
+
+  const jestPkg = folder({ "package.json": { scripts: { test: "jest" }, jest: { maxWorkers: 1 } } });
+  const rJest = capCommand("npm test", jestPkg, { workers: 7, env: {} });
+  assert.equal(rJest.cmd, "npm test");
+  assert.equal("JEST_WORKERS" in rJest.env, false);
+
+  const jestPct = folder({ "jest.config.js": 'module.exports = { maxWorkers: "10%" };' });
+  assert.equal(capCommand("jest", jestPct, { workers: 7, env: {}, cores: 28 }).cmd, "jest");
+  const jestBigPct = folder({ "jest.config.js": 'module.exports = { maxWorkers: "50%" };' });
+  assert.equal(capCommand("jest", jestBigPct, { workers: 7, env: {}, cores: 28 }).cmd, "jest --maxWorkers=7");
+  const jestBand = folder({ "jest.config.mjs": "export default { runInBand: true };" });
+  assert.equal(capCommand("jest", jestBand, { workers: 7, env: {} }).cmd, "jest");
+
+  for (const cfg of [
+    "export default { test: { maxWorkers: 1 } };",
+    "export default { test: { fileParallelism: false } };",
+    "export default { test: { fileParallelism: !process.env.CI } };",
+  ]) {
+    const vd = folder({ "vitest.config.ts": cfg });
+    const rv = capCommand("vitest run", vd, { workers: 7, env: {} });
+    assert.equal(rv.env.VITEST_MAX_WORKERS, undefined, cfg);
+    assert.equal(rv.env.VITEST_MAX_THREADS, undefined, cfg);
+    assert.equal(rv.env.VITEST_MAX_FORKS, undefined, cfg);
+  }
+  const vThreads = folder({ "vitest.config.ts": "export default { test: { poolOptions: { threads: { maxThreads: 1 } } } };" });
+  const rvt = capCommand("vitest run", vThreads, { workers: 7, env: {} });
+  assert.equal(rvt.env.VITEST_MAX_THREADS, undefined);
+  assert.equal(rvt.env.VITEST_MAX_FORKS, "7");
+  const vHigh = folder({ "vite.config.ts": "export default { test: { maxWorkers: 16 } };" });
+  const rvh = capCommand("vitest run", vHigh, { workers: 7, env: {} });
+  assert.equal(rvh.env.VITEST_MAX_WORKERS, "7");
+  assert.equal(rvh.env.VITEST_MAX_THREADS, "7");
+  assert.equal(rvh.env.VITEST_MAX_FORKS, "7");
+});
+
 test("Node really runs the test files one after the other, called directly and through npm", async () => {
   const MS = 400, names = ["a", "b", "c"];
   const body = (n) => `import { test } from "node:test"; import fs from "node:fs";
 test("${n}", async () => { const from = Date.now(); await new Promise((r) => setTimeout(r, ${MS})); fs.writeFileSync("${n}.json", JSON.stringify([from, Date.now()])); });`;
-  for (const cmd of ["node --test a.test.mjs b.test.mjs c.test.mjs", "npm run test"]) {
+  for (const cmd of ["node --test a.test.mjs b.test.mjs c.test.mjs", "npm run test", "npm test", "npm t"]) {
     const d = folder({ "package.json": { scripts: { test: "node --test" } }, ...Object.fromEntries(names.map((n) => [`${n}.test.mjs`, body(n)])) });
     const c = capCommand(cmd, d, { workers: 1 }), t = Date.now(), r = await sh(c.cmd, d, { env: c.env, timeout: 60000 });
     assert.ok(r.ok, r.out);
