@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { home, MNM } from "./config.mjs";
 import { look } from "./follow.mjs";
+import { needsLeadHeadline, splitFirst, withLead } from "./outcome.mjs";
 import { clip } from "./plan.mjs";
 import { sendNow } from "./steer.mjs";
 import { t3Async } from "./t3.mjs";
@@ -47,9 +48,17 @@ function command() {
 export function outcome(run) {
   const { end, events } = look(run);
   if (!end) return "";
-  const plain = events.findLast((e) => e.type === "simple" && !e.failed)?.answer;
-  const said = end.answer ? plain ?? end.answer.decision : plain ?? end.summary ?? end.plain ?? "";
-  return `${end.ok === false && end.answer ? "Part of it did not hold. " : ""}${clip(String(said).replace(/\s+/g, " ").trim(), 400)}${end.branch ? ` The work is on the branch ${end.branch}; nothing was merged.` : ""}`;
+  const simple = events.findLast((e) => e.type === "simple" && !e.failed);
+  const plain = simple?.answer;
+  const said = end.answer ? plain ?? withLead(end.answer.decision, end.answer.askedStatus, end.answer.bestLead) : plain ?? end.summary ?? end.plain ?? "";
+  const clean = String(said).replace(/\s+/g, " ").trim();
+  const hasLead = needsLeadHeadline(end.answer?.askedStatus ?? simple?.askedStatus, end.answer?.bestLead ?? simple?.bestLead);
+  const first = hasLead ? splitFirst(clean).first : "";
+  // Keep the full two-part first sentence (failure + lead + strength + next check) when it exceeds 400 chars.
+  const body = first.length > 400 ? first : clip(clean, 400);
+  const partial = end.ok === false && end.answer;
+  const leadFirst = partial && needsLeadHeadline(end.answer.askedStatus, end.answer.bestLead);
+  return `${partial && !leadFirst ? "Part of it did not hold. " : ""}${body}${leadFirst ? " Part of it did not hold." : ""}${end.branch ? ` The work is on the branch ${end.branch}; nothing was merged.` : ""}`;
 }
 
 /** One message for each run: the outcome, and where the whole result is. */
