@@ -415,7 +415,7 @@ Return the answer as it is now, plus:
 - rulings: one per point others made, with n, stance (agree: you changed the answer, refine: you changed it another way, dispute: it stays) and text: your reason in one sentence.
 ${DECISION}${ask ? `\n${TESTS}` : ""}`;
 
-export const explain = (goal, outcome) => `You are the Explainer. A team of AIs worked on something, and this is how it ended. Tell the person who asked, so that somebody who knows nothing about the subject gets it the first time they read it. Everything you need is here: don't open files, run commands or change anything.
+export const explain = (goal, outcome, report = false) => `You are the Explainer. A team of AIs worked on something, and this is how it ended. Tell the person who asked, so that somebody who knows nothing about the subject gets it the first time they read it. Everything you need is here: don't open files, run commands or change anything.
 
 # What they asked
 ${cut(goal, 4000)}
@@ -427,7 +427,11 @@ Return:
 - answer: what to do, or what came out. At most 25 words.
 - why: 2 or 3 reasons, each one short sentence of at most 15 words.
 - sure: how sure this is, in at most 15 words. Say it when nobody double-checked it or a part turned out false. Never sound surer than the outcome is.
-- next: the one thing to do first, at most 20 words. Leave it out when there is nothing to do.
+- next: the one thing to do first, at most 20 words. Leave it out when there is nothing to do.${report ? `
+- name: what this job was about, at most 8 words, so that it can be told from other jobs.
+- changes: only when something was built. The 1 to 4 differences that matter most to the person who asked, each with before (what was wrong or missing), now (what is so instead) and why (why that matters), at most 15 words each. "work" above has what each part was for and what its builder said about it. Such as: before "People had to type their address for every order", now "The address is filled in by itself", why "Typing it again is where most people gave up". That is only an example: say nothing the facts above don't say, and never put something as done that isn't finished.
+- how: 2 short sentences on how the work was done.
+- left: at most 3 short things that are still missing or uncertain. Leave it out when there are none.` : ""}
 
 How to write:
 - Words you would use with a friend. If a technical thing matters, say what it does, not what it is called.

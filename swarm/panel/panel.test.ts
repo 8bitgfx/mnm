@@ -42,6 +42,7 @@ import { tidy, tidySpend, whoUsed } from "./src/tidy";
 import type { CheckStep, FirstRun, ModelsResponse, Report, SwarmConfig, SwarmEvent, UpdateState } from "./src/types";
 import { versionLine } from "./src/uptodate";
 import { heading, jobName } from "./src/name";
+import { layers, newest, pictures, tidyReport, verdictState, wordsInto, type FlowNode } from "./src/report";
 import { readable } from "./src/testnames";
 import { headlineOf, proofOf, ranLine } from "./src/proofs";
 import { explain, sections } from "./src/failures";
@@ -728,8 +729,8 @@ describe("what comes from an older or newer server", () => {
     assert.deepEqual([null, "x", {}, { type: "novel" }, { type: "toString" }, { type: "said" }, { type: "thinking", who: 3 }, { type: "job" }].map(tidy), Array(8).fill(null));
   });
   it("draws a run from half an event of each kind", () => {
-    const types = ["phase", "said", "thinking", "debate", "question", "plan", "job", "gate", "checks", "thread", "saved", "recall", "steer", "reply", "rule", "wait", "resumed", "simple", "end"];
-    const half = types.map((type) => ({ type, who: "Lead", from: "Lead", to: "all", id: "q", job: "j", name: "g", text: "x", step: "s", thread: "t", state: "odd", phase: "odd", lanes: [null, {}], checks: "no", results: [null, {}], why: 1 }));
+    const types = ["phase", "said", "thinking", "debate", "question", "plan", "job", "gate", "checks", "thread", "saved", "recall", "steer", "reply", "rule", "wait", "resumed", "simple", "report", "end"];
+    const half = types.map((type) => ({ type, who: "Lead", from: "Lead", to: "all", id: "q", job: "j", name: "g", text: "x", step: "s", thread: "t", state: "odd", phase: "odd", file: "report", lanes: [null, {}], checks: "no", results: [null, {}], why: 1 }));
     const run = read(...half), all = half.map(tidy).filter((e) => e !== null);
     assert.equal(all.length, types.length);
     for (const e of all) plainLine(e);
@@ -1204,5 +1205,67 @@ describe("the words on the stage", () => {
   it("names what goes on in the dial", () => {
     const s = (part: "plan" | "build" | "check", state: "todo" | "now" | "done" | "failed") => ({ part, label: "x", state });
     assert.deepEqual([doingNow([s("plan", "done"), s("build", "now")], "busy"), doingNow([s("plan", "done")], "done"), doingNow([s("plan", "failed")], "done"), doingNow([], "rest")], ["Building", "Finished", "Ended", "Paused"]);
+  });
+});
+
+describe("Show & Tell", () => {
+  const report = (n: number, file: string, final: boolean, title = file) => ({ at: t(n), type: "report", file, path: `/r/${file}.md`, title, final }) as SwarmEvent;
+  const node = (id: string, label = id): FlowNode => ({ id, label, state: "plain" });
+  const ids = (rows: FlowNode[][]) => rows.map((r) => r.map((n) => n.id).join(" "));
+
+  it("keeps one entry for each report, and a later one takes the place of the same file", () => {
+    const s = reduceEvents([report(1, "step-1-plan", false), report(2, "step-2-build", false), report(3, "step-1-plan", false, "again")]);
+    assert.deepEqual(s.reports, [{ file: "step-1-plan", path: "/r/step-1-plan.md", title: "again", final: false, at: t(3) }, { file: "step-2-build", path: "/r/step-2-build.md", title: "step-2-build", final: false, at: t(2) }]);
+    assert.equal(newest(s.reports)?.file, "step-1-plan", "the latest");
+    assert.equal(newest(reduceEvents([report(1, "report", true), report(2, "step-1-plan", false)]).reports)?.file, "report", "the final one first");
+    assert.equal(newest([]), null);
+    assert.equal(tidy({ type: "report", final: true }), null, "a report needs its file");
+    assert.equal(plainLine(report(1, "report", true)), "The report is ready.");
+  });
+  it("doesn't show plain words that were only written for the report", () => {
+    const simple = { at: t(1), type: "simple", answer: "It works" } as const;
+    assert.equal(reduceEvents([simple]).simple?.answer, "It works");
+    assert.deepEqual([reduceEvents([{ ...simple, only: "report" }])].map((s) => [s.simple, s.simpleTries]), [[null, 0]]);
+  });
+
+  it("mends or drops odd blocks, and keeps the words on the arrows", () => {
+    for (const v of [null, 3, "x", [], {}, { blocks: "no" }]) assert.equal(tidyReport(v), null);
+    const r = tidyReport({
+      title: "Login", ok: "yes", final: true, blocks: [
+        null, { kind: "film", title: "New" }, { kind: "text", title: "Empty", items: [] }, { kind: "details", items: [{ title: "Run", lines: ["r1", null] }, { title: "None" }] },
+        { kind: "flow", title: "Why", nodes: [{ id: "b", label: "Before: shut", state: "plain" }, { id: "n", label: "Now: open", state: "great" }, { label: "nobody" }, { id: "n", label: "twice" }], edges: [{ from: "b", to: "n", label: "People were locked out." }, { from: "b", to: "gone", label: "x" }, 7] },
+        { kind: "bars", title: "Cost", unit: "dollars", items: [{ label: "a", value: null, say: "price unknown" }, { label: "b", value: 2 }, { label: "c", value: Infinity }, { label: "d", value: 1, of: 4, say: "1 of 4" }] },
+        { kind: "table", title: "Checks", head: ["Check", "End"], rows: [["Types"], "odd", ["Tests", "ok"]] },
+      ],
+    })!;
+    assert.deepEqual([r.ok, r.final, r.file, r.verdict], [null, true, "report", ""]);
+    assert.deepEqual(r.blocks, [
+      { kind: "flow", title: "Why", nodes: [{ id: "b", label: "Before: shut", state: "plain" }, { id: "n", label: "Now: open", state: "plain" }], edges: [{ from: "b", to: "n", label: "People were locked out." }] },
+      { kind: "bars", title: "Cost", unit: "dollars", items: [{ label: "a", value: 0, say: "price unknown" }, { label: "b", value: 2, say: "2 dollars" }, { label: "d", value: 1, of: 4, say: "1 of 4" }] },
+      { kind: "table", title: "Checks", head: ["Check", "End"], rows: [["Types", ""], ["Tests", "ok"]] },
+      { kind: "details", title: "Technical details", items: [{ title: "Run", lines: ["r1"] }] },
+    ]);
+  });
+  it("never shows a verdict with a gap as all good", () => {
+    const of = (ok: boolean | null, verdict: string) => verdictState({ ok, verdict });
+    assert.deepEqual([of(true, "Done, and it passed every check"), of(true, "Done, but not everything could be checked"), of(true, "Answered, but not everything is confirmed"), of(false, "Not everything works yet"), of(null, "Still working")], ["ok", "unsure", "unsure", "bad", "plain"]);
+  });
+
+  it("puts each box under the last one that leads to it, also in a circle or with an unknown edge", () => {
+    const all = ["a", "b", "c", "d"].map((id) => node(id));
+    assert.deepEqual(ids(layers(all, [{ from: "a", to: "b" }, { from: "a", to: "c" }, { from: "b", to: "d" }, { from: "c", to: "d" }, { from: "a", to: "d" }])), ["a", "b c", "d"]);
+    assert.deepEqual(ids(layers(all, [{ from: "a", to: "b" }, { from: "b", to: "c" }, { from: "c", to: "a" }, { from: "c", to: "d" }, { from: "d", to: "d" }, { from: "gone", to: "a" }])), ["a", "b", "c", "d"]);
+    assert.deepEqual(layers([], []), []);
+  });
+  it("keeps every Before with its Now, and puts boxes without arrows together", () => {
+    const all = ["b1", "n1", "b2", "n2", "x", "y"].map((id) => node(id)), edges = [{ from: "b1", to: "n1", label: "Why one." }, { from: "b2", to: "n2", label: "Why two." }];
+    assert.deepEqual(pictures(all, edges).map(ids), [["b1", "n1"], ["b2", "n2"], ["x y"]]);
+    assert.deepEqual(wordsInto(all[1]!, [all[0]!], all, edges), ["Why one."]);
+  });
+  it("says where an arrow comes from when the row above doesn't show it", () => {
+    const all = [node("a", "Login"), node("b", "Reset"), node("c", "Form")];
+    assert.deepEqual(wordsInto(all[2]!, all.slice(0, 2), all, [{ from: "a", to: "c" }, { from: "b", to: "c" }]), []);
+    assert.deepEqual(wordsInto(all[2]!, all.slice(0, 2), all, [{ from: "a", to: "c" }]), ["After Login"]);
+    assert.deepEqual(wordsInto(all[2]!, all.slice(0, 2), all, [{ from: "a", to: "c", label: "It needs it." }, { from: "b", to: "c" }]), ["Login: It needs it."], "Reset is in the row above, and needs no words");
   });
 });

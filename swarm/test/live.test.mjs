@@ -103,3 +103,12 @@ test("what an agent hands over reaches the council however long it is", async (t
   await m.until("the end", () => events(m, "end").length);
   assert.match(read, /The "cache" is in Redis\.\nMore of it/);
 });
+
+test("go waits for a held agent that has not started work yet", async (t) => {
+  const m = await live({ agents: { ...agents, ...sized("small", []) }, slow: 200 });
+  t.after(() => m.close());
+  m.held.add("lead");
+  await post(m, "/api/runs", { project: project(), goal: "Which?", options: THINK });
+  await m.go("lead");
+  await m.until("the end", () => events(m, "end").length);
+});

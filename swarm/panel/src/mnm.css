@@ -739,3 +739,55 @@ body:has(> #root > .m-page) { margin: 0; background: #f7f8f8; }
 .m-state { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; background: var(--m-fill); color: var(--m-dim); font-size: 12px; font-weight: 600; }
 .m-state[data-on] { background: var(--m-done-soft); color: var(--m-done); }
 .m-state svg { width: 13px; height: 13px; stroke-width: 3; }
+
+/* Show & Tell (Report.tsx). Nothing in it moves by itself. */
+.m-report-door { gap: 8px; margin-top: 12px; }
+.m-report-door svg { width: 17px; height: 17px; color: var(--m-dim); }
+.m-report-page { overflow-wrap: anywhere; }
+.m-verdict { display: flex; align-items: center; gap: 8px; margin-top: 8px !important; font-weight: 550; }
+.m-verdict > svg { flex: none; width: 18px; height: 18px; color: var(--m-dim); }
+.m-sign { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 5px; background: var(--m-green); color: var(--m-bg); font-size: 13px; font-weight: 800; line-height: 1; }
+.m-sign[data-state="bad"] { background: var(--m-red); }
+.m-sign[data-state="unsure"] { background: var(--m-orange); }
+.m-sign svg { width: 12px; height: 12px; stroke-width: 3.5; }
+.m-report-page .m-why:first-child { margin-top: 0; }
+/* One card is one picture: a "Before" and its "Now" never part. */
+.m-flow { padding: 14px; }
+.m-flow-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.m-flow-row[data-many] { padding: 8px; border-radius: var(--m-r); background: var(--m-fill); }
+.m-flow-row[data-many]:has(.m-arrow) { margin-top: 6px; }
+.m-flow-step { display: flex; flex-direction: column; flex: 1 1 112px; min-width: 0; }
+.m-node { display: flex; flex: 1; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1.5px solid var(--m-line); border-radius: var(--m-r); background: var(--m-bg); font-size: 14px; }
+.m-node[data-state="ok"] { border-color: var(--m-green); }
+.m-node[data-state="bad"] { border-color: var(--m-red); }
+.m-node[data-state="unsure"] { border-color: var(--m-orange); border-style: dashed; }
+.m-node > div { flex: 1; min-width: 0; }
+.m-node small { display: block; font-size: 12px; font-weight: 600; color: var(--m-dim); }
+.m-arrow { display: flex; justify-content: center; padding: 5px 0; color: var(--m-dim); }
+.m-arrow > svg { flex: none; width: 18px; height: 18px; }
+/* With words on it the arrow is as long as they are, however many lines that takes. */
+.m-arrow[data-words] { position: relative; justify-content: flex-start; padding: 12px 4px 12px 36px; color: var(--m-text); }
+.m-arrow[data-words]::before { content: ""; position: absolute; left: 17px; top: 0; bottom: 8px; width: 2px; background: var(--m-dim); }
+.m-arrow[data-words] > svg { position: absolute; left: 9px; bottom: 0; color: var(--m-dim); clip-path: inset(50% 0 0); }
+.m-arrow p { font-size: 14px; font-weight: 550; }
+.m-arrow p + p { margin-top: 6px; }
+.m-bars li { display: block; }
+.m-bars li > p { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.m-bars li > p > span { min-width: 0; }
+.m-bars b { flex: none; max-width: 55%; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.m-bars li > div { height: 8px; margin: 6px 0 0; border-radius: 2px; overflow: hidden; }
+.m-bars li > div[data-whole] { background: var(--m-fill); }
+.m-bars i { display: block; min-width: 2px; height: 100%; border-radius: 2px; background: var(--m-plan); }
+.m-grid { padding: 6px 14px; overflow-x: auto; }
+.m-grid table { width: 100%; border-collapse: collapse; font-size: 14px; overflow-wrap: break-word; }
+.m-grid :is(th, td) { padding: 8px 10px 8px 0; text-align: left; vertical-align: top; }
+.m-grid th { font-size: 13px; font-weight: 500; color: var(--m-dim); }
+.m-grid tbody tr { border-top: 1px solid var(--m-line); }
+.m-report-page > .m-more { margin-top: 24px; }
+.m-tell-more { padding: 8px 0; }
+.m-tell-more + .m-tell-more { border-top: 1px solid var(--m-line); }
+.m-tell-more h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.m-tell-more li { display: block; padding: 3px 0; font-size: 13px; }
+.m-report-foot { display: flex; gap: 8px; }
+.m-report-foot .m-btn { padding-inline: 8px; }
+.m-report-news { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }

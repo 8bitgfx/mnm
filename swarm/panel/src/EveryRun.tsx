@@ -6,7 +6,7 @@ import { modelName } from "./brands";
 import { Group, Name, Reasoning, Steps, Toggle } from "./Choices";
 import { Fold } from "./Fold";
 import { useHost } from "./host";
-import { about, allows, FREE_INFO, isOff, PARTS, picksNote, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
+import { about, allows, FREE_INFO, isOff, PARTS, picksNote, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SHOW_INFO, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
 import { Improve } from "./Improve";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";
@@ -213,6 +213,7 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
         {() => (
           <div className="m-list">
             <Toggle name="Explain it simply" info={SIMPLE_INFO} on={config.simple !== false} onChange={(simple) => save({ simple })} />
+            <Toggle name="Show & Tell" info={SHOW_INFO} note="A report in pictures after each job: what changed, and why" on={config.showAndTell !== false} onChange={(showAndTell) => save({ showAndTell })} />
             <Toggle name="Free models" info={FREE_INFO} note="May train on your code" on={config.freeModels} onChange={(freeModels) => save({ freeModels })} />
             <div className="m-row">
               <div className="grow">

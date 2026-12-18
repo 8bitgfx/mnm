@@ -35,6 +35,7 @@ export const DEFAULTS = {
   askTimeout: "10 minutes", // planning goes on meanwhile; an unanswered question becomes "You decide"
   plain: true, // ask agents for an everyday-words sentence about what they did
   simple: true, // results and chat answers in everyday words; the details stay one tap away
+  showAndTell: true, // write a visual Markdown + JSON report after a run and after long steps
   // Each of these buys safety with time and quota. Small jobs skip the debate and the lane review anyway.
   council: { debate: true, effort: { quick: "medium", wildcard: "medium" } }, // quick: Questioner and Scout, who shouldn't keep the rest waiting
   wildcard: true, // one more AI proposes and tries a bold alternative; code and tests decide whether it wins
@@ -98,6 +99,7 @@ const ALLOWED = {
   size: (v) => ["auto", "small", "normal", "large"].includes(v),
   autoUpdate: bool,
   simple: bool,
+  showAndTell: bool,
   contribute: (v) => ["off", "ask", "auto"].includes(v),
   only: list,
 };

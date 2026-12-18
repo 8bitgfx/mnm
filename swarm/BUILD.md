@@ -31,7 +31,7 @@ The goal goes on the command line, short. Everything else goes in a file outside
 
 ## While it runs
 
-Start it with `--wake` in a T3 Code thread, then go on with other work or end your turn. `MNM status <id>` says who does what. Don't edit the files the build is about: its work comes on a branch of its own.
+Start it with `--wake` in a T3 Code thread, then go on with other work or end your turn. `MNM status <id>` says who does what, and names `Report so far` once a long step or part finishes. Don't edit the files the build is about: its work comes on a branch of its own.
 
 - A question from the team goes to the user in their words; their answer goes back with `MNM answer`, unchanged.
 - Something you learn meanwhile (a measurement, a decision of the user's, a forgotten limit) goes in with `MNM tell <id> "<message>"`, with the numbers; `--to Lead` for the plan. Late changes to what counts as done cost a round of work, which is why they belong in the notes.
@@ -39,7 +39,7 @@ Start it with `--wake` in a T3 Code thread, then go on with other work or end yo
 
 ## Collect and judge it
 
-1. `MNM result <id> --full`: the summary, the checks, and what is unfinished, dropped, open or unproven. These go to the user, never left out.
+1. `MNM result <id> --full`: the Show & Tell report link (give it to the user and open it where your app can), the summary, the checks, and what is unfinished, dropped, open or unproven. These go to the user, never left out.
 2. Look at the branch `mnm/<id>/main`: `git diff <your branch>...mnm/<id>/main`. Read the parts that carry the goal, not only the summary.
 3. Run the acceptance tests from your notes yourself, one by one, on that branch (in a worktree, so the user's folder stays as it is). Say which passed, which failed, and what you couldn't run.
 4. Tell the user plainly: what it does now, what you checked, what is still wrong. Merging and pushing are their call.

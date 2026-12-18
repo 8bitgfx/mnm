@@ -12,6 +12,15 @@ export function short(s, n = 300) {
   const cut = t.slice(0, n), end = [...cut.matchAll(/[.!?](?=\s)/g)].at(-1)?.index ?? -1;
   return end >= n / 4 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.search(/\s\S*$/) > 0 ? cut.search(/\s\S*$/) : n)} …`;
 }
+/** `short` on one line that never passes `n` characters. */
+export function fit(s, n) {
+  const t = String(s ?? "").replace(/\s+/g, " ").trim();
+  if (t.length <= n) return t;
+  const cut = short(t, Math.max(1, n - 2));
+  return cut.length <= n ? cut : clip(t, n);
+}
+/** A list, or an empty one for anything else. */
+export const arr = (v) => (Array.isArray(v) ? v : []);
 export const count = (n, what) => `${n || "no"} ${what}${n === 1 ? "" : "s"}`;
 
 /** Sorts tasks so each comes after what it needs, and gives each a unique key. A circular need is dropped, not waited on. */

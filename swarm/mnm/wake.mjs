@@ -7,6 +7,7 @@ import path from "node:path";
 import { home, MNM } from "./config.mjs";
 import { look } from "./follow.mjs";
 import { clip } from "./plan.mjs";
+import { readReport } from "./showtell.mjs";
 import { sendNow } from "./steer.mjs";
 import { t3Async } from "./t3.mjs";
 
@@ -47,15 +48,16 @@ function command() {
 export function outcome(run) {
   const { end, events } = look(run);
   if (!end) return "";
-  const plain = events.findLast((e) => e.type === "simple" && !e.failed)?.answer;
+  const plain = events.findLast((e) => e.type === "simple" && !e.failed && e.only !== "report")?.answer;
   const said = end.answer ? plain ?? end.answer.decision : plain ?? end.summary ?? end.plain ?? "";
   return `${end.ok === false && end.answer ? "Part of it did not hold. " : ""}${clip(String(said).replace(/\s+/g, " ").trim(), 400)}${end.branch ? ` The work is on the branch ${end.branch}; nothing was merged.` : ""}`;
 }
 
 /** One message for each run: the outcome, and where the whole result is. */
 export async function wake(thread, run, t3 = t3Async, now = sendNow) {
-  const { end } = look(run);
-  await send(thread, run, "end", `run ${run} ${end?.outcome ? "stopped" : "ended"}. ${outcome(run)}\n\nRead the whole result before you tell the user: ${command()} result ${run}`, t3, now);
+  const { end } = look(run), report = readReport(run, "report");
+  const show = report ? `\n\nSHOW & TELL (a report with pictures; give the user this link): ${report.path}` : "";
+  await send(thread, run, "end", `run ${run} ${end?.outcome ? "stopped" : "ended"}. ${outcome(run)}${show}\n\nRead the whole result before you tell the user: ${command()} result ${run}`, t3, now);
 }
 
 /** T3 Code paused it, and MnM could not set it going again. Once for each time it stands still (`stall`). */

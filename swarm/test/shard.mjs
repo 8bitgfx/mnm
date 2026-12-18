@@ -6,11 +6,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { ensureEffect } from "./helpers.mjs";
 
 /** Seconds of the slow files, measured on GitHub's Windows. Only for the balance: what isn't here counts as quick. */
 const TOOK = {
   swarm: 121, "swarm-build": 110, "swarm-fast": 45, "swarm-plan": 95, "swarm-keep": 93, "swarm-review": 80, click: 130, privacy: 57, improve: 51, "swarm-score": 47, persist: 39, library: 33, "swarm-again": 33, "swarm-share": 33,
-  "swarm-decide": 32, "swarm-library": 29, cards: 90, share: 25, topics: 20, explain: 20, rules: 20, local: 19, gates: 18, repo: 12, autoshow: 18, setup: 8, launch: 5, smooth: 45,
+  "swarm-decide": 32, "swarm-library": 29, "show-tell": 60, cards: 90, share: 25, topics: 20, explain: 20, rules: 20, local: 19, gates: 18, repo: 12, autoshow: 18, setup: 8, launch: 5, smooth: 45,
 };
 const PIECE = 25; // seconds a piece may take before it is worth a cut. Each has to start Node again
 /** These have one server or browser for all their tests. */
@@ -64,6 +65,7 @@ const run = (p) => new Promise((done) => {
 });
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  await ensureEffect();
   const [i, n] = (process.argv[2] ?? "1/1").split("/").map(Number), t = Date.now();
   if (!(i >= 1 && i <= n)) throw new Error("node test/shard.mjs <part>/<parts>, such as 2/5");
   // Below normal, as the checks of a run are, so that the tests don't starve their own checks and the computer stays smooth.
