@@ -44,18 +44,31 @@ export const task = (id, o = {}) => ({ id, title: id, instructions: `write ${id}
 export const write = (dir, f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
 export const evilTest = (body) => `import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import { add } from '../../src/add.js';\n${body}\n`;
 
-/** A Questioner who asks these, one for each turn, and then stops. */
-export const asks = (questions) => ({ name }) => questions[Number(name.split(" ")[1] ?? 1) - 1] ?? {};
+const DEFAULT_CONTEXT = "We are ready to add numbers, and your preference decides how results are shown.";
+const normQuestion = (q) => ({
+  context: q.context ?? DEFAULT_CONTEXT,
+  question: q.question,
+  ...(q.choices ? { choices: q.choices } : {}),
+});
+const candidateIds = (brief) => [...String(brief ?? "").matchAll(/^(\d+)\. Context:/gm)].map((m) => Number(m[1]));
 
 /** The agents of a small job that goes well, with some of them replaced. */
 export function script(over = {}) {
+  const hasSized = "_questions" in over;
+  const defaultLead = () => ({
+    summary: "Adds numbers.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"],
+    lanes: [{ id: "core", title: "Core", goal: "add", manager: "", tasks: [task("add")] }],
+    ...(!hasSized && { questions: [{ context: DEFAULT_CONTEXT, question: "Round?", choices: ["No", "Yes"] }] }),
+  });
+  const leadFn = over.lead ?? defaultLead;
+  const attach = (v) => (v && hasSized && !("questions" in v) ? { ...v, questions: over._questions } : v);
+  const strip = (v) => { if (!v) return v; const { questions: _, ...rest } = v; return { ...rest, rulings: [] }; };
   const base = {
     dispatcher: () => ({ size: "small", why: "One file.", reasoning: "high" }),
-    questioner: asks([{ question: "Round?", choices: ["No", "Yes"] }]),
+    vet: ({ brief }) => ({ verdicts: candidateIds(brief).map((n) => ({ n, keep: true, reason: "user preference" })) }),
     examine: () => ({}), answer: () => ({ answer: "I measured it." }),
-    settle: (c) => ({ ...(over.lead ?? base.lead)(c), rulings: [] }),
+    settle: (c) => { const r = leadFn(c); return r && typeof r.then === "function" ? r.then(strip) : strip(r); },
     scout: () => ({ found: [] }),
-    lead: () => ({ summary: "Adds numbers.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes: [{ id: "core", title: "Core", goal: "add", manager: "", tasks: [task("add")] }] }),
     breaker: ({ dir }) => { write(dir, "tests/evil/add.test.js", evilTest("test('adds', () => assert.equal(add(2, 3), 5)); test('big', () => assert.equal(add(40, 2), 42));")); return { worktree: dir, summary: "tests", command: "node --test tests/evil/add.test.js" }; },
     lane: () => ({ fixes: [] }), cross: () => ({ verdicts: [] }), confirm: () => ({ verdicts: [] }),
     judge: () => ({ wrongTests: [], broken: ["add is missing"] }),
@@ -63,11 +76,15 @@ export function script(over = {}) {
     work: ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: "add works" }; },
     librarian: () => ({ cards: [], page: "" }),
     ...over,
+    lead: (c) => { const r = leadFn(c); return r && typeof r.then === "function" ? r.then(attach) : attach(r); },
   };
   return (c) => (base[c.name] ?? base[c.name.split(" ")[0]] ?? base.work)(c);
 }
-/** A Dispatcher who picks this size, and a Questioner with these questions. Spread it into the agents. */
-export const sized = (size, questions = [], reasoning = "high") => ({ dispatcher: () => ({ size, why: "Because.", reasoning }), questioner: asks(questions) });
+/** A Dispatcher who picks this size, and optional Lead preference questions. Spread it into the agents. */
+export const sized = (size, questions = [], reasoning = "high") => ({
+  dispatcher: () => ({ size, why: "Because.", reasoning }),
+  _questions: questions.map(normQuestion),
+});
 /** The events of the latest run. */
 export const lastRun = () =>
   fs.readFileSync(path.join(process.env.MNM_HOME, "runs", `run-${n}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l));

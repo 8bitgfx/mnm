@@ -10,7 +10,13 @@ import { rules } from "../mnm/rules.mjs";
 
 const lead = ({ dir }) => ({ worktree: dir, decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", how: "ran it" }], rejected: [], unsure: [], next: [] });
 const referee = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] });
-const agents = { ...sized("small", [{ question: "Faster at what?", choices: ["Reading", "Writing"] }, { question: "Why that?", choices: ["Users wait"] }]), lead, referee };
+const agents = {
+  ...sized("small", [
+    { context: "We found two ways to speed up this page, and your choice sets which one comes first.", question: "Faster at what?", choices: ["Reading", "Writing"] },
+    { context: "The two options trade off memory use against startup speed. Pick what matters more to you.", question: "Which matters more here?", choices: ["Lower memory", "Faster startup"] },
+  ]),
+  lead, referee,
+};
 const OWN = "In my own words", THINK = { mode: "plan" };
 
 const post = async (m, where, body) => {
@@ -30,7 +36,7 @@ const open = (m, wait) => m.until(wait, () => events(m, "question").findLast((e)
 test("answers reach the run under the names the workflow gives, also after a restart, and one that nobody reads is refused", async (t) => {
   const m = await live({ agents });
   t.after(() => m.close());
-  m.held.add("lead");
+  m.held.add("referee");
   const dir = project(), { run } = await post(m, "/api/runs", { project: dir, goal: "Which?", options: THINK });
   const answer = (body) => post(m, `/api/runs/${run}/answer`, body), rule = "Never use \"tabs\" here";
   await open(m, "question 1");
@@ -48,9 +54,10 @@ test("answers reach the run under the names the workflow gives, also after a res
   const late = await answer({ wait: "question 2", choice: OWN, reason: rule });
   assert.equal(late.status, 409); assert.match(late.error, /time was up/);
   assert.deepEqual(rules(dir), [], "an answer that was refused leaves no rule behind");
-  await m.go("lead");
+  await m.until("referee at work", () => m.last().t3?.seen.some((s) => s.name === "referee"));
+  await m.go("referee");
   await m.until("the end", () => events(m, "end").length);
-  assert.match((await answer({ wait: "question 2", choice: "Users wait" })).error, /job is over/);
+  assert.match((await answer({ wait: "question 2", choice: "Lower memory" })).error, /job is over/);
 });
 
 test("a message says whether an answer follows, and one that nobody answers is still heard", async (t) => {
@@ -59,14 +66,15 @@ test("a message says whether an answer follows, and one that nobody answers is s
   m.held.add("lead"); m.held.add("referee");
   const { run } = await post(m, "/api/runs", { project: project(), goal: "Which?", options: THINK });
   const say = (text) => post(m, `/api/runs/${run}/tell`, { to: "Lead", text });
-  await open(m, "question 1"); await post(m, `/api/runs/${run}/answer`, { wait: "question 1", choice: "Reading" });
-  await open(m, "question 2"); await post(m, `/api/runs/${run}/answer`, { wait: "question 2", choice: "Users wait" });
-  await m.until("the Lead at work", () => events(m, "thinking").some((e) => e.who === "Lead"));
+  await m.until("the Lead at work", () => events(m, "thinking").some((e) => e.who === "Lead") && m.last().t3?.seen.some((s) => s.name === "lead"));
   await say("Use less memory");
   assert.equal(events(m, "steer").at(-1).reply, false);
 
   await m.go("lead");
   await m.until("the Lead to be done", () => events(m, "said").some((e) => e.who === "Lead"));
+  await open(m, "question 1"); await post(m, `/api/runs/${run}/answer`, { wait: "question 1", choice: "Reading" });
+  await open(m, "question 2"); await post(m, `/api/runs/${run}/answer`, { wait: "question 2", choice: "Lower memory" });
+  await m.until("question 2 answered", () => events(m, "question").findLast((e) => e.wait === "question 2")?.state === "answered");
   assert.equal((await say("Why not B?")).status, 202, "it is in the log, so sending it again would only say it twice");
   assert.equal(events(m, "steer").at(-1).reply, true);
   await m.until("a word about it", () => events(m, "reply").length);
@@ -74,6 +82,7 @@ test("a message says whether an answer follows, and one that nobody answers is s
   const told = await cli("tell", run, "--to", "Lead", "And C?");
   assert.equal(told.code, 0); assert.match(told.out, /No answer came back. The team still reads/);
 
+  await m.until("referee at work", () => m.last().t3?.seen.some((s) => s.name === "referee"));
   await m.go("referee");
   await m.until("the end", () => events(m, "end").length);
   assert.match((await cli("stop", run)).out, /over already/);

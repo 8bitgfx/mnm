@@ -19,7 +19,7 @@ import { ToChat } from "./ToChat";
 import type { SwarmEvent } from "./types";
 import { AiLogo, Copy, intoView, Long } from "./ui";
 
-/** Answering this leaves it to the team. From the Questioner it also ends the talk. */
+/** Answering this leaves it to the team, and ends the questions about the work. */
 const SKIP = "You decide";
 /** With this choice, the answer itself goes along as the reason. */
 const OWN_WORDS = "In my own words";
@@ -47,7 +47,7 @@ function Ask({ q, runId }: { q: Question; runId: string }) {
   const say = () => void (words.trim() && answer(OWN_WORDS, words.trim()));
   return (
     <section className="m-card m-ask m-rise" aria-label="Question for you" ref={intoView}>
-      {q.context ? <p className="m-sub" style={{ marginBottom: 6 }}>{q.context}</p> : null}
+      {q.context ? <p className="m-context">{q.context}</p> : null}
       <p className="m-q">{q.title}</p>
       <p className="m-sub" role="status" style={{ marginTop: 6 }}>{sent ? "Sent. The team goes on with it." : `No answer in ${q.timeout ?? usual ?? "time"}? Then the team decides.`}</p>
       <div className="m-stackv">
@@ -55,7 +55,7 @@ function Ask({ q, runId }: { q: Question; runId: string }) {
           <button
             key={c.value}
             type="button"
-            // The Questioner doesn't lean to any answer, so none of his stands out.
+            // What the user likes has no best answer, so none stands out.
             className={i === 0 && !talking ? "m-btn main" : "m-btn"}
             disabled={sent || !q.wait}
             onClick={() => void answer(c.value)}

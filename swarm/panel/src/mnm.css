@@ -187,6 +187,7 @@
 .m-long { white-space: pre-line; overflow-wrap: anywhere; }
 .m-sub.m-clamp { -webkit-line-clamp: 2; }
 .m-words { margin-bottom: 14px; }
+.m-context { font-size: 14px; color: var(--m-dim); margin-bottom: 8px !important; line-height: 1.45; overflow-wrap: anywhere; }
 .m-q { overflow-wrap: anywhere; font-size: 18px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; }
 .m-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 10px 16px; border: 0; border-radius: var(--m-r-in); background: var(--m-fill); font-weight: 550; transition: transform 0.15s var(--m-ease); }
 .m-btn.main { background: var(--m-accent); color: var(--m-on-accent) !important; }

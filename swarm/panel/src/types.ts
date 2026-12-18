@@ -80,9 +80,11 @@ export interface QuestionEvent extends Base {
   readonly type: "question";
   readonly id: string;
   readonly wait?: string;
-  readonly title?: string;
-  /** Where things stand, in a sentence or two, so the question makes sense to someone who saw none of the work. */
+  /** Who asks. Logs from before this field: the Questioner. */
+  readonly who?: string;
+  /** Where things stand and why it matters, for somebody who saw none of the work. */
   readonly context?: string;
+  readonly title?: string;
   readonly choices?: ReadonlyArray<unknown>;
   readonly state?: "open" | "answered" | string;
   readonly choice?: string;
