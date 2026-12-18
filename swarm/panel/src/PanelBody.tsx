@@ -28,6 +28,7 @@ import { Stage } from "./Stage";
 import { Stop } from "./Stop";
 import { Group } from "./Choices";
 import { Examples } from "./Examples";
+import { heading, jobName } from "./name";
 import { Tour } from "./FirstRun";
 import { showTour } from "./tour";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
@@ -87,7 +88,9 @@ function Body() {
   const loading = !down && !begins && (listed ? active !== null && loaded !== active && !run.startedAt : true);
   const orbs = cast(run, models);
   const value = progress(run);
-  const { title, sub } = loading ? { title: "One moment", sub: "Looking at your jobs." } : headline(run, down, waking, begins, away);
+  const status = loading ? { title: "One moment", sub: "Looking at your jobs." } : headline(run, down, waking, begins, away);
+  // A job on screen goes by its name, and how it stands comes under it. Without a job, or with MnM asleep, the status is all there is.
+  const { title, sub } = loading || down || !run.startedAt ? status : heading(jobName(run.goal), status);
   const close = () => setSheet(null);
   const setUp = () => {
     const { tourAt, setTour } = useInspectorUi.getState();
@@ -244,7 +247,8 @@ export function Rail() {
   const { jobs, shown, where } = useJobs();
   const elsewhere = jobs.reduce((n, r) => n + (same(r, shown, where) || r.endedAt ? 0 : (r.waiting ?? 0)), 0);
   const waiting = elsewhere + (isRunning(run) ? openQuestions(run).length : 0);
-  const { title } = headline(run, false);
+  const status = headline(run, false), name = run.startedAt ? jobName(run.goal) : "";
+  const title = name ? `${name}: ${status.title}` : status.title;
   return (
     <button type="button" className="m-icon" aria-label={`Open the swarm. ${title}`} title={title} onClick={() => setOpen(true)}>
       <svg viewBox="30 30 40 40" style={{ width: 28, height: 28 }} aria-hidden>
