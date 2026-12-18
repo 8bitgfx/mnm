@@ -7,8 +7,8 @@ import { standing, type Orb, type Talk } from "./cast";
 import { Dial } from "./Dial";
 import type { Milestone, Progress } from "./milestones";
 import { Peek } from "./Peek";
-import { along, arrange } from "./seats";
-import { AiLogo } from "./ui";
+import { along, arrange, onTable, stretch, type Orbit, type Place } from "./seats";
+import { AiLogo, R } from "./ui";
 
 /** What somebody is doing, in one word under their name. */
 export function word(o: Orb): string {
@@ -68,24 +68,31 @@ export function Stage(props: {
   const nameOf = (o: Orb) => o.name || modelName(o.model);
   // The table and the talk on it pass under the names, not through them.
   const cut = useId();
-  const holes = seated.filter(({ o }) => !o.boss && o.state !== "ghost").map(({ o, p }) => {
+  const holes: Hole[] = seated.filter(({ o }) => !o.boss && o.state !== "ghost").map(({ o, p }) => {
     const wide = Math.min(round || o.lane !== null ? 27 : 21, Math.max(nameOf(o).length, nowOf(o).length) * 1.8 + 2), high = round ? (nowOf(o) ? 9 : 5) : 5.2;
-    return <rect key={o.key} x={p.x - wide / 2} y={p.y + p.size / 2 + 0.6} width={wide} height={high} rx={1} />;
+    return { key: o.key, x: p.x - wide / 2, y: p.y + p.size / 2 + 0.6, w: wide, h: high };
   });
+  const talker = colorOf(orbs.find((o) => o.key === talk?.from)?.model);
   const ring = round ? <circle className="m-table" cx={50} cy={50} r={orbit.rx} /> : <ellipse className="m-table" cx={50} cy={50} rx={orbit.rx} ry={orbit.ry} />;
   return (
     <div className="m-stage" data-mood={mood} data-testing={testing || undefined} data-round={round || undefined} data-team={over && orbs.some((o) => o.boss === over) ? "" : undefined} style={{ "--tall": tall } as CSSProperties}>
       <svg viewBox="0 0 100 100" aria-hidden>
         <mask id={cut} maskUnits="userSpaceOnUse" x={-20} y={-40} width={140} height={180}>
           <rect x={-20} y={-40} width={140} height={180} fill="#fff" />
-          <g fill="#000">{holes}</g>
+          <g fill="#000">
+            {holes.map((h) => (
+              <rect key={h.key} x={h.x} y={h.y} width={h.w} height={h.h} rx={1} />
+            ))}
+          </g>
         </mask>
         <g mask={`url(#${cut})`}>
           {ring}
-          {from && to ? <Line key={`${talk.from} ${talk.to}`} d={along(from, to, orbit)} color={colorOf(orbs.find((o) => o.key === talk.from)?.model)} fresh={said !== `${talk.from} ${talk.to}`} /> : null}
+          {from && to ? <Line key={`${talk.from} ${talk.to}`} d={along(from, to, orbit)} color={talker} fresh={said !== `${talk.from} ${talk.to}`} /> : null}
         </g>
-        <Dial steps={steps} value={value} counted={counted} testing={!!testing} size={size} />
+        <Dial steps={steps} value={value} counted={counted} size={size} />
       </svg>
+      {testing ? <Scan /> : null}
+      {from && to ? <Run key={`${talk.from} ${talk.to}`} a={from} b={to} orbit={orbit} holes={holes} color={talker} /> : null}
       <div className="m-orbit">
         {seated.map(({ o, p }) => {
           const style = { "--x": p.x, "--y": p.y, "--size": p.size, "--glow": colorOf(o.model) } as CSSProperties;
@@ -121,6 +128,7 @@ export function Stage(props: {
               aria-label={[o.name, ...what].filter(Boolean).join(", ")}
             >
               <span className="m-float">
+                <span className="m-whirl" />
                 {o.state === "part" ? (
                   <span className="m-part">
                     <LayersIcon />
@@ -158,12 +166,68 @@ export function Stage(props: {
   );
 }
 
-/** Who talks to whom: a line along the table, drawn from the one who spoke, and a light that runs along it to the one who thinks about it. */
+/** Who talks to whom: a faint line along the table, drawn from the one who spoke. */
 function Line({ d, color, fresh }: { d: string; color: string; fresh: boolean }) {
   return (
     <g className="m-talk" data-new={fresh || undefined} style={{ color } as CSSProperties}>
       <path className="m-talk-line" d={d} pathLength={100} />
-      <path className="m-talk-run" d={d} pathLength={100} />
     </g>
+  );
+}
+
+/** Where a name sits, so the table and the talk pass under it. In the stage's units. */
+interface Hole {
+  readonly key: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** A thin line that goes round outside the ring while code runs the checks. Turned as a whole, so the compositor plays it on its own. */
+function Scan() {
+  return (
+    <div className="m-scan" aria-hidden>
+      <svg viewBox="0 0 100 100">
+        <circle cx={50} cy={50} r={R + 3.2} pathLength={100} strokeDasharray="16 84" />
+      </svg>
+    </div>
+  );
+}
+
+/**
+ * The light that runs along the talk to the one who thinks about it. A dash that moves along a line is drawn again on every
+ * frame, and keeps the whole window drawing. This one is a short piece of the table that turns round its middle instead,
+ * which the compositor plays by itself: clipped to the stretch between the two, and cut where the names are.
+ */
+function Run({ a, b, orbit, holes, color }: { a: Place; b: Place; orbit: Orbit; holes: ReadonlyArray<Hole>; color: string }) {
+  const { from, turn, dir } = stretch(a, b, orbit);
+  // On a circle as wide as the table; the oval round it squeezes it to the table's shape.
+  const circle = { rx: orbit.rx, ry: orbit.rx };
+  const dash = `M${onTable(from - 0.08 * turn, circle)}A${orbit.rx} ${orbit.rx} 0 0 ${dir > 0 ? 1 : 0} ${onTable(from, circle)}`;
+  const wedge = Array.from({ length: 25 }, (_, i) => {
+    const t = from + (turn * i) / 24;
+    return `${(50 + 1.5 * orbit.rx * Math.sin(t)).toFixed(2)}% ${(50 - 1.5 * orbit.ry * Math.cos(t)).toFixed(2)}%`;
+  });
+  const cut = (f: (h: Hole) => string, all: string) => [all, ...holes.map(f)].join(", ");
+  const style = {
+    color,
+    clipPath: `polygon(50% 50%, ${wedge.join(", ")})`,
+    maskImage: cut(() => "linear-gradient(#000 0 0)", "linear-gradient(#000 0 0)"),
+    maskSize: cut((h) => `calc(${h.w.toFixed(2)} * 1cqw) calc(${h.h.toFixed(2)} * 1cqw)`, "100% 100%"),
+    maskPosition: cut((h) => `calc(${h.x.toFixed(2)} * 1cqw) calc(${h.y.toFixed(2)} * 1cqw)`, "0 0"),
+    maskRepeat: "no-repeat",
+    maskComposite: cut(() => "add", "subtract"),
+  } as CSSProperties;
+  return (
+    <div className="m-run" style={style} aria-hidden>
+      <div style={{ scale: `1 ${orbit.ry / orbit.rx}` }}>
+        <div className="m-run-turn" style={{ "--turn": `${((turn * 180) / Math.PI).toFixed(2)}deg` } as CSSProperties}>
+          <svg viewBox="0 0 100 100">
+            <path d={dash} />
+          </svg>
+        </div>
+      </div>
+    </div>
   );
 }

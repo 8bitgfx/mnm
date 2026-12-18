@@ -20,7 +20,8 @@ import { inScope, scopeOf, threadIn, type Scope } from "./src/scope";
 import { restIn } from "./src/host";
 import { about, allows, LEVELS, plainList, providersInfo, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
-import { along, arrange, NAME, type Scene } from "./src/seats";
+import { along, arrange, NAME, onTable, stretch, type Scene } from "./src/seats";
+import css from "./src/mnm.css?raw";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
 import { word } from "./src/Stage";
 import { onStreamed, seeGoing } from "./src/celebrate";
@@ -586,6 +587,45 @@ describe("who talks to whom on the stage", () => {
       }
     }
   });
+  it("has a light that turns from the start of the line to its end", () => {
+    const seat = (hour: number, rx: number, ry: number) => ({ x: 50 + rx * Math.sin((hour / 6) * Math.PI), y: 50 - ry * Math.cos((hour / 6) * Math.PI), size: 11 });
+    for (const [rx, ry] of [[35, 35], [31, 40]] as const) {
+      for (const [a, b] of [[0, 2.4], [3, 9], [11.05, 0.95], [9, 3]] as const) {
+        const d = along(seat(a, rx, ry), seat(b, rx, ry), { rx, ry }), { from, turn } = stretch(seat(a, rx, ry), seat(b, rx, ry), { rx, ry });
+        const n = d.match(/-?[\d.]+/g)!;
+        assert.equal(onTable(from, { rx, ry }), `${n[0]} ${n[1]}`, `${a} to ${b} starts where the line starts`);
+        assert.equal(onTable(from + turn, { rx, ry }), `${n[7]} ${n[8]}`, `${a} to ${b} ends where the line ends`);
+      }
+    }
+  });
+});
+
+describe("what moves on its own", () => {
+  // In T3 Code the panel shares its window with the chat. A loop that the page has to draw makes the whole window work on every frame.
+  const sheet = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector!.trim(), body: body! }));
+  it("loops only what the compositor plays by itself", () => {
+    const frames = new Map<string, string>();
+    for (const m of sheet.matchAll(/@keyframes ([\w-]+) \{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)) frames.set(m[1]!, m[2]!);
+    const loops = new Set(rules.filter((r) => /animation:[^;]*infinite/.test(r.body)).flatMap((r) => [...r.body.matchAll(/(?:animation:|,)\s*(m-[\w-]+)/g)].map((m) => m[1]!)));
+    assert.ok(loops.size >= 5, "finds the loops");
+    for (const name of loops) {
+      const props = [...(frames.get(name) ?? "").matchAll(/([\w-]+)\s*:/g)].map((m) => m[1]!);
+      assert.ok(props.length, `${name} has frames`);
+      for (const prop of props) assert.ok(["opacity", "transform", "rotate", "scale", "translate"].includes(prop), `${name} loops ${prop}, which the page draws again on every frame`);
+    }
+  });
+  it("never picks by tag after :has(), which would restyle every such tag when anything changes", () => {
+    // Commas inside :has(...) don't part selectors.
+    const has = rules.flatMap((r) => r.selector.split(/,(?![^()]*\))/)).filter((s) => s.includes(":has("));
+    assert.ok(has.length >= 3, "finds the :has() rules");
+    for (const s of has) {
+      let after = s.slice(s.indexOf(":has("));
+      for (let i = 0; i < 5 && after.includes(":has("); i++) after = after.replace(/:has\((?:[^()]|\([^()]*\))*\)/, "");
+      assert.ok(!after.includes(":has("), `${s} can be read`);
+      assert.doesNotMatch(after, /(^|[\s>+~])[a-z][a-z0-9]*(?![\w-])/, `${s} picks by tag after :has()`);
+    }
+  });
 });
 
 describe("the word under a name", () => {
@@ -913,6 +953,9 @@ describe("who to expect on the stage", () => {
     const { orbs, scene } = seated([start("build", team), { at: t(1), type: "plan", lanes }]);
     const bosses = orbs.filter((o) => !o.boss).map((o) => scene.at.get(o.key)!);
     for (const a of bosses) for (const b of bosses) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.size, "no two seats on top of each other");
+  });
+});
+
 describe("checks and failures in plain words", () => {
   const gate = (n: number, ok: boolean, results: object[], problem?: string): SwarmEvent =>
     ({ at: t(100 + n), type: "gate", name: n ? `build${n}` : "build", ok, results, ...(problem && { problem }) }) as SwarmEvent;
