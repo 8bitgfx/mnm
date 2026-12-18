@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseAA } from "../mnm/benchmarks.mjs";
 import { DEFAULTS, LEVELS, merge, withLevel } from "../mnm/config.mjs";
-import { choose, menu, pickEffort, rank } from "../mnm/router.mjs";
+import { choose, menu, pickEffort, rank, reason } from "../mnm/router.mjs";
 import { model } from "./helpers.mjs";
 
 const go = (o) => rank({ config: DEFAULTS, aa: {}, record: {}, ...o });
@@ -176,7 +176,7 @@ test("having worked for us doesn't make a model slow: its time is held against w
 });
 
 test("a busy hour is no reason to switch while more than half of a limit is left", () => {
-  const s = (left, ahead) => go({ role: "manager", models: [{ ...model("c:claude-opus-5-5"), quota: { left, ahead } }] })[0].score;
+  const s = (left, ahead) => go({ role: "manager", models: [{ ...model("c:claude-opus-5-5"), quota: { left, ahead } }] })[0].parts.pace;
   assert.equal(s(60, 99), s(100, 99));
   assert.ok(s(25, 99) < s(60, 99));
 });
@@ -197,4 +197,43 @@ test("what the planner chose isn't taken when that model turned out much worse",
   const at = (passed) => choose(go({ role: "worker", difficulty: "easy", models, record: { "o:deepseek-a-free|easy": { n: 6, passed, seconds: [] } } }), "o:deepseek-a-free").model.model;
   assert.equal(at(6), "deepseek-a-free");
   assert.equal(at(0), "claude-sonnet-5-5");
+});
+
+test("the account with more quota left gets the routine work, though the other model is a little stronger", () => {
+  const aa = bench({ low: same(5), mid: same(30), "claude-opus-5-5": { ...same(50), costTask: { high: 1 } }, "gemini-4-neon": { ...same(54), costTask: { high: 1 } } });
+  const models = [{ ...model("c:claude-opus-5-5"), quota: { left: 90, ahead: 5 } }, { ...model("g:gemini-4-neon"), quota: { left: 32, ahead: 5 } }];
+  const rows = go({ role: "manager", aa, models });
+  assert.equal(rows[0].model, "claude-opus-5-5");
+  assert.match(reason(rows), /more quota left \(90% against 32%\)/);
+  // The council gets the strongest: a little quota matters little there.
+  assert.equal(go({ role: "council", aa, models })[0].model, "gemini-4-neon");
+});
+
+test("one run spreads its jobs: a model that already has work gives the next job to another, the council excepted", () => {
+  const aa = bench({ low: same(5), "a-one": { ...same(40), costTask: { high: 0.5 } }, "b-two": { ...same(38), costTask: { high: 0.5 } }, "c-three": { ...same(37), costTask: { high: 0.5 } } });
+  const models = [model("x:a-one", 80, { family: "x" }), model("y:b-two", 80, { family: "y" }), model("z:c-three", 80, { family: "z" })];
+  const first = (busy, role = "worker") => go({ role, difficulty: "easy", models, aa, busy, config: { ...DEFAULTS, only: ["*"] } })[0].model;
+  assert.equal(first([]), "a-one");
+  const one = { model: "a-one", family: "x" };
+  assert.equal(first([one, one]), "b-two");
+  assert.equal(first([one, one, { model: "b-two", family: "y" }, { model: "b-two", family: "y" }]), "c-three");
+  assert.equal(first([one, one, one], "council"), "a-one");
+  assert.match(reason(go({ role: "worker", difficulty: "easy", models, aa, busy: [one, one], config: { ...DEFAULTS, only: ["*"] } })), /a-one is already busy in this run/);
+});
+
+test("price counts by role: the frontier model leads the council, a cheaper one that is nearly as good manages", () => {
+  const aa = bench({ low: same(5), mid: same(30), "claude-opus-5-5": { ...same(60), costTask: { high: 6 } }, "claude-sonnet-5-5": { ...same(56), costTask: { high: 1.2 } } });
+  const models = [model("c:claude-opus-5-5", 80), model("c:claude-sonnet-5-5", 80)];
+  assert.equal(go({ role: "council", aa, models })[0].model, "claude-opus-5-5");
+  const rows = go({ role: "manager", aa, models });
+  assert.equal(rows[0].model, "claude-sonnet-5-5");
+  assert.match(reason(rows), /^claude-sonnet-5-5 over the stronger claude-opus-5-5: cheaper.*; routine managing/);
+  assert.doesNotMatch(reason(rows), /\n/);
+});
+
+test("the user's own picks still decide who may work: spreading never brings in a model they left out", () => {
+  const models = [model("c:claude-opus-5-5", 80), model("c:claude-sonnet-5-5", 80), model("g:gemini-4-neon", 80)];
+  const busy = Array(6).fill({ model: "claude-opus-5-5", family: "anthropic" });
+  assert.deepEqual(go({ role: "manager", models, busy, config: { ...DEFAULTS, only: ["claude-opus-5-5"] } }).map((r) => r.model), ["claude-opus-5-5"]);
+  assert.ok(!go({ role: "manager", models, busy, config: { ...DEFAULTS, off: ["gemini-4-neon"] } }).some((r) => r.model === "gemini-4-neon"));
 });

@@ -25,7 +25,7 @@ import { awake } from "./mnm/local.mjs";
 import { pause, readModels } from "./mnm/providers.mjs";
 import { begins, keyOf } from "./mnm/reading.mjs";
 import * as R from "./mnm/repo.mjs";
-import { choose, kindOf, menu, rank } from "./mnm/router.mjs";
+import { choose, kindOf, menu, rank, reason } from "./mnm/router.mjs";
 import { forJob as cardsFor, forPlan } from "./mnm/cards.mjs";
 import { forJob } from "./mnm/contract.mjs";
 import { subjects } from "./mnm/topics.mjs";
@@ -66,9 +66,10 @@ const USE_IT = "Yes, use it";
 /** How many questions the Questioner may ask each of them. He usually stops earlier. */
 const TURNS = { user: 5, lead: 8 };
 
-async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need) {
+/** `busy`: the models this run already gave work to, so that it spreads over several. */
+async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need, busy = []) {
   const config = effort ? { ...base, effort: { ...base.effort, [kindOf(role)]: effort } } : base;
-  return rank({ role, difficulty, need, avoidFamilies, exclude, config, models: await awake(readModels()), aa: await loadBenchmarks(), record: readRecord() });
+  return rank({ role, difficulty, need, avoidFamilies, exclude, busy, config, models: await awake(readModels()), aa: await loadBenchmarks(), record: readRecord() });
 }
 
 /** The user's pick; or a model on their own computer when one is on; or a cheap one that writes well enough. Null when there is none. */
@@ -152,11 +153,12 @@ const swarm = Effect.fn(function* (payload, run) {
    * Picks a model with code, honouring an AI's choice when it is on the shortlist. When every AI for this job is at its
    * limit, it waits for the first one that is free again. `optional`: null when nobody can do it. `now`: and don't wait.
    */
+  const hired = []; // who this run gave work to so far, from what each pick returned, so a replay counts the same
   const pick = Effect.fn(function* (name, role, o = {}) {
     for (let n = 0, blind = 0; ; n++) {
       const tag = n ? `${name} after wait ${n}` : name;
       const c = yield* code(`pick ${tag}`, async () => {
-        const rows = await ranked(config, role, o.difficulty, o.avoid, o.exclude, o.effort ?? config.effort[o.like], o.need);
+        const rows = await ranked(config, role, o.difficulty, o.avoid, o.exclude, o.effort ?? config.effort[o.like], o.need, hired);
         const c = choose(rows, o.wanted);
         if (!c) {
           const free = o.now ? null : P.freeAgain({ role, difficulty: o.difficulty, config, exclude: o.exclude, models: readModels({ used: true }) });
@@ -172,8 +174,9 @@ const swarm = Effect.fn(function* (payload, run) {
         if (n) P.sayOver(id, `The limit is over, so the work goes on.`);
         const facts = menu(rows).split("\n").find((l) => l.startsWith(`- ${c.id}: `))?.slice(c.id.length + 4).replace(/^code's pick, /, "");
         if (o.who) log({ type: "thinking", who: o.who, model: c.id, step: o.step ?? name, ...(o.about && { about: clip(o.about, 160) }), plain: o.about ? `${o.who} is testing: ${clip(o.about, 160)}` : `The ${o.who} is thinking.` });
-        return { ...c, why: `${c.honoured ? "The planner chose it" : "Best score for this kind of job"}: ${facts}` };
+        return { ...c, why: c.honoured ? `The planner chose it: ${facts}` : `${reason(rows)}. ${facts}` };
       });
+      if (c && !c.wait) hired.push({ model: c.model.model, family: c.family });
       if (!c?.wait) return c;
       if (c.blind) blind++;
       yield* sleep(`limit ${tag}`, c.wait);
