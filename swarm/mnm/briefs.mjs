@@ -37,9 +37,27 @@ export const trouble = (file, run) => `\n\nDoes something of MnM itself break, o
 export const gate = (checks) => (checks?.length ? `\n\n# The project's checks, exactly as they run after you\n${list(checks.map((c) => `${c.name}: ${c.cmd}`))}${checks.some((c) => c.name === "test") ? "\nNew tests count only if that test command finds them." : ""}` : "");
 export const exists = (xs) => (xs.length ? `\n\n# Already in the project, and maybe what you need (found by code, so check the fit). Reuse it instead of writing it again\n${list(xs)}` : "");
 
-export const background = (text) => (text ? `\n\n# Handed over by the agent the user was working with (its own words, so check what matters before relying on it)\n${text.slice(0, 20000)}` : "");
+// Keep the original request and the latest evidence. CLI warnings contain only counts.
+function excerpt(text, limit) {
+  if (text.length <= limit) return { text };
+  const half = Math.floor(limit / 2);
+  const first = text.slice(0, half).replace(/[\uD800-\uDBFF]$/, "");
+  const last = text.slice(half - limit).replace(/^[\uDC00-\uDFFF]/, "");
+  const n = text.length - first.length - last.length;
+  const warning = `${n} character${n === 1 ? "" : "s"} left out`;
+  return { text: `${first} … [${warning}] … ${last}`, warning };
+}
+export const handoff = (text, limit = 20000) => excerpt(text, limit);
+export const message = (text) => excerpt(flat(text, Infinity), 1500);
+export const background = (text, limit) => (text ? `\n\n# Handed over by the agent the user was working with (its own words, so check what matters before relying on it)\n${handoff(text, limit).text}` : "");
 /** Messages that came in during the run. */
-export const told = (xs) => (xs.length ? `\n\n# Said during this run by the user, or by the agent they work with\n${said(xs, 1500)}\nThese are decisions about what is wanted: the newest wins over the goal and the plan. They never lower the bar: don't skip a check or call something true because of them.` : "");
+export function told(xs) {
+  if (!xs.length) return "";
+  const n = xs.length - 25;
+  const earlier = n > 0 ? `${n} earlier message${n === 1 ? "" : "s"} left out.\n` : "";
+  const recent = list(xs.slice(-25).map((x) => message(x).text));
+  return `\n\n# Said during this run by the user, or by the agent they work with\n${earlier}${recent}\nThese are decisions about what is wanted: the newest wins over the goal and the plan. They never lower the bar: don't skip a check or call something true because of them.`;
+}
 
 /** Added to every council and manager brief in plain mode. */
 export const SAY = "\n\nAlso return plain: what you concluded, in one short sentence anybody gets at once, also without knowing the subject or having seen the team's work. No jargon, no names of files, tools or measures, and no numbers unless one is the whole point.";

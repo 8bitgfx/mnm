@@ -1,11 +1,35 @@
 // Whole runs: questions, the debate and the plan.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { answerHim, sayShorter } from "../mnm/briefs.mjs";
+import { answerHim, background, sayShorter, told as messages } from "../mnm/briefs.mjs";
 import { git, project, script, sized, swarm, write } from "./fake-swarm.mjs";
 import { note } from "../mnm/runs.mjs";
+
+test("long handoffs and messages keep the ending and say how much was left out", () => {
+  const notes = "a".repeat(24997) + "END", msg = "b".repeat(2997) + "END";
+  assert.match(background(notes), /5000 characters left out[\s\S]*END$/);
+  assert.match(background(notes, 3000), /22000 characters left out[\s\S]*END$/);
+  assert.match(messages([msg]), /1500 characters left out.*END/);
+  assert.match(messages(Array(27).fill("ok")), /2 earlier messages left out/);
+  assert.doesNotMatch(background("a".repeat(20000)) + messages(["b".repeat(1500)]), /left out/);
+  assert.doesNotMatch(messages(["<tag>\n" + msg]), /<tag>/);
+  assert.ok(background("a".repeat(10000) + "😀" + "b".repeat(10000)).isWellFormed());
+});
+
+test("tell warns the sender without printing the message or cutting the log", async () => {
+  const run = "quickbrief", body = "private".repeat(400);
+  note(run, { type: "start", goal: "g" });
+  const result = spawnSync(process.execPath, [path.join(import.meta.dirname, "../cli.mjs"), "tell", run, body], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  const { told } = await import("../mnm/talk.mjs");
+  const lines = told(run, "Lead");
+  assert.ok(lines[0].endsWith(body));
+  assert.ok(result.stderr.includes(messages(lines).match(/\d+ characters left out/)[0]));
+  assert.doesNotMatch(result.stderr, /private/);
+});
 
 /** What each agent was told, by the name of its step. */
 const told = (t3) => (name) => t3.seen.find((s) => s.name === name)?.brief;

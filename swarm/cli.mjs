@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { home, LEVELS, loadConfig, MNM, t3Home, withLevel } from "./mnm/config.mjs";
+import { handoff, message } from "./mnm/briefs.mjs";
 import * as F from "./mnm/follow.mjs";
 import * as N from "./mnm/notes.mjs";
 import { awake } from "./mnm/local.mjs";
@@ -106,6 +107,8 @@ async function start(args, mode) {
   if (!goal) throw new Error(`Say what you want: ${MNM} ask "<question>" | build "<goal>" [--project <folder>]`);
   await startable(project).catch((e) => { throw new Error(`Nothing was started. ${project}: ${e.message}${named ? "" : " Name it with --project <folder>."}`); });
   const { run, added } = await launch({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }), ...(wake && { wake }), ...(process.env.T3CODE_THREAD_ID && { thread: process.env.T3CODE_THREAD_ID }) });
+  const warning = notes && handoff(notes).warning;
+  if (warning) console.error(`Notes in the full brief: ${warning}. Put key details first or last.`);
   // Whoever starts a job wants to see it, so the panel's server wakes up with it. Only the installed copy: it is the one that stays.
   if (SRC === path.join(home(), "app", "swarm")) await ui(["--background"]).catch(() => {});
   if (added) console.log(`Added ${added} to the projects in T3 Code. Agents can only work in those.`);
@@ -146,7 +149,10 @@ async function say(args) {
   const to = take(args, "--to") ?? "all", always = flag(args, "--always"), [id, ...words] = args, run = F.findRun(id);
   const text = words.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
   if (!text) throw new Error(`${MNM} tell ${run} [--to <name>] "<message>". In this run: ${["all", ...people(run).map((p) => p.who)].join(", ")}`);
-  const reply = await tell(run, { from: byUser() ? USER : "The user's agent", to, text, always });
+  const from = byUser() ? USER : "The user's agent";
+  const reply = await tell(run, { from, to, text, always });
+  const { warning } = message(`${from} to ${to}: ${text}`);
+  if (warning) console.error(`Message in later briefs: ${warning}. Put key details first or last.`);
   console.log(reply ?? "PASSED ON. They read it at the start of their next step.");
 }
 
