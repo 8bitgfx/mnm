@@ -1,11 +1,13 @@
 // What a run says to the agent that started it, in that agent's own T3 Code thread: the outcome, once, and that it stands still,
 // once per stall. Nothing else, so the chat stays quiet: questions and progress are in the panel. Each message is short: what came
-// out, then where the whole result is. No process has to stay alive for hours either.
+// out, then where the whole result is. The outcome reaches a busy agent between two tool calls, and not at all when that agent
+// already read it with `wait` or `result`. No process has to stay alive for hours either.
 import fs from "node:fs";
 import path from "node:path";
 import { home, MNM } from "./config.mjs";
 import { look } from "./follow.mjs";
 import { clip } from "./plan.mjs";
+import { sendNow } from "./steer.mjs";
 import { t3Async } from "./t3.mjs";
 
 const isThread = (thread) => typeof thread === "string" && /^[\w:%.-]{1,600}$/.test(thread);
@@ -20,10 +22,20 @@ function first(run, what) {
   } catch { return false; }
 }
 
-/** `thread` comes from the agent's own environment. Never throws: the run goes on whether or not the message arrives. */
-const send = async (thread, run, what, text, t3) => {
-  if (isThread(thread) && first(run, what)) await t3(["thread", "send", thread, `From MnM, not from the user: ${text}`]).catch(() => {});
+/** `thread` comes from the agent's own environment. Never throws: the run goes on whether or not the message arrives.
+ * With `now`, a busy agent reads it between two tool calls; where T3 Code can't do that, it waits in the queue for the next turn. */
+const send = async (thread, run, what, text, t3, now) => {
+  if (!isThread(thread) || !first(run, what)) return;
+  const said = `From MnM, not from the user: ${text}`;
+  if (now) try { return void await now(thread, said, { t3 }); } catch (e) { if (e.maybeSent) return; }
+  await t3(["thread", "send", thread, said]).catch(() => {});
 };
+
+/** The agent of `thread` read the ending itself (`wait`, `result`), so the end message would only say it again. */
+export function seen(run, thread = process.env.T3CODE_THREAD_ID) {
+  const { start, end } = look(run);
+  if (end && isThread(thread) && start?.wake === thread) first(run, "end");
+}
 
 /** The command as the agent can run it from anywhere. The copy on this computer is quicker than npx. */
 function command() {
@@ -41,9 +53,9 @@ export function outcome(run) {
 }
 
 /** One message for each run: the outcome, and where the whole result is. */
-export async function wake(thread, run, t3 = t3Async) {
+export async function wake(thread, run, t3 = t3Async, now = sendNow) {
   const { end } = look(run);
-  await send(thread, run, "end", `run ${run} ${end?.outcome ? "stopped" : "ended"}. ${outcome(run)}\n\nRead the whole result before you tell the user: ${command()} result ${run}`, t3);
+  await send(thread, run, "end", `run ${run} ${end?.outcome ? "stopped" : "ended"}. ${outcome(run)}\n\nRead the whole result before you tell the user: ${command()} result ${run}`, t3, now);
 }
 
 /** T3 Code paused it, and MnM could not set it going again. Once for each time it stands still (`stall`). */
