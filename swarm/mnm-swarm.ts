@@ -12,7 +12,7 @@ import * as B from "./mnm/briefs.mjs";
 import { isAuto, loadConfig, merge, userRules, withLevel } from "./mnm/config.mjs";
 import { decide } from "./mnm/decide.mjs";
 import * as E from "./mnm/entries.mjs";
-import { apartFrom, failures, detect, isTest, runChecks, sameAs } from "./mnm/gates.mjs";
+import { apartFrom, dodges, failures, detect, isTest, runChecks, sameAs } from "./mnm/gates.mjs";
 import { changedChecks, hints, similar } from "./mnm/hints.mjs";
 import { KIT } from "./mnm/kit.mjs";
 import { offer } from "./mnm/library.mjs";
@@ -37,6 +37,7 @@ import { readText } from "./mnm/files.mjs";
 import { board, forget, note, once, took, version } from "./mnm/runs.mjs";
 import * as Shape from "./mnm/schemas.mjs";
 import { FIRST, FOLDER, folder, isOn, share } from "./mnm/share.mjs";
+import { git } from "./mnm/shell.mjs";
 import { loadBenchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
 import { sketch } from "./mnm/sketch.mjs";
 import { expected, notComing } from "./mnm/team.mjs";
@@ -46,6 +47,7 @@ import { wrote } from "./mnm/thread.mjs";
 import { ready } from "./mnm/tools.mjs";
 import { mayAsk } from "./mnm/userask.mjs";
 import { wake } from "./mnm/wake.mjs";
+import { compareBuild, hasIdea } from "./mnm/wildcard.mjs";
 
 const { workflow, agent, ask, sleep, step, title, stop } = T3;
 
@@ -199,7 +201,7 @@ const swarm = Effect.fn(function* (payload, run) {
         if (found.why === "limit") pause(m.id, found);
         return found;
       });
-      if (!why) break;
+      if (!why || o.once) break;
       const next = why === "cut" ? m : yield* pick(`${name} take over ${n}`, role, { ...o.pick, wanted: undefined, optional: true });
       if (!next) break;
       at = `${name} go on ${n}`;
@@ -219,6 +221,12 @@ const swarm = Effect.fn(function* (payload, run) {
     return rest.outcome === "done" ? rest : turn;
   });
 
+  /** How a lone agent's turn is handed over or taken over: it thinks aloud as `who`. */
+  const alone = (role, who, pick, more = {}) => (anew) => ({
+    role, label: who, anew, pick, ...more,
+    mark: (by, step, thread, plain) => log({ type: "thinking", who, model: by.id, step, thread, plain: `${who}: ${plain}` }),
+  });
+
   /**
    * A council member or manager who reads and answers. `after` continues an earlier one's thread, so it still knows the project.
    * `say`: in a conversation, the words themselves are what the user gets to read. `redo`: what to tell them when the answer
@@ -227,6 +235,7 @@ const swarm = Effect.fn(function* (payload, run) {
    */
   const read = Effect.fn(function* (name, role, label, brief, returns, o = {}) {
     let m = o.after?.m ?? (yield* pick(name, role, { ...o, who: label }));
+    if (!m) return { m: null, label, thread: null, value: null, reason: `No ${role} model available`, anew: "" };
     const judging = o.book === "judge";
     const as = label === "Questioner" ? "question" : judging || JUDGES.includes(label) ? "judge" : "work";
     const { heard, titles } = yield* code(`told ${name}`, async () => {
@@ -243,19 +252,16 @@ const swarm = Effect.fn(function* (payload, run) {
     let r = yield* turnOf(name, m, {
       brief: text, returns, timeout: limit,
       ...(o.after ? { thread: o.after.thread } : { project: home, model: m.model, title: label, workspace: copyOf(main.branch) }),
-    }, {
-      role, label, anew, pick: o,
-      mark: (by, step, thread, plain) => log({ type: "thinking", who: label, model: by.id, step, thread, plain: `${label}: ${plain}` }),
-    });
+    }, alone(role, label, o, { once: o.once })(anew));
     m = r.m;
     // Out of time. What they have by then still counts, so they hand it over in the same thread.
-    const cut = r.outcome !== "done" && r.thread?.threadId && OUT_OF_TIME.test(r.reason);
+    const cut = !o.once && r.outcome !== "done" && r.thread?.threadId && OUT_OF_TIME.test(r.reason);
     if (cut) {
       const brief = o.late ?? B.handOver, rest = yield* turnOf(`${name} so far`, m, { thread: r.thread, brief, returns, timeout: "5 minutes" }, { role, label, anew: B.takeOver(anew, null, brief), pick: o, mark: () => {} });
       if (rest.outcome === "done") r = rest;
       m = rest.m;
     }
-    const redo = r.outcome === "done" && !cut && o.redo?.(r.value);
+    const redo = !o.once && r.outcome === "done" && !cut && o.redo?.(r.value);
     if (redo) {
       const again = yield* turnOf(`${name} shorter`, m, { thread: r.thread, brief: redo, returns, timeout: "5 minutes" }, { role, label, anew: B.takeOver(anew, r.value, redo), pick: o, mark: () => {} });
       if (again.outcome === "done") r = again;
@@ -650,6 +656,7 @@ const swarm = Effect.fn(function* (payload, run) {
   /** Why the Lead leaves a step out on this job, or undefined. The project's checks and the review can't be left out. */
   const without = (step) => plan.leave?.find((l) => l.step === step)?.why;
   const hidden = config.harshTests && !(config.review && without("hidden tests")); // without a review, nobody would look at what they leave open
+  const runWildcard = !straight && config.wildcard !== false;
   const lanes = (straight ? together(plan.lanes) : plan.lanes.slice(0, 4)).map((l, i) => ({ ...l, id: `${i + 1}-${slug(l.id)}` }));
   const split = Object.fromEntries(lanes.map((l) => [l.id, l.tasks]));
   const logPlan = (name, plain) => code(`log plan ${name}`, async () => log({
@@ -745,18 +752,13 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   /** The test writer comes from another model family and never sees the code. */
-  const breaking = Effect.gen(function* () {
+  const breaking = (from) => Effect.gen(function* () {
     const who = "Harsh test writer", how = { need: "tests", avoid: [lead.m.family] };
     const m = yield* pick("breaker", "manager", { ...how, who });
     // What was said since the plan was made wins over the plan, also for the tests.
     const heard = yield* code("told breaker", async () => { await welcome("breaker", { who, as: "judge", had: start.had.judge }); return told(id, who, true); });
     const brief = B.breaker({ goal, contract, acceptance, checks: start.checks }) + standing("judge", "breaker", who) + (yield* code("project breaker", async () => cardsFor(root, await R.blobs(main.dir), contract))) + B.notebook(start.book.judge) + B.told(heard);
-    // Not from the work itself: that grows meanwhile, and whoever takes over must not see it either.
-    const from = yield* code("branch start", () => R.mark(root, id, start.base));
-    const see = (anew) => ({
-      role: "manager", label: who, anew, pick: how, from,
-      mark: (by, step, thread, plain) => log({ type: "thinking", who, model: by.id, step, thread, plain: `${who}: ${plain}` }),
-    });
+    const see = alone("manager", who, how, { from });
     let r = yield* turnOf("breaker", m, {
       project: home, model: m.model, title: who, returns: Shape.Evil, timeout: "45 minutes", brief, workspace: copyOf(from),
     }, see(brief));
@@ -786,6 +788,79 @@ const swarm = Effect.fn(function* (payload, run) {
     // One chance to fix them.
     r = yield* turnOf("breaker again", r.m, { thread: r.thread, brief: B.breakerRetry(first.problem), returns: Shape.Evil, timeout: "30 minutes" }, see(brief + B.failed(first.problem)));
     return yield* collect(2);
+  });
+
+  /** One bold alternative built in its own copy, capped at 1 turn. Plain code and tests decide whether it wins. */
+  const wildcardBuild = (from) => Effect.gen(function* () {
+    const who = "Wildcard", how = { need: "wildcard", avoid: [lead.m.family], effort: config.council?.effort?.wildcard ?? "medium" };
+    const m = yield* pick("wildcard", "wildcard", { ...how, who, optional: true, now: true });
+    if (!m) return { ok: false, pass: false, problem: "No Wildcard model available" };
+    const { heard, cmds, titles, cards } = yield* code("told wildcard", async () => {
+      const titles = await welcome("wildcard", { who, as: "build", had: start.had.plan, text: `${goal}\n${plan.summary}` });
+      return {
+        heard: told(id, who), cmds: detect(main.dir).checks, titles,
+        cards: cardsFor(root, await R.blobs(main.dir), `${plan.summary}\n${contract}`),
+      };
+    });
+    const brief = B.wildcardBuild({ goal, plan, contract, acceptance }) + B.gate(cmds) + standing("work", "wildcard", who) + cards + B.notebook(start.book.plan) + B.shelf(titles) + B.told(heard) + (config.plain ? B.SAY : "");
+    const see = alone("wildcard", who, how, { from, once: true });
+    const r = yield* turnOf("wildcard", m, {
+      project: home, model: m.model, title: who, returns: Shape.WildcardWork, timeout: "30 minutes", brief, workspace: copyOf(from),
+    }, see(brief));
+    return yield* code("collect wildcard", async () => {
+      const done = r.outcome === "done", v = done ? r.value : null, model = r.m.id, thread = r.thread?.threadId;
+      const say = (ok, text, plain) => log({ type: "said", who, role: "council", model, ok, text, thread, plain });
+      if (!done) {
+        const problem = r.reason ?? "Wildcard did not finish";
+        say(false, problem, "The Wildcard could not finish.");
+        return { ok: false, pass: false, problem };
+      }
+      if (!hasIdea(v)) {
+        say(true, v, v?.plain ?? "The Wildcard passed: the safe plan is already the boldest sound move.");
+        return { ok: false, pass: true, problem: "" };
+      }
+      if (v.blocked) {
+        const problem = `Blocked: ${v.blocked}`;
+        say(false, problem, v.plain ?? "The Wildcard could not build its idea.");
+        return { ok: false, pass: false, problem };
+      }
+      if (!v.worktree) {
+        const problem = "Wildcard returned no worktree.";
+        say(false, problem, "The Wildcard left no copy to check.");
+        return { ok: false, pass: false, problem, rejected: true };
+      }
+      try {
+        const c = await R.collect(root, v.worktree, start.base, "Wildcard attempt", start.trees);
+        if (!c.changed.length) {
+          const problem = "Nothing was changed.";
+          say(false, problem, "The Wildcard changed no files.");
+          return { ok: false, pass: false, problem, rejected: true };
+        }
+        const touchedEvil = c.changed.filter((f) => f === R.EVIL || f.startsWith(R.EVIL + "/"));
+        if (touchedEvil.length) {
+          const problem = `Wildcard touched ${R.EVIL}/: ${touchedEvil.join(", ")}`;
+          say(false, problem, "The Wildcard was rejected for touching the hidden tests.");
+          return { ok: false, pass: false, problem, rejected: true };
+        }
+        const range = `${c.from}..${c.head}`;
+        const bad = dodges(await git(c.dir, "diff", range), await git(c.dir, "diff", "--name-status", range));
+        if (bad.length) {
+          const problem = `Wildcard dodged the checks:\n${bad.join("\n")}`;
+          say(false, problem, "The Wildcard was rejected for dodging the checks.");
+          return { ok: false, pass: false, problem, rejected: true };
+        }
+        say(true, v, v.plain ?? `The Wildcard built a bold alternative: ${clip(v.idea, 140)}`);
+        return {
+          ok: true, dir: c.dir, head: c.head, changed: c.changed, idea: v.idea,
+          whyBetter: v.whyBetter ?? "", disprove: v.disprove ?? "", cheapTest: v.cheapTest ?? "",
+          summary: v.summary ?? "", model, thread,
+        };
+      } catch (e) {
+        const problem = e.message;
+        say(false, problem, `The Wildcard's build could not be collected: ${clip(problem, 120)}`);
+        return { ok: false, pass: false, problem, rejected: true };
+      }
+    });
   });
 
   yield* title(`Building: ${clip(plan.summary, 100)}`);
@@ -823,12 +898,20 @@ const swarm = Effect.fn(function* (payload, run) {
     const done = [...built.flatMap((b) => b.results), ...tried.flat()];
     return { gaps, idle: done.filter((r) => r.idle), beside: done.filter((r) => r.beside) };
   });
-  const [evil, { gaps, idle, beside }] = yield* Effect.all([hidden ? breaking : Effect.succeed({ ok: false, off: true }), assemble, size === "small" || straight ? Effect.void : reading], { concurrency: 3 });
+  // Not from the work itself: that grows meanwhile, and neither the test writer nor the Wildcard starts from it.
+  const startRef = hidden || runWildcard ? yield* code("branch start", () => R.mark(root, id, start.base)) : null;
+  const [evil, safe, , wild] = yield* Effect.all([
+    hidden ? breaking(startRef) : Effect.succeed({ ok: false, off: true }),
+    assemble,
+    size === "small" || straight ? Effect.void : reading,
+    runWildcard ? wildcardBuild(startRef) : Effect.succeed({ ok: false, off: true }),
+  ], { concurrency: 4 });
+  let { idle, beside } = safe;
   const known = yield* brokenBefore;
 
   // What is already known to be missing or unsure.
   if (straight) notes.push("Straight to build: nobody questioned the goal, and one worker built the whole plan.");
-  unfinished.push(...(straight ? [] : plan.lanes.slice(4)).map((l) => `${l.title}: not started, one run takes at most 4 parts`), ...gaps);
+  unfinished.push(...(straight ? [] : plan.lanes.slice(4)).map((l) => `${l.title}: not started, one run takes at most 4 parts`), ...safe.gaps);
   if (!settled && disputes.length) notes.push(`The Lead never settled these objections: ${disputes.map((p) => p.text).join("; ")}`);
   if (start.dirty) notes.push(`${start.dirty} unsaved change(s) in your folder were not included.`);
   if (Object.keys(known).length) notes.push(`Already failing before this run: ${Object.keys(known).join(", ")}.`);
@@ -848,48 +931,49 @@ const swarm = Effect.fn(function* (payload, run) {
   // ===== 5. Check: the project's checks plus the hidden tests. A judge decides whether the code or a test is wrong =====
 
   const extra = evil.ok ? [{ name: "harsh tests", cmd: evil.command }] : [];
-  /** The gate before this one, for what it already proved about the same work. */
-  let lastGate = null;
+  /** The gate before this one in each copy, for what it already proved about the same work. */
+  const lastGate = new Map();
   /**
    * `again`: the last gate, when only single hidden tests were ruled wrong since. The same files give the same result, so nothing runs twice.
    * Likewise, when nothing but the hidden tests changed since the last gate (a test file was ruled wrong, nothing was repaired), what passed then passes now: only what failed runs again.
+   * `at`: the copy that is checked. The Wildcard's own copy is checked quietly, so the panel's proof stays that of the work on main.
    */
-  const gate = Effect.fn(function* (name, again) {
-    const prev = lastGate;
+  const gate = Effect.fn(function* (name, again, at = main) {
+    const prev = lastGate.get(at.dir), quiet = at !== main;
     const g = yield* code(`gate ${name}`, async () => {
-      const left = evil.ok ? await R.plantEvil(main.dir, evil.head, dropped.filter((d) => !d.test).map((d) => d.file)) : 0;
-      const changed = await R.changedFiles(main.dir, start.base), head = await R.headOf(main.dir);
+      const left = evil.ok ? await R.plantEvil(at.dir, evil.head, dropped.filter((d) => !d.test).map((d) => d.file)) : 0;
+      const changed = await R.changedFiles(at.dir, start.base), head = await R.headOf(at.dir);
       const wrong = oddTests(), old = again?.raw?.map((r) => apartFrom(r, wrong));
-      const same = !old && prev?.head && await R.onlyEvilSince(main.dir, prev.head).catch(() => false);
+      const same = !old && prev?.head && await R.onlyEvilSince(at.dir, prev.head).catch(() => false);
       const kept = same ? prev.raw.filter((r) => (r.ok || r.known) && r.cmd).map((r) => ({ ...r, reused: true })) : [];
-      const fresh = old ? null : await runChecks(main.dir, { known, changed, expect: start.checks, extra: left ? extra : [], real: true, wrong, passed: kept.map((r) => r.cmd), tell: (checks) => log({
+      const fresh = old ? null : await runChecks(at.dir, { known, changed, expect: start.checks, extra: left ? extra : [], real: true, wrong, passed: kept.map((r) => r.cmd), tell: (checks) => quiet || log({
         type: "checks", name, checks, plain: `Testing the finished work: ${checks.filter((c) => c.state === "ok" || c.state === "bad").length} of ${count(checks.length, "check")} done.`,
       }) });
       const results = old ?? [...kept, ...fresh.results];
       const g = { ok: results.every((r) => r.ok || r.known), results };
       const bad = g.results.filter((r) => !r.ok && !r.known).map((r) => r.name).join(", ");
-      log({
+      if (!quiet) log({
         type: "gate", name, ok: g.ok,
         results: g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.reused && { reused: true }), ...(r.cmd && { cmd: r.cmd }), ...(r.skipped && { skipped: r.skipped }), ...(r.counts && { counts: r.counts }), ...(r.excused && { excused: r.excused.slice(0, 10) }), ...(r.failing && { failing: r.failing.slice(0, 10) }) })),
         ...(g.ok ? {} : { problem: clip(failures(g), 2000) }),
         plain: g.ok ? "All automatic checks passed." : `Not passing yet: ${bad}.`,
       });
       return {
-        ok: g.ok, problem: failures(g), same: sameAs(g), left, covered: left ? R.promises(main.dir) : [], head,
+        ok: g.ok, problem: failures(g), same: sameAs(g), left, covered: left ? R.promises(at.dir) : [], head,
         tested: g.results.some((r) => r.ok && (r.name === "test" || r.name === "harsh tests")),
         raw: g.results, skipped: g.results.find((r) => r.name === "harsh tests")?.skipped ?? 0,
         results: g.results.map((r) => `${r.name}: ${r.ok ? `passed${r.excused ? `, apart from ${count(r.excused.length, "hidden test")} ruled wrong` : ""}` : r.known ? "was already failing" : "failed"}`),
       };
     });
-    lastGate = g;
+    lastGate.set(at.dir, g);
     return g;
   });
   /**
    * Runs the checks and, while they fail, has a judge and a fixer find another way, knowing what was tried. Stops when two
    * repairs in a row changed nothing, or after enough rounds for a job of this size. Returns the last gate.
    */
-  const passing = Effect.fn(function* (name) {
-    let g = yield* gate(name), stuck = 0;
+  const passing = Effect.fn(function* (name, first = null, at = main) {
+    let g = first ?? (yield* gate(name, null, at)), stuck = 0;
     const tried = [];
     for (let n = 1; !g.ok && n <= ROUNDS && stuck < 2; n++) {
       const brief = B.judge({ goal, contract, acceptance, log: g.problem, dropped });
@@ -903,22 +987,70 @@ const swarm = Effect.fn(function* (payload, run) {
       let fix = null;
       if (broken.length) {
         fix = yield* job(`repair ${name}${n}`, {
-          label: "Fix failing checks", difficulty: "hard", target: main,
+          label: at === main ? "Fix failing checks" : "Fix the Wildcard's failing checks", difficulty: "hard", target: at,
           brief: B.fixer({ goal, contract, what: `${broken.map((x) => `- ${x}`).join("\n")}\n\n# What the checks printed\n${g.problem}` }) + B.another(tried),
           checks: { skip: ["test"] }, // they fail for now, and the next gate runs them in a minute
         });
       }
       const before = g;
-      g = yield* gate(`${name}${n}`, !fix && wrong.length && wrong.every((w) => w.test) ? before : null);
+      g = yield* gate(`${name}${n}`, !fix && wrong.length && wrong.every((w) => w.test) ? before : null, at);
       stuck = g.same === before.same ? stuck + 1 : 0;
       if (fix) tried.push(`${clip(fix.ok ? fix.said : `Nothing usable came back: ${fix.problem}`, 500)} Afterwards ${stuck ? "the same things failed" : "this failed"}: ${g.results.filter((r) => r.endsWith(": failed")).join(", ")}`);
     }
-    if (!g.ok && tried.length) notes.push(`${count(tried.length, "repair")} didn't get the checks to pass${stuck > 1 ? ", and the last two changed nothing" : ""}.`);
+    if (!g.ok && tried.length) notes.push(`${at === main ? "" : "The Wildcard's build: "}${count(tried.length, "repair")} didn't get the checks to pass${stuck > 1 ? ", and the last two changed nothing" : ""}.`);
     return g;
   });
   yield* title(`Testing: ${clip(plan.summary, 100)}`);
   yield* phase("test", "Running every check on the finished work.");
-  let g = yield* passing("build");
+  // Both builds get the same repair rounds before they are compared, so a fixable slip doesn't decide who wins. The Wildcard's own copy is repaired meanwhile.
+  const copied = wild.ok ? yield* code("wildcard copy", () => R.branch(root, id, "wildcard", wild.head).catch((e) => ({ problem: e.message }))) : null;
+  if (copied?.problem) notes.push(`The Wildcard's build could not be checked: ${clip(copied.problem, 200)}`);
+  const bold = copied?.dir ? copied : null;
+  let [g, wildGate] = yield* Effect.all([passing("build"), bold ? passing("wildcard", null, bold) : Effect.succeed(null)], { concurrency: 2 });
+  if (bold) {
+    const contest = yield* code("check wildcard", async () => {
+      let { winner, tie, reason } = compareBuild({ ok: g.ok, results: g.raw }, { ok: wildGate.ok, results: wildGate.raw });
+      if (tie && config.improve && plan.measure && !wild.changed.some((f) => plan.measure.files.includes(f))) {
+        const sScore = await score(main.dir, plan.measure), wScore = await score(bold.dir, plan.measure);
+        if (beats(plan.measure, sScore, wScore)) { winner = "wildcard"; tie = false; reason = `Wildcard beat the safe build on the ruler (${show(wScore)} vs ${show(sScore)})`; }
+        else if (beats(plan.measure, wScore, sScore)) { tie = false; reason = `The safe build beat Wildcard on the ruler (${show(sScore)} vs ${show(wScore)})`; }
+      }
+      log({
+        type: "debate", from: "Wildcard", to: "Lead", stance: winner === "wildcard" ? "agree" : "refine",
+        about: "a bold alternative", text: `${wild.idea}${wild.whyBetter ? `\nWhy better: ${wild.whyBetter}` : ""}\nOutcome: ${reason}`,
+        plain: winner === "wildcard" ? `Wildcard won: ${reason}.` : tie ? "Wildcard tied the safe build: both passed every check." : `Safe build kept: ${reason}.`,
+      });
+      jot({
+        kind: "experiment", text: `Wildcard: ${clip(wild.idea, 220)}`, why: clip(reason, 290),
+        end: winner === "wildcard" || tie ? "works" : "failed", by: "Wildcard", proven: true, model: wild.model, files: wild.changed,
+        full: [wild.idea, wild.whyBetter && `Why better: ${wild.whyBetter}`, wild.disprove && `What would prove it wrong: ${wild.disprove}`, wild.cheapTest && `Cheapest test: ${wild.cheapTest}`, wild.summary && `Summary: ${wild.summary}`, `Result: ${reason}`].filter(Boolean).join("\n\n"),
+        from: [planned],
+      });
+      // Whichever loses but still passes every check stays on a branch of its own, so nothing good is thrown away.
+      if (winner === "wildcard") {
+        const safeHead = await R.headOf(main.dir);
+        const adopted = await R.adopt(main.dir, await R.headOf(bold.dir), `Adopt Wildcard: ${clip(wild.idea, 120)}`);
+        if (!adopted.ok) return { won: false, kept: wildGate.ok ? bold.branch : null, reason: `${reason}, but adopting failed: ${adopted.problem}` };
+        return { won: true, kept: g.ok ? await R.keepBranch(root, id, "safe", safeHead) : null, reason };
+      }
+      return { won: false, kept: wildGate.ok ? bold.branch : null, reason };
+    });
+    if (!contest.kept || contest.won) yield* code("drop wildcard copy", () => R.unbranch(root, bold));
+    if (contest.won) {
+      // Wildcard replaced main.dir whole, so the discarded safe build's gaps, overflow parts, idle, and beside items no longer apply.
+      unfinished.length = 0;
+      idle = [];
+      beside = [];
+      notes.push(`Wildcard won and replaced the safe build on ${main.branch}: ${clip(wild.idea, 200)} (${contest.reason}).${contest.kept ? ` The safe build also passed every check; it is kept on ${contest.kept} to compare.` : ""}`);
+      g = yield* gate("adopted");
+    } else if (contest.kept) {
+      notes.push(`${g.ok ? "Both builds passed every check and hidden test" : "The Wildcard's build passed every check"}. Kept the safe build on ${main.branch} (which the final AI review covers), and saved Wildcard's verified build on ${contest.kept}: ${clip(wild.idea, 200)}${wild.whyBetter ? ` — ${clip(wild.whyBetter, 200)}` : ""} (${contest.reason}).`);
+    } else {
+      notes.push(`Kept the safe build over Wildcard: ${contest.reason}.`);
+    }
+  } else if (wild.rejected) {
+    notes.push(`Wildcard build was rejected (${clip(wild.problem, 200)}); kept the safe build.`);
+  }
 
   // ===== 6. Beat the score, for a goal with a number: the ruler is built and tested, so several agents try. Code decides who won =====
 

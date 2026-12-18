@@ -73,6 +73,7 @@ export function script(over = {}) {
     lane: () => ({ fixes: [] }), cross: () => ({ verdicts: [] }), confirm: () => ({ verdicts: [] }),
     judge: () => ({ wrongTests: [], broken: ["add is missing"] }),
     reviewer: () => ({ verdict: "PASS", findings: [] }), referee: () => ({ verdict: "PASS", findings: [] }),
+    wildcard: () => ({}),
     work: ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: "add works" }; },
     librarian: () => ({ cards: [], page: "" }),
     ...over,

@@ -1,4 +1,5 @@
 // What can be chosen in Settings, and what a tap does to the saved lists. No components here.
+import { modelName } from "./brands";
 import type { Contribute, RunOptions, SwarmConfig } from "./types";
 
 /** What an info button shows: a sentence, then what each choice means. */
@@ -10,6 +11,8 @@ type Part = {
   info: Info;
   /** Plan jobs never do this. */
   onlyBuild?: boolean;
+  /** Settings says it is worth keeping on. */
+  recommended?: boolean;
   get: (c: RunOptions | SwarmConfig) => boolean | undefined;
   set: (on: boolean) => RunOptions;
 };
@@ -17,6 +20,7 @@ type Part = {
 export const PARTS: ReadonlyArray<Part> = [
   { name: "Ask questions", says: "Asks you only what the team can't decide", info: { text: "Asks you only what nobody else can decide: a preference, a taste, a priority, feedback, or a yes to a download. Each question says first where things stand. At most three about the work. Off: the team decides." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
   { name: "Question the plan", says: "The Questioner tests the plan before the work starts", info: { text: "The Questioner questions the Lead's plan and claims with the Socratic method, before any work starts." }, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
+  { name: "Wildcard", says: "Tries the bold alternative the safe plan passed over", recommended: true, info: { text: "Recommended. One more AI proposes the bold alternative the safe plan passed over, and in a build tries it. Plain code and tests decide whether it wins; when both pass, both are kept to compare." }, get: (c) => c.wildcard, set: (wildcard) => ({ wildcard }) },
   { name: "Hidden tests", says: "Another AI writes tests the builders never see", onlyBuild: true, info: { text: "A model from another company writes tests the workers never see, and runs them on the finished work." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
   { name: "Check each part", says: "Managers look over their workers' work", onlyBuild: true, info: { text: "Each manager reads its workers' work and can order one round of fixes." }, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
   { name: "Final review", says: "AIs that didn't plan it look for mistakes", onlyBuild: true, info: { text: "Models that didn't plan it read the finished work and report mistakes, which get fixed." }, get: (c) => c.review, set: (review) => ({ review }) },
@@ -67,6 +71,11 @@ export const providersInfo = ({ council, manager, worker }: SwarmConfig["quotaFl
 });
 export const REVIEWERS_INFO: Info = { text: "The Reviewer, the Referee and the Judge check the work. Best from another company than the planner." };
 /** The plain version is extra: nothing is left out of the full one. */
+/** What stands under a role nobody was picked for. The Wildcard's suggestion only names a model that is there. */
+export const picksNote = (role: string, usable: ReadonlyArray<{ readonly id: string }>) => {
+  const neon = role === "wildcard" ? usable.find((m) => /gemini.*neon/i.test(m.id)) : undefined;
+  return neon ? `MnM picks · suggests ${modelName(neon.id)} (medium)` : "MnM picks who";
+};
 export const SIMPLE_INFO: Info = { text: "A small AI says in a few plain sentences what came out, and chats answer the same way. The full answer stays one tap away. A few cents a job." };
 export const FREE_INFO: Info = { text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." };
 export const UPDATE_INFO: Info = { text: "A new version that passes its tests installs itself between jobs. If it fails, yours stays." };

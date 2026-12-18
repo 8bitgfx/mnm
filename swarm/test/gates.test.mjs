@@ -159,11 +159,11 @@ test("a command ends when it ends, whatever it leaves running, and only silence 
 });
 
 test("checks run side by side, a build goes first, and what just passed on the same files isn't run again", async () => {
-  const d = repo({ "x.txt": "both" }), wait = (ms, tag) => `node -e "setTimeout(() => require('fs').appendFileSync('order', '${tag}'), ${ms})"`;
-  const t0 = Date.now();
-  const r = await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: wait(1500, "a") }, { name: "b", cmd: wait(1500, "b") }, { name: "build", cmd: wait(10, "B") }] });
-  // One after the other this took 3 seconds and more; side by side it takes as long as the slowest.
-  assert.ok(r.ok && Date.now() - t0 < 2900, `${Date.now() - t0} ms`);
+  // Each of the two passes only when it meets the other one at work, so this holds on a slow computer too.
+  const meet = "const fs = require('fs'), [me, other] = process.argv.slice(2), t = Date.now(); fs.appendFileSync('order', me);\n(function look() { if (fs.readFileSync('order', 'utf8').includes(other)) return; if (Date.now() - t > 20000) process.exit(1); setTimeout(look, 20); })();\n";
+  const d = repo({ "meet.js": meet }), wait = (ms, tag) => `node -e "setTimeout(() => require('fs').appendFileSync('order', '${tag}'), ${ms})"`;
+  const r = await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: "node meet.js a b" }, { name: "b", cmd: "node meet.js b a" }, { name: "build", cmd: wait(1000, "B") }] });
+  assert.ok(r.ok, "one waited for the other to end");
   assert.match(fs.readFileSync(path.join(d, "order"), "utf8"), /^B/);
   const again = await runChecks(d, { only: true, real: true, extra: [{ name: "a", cmd: wait(10, "A") }, { name: "c", cmd: 'node -e "process.exit(1)"' }], passed: [wait(10, "A")] });
   assert.deepEqual(again.results.map((x) => x.name), ["c"]);

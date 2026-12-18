@@ -354,7 +354,7 @@ export interface Pick {
   readonly effort?: string;
   readonly why?: string;
 }
-export type PickRole = "council" | "manager" | "easy" | "medium" | "hard";
+export type PickRole = "council" | "manager" | "easy" | "medium" | "hard" | "wildcard";
 export interface ModelsResponse {
   readonly providers: ReadonlyArray<ProviderInfo>;
   readonly models: ReadonlyArray<ModelInfo>;
@@ -363,7 +363,7 @@ export interface ModelsResponse {
 
 export interface SwarmConfig {
   readonly mode?: Mode;
-  readonly roles: { council: string[]; reviewer?: string[]; manager: string[]; worker: string[]; explainer?: string[] };
+  readonly roles: { council: string[]; reviewer?: string[]; manager: string[]; worker: string[]; explainer?: string[]; wildcard?: string[] };
   readonly effort: {
     council: string;
     manager: string;
@@ -382,6 +382,7 @@ export interface SwarmConfig {
   readonly improve?: boolean;
   readonly review?: boolean;
   readonly ask?: boolean;
+  readonly wildcard?: boolean;
   readonly autoUpdate?: boolean;
   /** Results and chat answers in plain words. */
   readonly simple?: boolean;
@@ -438,4 +439,5 @@ export interface RunOptions {
   readonly improve?: boolean;
   readonly review?: boolean;
   readonly ask?: boolean;
+  readonly wildcard?: boolean;
 }

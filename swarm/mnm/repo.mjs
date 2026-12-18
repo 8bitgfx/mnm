@@ -70,7 +70,14 @@ export function branch(root, run, name, from) {
 
 /** A branch that stays where the run began, for whoever must not see the work. */
 export const startOf = (run) => `mnm/${run}/start`;
-export const mark = (root, run, at) => git(root, "branch", "-f", startOf(run), at).then(() => startOf(run));
+export const mark = (root, run, at) => keepBranch(root, run, "start", at);
+/** Keeps a commit on a branch of the run, `mnm/<run>/<name>`, for work that wasn't merged but that someone may want to see. */
+export const keepBranch = (root, run, name, commit) => git(root, "branch", "-f", `mnm/${run}/${name}`, commit).then(() => `mnm/${run}/${name}`);
+/** Takes away a copy made by `branch`, and its branch. */
+export const unbranch = (root, { dir, branch: br }) => locked(root, async () => {
+  await git(root, "worktree", "remove", "--force", dir).catch(() => {});
+  await git(root, "branch", "-D", br).catch(() => {});
+});
 
 const copies = async (root) => lines(await git(root, "worktree", "list", "--porcelain")).filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
 /** The project's main folder, also from one of its git worktrees: the one T3 Code has on its list. */
@@ -154,6 +161,21 @@ export function mergeInto(target, commit, message) {
       const files = await git(target, "diff", "--name-only", "--diff-filter=U").catch(() => "");
       await git(target, "merge", "--abort").catch(() => {});
       return { ok: false, conflict: !!files, problem: files ? `It conflicts with newer work in: ${files.replace(/\n/g, ", ")}` : e.message };
+    }
+  });
+}
+
+/** Makes the files of `target` those of `commit`, as one new commit on top. What git ignores, such as node_modules, stays. */
+export function adopt(target, commit, message) {
+  return locked(target, async () => {
+    try {
+      await git(target, "read-tree", "--reset", "-u", commit);
+      await git(target, "clean", "-fdq");
+      await commitStaged(target, message);
+      return { ok: true, problem: "" };
+    } catch (e) {
+      await git(target, "reset", "-q", "--hard").catch(() => {}); // all of it or nothing
+      return { ok: false, problem: e.message };
     }
   });
 }

@@ -6,7 +6,7 @@ import { modelName } from "./brands";
 import { Group, Name, Reasoning, Steps, Toggle } from "./Choices";
 import { Fold } from "./Fold";
 import { useHost } from "./host";
-import { about, allows, FREE_INFO, isOff, PARTS, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
+import { about, allows, FREE_INFO, isOff, PARTS, picksNote, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
 import { Improve } from "./Improve";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";
@@ -23,6 +23,7 @@ const ROLES = [
   { id: "manager", name: "Managers", says: "Question, split and test the work" },
   { id: "worker", name: "Workers", says: "Do the work" },
   { id: "explainer", name: "Explainer", says: "Says the outcome in plain words" },
+  { id: "wildcard", name: "Wildcard", says: "Tries the bold alternative" },
 ] as const;
 const ROLES_INFO: Info = {
   text: "Which models may do which job. MnM picks the best of them for each task.",
@@ -32,6 +33,7 @@ const ROLES_INFO: Info = {
     ["Managers", "The Questioner, the Dispatcher, and in a build those who split, check and test the work."],
     ["Workers", "Do the tasks and fix what is found."],
     ["Explainer", "Says the outcome in plain words. Nobody picked: MnM chooses."],
+    ["Wildcard", "Proposes and tries a bold alternative to the safe plan. Nobody picked: MnM chooses."],
   ],
 };
 
@@ -144,7 +146,7 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
       <p className="m-note left">{ROLES_INFO.text}</p>
       <div className="m-list">
         {ROLES.map((r) => {
-          const auto = r.id === "explainer"; // with nobody picked, MnM chooses
+          const auto = r.id === "explainer" || r.id === "wildcard"; // with nobody picked, MnM chooses
           const list = config.roles[r.id] ?? (auto ? [] : config.roles.council);
           const allowed = usable.filter((m) => allows(list, m));
           const open = role === r.id;
@@ -158,7 +160,7 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
               >
                 <span className="grow">
                   {r.name}
-                  <small>{allowed.length ? r.says : auto ? `${r.says}. MnM picks who` : "Nobody who is on may do this"}</small>
+                  <small>{allowed.length ? r.says : auto ? `${r.says}. ${picksNote(r.id, usable)}` : "Nobody who is on may do this"}</small>
                 </span>
                 <span className="m-stack">
                   {allowed.slice(0, 4).map((m) => (

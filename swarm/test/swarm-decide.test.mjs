@@ -22,9 +22,9 @@ test("a quick question: the Lead answers, the Referee tests it, nobody builds an
   assert.deepEqual(out.unproven, []);
   assert.deepEqual(out.answer.claims.map((c) => c.state), ["checked"]);
   assert.ok(fs.existsSync(path.join(out.answer.proof, "a.mjs")));
-  assert.deepEqual([...names].sort(), ["dispatcher", "examine 1", "lead", "referee"], "a small question runs Questioner against Lead and skips Scout");
+  assert.deepEqual([...names].sort(), ["dispatcher", "examine 1", "lead", "referee", "wildcard"], "a small question runs Questioner against Lead and skips Scout");
   const of = (name) => t3.seen.find((s) => s.name === name);
-  for (const who of ["referee", "examine 1"]) assert.notEqual(of(who).model.instanceId, of("lead").model.instanceId, `the ${who} is another AI than the Lead`);
+  for (const who of ["referee", "examine 1", "wildcard"]) assert.notEqual(of(who).model.instanceId, of("lead").model.instanceId, `the ${who} is another AI than the Lead`);
   assert.match(of("examine 1").brief, /You work like Socrates/);
   assert.equal(git(dir, "branch", "--list", "mnm/*"), "");
   assert.deepEqual(events.filter((e) => e.type === "phase").map((e) => e.phase), ["plan", "review", "done"]);

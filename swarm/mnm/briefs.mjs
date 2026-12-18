@@ -3,6 +3,7 @@ import { FREE } from "./evolve.mjs";
 import { LEAN } from "./lean.mjs";
 import { flat } from "./notes.mjs";
 import { EVIL } from "./repo.mjs";
+import { WILDCARD_PROMPT } from "./wildcard.mjs";
 
 const PLAIN = "Write questions, choices and why for someone who doesn't code: short, everyday words, no jargon.";
 const READ_ONLY = "Read only. Do not change, create or delete any file.";
@@ -782,3 +783,60 @@ ${LEAN}
 Fix only what is listed. Add a normal test for each real bug. Never weaken a test or switch a check off.
 
 ${copy("what was wrong and what you changed, in one sentence the next one can build on")}`;
+
+// ---- The Wildcard ----
+
+/** Plan mode: proposes one bold alternative to the Lead's draft, or passes when the safe pick is already the boldest sound move. */
+export const wildcardPlan = ({ goal, draft, answers = [] }) => `${WILDCARD_PROMPT}
+
+# The question
+${goal}
+
+# What the user said about it
+${list(answers)}
+
+# The Lead's draft answer
+${JSON.stringify(draft)}
+
+${TRY_IT}
+Put any small test script in mnm-proof/.
+
+Return:
+- idea: your bold alternative, or leave empty to pass when the safe answer is already the boldest sound choice.
+- whyBetter: why it could be much better than the safe pick.
+- disprove: the concrete fact or test result that would prove it wrong.
+- cheapTest: the cheapest way to test that.
+- worktree: the output of \`git rev-parse --show-toplevel\`.`;
+
+/** Build mode: tries one bold alternative implementation in its own copy, or passes when the safe plan is already the boldest sound move. */
+export const wildcardBuild = ({ goal, plan, contract, acceptance }) => `${WILDCARD_PROMPT}
+
+# Goal
+${goal}
+
+# The safe plan
+${plan.summary}
+${list((plan.lanes ?? []).map((l) => `${l.title}: ${l.goal}`))}
+
+# Contract (follow every interface and promise)
+${contract}
+
+# Must be true when done
+${list(acceptance)}
+
+${LEAN}
+
+# Rules
+- Work only in your own copy. Don't commit, push, switch branches or touch other folders.
+- Never touch ${EVIL}/ and never weaken, skip or delete a check to pass. That loses on the spot.
+- Run the project's checks once before handing over. You get one turn, with no retries.
+
+Return:
+- worktree: the output of \`git rev-parse --show-toplevel\`.
+- summary: what you built, in one sentence of at most 25 words for someone who doesn't code.
+- idea: your bold alternative, or leave empty to pass when the safe plan is already the boldest sound move.
+- whyBetter: why it could be much better than the safe build.
+- disprove: the concrete fact or test result that would prove it wrong.
+- cheapTest: the cheapest way to test that.
+- blocked: only if the idea turned out not to work.
+- learned: only if you hit a project trap the next person should know.`;
