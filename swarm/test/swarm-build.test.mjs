@@ -30,7 +30,15 @@ test("a crashed worker is replaced by a different, stronger model", async () => 
 
 test("parts are built at the same time, and conflicting parts get joined", async () => {
   const lane = (id) => ({ id, title: id, goal: id, manager: "", tasks: [] });
-  const slow = (f) => async (c) => { await new Promise((r) => setTimeout(r, process.env.GITHUB_ACTIONS ? 9000 : 5000)); return f(c); };
+  // Each waits until four are at work at once (20 s at most), so they overlap however busy the computer is, and nobody waits longer.
+  let busy = 0, met = false;
+  const slow = (f) => async (c) => {
+    busy++;
+    try {
+      for (const end = Date.now() + 20000; !(met ||= busy >= 4) && Date.now() < end;) await new Promise((r) => setTimeout(r, 20));
+      return f(c);
+    } finally { busy--; }
+  };
   const over = {
     ...sized("normal"), lead: () => ({ summary: "Two parts.", contract: "c", acceptance: [], lanes: [lane("x"), lane("y")] }),
     manager: ({ name }) => ({ tasks: name.endsWith("x") ? [task("add"), task("more")] : [task("same")] }),
@@ -44,6 +52,7 @@ test("parts are built at the same time, and conflicting parts get joined", async
   assert.ok(t3.peak() >= 4, `only ${t3.peak()} agents at once`);
   assert.match(show("src/a.js"), /23/);
   // T3 runs the workflow again from the top after every wait. That must not change what happens or pay anyone twice.
+  met = false;
   const again = await swarm(over, {}, { replay: true });
   assert.ok(again.t3.replays() > 8);
   assert.equal(again.out.ok, true, JSON.stringify(again.out));

@@ -75,8 +75,9 @@ swarm/
 ├── panel/src/        The panel (React)
 ├── panel/t3/         Puts the panel inside T3 Code
 ├── panel.html        Built from panel/src. Don't edit
-└── test/             fake-t3.mjs plays T3, fake-swarm.mjs plays the AIs, shard.mjs runs the tests in pieces, side by side. live.mjs joins them to the real server, page and
-                      command line; browser.mjs clicks in the page. Test there what passes from one piece to another
+└── test/             fake-t3.mjs plays T3, fake-swarm.mjs plays the AIs, fake-npm.mjs runs a project's scripts without npm's start-up. shard.mjs runs the tests in
+                      pieces, side by side, below normal priority: a quarter of the cores at once, or MNM_TEST_JOBS (also for `python -m tests`). live.mjs joins
+                      them to the real server, page and command line; browser.mjs clicks in the page. Test there what passes from one piece to another
 ```
 
 | `swarm/mnm/` | |
