@@ -35,7 +35,7 @@ In a file outside the project, give the user's goal and each way to succeed, thi
 ## Work alongside it
 
 1. Start the run. It prints `MNM RUN <id> STARTED`.
-2. In a T3 Code thread add `--wake`: you get a message when it stands still or ends. Its questions for the user are asked in the MnM panel, not through you. Go on with your work or end your turn. Elsewhere run `MNM wait <id> --for 90` in the background; exit code 2 means still going: run it again.
+2. In a T3 Code thread add `--wake`: you get one short message when it ends (and one if it stands still for good); run `MNM result <id>` for the whole of it. Its questions for the user are asked in the MnM panel, not through you. Go on with your work or end your turn. Elsewhere run `MNM wait <id> --for 90` in the background; exit code 2 means still going: run it again.
 3. `MNM status <id>` says who works on what; `MNM result <id>` gives a question's draft so far. Don't poll.
 
 While it runs, the question is open: don't give the user your own yes or no on it, and don't agree to spend money on it. What one AI says before the end is its view, not MnM's. If the outcome contradicts something you said, say so in your first sentence.
