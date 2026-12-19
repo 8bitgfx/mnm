@@ -18,9 +18,14 @@ test("every test is in exactly one piece of one part, and CI runs every part", (
   }
 });
 
-test("the tests take about half the computer, or as many at once as MNM_TEST_JOBS says", () => {
-  assert.equal(jobs({}, 28), 7);
-  assert.equal(jobs({}, 4), 2);
-  assert.equal(jobs({ MNM_TEST_JOBS: "3" }, 28), 3);
-  assert.equal(jobs({ MNM_TEST_JOBS: "nonsense" }, 28), 7);
+test("one local worker unless the developer or CI explicitly requests parallel jobs", () => {
+  for (const value of [undefined, "", "0", "-1", "nonsense", "Infinity"]) assert.equal(jobs({ MNM_TEST_JOBS: value }), 1);
+  assert.equal(jobs({ MNM_TEST_JOBS: "4" }), 4);
+});
+
+test("a serial suite loads each file and its fixtures just once", () => {
+  const files = read(), serial = pieces(files, false);
+  assert.deepEqual(serial.map((p) => p.file), Object.keys(files));
+  assert.ok(serial.every((p) => !p.only));
+  assert.ok(pieces(files).length > serial.length);
 });

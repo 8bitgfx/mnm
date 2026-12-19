@@ -67,7 +67,9 @@ swarm/
 ├── panel/t3/         Puts the panel inside T3 Code
 ├── panel.html        Built from panel/src. Don't edit
 └── test/             fake-t3.mjs plays T3, fake-swarm.mjs plays the AIs, fake-npm.mjs runs a project's scripts without npm's start-up. shard.mjs runs the tests in
-                      pieces, side by side, below normal priority: a quarter of the cores at once, or MNM_TEST_JOBS. live.mjs joins
+                      pieces below normal priority. Local npm test runs one whole file at a time to limit concurrent Git writes.
+                      Set MNM_TEST_JOBS to run more workers (CI uses 4). Serial runs can take longer. Each worker removes
+                      its temporary projects and agent worktrees on exit through helpers.mjs. live.mjs joins
                       them to the real server, page and command line; browser.mjs clicks in the page. Test there what passes from one piece to another
 ```
 

@@ -43,9 +43,23 @@ export async function ensureEffect({ dir = SWARM_DIR, has, install } = {}) {
   }
 }
 
+// Track only this worker's directories. Other test processes share the system temp folder.
+const owned = [];
+export function tempDir(prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  if (!owned.length) process.once("exit", () => {
+    for (const root of owned.reverse()) {
+      try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); }
+      catch (e) { console.error(`Could not remove test fixture ${root}: ${e.message}`); process.exitCode = 1; }
+    }
+  });
+  owned.push(dir);
+  return dir;
+}
+
 /** A new folder with these files. What isn't text is written as JSON. */
 export const folder = (files) => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-t-"));
+  const d = tempDir("mnm-t-");
   for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), typeof t === "string" ? t : JSON.stringify(t)); }
   return d;
 };
