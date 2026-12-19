@@ -2,6 +2,7 @@
 // It never starts anything new, and leaves alone whatever the user stopped. What to do is decided in persist.mjs.
 import fs from "node:fs";
 import { jsonLines, readText } from "./files.mjs";
+import { all as improvements } from "./improve.mjs";
 import { clock, decideRun, resetAfter, sayOver, sayWaiting } from "./persist.mjs";
 import { runName } from "./plan.mjs";
 import { note, runFile, runsDir } from "./runs.mjs";
@@ -29,6 +30,8 @@ export async function resume(id, runId, t3 = t3Async, plain = "Going on where it
 /** One look at every paused run. */
 export async function look(t3 = t3Async, now = Date.now()) {
   const mine = new Set(unfinished());
+  // A previous install may have launched work on MnM itself without the user's knowledge.
+  if (mine.size) for (const item of improvements()) if (item.fix?.run) mine.delete(item.fix.run);
   if (!mine.size) return;
   const listed = JSON.parse(await t3(["workflow", "list", "--json", "--status", "paused", "--limit", "50"]));
   for (const row of listed) {

@@ -115,6 +115,16 @@ test("cut off by a restart, a worker goes on in its own thread; stopped by the u
   assert.ok(!names.some((n) => /go on/.test(n)), names.join());
 });
 
+test("the server never resumes a paused improvement job from a previous installation", async () => {
+  const { set } = await import("../mnm/improve.mjs");
+  const row = { runId: "old", workflow: "mnm-swarm", status: "paused", updatedAt: new Date(NOW).toISOString() };
+  note("old", { type: "start", runId: row.runId });
+  set("problem", { state: "fixing", fix: { run: "old", id: row.runId } });
+  const calls = [];
+  await look(async (args) => { calls.push(args[1]); return JSON.stringify([row]); }, NOW + HOUR);
+  assert.ok(!calls.includes("resume"));
+});
+
 test("the server sets a paused run going again, says when, gives up honestly, and never touches one the user stopped", async () => {
   const log = (id) => jsonLines(readText(runFile(id))), asked = [];
   const row = (runId, o) => ({ runId, workflow: "mnm-swarm", status: "paused", detail: "Step broke", updatedAt: new Date(NOW).toISOString(), resumesAt: null, ...o });

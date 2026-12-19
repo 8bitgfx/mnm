@@ -293,12 +293,17 @@ test("removing MnM also stops its server and takes the installed copy and the sk
   const { port } = server.address();
   process.env.MNM_HOME = home;
   try {
-    await remove(flows, { user, port });
+    const { set } = await import("../mnm/improve.mjs");
+    set("old", { state: "fixing", fix: { id: "workflow-a", run: "a" } });
+    set("done", { state: "sent", fix: { id: "workflow-b", run: "b" } });
+    const calls = [];
+    await remove(flows, { user, port, t3: async (args) => calls.push(args.slice(0, 3)) });
+    assert.deepEqual(calls, [["workflow", "cancel", "workflow-a"]]);
     assert.equal(await healthy(port), false);
     assert.deepEqual(fs.readdirSync(flows), ["mine.ts", "mnm-mine"]);
     assert.deepEqual(fs.readdirSync(path.join(user, ".claude/skills")), ["mine"]);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(user, ".claude/settings.json"), "utf8")).hooks, { Stop: [{ hooks: [{ type: "command", command: "mine" }] }] });
     assert.equal(fs.existsSync(path.join(user, ".claude/commands/mnm.md")), false);
-    assert.deepEqual(fs.readdirSync(home), ["runs"]);
+    assert.deepEqual(fs.readdirSync(home).sort(), ["improve.jsonl", "runs"]);
   } finally { if (old === undefined) delete process.env.MNM_HOME; else process.env.MNM_HOME = old; server.close(); }
 });
