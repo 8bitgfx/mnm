@@ -81,14 +81,14 @@ export const SHOW_INFO: Info = { text: "After a job, and after its long steps, M
 export const FREE_INFO: Info = { text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." };
 export const UPDATE_INFO: Info = { text: "A new version that passes its tests installs itself between jobs. If it fails, yours stays." };
 
-/** May agents improve MnM itself. */
+/** Who approves publishing MnM reports. */
 export const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute }> = [
   { name: "Off", value: "off" },
   { name: "Ask me", value: "ask" },
   { name: "Auto", value: "auto" },
 ];
 export const CONTRIBUTE_INFO: Info = {
-  text: "This controls public reports on MnM’s GitHub under your name. Reports include a few sentences, MnM and Node versions and your kind of computer. A privacy check runs first. Builds and tests of MnM require a separate --develop command in your terminal. Needs gh, signed in.",
+  text: "Reports include a few sentences, MnM and Node versions and your kind of computer. A privacy check runs first. A verified fix can include a public pull request. Local development requires separate approval each time. Needs gh, signed in.",
   choices: [
     ["Off", "Nothing is sent, only noted here."],
     ["Ask me", "You read it first, and say yes."],

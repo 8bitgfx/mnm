@@ -57,7 +57,7 @@ swarm/
 ├── frontend.mjs      Finds T3 Code; makes the quick panel from the installed app; reads what the user switched on
 ├── doctor.mjs        Ready or not, which commit, and what to do about what is wrong
 ├── update.mjs        MnM updates itself: is there a newer commit, and how it gets in safely
-├── improve.mjs       Handles reports. Only an interactive improve now --develop round may build or verify a fix
+├── improve.mjs       Handles reports. improve now --develop shows costs and requires typed approval for one build or verification
 ├── server.mjs        Local server for the panel
 ├── mnm-swarm.ts      The workflow: eight stages, top to bottom
 ├── SKILL.md          What other agents are told about handing work to the swarm; setup installs it

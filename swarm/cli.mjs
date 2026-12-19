@@ -28,7 +28,11 @@ const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>]
  | ask "<question>" | build "<goal>" [--straight] [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate,report] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
  | continue <run> "<what's new>" [--notes <file>] [--wake] [--wait]\
  | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | answer <run> "<what the user said>" | stop <run>\
- | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now [--develop]|off|ask|auto] | ui [--port <n>] [--background]`;
+ | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|send|drop|now [--develop]|off|ask|auto] | ui [--port <n>] [--background]
+
+improve now processes reports only. Optional --develop requires typed approval for one local build or verification.
+A build clones MnM, can run tests repeatedly and may use millions of AI tokens with no spending cap in MnM.
+Verification can install dependencies and run the full suite twice. Both can cause heavy CPU and disk use.`;
 
 /** Returns what takes it back. */
 async function install() {

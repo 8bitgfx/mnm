@@ -32,7 +32,7 @@ The panel opens with four short steps instead of the empty circle, each with a p
 0. Only while something is missing in T3 Code: Workflows, and the permission to see your limits. The tick comes by itself.
 1. Which AIs MnM may use. Free models are on. Their makers may train on what you send, so switch them off here for private code.
 2. Who checks the work, best from two companies. Pressing Next makes the models on screen your own pick.
-3. Good habits, all on: answers in plain words, questions for you, updates by itself, and helping to improve MnM. Nothing is sent about that before you have read it. Have a free [Artificial Analysis](https://artificialanalysis.ai/data-api) key? It makes for better model picking, and goes into MnM's vault.
+3. By default, MnM answers in plain words, asks questions, updates itself and asks before sharing feedback on public GitHub. Sharing feedback never starts local development. Have a free [Artificial Analysis](https://artificialanalysis.ai/data-api) key? It makes for better model picking, and goes into MnM's vault.
 4. Something to start with. A tap puts it in your chat and sends nothing.
 
 Looking saves nothing: a step is saved when you press Next or change something in it. Skip it whenever you like. Settings > **Set up again** brings it back, or goes on where you stopped. It doesn't come by itself where MnM has been used before.
@@ -182,7 +182,7 @@ A version from before this was added has to be updated by hand once: run setup a
 
 ## Let agents improve MnM
 
-Agents notice when MnM itself gets in their way, and you may have ideas too. Both are noted in `~/.mnm/improve.jsonl`. That always works, and stays on your computer. Settings > Improve MnM > **Let agents improve MnM** (`contribute` in `swarm.json`) says what happens next. Sending uses GitHub's own tool `gh`, signed in as you:
+MnM stores feedback from you and your agents in `~/.mnm/improve.jsonl`. Settings > Improve MnM > **Report sharing** (`contribute` in `swarm.json`) controls publication through GitHub's `gh`, signed in as you.
 
 | | |
 | :--- | :--- |
@@ -200,9 +200,18 @@ It goes to [github.com/8bitgfx/mnm](https://github.com/8bitgfx/mnm), which is **
 
 **Reporting and development are separate.** The hourly check and `mnm swarm improve now` process reports. Neither Ask me nor Auto gives the scheduler permission to clone MnM, run its tests, or use your AI quota to develop it. Uninstall asks T3 Code to cancel unfinished self-improvement workflows. If T3 Code is unavailable, check the workflow in T3 Code when it comes back.
 
-**For contributors only.** In your own terminal, `mnm swarm improve now --develop` allows one development round when contributions are enabled. This can clone MnM into `~/.mnm/improve`, launch a build for a new problem or a review of MnM itself, and spend your AI quota. A build runs independently in T3 Code and can continue after you close the terminal. Use `mnm swarm stop <run>` to cancel it.
+### Optional local development and its costs
 
-Run the same command again after the build to verify a pending fix. Verification can install dependencies and run the full test suite twice, with and without the change. This round can also start another job. The flag applies only to this invocation. Background checks leave pending verification alone. A proven fix can become a pull request under your reporting policy. Nothing is merged automatically.
+With report sharing set to Ask me or Auto, run `mnm swarm improve now --develop` in your own terminal. MnM shows the costs of the next action and asks you to type the matching phrase. Press Enter to cancel. There is no saved approval.
+
+| Action | What you authorize once | Costs |
+| --- | --- | --- |
+| `BUILD MNM LOCALLY` | Clone MnM into `~/.mnm/improve` and launch one T3 job to fix a problem or review MnM. Agents can edit code and run tests repeatedly. | A job can run for over an hour and consume millions of tokens. It can exhaust your subscription quota or incur API charges. MnM sets no spending cap for the job. |
+| `VERIFY MNM LOCALLY` | On a later invocation, check one pending fix. No new agent job starts. | Up to two Git worktrees, dependency installs and two full test runs, with and without the fix. Each test run has a 30-minute timeout. Installation takes extra time. |
+
+Both actions can cause heavy CPU, network and disk use. One Windows test run left over 27,000 files in [#30](https://github.com/8bitgfx/mnm/issues/30). Actual usage varies. Closing the terminal does not stop a T3 build. Use the printed `mnm swarm stop <run>` command to cancel it. A verified fix can become a public pull request under your reporting policy. Nothing is merged automatically.
+
+### Privacy checks
 
 **The gate** is plain code, not an AI. It knows the names, remotes, files and `.env` values of the projects MnM has worked on, and your name, email and computer.
 

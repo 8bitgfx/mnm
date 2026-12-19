@@ -1,4 +1,4 @@
-// Settings: may agents improve MnM itself, what is waiting for a yes, and a box to say what is wrong with it.
+// Settings: report sharing, pending approvals and feedback.
 import { ChevronRightIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
@@ -52,8 +52,21 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
 
   return (
     <>
-      <Group name="Let agents improve MnM" info={CONTRIBUTE_INFO} />
-      <Segment label="Let agents improve MnM" choices={CONTRIBUTE} at={CONTRIBUTE.findIndex((c) => c.value === mode)} onPick={onMode} />
+      <Group name="Report sharing" info={CONTRIBUTE_INFO} />
+      <Segment label="Report sharing" choices={CONTRIBUTE} at={CONTRIBUTE.findIndex((c) => c.value === mode)} onPick={onMode} />
+      <p className="m-note left">
+        Reports go to public GitHub under your name. Sharing never clones MnM, runs tests or starts AI agents.
+      </p>
+      <details className="m-note left">
+        <summary>Optional local development · high CPU, disk and AI costs</summary>
+        <p>
+          A build clones MnM and can run tests for over an hour.
+          Agents can use millions of tokens, drain your quota or incur API charges with no spending cap in MnM.
+          Verification requires separate approval and can install dependencies and run the full suite twice.
+          To review the costs and approve one action, run this in your terminal.
+          <code>mnm swarm improve now --develop</code>
+        </p>
+      </details>
 
       <div className="m-tell">
         <Segment label="What is it about" choices={KINDS} at={wish ? 1 : 0} onPick={setWish} />

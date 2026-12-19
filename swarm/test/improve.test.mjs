@@ -51,7 +51,8 @@ function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.read
   }, more);
 }
 const on = (contribute, f) => withHome({ "swarm.json": { contribute } }, f);
-const develop = (w) => I.round(w, { develop: true });
+const develop = (w, confirm = async (prompt) => prompt.includes("VERIFY MNM LOCALLY") ? "VERIFY MNM LOCALLY" : "BUILD MNM LOCALLY") =>
+  I.round(w, { develop: true, confirm });
 const states = () => L.all().map((i) => i.state);
 const say = (text, more = {}) => L.note({ kind: "problem", text, by: "agent", project: shop, ...more });
 
@@ -85,6 +86,21 @@ test("background reports never start development, including with spare quota and
   });
 });
 
+test("a flag, a generic yes or an interrupted prompt cannot spend agent quota or clone MnM", () => on("auto", async () => {
+  await say(CRASH);
+  const w = world();
+  await I.round(w, { develop: true });
+  for (const reply of ["", undefined, "yes", "VERIFY MNM LOCALLY"]) {
+    const result = await develop(w, async (prompt) => {
+      for (const cost of ["clone", "CPU", "disk", "tokens", "charges", "tests", "terminal", "public", "BUILD MNM LOCALLY"]) assert.ok(prompt.includes(cost), cost);
+      return reply;
+    });
+    assert.match(result, /Cancelled/);
+  }
+  assert.deepEqual([w.asked, w.started, w.posted, states()], [[], [], [], ["new"]]);
+  assert.equal(fs.existsSync(here("improve")), false);
+}));
+
 test("a background tick neither tests an earlier fix nor starts a queued rethink", () => on("auto", async () => {
   let tests = 0;
   const w = world({ tests: () => { tests++; return true; } });
@@ -92,10 +108,27 @@ test("a background tick neither tests an earlier fix nor starts a queued rethink
   await develop(w);
   w.end();
   L.set("r1", { kind: "rethink", text: "MnM rethinks how it works", state: "new", at: "2026-01-01", by: "agent", seen: 1 });
-  await I.round(w);
+  await develop(w, async (prompt) => {
+    assert.match(prompt, /dependencies/);
+    assert.match(prompt, /full test suite twice/);
+    assert.match(prompt, /VERIFY MNM LOCALLY/);
+    return "BUILD MNM LOCALLY";
+  });
+  await I.round({ ...w, running: async () => assert.fail("nothing to report, skip the background scan") });
   assert.equal(tests, 0);
   assert.equal(w.started.length, 1);
   assert.deepEqual(states(), ["fixing", "new"]);
+}));
+
+test("a pending verification cannot use approval for a new build", () => on("ask", async () => {
+  await say(CRASH);
+  const w = world();
+  const result = await develop(w, async () => {
+    L.set(L.all()[0].id, { state: "fixing", fix: { run: "other", id: "other" } });
+    return "BUILD MNM LOCALLY";
+  });
+  assert.match(result, /pending job changed/);
+  assert.deepEqual([w.asked, w.started, states()], [[], [], ["fixing"]]);
 }));
 
 test("off: notes are kept and nothing is asked, started or sent, not even with a yes", () => on("off", async () => {
@@ -111,7 +144,7 @@ test("off: notes are kept and nothing is asked, started or sent, not even with a
 test("ask: a problem is fixed and proven, and goes out only after a yes to exactly this text and change", () => on("ask", async () => {
   await say(CRASH, { did: "kit find retry", expected: "a list" });
   const w = world();
-  await develop(w);
+  assert.match(await develop(w), /stop fix-0/);
   assert.deepEqual(states(), ["fixing"]);
   const [job] = w.started;
   assert.deepEqual([job.options.mode, job.options.size, job.options.ask, job.options.quotaFloor.worker], ["build", "small", false, 50]);
@@ -186,7 +219,7 @@ test("a fix that isn't proven becomes a suggestion without code", async () => {
   });
 });
 
-test("never during a run, never over the limits, and a fix a day", () => on("auto", async () => {
+test("one approval covers one build or verification, never both", () => on("auto", async () => {
   await say(CRASH);
   let w = world({ running: async () => true });
   await develop(w);
@@ -199,6 +232,8 @@ test("never during a run, never over the limits, and a fix a day", () => on("aut
   await develop(w);
   assert.deepEqual([w.started.length, states()], [1, ["fixing", "new"]]);
   w.end(); await develop(w);
+  assert.deepEqual([w.started.length, states()], [1, ["sent", "new"]]);
+  await develop(w);
   assert.deepEqual([w.started.length, states()], [2, ["sent", "fixing"]]);
 }));
 
@@ -242,6 +277,7 @@ test("only a person turns it on or sends from the command line; anyone may turn 
   console.log = () => {};
   try {
     await assert.rejects(I.improve(["now", "--develop"], { save }), /Only the user/);
+    await assert.rejects(I.improve(["now", "--develop", "--yes"], { save }), /Usage/);
     for (const what of ["ask", "auto", "send"]) await assert.rejects(I.improve([what, "x"], { save }), /Only the user/);
     await I.improve(["off"], { save });
   } finally { console.log = log; }

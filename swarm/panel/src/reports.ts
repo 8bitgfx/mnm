@@ -1,4 +1,4 @@
-// What Settings says about a report on MnM. What happens to it depends on the choice "Let agents improve MnM". Pure.
+// What Settings says about a report on MnM, depending on Report sharing. Pure.
 import type { Contribute, Report } from "./types";
 
 /** Only a finished one, past the privacy check, can be sent, and only while sending is on. */
