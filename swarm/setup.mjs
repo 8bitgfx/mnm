@@ -8,9 +8,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findT3, quick, shortPath, trusted } from "./frontend.mjs";
 import { home } from "./mnm/config.mjs";
-import { readJson, readText } from "./mnm/files.mjs";
+import { jsonLines, readJson, readText } from "./mnm/files.mjs";
+import { all as improvements } from "./mnm/improve.mjs";
+import { runFile } from "./mnm/runs.mjs";
 import { hookUp, unhook } from "./mnm/hookup.mjs";
-import { workflowsOn } from "./mnm/t3.mjs";
+import { t3Async, workflowsOn } from "./mnm/t3.mjs";
 import { getTools } from "./mnm/tools.mjs";
 import { clear } from "./mnm/versions.mjs";
 import * as U from "./update.mjs";
@@ -70,11 +72,18 @@ export function teach(user = os.homedir(), app = path.join(home(), "app")) {
 }
 
 /** Takes MnM off this computer: the workflow, the agents' skill, the server and the installed copy, which would bring the rest back. */
-export async function remove(workflows, { user = os.homedir(), port } = {}) {
+export async function remove(workflows, { user = os.homedir(), port, t3 = t3Async } = {}) {
   const { lock, unlock } = await import("./update.mjs");
   if (!lock()) throw new Error("MnM is busy with an update. Try again in a few minutes.");
   try {
     await (await import("./server.mjs")).retire(port, { any: true });
+    // T3 owns the workflow and can retry a failed test long after the local server exits.
+    for (const { state, fix } of improvements()) {
+      if (state !== "fixing" || !fix?.id || !fix.run) continue;
+      if (jsonLines(readText(runFile(fix.run))).some((e) => e.type === "end")) continue;
+      try { await t3(["workflow", "cancel", fix.id, "--reason", "MnM was uninstalled"], { timeout: 10000 }); }
+      catch (e) { console.warn(`Could not cancel MnM improvement ${fix.id}. Check its status in T3 Code. ${e.message}`); }
+    }
     const gone = (at) => fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     clear(workflows);
     U.owe(null);

@@ -88,7 +88,7 @@ export const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute }> = [
   { name: "Auto", value: "auto" },
 ];
 export const CONTRIBUTE_INFO: Info = {
-  text: "Agents report and fix problems in MnM itself. Sent: a few sentences, the MnM and Node versions, your kind of computer and the change to MnM's code. It is public on MnM's GitHub, under your name; a check keeps your projects out. Needs gh, signed in.",
+  text: "This controls public reports on MnM’s GitHub under your name. Reports include a few sentences, MnM and Node versions and your kind of computer. A privacy check runs first. Builds and tests of MnM require a separate --develop command in your terminal. Needs gh, signed in.",
   choices: [
     ["Off", "Nothing is sent, only noted here."],
     ["Ask me", "You read it first, and say yes."],

@@ -1,6 +1,6 @@
 // Agents improve MnM: what they and the user noted (mnm/improve.mjs) becomes a pull request or an issue on MnM's public GitHub page.
 // Only with the setting `contribute` on "ask" or "auto", through the user's own `gh`, and only past the gate in mnm/privacy.mjs.
-// The server looks every hour. `node improve.mjs` does one round of work: finish a fix, prepare what is new, send what may be sent.
+// The server handles reports only. Developing MnM requires an explicit request in the user's terminal.
 import { execFile, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -303,32 +303,33 @@ export function drop(id) {
 // ---- one round
 
 /** The gate looks at what is new, a problem gets one try at a fix, and then it is ready. True when a fix was started. */
-async function prepare(i, w) {
-  if (i.kind === "rethink" && !i.fix) return startFix(i, w);
+async function prepare(i, w, develop) {
+  if (i.kind === "rethink" && !i.fix) return develop && startFix(i, w);
   const { stop, unsure } = await gate(i);
-  if (i.kind === "problem" && !i.fix && !i.tried && !stop.length && !unsure.length) {
+  if (develop && i.kind === "problem" && !i.fix && !i.tried && !stop.length && !unsure.length) {
     return startFix(i, w); // one at a time. Without enough left of the limits it waits
   }
   set(i.id, { state: "ready", why: [...stop, ...unsure], stopped: stop.length > 0 });
   return false;
 }
 
-export async function round(world = {}) {
+export async function round(world = {}, { develop = false } = {}) {
   const w = { ...WORLD, ...world };
   if (!["ask", "auto"].includes(mode())) return "Off. Nothing to do.";
   if (!lock()) return "MnM is busy with this or with an update.";
   try {
     if (await w.running()) return "A run is going on. Later.";
     if (Date.now() - Date.parse(ended()[0]?.at) < REST) return "A run has only just ended. Later.";
-    await plan(w);
+    if (develop) await plan(w);
     if (!all().some((i) => ["new", "fixing", "ready"].includes(i.state))) return "Nothing to do.";
     await me(w); // no use in spending anything on what can't be sent
     const said = [], tell = (i, e) => said.push(`${i.id}: ${e.message ?? e}`);
-    for (const i of all().filter((x) => x.state === "fixing")) await finish(i, w);
-    let fixing = all().some((x) => x.state === "fixing");
+    // Finishing a fix installs dependencies and runs the full suite twice, even for a job from a previous session.
+    if (develop) for (const i of all().filter((x) => x.state === "fixing")) await finish(i, w);
+    let fixing = develop && all().some((x) => x.state === "fixing");
     for (const i of all().filter((x) => x.state === "new").sort((a, b) => (b.by === "user") - (a.by === "user") || b.seen - a.seen)) {
       if (fixing && i.kind !== "wish" && !i.tried && !i.fix) continue;
-      try { fixing = (await prepare(i, w)) || fixing; } catch (e) { tell(i, e); }
+      try { fixing = (await prepare(i, w, develop)) || fixing; } catch (e) { tell(i, e); }
     }
     for (const i of mode() === "auto" ? all().filter((x) => x.state === "ready" && !x.why?.length) : []) {
       try { tell(i, (await deliver(i.id, null, w)).url); } catch (e) { tell(i, e); }
@@ -387,6 +388,7 @@ async function ask(i) {
 
 /** mnm swarm improve ... `save` writes a setting. */
 export async function improve([what = "list", ...args], { save }) {
+  const develop = what === "now" && args.includes("--develop");
   const turn = (contribute) => save({ contribute });
   const commands = {
     async note() {
@@ -400,16 +402,16 @@ export async function improve([what = "list", ...args], { save }) {
     },
     show: () => show(find(args[0])),
     drop() { drop(args[0]); return "TURNED DOWN. It won't come back."; },
-    now: () => round(),
+    now: () => round({}, { develop }),
     off() { turn("off"); return "OFF. Nothing leaves this computer. Notes are still kept here."; },
     ask() { turn("ask"); return `ON. You see each report first. With your yes it goes to ${PUBLIC}`; },
     auto() { turn("auto"); return `ON. Reports and fixes go by themselves to ${PUBLIC}`; },
     send: () => ask(find(args[0])),
   };
   if (!Object.hasOwn(commands, what)) {
-    throw new Error(`${MNM} improve note "<what happened>" [--did "<...>"] [--expected "<...>"] [--wish] [--user] | list | show <id> | send <id> | drop <id> | now | off | ask | auto`);
+    throw new Error(`${MNM} improve note "<what happened>" [--did "<...>"] [--expected "<...>"] [--wish] [--user] | list | show <id> | send <id> | drop <id> | now [--develop] | off | ask | auto`);
   }
-  // These make something public in the user's name, so they take the user.
+  if (develop && !person()) throw new Error("Only the user can request builds and tests of MnM in their own terminal.");
   if (["ask", "auto", "send"].includes(what) && !person()) throw new Error("Only the user can do that: in the MnM panel in T3 Code under Settings, or by typing it in a terminal of their own.");
   console.log(await commands[what]());
 }
