@@ -24,9 +24,9 @@ export function names(text) {
 }
 
 /** [{ file, only?, time }] for all of `files` (name -> text), where `only` are the tests of that piece. */
-export function pieces(files) {
+export function pieces(files, parallel = true) {
   return Object.entries(files).flatMap(([file, text]) => {
-    const key = file.replace(".test.mjs", ""), time = TOOK[key] ?? 2, all = WHOLE.has(key) ? null : names(text), n = Math.min(Math.ceil(time / PIECE), all?.length ?? 1);
+    const key = file.replace(".test.mjs", ""), time = TOOK[key] ?? 2, all = !parallel || WHOLE.has(key) ? null : names(text), n = Math.min(Math.ceil(time / PIECE), all?.length ?? 1);
     if (n < 2) return [{ file, time }];
     return Array.from({ length: n }, (_, i) => ({ file, only: all.filter((_, k) => k % n === i), time: time / n }));
   });
@@ -43,11 +43,11 @@ export function split(all, n) {
   return groups.map((g) => g.has);
 }
 
-/**
- * How many pieces run at once: MNM_TEST_JOBS, or a quarter of the cores. Each piece starts git, Node and its checks besides
- * itself, so that keeps the suite to about half the computer.
- */
-export const jobs = (env = process.env, cores = os.availableParallelism()) => Math.max(1, Math.floor(Number(env.MNM_TEST_JOBS)) || Math.max(2, Math.floor(cores / 4)));
+// Git worktrees compete for the same disk regardless of core count. CI opts into parallel workers.
+export function jobs(env = process.env) {
+  const count = Math.floor(Number(env.MNM_TEST_JOBS));
+  return Number.isSafeInteger(count) && count > 0 ? count : 1;
+}
 
 const here = import.meta.dirname;
 export const read = () => Object.fromEntries(fs.readdirSync(here).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => [f, fs.readFileSync(path.join(here, f), "utf8")]));
@@ -71,8 +71,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   // Below normal, as the checks of a run are, so that the tests don't starve their own checks and the computer stays smooth.
   // What it starts inherits that.
   try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
-  const todo = split(pieces(read()), n)[i - 1], done = [], next = async () => { for (let p; (p = todo.shift());) done.push(await run(p)); };
-  await Promise.all(Array.from({ length: jobs() }, next));
+  const workers = jobs();
+  // All shards must partition the same pieces even when their worker counts differ.
+  const todo = split(pieces(read(), n > 1 || workers > 1), n)[i - 1], done = [], next = async () => { for (let p; (p = todo.shift());) done.push(await run(p)); };
+  await Promise.all(Array.from({ length: Math.min(workers, todo.length) }, next));
   const bad = done.filter((d) => !d.ok).length;
   console.log(`${done.reduce((a, d) => a + d.n, 0)} tests in ${Math.round((Date.now() - t) / 1000)} s, ${bad ? `${bad} of ${done.length} pieces FAILED` : "all passed"}`);
   process.exitCode = bad ? 1 : 0;

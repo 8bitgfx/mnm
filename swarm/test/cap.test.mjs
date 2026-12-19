@@ -12,7 +12,6 @@ const KEYS = [
   "PYTEST_XDIST_AUTO_NUM_WORKERS",
   "JEST_WORKERS",
   "PLAYWRIGHT_WORKERS",
-  "MNM_TEST_JOBS",
   "CARGO_BUILD_JOBS",
   "RUST_TEST_THREADS",
   "GOMAXPROCS",
@@ -25,6 +24,7 @@ test("all checks together get half the cores, and each at least one worker", () 
 });
 
 test("the environment caps every runner, but keeps what the user set", () => {
+  assert.equal(runnerEnv(6, {}).MNM_TEST_JOBS, undefined, "a nested MnM test run stays serial by default");
   assert.deepEqual(runnerEnv(3, {}), Object.fromEntries(KEYS.map((k) => [k, "3"])));
   assert.equal(runnerEnv(0.5, {}).GOMAXPROCS, "1");
   const base = Object.freeze({ GOMAXPROCS: "9", VITEST_MAX_WORKERS: "4", JEST_WORKERS: "", OTHER: "x" }), env = runnerEnv(2, base);

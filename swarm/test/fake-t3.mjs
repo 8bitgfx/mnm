@@ -1,9 +1,6 @@
 // A tiny stand-in for T3's workflow engine, so the whole swarm can be tested with scripted agents and no AI.
 import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { ensureEffect } from "./helpers.mjs";
+import { ensureEffect, tempDir } from "./helpers.mjs";
 
 await ensureEffect();
 const { Duration, Effect, Fiber, Option, Schedule, Schema } = await import("effect");
@@ -38,12 +35,11 @@ export function install({ agents, answers = {}, replay = false, onSleep = () => 
     if (extra.length) throw new Error(`${name} continues a thread, which refuses ${extra}`);
     let t = o.thread && threads.get(o.thread.threadId);
     if (!t) {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-agent-"));
-      fs.rmdirSync(dir);
+      const dir = o.workspace ? tempDir("mnm-agent-") : o.project;
       const copy = () => execFileSync("git", ["worktree", "add", "-q", "--detach", dir, o.workspace.baseRef], { cwd: o.project });
       // Git reads the other copies' notes, and fails when one of those is being made at this very moment.
       if (o.workspace) try { copy(); } catch (e) { if (!/commondir|gitdir/.test(String(e.stderr))) throw e; await new Promise((ok) => setTimeout(ok, 100)); copy(); }
-      t = { threadId: name, dir: o.workspace ? dir : o.project, model: o.model };
+      t = { threadId: name, dir, model: o.model };
       threads.set(name, t);
     }
     const thread = { threadId: t.threadId };
