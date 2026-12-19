@@ -70,4 +70,6 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `GET /api/share?project=<folder>` | `{ on, there }`: whether this project's notes go into its repository, and how many are there, whoever shared them |
 | `PUT /api/share` | `{ project, on }` turns that on or off, and returns the same. 409 says in plain words why it can't |
 
+The improvement endpoints and `contribute` setting handle feedback and publication only. Local development requires [one-time confirmation in a terminal](SWARM.md#optional-local-development-and-its-costs). The API cannot grant it.
+
 Only T3 Code (`t3code://app`) and the server's own page may call it, not other pages on localhost. T3 Code strips its own `Origin`, so a request without one is answered as `t3code://app`. Requests that change something must send the header `X-MnM: 1`. The `Host` header must be `127.0.0.1` or `localhost`.

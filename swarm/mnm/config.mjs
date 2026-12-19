@@ -47,7 +47,7 @@ export const DEFAULTS = {
   away: false, // nobody is there to answer: questions are asked and written down, but not waited for
   size: "auto", // or small, normal, large
   autoUpdate: true, // MnM installs new versions by itself, between runs
-  contribute: "ask", // agents improve MnM itself: off, ask (nothing is sent before the user has read it), auto (sends by itself)
+  contribute: "ask", // report sharing only: off, ask (approve each post), auto (send after privacy checks)
   only: [], // when not empty, the only models a run may use, for every role
 };
 
