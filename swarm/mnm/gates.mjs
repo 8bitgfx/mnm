@@ -9,6 +9,7 @@ import { near as reaching, where } from "./narrow.mjs";
 import { git, sh } from "./shell.mjs";
 import { inTurn } from "./slots.mjs";
 import { squeeze } from "./squeeze.mjs";
+import { venvOf } from "./venv.mjs";
 import { use } from "./tools.mjs";
 
 const DAY = 86400000;
@@ -258,7 +259,7 @@ async function proven(dir, cmd) {
   const tree = await git(dir, "status", "--porcelain").then((s) => (s ? null : git(dir, "rev-parse", "HEAD^{tree}"))).catch(() => null);
   if (!tree) return { hit: false, keep() {} };
   const envs = fs.readdirSync(dir).filter((f) => f.startsWith(".env")).sort();
-  const outside = ["node_modules/.package-lock.json", "node_modules/.modules.yaml", ...envs].map((f) => `${f}:${read(dir, f)}`).join("\n");
+  const outside = ["node_modules/.package-lock.json", "node_modules/.modules.yaml", ...envs].map((f) => `${f}:${read(dir, f)}`).join("\n") + (venvOf(dir)?.top ?? "");
   const key = crypto.createHash("sha256").update(`${tree}|${cmd}|${process.version}|${process.platform}|${outside}`).digest("hex").slice(0, 32);
   const passes = path.join(home(), "passes"), at = path.join(passes, key);
   let hit = false;

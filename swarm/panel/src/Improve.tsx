@@ -1,11 +1,11 @@
-// Settings: report sharing, pending approvals and feedback.
+// Settings: what is wrong with MnM, one line per problem, with "Fix this" and "Send it", and a box to say more.
 import { ChevronRightIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
 import { api } from "./api";
 import { Group, Segment } from "./Choices";
 import { useHost } from "./host";
-import { canSend, NOTED, sentText, stateOf } from "./reports";
+import { canFix, canSend, FIX_COST, NOTED, sentText, stateOf } from "./reports";
 import { CONTRIBUTE, CONTRIBUTE_INFO } from "./options";
 import { useDraft, useInspectorUi } from "./store";
 import type { Contribute, Report } from "./types";
@@ -52,21 +52,8 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
 
   return (
     <>
-      <Group name="Report sharing" info={CONTRIBUTE_INFO} />
-      <Segment label="Report sharing" choices={CONTRIBUTE} at={CONTRIBUTE.findIndex((c) => c.value === mode)} onPick={onMode} />
-      <p className="m-note left">
-        Reports go to public GitHub under your name. Sharing never clones MnM, runs tests or starts AI agents.
-      </p>
-      <details className="m-note left">
-        <summary>Optional local development · high CPU, disk and AI costs</summary>
-        <p>
-          A build clones MnM and can run tests for over an hour.
-          Agents can use millions of tokens, drain your quota or incur API charges with no spending cap in MnM.
-          Verification requires separate approval and can install dependencies and run the full suite twice.
-          To review the costs and approve one action, run this in your terminal.
-          <code>mnm swarm improve now --develop</code>
-        </p>
-      </details>
+      <Group name="Improve MnM" info={CONTRIBUTE_INFO} />
+      <Segment label="Improve MnM" choices={CONTRIBUTE} at={CONTRIBUTE.findIndex((c) => c.value === mode)} onPick={onMode} />
 
       <div className="m-tell">
         <Segment label="What is it about" choices={KINDS} at={wish ? 1 : 0} onPick={setWish} />
@@ -91,7 +78,7 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
 
       {items.length ? (
         <div className="m-list">
-          {items.slice(0, 12).map((r) => (
+          {items.slice(0, 20).map((r) => (
             <Fragment key={r.id}>
               <button type="button" className="m-row" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
                 <span className="grow">
@@ -103,6 +90,8 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
               <div className="m-fold" data-open={open === r.id || undefined} inert={open !== r.id}>
                 <div>
                   <div className="m-report">
+                    {r.tried ? <p>The last try to fix it didn't work: {r.tried}.</p> : null}
+                    {r.also?.length ? <p>Also noted as: {r.also.join(" / ")}</p> : null}
                     {r.why.length ? <p className="m-err">Careful: {r.why.join("; ")}.</p> : null}
                     {r.body ? (
                       <>
@@ -112,6 +101,7 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
                     ) : (
                       <p>{r.text}</p>
                     )}
+                    {canFix(r, mode) ? <p>{FIX_COST}</p> : null}
                     {r.url ? (
                       <a href={r.url} target="_blank" rel="noreferrer">
                         See it on GitHub
@@ -121,6 +111,11 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
                         <button type="button" className="m-done" disabled={busy} onClick={() => void attempt(() => api.dropReport(base, r.id), "Removed. It won't come back.")}>
                           {canSend(r, mode) ? "Don't send" : "Remove"}
                         </button>
+                        {canFix(r, mode) ? (
+                          <button type="button" className="m-done" title={FIX_COST} disabled={busy} onClick={() => void attempt(() => api.fixReport(base, r.id), "Started. You see it as a job, and read the change here before anything is sent.")}>
+                            {busy ? "Starting…" : "Fix this"}
+                          </button>
+                        ) : null}
                         {canSend(r, mode) ? (
                           <button type="button" className="m-done" disabled={busy} onClick={() => void attempt(() => api.sendReport(base, r.id, r.print ?? ""), (now) => sentText(now, r.id))}>
                             {busy ? "Sending…" : "Send it"}

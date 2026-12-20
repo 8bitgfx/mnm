@@ -81,18 +81,16 @@ export const SHOW_INFO: Info = { text: "After a job, and after its long steps, M
 export const FREE_INFO: Info = { text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." };
 export const UPDATE_INFO: Info = { text: "A new version that passes its tests installs itself between jobs. If it fails, yours stays." };
 
-/** Who approves publishing MnM reports. */
+/** May the user be asked about problems in MnM itself. */
 export const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute }> = [
   { name: "Off", value: "off" },
   { name: "Ask me", value: "ask" },
-  { name: "Auto", value: "auto" },
 ];
 export const CONTRIBUTE_INFO: Info = {
-  text: "Reports include a few sentences, MnM and Node versions and your kind of computer. A privacy check runs first. A verified fix can include a public pull request. Local development requires separate approval each time. Needs gh, signed in.",
+  text: "Agents note what goes wrong in MnM itself. Nothing is fixed or sent by itself: you click. What you send is public on MnM's GitHub, under your name: a few sentences, the MnM and Node versions, your kind of computer and, for a fix, the change. A check keeps your projects out. Needs gh, signed in.",
   choices: [
-    ["Off", "Nothing is sent, only noted here."],
-    ["Ask me", "You read it first, and say yes."],
-    ["Auto", "Sent by itself, unless it might hold something private."],
+    ["Off", "Only noted here. No fixing and no sending."],
+    ["Ask me", "You pick what gets fixed, and read everything before it is sent."],
   ],
 };
 export const SHARE_INFO: Info = {

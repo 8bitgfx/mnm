@@ -8,7 +8,7 @@ interface Base {
   readonly plain?: string;
 }
 
-export type Contribute = "off" | "ask" | "auto";
+export type Contribute = "off" | "ask";
 /** Something noted about MnM itself. With `print` it is ready, and title, body and diff are exactly what would be sent. */
 export interface Report {
   readonly id: string;
@@ -21,6 +21,11 @@ export interface Report {
   readonly body?: string;
   readonly diff?: string | null;
   readonly print?: string;
+  readonly seen?: number;
+  /** The same problem in other words, shown as this one line. */
+  readonly also?: ReadonlyArray<string>;
+  readonly tried?: string | null;
+  readonly fixable?: boolean;
 }
 
 /** plan: the council answers a question. build: the whole team makes something. */

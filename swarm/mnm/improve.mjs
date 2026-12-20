@@ -1,11 +1,11 @@
 // What goes wrong with MnM itself and what could be better, as agents and the user noticed it: ~/.mnm/improve.jsonl.
-// It only keeps the list, on this computer. Sending is up to ../improve.mjs.
+// It only keeps the list, on this computer, and puts together what says the same. Fixing and sending is up to ../improve.mjs.
 import fs from "node:fs";
 import path from "node:path";
 import { home, MNM } from "./config.mjs";
 import { jsonLines, readText } from "./files.mjs";
 import { check, clean, known } from "./privacy.mjs";
-import { stems } from "./words.mjs";
+import { phrase, stems } from "./words.mjs";
 
 const file = () => path.join(home(), "improve.jsonl");
 /** How many are kept that were not sent, and how large the file gets before it is written anew. */
@@ -46,6 +46,39 @@ export function alike(a, b) {
   return both >= 3 ? both / (x.size + y.size - both) >= 0.5 : x.size > 0 && both === x.size && both === y.size;
 }
 
+/** What a later version took care of: [when, what]. Notes from before that which say the same need nobody. Noted again after it, they count. */
+const FIXED = [
+  ["2026-12-20T18:00:00Z", "A test with a time limit failed only because the computer was overloaded and several full test suites ran at the same time. It passes when run alone. A failed test of the project's own is run again alone before calling the Judge, and slow timed tests that fail under load aren't blamed."],
+  ["2026-12-20T18:00:00Z", "Multiple concurrent check runs saturated the CPU and caused unrelated timing tests to flake. An older test of the project failed only from a timing race under load, and the Judge's ruling on it is ignored."],
+  ["2026-12-20T18:00:00Z", "Tests that measure time or concurrency failed while the computer was overloaded, so finished jobs were thrown away."],
+  ["2026-12-18T18:00:00Z", "Collecting an agent's copy fails at git add when that copy has a .drip folder that .gitignore also names."],
+  ["2026-12-20T18:00:00Z", "The checks ran in a fresh copy where the dependencies of a subfolder or nested package folder were never installed, so every test that needs them failed."],
+  ["2026-12-18T18:00:00Z", "The Judge said in its text that two hidden tests were wrong, but left its list of wrongTests empty, so they were never dropped and every later check failed on them."],
+];
+
+/** How much alike texts are by their rare words, 0 to 1. Coarser than `alike`: good enough to show two notes as one, not to throw one away. */
+function likeness(texts) {
+  const bags = texts.map((t) => new Set(phrase(t))), held = new Map();
+  for (const b of bags) for (const w of b) held.set(w, (held.get(w) ?? 0) + 1);
+  const says = (w) => Math.log(1 + Math.max(texts.length, 30) / held.get(w)) ** 2, size = bags.map((b) => Math.sqrt([...b].reduce((n, w) => n + says(w), 0)));
+  return (i, j) => [...bags[i]].reduce((n, w) => n + (bags[j].has(w) ? says(w) : 0), 0) / (size[i] * size[j] || 1);
+}
+const SAME = 0.15;
+
+/** The open notes, those about one problem together: [[the one that speaks for them, ...others]]. Without what was fixed since. */
+export function groups(items) {
+  const open = items.filter((i) => ["new", "fixing", "ready"].includes(i.state) && i.kind !== "rethink" && i.text);
+  const like = likeness([...open.map((i) => [i.text, i.expected].filter(Boolean).join(". ")), ...FIXED.map(([, t]) => t)]);
+  const done = (i, n) => !i.fix && i.by !== "user" && FIXED.some(([at], f) => (i.last ?? i.at) < at && like(n, open.length + f) >= SAME);
+  const left = open.map((i, n) => ({ i, n })).filter(({ i, n }) => !done(i, n)), out = [];
+  while (left.length) {
+    const g = [left.shift()];
+    for (const a of g) for (let k = left.length - 1; k >= 0; k--) if (left[k].i.kind === a.i.kind && like(a.n, left[k].n) >= SAME) g.push(...left.splice(k, 1));
+    out.push(g.map((x) => x.i).sort((a, b) => !!b.fix - !!a.fix || (b.by === "user") - (a.by === "user") || !!a.stopped - !!b.stopped || (a.why?.length ?? 0) - (b.why?.length ?? 0) || b.seen - a.seen));
+  }
+  return out;
+}
+
 /**
  * n: { kind: "problem" | "wish", text, did?, expected?, by: "agent" | "user", project? }. Keys and names are gone before it is
  * written down. The same thing again becomes one item that was seen more often. `odd`: what would keep it from being sent.
@@ -62,7 +95,7 @@ export async function note(n) {
     const better = twin.state === "new" && !twin.fix && (twin.odd > odd.length || (n.by === "user" && twin.by !== "user"));
     // Removed before, and now the user says it once more: then it counts.
     const back = twin.state === "dropped" && n.by === "user";
-    add({ id: twin.id, again: 1, ...(back && { state: "new" }), ...(better && { ...said, cut: [...cut], odd: odd.length, by: n.by, project: n.project ?? null }) });
+    add({ id: twin.id, again: 1, last: new Date().toISOString(), ...(back && { state: "new" }), ...(better && { ...said, cut: [...cut], odd: odd.length, by: n.by, project: n.project ?? null }) });
     return { id: twin.id, again: true, odd };
   }
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5).padEnd(3, "0");
@@ -75,8 +108,8 @@ export async function note(n) {
 }
 
 /** What whoever wrote it down gets to read. */
-export const noted = ({ id, again, odd }) => `NOTED ${id}${again ? " (it was on the list already)" : ""}. It stays on this computer unless the user lets MnM send it.${
-  odd.length ? `\nIt would not be sent by itself: ${odd.join("; ")}. Say it once more in plain words about MnM only, and that version is kept.` : ""}`;
+export const noted = ({ id, again, odd }) => `NOTED ${id}${again ? " (it was on the list already)" : ""}. It stays on this computer until the user sends it.${
+  odd.length ? `\nIt is hard to send like this: ${odd.join("; ")}. Say it once more in plain words about MnM only, and that version is kept.` : ""}`;
 
 /** Reads `"<what>" --did "<...>" --expected "<...>" --wish --user`. */
 export function parse(args) {

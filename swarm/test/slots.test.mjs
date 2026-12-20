@@ -145,3 +145,18 @@ test("the switches: no cooldown is 0, not the default, and nonsense is the defau
     process.env.MNM_CHECKS = "2";
   }
 });
+
+test("whoever waits longest goes next, one test file doesn't stand in line, and a dead one holds nobody up", async () => {
+  const line = path.join(process.env.MNM_HOME, "slots.queue"), opts = { limit: 1, cooldown: 0 }, order = [];
+  fs.mkdirSync(line, { recursive: true });
+  fs.writeFileSync(path.join(line, "000000000000001-999999-000000"), "");
+  const first = held(opts);
+  await first.in;
+  // The earlier it came, the less often it looks: by luck the last one would get in first.
+  const rest = [60, 20, 1].map((every, n) => inTurn(async () => { order.push(n); }, { ...plenty, ...opts, every }));
+  assert.equal(await inTurn(async () => "ran", { ...plenty, ...opts, light: true, wait: () => assert.fail("it waited") }), "ran");
+  await first.end();
+  await Promise.all(rest);
+  assert.deepEqual([order, fs.readdirSync(line)], [[0, 1, 2], []]);
+  idle();
+});

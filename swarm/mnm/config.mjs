@@ -48,7 +48,7 @@ export const DEFAULTS = {
   away: false, // nobody is there to answer: questions are asked and written down, but not waited for
   size: "auto", // or small, normal, large
   autoUpdate: true, // MnM installs new versions by itself, between runs
-  contribute: "ask", // report sharing only: off, ask (approve each post), auto (send after privacy checks)
+  contribute: "ask", // improving MnM itself: off, or ask (nothing is fixed or sent before the user says so)
   only: [], // when not empty, the only models a run may use, for every role
 };
 
@@ -102,7 +102,7 @@ const ALLOWED = {
   autoUpdate: bool,
   simple: bool,
   showAndTell: bool,
-  contribute: (v) => ["off", "ask", "auto"].includes(v),
+  contribute: (v) => ["off", "ask"].includes(v),
   only: list,
 };
 
@@ -131,6 +131,7 @@ export function loadConfig(file = configFile()) {
   if (!fs.existsSync(file)) return DEFAULTS;
   try {
     const own = JSON.parse(fs.readFileSync(file, "utf8")), all = merge(DEFAULTS, own);
+    if (all.contribute === "auto") all.contribute = "ask"; // older versions could send by themselves
     return own?.roles?.reviewer ? all : { ...all, roles: { ...all.roles, reviewer: all.roles.council } };
   } catch (e) {
     throw new Error(`${file} is not valid JSON: ${e.message}`);

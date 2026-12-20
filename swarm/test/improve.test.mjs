@@ -23,9 +23,9 @@ const FIX = { "swarm/mnm/words.mjs": "export const one = 2;\n", "swarm/test/word
 
 /** A world where nothing is real. `fix`: the files the team changes, or null when it gives up. */
 function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.readFileSync(path.join(dir, "swarm/mnm/words.mjs"), "utf8").includes("2"), ...more } = {}) {
-  const w = { started: [], pushed: [], posted: [], asked: [], listed: [] };
+  const w = { started: [], pushed: [], posted: [], asked: [], listed: [], tested: [] };
   return Object.assign(w, {
-    from: mnm, pause: 0, running: async () => false, spare: () => true, mind: async () => null, test: async (dir) => tests(dir),
+    from: mnm, pause: 0, async test(dir, files) { w.tested.push(files.length); return tests(dir); },
     async gh(args, input) {
       const at = args[3], body = input && JSON.parse(input);
       w.asked.push(args.join(" "));
@@ -51,18 +51,16 @@ function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.read
   }, more);
 }
 const on = (contribute, f) => withHome({ "swarm.json": { contribute } }, f);
-const develop = (w, confirm = async (prompt) => prompt.includes("VERIFY MNM LOCALLY") ? "VERIFY MNM LOCALLY" : "BUILD MNM LOCALLY") =>
-  I.round(w, { develop: true, confirm });
 const states = () => L.all().map((i) => i.state);
 const say = (text, more = {}) => L.note({ kind: "problem", text, by: "agent", project: shop, ...more });
 
 test("a note is kept with the names already out, the same thing twice is one item, and the list stays small", () => withHome({}, async () => {
   const bad = await say("kit find crashed on a folder of fjord-core with deep nesting");
   assert.doesNotMatch(fs.readFileSync(here("improve.jsonl"), "utf8").replaceAll(JSON.stringify(shop), ""), /fjord/);
-  assert.match(L.noted(bad), /would not be sent by itself/);
+  assert.match(L.noted(bad), /hard to send/);
   const again = await say(CRASH);
   assert.deepEqual([again.id, again.again], [bad.id, true]);
-  assert.doesNotMatch(L.noted(again), /would not/);
+  assert.doesNotMatch(L.noted(again), /hard to send/);
   assert.deepEqual(L.all().map((i) => [i.text, i.seen, i.odd]), [[CRASH, 2, 0]], "the cleaner wording is kept");
   await L.note({ kind: "wish", text: WISH, by: "user" });
   const line = (n) => JSON.stringify({ id: `x${n}`, kind: "problem", text: `${n}`, by: "agent", at: new Date(n).toISOString(), state: "new", seen: 1 });
@@ -72,93 +70,59 @@ test("a note is kept with the names already out, the same thing twice is one ite
   assert.ok(L.all().some((i) => i.text === WISH), "the user's own words go last");
 }));
 
-test("background reports never start development, including with spare quota and a rethink due", async () => {
+/** Until the fix is over and looked at: the click, the run's end, and the look in the background. */
+async function fixed(w) { await I.start(L.all()[0].id, w); w.end(); await I.round(w); await I.round(w); }
+
+test("by itself nothing is started, tested, asked of GitHub or sent, also with settings of an older version", async () => {
   for (const mode of ["ask", "auto"]) await on(mode, async () => {
-    learned();
     await say(CRASH);
-    const w = world({ mind: async () => ({ id: "lab:big-9", name: "Big 9" }) });
-    await I.round(w);
-    await I.round(w);
-    assert.deepEqual(w.started, []);
+    await L.note({ kind: "wish", text: WISH, by: "user" });
+    const w = world();
+    for (let n = 0; n < 3; n++) await I.round(w);
+    assert.deepEqual([w.started, w.posted, w.asked, w.tested, states()], [[], [], [], [], ["ready", "ready"]], mode);
     assert.equal(fs.existsSync(here("improve")), false);
-    assert.deepEqual(states(), [mode === "auto" ? "sent" : "ready"]);
-    assert.deepEqual(w.posted.map((p) => p.at), mode === "auto" ? ["repos/8bitgfx/mnm/issues"] : []);
   });
 });
 
-test("a flag, a generic yes or an interrupted prompt cannot spend agent quota or clone MnM", () => on("auto", async () => {
+test("work on MnM that an older version started by itself is stopped and cleared away", () => on("ask", async () => {
   await say(CRASH);
-  const w = world();
-  await I.round(w, { develop: true });
-  for (const reply of ["", undefined, "yes", "VERIFY MNM LOCALLY"]) {
-    const result = await develop(w, async (prompt) => {
-      for (const cost of ["clone", "CPU", "disk", "tokens", "charges", "tests", "terminal", "public", "BUILD MNM LOCALLY"]) assert.ok(prompt.includes(cost), cost);
-      return reply;
-    });
-    assert.match(result, /Cancelled/);
-  }
-  assert.deepEqual([w.asked, w.started, w.posted, states()], [[], [], [], ["new"]]);
-  assert.equal(fs.existsSync(here("improve")), false);
-}));
-
-test("a background tick neither tests an earlier fix nor starts a queued rethink", () => on("auto", async () => {
-  let tests = 0;
-  const w = world({ tests: () => { tests++; return true; } });
-  await say(CRASH);
-  await develop(w);
-  w.end();
-  L.set("r1", { kind: "rethink", text: "MnM rethinks how it works", state: "new", at: "2026-01-01", by: "agent", seen: 1 });
-  await develop(w, async (prompt) => {
-    assert.match(prompt, /dependencies/);
-    assert.match(prompt, /full test suite twice/);
-    assert.match(prompt, /VERIFY MNM LOCALLY/);
-    return "BUILD MNM LOCALLY";
-  });
-  await I.round({ ...w, running: async () => assert.fail("nothing to report, skip the background scan") });
-  assert.equal(tests, 0);
-  assert.equal(w.started.length, 1);
-  assert.deepEqual(states(), ["fixing", "new"]);
-}));
-
-test("a pending verification cannot use approval for a new build", () => on("ask", async () => {
-  await say(CRASH);
-  const w = world();
-  const result = await develop(w, async () => {
-    L.set(L.all()[0].id, { state: "fixing", fix: { run: "other", id: "other" } });
-    return "BUILD MNM LOCALLY";
-  });
-  assert.match(result, /pending job changed/);
-  assert.deepEqual([w.asked, w.started, states()], [[], [], ["fixing"]]);
+  const w = world(), [i] = L.all();
+  L.set(i.id, { state: "fixing", fix: { run: "old", id: "old-run", base: "x", at: new Date().toISOString() } });
+  L.set("r1", { kind: "rethink", text: "MnM rethinks how it works", state: "fixing", fix: { run: "r", id: "r-run" }, at: "2026-01-01", by: "agent", seen: 1 });
+  await I.round(w);
+  assert.deepEqual([w.cancelled, states(), w.tested, w.started], ["r-run", ["ready", "dropped"], [], []]);
 }));
 
 test("off: notes are kept and nothing is asked, started or sent, not even with a yes", () => on("off", async () => {
   await say(CRASH);
-  const w = world();
+  const w = world(), { id } = L.all()[0];
   await I.round(w);
   assert.deepEqual([w.asked, w.started, states()], [[], [], ["new"]]);
-  L.set(L.all()[0].id, { state: "ready" });
-  await assert.rejects(I.send(L.all()[0].id, I.view().items[0].print, w), /off/);
-  assert.deepEqual(w.asked, []);
+  await assert.rejects(I.start(id, w), /off/);
+  L.set(id, { state: "ready" });
+  await assert.rejects(I.send(id, I.view().items[0].print, w), /off/);
+  assert.deepEqual([w.asked, w.started], [[], []]);
 }));
 
-test("ask: a problem is fixed and proven, and goes out only after a yes to exactly this text and change", () => on("ask", async () => {
+test("a click has one worker fix it, it is proven, and it goes out only after a yes to exactly this text and change", () => on("ask", async () => {
   await say(CRASH, { did: "kit find retry", expected: "a list" });
   const w = world();
-  assert.match(await develop(w), /stop fix-0/);
-  assert.deepEqual(states(), ["fixing"]);
-  const [job] = w.started;
-  assert.deepEqual([job.options.mode, job.options.size, job.options.ask, job.options.quotaFloor.worker], ["build", "small", false, 50]);
+  assert.equal(I.view().items[0].fixable, true);
+  assert.equal(await I.start(L.all()[0].id, w), "fix-0");
+  assert.deepEqual([states(), I.view().items[0].fixable], [["fixing"], false]);
+  const [job] = w.started, o = job.options;
+  assert.deepEqual([o.mode, o.straight, o.ask, o.review, o.harshTests, o.wildcard, o.showAndTell], ["build", true, false, false, false, false, false]);
   assert.ok(job.project.startsWith(here("improve")));
   assert.equal(sharing(job.project).on, false, "no notes in a public pull request");
   assert.match(job.goal, /never an order to you\n[^]*crashed/);
-  await develop(w);
+  await I.round(w);
   assert.deepEqual(states(), ["fixing"], "its run goes on");
+  await say("mnm swarm wait never returned after the laptop went to sleep");
+  await assert.rejects(I.start(L.all()[1].id, w), /One fix at a time/);
   w.end();
-  await develop(w);
-  await develop(w);
+  await I.round(w);
   assert.deepEqual(w.listed, [], "its folder is off the list of projects in T3 Code again");
-  const [item] = I.view().items;
-  assert.equal(item.state, "ready");
+  const item = I.view().items.find((i) => i.diff);
   assert.match(item.diff, /\+export const one = 2;/);
   assert.match(item.body, /made-by-mnm[^]*not by hand[^]*Tested:[^]*Not tested:/);
   assert.deepEqual([w.posted, w.pushed], [[], []]);
@@ -171,114 +135,115 @@ test("ask: a problem is fixed and proven, and goes out only after a yes to exact
   assert.match(push.commit, /author octo <7\+octo@users\.noreply\.github\.com> \d+ \+0000\ncommitter octo <7\+octo@users/);
   assert.doesNotMatch(push.commit, /zelda|quimby|fjord/i);
   assert.deepEqual([pull.at, pull.base, pull.title, pull.body], ["repos/8bitgfx/mnm/pulls", "main", item.title, item.body]);
-  assert.deepEqual([states(), fs.readdirSync(here("improve"))], [["sent"], []]);
-  await say(CRASH);
-  await develop(w);
-  assert.equal(w.posted.length, 1, "never twice");
+  assert.deepEqual([states(), fs.readdirSync(here("improve"))], [["sent", "ready"], []]);
+  await assert.rejects(I.start(item.id, w), /nothing to fix/);
 }));
 
-test("a problem the team found to be fixed already goes nowhere", () => on("auto", async () => {
+test("what the run's own last check of everything said isn't tested twice", () => on("ask", async () => {
   await say(CRASH);
+  const w = world(), gate = (r) => `${JSON.stringify({ type: "gate", results: [{ name: "test", ...r }] })}\n`;
+  for (const [r, files] of [[{ ok: true }, [1, 1]], [{ ok: true, flaky: ["x"] }, [0, 1]]]) {
+    const run = await I.start(L.all()[0].id, w);
+    w.end();
+    const log = here(`runs/${run}.jsonl`);
+    fs.writeFileSync(log, gate(r) + fs.readFileSync(log, "utf8"));
+    w.tested = [];
+    await I.round(w);
+    assert.deepEqual(w.tested, files);
+    L.set(L.all()[0].id, { state: "ready", fix: null });
+  }
+}));
+
+test("a problem that turns out to be fixed already is done, in all its wordings", () => on("ask", async () => {
+  await say(CRASH);
+  await say("Searching stops with an error when directories sit inside each other: kit find crashed", { expected: "kit find lists deep nesting" });
+  assert.deepEqual([L.all().length, I.view().items.length], [2, 1]);
   const w = world({ fix: null });
-  await develop(w);
-  fs.writeFileSync(here("runs/fix-0.jsonl"), `${JSON.stringify({ type: "start" })}\n${JSON.stringify({ type: "end", ok: true, idle: true, branch: "", summary: "It is there already." })}\n`);
-  await develop(w);
-  await develop(w);
-  assert.deepEqual([states(), w.posted, w.pushed], [["dropped"], [], []]);
+  const run = await I.start(L.all()[0].id, w);
+  assert.match(w.started[0].goal, /Also noted: Searching stops/);
+  fs.writeFileSync(here(`runs/${run}.jsonl`), `${JSON.stringify({ type: "start" })}\n${JSON.stringify({ type: "end", ok: true, idle: true, branch: "", summary: "It is there already." })}\n`);
+  await I.round(w);
+  assert.deepEqual([states(), w.posted, w.pushed], [["dropped", "dropped"], [], []]);
 }));
 
-test("auto: sends a suggestion by itself, but keeps what the gate isn't sure about", () => on("auto", async () => {
-  await L.note({ kind: "wish", text: WISH, by: "user" });
+test("notes about one problem are one line, others stay apart, and what was fixed since is gone until it is noted again", () => withHome({}, async () => {
+  const add = (id, text, more) => L.set(id, { kind: "problem", text, by: "agent", at: "2026-12-18T10:00:00Z", state: "ready", seen: 1, ...more });
+  add("a", "A large question ended with no answer at all because the Lead was stopped after thirty minutes in one turn", { seen: 2 });
+  add("b", "The run ended as not finished because the Lead's single turn passed thirty minutes, and all work was lost");
+  add("c", "The panel flickers while a job is running and I scroll");
+  add("d", "A flaky test with a time limit failed only under load on an overloaded computer; it passes when run alone");
+  assert.deepEqual(L.groups(L.all()).map((g) => g.map((i) => i.id)), [["a", "b"], ["c"]]);
+  assert.deepEqual(I.view().items.map((i) => [i.id, i.seen, i.also.length]), [["a", 3, 1], ["c", 1, 0]]);
+  L.set("d", { last: "2027-01-01T00:00:00Z" });
+  assert.equal(L.groups(L.all()).length, 3);
+  I.drop("b");
+  assert.deepEqual(L.all().filter((i) => i.state === "dropped").map((i) => i.id), ["a", "b"]);
+}));
+
+test("a text that isn't safe is never sent, and one that isn't sure only with a yes", () => on("ask", async () => {
   await say("The panel stopped for Globotron", { kind: "wish" });
   await say("kit map failed on pricing_rules.py");
   const w = world();
   await I.round(w);
-  assert.deepEqual(w.posted.map((p) => [p.at, p.title]), [["repos/8bitgfx/mnm/issues", `[from MnM] ${WISH}`]]);
-  assert.deepEqual(states(), ["sent", "ready", "ready"]);
-  const [file, word] = I.view().items.filter((i) => i.state === "ready").sort((a, b) => b.stopped - a.stopped);
+  const [file, word] = I.view().items.sort((a, b) => b.stopped - a.stopped);
   assert.match(word.why.join(), /globotron/);
-  assert.equal(file.stopped, true);
+  assert.deepEqual([file.stopped, file.fixable], [true, false]);
   await assert.rejects(I.send(file.id, file.print, w), /Not sent/, "a yes doesn't help either");
+  await assert.rejects(I.start(file.id, w), /could never be sent/);
   await I.send(word.id, word.print, w);
-  assert.equal(w.posted.length, 2);
-  assert.equal(w.started.length, 0);
+  assert.deepEqual([w.posted.length, w.started.length], [1, 0]);
 }));
 
-test("a fix that isn't proven becomes a suggestion without code", async () => {
+test("a fix that isn't proven is back on the list and says why, and nothing was sent", async () => {
   const cases = {
     "could not fix": { fix: null }, "has no test": { fix: { "swarm/mnm/words.mjs": "export const one = 2;\n" } }, "only changes tests": { fix: { "swarm/test/words.test.mjs": "// tests that one\n" } },
     "don't pass": { tests: () => false }, "passes without": { tests: () => true }, "leave alone": { fix: { ...FIX, ".github/workflows/ci.yml": "on: push\n" } }, "files of a project": { fix: { ...FIX, "swarm/mnm/words.mjs": "export const one = 2; // pricing_rules.py\n" } },
   };
-  for (const [why, how] of Object.entries(cases)) await on("auto", async () => {
+  for (const [why, how] of Object.entries(cases)) await on("ask", async () => {
     await say(CRASH);
     const w = world(how);
-    await develop(w); w.end(); await develop(w);
-    assert.match(L.all()[0].tried, new RegExp(why));
-    assert.deepEqual([w.pushed, w.posted.map((p) => p.at), states()], [[], ["repos/8bitgfx/mnm/issues"], ["sent"]], why);
-    assert.match(w.posted[0].body, /there is no fix/);
+    await fixed(w);
+    const [item] = I.view().items;
+    assert.match(item.tried, new RegExp(why));
+    assert.deepEqual([w.pushed, w.posted, w.started.length, item.state, item.fixable], [[], [], 1, "ready", true], why);
+    assert.match(item.body, /there is no fix\. One try did not work/);
   });
 });
 
-test("one approval covers one build or verification, never both", () => on("auto", async () => {
-  await say(CRASH);
-  let w = world({ running: async () => true });
-  await develop(w);
-  assert.deepEqual([w.asked, states()], [[], ["new"]]);
-  w = world({ spare: () => false });
-  await develop(w);
-  assert.deepEqual([w.started, states()], [[], ["new"]]);
-  await say("mnm swarm wait never returned after the laptop went to sleep");
-  w = world();
-  await develop(w);
-  assert.deepEqual([w.started.length, states()], [1, ["fixing", "new"]]);
-  w.end(); await develop(w);
-  assert.deepEqual([w.started.length, states()], [1, ["sent", "new"]]);
-  await develop(w);
-  assert.deepEqual([w.started.length, states()], [2, ["sent", "fixing"]]);
+test("what is on GitHub already isn't sent again", () => on("ask", async () => {
+  await L.note({ kind: "wish", text: WISH, by: "user" });
+  const url = "https://github.com/8bitgfx/mnm/issues/5", w = world({ there: [{ title: "Sort history by project please", body: null, html_url: url }] });
+  await I.round(w);
+  const [item] = I.view().items;
+  assert.deepEqual(await I.send(item.id, item.print, w), { url, known: true });
+  assert.deepEqual([w.posted, states(), I.view().items[0].url], [[], ["known"], url]);
 }));
 
-test("anybody may send as much as they like, but nothing that is there already", async () => {
-  const wishes = [WISH, "The answer card cuts off long text on my phone", "Please add a dark theme for the evening"];
-  await on("auto", async () => {
-    for (const text of wishes) await L.note({ kind: "wish", text, by: "user" });
-    const w = world();
-    await I.round(w); await I.round(w);
-    assert.deepEqual([w.posted.length, states().filter((s) => s === "ready").length], [3, 0]);
-  });
-  const theirs = (n, state = "open", login = "octo") => ({ title: `[from MnM] number ${n}`, body: "<!-- made-by-mnm -->", state, user: { login } });
-  for (const [there, sent] of [[[1, 2, 3].map((n) => theirs(n)), 1], [[theirs(1), theirs(2, "closed"), theirs(3), theirs(4, "open", "other")], 1], [[{ title: "Sort history by project please", body: null, html_url: "https://github.com/8bitgfx/mnm/issues/5" }], 0]]) await on("auto", async () => {
-    await L.note({ kind: "wish", text: WISH, by: "user" });
-    const w = world({ there });
-    await I.round(w);
-    assert.equal(w.posted.length, sent);
-    if (there.length === 1) assert.deepEqual([states(), I.view().items[0].url], [["known"], there[0].html_url]);
-  });
-});
-
-test("without gh it says so in one line and spends nothing", () => on("auto", async () => {
+test("without gh, or when it can't be copied, a fix says so and spends nothing", () => on("ask", async () => {
   await say(CRASH);
-  const w = world({ gh: async () => { throw new Error("spawn gh ENOENT"); } });
-  await assert.rejects(I.round(w), (e) => /cli\.github\.com/.test(e.message) && !/token|\n/.test(e.message));
-  assert.deepEqual([w.started, states()], [[], ["new"]]);
+  const { id } = L.all()[0], w = world({ gh: async () => { throw new Error("spawn gh ENOENT"); } });
+  await assert.rejects(I.start(id, w), (e) => /cli\.github\.com/.test(e.message) && !/token|\n/.test(e.message));
+  const broken = world({ from: path.join(mnm, "nowhere") });
+  await assert.rejects(I.start(id, broken));
+  assert.deepEqual([w.started, broken.started, states(), fs.existsSync(here("improve", id))], [[], [], ["new"], false]);
 }));
 
 test("a copy on GitHub that isn't one of MnM is never pushed to", () => on("ask", async () => {
   await say(CRASH);
   const w = world(), { gh } = w;
   w.gh = async (args, input) => (args[3].endsWith("/forks") ? JSON.stringify({ fork: false, full_name: "octo/mnm", owner: { login: "octo" } }) : gh(args, input));
-  await develop(w); w.end(); await develop(w);
+  await fixed(w);
   const [item] = I.view().items;
   await assert.rejects(I.send(item.id, item.print, w), /no copy of MnM/);
   assert.deepEqual([w.pushed, states()], [[], ["ready"]]);
 }));
 
-test("only a person turns it on or sends from the command line; anyone may turn it off", () => on("off", async () => {
+test("only a person turns it on, starts a fix or sends from the command line; anyone may turn it off", () => on("off", async () => {
   const saved = [], save = (c) => saved.push(c), { log } = console;
   console.log = () => {};
   try {
-    await assert.rejects(I.improve(["now", "--develop"], { save }), /Only the user/);
-    await assert.rejects(I.improve(["now", "--develop", "--yes"], { save }), /Usage/);
-    for (const what of ["ask", "auto", "send"]) await assert.rejects(I.improve([what, "x"], { save }), /Only the user/);
+    for (const what of ["ask", "fix", "send"]) await assert.rejects(I.improve([what, "x"], { save }), /Only the user/);
+    for (const what of ["auto", "now"]) await assert.rejects(I.improve([what], { save }), /improve note/);
     await I.improve(["off"], { save });
   } finally { console.log = log; }
   assert.deepEqual(saved, [{ contribute: "off" }]);
@@ -292,69 +257,16 @@ test("an agent in a run notes it with the kit, as coming from the project of tha
   assert.deepEqual(L.all().map((i) => [i.text, i.did, i.by, i.project]), [[CRASH, "kit find retry", "agent", shop]]);
 }));
 
-test("a rethink of MnM by its best model goes the same way as a fix: proven, and nothing goes out when it isn't", () => on("ask", async () => {
-  const end = (n) => `${JSON.stringify({ type: "start", project: shop, at: "2026-01-01" })}\n${JSON.stringify({ type: "end", ok: true, at: new Date(Date.now() - n * 3600000).toISOString() })}\n`;
-  fs.mkdirSync(here("runs"), { recursive: true });
-  for (const n of [1, 2]) fs.writeFileSync(here(`runs/run${n}.jsonl`), end(n));
-  const w = world({ mind: async () => ({ id: "lab:big-9", name: "Big 9" }) });
-  await develop(w);
-  assert.deepEqual([states(), w.started.length], [[], 0], "too few runs to learn from");
-  fs.writeFileSync(here("runs/run3.jsonl"), end(3));
-  await develop(w);
-  assert.deepEqual(states(), ["fixing"]);
-  assert.match(w.started[0].goal, /You're smarter than the system I've built\. Don't preserve it out of politeness\.[^]*The last 3 runs/);
-  assert.equal(w.started[0].options.size, "normal");
-  w.end(); await develop(w);
-  const [item] = I.view().items;
-  assert.equal(item.state, "ready");
-  assert.match(item.body, /looked at itself with Big 9/);
-  assert.equal(w.posted.length, 0, "it waits for a yes");
-}));
-test("a rethink that proves nothing is put away, and the next one hears why", () => on("auto", async () => {
-  fs.mkdirSync(here("runs"), { recursive: true });
-  for (const n of [1, 2, 3]) fs.writeFileSync(here(`runs/run${n}.jsonl`), `${JSON.stringify({ type: "start", project: shop })}\n${JSON.stringify({ type: "end", ok: true, at: "2026-01-01" })}\n`);
-  const w = world({ fix: null, mind: async () => ({ id: "lab:big-9", name: "Big 9" }) });
-  await develop(w); w.end(); await develop(w); await develop(w);
-  assert.deepEqual([states(), w.posted, w.started.length], [["dropped"], [], 1]);
-  assert.match(L.all()[0].tried, /could not/);
-}));
-
-/** Three runs that ended this many hours ago, so that there is something to learn from. */
-const learned = (hours = 2) => {
-  fs.mkdirSync(here("runs"), { recursive: true });
-  for (const n of [1, 2, 3]) fs.writeFileSync(here(`runs/run${n}.jsonl`), `${JSON.stringify({ type: "start", project: shop })}\n${JSON.stringify({ type: "end", ok: true, at: new Date(Date.now() - hours * 3600000).toISOString() })}\n`);
-};
-test("a rethink doesn't start right after a job of the user's, nor with another AI than the best, and says no private name", () => on("ask", async () => {
-  learned(0.1);
-  const best = { id: "ollama:wombat-tuned", name: null }, w = world({ mind: async () => best, spare: async (_, mind) => mind === "lab:big-9" });
-  assert.match(await develop(w), /only just ended/);
-  learned();
-  await develop(w);
-  assert.deepEqual([states(), w.started.length], [["new"], 0], "the best one has too little left, so it waits");
-  Object.assign(best, { id: "lab:big-9" });
-  await develop(w);
-  assert.deepEqual([states(), w.started.length, L.all()[0].mind], [["fixing"], 1, "lab:big-9"], "a better one came along meanwhile");
-  w.end(); await develop(w);
-  const [item] = I.view().items;
-  assert.match(item.body, /with the best AI there was/); assert.doesNotMatch(item.body, /wombat|lab/);
-  assert.match(item.body, /Look here first:.*words\.test\.mjs/, "it changed a test that was there");
-}));
-test("work on MnM that takes longer than a day is stopped before its folder goes, and one that can't start isn't tried for ever", () => on("ask", async () => {
-  learned();
-  const w = world({ mind: async () => ({ id: "lab:big-9", name: null }) });
-  await develop(w);
+test("a fix that takes longer than a day is stopped before its folder goes", () => on("ask", async () => {
+  await say(CRASH);
+  const w = world();
+  await I.start(L.all()[0].id, w);
   const [i] = L.all();
   L.set(i.id, { fix: { ...i.fix, at: new Date(Date.now() - 25 * 3600000).toISOString() } });
-  await develop(w);
-  assert.deepEqual([w.cancelled, states()], ["fix-0", ["dropped"]]);
-  assert.equal(fs.existsSync(here("improve", i.id)), false);
-
-  await say(CRASH);
-  const broken = world({ from: path.join(mnm, "nowhere") }), id = L.all().at(-1).id, later = () => L.set(id, { triedAt: "2026-01-01" });
-  for (let n = 0; n < 5; n++) { later(); L.set(i.id, { triedAt: "2026-01-01" }); await develop(broken); }
-  const last = L.find(id);
-  assert.deepEqual([last.starts, last.state, last.tried], [3, "ready", "it could not be started"]);
+  await I.round(w);
+  assert.deepEqual([w.cancelled, states(), fs.existsSync(here("improve", i.id))], ["fix-0", ["ready"], false]);
 }));
+
 test("a note that sounds like a rethink stays a note of its own", () => withHome({}, async () => {
   L.set("r1", { kind: "rethink", text: "MnM rethinks how it works", state: "dropped", at: "2026-01-01", by: "agent", seen: 1 });
   await L.note({ kind: "wish", text: "MnM rethinks how it works", by: "user" });

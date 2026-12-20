@@ -36,7 +36,7 @@ import { isNewEnd, newQuestion, outcomeOf, shouldNotify } from "./src/finish";
 import { burst } from "./src/Party";
 // @ts-expect-error plain JavaScript, without types
 import { crowd } from "./dev/crowd.mjs";
-import { canSend, sentText, stateOf } from "./src/reports";
+import { canFix, canSend, sentText, stateOf } from "./src/reports";
 import { resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
 import { emptyRoles, isIntro, leave, placeOf, reviewersNow, reviewersPicked, showTour, stepsFor, suggest, usableModels } from "./src/tour";
 import { mates, teamOf, upFront, usedBy, widths } from "./src/mates";
@@ -588,7 +588,8 @@ describe("the panel says what really happens", () => {
 
   it("says what happens to a report with the choice that is on now", () => {
     const r: Report = { id: "r", state: "ready", text: "x", url: null, why: [], stopped: false, print: "p" };
-    assert.deepEqual([stateOf(r, "ask"), stateOf(r, "auto"), stateOf({ ...r, why: ["a name"] }, "auto"), stateOf(r, "off")], ["Waits for your yes", "Will be sent by itself", "Waits for your yes", "Only on this computer"]);
+    assert.deepEqual([stateOf(r, "ask"), stateOf({ ...r, seen: 3 }, "ask"), stateOf({ ...r, diff: "+x" }, "ask"), stateOf(r, "off")], ["Waits for you", "Seen 3 times. Waits for you", "Fixed. Read the change, then send it", "Only on this computer"]);
+    assert.deepEqual([canFix({ ...r, fixable: true }, "ask"), canFix({ ...r, fixable: true }, "off"), canFix(r, "ask")], [true, false, false]);
     assert.deepEqual([canSend(r, "ask"), canSend(r, "off"), canSend({ ...r, stopped: true }, "ask")], [true, false, false]);
     assert.match(sentText([{ ...r, state: "known" }], "r"), /nothing was sent/);
   });

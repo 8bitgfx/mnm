@@ -30,8 +30,8 @@ export async function resume(id, runId, t3 = t3Async, plain = "Going on where it
 /** One look at every paused run. */
 export async function look(t3 = t3Async, now = Date.now()) {
   const mine = new Set(unfinished());
-  // A previous install may have launched work on MnM itself without the user's knowledge.
-  if (mine.size) for (const item of improvements()) if (item.fix?.run) mine.delete(item.fix.run);
+  // An older version may have started work on MnM itself that nobody asked for.
+  if (mine.size) for (const item of improvements()) if (item.fix?.run && !item.fix.asked) mine.delete(item.fix.run);
   if (!mine.size) return;
   const listed = JSON.parse(await t3(["workflow", "list", "--json", "--status", "paused", "--limit", "50"]));
   for (const row of listed) {

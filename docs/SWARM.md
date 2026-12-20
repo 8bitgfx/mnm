@@ -32,7 +32,7 @@ The panel opens with four short steps instead of the empty circle, each with a p
 0. Only while something is missing in T3 Code: Workflows, and the permission to see your limits. The tick comes by itself.
 1. Which AIs MnM may use. Free models are on. Their makers may train on what you send, so switch them off here for private code.
 2. Who checks the work, best from two companies. Pressing Next makes the models on screen your own pick.
-3. By default, MnM answers in plain words, asks questions, updates itself and asks before sharing feedback on public GitHub. Sharing feedback never starts local development. Have a free [Artificial Analysis](https://artificialanalysis.ai/data-api) key? It makes for better model picking, and goes into MnM's vault.
+3. By default, MnM answers in plain words, asks questions, updates itself and notes what goes wrong in MnM. Nothing is fixed or sent before you click. Have a free [Artificial Analysis](https://artificialanalysis.ai/data-api) key? It makes for better model picking, and goes into MnM's vault.
 4. Something to start with. A tap puts it in your chat and sends nothing.
 
 Looking saves nothing: a step is saved when you press Next or change something in it. Skip it whenever you like. Settings > **Set up again** brings it back, or goes on where you stopped. It doesn't come by itself where MnM has been used before.
@@ -180,15 +180,19 @@ Turn it off with Settings > **Update MnM by itself** (`autoUpdate` in `swarm.jso
 
 A version from before this was added has to be updated by hand once: run setup again.
 
-## Let agents improve MnM
+## Improve MnM
 
-MnM stores feedback from you and your agents in `~/.mnm/improve.jsonl`. Settings > Improve MnM > **Report sharing** (`contribute` in `swarm.json`) controls publication through GitHub's `gh`, signed in as you.
+Agents notice when MnM itself gets in their way, and you may have ideas too. Both are noted in `~/.mnm/improve.jsonl`, on your computer. Settings > **Improve MnM** (`contribute` in `swarm.json`) shows them as one short list: notes about the same problem are one line, what you said comes first, then what was seen most, and what a later version fixed is gone.
+
+**Nothing happens by itself.** A note never starts a job, a test or an AI, and nothing is sent unread. You click:
 
 | | |
 | :--- | :--- |
-| **Off** | Nothing is sent, and no fix is tried |
-| **Ask me** (the default) | You read the finished text and change. It is sent when you say yes |
-| **Auto** | Sent by itself when the gate below is sure. Everything else waits for your yes |
+| **Fix this** | One AI plans the fix and one builds it, in a fresh copy of MnM in `~/.mnm/improve`, with your AI quota. It must first write a test that shows the problem, and when it can't, the note is closed. It is a job like any other, so Stop works. One at a time |
+| **Send it** | What you read goes to GitHub, through GitHub's own tool `gh`, signed in as you: a fix as a pull request, else an issue |
+| **Remove** | It is gone, in all its wordings |
+
+With the setting on **Off** there is no fixing and no sending, only the list.
 
 **What is sent**, and nothing else:
 
@@ -198,30 +202,17 @@ MnM stores feedback from you and your agents in `~/.mnm/improve.jsonl`. Settings
 
 It goes to [github.com/8bitgfx/mnm](https://github.com/8bitgfx/mnm), which is **public**, under your own GitHub name, through GitHub's `gh` that you signed in to. MnM never asks for a token. Commits carry GitHub's no-reply address, not your email. A fix is sent from a copy (fork) of MnM in your GitHub account.
 
-**Reporting and development are separate.** The hourly check and `mnm swarm improve now` process reports. Neither Ask me nor Auto gives the scheduler permission to clone MnM, run its tests, or use your AI quota to develop it. Uninstall asks T3 Code to cancel unfinished self-improvement workflows. If T3 Code is unavailable, check the workflow in T3 Code when it comes back.
-
-### Optional local development and its costs
-
-With report sharing set to Ask me or Auto, run `mnm swarm improve now --develop` in your own terminal. MnM shows the costs of the next action and asks you to type the matching phrase. Press Enter to cancel. There is no saved approval.
-
-| Action | What you authorize once | Costs |
-| --- | --- | --- |
-| `BUILD MNM LOCALLY` | Clone MnM into `~/.mnm/improve` and launch one T3 job to fix a problem or review MnM. Agents can edit code and run tests repeatedly. | A job can run for over an hour and consume millions of tokens. It can exhaust your subscription quota or incur API charges. MnM sets no spending cap for the job. |
-| `VERIFY MNM LOCALLY` | On a later invocation, check one pending fix. No new agent job starts. | Up to two Git worktrees, dependency installs and two full test runs, with and without the fix. Each test run has a 30-minute timeout. Installation takes extra time. |
-
-Both actions can cause heavy CPU, network and disk use. One Windows test run left over 27,000 files in [#30](https://github.com/8bitgfx/mnm/issues/30). Actual usage varies. Closing the terminal does not stop a T3 build. Use the printed `mnm swarm stop <run>` command to cancel it. A verified fix can become a public pull request under your reporting policy. Nothing is merged automatically.
-
-### Privacy checks
+**A fix is proven before you see it.** MnM's tests pass with the change, and its new test fails without it. `.github`, the guard, the updater, the gate, the panel, the prompts, the settings and the Questioner are never changed this way. Nothing is merged: that is up to MnM's owner.
 
 **The gate** is plain code, not an AI. It knows the names, remotes, files and `.env` values of the projects MnM has worked on, and your name, email and computer.
 
 - Keys, email addresses, links, folders and those names are cut out.
 - A text or change that still has a file name or a line from one of your projects is never sent, not even with your yes.
-- A text with a word that MnM's own code and everyday English don't have, a long number or something that looks like code waits for your yes, and says why. So does one where something had to be cut out.
+- A text with a word that MnM's own code and everyday English don't have, a long number or something that looks like code says why, so you can look twice. So does one where something had to be cut out.
 
 It can't judge meaning. "It stopped while working on a shop for cat food" has no name in it, so read what you send. It also doesn't know projects MnM never ran in.
 
-`mnm swarm improve` lists what is noted. `note "<what happened>"` adds to it, `show`, `send` and `drop <id>` handle one, `off` turns it off. Turning it on or sending takes you: the panel, or a terminal of your own.
+`mnm swarm improve` lists what is noted. `note "<what happened>"` adds to it, `show`, `fix`, `send` and `drop <id>` handle one, `off` turns it off. Turning it on, fixing and sending take you: the panel, or a terminal of your own.
 
 ## What "done" means
 
@@ -315,6 +306,8 @@ The rest is our own plain code in `swarm/mnm/`, for JavaScript, TypeScript, Pyth
 - **No made-up papers or APIs.** `kit cite` looks a paper up in Crossref, OpenAlex, arXiv and doi.org and says if it was retracted. `kit docs` reads the types and docs of the installed version, then asks [Context7](https://context7.com). Only the paper's title or id, or the package name and the question, leave your computer. A package that looks private is never sent. Both services are free and have limits; a failed lookup says so instead of "not found".
 - **Only the tests that matter, then all of them.** While parts are being built, each runs lint and the tests that reach its change, also through other files (JavaScript, TypeScript, Python). The finished work always runs everything. What failed last time goes first and alone, so a repair that didn't help is known at once. Works with `node --test`, Vitest, Jest, pytest and unittest. A project with a runner of its own can add a script `test:files` that takes file names; otherwise everything runs.
 - **Nobody repairs what isn't broken.** A test that fails among the others runs again alone. If it passes then, the work isn't blamed. The test is named to the reviewers and in the result, because a race can look like that too.
+- **The project's own Python.** Checks use the `.venv` or `venv` of your project, also in the copies that agents work in, and always test the copy's code.
+- **First come, first served.** Heavy checks of all jobs wait in one line. A single test file run with `kit run` doesn't stand behind whole suites.
 - **Small jobs stay small.** One reviewer tests the promises, and nobody writes hidden tests. `"smallTests": true` in `swarm.json` brings those back.
 
 Try it: `node swarm/mnm/kit.mjs` in any project. `mnm swarm tools` downloads the tools again.

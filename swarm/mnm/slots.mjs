@@ -73,44 +73,62 @@ function look(dir) {
 
 const readLast = (file) => { try { return Number(fs.readFileSync(file, "utf8")) || 0; } catch { return 0; } };
 
+/** Those that wait, the first to come first. A name is a time and a pid. One whose owner has died is cleared away. */
+function queue(dir) {
+  return fs.readdirSync(dir).sort().filter((name) => {
+    const pid = Number(name.split("-")[1]);
+    if (pid === process.pid || alive(pid)) return true;
+    fs.rmSync(path.join(dir, name), { force: true });
+    return false;
+  });
+}
+let tickets = 0;
+
 /**
  * Runs `job` once there is room for it (canAdmit) and gives its place back after. `wait` is told once that it waits. Tests look
  * more often, with MNM_SLOT_WAIT. In slots/ is one file per check, named by number and holding only a pid: older versions of MnM
- * that still run read them too. So the time of the last start, for the cooldown, is beside it in slots.last.
+ * that still run read them too. So the time of the last start, for the cooldown, is beside it in slots.last, and who waits in slots.queue/.
+ * Whoever came first goes first. `light`, such as one test file, doesn't stand in line behind whole suites: it reserves half as much and
+ * may take one place more than the others.
  */
 export async function inTurn(job, {
   wait, every = Math.max(1, Number(process.env.MNM_SLOT_WAIT) || 1000), cooldown = cooldownMs(), headroom = headroomOn(), limit = most(),
-  mem = () => ({ free: os.freemem(), total: os.totalmem() }), cores = os.availableParallelism(), now = Date.now, ...budgets
+  mem = () => ({ free: os.freemem(), total: os.totalmem() }), cores = os.availableParallelism(), now = Date.now, light = false, ...budgets
 } = {}) {
-  const dir = path.join(home(), "slots"), lastFile = path.join(home(), "slots.last");
+  const dir = path.join(home(), "slots"), lastFile = path.join(home(), "slots.last"), line = path.join(home(), "slots.queue");
+  const ticket = `${String(Date.now()).padStart(15, "0")}-${process.pid}-${String(tickets++).padStart(6, "0")}`;
+  if (light) { limit += 1; budgets = { cpuBudget: budget().cpu / 2, ...budgets }; }
   fs.mkdirSync(dir, { recursive: true });
+  if (!light) { fs.mkdirSync(line, { recursive: true }); fs.writeFileSync(path.join(line, ticket), ""); }
   let at, told = false, refused = 0;
-  while (!at) {
-    goingOn(); // a stopped run leaves the queue
-    const { used, newest } = look(dir), time = now();
-    // Another process may have taken its place and not yet written slots.last. A test's own clock can't be compared with file times.
-    const last = Math.max(readLast(lastFile), now === Date.now ? newest : 0);
-    const { free: freeMem, total: totalMem } = mem();
-    const { ok } = canAdmit({
-      ...budgets, active: used.size, limit, freeMem, totalMem, cores: typeof cores === "function" ? cores() : cores, cooldown, headroom,
-      sinceLaunch: last <= 0 || last > time + 5000 ? Infinity : Math.max(0, time - last), // a time in the future: the clock was set back
-    });
-    if (ok) {
-      let i = 0;
-      while (used.has(i)) i++;
-      const place = path.join(dir, String(i));
-      try {
-        fs.writeFileSync(place, String(process.pid), { flag: "wx" });
-        at = place;
-        try { fs.writeFileSync(lastFile, String(time)); } catch {} // the file's own time still tells the others
-        break;
-      } catch (e) {
-        if (e.code === "EEXIST") continue; // somebody was quicker: count again
-        // Windows says this for a moment about a file that is just being deleted. If it stays, the folder can't be written.
-        if (!["EPERM", "EACCES", "EBUSY"].includes(e.code) || ++refused > 20) throw e;
-      }
-    } else if (!told) { told = true; wait?.(); }
-    await new Promise((r) => setTimeout(r, every));
-  }
+  try {
+    while (!at) {
+      goingOn(); // a stopped run leaves the queue
+      const { used, newest } = look(dir), time = now();
+      // Another process may have taken its place and not yet written slots.last. A test's own clock can't be compared with file times.
+      const last = Math.max(readLast(lastFile), now === Date.now ? newest : 0);
+      const { free: freeMem, total: totalMem } = mem();
+      const { ok } = canAdmit({
+        ...budgets, active: used.size, limit, freeMem, totalMem, cores: typeof cores === "function" ? cores() : cores, cooldown, headroom,
+        sinceLaunch: last <= 0 || last > time + 5000 ? Infinity : Math.max(0, time - last), // a time in the future: the clock was set back
+      });
+      if (ok && (light || queue(line)[0] === ticket)) {
+        let i = 0;
+        while (used.has(i)) i++;
+        const place = path.join(dir, String(i));
+        try {
+          fs.writeFileSync(place, String(process.pid), { flag: "wx" });
+          at = place;
+          try { fs.writeFileSync(lastFile, String(time)); } catch {} // the file's own time still tells the others
+          break;
+        } catch (e) {
+          if (e.code === "EEXIST") continue; // somebody was quicker: count again
+          // Windows says this for a moment about a file that is just being deleted. If it stays, the folder can't be written.
+          if (!["EPERM", "EACCES", "EBUSY"].includes(e.code) || ++refused > 20) throw e;
+        }
+      } else if (!told) { told = true; wait?.(); }
+      await new Promise((r) => setTimeout(r, every));
+    }
+  } finally { if (!light) fs.rmSync(path.join(line, ticket), { force: true }); }
   try { return await job(); } finally { fs.rmSync(at, { force: true }); }
 }

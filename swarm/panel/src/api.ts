@@ -61,6 +61,8 @@ export const api = {
     call<{ items: Report[] }>(base, "/api/improve", { method: "POST", ...json({ text, wish, project }) }),
   sendReport: (base: string, id: string, print: string) =>
     call<{ items: Report[] }>(base, "/api/improve/send", { method: "POST", ...json({ id, print }) }),
+  fixReport: (base: string, id: string) =>
+    call<{ items: Report[] }>(base, "/api/improve/fix", { method: "POST", ...json({ id }) }),
   dropReport: (base: string, id: string) =>
     call<{ items: Report[] }>(base, "/api/improve/drop", { method: "POST", ...json({ id }) }),
   sharing: (base: string, project: string) => call<Sharing>(base, `/api/share?project=${enc(project)}`),

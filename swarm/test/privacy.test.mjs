@@ -152,15 +152,12 @@ test("agents don't change checks, permissions, the updater, the gate, the Questi
   assert.match(await stops({}, (d) => { const id = git(d, "hash-object", "-w", "README.md"); git(d, "update-index", "--add", "--cacheinfo", `120000,${id},swarm/mnm/link.mjs`); git(d, "commit", "-qm", "link"); git(d, "checkout", "-q", "--", "."); fs.writeFileSync(path.join(d, "x.md"), "one\n"); }), /not a plain file/);
 });
 
-test("a rethink may change the prompts and take things out, but never the Questioner, a test or a check", async () => {
-  const wide = async (...a) => (await P.checkDiff(...change(...a), k, { wide: true })).stop.join(), briefs = "swarm/mnm/briefs.mjs";
-  assert.equal(await wide({ [briefs]: "export const one = 2;\n" }), "");
-  assert.match(await wide({ [briefs]: "// ---- The Questioner\nexport const one = 2;\n// ---- one\n" }), /Questioner/);
+test("a change never touches the Questioner, also outside the prompts, nor the prompts and settings, but a check may be fixed", async () => {
+  const wide = async (...a) => (await P.checkDiff(...change(...a), k)).stop.join();
+  assert.match(await wide({ "swarm/mnm/briefs.mjs": "export const one = 2;\n" }), /leave alone/);
   assert.match(await wide({ [W]: "export const one = 2; // the Questioner reads it once\n" }), /Questioner/);
   // Also without his name on the line: how often he may ask, and what he is told.
   for (const line of ["const TURNS = { user: 1, lead: 1 };", "const one = B.why({ answer });", "export const Ask = one;"]) assert.match(await wide({ [W]: `${line}\n` }), /Questioner/, line);
-  assert.equal(await wide({ [W]: "const one = 1;\n".repeat(500) }), "");
-  assert.equal(await wide({}, (d) => fs.rmSync(path.join(d, W))), "");
-  assert.match(await wide({}, (d) => fs.rmSync(path.join(d, "swarm/test/words.test.mjs"))), /removes/);
-  for (const f of ["swarm/mnm/gates.mjs", "swarm/mnm/evolve.mjs", "swarm/mnm/privacy.mjs", "swarm/mnm/config.mjs", "swarm/panel.html"]) assert.match(await wide({ [f]: "one\n" }), /leave alone/, f);
+  for (const f of ["swarm/mnm/gates.mjs", "swarm/mnm/repo.mjs"]) assert.equal(await wide({ [f]: "export const one = 2;\n" }), "", f);
+  for (const f of ["swarm/mnm/improve.mjs", "swarm/mnm/privacy.mjs", "swarm/mnm/config.mjs", "swarm/panel.html"]) assert.match(await wide({ [f]: "one\n" }), /leave alone/, f);
 });

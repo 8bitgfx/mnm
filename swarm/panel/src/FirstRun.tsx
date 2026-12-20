@@ -348,7 +348,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
                 <>
                   <Group name="For everyone" info={CONTRIBUTE_INFO} />
                   <div className="m-list">
-                    <Habit icon={<HeartHandshakeIcon className="lead" />} name="Share MnM reports" says="Review each report before it goes on public GitHub under your name. No clones, tests or extra AI jobs" on={config.contribute !== "off"} onChange={(v) => tap({ contribute: v ? "ask" : "off" })} />
+                    <Habit icon={<HeartHandshakeIcon className="lead" />} name="Share MnM reports" says="Agents note what goes wrong. Nothing is fixed or sent before you click" on={config.contribute !== "off"} onChange={(v) => tap({ contribute: v ? "ask" : "off" })} />
                   </div>
                 </>
               ) : null}

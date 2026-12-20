@@ -139,7 +139,8 @@ const COMMANDS = {
     const command = asTyped(words[0] === "--" ? words.slice(1) : words);
     if (!command) throw new Error("Say what to run: kit run -- npm test");
     const capped = capCommand(command, process.cwd());
-    const r = await inTurn(() => sh(capped.cmd, process.cwd(), { timeout: 1800000, env: capped.env }));
+    const light = !/[;&|]/.test(command) && command.match(/\S+\.(?:test|spec)\.\w+|\btest_\w+\.py|\w+_test\.py/g)?.length === 1; // one test file
+    const r = await inTurn(() => sh(capped.cmd, process.cwd(), { timeout: 1800000, env: capped.env }), { light });
     const json = r.out.length > 3500 ? outline(r.out) : null;
     const id = keep(json ? JSON.stringify(JSON.parse(r.out), null, 1) : r.out); // one endless line can't be searched
     const short = (about && r.out.length > 1500 ? seek(r.out, about.split(/\s+/)) : json) ?? (r.ok ? squeeze(r.out, 900) : squeeze(r.out));

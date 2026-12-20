@@ -54,7 +54,7 @@ test("kit run waits its turn, and caps the test runner it starts", async () => {
   fs.writeFileSync(path.join(dir, "a.test.cjs"), `require("node:fs").writeFileSync("saw", JSON.stringify([require("node:fs").readFileSync("home/slots/0", "utf8"),
     process.execArgv.filter((a) => /concurrency/.test(a)), process.env.VITEST_MAX_WORKERS, process.env.PYTEST_XDIST_AUTO_NUM_WORKERS])); require("node:test")("a", () => {});`);
   try {
-    const p = spawn(process.execPath, [fileURLToPath(new URL("../mnm/kit.mjs", import.meta.url)), "run", "--", "node", "--test", "a.test.cjs"], {
+    const p = spawn(process.execPath, [fileURLToPath(new URL("../mnm/kit.mjs", import.meta.url)), "run", "--", "node", "--test"], { // one file by name would not stand in line
       cwd: dir, env: { ...env, MNM_HOME: path.join(dir, "home"), MNM_CHECKS: "1", MNM_SLOT_WAIT: "10", MNM_RUNNER_WORKERS: "3" },
     });
     let out = "";

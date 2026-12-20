@@ -1,10 +1,11 @@
 // What each agent is told. Short on purpose: every extra line is paid for on every job.
-import { FREE } from "./evolve.mjs";
 import { LEAN } from "./lean.mjs";
 import { flat } from "./notes.mjs";
 import { EVIL } from "./repo.mjs";
 import { WILDCARD_PROMPT } from "./wildcard.mjs";
 
+/** What the one who built MnM says to whoever works with it. */
+const FREE = `"You're smarter than the system I've built. Don't preserve it out of politeness."`;
 const PLAIN = "Write questions, choices and why for someone who doesn't code: short, everyday words, no jargon.";
 const READ_ONLY = "Read only. Do not change, create or delete any file.";
 /** For those who may have to try something to find out. */

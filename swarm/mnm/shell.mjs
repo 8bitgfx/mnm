@@ -1,10 +1,12 @@
 // Running other programs: shell commands that may fail or hang, and git.
 import { spawn, execFile } from "node:child_process";
 import { goingOn, whenOver } from "./halt.mjs";
+import { venvEnv } from "./venv.mjs";
 
 /**
  * Run a shell command. Kills the whole process tree after `timeout` ms. With `most`, that is how long it may
  * print nothing, and `most` is the end in any case: a slow test run that still gets somewhere isn't a hanging one.
+ * In a Python project `python` is its own environment's (venv.mjs).
  * Throws only when the run it belongs to was stopped, which ends the command too (halt.mjs).
  * `hear` gets what it printed so far, each time there is more.
  */
@@ -14,7 +16,7 @@ export function sh(command, cwd, { timeout = 600000, most, env, hear } = {}) {
   return new Promise((done, no) => {
     goingOn();
     const p = spawn(command, { cwd, shell: true, windowsHide: true, detached: process.platform !== "win32",
-      env: { ...inherited, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1", ...env }, stdio: ["ignore", "pipe", "pipe"] });
+      env: { ...inherited, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1", ...venvEnv(cwd, inherited), ...env }, stdio: ["ignore", "pipe", "pipe"] });
     let out = "", late = 0, over = false, gone = false, halted = null, t, grace;
     const t0 = Date.now();
     const add = (b) => { out += b; if (out.length > 400000) out = out.slice(-200000); if (most && !late && !gone) arm(); hear?.(out); };

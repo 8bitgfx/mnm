@@ -238,7 +238,7 @@ http.createServer((req, res) => {
     }
     if (p === `/api/runs/${RUN}/explain`) { setTimeout(() => push({ ...simple, at: new Date().toISOString() }), 2500); return json({ ok: true }, 202); }
     if (p === "/api/models") return json(models());
-    if (p.startsWith("/api/improve")) return json({ items: [{ id: "r1", state: "ready", text: "kit find crashed on a folder with very deep nesting", url: null, why: [], stopped: false, title: "[from MnM] kit find crashed", body: "**What happened:** kit find crashed on a folder with very deep nesting", diff: "+export const one = 2;", print: "x" }] });
+    if (p.startsWith("/api/improve")) return json({ items: [{ id: "r1", state: "ready", text: "kit find crashed on a folder with very deep nesting", url: null, why: [], stopped: false, title: "[from MnM] kit find crashed", body: "**What happened:** kit find crashed on a folder with very deep nesting", diff: "+export const one = 2;", print: "x" }, { id: "r2", state: "ready", text: "A run lost all its work when one turn took too long", url: null, why: [], stopped: false, title: "[from MnM] A run lost all its work", body: "**What happened:** A run lost all its work when one turn took too long", print: "y", seen: 2, also: ["A large question ended with no answer at all"], fixable: true }] });
     if (p === "/api/config" && req.method === "GET") return json(config);
     if (p === "/api/config") {
       for (const k of [...Object.keys(data), ...Object.keys(data.roles ?? {}).map((r) => `roles.${r}`)]) set.add(k);

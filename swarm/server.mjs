@@ -27,7 +27,7 @@ import { keep, OWN_WORDS, tell, waitingFor } from "./mnm/talk.mjs";
 import { readReport } from "./mnm/showtell.mjs";
 import { spend } from "./mnm/spend.mjs";
 import { resume, watchRuns } from "./mnm/watch.mjs";
-import { drop, send as sendReport, view, watchForImprovements } from "./improve.mjs";
+import { drop, send as sendReport, start as startFix, view, watchForImprovements } from "./improve.mjs";
 import * as updates from "./update.mjs";
 import { news, reloadSeen, reopened, showPanel, waiting, watchForUpdates } from "./update.mjs";
 
@@ -404,6 +404,14 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     send(res, 200, view());
   }
 
+  /** "Fix this": the one way a job on MnM itself starts. */
+  async function fixIt(req, res) {
+    const { id } = await body(req);
+    if (typeof id !== "string" || !SAFE_ARG.test(id)) fail(400, "id must be that of a report");
+    try { await startFix(id); } catch (e) { fail(409, e.message); }
+    send(res, 200, view());
+  }
+
   /** "Send it" and "Don't send it". `print` says which version the user had in front of them. */
   async function settle(req, res, yes) {
     const { id, print } = await body(req);
@@ -450,6 +458,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     },
     "GET /api/improve": (req, res) => send(res, 200, view()),
     "POST /api/improve": feedback,
+    "POST /api/improve/fix": fixIt,
     "POST /api/improve/send": (req, res) => settle(req, res, true),
     "POST /api/improve/drop": (req, res) => settle(req, res, false),
     "GET /api/stream": stream,
