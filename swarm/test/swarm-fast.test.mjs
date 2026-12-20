@@ -87,3 +87,10 @@ test("after a review fix, the finders look again while the checks run", async ()
   const end = events.find((e) => e.type === "end");
   assert.ok(["plan", "build", "test", "review"].every((p) => typeof end.took[p] === "number"), JSON.stringify(end.took));
 });
+
+test("on a small job nobody writes hidden tests: the one reviewer is told to test the promises", async () => {
+  const { out, names, t3 } = await swarm({}, { "Round?": "No" }, { config: { smallTests: false } });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.ok(!names.includes("breaker") && !names.includes("referee"));
+  assert.match(t3.seen.find((s) => s.name === "reviewer").brief, /Nobody wrote hidden tests, because this job is small/);
+});

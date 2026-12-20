@@ -25,5 +25,5 @@ export function expected(config) {
 export function notComing(config, { size, search }) {
   const plan = config.mode === "plan";
   if (size !== "small") return search ? [] : ["Scout"];
-  return ["Scout", "Librarian", ...(plan ? [] : ["Referee"])];
+  return ["Scout", "Librarian", ...(plan ? [] : [...(config.harshTests && config.review && !config.smallTests ? ["Harsh test writer"] : []), "Referee"])];
 }

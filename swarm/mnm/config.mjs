@@ -40,6 +40,7 @@ export const DEFAULTS = {
   council: { debate: true, effort: { quick: "medium", wildcard: "medium" } }, // quick: Questioner and Scout, who shouldn't keep the rest waiting
   wildcard: true, // one more AI proposes and tries a bold alternative; code and tests decide whether it wins
   harshTests: true, // hidden tests by another model family
+  smallTests: false, // also for a small job, where otherwise the reviewer tests the promises
   laneReview: true, // each manager checks its finished part
   improve: true, // when the goal is a number, let several agents try to beat the score
   review: true, // reviewers read the finished work
@@ -91,6 +92,7 @@ const ALLOWED = {
   council: { debate: bool },
   wildcard: bool,
   harshTests: bool,
+  smallTests: bool,
   laneReview: bool,
   improve: bool,
   review: bool,

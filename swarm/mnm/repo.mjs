@@ -146,7 +146,7 @@ export async function inspect(root, worktree, base, message, opts) {
   const range = `${c.from}..${c.head}`;
   const bad = dodges(await git(c.dir, "diff", range), await git(c.dir, "diff", "--name-status", range));
   if (bad.length) return { ...c, ok: false, problem: `These changes dodge the checks. Fix the cause instead:\n${bad.join("\n")}\nAllowed: a skip with a real condition (something this computer doesn't have), and one named rule on one line, with the reason beside it.` };
-  const g = await runChecks(c.dir, { changed: c.changed, ...opts });
+  const g = await runChecks(c.dir, { changed: c.changed, near: true, ...opts });
   const bust = g.results.filter((r) => !r.ok && !r.known);
   const checks = g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.cached && { cached: true }) }));
   return { ...c, ok: g.ok, checks, failed: bust[0]?.name ?? "", problem: bust.map((r) => `### ${r.name} failed\n${r.log}`).join("\n\n") };

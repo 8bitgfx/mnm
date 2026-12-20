@@ -48,7 +48,7 @@ export const BEST = "\n\nAim for the best result. Don't make the work smaller or
 /** For everyone but the Questioner, who only questions. */
 export const trouble = (file, run) => `\n\nDoes something of MnM itself break, or does a rule, step or role of it make the work worse or slower than it has to be? The one who built it says: ${FREE} Note it in one line and go on: node "${file}" --run ${run} mnm "<what happened>" --did "<what you did>" --expected "<what should have happened>", or --wish for a better way. Only about MnM: no names, files or code of this project. In this run you still do your part and skip no check.`;
 /** The commands that decide whether work passes. Without them each builder guesses, and fails once to find out. */
-export const gate = (checks) => (checks?.length ? `\n\n# The project's checks, exactly as they run after you\n${list(checks.map((c) => `${c.name}: ${c.cmd}`))}${checks.some((c) => c.name === "test") ? "\nNew tests count only if that test command finds them." : ""}\nRun them with the helper, kit run -- <command>: they wait their turn and don't start too many workers at once.` : "");
+export const gate = (checks) => (checks?.length ? `\n\n# The project's checks, exactly as they run after you\n${list(checks.map((c) => `${c.name}: ${c.cmd}`))}${checks.some((c) => c.name === "test") ? "\nNew tests count only if that test command finds them." : ""}\nDon't run the whole suite yourself. The helper's kit check runs lint and only the tests that reach your change; kit run -- <command> is for one check of your own.` : "");
 export const exists = (xs) => (xs.length ? `\n\n# Already in the project, and maybe what you need (found by code, so check the fit). Reuse it instead of writing it again\n${list(xs)}` : "");
 
 /**
@@ -509,7 +509,7 @@ const TASK_RULES = `- id (lowercase, a-z 0-9 -), title (under 40 characters, in 
 - instructions: what has to be true afterwards, where it goes, and the signatures it needs. Exactly how for an easy task, because its worker is fast and literal. A worker for a hard task is as good as you: give it the problem and what you know, not the steps. It sees only this, the contract and the user's goal. It also writes normal tests for its own code.
 - files: the files it may change. Tasks that run together must not share files.
 - needs: ids of tasks in this lane that must finish first. Every entry makes someone wait, so avoid them: the contract already fixes the interfaces.
-- difficulty: easy, medium or hard
+- difficulty: easy (one place, and how is clear), medium (ordinary work, also over several files: the usual choice) or hard (a good worker would likely get the approach wrong: races, tricky algorithms, a format that can't be changed later). Long or important isn't hard. Hard costs the most and takes longest, and a medium job that fails goes to a stronger worker by itself.
 - model: a worker id from the menu for that difficulty. Take the code's pick unless you have a reason.`;
 
 export const workerMenus = (m) => `
@@ -602,7 +602,7 @@ What has to come out is fixed: the job above, the contract and the checks. The w
 # Rules
 - Your files: ${task.files.join(", ")}, and test files for them. Others may be working in the rest. If it can't work without a line elsewhere, change that line and name it in tell.
 - Run the project's checks and package installs through kit run -- <command>, never directly: other agents share this computer.
-- At the end, run the project's checks once and fix what you broke. They run again after you, and so do hidden tests you won't see.
+- At the end, run kit check once and fix what you broke: lint and the tests that reach your change. Don't run the whole test suite, it takes long and code runs it on the finished work anyway, with tests you won't see. A test that fails and has nothing to do with your change: leave it and say so.
 - Never make a check pass by weakening it: no deleted or always skipped test, no linter or type checker switched off, no hard-coded expected answer. That is detected and rejected. A skip where this computer lacks something, or one named rule on one line with the reason beside it, is fine; a reviewer reads it.
 - If your interface had to differ from the contract, return the exact difference in tell, so the other parts hear it.
 

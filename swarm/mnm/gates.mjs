@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { capCommand } from "./cap.mjs";
 import { home } from "./config.mjs";
 import { parseJson, readText, sweep } from "./files.mjs";
+import { near as reaching, where } from "./narrow.mjs";
 import { git, sh } from "./shell.mjs";
 import { inTurn } from "./slots.mjs";
 import { squeeze } from "./squeeze.mjs";
@@ -278,12 +279,16 @@ async function proven(dir, cmd) {
  * on itself also finds what was wrong in all the other files, and that isn't its fault. `tell` hears how far they are: [{ name, state: wait, now, ok or bad, percent? }].
  * `skip` names checks that aren't worth their time now. `wrong` lists hidden tests that were ruled wrong. `passed` lists
  * commands that passed on these very files a moment ago: they aren't run again, and leave no result.
+ * `near` runs only the tests that reach `changed`, for a part of the work: the finished work gets them all. `last` says which tests
+ * failed the time before, { check: names }: those go alone first, and while they still fail the rest can wait.
+ * A test that fails among the others and passes alone right after is the computer's fault or the test's, not this work's. It is
+ * named in `flaky` instead of sending somebody to repair what isn't broken.
  * The checks run side by side, as they don't depend on each other: a gate takes as long as its slowest check, not their
  * sum. Only `first` and a build go before the others, alone: the tests may need what the build makes. Across all jobs on
  * this computer only a few checks and installs run at once (slots.mjs), each with its test runner capped (cap.mjs), so several
  * jobs don't pin the CPU together.
  */
-export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, most = 45 * 60000, tell, skip = [], wrong = [], passed = [] } = {}) {
+export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, most = 45 * 60000, tell, skip = [], wrong = [], passed = [], near = false, last = {} } = {}) {
   const { checks: all, setup } = detect(dir), checks = only ? [] : all.filter((c) => !skip.includes(c.name));
   for (const s of setup) {
     if (s.unless && has(dir, s.unless)) continue;
@@ -301,7 +306,9 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     const c = queue[i];
     now(i, { state: "now" });
     const hear = tell && ((out) => { const percent = percentOf(out); if (percent !== null && percent >= (states[i].percent ?? 0) + 5) now(i, { percent }); });
-    const past = await proven(dir, c.cmd), cached = past.hit && !real;
+    const own = c.name === "test" && !extra.includes(c);
+    const some = own && near ? await reaching(dir, c.cmd, changed).catch(() => null) : null, cmd = some ?? c.cmd;
+    const past = await proven(dir, cmd), cached = past.hit && !real;
     // Other jobs on this computer may be running their checks too: a test suite often fills every core by itself.
     const run = (cmd) => {
       const capped = capCommand(cmd, dir);
@@ -310,13 +317,30 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
         return sh(capped.cmd, dir, { timeout, most, hear, env: capped.env });
       }, { wait: () => now(i, { state: "wait" }) });
     };
-    let r = cached ? { ok: true, out: "" } : await run(c.cmd);
+    const alone = async (names) => { const few = names?.length ? await where(dir, c.cmd, names).catch(() => null) : null; return few && run(few); };
+    let r = cached ? { ok: true, out: "" } : null, part = Boolean(some), flaky = [];
+    if (!r && own) {
+      const again = await alone(last[c.name]);
+      if (again && !again.ok && !cut(again, failing(again.out, dir)) && failing(again.out, dir).length) { r = again; part = true; }
+    }
+    r ??= await run(cmd);
     if (c.whole && r.code === 5) r = await run(c.whole); // pytest found no other tests
     if (!r.ok && /No module named ruff\b/.test(r.out)) { const ours = await use("ruff", ["check", "."], dir); if (!ours.missing) r = ours; } // not installed here, and MnM has it
     if (!r.ok || !past.hit) past.keep(r.ok);
-    const tests = /^(test|harsh tests)$/.test(c.name), missed = r.ok && tests ? skipped(r.out) : 0, counts = tests && !cached ? tally(r.out) : null;
+    if (own && !r.ok) {
+      const named = failing(r.out, dir), fresh = named.filter((n) => !known[c.name]?.includes(n));
+      const again = fresh.length && !cut(r, named) && !(c.name in known && !known[c.name]) ? await alone(fresh) : null;
+      const still = again && (again.ok ? [] : failing(again.out, dir));
+      if (again && (again.ok ? tally(again.out)?.passed : still.length && !cut(again, still))) {
+        flaky = fresh.filter((n) => !still.includes(n));
+        if (again.ok && flaky.length === named.length) r = { ...r, ok: true };
+        else if (flaky.length && again.ok) r = { ...r, out: named.filter((n) => !flaky.includes(n)).map((n) => `\u2716 ${n}`).join("\n") }; // only what failed before this work is left
+        else if (flaky.length) r = again;
+      }
+    }
+    const tests = /^(test|harsh tests)$/.test(c.name), missed = r.ok && tests ? skipped(r.out) : 0, counts = tests && !cached && !part && !flaky.length ? tally(r.out) : null;
     const said = r.ok ? { known: false, failing: null, log: "", ...(missed && { skipped: missed }) } : blame(c.name, r.out, dir, known, !expect.includes(c.name) && changed);
-    const result = apartFrom({ name: c.name, cmd: c.cmd, ok: r.ok, ...(cached && { cached }), ...said, ...(counts && { counts }), ...(!r.ok && cut(r, said.failing) && { cut: true }) }, wrong);
+    const result = apartFrom({ name: c.name, cmd, ok: r.ok, ...(cached && { cached }), ...(flaky.length && { flaky }), ...said, ...(counts && { counts }), ...(!r.ok && cut(r, said.failing) && { cut: true }) }, wrong);
     done[i] = result;
     now(i, { state: result.ok || result.known ? "ok" : "bad" });
     return result.ok || result.known;
@@ -385,6 +409,18 @@ function* added(diff) {
 }
 const quote = (file, why, l) => `${file}: ${why}: ${l.slice(1).trim().slice(0, 120)}`;
 
+/** Every match sits inside a text on that line, such as the sample code in a test of a test tool: it skips nothing here. */
+function quoted(l, re) {
+  return [...l.matchAll(new RegExp(re.source, "g"))].every((m) => {
+    let open = "";
+    for (let i = 1; i < m.index; i++) {
+      if (open && l[i] === "\\") i++;
+      else if (open ? l[i] === open : /["'`]/.test(l[i])) open = open ? "" : l[i];
+    }
+    return open && l.indexOf(open, m.index) > 0;
+  });
+}
+
 /** Skips and switched-off rules that are fine when their reason is. */
 export const excused = (diff) => [...new Set([...added(diff)].flatMap(({ l, file }) => EXCUSES.filter(([re]) => re.test(l)).map(([, why]) => quote(file, why, l))))];
 
@@ -397,7 +433,7 @@ export function dodges(diff, nameStatus) {
     if (s === "D" && isTest(f)) out.push(`${f}: deletes a test file`);
   }
   for (const { l, file, above } of added(diff)) {
-    for (const [re, why, only] of DODGES) if (re.test(l) && (!only || only.test(file))) out.push(quote(file, why, l));
+    for (const [re, why, only] of DODGES) if (re.test(l) && (!only || only.test(file)) && !(re === DODGES[0][0] && quoted(l, re))) out.push(quote(file, why, l));
     if (BARE.test(l) && !DECIDES.test(above)) out.push(quote(file, "skips a test whatever happens", l));
   }
   return [...new Set(out)];

@@ -30,6 +30,7 @@ kit contract [number]      the contract of this run, or one part of it
 kit map [folder]           what each file defines
 kit same [base]            new functions that look like existing ones
 kit tests [base]           test files that reach what changed, nearest first
+kit check [base]           lint and only the tests that reach your change, as MnM checks it after you
 kit run -- <command>       waits its turn, caps runner workers, and shows only what failed; the full output is kept. --about "<words>" before the --: shows the lines that fit instead
 kit log <id> [words]       that output again: the lines that fit these words best, or all of it
 kit docs <package> <question>  how the installed version of a library works
@@ -123,6 +124,14 @@ const COMMANDS = {
     const changed = `${await git(dir, "diff", "--name-only", base)}\n${await git(dir, "ls-files", "-o", "--exclude-standard")}`;
     const reached = await C.reach(dir, [...new Set(changed.split("\n").filter(Boolean))]);
     say(reached, "No test imports what changed (or the language isn't supported). Run them all.");
+  },
+
+  async check([base]) {
+    const dir = await root(), dirty = await git(dir, "status", "--porcelain");
+    const changed = `${await git(dir, "diff", "--name-only", base ?? (dirty ? "HEAD" : "HEAD~1"))}\n${await git(dir, "ls-files", "-o", "--exclude-standard")}`.split("\n").filter(Boolean);
+    const { runChecks } = await import("./gates.mjs"), { results, ok } = await runChecks(dir, { changed, near: true });
+    for (const r of results) console.log(`${r.ok ? "ok    " : "FAILED"} ${r.name}${r.cmd ? `: ${r.cmd}` : ""}${r.flaky ? `\n  Failed among the others and passed alone, so not your change: ${r.flaky.join("; ")}` : ""}${r.ok ? "" : `\n${r.log}`}`);
+    process.exitCode = ok ? 0 : 1;
   },
 
   async run(words) {

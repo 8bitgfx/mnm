@@ -143,7 +143,7 @@ Who checks the work is a choice of its own: Settings, Models per role, **Reviewe
 
 Code ranks every model a role may use; your lists, `--models` and `--without` decide who may, and ranking never adds anyone. Four things count, by role:
 
-- **Strength, price and speed.** The council (Lead, Questioner, reviewers) gets the strongest. Managers, the Scout, the Dispatcher, the Explainer and easy or medium workers get a cheaper, faster model unless the stronger one is clearly better. Hard work goes by strength.
+- **Strength, price and speed.** The council (Lead, Questioner, reviewers) gets the strongest. Managers, the Scout, the Dispatcher, the Explainer and easy or medium workers get a cheaper, faster model unless the stronger one is clearly better. Hard work goes mostly by strength. Most jobs are medium, and one that fails goes to a stronger model by itself.
 - **Quota left.** Of two accounts, the one with more of its limit left does more of the routine work. Free models and those on your own computer spend none of your limits. It counts little for the council.
 - **Another company.** Whoever checks the Lead's work (Questioner, Scout, hidden tests, reviewers) prefers another maker than the Lead's.
 - **Spreading the work.** Each job a model already has in this run ranks it a little lower for the next (half as much for another model of the same maker), so workers aren't all one model. Not for the council.
@@ -304,7 +304,9 @@ The rest is our own plain code in `swarm/mnm/`, for JavaScript, TypeScript, Pyth
 - **No walls of text.** Agents see what failed and the end of the output. The full text is kept for a day. A shortened list of matches still names every file, so nobody takes part of it for all of it.
 - **Tests that notice.** Code changes one thing on a new line and runs the tests again. Lines where nothing fails are shown to the reviewers.
 - **No made-up papers or APIs.** `kit cite` looks a paper up in Crossref, OpenAlex, arXiv and doi.org and says if it was retracted. `kit docs` reads the types and docs of the installed version, then asks [Context7](https://context7.com). Only the paper's title or id, or the package name and the question, leave your computer. A package that looks private is never sent. Both services are free and have limits; a failed lookup says so instead of "not found".
-- **The right tests first.** Finds the tests that reach a change, also through other files (JavaScript, TypeScript, Python). Every check still runs before work is accepted.
+- **Only the tests that matter, then all of them.** While parts are being built, each runs lint and the tests that reach its change, also through other files (JavaScript, TypeScript, Python). The finished work always runs everything. What failed last time goes first and alone, so a repair that didn't help is known at once. Works with `node --test`, Vitest, Jest, pytest and unittest. A project with a runner of its own can add a script `test:files` that takes file names; otherwise everything runs.
+- **Nobody repairs what isn't broken.** A test that fails among the others runs again alone. If it passes then, the work isn't blamed. The test is named to the reviewers and in the result, because a race can look like that too.
+- **Small jobs stay small.** One reviewer tests the promises, and nobody writes hidden tests. `"smallTests": true` in `swarm.json` brings those back.
 
 Try it: `node swarm/mnm/kit.mjs` in any project. `mnm swarm tools` downloads the tools again.
 

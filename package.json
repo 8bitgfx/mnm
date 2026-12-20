@@ -1,6 +1,6 @@
 {
   "name": "mnm-ml",
-  "version": "0.3.12",
+  "version": "0.3.13",
   "description": "MnM: Make No Mistake. A team of AIs in T3 Code for hard research and logic: it plans, builds and tries to prove its own answer wrong.",
   "license": "MIT",
   "contributors": [
@@ -45,6 +45,7 @@
   },
   "scripts": {
     "test": "npm run test:swarm",
+    "test:files": "node swarm/test/shard.mjs",
     "lint": "node bin/lint.mjs",
     "test:swarm": "npm --prefix swarm test",
     "build:panel": "npm --prefix swarm/panel run build",

@@ -1,6 +1,8 @@
 // The parts CI gives to several computers.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { jobs, names, pieces, read, split } from "./shard.mjs";
 
@@ -23,4 +25,12 @@ test("the tests take about half the computer, or as many at once as MNM_TEST_JOB
   assert.equal(jobs({}, 4), 2);
   assert.equal(jobs({ MNM_TEST_JOBS: "3" }, 28), 3);
   assert.equal(jobs({ MNM_TEST_JOBS: "nonsense" }, 28), 7);
+});
+
+test("with file names only those run, and an unknown one is an error", () => {
+  const go = (...a) => spawnSync(process.execPath, [fileURLToPath(new URL("shard.mjs", import.meta.url)), ...a], { encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
+  const r = go("swarm/test/plan.test.mjs");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^ok\s+\d+s plan\.test\.mjs, \d+ tests\n\d+ tests in \d+ s, all passed\n$/);
+  assert.match(go("nope.test.mjs").stderr, /No test file nope\.test\.mjs/);
 });

@@ -64,7 +64,7 @@ test("options for one run: only the chosen models, no questions, a fixed size; t
   assert.deepEqual([...new Set(t3.seen.map((s) => s.model.model))], only);
   assert.ok(!events.some((e) => e.type === "question"));
   assert.ok(!names.includes("breaker") && !names.includes("scout"));
-  assert.equal(fs.readFileSync(path.join(process.env.MNM_HOME, "swarm.json"), "utf8"), '{"mode":"build","simple":false,"showAndTell":false}');
+  assert.equal(fs.readFileSync(path.join(process.env.MNM_HOME, "swarm.json"), "utf8"), '{"mode":"build","simple":false,"showAndTell":false,"smallTests":true}');
 });
 
 test("the next run on a project remembers, and those who judge the work never see what builders noted", async () => {

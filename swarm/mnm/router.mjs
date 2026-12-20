@@ -16,7 +16,7 @@ const WEIGHTS = {
   plain: { quality: 0.5, speed: 0.2, cost: 0.3 }, // the Explainer, when no local model is on
   "worker/easy": { quality: 0.4, speed: 0.2, cost: 0.4 },
   "worker/medium": { quality: 0.45, speed: 0.2, cost: 0.35 },
-  "worker/hard": { quality: 0.8, speed: 0.08, cost: 0.12 },
+  "worker/hard": { quality: 0.7, speed: 0.12, cost: 0.18 }, // a try that fails goes to a stronger one anyway
 };
 /**
  * `room`: how much the quota left on a model's account counts, so the account with more left does more of the work.

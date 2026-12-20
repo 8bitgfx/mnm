@@ -99,7 +99,7 @@ test("the Lead can choose how the team works and leave out what proves nothing, 
   assert.ok(!names.includes("breaker") && !names.some((n) => n.startsWith("lane check")) && names.includes("reviewer") && names.includes("referee"));
   assert.match(t3.seen.find((s) => s.name === "1-core add 0").brief, /One script writes every converter/);
   assert.match(t3.seen.find((s) => s.name === "referee").brief, /Nobody wrote hidden tests, because the Lead said: It is only a text/);
-  assert.match(out.notes.join("\n"), /The Lead left out the hidden tests: It is only a text/);
+  assert.match(out.notes.join("\n"), /Nobody wrote hidden tests, because the Lead said: It is only a text/);
   const next = await swarm(sized("small"), {}, { dir });
   assert.match(next.t3.seen.find((s) => s.name === "lead").brief, /A way of working that passed every check: One script/);
 });

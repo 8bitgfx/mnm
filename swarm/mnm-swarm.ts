@@ -671,7 +671,9 @@ const swarm = Effect.fn(function* (payload, run) {
   const { acceptance, way } = plan;
   /** Why the Lead leaves a step out on this job, or undefined. The project's checks and the review can't be left out. */
   const without = (step) => plan.leave?.find((l) => l.step === step)?.why;
-  const hidden = config.harshTests && !(config.review && without("hidden tests")); // without a review, nobody would look at what they leave open
+  /** Why nobody writes hidden tests. A small job has a reviewer who tests its promises: there a second AI costs more time than it finds. */
+  const untested = (without("hidden tests") && `the Lead said: ${without("hidden tests")}`) ?? (size === "small" && !straight && !config.smallTests ? "this job is small, so the reviewer tests what was promised." : undefined);
+  const hidden = config.harshTests && !(config.review && untested); // without a review, nobody would look at what they leave open
   const runWildcard = !straight && config.wildcard !== false;
   const lanes = (straight ? together(plan.lanes) : plan.lanes.slice(0, 4)).map((l, i) => ({ ...l, id: `${i + 1}-${slug(l.id)}` }));
   const split = Object.fromEntries(lanes.map((l) => [l.id, l.tasks]));
@@ -942,7 +944,7 @@ const swarm = Effect.fn(function* (payload, run) {
   if ("test" in known && !known.test) {
     unproven.push("The project's own tests were already failing, so they can't show whether this work broke something.");
   }
-  if (evil.off) notes.push(config.harshTests ? `The Lead left out the hidden tests: ${clip(without("hidden tests"))}` : "Hidden tests are turned off in your settings.");
+  if (evil.off) notes.push(config.harshTests ? `Nobody wrote hidden tests, because ${clip(untested)}` : "Hidden tests are turned off in your settings.");
   else if (!evil.ok) unproven.push(`The hidden tests could not be written: ${evil.problem}`);
   if (without("manager check") && config.laneReview && size !== "small" && !straight) notes.push(`The Lead left out the managers' check of each part: ${clip(without("manager check"))}`);
   if (way) notes.push(`How the team worked: ${clip(way, 600)}`);
@@ -966,7 +968,7 @@ const swarm = Effect.fn(function* (payload, run) {
       const wrong = oddTests(), old = again?.raw?.map((r) => apartFrom(r, wrong));
       const same = !old && prev?.head && await R.onlyEvilSince(at.dir, prev.head).catch(() => false);
       const kept = same ? prev.raw.filter((r) => (r.ok || r.known) && r.cmd).map((r) => ({ ...r, reused: true })) : [];
-      const fresh = old ? null : await runChecks(at.dir, { known, changed, expect: start.checks, extra: left ? extra : [], real: true, wrong, passed: kept.map((r) => r.cmd), tell: (checks) => quiet || log({
+      const fresh = old ? null : await runChecks(at.dir, { known, changed, expect: start.checks, extra: left ? extra : [], real: true, last: Object.fromEntries((prev?.raw ?? []).filter((r) => !r.ok && !r.known && r.failing).map((r) => [r.name, r.failing])), wrong, passed: kept.map((r) => r.cmd), tell: (checks) => quiet || log({
         type: "checks", name, checks, plain: `Testing the finished work: ${checks.filter((c) => c.state === "ok" || c.state === "bad").length} of ${count(checks.length, "check")} done.`,
       }) });
       const results = old ?? [...kept, ...fresh.results];
@@ -974,7 +976,7 @@ const swarm = Effect.fn(function* (payload, run) {
       const bad = g.results.filter((r) => !r.ok && !r.known).map((r) => r.name).join(", ");
       if (!quiet) log({
         type: "gate", name, ok: g.ok,
-        results: g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.reused && { reused: true }), ...(r.cmd && { cmd: r.cmd }), ...(r.skipped && { skipped: r.skipped }), ...(r.counts && { counts: r.counts }), ...(r.excused && { excused: r.excused.slice(0, 10) }), ...(r.failing && { failing: r.failing.slice(0, 10) }) })),
+        results: g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.reused && { reused: true }), ...(r.flaky && { flaky: r.flaky.slice(0, 10) }), ...(r.cmd && { cmd: r.cmd }), ...(r.skipped && { skipped: r.skipped }), ...(r.counts && { counts: r.counts }), ...(r.excused && { excused: r.excused.slice(0, 10) }), ...(r.failing && { failing: r.failing.slice(0, 10) }) })),
         ...(g.ok ? {} : { problem: clip(failures(g), 2000) }),
         plain: g.ok ? "All automatic checks passed." : `Not passing yet: ${bad}.`,
       });
@@ -1007,7 +1009,7 @@ const swarm = Effect.fn(function* (payload, run) {
       let fix = null;
       if (broken.length) {
         fix = yield* job(`repair ${name}${n}`, {
-          label: at === main ? "Fix failing checks" : "Fix the Wildcard's failing checks", difficulty: "hard", target: at,
+          label: at === main ? "Fix failing checks" : "Fix the Wildcard's failing checks", difficulty: "medium", target: at,
           brief: B.fixer({ goal, contract, what: `${broken.map((x) => `- ${x}`).join("\n")}\n\n# What the checks printed\n${g.problem}` }) + B.another(tried),
           checks: { skip: ["test"] }, // they fail for now, and the next gate runs them in a minute
         });
@@ -1175,6 +1177,7 @@ const swarm = Effect.fn(function* (payload, run) {
   // ===== 7. Review: someone who didn't build it looks for mistakes. One reviewer is enough for a small job =====
 
   /** What plain code noticed and only a reader can judge: edited tests, promises no test covers, lines no test notices. */
+  const shaky = () => [...new Set((g.raw ?? []).flatMap((r) => r.flaky ?? []))];
   const watchList = async () => {
     const edited = await changedChecks(main.dir, start.base).catch(() => []);
     const weak = g.ok && g.tested ? await survivors(main.dir, start.base, g.left ? extra : []).catch(() => []) : [];
@@ -1184,7 +1187,8 @@ const swarm = Effect.fn(function* (payload, run) {
       ...idle.map((r) => `Nothing was changed for "${r.label}", because it was said to be done already. Check that: ${clip(r.idle)}`),
       ...beside.map((r) => `"${r.label}" also changed files that weren't its own. Was that needed, or is it something nobody asked for? ${clip(r.beside.join(", "))}`),
       ...(evil.ok && evil.said ? [`The writer of the hidden tests says what they cover and what they don't, so look at the rest yourself: ${evil.said}`] : []),
-      ...(config.harshTests && evil.off ? [`Nobody wrote hidden tests, because the Lead said: ${clip(without("hidden tests"), 300)} If that isn't so, test the promises yourself.`] : []),
+      ...(config.harshTests && evil.off ? [`Nobody wrote hidden tests, because ${clip(untested, 300)} If that isn't so, test the promises yourself.`] : []),
+      ...shaky().map((t) => `This test failed among the others and passed alone. Can this work cause that, such as by a race or something left behind? ${t}`),
       ...await hints(main.dir, start.base).catch(() => []),
       ...start.left.map((x) => `An earlier run left this open [${x.id}]. If it is settled now, return it in closed with your proof: ${x.text}`),
       ...edited.map((x) => `An earlier check was changed; make sure it still checks as much: ${x}`),
@@ -1222,7 +1226,7 @@ const swarm = Effect.fn(function* (payload, run) {
       const tag = n > 1 ? ` ${n}` : "";
       const what = found.map((f, i) => `${i + 1}. ${place(f)}\n   Proof: ${f.proof}`).join("\n");
       const f = yield* job(`fix review${tag}`, {
-        label: "Fix review findings", files: found.map((x) => x.file), difficulty: "hard", target: main, from: idsOf(found), brief: B.fixer({ goal, contract, what }) + (n > 1 ? B.another(["An earlier fix of exactly this. The proof above says what is still wrong."]) : ""),
+        label: "Fix review findings", files: found.map((x) => x.file), difficulty: "medium", target: main, from: idsOf(found), brief: B.fixer({ goal, contract, what }) + (n > 1 ? B.another(["An earlier fix of exactly this. The proof above says what is still wrong."]) : ""),
       });
       if (!f.ok) break;
       // The checks and the finders look at the fix at the same time: neither needs the other's answer.
@@ -1290,6 +1294,7 @@ const swarm = Effect.fn(function* (payload, run) {
 
   // ===== 8. Finish: what the user gets to read, and what the next run should know =====
 
+  if (shaky().length) unproven.push(`Failed once among the other tests and passed alone right after: ${clip(shaky().join("; "), 400)}`);
   if (!g.tested) unproven.push("No test ran on this work.");
   else if (g.skipped) unproven.push(`${count(g.skipped, "hidden test")} could not run on this computer, so nobody knows about what ${g.skipped === 1 ? "it checks" : "they check"}.`);
   else if (evil.ok && !g.left) unproven.push("Every hidden test was dropped, so only the project's own tests checked it.");

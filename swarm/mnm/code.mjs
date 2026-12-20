@@ -226,7 +226,7 @@ export async function doubles(dir, base, n) {
 // ---- which tests reach a change
 
 const IMPORTS = {
-  js: /(?:from\s*|import\s*\(?\s*|require\s*\(\s*)["']([^"'\n]+)["']/g,
+  js: /(?:from\s*|import\s*\(?\s*|require\s*\(\s*)["'`]([^"'`\n?$]+)(?:\?[^"'`\n]*)?["'`]/g, // also import("./a.js?fresh")
   py: /^\s*(?:from\s+([.\w]+)\s+import\s+([^\n#]+)|import\s+([^\n#]+))/gm,
 };
 
