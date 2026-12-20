@@ -1,6 +1,6 @@
 // Agents improve MnM: what they and the user noted (mnm/improve.mjs) becomes a pull request or an issue on MnM's public GitHub page.
 // Only with the setting `contribute` on "ask" or "auto", through the user's own `gh`, and only past the gate in mnm/privacy.mjs.
-// The server looks every hour. `node improve.mjs` does one round of work: finish a fix, prepare what is new, send what may be sent.
+// The server handles reports only. Developing MnM requires an explicit request in the user's terminal.
 import { execFile, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -179,7 +179,7 @@ async function startFix(i, w) {
   const base = await git(dir, "rev-parse", "HEAD");
   const { run, id } = await launch({ project: dir, goal: i.kind === "rethink" ? await RETHINK() : JOB(i), options, from: "agent" }, { t3: w.t3, key: `mnm-improve-${i.id}-${Date.now()}` });
   set(i.id, { state: "fixing", fix: { run, id, base, at: new Date().toISOString() } });
-  return true;
+  return run;
 }
 
 /** The fix as { base, tree }, when plain code saw it work: all tests pass with it, and the new test fails without it. Throws why not. */
@@ -302,33 +302,89 @@ export function drop(id) {
 
 // ---- one round
 
-/** The gate looks at what is new, a problem gets one try at a fix, and then it is ready. True when a fix was started. */
-async function prepare(i, w) {
-  if (i.kind === "rethink" && !i.fix) return startFix(i, w);
+/** Return the run name if a build starts, otherwise false. */
+async function prepare(i, w, develop) {
+  if (i.kind === "rethink" && !i.fix) return develop && startFix(i, w);
   const { stop, unsure } = await gate(i);
-  if (i.kind === "problem" && !i.fix && !i.tried && !stop.length && !unsure.length) {
+  if (develop && i.kind === "problem" && !i.fix && !i.tried && !stop.length && !unsure.length) {
     return startFix(i, w); // one at a time. Without enough left of the limits it waits
   }
   set(i.id, { state: "ready", why: [...stop, ...unsure], stopped: stop.length > 0 });
   return false;
 }
 
-export async function round(world = {}) {
+// Permission to publish a report never authorizes a build. Ask again for each local operation.
+async function readApproval(prompt) {
+  if (!person()) return "";
+  const { createInterface } = await import("node:readline");
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    process.stdout.write(prompt);
+    for await (const line of rl) return line;
+    return ""; // closed input
+  } finally { rl.close(); }
+}
+
+function costs(pending, sharing, phrase) {
+  return [
+    pending ? `Verify MnM run ${pending.fix.run} on this computer?` : "Let AI agents develop MnM on this computer?",
+    ...(pending ? [
+      "Creates two local Git worktrees, downloads dependencies and can run the full test suite twice.",
+      "Each test run has a 30-minute timeout. Installation takes extra time. No new agent job will start.",
+    ] : [
+      "This will clone MnM locally under ~/.mnm/improve and let T3 agents change code and run tests repeatedly for one fix or review.",
+      "Agents may use millions of tokens, deplete subscription quota or incur API charges. MnM sets no per-job spending cap.",
+      "A build can take over an hour and keep running after you close the terminal. Use mnm swarm stop <run> to cancel.",
+    ]),
+    "Expect network downloads, high CPU and disk activity, and potentially thousands of temporary files.",
+    "In issue #30, one Windows test run left over 27,000 files. Actual usage varies.",
+    sharing === "auto" ? "Auto can publish reports and pull requests on public GitHub under your name." : "Ask me requires separate approval before publishing on public GitHub.",
+    `Type ${phrase} to authorize this once. Enter cancels.\n> `,
+  ].join("\n");
+}
+
+const pendingFix = () => all().find((i) => i.state === "fixing");
+const hasReports = (sharing) => all().some((i) =>
+  (i.state === "new" && (i.kind !== "rethink" || i.fix)) ||
+  (sharing === "auto" && i.state === "ready" && !i.why?.length));
+
+export async function round(world = {}, { develop = false, confirm } = {}) {
   const w = { ...WORLD, ...world };
-  if (!["ask", "auto"].includes(mode())) return "Off. Nothing to do.";
+  const sharing = mode();
+  if (!["ask", "auto"].includes(sharing)) return "Off. Nothing to do.";
+  if (!develop && !hasReports(sharing)) return "Nothing to do.";
+  const pending = develop ? pendingFix() : undefined;
+  if (develop) {
+    const phrase = pending ? "VERIFY MNM LOCALLY" : "BUILD MNM LOCALLY";
+    if (await confirm?.(costs(pending, sharing, phrase)) !== phrase) return "Cancelled. No development work started.";
+  }
+  // Don't hold the update lock while the user reads the costs.
   if (!lock()) return "MnM is busy with this or with an update.";
   try {
+    if (sharing !== mode() || (develop && pendingFix()?.fix?.id !== pending?.fix?.id)) {
+      return "The settings or pending job changed. Try again.";
+    }
     if (await w.running()) return "A run is going on. Later.";
     if (Date.now() - Date.parse(ended()[0]?.at) < REST) return "A run has only just ended. Later.";
-    await plan(w);
+    if (develop && !pending) await plan(w);
     if (!all().some((i) => ["new", "fixing", "ready"].includes(i.state))) return "Nothing to do.";
     await me(w); // no use in spending anything on what can't be sent
     const said = [], tell = (i, e) => said.push(`${i.id}: ${e.message ?? e}`);
-    for (const i of all().filter((x) => x.state === "fixing")) await finish(i, w);
-    let fixing = all().some((x) => x.state === "fixing");
+    // Finishing a fix installs dependencies and runs the full suite twice, even for a job from a previous session.
+    if (pending) await finish(pending, w);
+    let fixing = !!pending;
     for (const i of all().filter((x) => x.state === "new").sort((a, b) => (b.by === "user") - (a.by === "user") || b.seen - a.seen)) {
       if (fixing && i.kind !== "wish" && !i.tried && !i.fix) continue;
-      try { fixing = (await prepare(i, w)) || fixing; } catch (e) { tell(i, e); }
+      try {
+        const run = await prepare(i, w, develop && !fixing);
+        if (run) {
+          fixing = true;
+          tell(i, `Started ${run}. To stop it, run ${MNM} stop ${run}`);
+        }
+      } catch (e) {
+        tell(i, e);
+        if (develop) break; // a failed clone or launch must not spend the same approval on another job
+      }
     }
     for (const i of mode() === "auto" ? all().filter((x) => x.state === "ready" && !x.why?.length) : []) {
       try { tell(i, (await deliver(i.id, null, w)).url); } catch (e) { tell(i, e); }
@@ -342,7 +398,8 @@ export function watchForImprovements() {
   try { if (fs.realpathSync(HERE) !== fs.realpathSync(path.join(home(), "app/swarm"))) return; } catch { return; } // only the installed copy
   const look = () => {
     try {
-      if (!["ask", "auto"].includes(mode())) return;
+      const sharing = mode();
+      if (!["ask", "auto"].includes(sharing) || !hasReports(sharing)) return;
       const log = fs.openSync(path.join(home(), "improve.log"), "w");
       const p = spawn(process.execPath, [fileURLToPath(import.meta.url)], { cwd: home(), detached: true, stdio: ["ignore", log, log], windowsHide: true });
       fs.closeSync(log);
@@ -387,6 +444,8 @@ async function ask(i) {
 
 /** mnm swarm improve ... `save` writes a setting. */
 export async function improve([what = "list", ...args], { save }) {
+  const develop = what === "now" && args.length === 1 && args[0] === "--develop";
+  if (what === "now" && args.length && !develop) throw new Error(`Usage: ${MNM} improve now [--develop]`);
   const turn = (contribute) => save({ contribute });
   const commands = {
     async note() {
@@ -396,20 +455,20 @@ export async function improve([what = "list", ...args], { save }) {
     list() {
       const items = all().filter((i) => i.state !== "dropped");
       const lines = items.map((i) => `${i.id}  ${STATE[i.state]}${i.seen > 1 ? `, seen ${i.seen} times` : ""}: ${i.text}${i.url ? ` ${i.url}` : ""}`);
-      return [...(lines.length ? lines : ["Nothing noted yet."]), "", `Letting agents improve MnM is ${mode()}.`].join("\n");
+      return [...(lines.length ? lines : ["Nothing noted yet."]), "", `Report sharing is ${mode()}. Local development requires a separate one-time confirmation.`].join("\n");
     },
     show: () => show(find(args[0])),
     drop() { drop(args[0]); return "TURNED DOWN. It won't come back."; },
-    now: () => round(),
+    now: () => round({}, { develop, confirm: readApproval }),
     off() { turn("off"); return "OFF. Nothing leaves this computer. Notes are still kept here."; },
     ask() { turn("ask"); return `ON. You see each report first. With your yes it goes to ${PUBLIC}`; },
     auto() { turn("auto"); return `ON. Reports and fixes go by themselves to ${PUBLIC}`; },
     send: () => ask(find(args[0])),
   };
   if (!Object.hasOwn(commands, what)) {
-    throw new Error(`${MNM} improve note "<what happened>" [--did "<...>"] [--expected "<...>"] [--wish] [--user] | list | show <id> | send <id> | drop <id> | now | off | ask | auto`);
+    throw new Error(`${MNM} improve note "<what happened>" [--did "<...>"] [--expected "<...>"] [--wish] [--user] | list | show <id> | send <id> | drop <id> | now [--develop] | off | ask | auto`);
   }
-  // These make something public in the user's name, so they take the user.
+  if (develop && !person()) throw new Error("Only the user can request builds and tests of MnM in their own terminal.");
   if (["ask", "auto", "send"].includes(what) && !person()) throw new Error("Only the user can do that: in the MnM panel in T3 Code under Settings, or by typing it in a terminal of their own.");
   console.log(await commands[what]());
 }

@@ -56,4 +56,4 @@ Keep a negative verdict tied to what was tested. Before switching direction or f
 
 When the user redirects the work, check status. `tell` cannot reopen a finished run. If the user authorized continued MnM work, use `MNM ask` on the new question with updated `--notes`, including the earlier verdict and new evidence. The user needn't say MnM again. A one-off review or clarification alone gives no such permission. If unsure, ask before spending quota. Respect stops, budgets and agreed stopping rules. Stop if no useful check remains.
 
-What earlier runs found in a project: `MNM notes <folder>`, `--open <id>` for one in full. Something wrong with MnM itself: `MNM improve note "<what happened>" --did "<...>" --expected "<...>"` (`--wish` for an idea, `--user` for the user's words).
+Past runs: `MNM notes <folder>`, `--open <id>` for details. Feedback: `MNM improve note "<what happened>" --did "<...>" --expected "<...>"` (`--wish` for ideas, `--user` for the user's words). Never run or confirm `--develop` for the user.

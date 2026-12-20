@@ -57,7 +57,7 @@ swarm/
 ├── frontend.mjs      Finds T3 Code; makes the quick panel from the installed app; reads what the user switched on
 ├── doctor.mjs        Ready or not, which commit, and what to do about what is wrong
 ├── update.mjs        MnM updates itself: is there a newer commit, and how it gets in safely
-├── improve.mjs       Agents improve MnM: proves a fix, and sends it or a suggestion to GitHub when the user allows that
+├── improve.mjs       Handles reports. improve now --develop shows costs and requires typed approval for one build or verification
 ├── server.mjs        Local server for the panel
 ├── mnm-swarm.ts      The workflow: eight stages, top to bottom
 ├── SKILL.md          What other agents are told about handing work to the swarm; setup installs it
@@ -67,7 +67,8 @@ swarm/
 ├── panel/t3/         Puts the panel inside T3 Code
 ├── panel.html        Built from panel/src. Don't edit
 └── test/             fake-t3.mjs plays T3, fake-swarm.mjs plays the AIs, fake-npm.mjs runs a project's scripts without npm's start-up. shard.mjs runs the tests in
-                      pieces, side by side, below normal priority: a quarter of the cores at once, or MNM_TEST_JOBS. live.mjs joins
+                      pieces, side by side, below normal priority: a quarter of the cores at once, or MNM_TEST_JOBS. Each piece removes its
+                      temporary projects and worktrees when it ends (helpers.mjs). live.mjs joins
                       them to the real server, page and command line; browser.mjs clicks in the page. Test there what passes from one piece to another
 ```
 

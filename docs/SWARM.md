@@ -32,7 +32,7 @@ The panel opens with four short steps instead of the empty circle, each with a p
 0. Only while something is missing in T3 Code: Workflows, and the permission to see your limits. The tick comes by itself.
 1. Which AIs MnM may use. Free models are on. Their makers may train on what you send, so switch them off here for private code.
 2. Who checks the work, best from two companies. Pressing Next makes the models on screen your own pick.
-3. Good habits, all on: answers in plain words, questions for you, updates by itself, and helping to improve MnM. Nothing is sent about that before you have read it. Have a free [Artificial Analysis](https://artificialanalysis.ai/data-api) key? It makes for better model picking, and goes into MnM's vault.
+3. By default, MnM answers in plain words, asks questions, updates itself and asks before sharing feedback on public GitHub. Sharing feedback never starts local development. Have a free [Artificial Analysis](https://artificialanalysis.ai/data-api) key? It makes for better model picking, and goes into MnM's vault.
 4. Something to start with. A tap puts it in your chat and sends nothing.
 
 Looking saves nothing: a step is saved when you press Next or change something in it. Skip it whenever you like. Settings > **Set up again** brings it back, or goes on where you stopped. It doesn't come by itself where MnM has been used before.
@@ -182,7 +182,7 @@ A version from before this was added has to be updated by hand once: run setup a
 
 ## Let agents improve MnM
 
-Agents notice when MnM itself gets in their way, and you may have ideas too. Both are noted in `~/.mnm/improve.jsonl`. That always works, and stays on your computer. Settings > Improve MnM > **Let agents improve MnM** (`contribute` in `swarm.json`) says what happens next. Sending uses GitHub's own tool `gh`, signed in as you:
+MnM stores feedback from you and your agents in `~/.mnm/improve.jsonl`. Settings > Improve MnM > **Report sharing** (`contribute` in `swarm.json`) controls publication through GitHub's `gh`, signed in as you.
 
 | | |
 | :--- | :--- |
@@ -198,11 +198,20 @@ Agents notice when MnM itself gets in their way, and you may have ideas too. Bot
 
 It goes to [github.com/8bitgfx/mnm](https://github.com/8bitgfx/mnm), which is **public**, under your own GitHub name, through GitHub's `gh` that you signed in to. MnM never asks for a token. Commits carry GitHub's no-reply address, not your email. A fix is sent from a copy (fork) of MnM in your GitHub account.
 
-**A problem** gets one try at a fix: a small build in a fresh copy of MnM in `~/.mnm/improve`, which you see in the panel like any other job. Code then checks that every test passes with the change and that the new test fails without it. If so, it becomes a pull request. If not, or for an idea, it becomes an issue. Nothing is merged, and `.github`, permissions, the guard, the updater, the gate, the panel and the Questioner are never changed this way.
+**Reporting and development are separate.** The hourly check and `mnm swarm improve now` process reports. Neither Ask me nor Auto gives the scheduler permission to clone MnM, run its tests, or use your AI quota to develop it. Uninstall asks T3 Code to cancel unfinished self-improvement workflows. If T3 Code is unavailable, check the workflow in T3 Code when it comes back.
 
-**MnM rethinks itself.** At least once a week when there were three new jobs, and right away when a better AI appears that never looked at MnM, the best AI you have gets the numbers of your last jobs: time, worth and tokens of each role, how much of what it said was used, how often work came back. It is told what MnM's maker says: "You're smarter than the system I've built. Don't preserve it out of politeness." It makes the one change that helps most, which may also remove a step or a role. Only numbers about MnM are in there, nothing about your projects. The change is proved like any fix: every test passes, and a new test fails without it. If it can't show that, it is dropped, and the reason is kept for the next try. It never touches the Questioner, the checks, the updater, the gate or your settings. A change that is sent is a suggestion on GitHub: it reaches everybody once MnM's owner merges it.
+### Optional local development and its costs
 
-**As much as you like.** There is no limit on how many reports and fixes you send. They are made one at a time, not during a run or in the half hour after it, and only with AIs that have half of their limit left, so your own work comes first. The same problem is sent once, and not at all when it is on GitHub already.
+With report sharing set to Ask me or Auto, run `mnm swarm improve now --develop` in your own terminal. MnM shows the costs of the next action and asks you to type the matching phrase. Press Enter to cancel. There is no saved approval.
+
+| Action | What you authorize once | Costs |
+| --- | --- | --- |
+| `BUILD MNM LOCALLY` | Clone MnM into `~/.mnm/improve` and launch one T3 job to fix a problem or review MnM. Agents can edit code and run tests repeatedly. | A job can run for over an hour and consume millions of tokens. It can exhaust your subscription quota or incur API charges. MnM sets no spending cap for the job. |
+| `VERIFY MNM LOCALLY` | On a later invocation, check one pending fix. No new agent job starts. | Up to two Git worktrees, dependency installs and two full test runs, with and without the fix. Each test run has a 30-minute timeout. Installation takes extra time. |
+
+Both actions can cause heavy CPU, network and disk use. One Windows test run left over 27,000 files in [#30](https://github.com/8bitgfx/mnm/issues/30). Actual usage varies. Closing the terminal does not stop a T3 build. Use the printed `mnm swarm stop <run>` command to cancel it. A verified fix can become a public pull request under your reporting policy. Nothing is merged automatically.
+
+### Privacy checks
 
 **The gate** is plain code, not an AI. It knows the names, remotes, files and `.env` values of the projects MnM has worked on, and your name, email and computer.
 

@@ -1,12 +1,12 @@
 // What the swarm tests share: scripted agents, real git projects and a home of their own.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
+import { tempDir } from "./helpers.mjs";
 import path from "node:path";
 import { install } from "./fake-t3.mjs";
 
 /** Spelled in full: on GitHub's Windows the temp folder is a short name (RUNNER~1) that git writes out. */
-export const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "mnm-e2e-")));
+export const tmp = fs.realpathSync.native(tempDir("mnm-e2e-"));
 process.env.MNM_HOME = path.join(tmp, "home");
 process.env.MNM_T3_CACHES = path.join(tmp, "caches");
 process.env.MNM_CHECKS ??= "64"; // stand-in runs are timed without the limit on checks across jobs
