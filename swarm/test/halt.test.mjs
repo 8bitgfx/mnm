@@ -1,0 +1,71 @@
+// A run that the user stops ends its own commands too, so that it can say at once that it is over.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { runChecks } from "../mnm/gates.mjs";
+import { once } from "../mnm/runs.mjs";
+import { sh } from "../mnm/shell.mjs";
+import { inTurn } from "../mnm/slots.mjs";
+import { folder, repo } from "./helpers.mjs";
+
+const sql = await import("node:sqlite").catch(() => null), skip = sql ? false : "this Node has no SQLite";
+const home = folder({ "userdata/x": "" });
+process.env.T3CODE_HOME = home; process.env.MNM_HOME = folder({});
+Object.assign(process.env, { MNM_SLOT_COOLDOWN: "0", MNM_HEADROOM: "0", MNM_SLOT_WAIT: "50" });
+
+const t3 = (text, ...args) => { const db = new sql.DatabaseSync(path.join(home, "userdata/statev2.sqlite")); try { return db.prepare(text).run(...args); } finally { db.close(); } };
+const start = (run) => t3("INSERT INTO workflow_runs VALUES (?, 'running', NULL)", run);
+const stop = (run) => t3("UPDATE workflow_runs SET status = 'cancelled', ended_at = '2026-01-01' WHERE run_id = ?", run);
+if (sql) t3("CREATE TABLE workflow_runs (run_id, status, ended_at)");
+
+/** A command whose own child writes its pid and then stays for a minute, as a test runner's workers do. */
+const SLOW = {
+  "slow.mjs": `import { spawn } from "node:child_process"; spawn(process.execPath, ["child.mjs"], { stdio: "inherit" });`,
+  "child.mjs": `import fs from "node:fs"; fs.writeFileSync("pid.tmp", String(process.pid)); fs.renameSync("pid.tmp", "pid"); setTimeout(() => {}, 60000);`,
+};
+const until = async (f, what) => { for (const end = Date.now() + 20000; ;) { const v = f(); if (v) return v; if (Date.now() > end) throw new Error(`Never came: ${what}`); await new Promise((r) => setTimeout(r, 50)); } };
+const pidIn = (dir) => until(() => fs.existsSync(path.join(dir, "pid")) && Number(fs.readFileSync(path.join(dir, "pid"), "utf8")), "the command's child");
+const gone = (pid) => until(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, "the end of the command's child");
+const soon = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("It still goes on")), 15000).unref())]);
+
+test("a stopped run ends its running command with all its children, and starts no other", { skip }, async () => {
+  const dir = folder(SLOW);
+  start("a");
+  const step = once("a", "checks", () => sh("node slow.mjs", dir)), pid = await pidIn(dir);
+  stop("a");
+  await assert.rejects(soon(step), /run was stopped/);
+  await gone(pid);
+  await assert.rejects(once("a", "next", () => sh("node -e 0", dir)), /run was stopped/);
+});
+
+test("a stopped run leaves the queue for checks, and other runs go on", { skip }, async () => {
+  const dir = folder({});
+  start("b"); start("c");
+  let free;
+  const holds = inTurn(() => new Promise((ok) => { free = ok; }), { limit: 1 });
+  const waits = once("b", "checks", () => inTurn(() => "never", { limit: 1 }));
+  stop("b");
+  await assert.rejects(soon(waits), /run was stopped/);
+  free(); await holds;
+  assert.equal((await once("c", "checks", () => inTurn(() => sh("node -e 0", dir), { limit: 1 }))).ok, true);
+});
+
+test("a check that was cut off by the stop doesn't count as failed, and gives its place back", { skip }, async () => {
+  const dir = repo({ ...SLOW, ".gitignore": "pid*\n", "package.json": { scripts: { test: "node slow.mjs" } } });
+  start("d");
+  const step = once("d", "checks", () => runChecks(dir)), pid = await pidIn(dir);
+  stop("d");
+  await assert.rejects(soon(step), /run was stopped/);
+  await gone(pid);
+  assert.deepEqual(fs.readdirSync(path.join(process.env.MNM_HOME, "slots")), []);
+  const passes = path.join(process.env.MNM_HOME, "passes");
+  assert.deepEqual(fs.existsSync(passes) ? fs.readdirSync(passes) : [], []);
+});
+
+test("without T3 Code's data, and outside a run, commands work as before", async () => {
+  const before = process.env.T3CODE_HOME, dir = folder({});
+  process.env.T3CODE_HOME = folder({});
+  try { assert.equal((await once("e", "x", () => sh("node -e 0", dir))).ok, true); } finally { process.env.T3CODE_HOME = before; }
+  assert.equal((await sh("node -e 0", dir)).ok, true);
+});

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { home } from "./config.mjs";
 import { jsonLines, readJson, readText } from "./files.mjs";
+import { during } from "./halt.mjs";
 
 export const runsDir = () => path.join(home(), "runs");
 export const runFile = (run) => path.join(runsDir(), `${run}.jsonl`);
@@ -25,7 +26,7 @@ const steps = (globalThis[Symbol.for("mnm.steps")] ??= new Map());
 export function once(run, name, f) {
   const of = steps.get(run) ?? steps.set(run, new Map()).get(run);
   if (!of.has(name)) {
-    const p = Promise.resolve().then(f);
+    const p = Promise.resolve().then(() => during(run, f));
     of.set(name, p);
     p.catch(() => of.delete(name)); // a run that is resumed tries it again
   }

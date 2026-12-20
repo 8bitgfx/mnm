@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { home } from "./config.mjs";
+import { goingOn } from "./halt.mjs";
 
 export const MIN_FREE_RATIO = 0.25; // of the memory, which stays free
 export const MIN_CPU_HEADROOM = 0.2; // of the CPU, which no check reserves
@@ -85,6 +86,7 @@ export async function inTurn(job, {
   fs.mkdirSync(dir, { recursive: true });
   let at, told = false, refused = 0;
   while (!at) {
+    goingOn(); // a stopped run leaves the queue
     const { used, newest } = look(dir), time = now();
     // Another process may have taken its place and not yet written slots.last. A test's own clock can't be compared with file times.
     const last = Math.max(readLast(lastFile), now === Date.now ? newest : 0);

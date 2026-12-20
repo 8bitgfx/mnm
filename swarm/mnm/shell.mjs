@@ -1,24 +1,28 @@
 // Running other programs: shell commands that may fail or hang, and git.
 import { spawn, execFile } from "node:child_process";
+import { goingOn, whenOver } from "./halt.mjs";
 
 /**
- * Run a shell command. Never throws. Kills the whole process tree after `timeout` ms. With `most`, that is how long it may
+ * Run a shell command. Kills the whole process tree after `timeout` ms. With `most`, that is how long it may
  * print nothing, and `most` is the end in any case: a slow test run that still gets somewhere isn't a hanging one.
+ * Throws only when the run it belongs to was stopped, which ends the command too (halt.mjs).
  * `hear` gets what it printed so far, each time there is more.
  */
 export function sh(command, cwd, { timeout = 600000, most, env, hear } = {}) {
   // Inherited by a nested "node --test", this makes it skip every test and still report success.
   const { NODE_TEST_CONTEXT, ...inherited } = process.env;
-  return new Promise((done) => {
+  return new Promise((done, no) => {
+    goingOn();
     const p = spawn(command, { cwd, shell: true, windowsHide: true, detached: process.platform !== "win32",
       env: { ...inherited, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1", ...env }, stdio: ["ignore", "pipe", "pipe"] });
-    let out = "", late = 0, over = false, gone = false, t, grace;
+    let out = "", late = 0, over = false, gone = false, halted = null, t, grace;
     const t0 = Date.now();
     const add = (b) => { out += b; if (out.length > 400000) out = out.slice(-200000); if (most && !late && !gone) arm(); hear?.(out); };
     const end = (code) => {
       if (over) return;
-      over = true; clearTimeout(t); clearTimeout(grace);
+      over = true; clearTimeout(t); clearTimeout(grace); unwatch();
       p.stdout?.destroy(); p.stderr?.destroy();
+      if (halted) return no(halted);
       done({ ok: code === 0 && !late, code, ...(late && { late: true }), out: late ? `${out}\n[stopped after ${Math.round(late / 1000)}s]` : out });
     };
     const stop = () => {
@@ -27,6 +31,7 @@ export function sh(command, cwd, { timeout = 600000, most, env, hear } = {}) {
       if (process.platform === "win32") execFile("taskkill", ["/pid", String(p.pid), "/T", "/F"], { windowsHide: true }, () => {});
       else try { process.kill(-p.pid, "SIGKILL"); } catch {}
     };
+    const unwatch = whenOver((why) => { halted = why; clearTimeout(t); clearTimeout(grace); stop(); });
     const arm = () => { clearTimeout(t); t = setTimeout(stop, most ? Math.max(0, Math.min(timeout, most - (Date.now() - t0))) : timeout); };
     p.stdout.on("data", add); p.stderr.on("data", add);
     arm();
