@@ -152,12 +152,55 @@ const alike = (a, b) => { const few = Math.min(a.size, b.size); return few > 3 &
 
 const FOUND = new Set(["finding", "experiment", "deadend"]);
 
+/** All transitive dependents of `id` across `from` links (cycle-safe), given the active note list. */
+export function dependentsOf(notes, id) {
+  const children = new Map();
+  for (const n of notes) {
+    for (const parent of n.from ?? []) {
+      const list = children.get(parent) ?? [];
+      list.push(n.id);
+      children.set(parent, list);
+    }
+  }
+  const seen = new Set(), stack = [...(children.get(id) ?? [])];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (cur === id || seen.has(cur)) continue;
+    seen.add(cur);
+    for (const next of children.get(cur) ?? []) stack.push(next);
+  }
+  return [...seen];
+}
+
+/**
+ * Finds notes whose transitive upstream premise (`from`) was disputed or forgotten.
+ * Returns Map<dependentId, reasonString>.
+ */
+export function weakenedMap(root, activeNotes = all(root)) {
+  const activeById = new Map(activeNotes.map((n) => [n.id, n]));
+  const forgotten = new Set();
+  for (const ev of history(root)) {
+    if (ev.op === "forget") forgotten.add(ev.id);
+    else if (ev.id && ev.kind) forgotten.delete(ev.id);
+  }
+  const out = new Map();
+  const mark = (sourceId, why) => {
+    for (const dep of dependentsOf(activeNotes, sourceId)) {
+      if (!out.has(dep)) out.set(dep, why);
+    }
+  };
+  for (const n of activeNotes) if (n.disputed) mark(n.id, `upstream note ${n.id} was disputed`);
+  for (const id of forgotten) if (!activeById.has(id)) mark(id, `upstream note ${id} was forgotten`);
+  return out;
+}
+
 /** The notes that matter for a job, best first, as text of at most `size` characters. */
 export const recall = (root, o) => recalled(root, o).map((x) => x.line).join("\n");
 /** The same with the id of each, so that nobody is pointed to what is in their brief already: [{ id, line }]. */
 export function recalled(root, { as, text = "", files = [], blobs = null, size, skipRun } = {}) {
   size ??= as === "plan" ? 3500 : 1800;
-  const book = all(root).filter((n) => maySee(n, as, true) && n.run !== skipRun && stands(n, root));
+  const every = all(root), weakened = weakenedMap(root, every);
+  const book = every.filter((n) => maySee(n, as, true) && n.run !== skipRun && stands(n, root));
   if (!book.length) return [];
   const want = words(`${text} ${files.join(" ")}`), mine = new Set(files.map(norm));
   const dirs = new Set([...mine].map((f) => path.posix.dirname(f)).filter((d) => d !== "."));
@@ -175,8 +218,10 @@ export function recalled(root, { as, text = "", files = [], blobs = null, size, 
     if (as !== "build" && n.by === "the user") score += 2;
     if (changed) score *= 0.6;
     if (n.disputed) score *= 0.6;
+    const stale = weakened.get(n.id);
+    if (stale) score *= 0.7;
     if (n.shared) score *= 0.8; // our own come first
-    return { n, gone, changed, score, fits, words: has[i] };
+    return { n, gone, changed, stale, score, fits, words: has[i] };
   }).filter((x) => x.score > 0.5 && !(x.gone && x.n.kind === "gotcha")).sort((a, b) => b.score - a.score);
   // What was found out fits the question or stays out: an unrelated number in a brief only leads astray. The library still has it.
   const best = Math.max(0, ...scored.filter((x) => FOUND.has(x.n.kind)).map((x) => x.fits)), off = (x) => as !== "build" && FOUND.has(x.n.kind) && x.fits < best * 0.4;
@@ -190,7 +235,7 @@ export function recalled(root, { as, text = "", files = [], blobs = null, size, 
     if (isAnswer(n) && n !== newest) continue; // a later answer took its place
     if (as === "plan" && n.kind === "goal" && told.some((t) => t.kind === "goal")) continue; // the rest is history
     if (told.some((t) => t.kind === n.kind && alike(t.words, mine))) continue;
-    const line = asLine(n, changed, as);
+    const line = asLine(n, changed, as, x.stale);
     if (line.length + 1 > left) continue;
     left -= line.length + 1;
     out.push({ id: n.id, line });
@@ -201,10 +246,10 @@ export function recalled(root, { as, text = "", files = [], blobs = null, size, 
 }
 
 /** With its id, to open it or say that it is wrong. A planner gets more notes and less of each. */
-function asLine(n, changed, as) {
+function asLine(n, changed, as, stale) {
   const withId = as !== "judge", cut = (s, plan) => (as === "plan" ? flat(s, plan) : s);
   const tags = [isAnswer(n) ? "what an earlier council thought, so judge it anew" : KINDS[n.kind], n.seen > 1 && `${n.seen} runs`, !n.proven && "unchecked", n.shared && "from the repo", withId && n.id].filter(Boolean).join(", ");
-  const why = n.why ? ` Why: ${cut(n.why, 160)}` : "", wrong = n.disputed ? ` BUT someone found this wrong: ${n.disputed}` : "";
+  const why = n.why ? ` Why: ${cut(n.why, 160)}` : "", wrong = n.disputed ? ` BUT someone found this wrong: ${n.disputed}` : stale ? ` BUT re-check (${stale})` : "";
   const files = n.files.length ? ` (${n.files.slice(0, 3).join(", ")}${changed ? "; changed since, check first" : ""})` : "";
   return `- [${tags}] ${cut(n.text, 260)}${why}${wrong}${files} ${n.at.slice(0, 10)}`;
 }

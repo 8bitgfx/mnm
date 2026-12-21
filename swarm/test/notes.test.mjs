@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { all, bookFile, forget, recall, write } from "../mnm/notes.mjs";
+import { all, bookFile, dependentsOf, dispute, forget, recall, weakenedMap, write } from "../mnm/notes.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-notes-"));
 process.env.MNM_HOME = dir;
@@ -103,4 +103,22 @@ test("a planner gets what was found out about the question, also when its word i
   const got = recall(p, { as: "plan", text: "Can the VAE be what limits colour accuracy on our models?" });
   assert.match(got, /VAE round trip/);
   assert.doesNotMatch(got, /Download pool/);
+});
+
+test("knowledge dependency graph flags transitive dependents when an upstream premise is disputed or forgotten", () => {
+  const p = project();
+  const rootId = write(p, { kind: "finding", text: "Dataset split is clean and leak-free", by: "research", run: "r1", proven: true });
+  const midId = write(p, { kind: "experiment", text: "Baseline model reached 0.92 on split", by: "research", run: "r1", proven: true, from: [rootId] });
+  const leafId = write(p, { kind: "decision", text: "Ship baseline architecture based on 0.92 score", by: "the Lead", run: "r1", proven: true, from: [midId] });
+
+  assert.deepEqual(dependentsOf(all(p), rootId).sort(), [leafId, midId].sort());
+  dispute(p, rootId, "Found duplicate rows across train and val", "Reviewer");
+  const weakened = weakenedMap(p);
+  assert.ok(weakened.has(midId));
+  assert.ok(weakened.has(leafId));
+  const got = recall(p, { as: "plan", text: "baseline architecture score split" });
+  assert.match(got, /BUT re-check \(upstream note .* was disputed\)/);
+
+  forget(p, rootId, "Removed bogus finding");
+  assert.ok(weakenedMap(p).get(leafId).includes("forgotten"));
 });

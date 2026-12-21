@@ -255,3 +255,26 @@ test("the Wildcard is one of the council until somebody is picked for it, and be
   const { wildcard, ...old } = DEFAULTS.roles;
   assert.equal(go({ role: "wildcard", models: all, config: { ...DEFAULTS, roles: old } }).length, 2, "settings from before there was one");
 });
+
+test("a tiny sample of failures doesn't slash a model by 60%, and easy failures don't tank proven medium performance", () => {
+  const models = [model("c:claude-sonnet-5-5", 80), model("o:deepseek-flash-free", null, { free: true })];
+  const noRecord = go({ role: "worker", difficulty: "hard", models }).find((r) => r.model === "claude-sonnet-5-5");
+  const threeFails = go({ role: "worker", difficulty: "hard", models, record: { "c:claude-sonnet-5-5|hard": { n: 3, passed: 0, seconds: [] } } }).find((r) => r.model === "claude-sonnet-5-5");
+  // Previously n>=3 slapped a 0.4x cliff multiplier on top of the Bayesian prior drop; Wilson upper-bound damping is gentler.
+  assert.ok(threeFails.parts.ci.high > 0.4 && threeFails.parts.ci.high < 0.6);
+  const wilsonFactor = 0.55 + 0.45 * threeFails.parts.ci.high;
+  assert.ok(wilsonFactor > 0.7, `expected Wilson damping factor > 0.7, got ${wilsonFactor}`);
+  assert.ok(threeFails.score > noRecord.score * 0.4, `0/3 should stay above old 0.4x cliff, got ${threeFails.score} vs ${noRecord.score}`);
+
+  // Easy 0/4 must not outweigh strong direct medium 5/6 evidence.
+  const medClean = go({ role: "worker", difficulty: "medium", models, record: { "o:deepseek-flash-free|medium": { n: 6, passed: 5, seconds: [] } } }).find((r) => r.model === "deepseek-flash-free");
+  const medWithEasyFails = go({ role: "worker", difficulty: "medium", models, record: { "o:deepseek-flash-free|medium": { n: 6, passed: 5, seconds: [] }, "o:deepseek-flash-free|easy": { n: 4, passed: 0, seconds: [] } } }).find((r) => r.model === "deepseek-flash-free");
+  assert.ok(medWithEasyFails.parts.quality > 0.6, `expected direct medium evidence to dominate, got ${medWithEasyFails.parts.quality}`);
+  assert.ok(medWithEasyFails.score >= medClean.score * 0.7, `easy noise dropped medium score too sharply: ${medWithEasyFails.score} vs ${medClean.score}`);
+
+  // Deterministic exploration bonus applies to under-sampled promising non-council models once peers have real data.
+  const explored = go({ role: "worker", difficulty: "hard", models, record: { "c:claude-sonnet-5-5|hard": { n: 10, passed: 8, seconds: [] } } }).find((r) => r.model === "deepseek-flash-free");
+  assert.ok(explored.parts.explore > 0);
+  const councilNoExplore = go({ role: "council", models, record: { "c:claude-sonnet-5-5|review": { n: 10, passed: 8, seconds: [] } } }).find((r) => r.model === "deepseek-flash-free");
+  assert.equal(councilNoExplore?.parts.explore ?? 0, 0);
+});

@@ -20,12 +20,14 @@ import { archiveCandidates, beats, nearMiss, reached, score, show } from "./mnm/
 import { survivors } from "./mnm/mutate.mjs";
 import * as N from "./mnm/notes.mjs";
 import * as P from "./mnm/persist.mjs";
-import { clip, contractOf, count, order, place, runName, sameFinding, slug, together } from "./mnm/plan.mjs";
+import { clip, contractOf, count, place, runName, sameFinding, slug, together } from "./mnm/plan.mjs";
 import { awake } from "./mnm/local.mjs";
 import { pause, readModels } from "./mnm/providers.mjs";
 import { begins, keyOf } from "./mnm/reading.mjs";
 import * as R from "./mnm/repo.mjs";
 import { choose, kindOf, menu, rank, reason } from "./mnm/router.mjs";
+import { createScheduler, globalCap, prioritize } from "./mnm/schedule.mjs";
+import { detectLoop, failCountOf } from "./mnm/thrash.mjs";
 import { forJob as cardsFor, forPlan } from "./mnm/cards.mjs";
 import { forJob } from "./mnm/contract.mjs";
 import { subjects } from "./mnm/topics.mjs";
@@ -712,26 +714,26 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   /**
-   * Runs a part's jobs, each as soon as the jobs it needs are merged, at most `config.workers` at once.
-   * T3 replays this body from the top after every wait, so `done` and `free` are rebuilt from stored results each time.
-   * That is safe: steps are stored by name, not by order. At worst one job more than the limit overlaps.
+   * Runs a part's jobs, each as soon as the jobs it needs are merged, respecting both `config.workers` per lane and a run-wide
+   * global worker cap (`globalCap`), dispatching critical-path tasks first.
+   * T3 replays this body from the top after every wait, so `done` and `scheduler` are rebuilt from stored results each time.
    */
+  const providerCount = yield* code("provider capacity", async () =>
+    new Set(readModels().filter((m) => config.providers[m.instanceId] !== false).map((m) => m.instanceId)).size || 1);
+  const workerPool = createScheduler({ perLane: config.workers, global: globalCap(config, { providers: providerCount, lanes: lanes.length }) });
   const team = Effect.fn(function* (l, target, tasks, kind = "") {
     const done = new Set(), missing = new Map(); // `missing`: jobs that came to nothing
-    let free = config.workers, waiting = [];
-    const next = () => {
-      for (const w of [...waiting]) {
-        if (!free || !w.needs.every((n) => done.has(n))) continue;
-        free--;
-        waiting = waiting.filter((x) => x !== w);
-        w.go(Effect.void);
-      }
-    };
-    const jobs = order(tasks.slice(0, 8));
+    const jobs = prioritize(tasks.slice(0, 8));
     /** Something this job doesn't build on is still being made, and nobody builds on this job: then it can wait for the joined work. */
     const early = (t) => !jobs.some((x) => x.needs.includes(t.key)) && (lanes.length > 1 || jobs.some((x) => x !== t && !t.needs.includes(x.key)));
     const results = yield* all(jobs.map((t) => Effect.gen(function* () {
-      yield* Effect.callback((go) => { waiting.push({ needs: t.needs, go }); next(); });
+      yield* Effect.callback((go) => workerPool.enqueue({
+        lane: l.id,
+        priority: t.priority,
+        orderIndex: t.orderIndex,
+        ready: () => t.needs.every((n) => done.has(n)),
+        go: () => go(Effect.void),
+      }));
       const r = yield* job(`${l.id} ${kind}${t.key}`, {
         lane: l.id, label: t.title, files: t.files, difficulty: t.difficulty, wanted: t.model, target, wide: B.worker({ goal, task: t, contract: { text: contract, rest: [] }, way }),
         brief: B.worker({ goal, task: t, contract: forJob(contract, t, tasks.filter((x) => t.needs.includes(x.key ?? x.id)).flatMap((x) => x.files)), way }) + WITHOUT(t.needs.flatMap((n) => missing.get(n) ?? [])),
@@ -739,8 +741,7 @@ const swarm = Effect.fn(function* (payload, run) {
       });
       if (!r.ok) missing.set(t.key, r);
       done.add(t.key);
-      free++;
-      next();
+      workerPool.release(l.id);
       return { ...r, id: t.id };
     })));
     return [...results, ...tasks.slice(8).map((t) => ({ id: t.id, ok: false, label: t.title, problem: "Not started: one part takes at most 8 jobs" }))];
@@ -1003,9 +1004,10 @@ const swarm = Effect.fn(function* (payload, run) {
    * repairs in a row changed nothing, or after enough rounds for a job of this size. Returns the last gate.
    */
   const passing = Effect.fn(function* (name, first = null, at = main) {
-    let g = first ?? (yield* gate(name, null, at)), stuck = 0;
-    const tried = [], doubts = []; // `doubts`: what a fixer says isn't wrong in the work. Only the Judge can drop a test
-    for (let n = 1; !g.ok && n <= ROUNDS && stuck < 2; n++) {
+    let g = first ?? (yield* gate(name, null, at));
+    const tried = [], doubts = [], history = [{ same: g.same, failCount: failCountOf(g) }]; // `doubts`: what a fixer says isn't wrong in the work. Only the Judge can drop a test
+    let stopReason = "";
+    for (let n = 1; !g.ok && n <= ROUNDS && !stopReason; n++) {
       const brief = B.judge({ goal, contract, acceptance, log: g.problem, dropped, doubts });
       const j = yield* read(`judge ${name}${n}`, "reviewer", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family], like: "manager", redo: B.judgeAgain });
       if (!j.value) break;
@@ -1025,10 +1027,13 @@ const swarm = Effect.fn(function* (payload, run) {
       if (fix?.already) doubts.push(clip(fix.already, 800));
       const before = g;
       g = yield* gate(`${name}${n}`, !fix && wrong.length && wrong.every((w) => w.test) ? before : null, at);
-      stuck = g.same === before.same ? stuck + 1 : 0;
-      if (fix) tried.push(`${clip(fix.ok ? fix.said : `Nothing usable came back: ${fix.problem}`, 500)} Afterwards ${stuck ? "the same things failed" : "this failed"}: ${g.results.filter((r) => r.endsWith(": failed")).join(", ")}`);
+      history.push({ same: g.same, failCount: failCountOf(g) });
+      const loop = !g.ok && detectLoop(history);
+      if (loop && loop.stop) stopReason = loop.reason;
+      const sameFail = g.same === before.same;
+      if (fix) tried.push(`${clip(fix.ok ? fix.said : `Nothing usable came back: ${fix.problem}`, 500)} Afterwards ${sameFail ? "the same things failed" : "this failed"}: ${g.results.filter((r) => r.endsWith(": failed")).join(", ")}`);
     }
-    if (!g.ok && tried.length) notes.push(`${at === main ? "" : "The Wildcard's build: "}${count(tried.length, "repair")} didn't get the checks to pass${stuck > 1 ? ", and the last two changed nothing" : ""}.`);
+    if (!g.ok && tried.length) notes.push(`${at === main ? "" : "The Wildcard's build: "}${count(tried.length, "repair")} didn't get the checks to pass${stopReason ? `, and stopped early: ${stopReason}` : ""}.`);
     return g;
   });
   yield* title(`Testing: ${clip(plan.summary, 100)}`);
@@ -1308,8 +1313,12 @@ const swarm = Effect.fn(function* (payload, run) {
   else if (g.skipped) unproven.push(`${count(g.skipped, "hidden test")} could not run on this computer, so nobody knows about what ${g.skipped === 1 ? "it checks" : "they check"}.`);
   else if (evil.ok && !g.left) unproven.push("Every hidden test was dropped, so only the project's own tests checked it.");
 
-  const ok = g.ok && !unfinished.length && !open.length;
-  const simple = yield* simply({ ok, summary: plan.summary, checks: g.results, unfinished, openFindings: open, notes, unproven, ...(scored && { score: scored }) });
+  const isCheckOnlyGap = (text) => /: ### (test|lint|types|build|harsh tests) failed\b/.test(String(text));
+  const realUnfinished = g.ok && !open.length ? unfinished.filter((u) => !isCheckOnlyGap(u)) : unfinished;
+  const superseded = g.ok && !open.length ? unfinished.filter(isCheckOnlyGap) : [];
+  if (superseded.length) notes.push(`Earlier worker check failures were resolved by later repairs/checks: ${superseded.map((u) => clip(u.split(":")[0], 80)).join(", ")}.`);
+  const ok = g.ok && !realUnfinished.length && !open.length;
+  const simple = yield* simply({ ok, summary: plan.summary, checks: g.results, unfinished: realUnfinished, openFindings: open, notes, unproven, ...(scored && { score: scored }) });
   return yield* code("finish", async () => {
     if (await R.state(root).then((s) => s !== start.state, () => false)) {
       notes.push("Your own folder changed during this run. If that wasn't you, look at it with git status.");
@@ -1318,12 +1327,12 @@ const swarm = Effect.fn(function* (payload, run) {
     const files = (await R.changedFiles(main.dir, start.base).catch(() => [])).slice(0, 200);
     const out = {
       branch: main.branch, ok, summary: plan.summary, size: await R.stat(main.dir, start.base),
-      checks: g.results, unfinished, openFindings: open, notes, unproven,
+      checks: g.results, unfinished: realUnfinished, openFindings: open, notes, unproven,
       droppedTests: dropped.map((d) => `${d.file}${d.test ? ` ${d.test}` : ""}: ${d.reason}`), ...(scored && { score: scored }),
     };
     log({ type: "phase", phase: "done", plain: "Finished." });
 
-    const left = [...unfinished, ...open, ...(g.ok ? [] : [`Not passing: ${g.results.filter((r) => r.endsWith(": failed")).join(", ")}`])];
+    const left = [...realUnfinished, ...open, ...(g.ok ? [] : [`Not passing: ${g.results.filter((r) => r.endsWith(": failed")).join(", ")}`])];
     const how = !ok ? "Not finished" : unproven.length ? "Built, not fully checked" : "Built and checked";
     const end = !ok ? (g.ok ? "less" : "failed") : unproven.length ? "thin" : "works";
     N.ended(root, planned, end);

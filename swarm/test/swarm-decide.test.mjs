@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { all as notesOf } from "../mnm/notes.mjs";
+import { claimKey, evidenceRev, filesInCheck, recall } from "../mnm/evidence.mjs";
 import { told } from "../mnm/talk.mjs";
 import { note } from "../mnm/runs.mjs";
 import { git, project, sized, swarm, write } from "./fake-swarm.mjs";
@@ -243,4 +244,42 @@ test("plan mode: vetted preference answers reach settle and referee again, and t
   assert.equal(noDebate.out.ok, true);
   assert.deepEqual(noDebate.events[0].steps, ["plan", "review"]);
   assert.ok(!noDebate.names.includes("examine 1"));
+});
+
+test("evidence invalidation: changed check, method, or worktree revision invalidates cached Referee verdicts", async () => {
+  const known = new Map();
+  const c1 = { text: "A holds", check: "node a.mjs", how: "measured", basis: "measured" };
+  const first = recall(known, [c1], { value: { verdicts: [{ n: 1, state: "held", how: "verified v1" }] }, cut: false }, "rev-1");
+  assert.equal(first[0].state, "held");
+  assert.ok(known.has(claimKey(c1, "rev-1")));
+  // Same claim and revision reuses the cached verdict when a later round is cut short.
+  const reused = recall(known, [c1], { value: null, cut: true }, "rev-1");
+  assert.equal(reused.length, 1);
+  assert.match(reused[0].how, /earlier round/);
+  // Changed revision, check command, or method invalidates the old verdict.
+  assert.deepEqual(recall(known, [c1], { value: null, cut: true }, "rev-2"), []);
+  assert.deepEqual(recall(known, [{ ...c1, check: "node b.mjs" }], { value: null, cut: true }, "rev-1"), []);
+  assert.deepEqual(recall(known, [{ ...c1, how: "different" }], { value: null, cut: true }, "rev-1"), []);
+
+  const dir = project();
+  write(dir, "src/target.js", "export const x = 1;\n");
+  write(dir, "README.md", "hello\n");
+  const scoped = filesInCheck(dir, "node src/target.js");
+  assert.deepEqual(scoped, ["src/target.js"]);
+  const s1 = await evidenceRev(dir, scoped);
+  write(dir, "README.md", "unrelated doc edit\n");
+  assert.equal(await evidenceRev(dir, scoped), s1, "unrelated repo changes must not invalidate scoped claim evidence");
+  write(dir, "src/target.js", "export const x = 2;\n");
+  assert.notEqual(await evidenceRev(dir, scoped), s1, "editing the checked file itself must invalidate scoped claim evidence");
+
+  // Unscoped dirty files hash their actual contents, not just git status filenames.
+  const d1 = await evidenceRev(dir);
+  write(dir, "README.md", "second dirty content edit\n");
+  assert.notEqual(await evidenceRev(dir), d1, "changing contents of an already-dirty file must change evidenceRev");
+
+  write(dir, "mnm-proof/check.mjs", "console.log(1);\n");
+  const r1 = await evidenceRev(dir);
+  write(dir, "mnm-proof/check.mjs", "console.log(2);\n");
+  const r2 = await evidenceRev(dir);
+  assert.notEqual(r1, r2, "editing proof script must change evidenceRev");
 });

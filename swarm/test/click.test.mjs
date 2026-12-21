@@ -53,7 +53,7 @@ click("every way to answer reaches the run, and what is typed outlives a restart
   const words = "-- \"slow\" 🐝";
   await page.type(OWN, words);
   await m.stop();
-  await page.says("Asleep");
+  await page.says("Offline");
   await m.start();
   await page.says("Which matters more here?");
   assert.equal((await page.look(OWN)).value, words, "after a restart");
@@ -220,12 +220,12 @@ click("stopping says so, and the goal goes back in the chat for another try", {}
   await page.sees("Paste it in your chat");
   assert.equal(await page.js("window.copied"), "Ask MnM: Which one?");
   // A short break, as in an update, isn't worth a word. A long one is, and what has ended can still be read.
-  await page.js(`new MutationObserver(() => { if (document.body.innerText.includes("Asleep")) window.slept = true; }).observe(document.body, { subtree: true, childList: true, characterData: true })`);
+  await page.js(`new MutationObserver(() => { if (document.body.innerText.includes("Offline")) window.slept = true; }).observe(document.body, { subtree: true, childList: true, characterData: true })`);
   await m.stop(); await m.start();
   await page.wait(1500);
   assert.equal(await page.js("window.slept"), undefined);
   await m.stop();
-  await page.says("Asleep");
+  await page.says("Offline");
   assert.match(await page.text(), /You stopped this job/);
   await m.start();
 });

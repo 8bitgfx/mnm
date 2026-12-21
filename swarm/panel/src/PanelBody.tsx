@@ -93,7 +93,7 @@ function Body() {
   const orbs = cast(run, models);
   const value = progress(run);
   const status = loading ? { title: "One moment", sub: "Looking at your jobs." } : headline(run, down, waking, begins, away);
-  // A job on screen goes by its name, and how it stands comes under it. Without a job, or with MnM asleep, the status is all there is.
+  // A job on screen goes by its name, and how it stands comes under it. Without a job, or when MnM is offline, the status is all there is.
   const { title, sub } = loading || down || !run.startedAt ? status : heading(jobName(run.goal), status);
   const close = () => setSheet(null);
   const setUp = () => {
@@ -150,7 +150,7 @@ function Body() {
         {!down && runId && run.startedAt && !run.endedAt ? <Happening orbs={orbs} events={events} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} /> : null}
         {down ? (
           <section className="m-card">
-            <p style={{ fontWeight: 600 }}>{waking ? "One moment" : "Wake it up"}</p>
+            <p style={{ fontWeight: 600 }}>{waking ? "Starting MnM" : "Reconnecting"}</p>
             {waking ? (
               <p className="m-sub">This takes a few seconds.</p>
             ) : (

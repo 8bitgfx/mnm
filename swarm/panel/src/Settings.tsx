@@ -33,7 +33,7 @@ export function Settings({ onClose, onSetup, onChooseProject }: { onClose: () =>
   if (!models || !config) {
     return (
       <Sheet title="Settings" onClose={onClose}>
-        <p className="m-when">{waking ? "Starting MnM…" : down ? "MnM isn't running, so there is nothing to change yet." : "One moment, looking at your AIs."}</p>
+        <p className="m-when">{waking ? "Starting MnM…" : down ? "MnM isn't reachable yet. Settings open as soon as it connects." : "One moment, looking at your AIs."}</p>
         {down && !waking && wake ? (
           <button type="button" className="m-link" onClick={wake}>
             Start MnM
@@ -45,6 +45,11 @@ export function Settings({ onClose, onSetup, onChooseProject }: { onClose: () =>
 
   return (
     <Sheet title="Settings" full onClose={onClose}>
+      {down ? (
+        <p role="status" className="m-note">
+          Reconnecting to MnM — changes save once it is back.
+        </p>
+      ) : null}
       <EveryRun
         models={models}
         config={config}

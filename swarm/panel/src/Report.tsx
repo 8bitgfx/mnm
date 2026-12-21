@@ -256,7 +256,7 @@ export function ReportSheet({ runId, reports, onClose }: { runId: string; report
         <p className="m-note">One moment.</p>
       ) : got === "failed" ? (
         <div className="m-card" role="alert">
-          <p>This report can't be opened right now. MnM may be asleep, or the file is gone.</p>
+          <p>This report can't be opened right now. MnM may be offline, or the file is gone.</p>
           <button type="button" className="m-btn" style={{ marginTop: 14 }} onClick={(e) => open(at, e.currentTarget)}>
             Try again
           </button>

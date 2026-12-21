@@ -48,7 +48,7 @@ const AIM = {
   "worker/hard": "hard work, so strength counts most",
 };
 const TIE = { score: 0.96, quality: 0.05 }; // as good, and closer than this? That is noise, and then the cheaper one does it
-const PRIOR_JOBS = 5; // our own record outweighs the public benchmarks after about this many jobs
+const PRIOR_JOBS = 5; // calibrate empirically via bench.mjs calibratePrior() instead of changing by hand
 
 const glob = (p) => new RegExp("^" + p.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$", "i");
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
@@ -56,6 +56,15 @@ const mean = (xs) => xs.reduce((a, x) => a + x, 0) / xs.length;
 const weighted = (pairs) => pairs.reduce((a, [w, x]) => a + w * x, 0) / pairs.reduce((a, [w]) => a + w, 0);
 const clamp = (x) => Math.min(1, Math.max(0, x));
 const needOf = (role, difficulty) => (role === "worker" ? `worker/${difficulty}` : role);
+
+/** Wilson score interval bounds for Bernoulli success rate (default z=1.645 -> 90% two-sided / 95% one-sided). */
+export function wilsonBounds(passed, n, z = 1.645) {
+  if (!(n > 0)) return { low: 0, high: 1 };
+  const p = clamp(passed / n), z2 = z * z, denom = 1 + z2 / n;
+  const center = (p + z2 / (2 * n)) / denom;
+  const margin = (z * Math.sqrt((p * (1 - p) + z2 / (4 * n)) / n)) / denom;
+  return { low: clamp(center - margin), high: clamp(center + margin) };
+}
 
 /** `up`: when the level isn't there, take the next higher one instead of the next lower. */
 export function pickEffort(available, wanted, stepDown = 0, up = false) {
@@ -72,18 +81,19 @@ const building = (need) => (need.startsWith("worker/") ? need.slice(7) : null);
 /**
  * Our own record of a model for one kind of work, whichever account it ran on: { own, count }. `own` is what is shown, or null.
  * `count` is what is reckoned with: whoever can do a harder job can do an easier one, and what fails at an easy one won't do
- * better at a hard one, so those count half.
+ * better at a hard one, so adjacent levels contribute gently and decay as direct evidence at this difficulty grows.
  */
 function ownRecord(record, model, kind) {
-  const steps = ["easy", "medium", "hard"], at = steps.indexOf(kind), own = { n: 0, passed: 0, seconds: [] }, count = { n: 0, passed: 0 };
+  const steps = ["easy", "medium", "hard"], at = steps.indexOf(kind), own = { n: 0, passed: 0, seconds: [] }, borrowed = { n: 0, passed: 0 };
   for (const [key, r] of Object.entries(record)) {
     const [id, level] = key.split("|"), k = steps.indexOf(level);
     if (id.slice(id.indexOf(":") + 1) !== model) continue;
     if (level === kind) { own.n += r.n; own.passed += r.passed; own.seconds.push(...r.seconds); }
-    else if (at >= 0 && k > at) { count.n += r.passed / 2; count.passed += r.passed / 2; }
-    else if (at >= 0 && k >= 0) count.n += (r.n - r.passed) / 2;
+    else if (at >= 0 && k > at) { borrowed.n += r.passed; borrowed.passed += r.passed; }
+    else if (at >= 0 && k >= 0) { borrowed.n += r.n - r.passed; }
   }
-  return { own: own.n ? own : null, count: { n: count.n + own.n, passed: count.passed + own.passed } };
+  const weight = 0.5 / (1 + own.n / 4);
+  return { own: own.n ? own : null, count: { n: own.n + borrowed.n * weight, passed: own.passed + borrowed.passed * weight } };
 }
 
 /** Reviewers have a list of models of their own, but think and spend like the rest of the council, and so does the Wildcard; the Explainer like the workers. */
@@ -139,7 +149,9 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   }
   // A measure only some were tested on would count for or against those alone. Whoever lacks it gets what the others have on average.
   const others = {};
-  for (const r of rows.filter((r, i) => rows.findIndex((x) => x.model === r.model) === i)) for (const i of r.ev.items) (others[i.metric] ??= []).push(i.n);
+  const uniqueRows = rows.filter((r, i) => rows.findIndex((x) => x.model === r.model) === i);
+  const totalOwn = uniqueRows.reduce((s, r) => s + (r.own?.n ?? 0), 0);
+  for (const r of uniqueRows) for (const i of r.ev.items) (others[i.metric] ??= []).push(i.n);
   for (const r of rows) {
     const { ev } = r;
     const q = ev.q == null ? null : weighted(Object.entries(others).map(([metric, xs]) => [NEEDS[need][metric], ev.items.find((i) => i.metric === metric)?.n ?? mean(xs)]));
@@ -149,6 +161,7 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
     const prior = q == null ? listed : trust * q + (1 - trust) * listed;
     const jobs = PRIOR_JOBS * (0.5 + 0.5 * trust);
     const quality = ((prior * jobs) + r.count.passed) / (jobs + r.count.n);
+    const ci = wilsonBounds(r.count.passed, r.count.n);
     const fast = groupUnit(aa, r.aa, SPEED);
     // Ours against what such a job usually takes here: twice as fast is worth as much as twice the tokens a second.
     const speed = clamp((fast ?? 0.5) + (r.own?.seconds.length >= 3 ? 0.3 * Math.log2(usual / median(r.own.seconds)) : 0));
@@ -161,12 +174,17 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
     const same = busy.filter((b) => b.model === r.model).length, kin = busy.filter((b) => b.model !== r.model && b.family && b.family === r.family).length;
     r.busy = same + kin / 2;
     const spread = 1 / (1 + share.spread * r.busy);
-    r.score = (w.quality * quality + w.speed * speed + w.cost * cheap) * (0.5 + 0.5 * pace) * (avoid ? 0.6 : 1) * room * spread;
+    // Deterministic exploration lift for promising under-sampled models once peers have real data (never on council or avoided families).
+    const ownN = r.own?.n ?? 0;
+    const explore = book && need !== "council" && !avoid && ownN < 3 && totalOwn >= 6 && prior >= 0.45
+      ? 0.04 * Math.sqrt(Math.log(totalOwn + 1) / (ownN + 1))
+      : 0;
+    r.score = (w.quality * quality + w.speed * speed + w.cost * cheap + explore) * (0.5 + 0.5 * pace) * (avoid ? 0.6 : 1) * room * spread;
     // Free and fast is not a reason to trust a model with hard work. Quality data or three passed jobs is.
     if ((r.free || r.local) && q == null && level === "hard" && (r.own?.passed ?? 0) < 3) r.score *= 0.6;
-    // Work that comes back is paid for twice, so free is no bargain when most of it does.
-    if (level && r.count.n >= 3) r.score *= clamp(0.4 + r.count.passed / r.count.n);
-    r.parts = { quality, speed, cheap, fast, pace, left, room, spread };
+    // Work that comes back is paid for twice, but penalize by the Wilson upper bound so a few noisy failures don't slash a strong model.
+    if (level && r.count.n >= 3) r.score *= clamp(0.55 + 0.45 * ci.high);
+    r.parts = { quality, speed, cheap, fast, pace, left, room, spread, explore, ci };
     r.avoided = avoid;
     r.usd = costOf(r.aa);
     r.why = why(r, ev, avoid);
@@ -196,6 +214,7 @@ function why(r, ev, avoid) {
   else if (r.free) f.push("free");
   else if (r.usd != null) f.push(`${p.cheap >= 0.7 ? "cheap" : p.cheap <= 0.3 ? "costly" : "mid-priced"} at about $${r.usd.toFixed(2)} a task`);
   if (r.own?.n) f.push(`passed ${r.own.passed} of ${r.own.n} of our jobs`);
+  else if (p.explore > 0) f.push("explored to gather local evidence");
   if (r.quota) f.push(p.pace < 0.8 ? `${Math.round(r.quota.left)}% quota left, behind pace, so used less` : `${Math.round(r.quota.left)}% quota left`);
   if (avoid) f.push("same maker as the other side, ranked down");
   if (r.busy && r.parts.spread < 1) f.push(`already busy in this run, ranked down to spread the work`);

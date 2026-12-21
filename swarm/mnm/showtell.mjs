@@ -1,9 +1,10 @@
-// Writes and reads Show & Tell report files (.md and .json) for a run and logs report events.
+// Writes and reads Show & Tell report files (.html, .md and .json) for a run and logs report events.
 import fs from "node:fs";
 import path from "node:path";
 import { jsonLines, readJson, readText } from "./files.mjs";
 import { slug } from "./plan.mjs";
 import { longStep, longStepLimit, reportOf } from "./report.mjs";
+import { htmlReport } from "./reporthtml.mjs";
 import { markdown } from "./reportmd.mjs";
 import { note, runFile, runsDir } from "./runs.mjs";
 import { spend } from "./spend.mjs";
@@ -48,16 +49,19 @@ async function safeSpend(run) {
   try { return await spend(run); } catch { return null; }
 }
 
-async function writeAndLog(run, file, rep, step) {
+async function writeAndLog(run, file, rep, step, events = [], cost = null) {
   const dir = reportDir(run);
   const jsonPath = path.resolve(dir, `${file}.json`);
   const mdPath = path.resolve(dir, `${file}.md`);
+  const htmlPath = path.resolve(dir, `${file}.html`);
   writeAtomic(jsonPath, `${JSON.stringify(rep, null, 2)}\n`);
   writeAtomic(mdPath, markdown(rep));
+  writeAtomic(htmlPath, htmlReport(rep, events, cost));
   const event = {
     type: "report",
     file,
     path: mdPath,
+    html: htmlPath,
     title: rep.title,
     final: rep.final,
     ...(step ? { step } : {}),
@@ -77,8 +81,9 @@ export async function finalReport(run, end) {
       ? [...events, { type: "end", at: new Date(now).toISOString(), ...end }]
       : events;
     if (!all.some((e) => e?.type === "end")) return null;
-    const rep = reportOf(all, { run, file: "report", step: null, spend: await safeSpend(run), now });
-    return await writeAndLog(run, "report", rep, null);
+    const cost = await safeSpend(run);
+    const rep = reportOf(all, { run, file: "report", step: null, spend: cost, now });
+    return await writeAndLog(run, "report", rep, null, all, cost);
   } catch {
     return null;
   }
@@ -94,7 +99,7 @@ export async function stepReport(run, now = Date.now()) {
     const cost = await safeSpend(run); // before the number: two parts that end together would get the same one
     const file = `step-${nextStep(reportDir(run))}-${slug(hit.step)}`;
     const rep = reportOf(events, { run, file, step: hit.step, spend: cost, now });
-    return await writeAndLog(run, file, rep, hit.step);
+    return await writeAndLog(run, file, rep, hit.step, events, cost);
   } catch {
     return null;
   }
@@ -112,7 +117,7 @@ export async function partReport(run, { id, title, since } = {}, now = Date.now(
     const file = `step-${nextStep(reportDir(run))}-${slug(String(id))}`;
     const step = `part ${id}`;
     const rep = reportOf(events, { run, file, step, label: title, spend: cost, now: nowMs });
-    return await writeAndLog(run, file, rep, step);
+    return await writeAndLog(run, file, rep, step, events, cost);
   } catch {
     return null;
   }

@@ -5,6 +5,7 @@ import path from "node:path";
 import * as B from "./briefs.mjs";
 import { home, isAuto } from "./config.mjs";
 import * as E from "./entries.mjs";
+import { claimKey, evidenceRev, filesInCheck, recall } from "./evidence.mjs";
 import { KIT } from "./kit.mjs";
 import * as N from "./notes.mjs";
 import { needsLeadHeadline, withLead } from "./outcome.mjs";
@@ -19,34 +20,44 @@ import { notComing } from "./team.mjs";
 import { told } from "./talk.mjs";
 import { formatPoint, hasIdea } from "./wildcard.mjs";
 
+export { claimKey, evidenceRev, recall };
+
 /** Where the scripts that back an answer are kept, so that anyone can run them again. */
 const proofDir = (run) => path.join(home(), "proofs", run);
 
-const same = (c) => `${c.text}\n${c.check}`;
-/** Runs the claims' own checks in the copy of whoever wrote them. Per claim: true, false, or null without a check. `passed`: what an earlier round ran already, with its output. */
+const same = (c, rev = "") => claimKey(c, rev);
+/** Runs the claims' own checks in the copy of whoever wrote them. Per claim: true, false, or null without a check. `passed`: what an earlier round ran already on the same content revision/check, with its output. */
 export async function prove(root, decision, mine, keep, passed = new Map()) {
-  const none = { ran: decision.claims.map(() => null), problem: "" };
-  if (!decision.claims.some((c) => c.check)) return none;
+  const none = { ran: decision.claims.map(() => null), revs: decision.claims.map(() => ""), problem: "", rev: "" };
+  if (!decision.claims.some((c) => c.check)) {
+    let dir;
+    try { dir = await R.ownCopy(root, decision.worktree, mine); } catch { return none; }
+    const rev = await evidenceRev(dir);
+    return { ...none, rev, revs: decision.claims.map(() => rev) };
+  }
   let dir;
   try { dir = await R.ownCopy(root, decision.worktree, mine); } catch (e) { return { ...none, problem: e.message }; }
-  const ran = [], said = [];
+  const rev = await evidenceRev(dir), ran = [], said = [], revs = [];
   // One at a time, so that timings stay fair.
   for (const c of decision.claims) {
-    if (c.check && passed.has(same(c))) { ran.push(true); said.push(passed.get(same(c))); continue; }
+    const scoped = c.check ? filesInCheck(dir, c.check) : [];
+    const cRev = scoped.length ? await evidenceRev(dir, scoped) : rev;
+    revs.push(cRev);
+    const key = same(c, cRev);
+    if (c.check && passed.has(key)) { ran.push(true); said.push(passed.get(key)); continue; }
     const r = c.check ? await sh(c.check, dir, { timeout: 180000 }) : null;
     ran.push(r ? r.ok : null);
     said.push(r ? squeeze(r.out, 600).trim() : "");
   }
   const from = path.join(dir, "mnm-proof");
   if (fs.existsSync(from)) fs.cpSync(from, keep, { recursive: true, force: true });
-  return { ran, said, problem: "", proof: fs.existsSync(from) ? keep : undefined };
+  return { ran, said, rev, revs, problem: "", proof: fs.existsSync(from) ? keep : undefined };
 }
-
-const SMALL = 1e6, ALL = 5e7;
 /**
  * Keeps what the Referee and the helpers made, too: somebody will look for the scripts a verdict names. Only small files, because the rest is
  * data that a script makes again. A name that is taken goes in a folder of its own.
  */
+const SMALL = 1e6, ALL = 5e7;
 export async function keepScripts(root, worktree, mine, keep) {
   let dir, total = 0;
   try { dir = path.join(await R.ownCopy(root, worktree, mine), "mnm-proof"); } catch { return 0; }
@@ -64,20 +75,6 @@ export async function keepScripts(root, worktree, mine, keep) {
 }
 
 const BASIS = { measured: "measured once, not confirmed by anyone else", source: "from a source, not confirmed by anyone else", argued: "only argued, not tested" };
-
-/**
- * The verdicts that count for these claims. One from an earlier round still counts for a claim that didn't change, when this
- * round has none or ran out of time before it. `known` remembers them by the claim's text.
- */
-export function recall(known, claims, { value, cut }) {
-  return claims.flatMap((c, i) => {
-    const now = value?.verdicts.find((v) => v.n === i + 1), old = known.get(c.text);
-    if (old && (!now || (cut && now.state === "unclear"))) return [{ ...old, n: i + 1, how: `Tested in an earlier round: ${old.how}` }];
-    if (now && now.state !== "unclear") known.set(c.text, now);
-    else if (now) known.delete(c.text);
-    return now ? [now] : [];
-  });
-}
 
 /** What is known about each claim. Its author's own check is not enough: somebody else has to agree that it holds. `mark` says it in words. */
 export function weigh(claims, ran, verdicts) {
@@ -123,6 +120,9 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
   }));
 
   const keep = proofDir(id), known = new Map(), passed = new Map(), theirs = new Set(); // where the Referee and the helpers worked
+  const revOf = (name, d) => code(`rev ${name}`, async () => {
+    try { return await evidenceRev(await R.ownCopy(root, d.worktree, start.trees)); } catch { return ""; }
+  });
   const test = Effect.fn(function* (name, d) {
     const p = yield* code(`prove ${name}`, async () => {
       log({ type: "draft", decision: d.decision, why: d.why, plain: "The Lead has an answer. It is being tested now." });
@@ -135,19 +135,19 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
       }
       return p;
     });
-    d.claims.forEach((c, i) => p.ran[i] && passed.set(same(c), p.said?.[i] ?? ""));
+    d.claims.forEach((c, i) => p.ran[i] && passed.set(same(c, p.revs?.[i] ?? p.rev ?? ""), p.said?.[i] ?? ""));
     return p;
   });
-  // The Referee looks for what is false and does no research of its own, so this is short, and a claim that held is not tested again.
-  const referee = Effect.fn(function* (name, lead, d, after, answers = []) {
+  // The Referee looks for what is false and does no research of its own, so this is short, and a claim that held on the same evidence revision is not tested again.
+  const referee = Effect.fn(function* (name, lead, d, after, answers = [], rev = "") {
     const o = { book: "judge", avoid: [lead.m.family], like: "manager" }, minutes = after ? 8 : 15;
-    const only = d.claims.flatMap((c, i) => (known.get(c.text)?.state === "held" ? [] : [i + 1]));
+    const only = d.claims.flatMap((c, i) => (known.get(claimKey(c, rev))?.state === "held" ? [] : [i + 1]));
     if (after && d.claims.length && !only.length) return { ...after, value: { verdicts: [] }, cut: false };
     const r = yield* read(name, "reviewer", "Referee", B.disprove({ goal, answers, decision: without(d), only, fresh: !after }), Shape.Tested, { ...o, after, timeout: `${minutes} minutes`, late: B.timeUp });
     if (r.value?.worktree) theirs.add(r.value.worktree);
     return r;
   });
-  const judged = (d) => weigh(d.claims, ran.ran, recall(known, d.claims, checker));
+  const judged = (d, rev = "") => weigh(d.claims, ran.ran, recall(known, d.claims, checker, rev));
   const against = []; // what experiments showed against the answer: [{ n, point }]
   /**
    * The experiments the Lead still needs once the objections are known, each by a helper of its own. Asked for any earlier, two of three changed nothing,
@@ -182,14 +182,15 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
       yield* code("log wildcard debate", async () => log({ type: "debate", to: "Lead", ...p, plain: `The Wildcard proposed a bold alternative: ${short(w.value.idea, 160)}` }));
       return [p];
     });
+    const rev = yield* revOf("first", lead.value);
     const [r, c, argued, wild, asked] = yield* Effect.all([
       test("first", lead.value),
-      referee("referee", lead, lead.value, undefined, []),
+      referee("referee", lead, lead.value, undefined, [], rev),
       modes.debate ? challenge(lead, without(lead.value)) : Effect.succeed([]),
       bolding,
       askPreferences(lead.value.questions, { summary: lead.value.decision, avoid: [lead.m.family] }),
     ], { concurrency: 5 });
-    return [r, c, [...argued, ...wild], asked];
+    return [r, c, [...argued, ...wild], asked, rev];
   });
   // Next to everything up to the Lead's last word, so nobody of the council waits for the Librarian.
   const shelving = Effect.gen(function* () {
@@ -222,16 +223,18 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
         });
       }
     }));
-    [ran, checker] = yield* Effect.all([test(`last${n}`, d), referee(`referee again${n}`, lead, d, checker.thread ? checker : undefined, askedUser?.answers ?? []), more.ask ? tries(d) : Effect.void], { concurrency: 3 });
-    claims = judged(d);
+    const rev = yield* revOf(`last${n}`, d);
+    [ran, checker] = yield* Effect.all([test(`last${n}`, d), referee(`referee again${n}`, lead, d, checker.thread ? checker : undefined, askedUser?.answers ?? [], rev), more.ask ? tries(d) : Effect.void], { concurrency: 3 });
+    claims = judged(d, ran.rev ?? rev);
     return true;
   });
   const noReply = (asked) => unproven.push(`The Lead did not answer the objections: ${clip(asked.map((p) => p.text).join("; "))}`);
 
   const settling = Effect.gen(function* () {
-    [lead, scout, , [ran, checker, points, askedUser]] = yield* Effect.all([answering, scouting, sizing, testing], { concurrency: 4 });
+    let rev = "";
+    [lead, scout, , [ran, checker, points, askedUser, rev]] = yield* Effect.all([answering, scouting, sizing, testing], { concurrency: 4 });
     if (!lead.value) return;
-    d = lead.value; claims = judged(d);
+    d = lead.value; claims = judged(d, ran.rev ?? rev);
     const said = yield* code("wishes", async () => told(id, "Lead")), { changed } = askedUser, found = scout?.value?.found;
     const asked = [...askedUser.points, ...points, ...(yield* newDoubts(1))];
     if (!asked.length && !wrongNow().length && !changed.length && !said.length && !found?.length) return;
