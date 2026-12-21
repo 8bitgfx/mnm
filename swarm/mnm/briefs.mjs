@@ -509,7 +509,7 @@ Return the whole plan again, changed only where needed, plus rulings: one per nu
 const TASK_RULES = `- id (lowercase, a-z 0-9 -), title (under 40 characters, in words the user understands without knowing the code: "Second opinion when the checks disagree", not "Re-ask Judge on mismatch")
 - instructions: what has to be true afterwards, where it goes, and the signatures it needs. Exactly how for an easy task, because its worker is fast and literal. A worker for a hard task is as good as you: give it the problem and what you know, not the steps. It sees only this, the contract and the user's goal. It also writes normal tests for its own code.
 - files: the files it may change. Tasks that run together must not share files.
-- needs: ids of tasks in this lane that must finish first. Every entry makes someone wait, so avoid them: the contract already fixes the interfaces.
+- needs: ids of tasks in this lane that must finish first. Every entry makes someone wait, so avoid them for code: the contract already fixes the interfaces. But a task that uses what another one produces by running (results, data, a write-up of them) can't start without it: put both in one lane and name it here.
 - difficulty: easy (one place, and how is clear), medium (ordinary work, also over several files: the usual choice) or hard (a good worker would likely get the approach wrong: races, tricky algorithms, a format that can't be changed later). Long or important isn't hard. Hard costs the most and takes longest, and a medium job that fails goes to a stronger worker by itself.
 - model: a worker id from the menu for that difficulty. Take the code's pick unless you have a reason.`;
 
@@ -641,6 +641,9 @@ export const failed = (problem) => `\n\n# A first attempt failed. Avoid this:\n$
 /** What didn't work, for the next one who tries. The bar stays where it is. */
 export const another = (tried) => (tried.length ? `\n\n# Already tried, and it didn't work\n${said(tried, 1500)}\nFind another way; the same again will fail again. Never make a check easier to get there.` : "");
 
+/** For a job that was blocked while other work was still being made. */
+export const nowThere = (problem) => `\n\n# It was tried once, too early perhaps\n${problem}\nThe other parts are joined into your copy now, so look again. Still not there? Then say so in blocked.`;
+
 /** For an agent that was cut off, in its own thread. */
 export const goOn = (why) => `${why === "limit" ? "Your limit stopped you, and it is over now." : "You were cut off: the computer slept or the app restarted."} Nothing else changed. Look at what you already have, go on where you left off, and return the same fields as asked.`;
 
@@ -694,7 +697,7 @@ ${copy()}`;
 export const breakerRetry = (problem) => `Those tests can't be used yet: ${problem}
 Fix them in the same copy, then return the same fields again.`;
 
-export const judge = ({ goal, contract, acceptance, log, dropped = [] }) => `You are the Judge. Hidden tests or automatic checks fail on finished work. Decide who is wrong: the test or the code. That is all you do.
+export const judge = ({ goal, contract, acceptance, log, dropped = [], doubts = [] }) => `You are the Judge. Hidden tests or automatic checks fail on finished work. Decide who is wrong: the test or the code. That is all you do.
 
 ${wanted(goal)}# Contract
 ${contract}
@@ -708,8 +711,8 @@ ${log}
 Read the failing tests under ${EVIL}/ and the code. ${LOOK}
 
 Return:
-- wrongTests: hidden tests that demand something the contract and list never promised, or that are broken themselves. What the user decided later wins over the contract. For each: file, test (its name exactly as the failures print it) and reason. Leave test out only when nothing in the file can be kept: then the whole file is dropped. A wrong test can never pass, so nothing gets finished while it is there. A correct but inconvenient test stays.
-- broken: only what is really wrong in the work, one line each: which failure, which promise it breaks, and where it comes from if you saw that. Not how to repair it: the fixer works that out. Never a wrong test: the fixer would change good work to please it. Empty if only tests were wrong.${dropped.length ? `\n\n# Ruled wrong earlier in this run\n${list(dropped.map((d) => `${d.file}${d.test ? ` ${d.test}` : ""}: ${d.reason}`))}` : ""}`;
+- wrongTests: hidden tests that demand something the contract and list never promised, or that are broken themselves. What the user decided later wins over the contract. When you can't name the promise a test checks, and the project's own tests or docs ask for the opposite, the hidden test is wrong. For each: file, test (its name exactly as the failures print it) and reason. Leave test out only when nothing in the file can be kept: then the whole file is dropped. A wrong test can never pass, so nothing gets finished while it is there. A correct but inconvenient test stays.
+- broken: only what is really wrong in the work, one line each: which failure, which promise it breaks, and where it comes from if you saw that. Not how to repair it: the fixer works that out. Never a wrong test: the fixer would change good work to please it. Empty if only tests were wrong.${dropped.length ? `\n\n# Ruled wrong earlier in this run\n${list(dropped.map((d) => `${d.file}${d.test ? ` ${d.test}` : ""}: ${d.reason}`))}` : ""}${doubts.length ? `\n\n# The fixer disagrees\nIt looked at what you called broken and says this. It is a claim from whoever has to make the tests pass, so check it yourself, then rule again:\n${list(doubts)}` : ""}`;
 
 /** Words that blame a test, not the work. Not after "none of" or "no": "none of the hidden tests are wrong" blames nothing. */
 const BLAMES_TEST = [
@@ -790,7 +793,7 @@ ${contract}
 
 ${LEAN}
 
-Fix only what is listed. Add a normal test for each real bug. Never weaken a test or switch a check off.
+Fix only what is listed. Add a normal test for each real bug. Never weaken a test or switch a check off. The hidden tests in ${EVIL}/ aren't yours to change: when one of them is wrong, say which and why in already, and the Judge looks at it.
 
 ${copy("what was wrong and what you changed, in one sentence the next one can build on")}`;
 

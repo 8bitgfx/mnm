@@ -1,10 +1,11 @@
 // Branches, commits and merges. Agents write files; only this code commits and merges.
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { home } from "./config.mjs";
 import { FOLDER, folder, inCommit } from "./share.mjs";
 import { git } from "./shell.mjs";
-import { ciFile, detect, dodges, runChecks } from "./gates.mjs";
+import { apartFromOld, ciFile, detect, dodges, runChecks, stillFailing } from "./gates.mjs";
 
 const ME = ["-c", "user.name=MnM", "-c", "user.email=mnm@localhost", "-c", "commit.gpgsign=false"];
 /** Where the hidden tests live. */
@@ -137,6 +138,15 @@ export const onlyEvilSince = async (dir, base) => (await changedFiles(dir, base)
 /** Was this commit merged into that branch by `mergeInto`? */
 const isMerged = async (dir, branch, head) => lines(await git(dir, "rev-list", "--merges", "--parents", "-n", "500", branch)).some((l) => l.split(" ").slice(2).includes(head));
 
+/** Which of these tests already fail at `commit`, in a copy made for it that is gone afterwards. */
+async function failedAt(root, commit, names) {
+  const dir = path.join(home(), "trees", `before-${commit.slice(0, 8)}-${crypto.randomUUID().slice(0, 8)}`);
+  await locked(root, () => git(root, "worktree", "add", "-q", "--detach", dir, commit));
+  try { return await stillFailing(dir, names); } finally {
+    await locked(root, () => git(root, "worktree", "remove", "--force", dir)).catch(() => {});
+  }
+}
+
 /** Commit, look for dodged checks, then run the real ones. */
 export async function inspect(root, worktree, base, message, opts) {
   const c = await collect(root, worktree, base, message, opts.mine);
@@ -146,7 +156,16 @@ export async function inspect(root, worktree, base, message, opts) {
   const range = `${c.from}..${c.head}`;
   const bad = dodges(await git(c.dir, "diff", range), await git(c.dir, "diff", "--name-status", range));
   if (bad.length) return { ...c, ok: false, problem: `These changes dodge the checks. Fix the cause instead:\n${bad.join("\n")}\nAllowed: a skip with a real condition (something this computer doesn't have), and one named rule on one line, with the reason beside it.` };
+  // Every gate puts the hidden tests back as their author wrote them, so a change to them would be lost and the same failure back.
+  if (c.changed.some((f) => f.startsWith(EVIL + "/"))) return { ...c, ok: false, problem: `You changed the hidden tests in ${EVIL}/. Put them back as they were: they aren't yours to change. If one is wrong, say which and why in already, and the Judge looks at it.` };
   const g = await runChecks(c.dir, { changed: c.changed, near: true, ...opts });
+  // The copy began later than the run: what other work broke by then isn't this work's fault. The gates still find it.
+  const mine = g.results.findIndex((r) => r.name === "test" && !r.ok && !r.known && !r.cut && r.failing?.length);
+  if (mine >= 0 && opts.began && c.from !== opts.began) {
+    const old = await failedAt(root, c.from, g.results[mine].failing.filter((n) => !opts.known?.test?.includes(n))).catch(() => []);
+    if (old.length) g.results[mine] = apartFromOld(g.results[mine], [...old, ...(opts.known?.test ?? [])]);
+    g.ok = g.results.every((r) => r.ok || r.known);
+  }
   const bust = g.results.filter((r) => !r.ok && !r.known);
   const checks = g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.cached && { cached: true }) }));
   return { ...c, ok: g.ok, checks, failed: bust[0]?.name ?? "", problem: bust.map((r) => `### ${r.name} failed\n${r.log}`).join("\n\n") };

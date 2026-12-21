@@ -271,6 +271,33 @@ async function proven(dir, cmd) {
   } };
 }
 
+/** Installs what the checks need. Returns the failed install, or null. */
+async function installed(dir, setup, timeout) {
+  for (const s of setup) {
+    if (s.unless && has(dir, s.unless)) continue;
+    // Looked at again once it is its turn: somebody else may have installed it meanwhile.
+    const r = await inTurn(() => (s.unless && has(dir, s.unless) ? { ok: true, out: "" } : sh(s.cmd, path.join(dir, s.at ?? ""), { timeout })));
+    if (!r.ok) return { name: "install", ok: false, log: (s.at ? `In ${s.at}:\n` : "") + squeeze(r.out) };
+  }
+  return null;
+}
+
+/** Which of these failed tests of the project's own fail in `dir` too. None when that can't be told for sure. */
+export async function stillFailing(dir, names) {
+  const { checks, setup } = detect(dir), cmd = checks.find((c) => c.name === "test")?.cmd, there = [];
+  if (cmd) for (const n of names) if (await where(dir, cmd, [n])) there.push(n); // a test that isn't there yet can't fail
+  const few = there.length ? await where(dir, cmd, there) : null;
+  if (!few || await installed(dir, setup)) return [];
+  const capped = capCommand(few, dir), r = await inTurn(() => sh(capped.cmd, dir, { env: capped.env }));
+  const failed = r.ok ? [] : failing(r.out, dir);
+  return cut(r, failed) ? [] : there.filter((n) => failed.includes(n));
+}
+/** A failed test run where `old` failed before this work. It isn't blamed when nothing else failed. */
+export function apartFromOld(r, old) {
+  const left = r.failing.filter((n) => !old.includes(n));
+  return left.length ? { ...r, failing: left, log: `Failing because of this work:\n${left.slice(0, 30).join("\n")}\nThe rest failed before it already, so leave that alone.\n\n${r.log}` } : { ...r, known: true };
+}
+
 /**
  * Runs every check. `known` says what failed before the swarm started: { check: names of its failing tests or lint
  * problems, or null when the output names none }. Those are reported, not blamed, but one that is only there now is.
@@ -291,12 +318,8 @@ async function proven(dir, cmd) {
  */
 export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, most = 45 * 60000, tell, skip = [], wrong = [], passed = [], near = false, last = {} } = {}) {
   const { checks: all, setup } = detect(dir), checks = only ? [] : all.filter((c) => !skip.includes(c.name));
-  for (const s of setup) {
-    if (s.unless && has(dir, s.unless)) continue;
-    // Looked at again once it is its turn: somebody else may have installed it meanwhile.
-    const r = await inTurn(() => (s.unless && has(dir, s.unless) ? { ok: true, out: "" } : sh(s.cmd, path.join(dir, s.at ?? ""), { timeout })));
-    if (!r.ok) return { ok: false, results: [{ name: "install", ok: false, log: (s.at ? `In ${s.at}:\n` : "") + squeeze(r.out) }] };
-  }
+  const broke = await installed(dir, setup, timeout);
+  if (broke) return { ok: false, results: [broke] };
   const gone = only ? [] : expect.filter((n) => !all.some((c) => c.name === n));
   const results = gone.map((name) => ({ name, ok: false, log: `The project had a "${name}" check before this work, and now it is gone. Bring it back.` }));
   const queue = [...apart(checks, extra), ...extra].filter((c) => !passed.includes(c.cmd)).sort((a, b) => (b.name === first) - (a.name === first));

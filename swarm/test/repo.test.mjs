@@ -59,3 +59,21 @@ test("work that was merged just before T3 Code closed still counts, and a merge 
   fs.writeFileSync(path.join(copy, "a.js"), "4");
   assert.ok((await mergeInto(main.dir, (await look()).head, "m")).ok);
 });
+
+test("what was already failing in the copy a job began from isn't blamed on it, what it breaks itself is", async () => {
+  const says = (name, f) => `import test from "node:test"; import fs from "node:fs"; test("${name}", () => { if (fs.existsSync("${f}")) throw new Error("wrong"); });\n`;
+  const root = repo({ "package.json": JSON.stringify({ type: "module", scripts: { test: "node --test" } }), "test/a.test.js": says("the a one", "bad-a"), "test/b.test.js": says("the b one", "bad-b") });
+  const began = git(root, "rev-parse", "HEAD"), main = await branch(root, "r5", "main", "HEAD"), own = path.join(tmp, "later");
+  fs.writeFileSync(path.join(main.dir, "bad-a"), ""); git(main.dir, "add", "-A"); git(main.dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "other work broke a");
+  git(root, "worktree", "add", "-q", "--detach", own, main.branch);
+  const look = () => inspect(root, own, main.branch, "work", { began });
+  fs.writeFileSync(path.join(own, "new.js"), "1");
+  const fine = await look();
+  assert.equal(fine.ok, true, fine.problem);
+  assert.equal(fine.checks.find((c) => c.name === "test").known, true);
+  fs.writeFileSync(path.join(own, "bad-b"), "");
+  const bad = await look();
+  assert.equal(bad.ok, false);
+  assert.match(bad.problem, /because of this work:\nthe b one\nThe rest failed before/);
+  assert.ok(!git(root, "worktree", "list").includes("before-"), "the copy to compare with is gone");
+});
