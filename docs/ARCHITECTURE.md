@@ -80,7 +80,7 @@ swarm/
 | Checking | `gates` (the project's checks), `venv` (a project's own Python, also in a copy), `narrow` (runs only the test files that reach a change, or that just failed), `slots` (whose turn it is, across all jobs), `halt` (ends the commands of a run that was stopped), `cap` (how many workers a check's test runner may start), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
 | Models | `router` (picks), `providers` (what is usable, quota), `local` (models on the user's own computer), `scores` and `benchmarks` (how good) |
 | Improving MnM | `improve` (the list of problems and wishes, and which of them are the same), `privacy` (the gate before anything becomes public), `scrub` (keys and folders out of a text) |
-| The user's agent | `mention` (the prompt hook: the first time a chat names MnM, load the skill), `hookup` (puts that hook and `/mnm` in, and takes them out) |
+| The user's agent | `extras` (installs Workmaxxing and the fastsh MCP next to MnM), `workmaxxing` (its rules, for every agent of a run), `mention` (the prompt hook: the first time a chat names MnM, load the skill), `hookup` (puts that hook and `/mnm` in, and takes them out) |
 | For the agents | `kit` (the commands), `code` (search), `elsewhere` (the user's other projects, for the Scout), `cite` (papers), `docs` and `packages` (libraries), `web`, `squeeze` (short output), `tools` (downloads) |
 | Basics | `config`, `vault.py` (API keys, kept safe by the operating system; Python 3.9+ standard library, the only Python in MnM), `firstrun` (what is still to set up), `files`, `words`, `scrub` (takes keys and folders out of text that leaves), `shell`, `t3` |
 
