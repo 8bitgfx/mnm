@@ -4,15 +4,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { home } from "./config.mjs";
+import { openLog } from "./logged.mjs";
 
 const xml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const desktopArg = (s) => `"${String(s).replace(/([\\"`$])/g, "\\$1")}"`;
 const cmdQuote = (s) => `"${String(s).replace(/"/g, '""')}"`;
 
-/** Builds the cmd.exe line that appends stdout and stderr to `log` with no lost startup errors. */
+/** The Windows command line that runs a script, with what it says and its startup errors in `log`. */
 export function winCommand(node, args, log) {
-  const parts = [node, ...args].map(cmdQuote).join(" ");
-  return log ? `cmd.exe /c "${parts} >> ${cmdQuote(log)} 2>&1"` : `cmd.exe /c "${parts}"`;
+  return [node, ...(log ? [path.join(import.meta.dirname, "logged.mjs"), log] : []), ...args].map(cmdQuote).join(" ");
 }
 
 /**
@@ -40,7 +40,7 @@ export function spawnDetached(node, args, { cwd = home(), log, platform = proces
       // Fall through to Node's detached spawn if WMI/CIM is disabled by policy.
     }
   }
-  const fd = log ? fs.openSync(log, fs.existsSync(log) && fs.statSync(log).size > 256 * 1024 ? "w" : "a") : "ignore";
+  const fd = log ? openLog(log) : "ignore";
   try {
     const child = spawn(node, args, { cwd, detached: true, stdio: ["ignore", fd, fd], windowsHide: true });
     child.unref();

@@ -7,9 +7,20 @@ import { installService, removeService, renderService, serviceInstalled, spawnDe
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "mnm-svc-"));
 
-test("winCommand quotes paths and appends stdout and stderr to the log", () => {
+test("winCommand quotes paths and keeps what is said in the log", () => {
   const cmd = winCommand("C:\\Program Files\\nodejs\\node.exe", ["C:\\Users\\a b\\server.mjs", "--port", "47821"], "C:\\Users\\a b\\server.log");
-  assert.equal(cmd, 'cmd.exe /c ""C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\a b\\server.mjs" "--port" "47821" >> "C:\\Users\\a b\\server.log" 2>&1"');
+  assert.equal(cmd, `"C:\\Program Files\\nodejs\\node.exe" "${path.resolve(import.meta.dirname, "../mnm/logged.mjs")}" "C:\\Users\\a b\\server.log" "C:\\Users\\a b\\server.mjs" "--port" "47821"`);
+});
+
+test("a background job and the next one can write to the log it was started with", async () => {
+  const dir = tmp(), log = path.join(dir, "a b.log"), script = path.join(dir, "job.mjs");
+  fs.writeFileSync(script, `import fs from "node:fs"; console.log("said " + process.argv[2]); fs.appendFileSync(${JSON.stringify(log)}, "wrote " + process.argv[2] + "\\n"); setTimeout(() => {}, 1500); process.on("exit", () => console.error("end " + process.argv[2]));`);
+  for (const n of ["1", "2"]) spawnDetached(process.execPath, [script, n], { cwd: dir, log });
+  const all = ["said 1", "wrote 1", "end 1", "said 2", "wrote 2", "end 2"], text = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "");
+  for (const until = Date.now() + 30000; Date.now() < until && !all.every((l) => text().includes(l)); ) await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(all.filter((l) => !text().includes(l)), []);
+  await new Promise((r) => setTimeout(r, 500));
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 test("spawnDetached on win32 uses Win32_Process.Create with hidden window and env vars", () => {
@@ -27,7 +38,7 @@ test("spawnDetached on win32 uses Win32_Process.Create with hidden window and en
     assert.match(got.args.at(-1), /Win32_Process/);
     assert.match(got.args.at(-1), /ShowWindow = \[uint16\]0/);
     assert.equal(got.opts.env.MNM_DETACH_CWD, dir);
-    assert.match(got.opts.env.MNM_DETACH_CMD, /--port" "47821" >>/);
+    assert.match(got.opts.env.MNM_DETACH_CMD, /logged\.mjs" "[^"]*server\.log" .*--port" "47821"$/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
