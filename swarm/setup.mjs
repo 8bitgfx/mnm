@@ -12,6 +12,7 @@ import { jsonLines, readJson, readText } from "./mnm/files.mjs";
 import { all as improvements } from "./mnm/improve.mjs";
 import { runFile } from "./mnm/runs.mjs";
 import { hookUp, unhook } from "./mnm/hookup.mjs";
+import { shared } from "./panel/t3/shared.mjs";
 import { installService, removeService, spawnDetached } from "./mnm/service.mjs";
 import { t3Async, workflowsOn } from "./mnm/t3.mjs";
 import { getTools } from "./mnm/tools.mjs";
@@ -102,6 +103,7 @@ function fingerprint(dir) {
     const files = fs.statSync(at).isDirectory() ? fs.readdirSync(at).sort().map((f) => path.join(at, f)) : [at];
     for (const f of files) hash.update(path.basename(f)).update(fs.readFileSync(f));
   }
+  for (const f of shared(path.join(dir, "src"))) hash.update(f).update(fs.readFileSync(path.join(dir, "../mnm", f)));
   return hash.digest("hex").slice(0, 16);
 }
 
@@ -149,9 +151,9 @@ export function build({ version, t3code, into, exec }) {
   const work = at("t3-panel"); // a copy, because npx may clean up the folder this runs from. Its node_modules are kept
   for (const f of ["src", "t3"]) fs.rmSync(path.join(work, f), { recursive: true, force: true });
   for (const f of ["src", "t3", "package.json", "package-lock.json"]) fs.cpSync(path.join(panel, f), path.join(work, f), { recursive: true });
-  // The panel shares the headline rules with the swarm (src/lead.ts); they come along beside it.
+  // What the panel shares with the swarm comes along beside it.
   fs.mkdirSync(path.join(work, "mnm"), { recursive: true });
-  for (const f of ["outcome.mjs", "outcome.d.mts"]) fs.copyFileSync(path.join(panel, "../mnm", f), path.join(work, "mnm", f));
+  for (const f of shared(path.join(panel, "src"))) fs.copyFileSync(path.join(panel, "../mnm", f), path.join(work, "mnm", f));
   run("npm ci --ignore-scripts --no-audit --no-fund", work);
   fs.rmSync(into, { recursive: true, force: true });
   run(`node "${path.join(work, "t3/build.mjs")}" "${t3code}" "${into}"`);

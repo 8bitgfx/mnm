@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { bringAlong } from "./shared.mjs";
 
 const web = path.join(process.argv[2] ?? "", "apps/web/src");
 const layout = path.join(web, "components/AppSidebarLayout.tsx");
@@ -12,12 +13,10 @@ const to = path.join(web, "mnm");
 fs.rmSync(to, { recursive: true, force: true });
 fs.cpSync(path.join(here, "../src"), to, { recursive: true, filter: (f) => !f.endsWith("main.tsx") });
 fs.copyFileSync(path.join(here, "T3Mount.tsx"), path.join(to, "T3Mount.tsx"));
-// lead.ts imports the one copy of the headline rules from swarm/mnm; T3 Code gets it beside the panel.
-// In the repo the rules are in swarm/mnm; in setup's copy of the panel they are in its own mnm folder.
+// The panel shares a few files with the swarm. In the repo they are in swarm/mnm; in setup's copy of the panel in its own mnm folder.
 const rules = [path.join(here, "../../mnm"), path.join(here, "../mnm")].find((d) => fs.existsSync(path.join(d, "outcome.mjs")));
 if (!rules) throw new Error("outcome.mjs is missing next to the panel");
-for (const f of ["outcome.mjs", "outcome.d.mts"]) fs.copyFileSync(path.join(rules, f), path.join(to, f));
-fs.writeFileSync(path.join(to, "lead.ts"), fs.readFileSync(path.join(to, "lead.ts"), "utf8").replace("../../mnm/outcome.mjs", "./outcome.mjs"));
+bringAlong(to, rules);
 // Where setup keeps MnM itself. Forward slashes and double quotes work in PowerShell, cmd, bash and zsh.
 const cli = path.join(process.env.MNM_HOME || path.join(os.homedir(), ".mnm"), "app/swarm/cli.mjs").replace(/\\/g, "/");
 fs.writeFileSync(path.join(to, "command.ts"), `export const COMMAND = ${JSON.stringify(`node "${cli}" ui --background`)};\n`);
