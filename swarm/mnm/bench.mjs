@@ -1,70 +1,161 @@
-// Empirical swarm benchmark & ablation analyzer over real run logs and model scoreboard data (no API calls).
+// `mnm swarm bench`: what the user's own run logs say worked, took the time and was wasted, and what to change. No AI, no network.
+// Nothing it returns holds a goal, code or folder: only counts, times and model names.
 import fs from "node:fs";
 import path from "node:path";
 import { home } from "./config.mjs";
 import { jsonLines, readText } from "./files.mjs";
 import { wilsonBounds } from "./router.mjs";
 import { tookOf } from "./runs.mjs";
+import { hasIdea } from "./wildcard.mjs";
+
+export const FEW = 5; // finished runs, under which nothing is concluded
+const SEEN = 8; // times a step must have run before it is called rarely useful
+const RARELY = 0.1;
 
 const round1 = (n) => Math.round(n * 10) / 10;
-const percentile = (xs, p) => {
-  if (!xs.length) return 0;
-  const sorted = [...xs].sort((a, b) => a - b);
-  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+const sum = (xs) => xs.reduce((a, x) => a + x, 0);
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b), mid = Math.floor(s.length / 2);
+  return !s.length ? 0 : s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
+/** Nearest rank: the smallest value that `p` of them don't go over. */
+const percentile = (xs, p) => [...xs].sort((a, b) => a - b)[Math.max(0, Math.ceil(xs.length * p) - 1)] ?? 0;
+/** Attempts at a score are a contest: "failed" there only means another one won. */
+const attempt = (e) => e.lane === "council" && /^try /.test(e.job ?? "");
+const isBuildCheck = (g) => !String(g.name ?? "").startsWith("claims ");
 
-/** Summarizes a single run's event array: duration, phase breakdown, job retry waste, gates, and role contributions. */
+/**
+ * Each try at a job ends "done" or "failed", and its `seconds` count from the start of that try, "retrying" ones too.
+ * So the time lost to a failed check is what came after the first one, and all of a try that failed.
+ */
+function jobsOf(events) {
+  const open = new Map(), jobs = new Map(), tries = [];
+  let retries = 0, fixing = 0, nothing = 0;
+  for (const e of events) {
+    if (e?.type !== "job" || attempt(e)) continue;
+    const key = e.job ?? e.label, seconds = Number(e.seconds) || 0;
+    if (e.state === "retrying") { retries++; if (!open.has(key)) open.set(key, seconds); }
+    if (e.state !== "done" && e.state !== "failed") continue;
+    const first = open.get(key);
+    open.delete(key);
+    if (e.state === "failed") nothing += seconds;
+    else if (first !== undefined) fixing += Math.max(0, seconds - first);
+    const job = jobs.get(key) ?? { failed: 0, ok: false };
+    job.ok = e.state === "done";
+    if (!job.ok) job.failed++;
+    jobs.set(key, job);
+    // Who takes over after a failure gets the jobs that somebody else couldn't do, so that says little about who is better.
+    tries.push({ model: e.model, ok: job.ok, minutes: seconds / 60, difficulty: e.difficulty ?? "medium", again: job.failed > (job.ok ? 0 : 1) });
+  }
+  const all = [...jobs.values()], failed = tries.filter((t) => !t.ok).length;
+  return {
+    counts: { done: tries.length - failed, retries, failed, retryMinutes: round1((fixing + nothing) / 60) },
+    tasks: { total: all.length, secondTry: all.filter((j) => j.failed).length, lost: all.filter((j) => !j.ok).length },
+    tries,
+  };
+}
+
+/** Minutes during which `pairs` of [from, to] were open, counted once where they overlap. */
+function covered(pairs) {
+  let total = 0, upTo = -Infinity;
+  for (const [from, to] of pairs.sort((a, b) => a[0] - b[0])) {
+    if (to > upTo) total += to - Math.max(from, upTo);
+    upTo = Math.max(upTo, to);
+  }
+  return round1(total / 60000);
+}
+
+/** Minutes somebody waited for a provider's limit, or for the user's answer. */
+function waited(events, endMs) {
+  const limit = [], user = new Map(), answered = [];
+  let since = null;
+  for (const e of events) {
+    const at = Date.parse(e?.at);
+    if (e?.type === "wait" && e.state === "waiting") since ??= at;
+    else if (e?.type === "wait" && since !== null) { limit.push([since, at]); since = null; }
+    if (e?.type !== "question") continue;
+    if (e.state === "open") user.set(e.id, at);
+    else if (user.has(e.id)) { answered.push([user.get(e.id), at]); user.delete(e.id); }
+  }
+  if (since !== null) limit.push([since, endMs]);
+  return { limit: covered(limit), user: covered([...answered, ...[...user.values()].map((from) => [from, endMs])]) };
+}
+
+/** How often each extra step ran in this run, and how often it changed something. */
+function stepsOf(events, mode) {
+  const out = {};
+  const add = (name, ran, changed) => { if (ran) out[name] = { ran, changed }; };
+  const of = (type) => events.filter((e) => e?.type === type);
+  const rulings = of("debate").filter((d) => d.from === "Lead"), kept = (who) => rulings.filter((d) => d.to === who && d.stance !== "dispute").length;
+  const points = of("debate").filter((d) => d.from === "Questioner").length;
+  add("questioner", points, Math.min(points, kept("Questioner")));
+  const wild = wildcardOf(events);
+  add("wildcard", ["won", "tie", "lost", "pass", "failed", "taken", "refused"].includes(wild) ? 1 : 0, ["won", "taken"].includes(wild) ? 1 : 0);
+  if (mode !== "build") return out;
+  const checks = of("said").filter((e) => Array.isArray(e.text?.fixes));
+  add("managerCheck", checks.length, checks.filter((e) => e.text.fixes.length).length);
+  const hidden = of("gate").flatMap((g) => g.results ?? []).filter((r) => r.name === "harsh tests");
+  add("hiddenTests", hidden.length ? 1 : 0, hidden.some((r) => !r.ok && !r.known) ? 1 : 0);
+  add("review", of("phase").some((e) => e.phase === "review") ? 1 : 0, of("job").some((e) => e.label === "Fix review findings") ? 1 : 0);
+  return out;
+}
+
+/**
+ * What became of the bold alternative. A build compares two results (won, tie, lost). A plan only has a proposal, which the
+ * Lead takes or refuses (taken, refused).
+ */
+function wildcardOf(events) {
+  const said = events.findLast((e) => e?.type === "said" && e.who === "Wildcard");
+  if (!said) return "skipped";
+  const point = events.findLast((e) => e?.type === "debate" && e.from === "Wildcard");
+  if (point) {
+    const contest = /^(Wildcard won|Wildcard tied|Safe build kept)/.exec(point.plain ?? "")?.[1];
+    if (contest) return { "Wildcard won": "won", "Wildcard tied": "tie", "Safe build kept": "lost" }[contest];
+    const ruling = events.findLast((e) => e?.type === "debate" && e.from === "Lead" && e.to === "Wildcard");
+    return ruling ? (ruling.stance === "dispute" ? "refused" : "taken") : "other";
+  }
+  if (said.ok === false) return "failed";
+  return hasIdea(said.text) ? "other" : "pass";
+}
+
+/** One run's event log in numbers, or null when it never started. */
 export function summarizeRun(id, events) {
   const start = events.find((e) => e?.type === "start");
   if (!start) return null;
   const end = events.findLast((e) => e?.type === "end");
-  const startMs = Date.parse(start.at);
-  const endMs = Date.parse(end?.at ?? events.at(-1)?.at ?? start.at);
+  const startMs = Date.parse(start.at), endMs = Date.parse(end?.at ?? events.at(-1)?.at ?? start.at);
   const minutes = Number.isFinite(startMs) && Number.isFinite(endMs) ? Math.max(0, (endMs - startMs) / 60000) : 0;
-  const phases = tookOf(events, endMs);
-  const jobs = events.filter((e) => e?.type === "job");
+  const mode = start.mode ?? "build";
   const gates = events.filter((e) => e?.type === "gate");
-  const said = events.filter((e) => e?.type === "said");
-  const debate = events.filter((e) => e?.type === "debate");
-  const roleCalls = {};
-  for (const s of said) roleCalls[s.who] = (roleCalls[s.who] ?? 0) + 1;
-  const jobDone = jobs.filter((j) => j.state === "done").length;
-  const jobRetries = jobs.filter((j) => j.state === "retrying").length;
-  const jobFailed = jobs.filter((j) => j.state === "failed").length;
-  const retryMinutes = jobs.filter((j) => j.state === "retrying" || j.state === "failed").reduce((s, j) => s + (Number(j.seconds) || 0) / 60, 0);
-  const wildDebate = debate.find((d) => d.from === "Wildcard");
-  const wildSaid = said.find((s) => s.who === "Wildcard");
-  const wildOutcome = !wildSaid ? "skipped"
-    : wildDebate && /Wildcard won/i.test(wildDebate.text) ? "won"
-      : wildDebate && /tied|passed every check/i.test(wildDebate.text) ? "tie"
-        : wildDebate ? "lost"
-          : /\b(pass|passed|passing)\b/i.test(String(wildSaid.plain ?? "")) ? "pass" : "other";
-  const questionerFindings = debate.filter((d) => d.from === "Questioner").length;
+  const { counts, tasks, tries } = jobsOf(events);
+  const checks = gates.filter(isBuildCheck);
+  const repairMinutes = sum(checks.map((g, i) => (!g.ok && checks[i + 1] ? (Date.parse(checks[i + 1].at) - Date.parse(g.at)) / 60000 || 0 : 0)));
   const endSummary = String(end?.summary ?? end?.plain ?? "");
   const cancelled = Boolean(end && !end.ok && (end.outcome === "cancelled" || /\b(cancelled|stopped from the command line|stopped before it was finished\.\s*(?:cancelled|stopped))/i.test(`${end.plain ?? ""} ${endSummary}`)));
-  const lastGate = gates.at(-1);
+  const lastGate = gates.at(-1), left = end?.unfinished ?? [], open = end?.openFindings?.length ?? 0;
   const failureCause = !end || end.ok ? null
     : cancelled ? "cancelled"
       : /no plan:/i.test(endSummary) ? "empty-plan"
-        : lastGate?.ok && !(end.openFindings?.length) && (end.unfinished?.length ?? 0) > 0 ? "stale-unfinished"
-          : lastGate?.ok && (end.openFindings?.length ?? 0) > 0 ? "open-review"
-            : lastGate && !lastGate.ok ? "gate-failed" : "other";
+        : end.outcome && end.outcome !== "completed" ? "crashed"
+          : lastGate && !lastGate.ok ? "gate-failed"
+            : open ? "open-review"
+              // Older versions left a part "unfinished" after a later repair had already made its checks pass.
+              : lastGate && left.length ? (left.every((u) => /### (test|lint|types|build|harsh tests) failed\b/.test(u)) ? "stale-unfinished" : "unfinished")
+                : "other";
   return {
-    id,
-    mode: start.mode ?? "build",
+    id, mode,
     ok: end ? Boolean(end.ok) : null,
-    cancelled,
-    failureCause,
+    cancelled, failureCause,
     finished: Boolean(end),
     size: events.find((e) => e?.type === "phase" && e.size)?.size ?? "unknown",
     minutes: round1(minutes),
-    phases,
-    jobs: { done: jobDone, retries: jobRetries, failed: jobFailed, retryMinutes: round1(retryMinutes) },
-    gates: { total: gates.length, failed: gates.filter((g) => !g.ok).length },
-    said: said.length,
-    roleCalls,
-    wildcard: wildOutcome,
-    questionerFindings,
+    phases: tookOf(events, endMs),
+    jobs: counts, tasks, tries,
+    gates: { total: gates.length, failed: gates.filter((g) => !g.ok).length, repairMinutes: round1(repairMinutes) },
+    waited: waited(events, endMs),
+    steps: stepsOf(events, mode),
+    wildcard: wildcardOf(events),
+    questionerFindings: events.filter((e) => e?.type === "debate" && e.from === "Questioner").length,
   };
 }
 
@@ -96,59 +187,125 @@ export function calibratePrior(rows, candidates = [1, 2, 3, 5, 8, 12, 16, 20]) {
   return { samples: valid.length, bestPrior: best?.prior ?? null, results };
 }
 
-/** Reads every run log in `dir` and returns aggregate metrics plus per-model difficulty-adjusted Wilson confidence bounds. */
-export function analyze({ runsDir = path.join(home(), "runs"), scoreboardFile = path.join(home(), "scoreboard.jsonl"), limit = 100 } = {}) {
-  const runs = [];
-  if (fs.existsSync(runsDir)) {
-    const files = fs.readdirSync(runsDir)
-      .filter((f) => f.endsWith(".jsonl"))
-      .map((f) => ({ name: f, at: fs.statSync(path.join(runsDir, f)).mtimeMs }))
-      .sort((a, b) => b.at - a.at)
-      .slice(0, limit);
-    for (const f of files) {
-      const s = summarizeRun(f.name.replace(/\.jsonl$/, ""), jsonLines(readText(path.join(runsDir, f.name))));
-      if (s) runs.push(s);
+/** The newest `limit` runs that started, of one project when `project` is its folder. */
+function readRuns(runsDir, limit, project) {
+  if (!fs.existsSync(runsDir)) return [];
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+  const want = project && real(project), runs = [];
+  const files = fs.readdirSync(runsDir)
+    .filter((f) => f.endsWith(".jsonl"))
+    .map((f) => ({ name: f, at: fs.statSync(path.join(runsDir, f)).mtimeMs }))
+    .sort((a, b) => b.at - a.at);
+  for (const f of files) {
+    if (runs.length >= limit) break;
+    const events = jsonLines(readText(path.join(runsDir, f.name))), start = events.find((e) => e?.type === "start");
+    if (!start || (want && (!start.project || real(start.project) !== want))) continue;
+    runs.push(summarizeRun(f.name.replace(/\.jsonl$/, ""), events));
+  }
+  return runs;
+}
+
+function ofMode(group) {
+  const completed = group.filter((r) => !r.cancelled), passed = completed.filter((r) => r.ok).length;
+  const phases = {}, failures = {}, wildcard = {};
+  for (const r of group) {
+    for (const [k, v] of Object.entries(r.phases)) (phases[k] ??= []).push(v);
+    if (r.failureCause) failures[r.failureCause] = (failures[r.failureCause] ?? 0) + 1;
+    wildcard[r.wildcard] = (wildcard[r.wildcard] ?? 0) + 1;
+  }
+  const total = (f) => round1(sum(group.map(f)));
+  return {
+    runs: group.length,
+    completedRuns: completed.length,
+    cancelled: group.length - completed.length,
+    passed,
+    passRate: completed.length ? round1((100 * passed) / completed.length) : 0,
+    medianMinutes: round1(median(group.map((r) => r.minutes))),
+    p90Minutes: round1(percentile(group.map((r) => r.minutes), 0.9)),
+    phaseMedian: Object.fromEntries(Object.entries(phases).map(([k, xs]) => [k, round1(median(xs))])),
+    totalJobs: total((r) => r.jobs.done + r.jobs.failed),
+    totalRetries: total((r) => r.jobs.retries),
+    retryMinutes: total((r) => r.jobs.retryMinutes),
+    gatesFailed: total((r) => r.gates.failed),
+    gatesTotal: total((r) => r.gates.total),
+    wildcard,
+    failures,
+    questionerFindings: total((r) => r.questionerFindings),
+  };
+}
+
+/** What all the finished runs spent their time on, and what of it was for nothing. Minutes of side by side work overlap. */
+function totals(done) {
+  const phases = {}, steps = {}, models = {};
+  for (const r of done) {
+    for (const [k, v] of Object.entries(r.phases)) phases[k] = round1((phases[k] ?? 0) + v);
+    for (const [k, v] of Object.entries(r.steps)) {
+      const s = (steps[k] ??= { ran: 0, changed: 0 });
+      s.ran += v.ran; s.changed += v.changed;
+    }
+    for (const t of r.tries) {
+      if (!t.model) continue;
+      if (t.again) continue;
+      const m = (models[`${t.model}|${t.difficulty}`] ??= { model: t.model, difficulty: t.difficulty, n: 0, passed: 0, lostMinutes: 0 });
+      m.n++;
+      if (t.ok) m.passed++;
+      else m.lostMinutes = round1(m.lostMinutes + t.minutes);
     }
   }
-  const done = runs.filter((r) => r.finished);
+  const total = (f) => round1(sum(done.map(f)));
+  return {
+    minutes: total((r) => r.minutes),
+    phases,
+    waste: {
+      tasks: total((r) => r.tasks.total), secondTry: total((r) => r.tasks.secondTry), lost: total((r) => r.tasks.lost),
+      checksSentBack: total((r) => r.jobs.retries), retryMinutes: total((r) => r.jobs.retryMinutes),
+      failedChecks: total((r) => r.gates.failed), repairMinutes: total((r) => r.gates.repairMinutes),
+      limitMinutes: total((r) => r.waited.limit), limitRuns: done.filter((r) => r.waited.limit >= 1).length,
+      userMinutes: total((r) => r.waited.user), userRuns: done.filter((r) => r.waited.user >= 1).length,
+    },
+    steps,
+    tries: Object.values(models),
+  };
+}
+
+/** At most 3 changes, each to a real setting or flag, each only when enough runs show it. Biggest loss of time first. */
+export function suggest({ minutes, waste, steps, tries }) {
+  const out = [], add = (change, because, n, lost = 0) => out.push({ change, because, n, lost });
+  const share = (m) => Math.round((100 * m) / minutes);
+  if (waste.limitRuns >= 2 && waste.limitMinutes >= minutes * 0.15) {
+    add("Switch on another provider under Settings > AIs, so that work goes on when one is at its limit.", `AIs waited for a limit ${share(waste.limitMinutes)}% of the time`, waste.limitRuns, waste.limitMinutes);
+  }
+  if (waste.userRuns >= 2 && waste.userMinutes >= minutes * 0.15) {
+    add("Start jobs you won't watch with --user-away, so nothing waits for an answer.", `runs waited for your answer ${share(waste.userMinutes)}% of the time`, waste.userRuns, waste.userMinutes);
+  }
+  const named = new Set();
+  for (const t of tries) {
+    const same = tries.filter((x) => x !== t && x.difficulty === t.difficulty); // whoever gets the hard jobs fails more often
+    const rest = sum(same.map((x) => x.n)), others = rest ? sum(same.map((x) => x.passed)) / rest : 0;
+    if (!named.has(t.model) && t.n >= 5 && rest >= 5 && wilsonBounds(t.passed, t.n).high < others) {
+      named.add(t.model);
+      add(`Leave ${t.model.slice(t.model.indexOf(":") + 1)} out: --without ${t.model.slice(t.model.indexOf(":") + 1)}, or switch it off under Settings > AIs.`, `it passed ${t.passed} of ${t.n} first tries at ${t.difficulty} jobs, the other models ${Math.round(100 * others)}%`, t.n, t.lostMinutes);
+    }
+  }
+  const rarely = (name) => steps[name]?.ran >= SEEN && steps[name].changed / steps[name].ran < RARELY;
+  if (rarely("wildcard")) add("Turn the Wildcard off: --off wildcard, or \"wildcard\": false in swarm.json.", `its idea was used ${steps.wildcard.changed} of ${steps.wildcard.ran} times`, steps.wildcard.ran);
+  if (rarely("managerCheck")) add("Turn off Check each part in Settings, or --off checks.", `a manager's check asked for a fix ${steps.managerCheck.changed} of ${steps.managerCheck.ran} times`, steps.managerCheck.ran);
+  return out.sort((a, b) => b.lost - a.lost).slice(0, 3).map(({ lost, ...x }) => x);
+}
+
+/**
+ * Reads the newest run logs. `ids` are the runs behind the numbers, for counting their tokens: they are not part of the report.
+ * The record of which models passed (`scoreboard`) doesn't say for which project, so one project has none.
+ */
+export function analyze({ runsDir = path.join(home(), "runs"), scoreboardFile = path.join(home(), "scoreboard.jsonl"), limit = 100, project } = {}) {
+  const runs = readRuns(runsDir, limit, project), done = runs.filter((r) => r.finished), counted = done.filter((r) => !r.cancelled);
   const byMode = {};
   for (const mode of ["plan", "build"]) {
     const group = done.filter((r) => r.mode === mode);
-    if (!group.length) continue;
-    const mins = group.map((r) => r.minutes);
-    const phaseTotals = {};
-    for (const r of group) for (const [k, v] of Object.entries(r.phases)) (phaseTotals[k] ??= []).push(v);
-    const phaseMedian = Object.fromEntries(Object.entries(phaseTotals).map(([k, xs]) => [k, round1(percentile(xs, 0.5))]));
-    const totalJobs = group.reduce((s, r) => s + r.jobs.done + r.jobs.failed, 0);
-    const totalRetries = group.reduce((s, r) => s + r.jobs.retries, 0);
-    const retryMinutes = round1(group.reduce((s, r) => s + r.jobs.retryMinutes, 0));
-    const wildcard = {};
-    for (const r of group) wildcard[r.wildcard] = (wildcard[r.wildcard] ?? 0) + 1;
-    const cancelled = group.filter((r) => r.cancelled).length;
-    const completed = group.filter((r) => !r.cancelled);
-    const failures = {};
-    for (const r of group) if (r.failureCause) failures[r.failureCause] = (failures[r.failureCause] ?? 0) + 1;
-    byMode[mode] = {
-      runs: group.length,
-      completedRuns: completed.length,
-      cancelled,
-      passed: completed.filter((r) => r.ok).length,
-      passRate: completed.length ? round1((100 * completed.filter((r) => r.ok).length) / completed.length) : 0,
-      medianMinutes: round1(percentile(mins, 0.5)),
-      p90Minutes: round1(percentile(mins, 0.9)),
-      phaseMedian,
-      totalJobs,
-      totalRetries,
-      retryMinutes,
-      gatesFailed: group.reduce((s, r) => s + r.gates.failed, 0),
-      gatesTotal: group.reduce((s, r) => s + r.gates.total, 0),
-      wildcard,
-      failures,
-      questionerFindings: group.reduce((s, r) => s + r.questionerFindings, 0),
-    };
+    if (group.length) byMode[mode] = ofMode(group);
   }
   const models = {};
-  for (const row of jsonLines(readText(scoreboardFile))) {
+  for (const row of project ? [] : jsonLines(readText(scoreboardFile))) {
     if (!row?.model || !row?.difficulty) continue;
     const key = `${row.model}|${row.difficulty}`;
     const entry = (models[key] ??= { model: row.model, difficulty: row.difficulty, n: 0, passed: 0, seconds: [] });
@@ -165,10 +322,45 @@ export function analyze({ runsDir = path.join(home(), "runs"), scoreboardFile = 
       n: m.n,
       rate: round1((100 * m.passed) / m.n),
       ci95: [round1(ci.low * 100), round1(ci.high * 100)],
-      medianSeconds: Math.round(percentile(m.seconds, 0.5)),
+      medianSeconds: Math.round(median(m.seconds)),
     };
   }).sort((a, b) => b.n - a.n || b.rate - a.rate);
-  return { totalRuns: runs.length, finishedRuns: done.length, byMode, scoreboard };
+  const all = totals(done), few = counted.length < FEW;
+  const { tries, ...rest } = all;
+  return {
+    totalRuns: runs.length, finishedRuns: done.length, worked: counted.filter((r) => r.ok).length, counted: counted.length, few,
+    ...rest, suggestions: few ? [] : suggest(all), byMode, scoreboard,
+    ids: done.map((r) => r.id),
+  };
+}
+
+/** Who a name in T3 Code stands for, without any of the user's own words: job titles and part names are left out. */
+function roleOf(who, labels) {
+  if (labels.has(who) || /^Attempt /.test(who)) return "workers";
+  if (/ manager$/.test(who)) return "managers";
+  const known = ["Lead", "Questioner", "Wildcard", "Reviewer", "Referee", "Judge", "Scout", "Dispatcher", "Librarian", "Explainer", "Harsh test writer", "Helper"];
+  return known.find((k) => who === k || who.startsWith(`${k} `)) ?? "others";
+}
+
+/** Tokens by role over `ids`, from `spend` (spend.mjs). Null when T3 Code has no count for any of them. */
+export async function tokensByRole(ids, spend, { runsDir = path.join(home(), "runs") } = {}) {
+  const by = new Map();
+  let runs = 0, missing = 0;
+  for (const id of ids) {
+    const s = await spend(id);
+    if (!s?.agents.length) continue;
+    runs++;
+    missing += s.missing;
+    const labels = new Set(jsonLines(readText(path.join(runsDir, `${id}.jsonl`))).filter((e) => e.type === "job").map((e) => e.label));
+    for (const a of s.agents) {
+      const role = roleOf(a.who, labels), r = by.get(role) ?? { role, tokens: 0, usd: 0, priced: true };
+      r.tokens += a.tokens;
+      r.usd += a.usd ?? 0;
+      if (a.usd === null) r.priced = false;
+      by.set(role, r);
+    }
+  }
+  return runs ? { runs, missing, roles: [...by.values()].sort((a, b) => b.tokens - a.tokens) } : null;
 }
 
 /**
@@ -179,8 +371,8 @@ export function errorCorrelation(runEventsList) {
   const byTask = new Map();
   for (const { id, events } of runEventsList ?? []) {
     for (const e of events ?? []) {
-      if (e?.type !== "job" || !e.model || (e.state !== "done" && e.state !== "failed")) continue;
-      const taskKey = `${id}:${e.label || e.job}`;
+      if (e?.type !== "job" || attempt(e) || !e.model || (e.state !== "done" && e.state !== "failed")) continue;
+      const taskKey = `${id}:${e.job || e.label}`;
       const outcomes = byTask.get(taskKey) ?? new Map();
       outcomes.set(e.model, e.state === "done");
       byTask.set(taskKey, outcomes);
@@ -211,22 +403,56 @@ export function errorCorrelation(runEventsList) {
   })).sort((a, b) => b.overlap - a.overlap || b.sharedFailRate - a.sharedFailRate);
 }
 
-/** Human-readable report for terminal output. */
-export function formatReport(report) {
-  const lines = [`MnM Benchmark (${report.finishedRuns}/${report.totalRuns} finished runs)`];
-  for (const [mode, m] of Object.entries(report.byMode)) {
+const STEPS = {
+  questioner: ["Questioner", "points changed the plan"], wildcard: ["Wildcard", "ideas used"], managerCheck: ["Managers' check", "checks asked for a fix"],
+  hiddenTests: ["Hidden tests", "runs where they caught something"], review: ["Final review", "runs where it found something to fix"],
+};
+const mins = (m) => (m >= 120 ? `${round1(m / 60)} hours` : `${Math.round(m)} minutes`);
+const many = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const short = (n) => (n < 1000 ? String(n) : n < 999500 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
+
+/** The report in plain words: the answer first, then the detail. `tokens`: what tokensByRole found. */
+export function formatReport(report, tokens = null) {
+  if (!report.totalRuns) return "No runs to look at yet. Start one with: mnm swarm build \"<goal>\" or ask \"<question>\".";
+  const { waste, byMode } = report, stopped = report.finishedRuns - report.counted, going = report.totalRuns - report.finishedRuns;
+  const lines = [
+    `${report.worked} of ${many(report.counted, "run")} worked.${stopped ? ` ${stopped} more stopped by hand.` : ""}${going ? ` ${going} never ended or still going.` : ""}`,
+  ];
+  if (report.few) lines.push(`That is too few to conclude anything: ${FEW} finished runs are needed before MnM suggests a change.`);
+  const time = Object.entries(report.phases).sort((a, b) => b[1] - a[1]), phased = sum(time.map(([, m]) => m));
+  if (phased) lines.push(`\nWhere the time went (${mins(report.minutes)} in all): ${time.map(([k, m]) => `${k} ${Math.round((100 * m) / phased)}%`).join(", ")}.`);
+  lines.push("\nWhat was wasted (work runs side by side, so these overlap):",
+    `- ${waste.secondTry} of ${many(waste.tasks, "job")} needed a stronger model for a second try, ${waste.lost} never worked.`,
+    `- The checks sent work back ${many(waste.checksSentBack, "time")}. Fixing that and failed tries took ${mins(waste.retryMinutes)}.`,
+    `- The joined work failed its checks ${many(waste.failedChecks, "time")}, and repairing it took ${mins(waste.repairMinutes)}.`);
+  if (waste.limitMinutes) lines.push(`- Waiting for a provider's limit: ${mins(waste.limitMinutes)}.`);
+  if (waste.userMinutes) lines.push(`- Waiting for your answer: ${mins(waste.userMinutes)}.`);
+  const steps = Object.entries(report.steps);
+  if (steps.length) lines.push("\nWhich steps changed something:", ...steps.map(([k, s]) => `- ${STEPS[k][0]}: ${s.changed} of ${s.ran} ${STEPS[k][1]}.`));
+  if (!report.few) {
+    lines.push("\nWhat to change:");
+    if (!report.suggestions.length) lines.push("Nothing: these runs don't show a setting that would clearly help.");
+    for (const [i, s] of report.suggestions.entries()) lines.push(`${i + 1}. ${s.change} Because ${s.because} (n=${s.n}).`);
+  }
+  if (tokens) {
+    lines.push(`\nTokens by role (${many(tokens.runs, "run")} counted${tokens.missing ? ", some turns not counted, so more than this" : ""}):`,
+      ...tokens.roles.map((r) => `- ${r.role}: ${short(r.tokens)}${r.priced ? `, $${r.usd.toFixed(2)} at API prices` : ""}`));
+  }
+  lines.push("\nDetail");
+  for (const [mode, m] of Object.entries(byMode)) {
+    const list = (o) => Object.entries(o).map(([k, v]) => `${k}=${v}`).join(", ") || "none";
     lines.push(
-      `\n[${mode}] ${m.passed}/${m.completedRuns} passed (${m.passRate}%, ${m.cancelled} cancelled), median ${m.medianMinutes}m, p90 ${m.p90Minutes}m`,
-      `  phases (median min): ${Object.entries(m.phaseMedian).map(([k, v]) => `${k}=${v}`).join(", ") || "none"}`,
-      `  jobs: ${m.totalJobs} finished, ${m.totalRetries} retries (${m.retryMinutes}m in retries/failures)`,
-      `  gates: ${m.gatesFailed}/${m.gatesTotal} failed`,
-      `  causes: ${Object.entries(m.failures).map(([k, v]) => `${k}=${v}`).join(", ") || "none"}`,
-      `  wildcard: ${Object.entries(m.wildcard).map(([k, v]) => `${k}=${v}`).join(", ")}`,
+      `[${mode}] ${m.passed}/${m.completedRuns} worked (${m.passRate}%, ${m.cancelled} stopped by hand), median ${m.medianMinutes}m, 9 in 10 within ${m.p90Minutes}m`,
+      `  phases (median min): ${list(m.phaseMedian)}`,
+      `  tries: ${m.totalJobs}, checks sent back ${m.totalRetries} (${m.retryMinutes}m lost)`,
+      `  checks of the whole: ${m.gatesFailed}/${m.gatesTotal} failed`,
+      `  why runs didn't work: ${list(m.failures)}`,
+      `  wildcard: ${list(m.wildcard)}`,
       `  questioner findings: ${m.questionerFindings}`,
     );
   }
   if (report.scoreboard.length) {
-    lines.push("\n[scoreboard] (95% Wilson CI)");
+    lines.push("\nJobs passed by model, over all time (95% Wilson CI)");
     for (const s of report.scoreboard) {
       lines.push(`  ${`${s.model}|${s.difficulty}`.padEnd(48)} ${s.passed}/${s.n} (${s.rate}%, CI ${s.ci95[0]}-${s.ci95[1]}%) median=${s.medianSeconds}s`);
     }

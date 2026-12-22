@@ -145,7 +145,7 @@ Commands:
   doctor                                       What works, what doesn't, and what to do about it
   uninstall [--agent <name|all>] [--dry-run]   Take away the old research skill: its copies, hooks and MCP server
   update    [--check]                          Get the newest MnM for T3 Code now (--check only looks)
-  swarm     ask "<question>" | build "<goal>" [--project <folder>] | status | rules | notes | uninstall | ...
+  swarm     check "<claim>" <files> | ask "<question>" | build "<goal>" [--project <folder>] | status | rules | notes | uninstall | ...
                                                The team of AIs in T3 Code. Alone it lists everything
 `;
 

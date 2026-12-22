@@ -1,10 +1,14 @@
 // Takes folders of this computer and anything that looks like a key out of text that is about to leave it.
 import os from "node:os";
 
-const SECRETS = [
-  /-----BEGIN [\s\S]*/g,
+/** What can only be a key, by its shape. */
+const KEYS = [
   /\b(?:sk|pk|rk)[-_][\w-]{16,}/g, /\bgh[pousr]_\w{16,}/g, /\bgithub_pat_\w+/g, /\bglpat-[\w-]+/g, /\bxox[a-z]-[\w-]+/g, /\b(?:hf|npm)_\w{20,}/g,
   /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, /\bAIza[\w-]{30,}/g, /\beyJ[\w-]+\.[\w-]+\.[\w-]*/g,
+];
+const SECRETS = [
+  /-----BEGIN [\s\S]*/g,
+  ...KEYS,
   /\bbearer\s+[\w.~+/=-]{12,}/gi,
   /\b[\w-]*(?:password|passwd|secret|token|api[_-]?key)["']?\s*[:=]\s*["']?[^\s"',;]+/gi,
   /(?<=:\/\/)[^\s/@]+@/g,
@@ -15,6 +19,11 @@ const FOLDERS = [
   /(?<![\w.:/])\/(?:[a-z]\/)?(?:Users|home|root|tmp|var|private|mnt|opt|srv|Volumes)\/[^\s"'`)\]]+/g,
 ];
 const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\\|\//g, "[\\\\/]+");
+
+// A whole private key, or its first line with what follows it. A file that only names that line, such as a reader of keys, stays as it is.
+const PRIVATE = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:[\w+/=\s:,.\\-]{0,20000}?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|(?:(?:\s|\\[nr])*[A-Za-z0-9+/=]{24,})+)/g;
+/** Only what can't be anything but a key. For code that an AI has to judge: there `token = next()` has to stay as it is. */
+export const dropKeys = (text) => [PRIVATE, ...KEYS].reduce((s, re) => s.replace(re, "[removed]"), String(text));
 
 /** `root`: the project's folder, whose files are written relative to it. */
 export function scrub(text, root) {

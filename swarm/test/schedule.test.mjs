@@ -1,14 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createScheduler, globalCap, pickNext, prioritize } from "../mnm/schedule.mjs";
+import { createScheduler, globalCap, pickNext, prioritize, shortOfQuota } from "../mnm/schedule.mjs";
 
-test("globalCap scales with active providers and lanes rather than a fixed magic cap", () => {
-  assert.equal(globalCap({ workers: 3 }, { providers: 1, lanes: 4 }), 3);
-  assert.equal(globalCap({ workers: 3 }, { providers: 2, lanes: 4 }), 6);
-  assert.equal(globalCap({ workers: 3 }, { providers: 4, lanes: 4 }), 12);
+test("globalCap gives every part its workers, also with one provider", () => {
+  assert.equal(globalCap({ workers: 3 }, { providers: 1, lanes: 1 }), 3);
+  assert.equal(globalCap({ workers: 3 }, { providers: 1, lanes: 4 }), 12);
   assert.equal(globalCap({ workers: 3 }, { providers: 4, lanes: 2 }), 6);
-  assert.equal(globalCap({ workers: 3, globalWorkers: 5 }, { providers: 4, lanes: 4 }), 5);
+  assert.equal(globalCap({ workers: 12 }, { providers: 1, lanes: 4 }), 32);
+});
+
+test("globalCap holds back when quota is short, and globalWorkers wins over both", () => {
+  assert.equal(globalCap({ workers: 3 }, { providers: 1, lanes: 4, short: true }), 3);
+  assert.equal(globalCap({ workers: 3 }, { providers: 2, lanes: 4, short: true }), 6);
+  assert.equal(globalCap({ workers: 3 }, { providers: 4, lanes: 2, short: true }), 6);
+  assert.equal(globalCap({ workers: 3, globalWorkers: 5 }, { providers: 4, lanes: 4, short: true }), 5);
   assert.equal(globalCap({ workers: 3, globalWorkers: 99 }, { providers: 4, lanes: 4 }), 32);
+});
+
+test("shortOfQuota only when every AI is running out well before its limit starts over", () => {
+  const ai = (left, ahead = null) => ({ quota: { left, ahead } });
+  assert.equal(shortOfQuota([ai(10), ai(20, 60)]), true);
+  assert.equal(shortOfQuota([ai(10), ai(80)]), false); // one has room
+  assert.equal(shortOfQuota([ai(10), { quota: null }]), false); // no limit reported
+  assert.equal(shortOfQuota([ai(10, 5)]), false); // starts over before that is used up
+  assert.equal(shortOfQuota([]), false);
 });
 
 test("prioritize ranks critical-path and high fan-out tasks ahead of leaf tasks", () => {

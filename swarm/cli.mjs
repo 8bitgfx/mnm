@@ -1,4 +1,4 @@
-// mnm swarm setup | steps | doctor | update | install | uninstall | models | start, ask, build, continue | status, wait, result, tell, stop | notes | improve | ui
+// mnm swarm setup | steps | doctor | update | install | uninstall | models | check | start, ask, build, continue | status, wait, result, tell, stop | notes | bench | improve | ui
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -25,10 +25,11 @@ import { seen } from "./mnm/wake.mjs";
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
 const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
+ | check "<claim>" [<file>...] [--diff [<commit>]] [--each <file>] [--notes <file>] [--project <folder>] [--models a,b] [--off free] [--json]\
  | ask "<question>" | build "<goal>" [--straight] [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate,report] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
  | continue <run> "<what's new>" [--notes <file>] [--wake] [--wait]\
  | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | answer <run> "<what the user said>" | stop <run>\
- | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | improve [list|note|show|fix|send|drop|off|ask] | ui [--port <n>] [--background]`;
+ | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | bench [<folder>] [--last <n>] [--json] | improve [list|note|show|fix|send|drop|off|ask] | ui [--port <n>] [--background]`;
 
 /** Returns what takes it back. */
 async function install() {
@@ -114,6 +115,23 @@ async function start(args, mode) {
   await startable(project).catch((e) => { throw new Error(`Nothing was started. ${project}: ${e.message}${named ? "" : " Name it with --project <folder>."}`); });
   const { run, added } = await launch({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }), ...(wake && { wake }), ...(process.env.T3CODE_THREAD_ID && { thread: process.env.T3CODE_THREAD_ID }) });
   await started(run, { added, wake, waits, notes });
+}
+
+/** Is one thing true? Answered here and now, without a run (check.mjs). */
+async function check(args) {
+  const C = await import("./mnm/check.mjs"), file = take(args, "--notes"), each = take(args, "--each"), root = path.resolve(take(args, "--project") ?? ".");
+  const only = take(args, "--models"), without = take(args, "--without"), off = take(args, "--off"), json = flag(args, "--json");
+  if (off && off !== "free") throw new Error("Nothing was checked. check only knows --off free");
+  const at = args.indexOf("--diff"), next = args[at + 1];
+  // A commit or branch may follow, or else a file: one that is there is a file.
+  const from = at < 0 ? null : next && !next.startsWith("-") && !fs.existsSync(path.resolve(root, next)) && spawnSync("git", ["rev-parse", "--verify", "--quiet", `${next}^{commit}`], { cwd: root, windowsHide: true }).status === 0 ? next : "HEAD";
+  if (at >= 0) args.splice(at, from === next ? 2 : 1);
+  const typo = args.find((a) => /^--?[a-z][\w-]*$/i.test(a));
+  if (typo) throw new Error(`There is no option ${typo}. Nothing was checked. See: ${MNM} --help`);
+  const config = loadConfig();
+  process.exitCode = await C.run({ root, diff: from, json, notes: file ? fs.readFileSync(file, "utf8") : "",
+    claims: each ? C.claimsIn(fs.readFileSync(each, "utf8")) : args.length ? [{ claim: args[0], paths: [] }] : [], paths: each ? args : args.slice(1),
+    config: { ...config, ...(only && { only: commas(only) }), ...(without && { off: [...config.off, ...commas(without)] }), ...(off && { freeModels: false }) } });
 }
 
 /** Says what the team will only read part of. Nothing is cut without a word. */
@@ -203,7 +221,7 @@ async function halt([id]) {
 
 const rootOf = (folder = ".") => {
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: folder, encoding: "utf8", windowsHide: true });
-  if (r.status !== 0) throw new Error(`${path.resolve(folder)} is not a folder in a git project. Name the project: rules <folder>, notes <folder>.`);
+  if (r.status !== 0) throw new Error(`${path.resolve(folder)} is not a folder in a git project. Name the project: rules <folder>, notes <folder>, bench <folder>.`);
   return path.resolve(r.stdout.trim());
 };
 
@@ -243,6 +261,18 @@ async function notes(args) {
   for (const n of book) console.log(`${n.id}  ${N.KINDS[n.kind]}${n.end ? `, ${N.ENDS[n.end]}` : ""}${n.shared ? " (from the repo, unchecked)" : n.proven ? "" : " (unchecked)"}: ${n.text}${n.why ? ` Why: ${n.why}` : ""}`);
   console.log(book.length ? `\n${N.bookFile(root)}` : "No notes yet. Runs write them.");
   if (sharing(root).on) console.log(`Shared in this repo, in ${FOLDER}/`);
+}
+
+/** What the user's own runs say: how many worked, where the time went, what was wasted and what to change. */
+async function bench(args) {
+  const json = flag(args, "--json"), last = take(args, "--last"), limit = last ? Number(last) : 100;
+  if (!Number.isInteger(limit) || limit < 1) throw new Error("--last takes how many runs, such as 20");
+  const typo = args.find((a) => a.startsWith("-"));
+  if (typo) throw new Error(`There is no option ${typo}. See: ${MNM} --help`);
+  const B = await import("./mnm/bench.mjs"), { spend } = await import("./mnm/spend.mjs");
+  const { ids, ...report } = B.analyze({ limit, ...(args[0] && { project: rootOf(args[0]) }) });
+  const tokens = await B.tokensByRole(ids, spend);
+  console.log(json ? JSON.stringify({ holds: "counts, times and model names. No goals, code or folders.", ...report, tokens }, null, 2) : B.formatReport(report, tokens));
 }
 
 /** The panel's server. Says so and stops when one is already running. */
@@ -303,7 +333,7 @@ const COMMANDS = {
     if (args.includes("--background")) try { (await import("./setup.mjs")).catchUp(); } catch {}
   },
   improve: async (args) => (await import("./improve.mjs")).improve(args, { save: (await import("./server.mjs")).saveConfig }),
-  uninstall, tools, models, notes, rules, wait, tell: say, answer: reply, stop: halt,
+  uninstall, tools, models, check, notes, rules, bench, wait, tell: say, answer: reply, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"), continue: goOnWith,
   status: (args) => (args.length ? show(F.status)(args) : console.log(F.overview())), result: (args) => { const full = args.includes("--full"); return show(async (run) => { const text = F.result(run, full) + await used(run, full); seen(run); return text; })(args.filter((a) => a !== "--full")); },
 };
