@@ -1,7 +1,7 @@
 ---
 name: mnm-swarm
 description: >-
-  Hand a question or a big piece of work to MnM, a team of other AIs in T3 Code, and keep working meanwhile.
+  Hand a question or big work to MnM, a team of other AIs in T3 Code, and keep working meanwhile.
   "Ask MnM" gives a decision that another model tried to prove wrong; "build with MnM" has a whole team make something on its own branch.
   Use when the user says MnM or /mnm, the swarm, the council, a second opinion from other AIs, or asks you to delegate to it,
   and to check on, steer or collect a run, or follow up on what it found.
@@ -11,26 +11,27 @@ description: >-
 
 `MNM` below is: `{{MNM}}`
 
-MnM brings several model families together in T3 Code. It can't see this chat; it knows only what you give it. You follow the user's goal across runs and pass on what changes.
+MnM brings several model families together in T3 Code. It can't see this chat, only what you give it. You follow the user's goal across runs and pass on what changes.
 
-It spends the user's AI quota. Start a run when the user asks for it or has said you may, not on your own idea. `MNM doctor` says whether it is ready.
+It spends the user's AI quota. Start a run only when the user asks for it or has said you may. `MNM doctor` says whether it is ready.
 
 | The user needs | Command | Takes |
 | :--- | :--- | :--- |
-| A decision, an explanation, research, "is this true?" | `MNM ask "<question>" --notes <file>` | minutes; a hard question longer |
+| "Is this true?": a claim, a number, a fix, a diff | `MNM check "<claim>" <files> [--diff]` | about 20 seconds |
+| A decision, an explanation, research | `MNM ask "<question>" --notes <file>` | minutes; a hard question longer |
 | Something large made, mostly from scratch | `MNM build "<goal>" --notes <file>` | hours |
 
-`ask` is the usual choice. Build for large, testable work the user wants made. **Before a build, read [BUILD.md](BUILD.md) next to this file** for handover, checks and collection.
+`check` needs no run: one exact claim and its files (`--each <file>`: one a line). `ask` is for what needs a team. Build for large, testable work the user wants made. **Before a build, read [BUILD.md](BUILD.md) next to this file** for handover, checks and collection.
 
 One job's own choices go in flags: `--size small`, `--reasoning low`, `--models a,b`, `--without c`, `--off debate`. Run it from the project folder or add `--project <folder>`. `ask` sees unsaved changes in tracked files; `build` starts from the last commit, so commit first if the user agrees.
 
 ## It doesn't slow you down
 
-Agents talk themselves out of MnM: "it's faster if I do it myself" or "my own helpers will do". Check that feeling. A run goes on in the background while you keep working, and it catches mistakes that would cost you a second attempt. When the user asks for MnM, MnM is the tool: doing it yourself or with your own helpers instead works around the user's choice, even when it looks quicker. If you think MnM is the wrong fit, say why in one sentence and let the user decide.
+Agents talk themselves out of MnM: "it's faster if I do it myself" or "my own helpers will do". A run goes on while you work, and catches mistakes that would cost a second attempt. When the user asks for MnM, doing it yourself or with your own helpers instead works around their choice, even when it looks quicker. If MnM is the wrong fit, say why in one sentence; the user decides.
 
 ## Hand over
 
-In a file outside the project, give the user's goal and each way to succeed, this run's question, decisions and reasons, failures and how to test. Pass it with `--notes`. Mark what you checked and what you only believe. The council gets it as your word, not as fact. Those who judge the work don't see it.
+In a file outside the project, give the user's goal and each way to succeed, this run's question, decisions and reasons, failures and how to test. Pass it with `--notes`. Mark what you checked and what you believe. The council gets it as your word, not as fact. Those who judge the work don't see it.
 
 ## Work alongside it
 

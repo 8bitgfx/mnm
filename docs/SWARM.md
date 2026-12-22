@@ -37,6 +37,24 @@ The panel opens with four short steps instead of the empty circle, each with a p
 
 Looking saves nothing: a step is saved when you press Next or change something in it. Skip it whenever you like. Settings > **Set up again** brings it back, or goes on where you stopped. It doesn't come by itself where MnM has been used before.
 
+## Check one thing
+
+`mnm swarm check "The cache never returns an expired entry" src/cache.js` answers in about 20 seconds, in the terminal. It starts no run, makes no branch, and doesn't need T3 Code: Claude Code on your computer is enough. With T3 Code it can also use Codex and OpenCode.
+
+- **How.** A cheap model looks at it twice, once to work it out and once to break it. Each writes a small script that shows it, and the script really runs. Same verdict, with something to show for it? That's the answer. Otherwise one strong model decides, with everything they found.
+- **What it says.** `TRUE`, `FALSE` or `UNCLEAR`, why, the words in your files it rests on, and what it used. Exit code 0: answered, 3: unclear, 1: something wasn't checked. The whole story, scripts too, stays in `~/.mnm/checks` for 30 days.
+- **Say exactly what you mean.** It judges your words as they are: "every file" is false when one odd file is missed.
+
+| | |
+| :--- | :--- |
+| `--diff [<commit>]` | Also what changed since that commit, or since the last one |
+| `--each <file>` | Many claims, one a line, each with files of its own after ` :: `. Four at a time |
+| `--notes <file>` | What you know. It is passed on as your word, not as fact |
+| `--models`, `--without`, `--off free`, `--project` | As for a run |
+| `--json` | Everything, for a program |
+
+**Safe to run.** Files whose name says they may hold a secret are never sent or copied, and neither is what git ignores in a folder you name. The scripts run on Linux only, in bubblewrap: on a copy, without network, and they can't write or see anything else of yours. Windows and macOS have nothing as safe that is always there, so there nothing is run: one strong model reads and decides. That is quicker, costs more, and can't count what is too long to show.
+
 ## Plan or Build
 
 | | Plan (the default) | Build |
@@ -100,6 +118,7 @@ In Claude Code and Codex, setup also adds one small prompt hook: the first time 
 
 | Command | Does |
 | :--- | :--- |
+| `mnm swarm check "<claim>" [<file>...]` | Is one thing true? See [Check one thing](#check-one-thing). |
 | `mnm swarm ask "<question>"`, `build "<goal>"` | Starts. `--notes <file>` hands over what is known (each agent reads up to 60,000 characters of it; past that it is told how much is left out and where the whole file is, and the command says so), `--wait` waits for the outcome, `--wake` sends the agent's T3 Code thread one message with the outcome when it ends: a busy agent reads it between two tool calls (T3 Code's own `auto` delivery, over its WebSocket with a session that lives minutes; where that can't be done it waits in the queue for the next turn), and an agent that already saw the end with `wait` or `result` gets none |
 | `mnm swarm status [<run>]` | Who is at work and what is open |
 | `mnm swarm tell <run> [--to <name>] "<message>"` | Messages everyone, or one of them. After the run ends, only a named AI with a thread can answer. The run stays closed. Each agent reads up to 8,000 characters of a message; a longer one is cut where everyone sees how much is missing, and the command says so |
