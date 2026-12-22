@@ -9,13 +9,13 @@ import { live } from "./live.mjs";
 import { rules } from "../mnm/rules.mjs";
 
 const lead = ({ dir }) => ({ worktree: dir, decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", how: "ran it" }], rejected: [], unsure: [], next: [] });
-const referee = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] });
+const check = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] });
 const agents = {
   ...sized("small", [
     { context: "We found two ways to speed up this page, and your choice sets which one comes first.", question: "Faster at what?", choices: ["Reading", "Writing"] },
     { context: "The two options trade off memory use against startup speed. Pick what matters more to you.", question: "Which matters more here?", choices: ["Lower memory", "Faster startup"] },
   ]),
-  lead, referee,
+  lead, check,
 };
 const OWN = "In my own words", THINK = { mode: "plan" };
 
@@ -36,7 +36,7 @@ const open = (m, wait) => m.until(wait, () => events(m, "question").findLast((e)
 test("answers reach the run under the names the workflow gives, also after a restart, and one that nobody reads is refused", async (t) => {
   const m = await live({ agents });
   t.after(() => m.close());
-  m.held.add("referee");
+  m.held.add("check");
   const dir = project(), { run } = await post(m, "/api/runs", { project: dir, goal: "Which?", options: THINK });
   const answer = (body) => post(m, `/api/runs/${run}/answer`, body), rule = "Never use \"tabs\" here";
   await open(m, "question 1");
@@ -54,8 +54,8 @@ test("answers reach the run under the names the workflow gives, also after a res
   const late = await answer({ wait: "question 2", choice: OWN, reason: rule });
   assert.equal(late.status, 409); assert.match(late.error, /time was up/);
   assert.deepEqual(rules(dir), [], "an answer that was refused leaves no rule behind");
-  await m.until("referee at work", () => m.last().t3?.seen.some((s) => s.name === "referee"));
-  await m.go("referee");
+  await m.until("Checker at work", () => m.last().t3?.seen.some((s) => s.name === "check"));
+  await m.go("check");
   await m.until("the end", () => events(m, "end").length);
   assert.match((await answer({ wait: "question 2", choice: "Lower memory" })).error, /job is over/);
 });
@@ -63,7 +63,7 @@ test("answers reach the run under the names the workflow gives, also after a res
 test("a message says whether an answer follows, and one that nobody answers is still heard", async (t) => {
   const m = await live({ agents, reply: () => { throw new Error("The thread is busy"); } });
   t.after(() => m.close());
-  m.held.add("lead"); m.held.add("referee");
+  m.held.add("lead"); m.held.add("check");
   const { run } = await post(m, "/api/runs", { project: project(), goal: "Which?", options: THINK });
   const say = (text) => post(m, `/api/runs/${run}/tell`, { to: "Lead", text });
   await m.until("the Lead at work", () => events(m, "thinking").some((e) => e.who === "Lead") && m.last().t3?.seen.some((s) => s.name === "lead"));
@@ -82,8 +82,8 @@ test("a message says whether an answer follows, and one that nobody answers is s
   const told = await cli("tell", run, "--to", "Lead", "And C?");
   assert.equal(told.code, 0); assert.match(told.out, /No answer came back. The team still reads/);
 
-  await m.until("referee at work", () => m.last().t3?.seen.some((s) => s.name === "referee"));
-  await m.go("referee");
+  await m.until("Checker at work", () => m.last().t3?.seen.some((s) => s.name === "check"));
+  await m.go("check");
   await m.until("the end", () => events(m, "end").length);
   assert.match((await cli("stop", run)).out, /over already/);
   const before = events(m, "steer").length, late = await cli("tell", run, "Check memory too");

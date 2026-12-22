@@ -19,14 +19,17 @@ export function milestones(run: RunState): Milestone[] {
     state: done ? "done" : now && !run.endedAt ? "now" : "todo",
   });
   const by = (part: Milestone["part"], label: string, who: string) => step(part, label, answered(who), busy(who));
+  // Runs from before 0.3.16 called the Checker a Referee, and a Helper who looks things up a Scout.
+  const named = (now: string, before: string) => (answered(before) || busy(before) ? before : now);
   if (run.mode === "plan") {
+    const helper = named("Helper", "Scout"), checker = named("Checker", "Referee");
     return [
       // With the debate off he never speaks, and the run still has to reach its last step.
       ...(!run.steps.length || run.steps.includes("questions") || answered("Questioner") || busy("Questioner") ? [by("plan", "Question examined", "Questioner")] : []),
-      ...(answered("Scout") || busy("Scout") ? [by("plan", "Existing work looked up", "Scout")] : []),
+      ...(answered(helper) || busy(helper) ? [by("plan", "Existing work looked up", helper)] : []),
       by("plan", "Answer written", "Lead"),
-      by("check", "Tested by another AI", "Referee"),
-      step("check", "Answer settled", run.finished, run.phase === "review" && answered("Referee")),
+      by("check", "Tested by another AI", checker),
+      step("check", "Answer settled", run.finished, run.phase === "review" && answered(checker)),
     ];
   }
   const order = run.steps.length ? run.steps : BUILD;

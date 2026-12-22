@@ -57,7 +57,7 @@ test("with the user away nothing waits for them, the Lead has to say what it too
     ...sized("small", [{ question: "For whom?", choices: ["Me", "All"] }, { question: "Which format?", choices: ["Short", "Detailed"] }]),
     lead: ({ dir }) => ({ ...answer, worktree: dir }),
     settle: ({ dir, brief }) => { settled = brief; return { ...answer, worktree: dir, rulings: [{ n: 1, stance: "refine", text: "Taken as: me." }, { n: 2, stance: "refine", text: "Taken as: short." }] }; },
-    referee: () => ({ verdicts: [{ n: 1, state: "held", how: "tried it" }] }),
+    check: () => ({ verdicts: [{ n: 1, state: "held", how: "tried it" }] }),
   }, { "For whom?": () => { asked = true; return "All"; } }, { config: { mode: "plan" }, options: { away: true }, payload: { wake: "a1-b2" } });
   assert.equal(asked, false); assert.equal(out.ok, true, JSON.stringify(out));
   assert.ok(!names.includes("questioner") && names.includes("vet questions") && names.includes("examine 1"), names.join());
@@ -89,6 +89,6 @@ test("--wake outside a T3 Code thread starts nothing", () => {
 
 test("the chat that started a job is written down, so the panel can show that chat its own jobs", async () => {
   const lead = ({ dir }) => ({ decision: "Use A.", why: "Fast.", claims: [], rejected: [], unsure: [], next: [], worktree: dir });
-  const { events } = await swarm({ ...sized("small"), lead, referee: () => ({ verdicts: [] }) }, {}, { config: { mode: "plan" }, payload: { thread: "chat-7" } });
+  const { events } = await swarm({ ...sized("small"), lead, check: () => ({ verdicts: [] }) }, {}, { config: { mode: "plan" }, payload: { thread: "chat-7" } });
   assert.equal(events.find((e) => e.type === "start").thread, "chat-7");
 });

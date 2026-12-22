@@ -78,6 +78,8 @@ export interface DebateEvent extends Base {
   readonly from: string;
   readonly to: string;
   readonly stance: string;
+  /** Part of the questions that push: it asks for more, and is no objection. */
+  readonly push?: boolean;
   readonly about?: string;
   readonly text?: unknown;
 }
@@ -144,7 +146,7 @@ export interface GateResult {
   readonly failing?: ReadonlyArray<string>;
   /** How many tests passed and failed, where the test runner says so. */
   readonly counts?: { readonly passed: number; readonly failed: number };
-  /** Hidden tests a Judge ruled wrong, so they don't count against the work. */
+  /** Hidden tests the Checker ruled wrong, so they don't count against the work. */
   readonly excused?: ReadonlyArray<string>;
   /** Passed in the round before on the same files, so it didn't run again. */
   readonly reused?: boolean;
@@ -425,8 +427,9 @@ export interface SwarmConfig {
   readonly workers: number;
   readonly askTimeout?: string;
   readonly council?: { readonly debate?: boolean };
+  /** The questions that push. Older servers don't send them. */
+  readonly pushes?: ReadonlyArray<string>;
   readonly harshTests?: boolean;
-  readonly laneReview?: boolean;
   readonly improve?: boolean;
   readonly review?: boolean;
   readonly ask?: boolean;
@@ -503,7 +506,6 @@ export interface RunOptions {
   readonly size?: "small" | "normal" | "large" | undefined;
   readonly council?: { readonly debate: boolean };
   readonly harshTests?: boolean;
-  readonly laneReview?: boolean;
   readonly improve?: boolean;
   readonly review?: boolean;
   readonly ask?: boolean;

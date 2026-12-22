@@ -11,15 +11,15 @@ import { live } from "./live.mjs";
 import { runFile } from "../mnm/runs.mjs";
 
 const lead = ({ dir, brief }) => (/Plan this work/.test(brief)
-  ? { summary: "Adds numbers.", contract: "src/add.js", acceptance: ["works"], lanes: [{ id: "core", title: "Core", goal: "add", manager: "", tasks: [] }] }
+  ? { summary: "Adds numbers.", contract: "src/add.js", acceptance: ["works"], lanes: [{ id: "core", title: "Core", goal: "add", tasks: [] }] }
   : { worktree: dir, decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", how: "ran it" }], rejected: [], unsure: [], next: [] });
-const referee = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] });
+const check = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] });
 const agents = {
   ...sized("small", [
     { context: "We found two ways to speed up this page, and your choice sets which one comes first.", question: "Faster at what?", choices: ["Reading", "Writing"] },
     { context: "The two options trade off memory use against startup speed. Pick what matters more to you.", question: "Which matters more here?", choices: ["Lower memory", "Faster startup"] },
   ]),
-  lead, referee,
+  lead, check,
 };
 const OWN = "In my own words";
 
@@ -89,28 +89,28 @@ click("Build this shows at once and hands the answer over", { slow: 1500 }, asyn
 });
 
 click("talking to somebody: the dots stop, and what goes wrong says why", { reply: (_, text) => { if (text.includes("boom")) throw new Error("The thread is busy"); return "Because it is."; } }, async (m, page, dir) => {
-  m.held.add("referee");
+  m.held.add("check");
   await begin(m, dir);
   await page.says("Faster at what?");
-  await page.click("Referee");
-  await page.type("Message Referee", "Use less memory");
+  await page.click("Checker");
+  await page.type("Message Checker", "Use less memory");
   await page.click("Send");
   await page.says("Use less memory");
   assert.equal(await dots(page), false, "nobody answers while at work");
-  await m.until("Referee at work", () => m.last().t3?.seen.some((s) => s.name === "referee"));
-  await m.go("referee");
+  await m.until("Checker at work", () => m.last().t3?.seen.some((s) => s.name === "check"));
+  await m.go("check");
   await page.says("They answer here");
   assert.equal(await dots(page), false, "nor afterwards");
 
-  await page.type("Message Referee", "Why?");
+  await page.type("Message Checker", "Why?");
   await page.click("Send");
   await page.says("Because it is.");
-  await page.type("Message Referee", "boom");
+  await page.type("Message Checker", "boom");
   await page.click("Send");
   await page.says("No answer came back.");
   assert.equal(await dots(page), false);
 
-  await page.type("Message Referee", "x".repeat(300));
+  await page.type("Message Checker", "x".repeat(300));
   await page.click("Always", { only: "[role=switch]" });
   await page.click("Send");
   await page.sees("A rule can be 240 characters long");
@@ -207,7 +207,7 @@ click("a narrow panel: the price stays on one line, and a tap shows who made a m
 
 click("stopping says so, and the goal goes back in the chat for another try", {}, async (m, page, dir) => {
   assert.equal(await page.js(`document.querySelectorAll(".m-panel textarea").length`), 0, "the main page has no box to type in");
-  m.held.add("referee");
+  m.held.add("check");
   await begin(m, dir);
   await page.says("Faster at what?");
   await page.click("More"); await page.click("Stop");
@@ -252,7 +252,7 @@ click("a long list of jobs: an earlier one opens from the history, and the other
   // Before anybody has said a word, it says who is at work and on what, and for how long.
   written("a-new-run", [{ at: new Date(Date.now() - 300000).toISOString(), type: "start", mode: "plan", goal: "A new one" }, { at: at(0), type: "thinking", who: "Questioner" }]);
   await page.click("A new one", { only: ".m-jobs button" });
-  await page.says("Asks if this is the right question");
+  await page.says("Asks what the plan rests on, and comes back when repairs go in circles");
   await page.says("1 AI working · 5 min");
   for (const id of ["an-earlier-run", "a-later-run", "a-new-run"]) fs.rmSync(runFile(id));
 });

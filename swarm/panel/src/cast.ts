@@ -5,8 +5,8 @@ import { PARTS } from "./seats";
 import type { ModelsResponse } from "./types";
 
 /**
- * "stopped" was still at work when the run ended. A "ghost" is a planned job nobody has started, a "part" a piece of the build that has no
- * manager of its own (yet), and "waiting" somebody with a role who will take part but hasn't started.
+ * "stopped" was still at work when the run ended. A "ghost" is a planned job nobody has started, a "part" a piece of the build (only runs
+ * from before 0.3.16 had a manager who led one), and "waiting" somebody with a role who will take part but hasn't started.
  */
 export type OrbState = "ghost" | "part" | "waiting" | "stopped" | JobStatus;
 export interface Orb {
@@ -37,12 +37,16 @@ export interface Orb {
 export const ALONE = { boss: null, nth: 0, lane: null, quiet: false } as const;
 
 const ROLE: Record<string, string> = {
-  Questioner: "Asks if this is the right question",
+  Questioner: "Asks what the plan rests on, and comes back when repairs go in circles",
   Dispatcher: "Sizes up the job",
-  Scout: "Finds what already exists: your own work, open source, papers and proven maths",
+  Helper: "Finds what already exists: your own work, open source, papers and proven maths",
   Lead: "Makes the plan and settles it",
-  Wildcard: "Proposes and tries a bold alternative",
+  Wildcard: "Proposes a bold alternative",
+  Checker: "Built none of it. Writes the hidden tests, rules on failures and reviews the result",
   Librarian: "Sums up long files, so nobody has to read them again",
+  // From here on: names that only runs from before 0.3.16 have.
+  Scout: "Finds what already exists: your own work, open source, papers and proven maths",
+  Aristotle: "Looks for the pattern behind a claim",
   Reviewer: "Looks for bugs",
   Referee: "Catches what is false",
   Judge: "Decides whether the code or the test is wrong",
@@ -87,11 +91,14 @@ export interface Talk {
   readonly from: string;
   readonly to: string;
 }
-/** The Questioner and the Lead go back and forth about the draft. Who just spoke, and who is thinking about it. */
+/** The Questioner talks with the Lead about the draft, and with the Checker when repairs go in circles. Who just spoke, and who is thinking about it. */
 export function talking(run: RunState): Talk | null {
   if (run.endedAt) return null;
-  if (run.thinking.some((t) => t.who === "Lead" && /^answer \d/.test(t.step ?? ""))) return { from: "Questioner", to: "Lead" };
-  return run.thinking.some((t) => t.who === "Questioner" && /^examine \d/.test(t.step ?? "")) ? { from: "Lead", to: "Questioner" } : null;
+  const at = (who: string, step: RegExp) => run.thinking.some((t) => t.who === who && step.test(t.step ?? ""));
+  if (at("Lead", /^answer \d/)) return { from: "Questioner", to: "Lead" };
+  if (at("Checker", /^stuck answer /)) return { from: "Questioner", to: "Checker" };
+  if (at("Questioner", /^examine \d/)) return { from: "Lead", to: "Questioner" };
+  return at("Questioner", /^stuck /) ? { from: "Checker", to: "Questioner" } : null;
 }
 
 /** Everyone who has spoken or is thinking, newest word each. */
@@ -135,7 +142,7 @@ export function speakers(run: RunState): Orb[] {
   return [...all.values()];
 }
 
-/** Not an AI: it holds the place of a manager, and the name of the part. */
+/** Not an AI: it holds the name of the part, with who builds it under it. */
 const part = (key: string, name: string, lane: number | null): Orb => ({
   ...ALONE,
   key,
@@ -184,9 +191,9 @@ export function cast(run: RunState, models: ModelsResponse | null): Orb[] {
     const base = s.key.replace(/ \d+$/, "");
     const known = run.lanes.findIndex((l) => l.id === laneOf(s.key, run));
     const lane = !isManager(s.key) ? null : known >= 0 ? known : managers++;
-    if (base === "Helper" || (lane !== null && lane >= PARTS)) later.push(() => join("Lead", s));
+    if (/^Helper \d/.test(s.key) || (lane !== null && lane >= PARTS)) later.push(() => join("Lead", s));
     else if (bosses.has(base)) later.push(() => join(base, s));
-    // The first of several reviewers sits in the Reviewer's seat, the others by them.
+    // The first of several with one name sits in that seat, the others by them.
     else bosses.set(base, { ...s, lane });
   }
   // Who will come takes their seat from the start. Once the run is over, who never came isn't shown.

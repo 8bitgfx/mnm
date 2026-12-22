@@ -16,7 +16,7 @@ function slow(ms, witness, go = "") {
   git(dir, "add", "-A"); git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "slow");
   return dir;
 }
-const lane = (id, tasks) => ({ id, title: id, goal: `build ${id}`, manager: "", tasks });
+const lane = (id, tasks) => ({ id, title: id, goal: `build ${id}`, tasks });
 const twoParts = () => ({ summary: "Two parts.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes: [lane("core", [task("add"), task("more", { needs: ["add"] })]), lane("docs", [])] });
 const work = ({ name, dir }) => {
   if (!name.includes("more")) write(dir, "src/add.js", "export const add = (a, b) => a + b;\n");
@@ -24,19 +24,19 @@ const work = ({ name, dir }) => {
   return { worktree: dir, summary: "done" };
 };
 
-test("straight to build: no questions, no managers, one strong worker for the whole plan, and the checks and a review stay", async () => {
-  const over = { ...sized("normal", [{ question: "Round?", choices: ["No", "Yes"] }]), lead: twoParts, manager: () => ({ tasks: [task("readme", { files: ["README.md"] })] }), work, "2-docs": ({ dir }) => { write(dir, "README.md", "add\n"); return { worktree: dir, summary: "docs" }; } };
+test("straight to build: no questions, one strong worker for the whole plan, and the checks and a review stay", async () => {
+  const over = { ...sized("normal", [{ question: "Round?", choices: ["No", "Yes"] }]), lead: twoParts, work, "2-docs": ({ dir }) => { write(dir, "README.md", "add\n"); return { worktree: dir, summary: "docs" }; } };
   const usual = await swarm(over, { "Round?": "No" });
   const straight = await swarm(over, {}, { options: { straight: true } });
   assert.equal(usual.out.ok, true, JSON.stringify(usual.out));
   assert.equal(straight.out.ok, true, JSON.stringify(straight.out));
-  // Nobody asks, sizes, debates, manages or reads ahead; the Lead plans and one worker builds it all.
-  for (const n of ["questioner", "vet questions", "dispatcher", "scout", "examine 1", "settle", "manager 2-docs", "lane check 1-core", "referee"]) assert.ok(!straight.names.includes(n), n);
+  // Nobody asks, sizes, debates or reads ahead; the Lead plans and one worker builds it all.
+  for (const n of ["questioner", "vet questions", "dispatcher", "look up", "examine 1", "settle", "wildcard", "2-docs"]) assert.ok(!straight.names.includes(n), n);
   assert.deepEqual(straight.names.filter((n) => /^\d-/.test(n)), ["1-all all 0"]);
   const brief = straight.t3.seen.find((s) => s.name === "1-all all 0").brief;
   assert.match(brief, /1\. add: write add\n2\. more: write more\n3\. docs: build docs/);
   assert.match(straight.t3.seen.find((s) => s.name === "lead").brief, /straight to building/);
-  // What is checked stays: the project's checks with the hidden tests, and a reviewer from another family than the Lead.
+  // What is checked stays: the project's checks with the hidden tests, and a Checker from another family than the Lead.
   assert.ok(straight.names.includes("breaker") && straight.names.includes("reviewer"));
   assert.ok(straight.events.some((e) => e.type === "gate" && e.ok && e.results.some((r) => r.name === "harsh tests" && r.ok)));
   const start = straight.events.find((e) => e.type === "start");

@@ -82,7 +82,7 @@ function Row({ c }: { c: Check }) {
           ) : null}
           {c.excused.length ? (
             <>
-              <p>A Judge ruled these hidden tests wrong, so they didn't count:</p>
+              <p>The Checker ruled these hidden tests wrong, so they didn't count:</p>
               <Names all={c.excused} />
             </>
           ) : null}

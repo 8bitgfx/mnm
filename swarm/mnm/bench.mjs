@@ -5,7 +5,7 @@ import path from "node:path";
 import { home } from "./config.mjs";
 import { jsonLines, readText } from "./files.mjs";
 import { wilsonBounds } from "./router.mjs";
-import { tookOf } from "./runs.mjs";
+import { asleep, tookOf } from "./runs.mjs";
 import { hasIdea } from "./wildcard.mjs";
 
 export const FEW = 5; // finished runs, under which nothing is concluded
@@ -86,23 +86,33 @@ function stepsOf(events, mode) {
   const out = {};
   const add = (name, ran, changed) => { if (ran) out[name] = { ran, changed }; };
   const of = (type) => events.filter((e) => e?.type === type);
-  const rulings = of("debate").filter((d) => d.from === "Lead"), kept = (who) => rulings.filter((d) => d.to === who && d.stance !== "dispute").length;
-  const points = of("debate").filter((d) => d.from === "Questioner").length;
+  const all = of("debate").filter((d) => d.from === "Lead"), rulings = all.filter((d) => !d.push), kept = (who) => rulings.filter((d) => d.to === who && d.stance !== "dispute").length;
+  const points = of("debate").filter((d) => d.from === "Questioner" && d.to !== "Checker" && !d.push).length;
   add("questioner", points, Math.min(points, kept("Questioner")));
+  const pushed = all.filter((d) => d.push);
+  add("pushes", pushed.length, pushed.filter((d) => d.stance !== "dispute").length);
   const wild = wildcardOf(events);
   add("wildcard", ["won", "tie", "lost", "pass", "failed", "taken", "refused"].includes(wild) ? 1 : 0, ["won", "taken"].includes(wild) ? 1 : 0);
   if (mode !== "build") return out;
   const checks = of("said").filter((e) => Array.isArray(e.text?.fixes));
   add("managerCheck", checks.length, checks.filter((e) => e.text.fixes.length).length);
-  const hidden = of("gate").flatMap((g) => g.results ?? []).filter((r) => r.name === "harsh tests");
-  add("hiddenTests", hidden.length ? 1 : 0, hidden.some((r) => !r.ok && !r.known) ? 1 : 0);
+  // A hidden test that fails proves nothing yet: most were wrong themselves. It caught something when whoever ruled on it blamed the work.
+  let failing = false, caught = false;
+  for (const e of events) {
+    if (e?.type === "gate") failing = (e.results ?? []).some((r) => r.name === "harsh tests" && !r.ok && !r.known);
+    if (e?.type === "said" && Array.isArray(e.text?.wrongTests) && failing && e.text.broken?.length) caught = true;
+  }
+  add("hiddenTests", of("gate").some((g) => (g.results ?? []).some((r) => r.name === "harsh tests")) ? 1 : 0, caught ? 1 : 0);
+  // How often the Questioner came back because repairs went in circles, and whether the checks passed after that.
+  const back = events.findIndex((e) => e?.type === "debate" && e.from === "Questioner" && e.to === "Checker");
+  add("rethink", back >= 0 ? 1 : 0, back >= 0 && events.slice(back).some((e) => e?.type === "gate" && e.ok) ? 1 : 0);
   add("review", of("phase").some((e) => e.phase === "review") ? 1 : 0, of("job").some((e) => e.label === "Fix review findings") ? 1 : 0);
   return out;
 }
 
 /**
- * What became of the bold alternative. A build compares two results (won, tie, lost). A plan only has a proposal, which the
- * Lead takes or refuses (taken, refused).
+ * What became of the bold alternative: a proposal that the Lead takes or refuses (taken, refused). Builds before 0.3.16 made
+ * two results and compared them (won, tie, lost).
  */
 function wildcardOf(events) {
   const said = events.findLast((e) => e?.type === "said" && e.who === "Wildcard");
@@ -124,7 +134,8 @@ export function summarizeRun(id, events) {
   if (!start) return null;
   const end = events.findLast((e) => e?.type === "end");
   const startMs = Date.parse(start.at), endMs = Date.parse(end?.at ?? events.at(-1)?.at ?? start.at);
-  const minutes = Number.isFinite(startMs) && Number.isFinite(endMs) ? Math.max(0, (endMs - startMs) / 60000) : 0;
+  const napped = asleep(events).reduce((n, [a, b]) => n + b - a, 0);
+  const minutes = Number.isFinite(startMs) && Number.isFinite(endMs) ? Math.max(0, (endMs - startMs - napped) / 60000) : 0;
   const mode = start.mode ?? "build";
   const gates = events.filter((e) => e?.type === "gate");
   const { counts, tasks, tries } = jobsOf(events);
@@ -289,7 +300,6 @@ export function suggest({ minutes, waste, steps, tries }) {
   }
   const rarely = (name) => steps[name]?.ran >= SEEN && steps[name].changed / steps[name].ran < RARELY;
   if (rarely("wildcard")) add("Turn the Wildcard off: --off wildcard, or \"wildcard\": false in swarm.json.", `its idea was used ${steps.wildcard.changed} of ${steps.wildcard.ran} times`, steps.wildcard.ran);
-  if (rarely("managerCheck")) add("Turn off Check each part in Settings, or --off checks.", `a manager's check asked for a fix ${steps.managerCheck.changed} of ${steps.managerCheck.ran} times`, steps.managerCheck.ran);
   return out.sort((a, b) => b.lost - a.lost).slice(0, 3).map(({ lost, ...x }) => x);
 }
 
@@ -338,7 +348,7 @@ export function analyze({ runsDir = path.join(home(), "runs"), scoreboardFile = 
 function roleOf(who, labels) {
   if (labels.has(who) || /^Attempt /.test(who)) return "workers";
   if (/ manager$/.test(who)) return "managers";
-  const known = ["Lead", "Questioner", "Wildcard", "Reviewer", "Referee", "Judge", "Scout", "Dispatcher", "Librarian", "Explainer", "Harsh test writer", "Helper"];
+  const known = ["Lead", "Questioner", "Checker", "Wildcard", "Reviewer", "Referee", "Judge", "Scout", "Dispatcher", "Librarian", "Explainer", "Harsh test writer", "Helper"];
   return known.find((k) => who === k || who.startsWith(`${k} `)) ?? "others";
 }
 
@@ -404,8 +414,8 @@ export function errorCorrelation(runEventsList) {
 }
 
 const STEPS = {
-  questioner: ["Questioner", "points changed the plan"], wildcard: ["Wildcard", "ideas used"], managerCheck: ["Managers' check", "checks asked for a fix"],
-  hiddenTests: ["Hidden tests", "runs where they caught something"], review: ["Final review", "runs where it found something to fix"],
+  questioner: ["Questioner", "points changed the plan"], pushes: ["Questions that push", "answers changed the plan"], wildcard: ["Wildcard", "ideas used"], managerCheck: ["Managers' check", "checks asked for a fix"], rethink: ["Questioner, back when repairs went in circles", "times the checks passed after it"],
+  hiddenTests: ["Hidden tests", "runs where they caught a real mistake"], review: ["Final review", "runs where it found something to fix"],
 };
 const mins = (m) => (m >= 120 ? `${round1(m / 60)} hours` : `${Math.round(m)} minutes`);
 const many = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;

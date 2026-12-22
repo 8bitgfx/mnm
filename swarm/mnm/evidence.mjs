@@ -1,4 +1,4 @@
-// Evidence fingerprinting and recall: binds cached claim checks and Referee verdicts to claim fields and relevant file contents.
+// Evidence fingerprinting and recall: binds cached claim checks and the Checker's verdicts to claim fields and relevant file contents.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";

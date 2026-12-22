@@ -43,14 +43,14 @@ export function order(tasks) {
 
 /**
  * Straight to build: the whole plan as one lane with one job, for one strong worker. Its steps stay in the order they
- * need each other, and a lane nobody split is one step with its goal. No manager, no hand-over between workers.
+ * need each other, and a lane nobody split is one step with its goal. No hand-over between workers.
  */
 export function together(lanes) {
   const steps = lanes.flatMap((l) => (l.tasks.length ? order(l.tasks).map((t) => `${t.title}: ${t.instructions}`) : [`${l.title}: ${l.goal}`]));
   const files = [...new Set(lanes.flatMap((l) => l.tasks.flatMap((t) => t.files)))];
   const instructions = steps.length > 1 ? `Do all of this, in this order:\n${steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}` : steps[0] ?? "";
   const task = { id: "all", title: lanes.length === 1 && lanes[0].tasks.length === 1 ? lanes[0].tasks[0].title : "The whole plan", instructions, files: files.length ? files : ["what the contract names"], needs: [], difficulty: "hard", model: "" };
-  return [{ id: "all", title: "The work", goal: lanes.map((l) => l.goal).join("; "), manager: "", tasks: [task] }];
+  return [{ id: "all", title: "The work", goal: lanes.map((l) => l.goal).join("; "), tasks: [task] }];
 }
 
 /**
@@ -64,5 +64,3 @@ export function contractOf(plan, decided) {
 
 /** "file:line problem" */
 export const place = (f) => `${f.file}:${f.line} ${f.problem}`;
-/** Two reviewers point at one problem when it is in the same file, a few lines apart at most. */
-export const sameFinding = (a, b) => !a.missing && !b.missing && a.file === b.file && Math.abs(a.line - b.line) <= 3;

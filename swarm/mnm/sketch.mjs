@@ -8,7 +8,8 @@ const lines = (text) => text.split("\n").length;
 /** A few lines: how much code there is and where, and the files the goal names, with their length. Never fails. */
 export async function sketch(dir, goal) {
   try {
-    const all = await listed(dir, () => true), code = new Map(await sources(dir)), folders = new Map();
+    // The settings file is MnM's own, see context.mjs.
+    const all = await listed(dir, (f) => f !== ".claude/settings.local.json"), code = new Map(await sources(dir)), folders = new Map();
     for (const [f, text] of code) {
       const top = f.includes("/") ? `${f.split("/")[0]}/` : "top folder", x = folders.get(top) ?? [0, 0];
       folders.set(top, [x[0] + 1, x[1] + lines(text)]);

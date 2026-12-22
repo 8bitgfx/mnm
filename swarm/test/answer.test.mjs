@@ -12,7 +12,7 @@ import { localFetch, sized, swarm } from "./fake-swarm.mjs";
 test("every question a run asks can be answered from the panel, with a button and in the user's own words", async () => {
   const sent = [], lead = ({ dir }) => ({ decision: "A", why: "w", claims: [], rejected: [], unsure: [], next: [], worktree: dir });
   const { events } = await swarm({
-    ...sized("small", [{ question: "Faster at what?", choices: ["Reading", "Writing"] }, { question: "Which matters more here?", choices: ["Lower memory", "Faster startup"] }]), lead, referee: () => ({ verdicts: [] }),
+    ...sized("small", [{ question: "Faster at what?", choices: ["Reading", "Writing"] }, { question: "Which matters more here?", choices: ["Lower memory", "Faster startup"] }]), lead, check: () => ({ verdicts: [] }),
   }, { "Faster at what?": "Reading", "Which matters more here?": "You decide" }, { config: { mode: "plan" } });
   const asked = events.filter((e) => e.type === "question" && e.state === "open");
   assert.equal(asked.length, 2);
@@ -63,7 +63,7 @@ test("a question stays in the panel, the chat of the agent that started the run 
   const q = { type: "question", id: "question-1", wait: "question 1", title: "Why this one?", choices: ["It is fast", "In my own words", "You decide"], timeout: "10 minutes" };
   // The chat is the user's own: MnM doesn't ask through it.
   const lead = ({ dir }) => ({ decision: "A", why: "w", claims: [], rejected: [], unsure: [], next: [], worktree: dir });
-  await swarm({ ...sized("small", [{ question: "Faster at what?", choices: ["Reading"] }]), lead, referee: () => ({ verdicts: [] }) }, { "Faster at what?": "Reading" }, { config: { mode: "plan" }, payload: { wake: "a1-b2" } });
+  await swarm({ ...sized("small", [{ question: "Faster at what?", choices: ["Reading"] }]), lead, check: () => ({ verdicts: [] }) }, { "Faster at what?": "Reading" }, { config: { mode: "plan" }, payload: { wake: "a1-b2" } });
   const told = fs.readFileSync(path.join(process.env.MNM_HOME, "sent.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.equal(told.length, 1);
   assert.match(told[0][1], /^From MnM, not from the user: run \S+ ended/);

@@ -16,11 +16,11 @@ test("checks that keep failing are repaired another way, told what was tried, as
   const brief = (name) => t3.seen.find((s) => s.name === name).brief;
   assert.doesNotMatch(brief("repair build1 0"), /Already tried/);
   assert.match(brief("repair build2 0"), /Already tried[\s\S]*add is a \+ b \+ 1 Afterwards the same things failed[\s\S]*Find another way[\s\S]*Never make a check easier/);
-  assert.doesNotMatch(brief("judge build2"), /Already tried/); // the Judge only says who is wrong
-  assert.match(brief("judge build1"), /What the user wants[\s\S]*Add numbers/);
-  // The same Judge goes on, on the repaired work, and isn't told the contract again.
-  assert.equal(t3.seen.find((s) => s.name === "judge build2").thread, "judge build1");
-  assert.match(brief("judge build2"), /git checkout -q --detach mnm\//); assert.doesNotMatch(brief("judge build2"), /# Contract/);
+  assert.doesNotMatch(brief("judge build2"), /Already tried/); // the Checker only says who is wrong
+  // Whoever wrote the hidden tests rules on them, on the repaired work, and isn't told the goal and the contract again.
+  for (const x of ["judge build1", "judge build2"]) assert.equal(t3.seen.find((s) => s.name === x).thread, "breaker");
+  assert.doesNotMatch(brief("judge build1"), /What the user wants|# Contract/);
+  assert.match(brief("judge build2"), /git checkout -qf --detach mnm\//); assert.doesNotMatch(brief("judge build2"), /# Contract/);
 });
 
 test("two repairs that change nothing are enough, and then it says so instead of claiming success", async () => {
@@ -46,7 +46,7 @@ test("plan mode: an answer that is still wrong is decided again, until the same 
   const claims = (text) => ({ decision: `Use ${text}.`, why: "w", claims: [{ text, how: "h" }], rejected: [], unsure: [], next: [] });
   const run = (settle) => swarm({
     lead: ({ dir }) => ({ ...claims("A"), worktree: dir }), settle: ({ dir, name }) => ({ ...claims(settle(name)), worktree: dir, rulings: [] }),
-    referee: ({ brief }) => ({ verdicts: [{ n: 1, state: /Use C/.test(brief) ? "held" : "broken", how: "tried it" }] }),
+    check: ({ brief }) => ({ verdicts: [{ n: 1, state: /Use C/.test(brief) ? "held" : "broken", how: "tried it" }] }),
   }, {}, { config: { mode: "plan" }, options: { size: "large" } });
   const good = await run((name) => (name === "settle" ? "B" : "C"));
   assert.equal(good.out.ok, true, JSON.stringify(good.out)); assert.equal(good.out.answer.decision, "Use C.");
@@ -56,7 +56,7 @@ test("plan mode: an answer that is still wrong is decided again, until the same 
 });
 
 test("a job that needs what another part still makes isn't given to a second model at once, but tried again on the joined work", async () => {
-  const lanes = [["runs", "measure"], ["words", "report"]].map(([id, t]) => ({ id, title: id, goal: t, manager: "", tasks: [task(t)] }));
+  const lanes = [["runs", "measure"], ["words", "report"]].map(([id, t]) => ({ id, title: id, goal: t, tasks: [task(t)] }));
   const report = ({ dir }) => {
     if (!fs.existsSync(`${dir}/src/add.js`)) return { worktree: dir, summary: "", blocked: "the results aren't there" };
     write(dir, "report.md", "5"); return { worktree: dir, summary: "written" };
@@ -69,7 +69,7 @@ test("a job that needs what another part still makes isn't given to a second mod
   assert.match(t3.seen.find((s) => s.name === "2-words finish report 0").brief, /too early perhaps[\s\S]*results aren't there[\s\S]*joined into your copy now/);
 });
 
-test("a fixer can't change a hidden test, but the Judge hears why he thinks it is wrong, and can drop it then", async () => {
+test("a fixer can't change a hidden test, but the Checker hears why he thinks it is wrong, and can drop it then", async () => {
   const odd = "tests/evil/odd.test.js", edit = ({ dir }) => { write(dir, odd, evilTest("test('letters', () => {});")); return { worktree: dir, summary: "test repaired" }; };
   const { out, t3 } = await swarm({
     breaker: ({ dir }) => { write(dir, odd, evilTest("test('letters', () => assert.equal(add('a', 1), 'nothing'));")); return { worktree: dir, summary: "tests", command: `node --test ${odd}` }; },

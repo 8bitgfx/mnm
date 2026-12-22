@@ -13,7 +13,7 @@ const plan = { config: { mode: "plan" } };
 const answer = (o = {}) => ({ decision: "Use A.", why: "It is faster.", claims: [{ text: "A is faster", how: "ran it" }], rejected: [{ option: "B", why: "slow" }], unsure: ["Whether A holds on big files"], next: ["Switch to A"], ...o });
 
 test("a finished answer can be gone on with: the new run gets its goal, decision, open points and next steps, and says which run it goes on from", async () => {
-  const first = await swarm({ ...sized("small"), lead: ({ dir }) => answer({ worktree: dir }), referee: () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] }) }, {}, plan);
+  const first = await swarm({ ...sized("small"), lead: ({ dir }) => answer({ worktree: dir }), check: () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] }) }, {}, plan);
   const from = first.events[0].runId; // the stand-in for T3 Code names runs so short that this is their name too
   const input = goOn(from, { what: "Wait, but the new results on big files are good", notes: "The numbers: 3x faster." });
   assert.equal(input.parent, from);
@@ -22,7 +22,7 @@ test("a finished answer can be gone on with: the new run gets its goal, decision
   for (const part of [/## What it was asked\nAdd numbers/, /Use A\./, /## Left open\n- Whether A holds on big files/, /## Next steps it named\n- Switch to A/, /left open, n_\w+\] Whether A holds/, /What the user's agent adds\nThe numbers: 3x faster\./]) assert.match(input.notes, part);
 
   let lead = "";
-  const next = await swarm({ ...sized("small"), lead: ({ dir, brief }) => { lead = brief; return answer({ worktree: dir, unsure: [] }); }, referee: () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] }) }, {}, { ...plan, dir: first.dir, payload: { ...input, options: input.options } });
+  const next = await swarm({ ...sized("small"), lead: ({ dir, brief }) => { lead = brief; return answer({ worktree: dir, unsure: [] }); }, check: () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] }) }, {}, { ...plan, dir: first.dir, payload: { ...input, options: input.options } });
   assert.equal(next.events[0].type, "start"); assert.equal(next.events[0].parent, from);
   assert.match(lead, /Handed over[^]*This goes on from an earlier MnM run[^]*Use A\./);
 });

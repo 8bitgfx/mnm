@@ -13,12 +13,12 @@ import { startServer } from "../server.mjs";
 import { localFetch, swarm } from "./fake-swarm.mjs";
 
 const lead = ({ dir }) => ({ decision: "Adopt option (d) at conf 0.35", why: "w", claims: [{ text: "A", how: "h", basis: "argued" }], rejected: [], unsure: [], next: [], worktree: dir });
-const referee = () => ({ verdicts: [] }), answers = { "Round?": "You decide" };
+const check = () => ({ verdicts: [] }), answers = { "Round?": "You decide" };
 const simple = { answer: "Save your money for now.", why: ["It already works."], sure: "Nobody double-checked it.", next: "Look at the pictures." };
 const of = (run) => jsonLines(readText(runFile(run))).filter((e) => e.type === "simple");
 
 test("the Explainer gets the outcome and how far it was checked, and the plain version comes first in the result", async () => {
-  const { t3, out, events } = await swarm({ lead, referee, explain: () => simple }, answers, { config: { mode: "plan", simple: true } });
+  const { t3, out, events } = await swarm({ lead, check, explain: () => simple }, answers, { config: { mode: "plan", simple: true } });
   const brief = t3.seen.find((s) => s.name === "explain").brief;
   assert.match(brief, /knows nothing about the subject/); assert.match(brief, /only argued, not tested/);
   assert.equal(out.answer.decision, "Adopt option (d) at conf 0.35"); // the full answer stays as it was
@@ -30,14 +30,14 @@ test("the Explainer gets the outcome and how far it was checked, and the plain v
 test("a build says it too, and when no AI can, the run still ends well", async () => {
   const ok = await swarm({ explain: () => simple }, answers, { config: { simple: true } });
   assert.equal(ok.out.ok, true, JSON.stringify(ok.out)); assert.match(ok.events.at(-1).plain, /Save your money/);
-  const no = await swarm({ lead, referee, explain: () => { throw new Error("gone"); } }, answers, { config: { mode: "plan", simple: true } });
+  const no = await swarm({ lead, check, explain: () => { throw new Error("gone"); } }, answers, { config: { mode: "plan", simple: true } });
   assert.equal(no.out.ok, true);
   assert.deepEqual(no.names.filter((n) => n.startsWith("explain")), ["explain", "explain again"]);
   assert.equal(no.events.filter((e) => e.type === "simple" && e.failed).length, 1);
 });
 
 test("a run that ended before can be explained from the panel, into its own log", async () => {
-  const first = await swarm({ lead, referee }, answers, { config: { mode: "plan" } }), run = first.events.find((e) => e.type === "start").runId;
+  const first = await swarm({ lead, check }, answers, { config: { mode: "plan" } }), run = first.events.find((e) => e.type === "start").runId;
   assert.equal(of(run).length, 0);
   let input;
   const server = await startServer(0, { t3: async (a) => { if (a[1] === "start") input = JSON.parse(a.at(-1)); return '{"runId":"x"}'; } });
@@ -241,7 +241,7 @@ test("live mixed-evidence plan run preserves askedStatus, bestLead, notes, and n
     sure: "Partial.",
     next: "Measure memory overhead under 10k req/s.",
   });
-  const { t3, out, events } = await swarm({ lead: mixedLead, referee, explain: spunExplain }, answers, { config: { mode: "plan", simple: true } });
+  const { t3, out, events } = await swarm({ lead: mixedLead, check, explain: spunExplain }, answers, { config: { mode: "plan", simple: true } });
   const run = events.find((e) => e.type === "start").runId;
 
   assert.equal(out.answer.askedStatus, "failed");
@@ -288,7 +288,7 @@ test("replay via explainLater preserves askedStatus, bestLead, notes, and score 
   });
 
   // Plan replay
-  const planFirst = await swarm({ lead: mixedLead, referee }, answers, { config: { mode: "plan" } });
+  const planFirst = await swarm({ lead: mixedLead, check }, answers, { config: { mode: "plan" } });
   const planRun = planFirst.events.find((e) => e.type === "start").runId;
   let planBrief = "";
   await swarm({

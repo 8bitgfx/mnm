@@ -314,7 +314,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
           {step === "reviewers" ? (
             <>
               <CheckPicture who={pair(reviewers)} />
-              <Group name="Reviewers" info={REVIEWERS_INFO} />
+              <Group name="Checker" info={REVIEWERS_INFO} />
               <div className="m-picks">
                 {listed.map((m) => (
                   <button key={m} type="button" role="checkbox" aria-checked={reviewers.includes(m)} className="m-pick" disabled={reviewers.length === 1 && reviewers.includes(m)} onClick={() => setPicked(reviewers.includes(m) ? reviewers.filter((x) => x !== m) : [...reviewers, m])}>

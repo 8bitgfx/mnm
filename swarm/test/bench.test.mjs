@@ -146,13 +146,18 @@ test("summarizeRun counts waiting once, and what each step changed", () => {
     { at: at(14), type: "question", id: "q", state: "answered" },
     { at: at(15), type: "said", who: "Auth manager", text: { fixes: [] } },
     { at: at(15), type: "gate", name: "build", ok: false, results: [{ name: "harsh tests", ok: false }] },
+    { at: at(15), type: "said", who: "Checker", ok: true, text: { wrongTests: [], broken: ["the sum is wrong"] } },
     { at: at(16), type: "debate", from: "Questioner" },
+    { at: at(16), type: "debate", from: "Questioner", push: true },
+    { at: at(16), type: "debate", from: "Lead", to: "Questioner", stance: "agree", push: true },
+    { at: at(16), type: "debate", from: "Lead", to: "Questioner", stance: "dispute", push: true },
     { at: at(16), type: "debate", from: "Lead", to: "Questioner", stance: "agree" },
     { at: at(17), type: "end", ok: false, unfinished: ["Part: not started"] },
   ]);
   assert.deepEqual(s.waited, { limit: 10, user: 3 });
   assert.deepEqual(s.steps.managerCheck, { ran: 1, changed: 0 });
   assert.deepEqual(s.steps.hiddenTests, { ran: 1, changed: 1 });
+  assert.deepEqual(s.steps.pushes, { ran: 2, changed: 1 });
   assert.deepEqual(s.steps.questioner, { ran: 1, changed: 1 });
   assert.equal(s.failureCause, "gate-failed");
 });

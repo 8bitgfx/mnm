@@ -34,15 +34,27 @@ export function once(run, name, f) {
 }
 export const forget = (run) => steps.delete(run);
 
+/** A quiet time this long before an AI goes on where it was cut off means that the computer slept or T3 Code was closed. */
+const NAP = 20 * 60000;
+/** When nobody worked because the computer was off or T3 Code closed: [[from, to]] in milliseconds. One such night counted as 41 hours of review. */
+export function asleep(events) {
+  const at = (Array.isArray(events) ? events : []).filter((e) => e?.at);
+  return at.flatMap((e, i) => {
+    const from = Date.parse(at[i - 1]?.at), to = Date.parse(e.at);
+    return /Goes on where it was cut off\.$/.test(e.plain ?? "") && to - from >= NAP ? [[from, to]] : [];
+  });
+}
+
 /**
  * Where a run's time went: minutes from each phase to the next, such as { plan: 4.2, build: 31, test: 9.5 }. A phase that
  * comes back (two test rounds) is added up. So that one build can be compared with the next.
  */
 export function tookOf(events, end = Date.now()) {
+  const off = asleep(events), rest = (from, to) => off.reduce((n, [a, b]) => n + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0);
   const phases = (Array.isArray(events) ? events : []).filter((e) => e?.type === "phase" && e.at);
   const endMs = typeof end === "number" ? end : Date.parse(end), out = {};
   phases.forEach((p, i) => {
-    const next = i + 1 < phases.length ? Date.parse(phases[i + 1].at) : endMs, minutes = (next - Date.parse(p.at)) / 60000;
+    const next = i + 1 < phases.length ? Date.parse(phases[i + 1].at) : endMs, minutes = (next - Date.parse(p.at) - rest(Date.parse(p.at), next)) / 60000;
     if (p.phase && p.phase !== "done" && Number.isFinite(minutes)) out[p.phase] = Math.round(((out[p.phase] ?? 0) + Math.max(0, minutes)) * 10) / 10;
   });
   return out;

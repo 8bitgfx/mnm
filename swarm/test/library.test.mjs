@@ -51,7 +51,7 @@ test("view projection brings up the right entry and the right files, not again o
     assert.match(got.find((x) => x.key === id).title, /^Is a cached view projection faster\? \(an experiment, works, unchecked\)$/);
     assert.match(got.find((x) => x.key === "docs/CAMERA.md").title, /^docs\/CAMERA\.md "How the camera sees the world"$/);
     assert.deepEqual(await say("The view projection again"), [], "they were told already");
-    const other = joins(dir, "scout", "plan", [id]);
+    const other = joins(dir, "look up", "plan", [id]);
     assert.ok(!(await offer(dir, other, { texts: ["view projection"], n: 5 })).some((x) => x.key === id), "it is in their brief");
     const third = joins(dir, "manager", "plan");
     read(dir, "docs/CAMERA.md", third);
@@ -139,7 +139,7 @@ test("a helper command ends with what may matter, also for what the AI only wrot
   const dir = repo(FILES), { DatabaseSync } = await import("node:sqlite").catch(() => ({}));
   if (!DatabaseSync) return t.skip("no SQLite in this Node");
   await withHome(run(dir), async () => {
-    const id = N.write(dir, experiment), home = process.env.MNM_HOME, me = ["--me", joins(dir, "lead", "plan").me], other = ["--me", joins(dir, "scout", "plan").me];
+    const id = N.write(dir, experiment), home = process.env.MNM_HOME, me = ["--me", joins(dir, "lead", "plan").me], other = ["--me", joins(dir, "look up", "plan").me];
     await index(dir, [], { most: 5000 });
     fs.mkdirSync(path.join(home, "t3/userdata"), { recursive: true });
     const db = new DatabaseSync(path.join(home, "t3/userdata/statev2.sqlite"));

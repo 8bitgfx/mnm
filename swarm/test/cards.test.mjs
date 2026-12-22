@@ -73,6 +73,6 @@ test("the Librarian reads what others had to read, and the next ones get the car
     const of = (n) => next.t3.seen.find((s) => s.name === n).brief;
     assert.ok(!next.names.includes("librarian"), "every file has its card");
     assert.match(of("lead"), /# The project in short[^]*Adds numbers\.[^]*- src\/one\.js/);
-    for (const n of ["examine 1", "dispatcher", "referee", "reviewer"]) if (next.names.includes(n)) assert.doesNotMatch(of(n), /The project in short/, `${n} looks for himself`);
+    for (const n of ["examine 1", "dispatcher", "check", "reviewer"]) if (next.names.includes(n)) assert.doesNotMatch(of(n), /The project in short/, `${n} looks for himself`);
   } finally { if (old === undefined) delete process.env.T3CODE_HOME; else process.env.T3CODE_HOME = old; }
 });

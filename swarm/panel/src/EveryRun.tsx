@@ -10,6 +10,8 @@ import { Fold } from "./Fold";
 import { useHost } from "./host";
 import { about, allows, FREE_INFO, isOff, PARTS, picksNote, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SHOW_INFO, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
 import { Improve } from "./Improve";
+import { PUSHES } from "../../mnm/pushes.mjs";
+import { Pushes } from "./Pushes";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";
 import { useInspectorUi } from "./store";
@@ -22,21 +24,21 @@ import { Version } from "./Version";
 
 const ROLES = [
   { id: "council", name: "Council", says: "Plans and decides" },
-  { id: "reviewer", name: "Reviewers", says: "Check the work" },
-  { id: "manager", name: "Managers", says: "Question, split and test the work" },
+  { id: "reviewer", name: "Checker", says: "Tests and reviews the work" },
+  { id: "manager", name: "Strong workers", says: "Harder tasks, repairs and the Questioner" },
   { id: "worker", name: "Workers", says: "Do the work" },
   { id: "explainer", name: "Explainer", says: "Says the outcome in plain words" },
-  { id: "wildcard", name: "Wildcard", says: "Tries the bold alternative" },
+  { id: "wildcard", name: "Wildcard", says: "Proposes the bold alternative" },
 ] as const;
 const ROLES_INFO: Info = {
   text: "Which models may do which job. MnM picks the best of them for each task.",
   choices: [
     ["Council", "The Lead: plans and settles the answer."],
-    ["Reviewers", REVIEWERS_INFO.text],
-    ["Managers", "The Questioner, and in a build those who split, check and test the work."],
-    ["Workers", "The Dispatcher and the Scout, and whoever does the tasks and fixes what is found."],
+    ["Checker", REVIEWERS_INFO.text],
+    ["Strong workers", "The Questioner, and in a build the harder tasks and the repairs."],
+    ["Workers", "The Dispatcher and the Helpers, and in a build the easy tasks."],
     ["Explainer", "Says the outcome in plain words. Nobody picked: MnM chooses."],
-    ["Wildcard", "Proposes and tries a bold alternative to the safe plan. Nobody picked: MnM chooses."],
+    ["Wildcard", "Proposes a bold alternative to the safe plan. Nobody picked: MnM chooses."],
   ],
 };
 
@@ -139,6 +141,7 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
       </div>
 
       <Rules onChooseProject={onChooseProject} />
+      <Pushes list={config.pushes ?? PUSHES} onSave={(pushes) => save({ pushes })} />
       {after}
 
       <div className="m-set-folds">
@@ -232,7 +235,7 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
             <Toggle name="Free models" info={FREE_INFO} note="May train on your code" on={config.freeModels} onChange={(freeModels) => save({ freeModels })} />
             <div className="m-row">
               <div className="grow">
-                <Name name="Workers at once" info={{ text: "Workers each manager runs at once. More is faster and uses your limits sooner." }} />
+                <Name name="Workers at once" info={{ text: "Workers each part of a build runs at once. More is faster and uses your limits sooner." }} />
                 <small>More is faster, and uses your limits sooner</small>
               </div>
               <b style={{ fontWeight: 600 }}>{config.workers}</b>

@@ -1,5 +1,5 @@
 // Domain-agnostic Reasoning Pattern Analyzer: cross-disciplinary catalog, diverse retriever, and evidence validator.
-// Pure code, zero runtime dependencies. Used by the Socratic Questioner so patterns are checked with evidence, never forced.
+// Pure code, zero runtime dependencies. The Questioner thinks with these behind his questions, so patterns are checked with evidence, never forced.
 
 /**
  * Curated cross-disciplinary patterns: failure modes, paradoxes, biases, proven laws, and leverage patterns.

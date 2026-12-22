@@ -1,4 +1,4 @@
-// Whole runs: hidden tests, the judge and the reviewers.
+// Whole runs: the Checker, from the hidden tests over the rulings to the review.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -34,6 +34,35 @@ test("an unfair harsh test is dropped and reported", async () => {
   assert.deepEqual(out.droppedTests, ["tests/evil/odd.test.js: nobody promised letters"]);
 });
 
+test("a hidden test that quotes no promise is sent back once and then doesn't count, however good it looks", async () => {
+  const bare = "import test from 'node:test'; import assert from 'node:assert/strict'; import { add } from '../../src/add.js'; test('odd', () => assert.equal(add('a', 1), 7));\n";
+  const { out, t3, names } = await swarm({
+    breaker: ({ dir }) => { write(dir, "tests/evil/add.test.js", evilTest("test('adds', () => assert.equal(add(2, 3), 5));")); write(dir, "tests/evil/odd.test.js", bare); return { worktree: dir, summary: "tests", command: "node --test tests/evil/*.test.js" }; },
+  });
+  assert.match(t3.seen.find((s) => s.name === "breaker again").brief, /quote no words of the goal[^]*tests\/evil\/odd\.test\.js/);
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.match(out.droppedTests.join(), /odd\.test\.js: it quotes nothing that was promised/);
+  assert.ok(!names.some((x) => x.startsWith("judge")), "nobody has to rule on it");
+});
+
+test("repairs that go in circles bring the Questioner back once, and what he finds reaches the next ruling and the next repair", async () => {
+  const pattern = { name: "Goodhart's law", domain: "optimization", kind: "law", rigor: "empirical", structure: "The repair chases the message of the test.", conditionsHold: "Each repair changed only the printed text.", counter: "The message could be the bug.", test: "Change the sum and keep the text: the test passes.", action: "Fix the sum." };
+  let asked = 0;
+  const { t3, names, events } = await swarm({
+    ...sized("normal"), "1-core": ({ dir }) => { write(dir, "src/add.js", "export const add = () => 5;\n"); return { worktree: dir, summary: "add" }; },
+    repair: ({ dir, name, brief }) => { write(dir, "src/add.js", /came to light/.test(brief) ? "export const add = (a, b) => a + b;\n" : `export const add = () => 5; // ${name}\n`); return { worktree: dir, summary: "tried" }; },
+    stuck: ({ name }) => (/^stuck answer/.test(name) ? { answer: "Because the text is wrong." } : asked++ ? { findings: [pattern], weak: "The sum itself was never looked at." } : { question: "Why would another text help?" }),
+  });
+  const at = names.findIndex((x) => x.startsWith("stuck")), brief = (x) => t3.seen[x].brief;
+  assert.ok(at > 0, names.join());
+  assert.deepEqual(names.slice(at, at + 3).map((x) => x.replace(/build\d/, "")), ["stuck  1", "stuck answer  1", "stuck  2"]);
+  const next = names.findIndex((x, i) => i > at && x.startsWith("judge")), repair = names.findIndex((x, i) => i > at && x.startsWith("repair"));
+  assert.match(brief(next), /never looked at|Goodhart/); assert.match(brief(repair), /came to light[^]*Goodhart/);
+  assert.equal(t3.seen[at].thread, "examine 1", "in the thread he already has");
+  assert.ok(events.some((e) => e.type === "debate" && e.from === "Questioner" && e.to === "Checker"));
+  assert.equal(events.filter((e) => e.type === "gate").at(-1).ok, true);
+});
+
 test("review findings that point at nothing are ignored, real ones are fixed", async () => {
   const f = (file, line) => ({ file, line, problem: "adds wrong", proof: "ran it" });
   const fake = await swarm({ reviewer: () => ({ verdict: "FIX", findings: [f("src/nope.js", 1), f("src/add.js", 999), f("../../secret", 1)] }) });
@@ -43,15 +72,15 @@ test("review findings that point at nothing are ignored, real ones are fixed", a
   assert.match(real.show("src/add.js"), /Number/);
 });
 
-test("a finding only one reviewer saw is checked by the other, and a false alarm is never fixed", async () => {
+test("a false alarm of the Checker costs one look: whoever should fix it says what is so, and the Checker takes it back", async () => {
   const finding = { file: "src/add.js", line: 1, problem: "adds wrong", proof: "looked at it" };
-  const { out, names } = await swarm({
-    ...sized("large"), reviewer: () => ({ verdict: "FIX", findings: [finding] }),
-    "cross Referee": () => ({ verdicts: [{ n: 1, real: false, reason: "it adds right" }] }),
+  const { out, names, show } = await swarm({
+    reviewer: () => ({ verdict: "FIX", findings: [finding] }), fix: ({ dir }) => ({ worktree: dir, summary: "nothing", already: "add(2, 3) is 5, I ran it" }),
+    confirm: () => ({ verdicts: [{ n: 1, real: false, reason: "it adds right" }] }),
   });
   assert.equal(out.ok, true, JSON.stringify(out));
-  assert.ok(!names.some((x) => x.startsWith("fix")));
-  assert.match(out.notes.join(), /false alarms.*it adds right/);
+  assert.deepEqual(names.filter((x) => /^(fix|confirm)/.test(x)), ["fix review 0", "confirm"]);
+  assert.match(show("src/add.js"), /a \+ b/);
 });
 
 test("something missing counts as a finding, and whoever found a problem decides when it is gone", async () => {
@@ -60,7 +89,7 @@ test("something missing counts as a finding, and whoever found a problem decides
   const over = { reviewer: () => ({ verdict: "FIX", findings: [finding] }), fix: ({ dir, name }) => { write(dir, "src/sub.js", `export const sub = (a, b) => a - b; // ${name}\n`); return { worktree: dir, summary: "fixed" }; } };
   const good = await swarm({ ...over, confirm: () => ({ verdicts: [{ n: 1, real: !looks++, reason: "look" }] }) });
   assert.equal(good.out.ok, true, JSON.stringify(good.out));
-  assert.deepEqual(good.names.filter((x) => /^(fix|confirm)/.test(x)), ["fix review 0", "confirm Reviewer", "fix review 2 0", "confirm Reviewer 2"]);
+  assert.deepEqual(good.names.filter((x) => /^(fix|confirm)/.test(x)), ["fix review 0", "confirm", "fix review 2 0", "confirm 2"]);
   const bad = await swarm({ ...over, confirm: () => ({ verdicts: [{ n: 1, real: true, reason: "still gone" }] }) });
   assert.equal(bad.out.ok, false);
   assert.match(bad.out.openFindings.join(), /no subtraction/);
@@ -68,7 +97,7 @@ test("something missing counts as a finding, and whoever found a problem decides
 
 test("done is only called checked when it was: a lost reviewer or all hidden tests dropped is said out loud", async () => {
   const lost = await swarm({ reviewer: () => { throw new Error("crashed"); } });
-  assert.match(lost.out.unproven.join(), /Reviewer did not finish/);
+  assert.match(lost.out.unproven.join(), /Checker did not finish the review/);
   assert.match(lost.events.at(-1).plain, /could not be fully checked/);
   const none = await swarm({
     breaker: ({ dir }) => { write(dir, "tests/evil/odd.test.js", evilTest("test('odd', () => assert.equal(add('a', 1), 7));")); return { worktree: dir, summary: "t", command: "node --test tests/evil/odd.test.js" }; },

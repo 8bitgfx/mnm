@@ -15,13 +15,13 @@ test("says which role has nobody with enough left, with the number from the sett
   assert.equal(say({}), null);
   assert.equal(say({ claude: 29 }), "No AI for the council has enough of its limit left (it needs 30%). Switch on another one in Settings, or wait until the limit resets.");
   assert.match(say({ claude: 29 }, { quotaFloor: { council: 40 } }), /needs 40%/);
-  assert.match(say({ gpt: 19 }), /No AI for the managers .*needs 20%/);
+  assert.match(say({ gpt: 19 }), /No AI for the strong workers .*needs 20%/);
   assert.match(say({ claude: 0 }), /the council has enough/, "a provider at its limit is short, not switched off");
 });
 
 test("only stops what can't start: workers wait for a limit by themselves", () => {
   assert.equal(say({ gemini: 2 }), null);
-  assert.equal(say({ gpt: 2 }, { mode: "plan", ask: false, size: "small", effort: { council: "high" } }), null, "no manager at work in a small plan");
+  assert.equal(say({ gpt: 2 }, { mode: "plan", ask: false, size: "small", effort: { council: "high" } }), null, "no strong worker at work in a small plan");
 });
 
 test("somebody switched off is another story than a limit", () => {

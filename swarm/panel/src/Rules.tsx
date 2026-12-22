@@ -1,10 +1,10 @@
 // What the user wants kept in every run of one project, in their own words: see them, add one, take one away.
-import { PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { api, ApiError } from "./api";
 import { Group } from "./Choices";
 import { folderName, useHost } from "./host";
+import { Lines } from "./Lines";
 import { useDraft, useInspectorUi } from "./store";
 import type { Rule } from "./types";
 import { intoView } from "./ui";
@@ -63,43 +63,16 @@ function List({ project, onChooseProject }: { project: string; onChooseProject: 
   return (
     <>
       <Group name={`Your rules for ${folderName(project)}`} info={INFO} />
-      {rules.length ? (
-        <div className="m-list" style={{ marginBottom: 10 }}>
-          {rules.map((r) => (
-            <div key={r.id} className="m-row">
-              <span className="grow" style={{ overflowWrap: "anywhere" }}>
-                {r.text}
-              </span>
-              <button type="button" className="m-icon" aria-label={`Remove: ${r.text}`} onClick={() => void show(api.removeRule(base, project, r.id), "That didn't work. Try again.")}>
-                <XIcon />
-              </button>
-            </div>
-          ))}
-        </div>
-      ) : null}
-      <form
-        className="m-box"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void add();
-        }}
-      >
-        <textarea
-          rows={1}
-          aria-label="A new rule"
-          placeholder="Always ask before adding a package"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-            e.preventDefault();
-            void add();
-          }}
-        />
-        <button type="submit" className="m-send" aria-label="Add this rule" disabled={!text.trim()}>
-          <PlusIcon />
-        </button>
-      </form>
+      <Lines
+        items={rules}
+        label="A new rule"
+        add="Add this rule"
+        placeholder="Always ask before adding a package"
+        text={text}
+        onText={setText}
+        onAdd={() => void add()}
+        onRemove={(id) => void show(api.removeRule(base, project, id), "That didn't work. Try again.")}
+      />
       {error ? (
         <p key={error} role="alert" className="m-err" ref={intoView}>
           {error}

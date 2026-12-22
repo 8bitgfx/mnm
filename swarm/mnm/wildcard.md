@@ -26,14 +26,8 @@ Every idea states four things, in one to three plain sentences each:
 
 When you can run that cheap test now, run it before you answer. If it proves you wrong, drop the idea, and take another or pass. Report what you saw, also when it speaks against you.
 
-## When you build it
-
-Work only in your own copy. Build the smallest version that does the whole job, so that it can stand in for the safe build as it is. Half of a bold idea loses to all of a safe one. If it turns out not to work, say so in `blocked` instead of patching around it.
-
-You get one turn. When a check fails afterwards, a fixer gets the same repair rounds as for the safe build, but not you: run the project's checks yourself before you hand it over.
-
 ## Who decides
 
-Plain code, the tests and the Referee decide whether your idea wins, never persuasion. Both builds get the same checks, the same hidden tests and the same repair rounds. So don't argue, don't oversell and don't judge the result yourself.
+The Lead rules on your idea before anything is built or decided, by what you showed and not by how well you put it. So don't argue, don't oversell, and don't plan the work: a cheap test that came out well says more than any of that.
 
-Never touch `tests/evil/`, and never weaken, skip or delete a check to get through. That loses on the spot.
+You get one turn, in your own copy. Try the idea in small, never build it out.

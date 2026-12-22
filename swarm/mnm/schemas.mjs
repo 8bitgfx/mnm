@@ -13,7 +13,7 @@ const Stance = S.Literals(["agree", "dispute", "refine"]);
 /** What a model for some work should be like: 1 to 5 each, 3 is normal. weighOf in router.mjs makes it safe. */
 const Weigh = S.Struct({ smart: maybe(S.Number), fast: maybe(S.Number), cheap: maybe(S.Number), focus: maybe(list(Text)) });
 export const Dispatch = S.Struct({ weigh: maybe(Weigh), size: S.Literals(["small", "normal", "large"]), why: Text, search: maybe(S.Boolean), reasoning: S.Literals(["low", "medium", "high", "max"]) });
-/** One evidence-gated finding from Aristotle (Reasoning Pattern Analyzer). */
+/** A pattern of reasoning the Questioner found at work, with what shows it. patterns.mjs drops one without evidence, a counterargument or a test. */
 export const PatternFinding = S.Struct({
   name: Text,
   domain: Text,
@@ -25,10 +25,8 @@ export const PatternFinding = S.Struct({
   test: Text,
   action: maybe(Text),
 });
-/** Aristotle's output: verified cross-disciplinary principles and falsifiable tests. */
-export const Patterns = talk({ findings: list(PatternFinding) });
-/** One turn of the Questioner (Socrates): his next question, or the end of the talk. */
-export const Ask = talk({ tests: maybe(Text), question: maybe(Text), where: maybe(Text), weak: maybe(Text) });
+/** One turn of the Questioner: his next question, or the end of the talk, with the patterns of reasoning he found at work. */
+export const Ask = talk({ tests: maybe(Text), question: maybe(Text), where: maybe(Text), weak: maybe(Text), findings: maybe(list(PatternFinding)) });
 /** One optional preference or feedback question for the user, with plain context. */
 export const UserQuestion = S.Struct({ context: Text, question: Text, choices: maybe(list(Text)) });
 /** Verdicts from the independent question-vetting gate before anything reaches the user. */
@@ -47,8 +45,8 @@ const Task = S.Struct({
 });
 const planned = {
   summary: Text, contract: Text, acceptance: list(Text), already: maybe(Text),
-  lanes: list(S.Struct({ id: Text, title: Text, goal: Text, manager: Text, tasks: list(Task) })),
-  way: maybe(Text), leave: maybe(list(S.Struct({ step: S.Literals(["manager check", "hidden tests"]), why: Text }))),
+  lanes: list(S.Struct({ id: Text, title: Text, goal: Text, tasks: list(Task) })),
+  way: maybe(Text), leave: maybe(list(S.Struct({ step: S.Literals(["hidden tests"]), why: Text }))),
   measure: maybe(S.Struct({ command: Text, better: S.Literals(["higher", "lower"]), files: list(Text), target: maybe(S.Number) })),
 };
 export const Plan = talk({ ...planned, questions: maybe(list(UserQuestion)) });
@@ -72,10 +70,9 @@ export const Tried = talk({ result: S.Literals(["for", "less", "against", "uncle
 /** The Wildcard's bold alternative. Without an `idea` it passes: the safe way is the boldest sound one already. */
 const bold = { worktree: maybe(Text), idea: maybe(Text), whyBetter: maybe(Text), disprove: maybe(Text), cheapTest: maybe(Text) };
 export const WildcardIdea = talk(bold);
-export const WildcardWork = talk({ ...bold, summary: maybe(Text), blocked: maybe(Text), learned: maybe(Text) });
-/** `keep`: the numbers of the claims that stay, so that `claims` is only what is new. `tests`: experiments for the helpers, so that the Lead doesn't run them. */
+/** `changed`: whether the decision itself is another one now, so that it is worth testing again. `keep`: the numbers of the claims that stay, so that `claims` is only what is new. `tests`: experiments for the helpers, so that the Lead doesn't run them. */
 export const Final = talk({
-  ...decided, keep: maybe(list(S.Number)), rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })),
+  ...decided, changed: maybe(S.Boolean), keep: maybe(list(S.Number)), rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })),
   tests: maybe(list(S.Struct({ ask: Text, steps: list(Text), against: Text, careful: maybe(Text) }))),
 });
 export const Tested = talk({
@@ -100,11 +97,8 @@ export const Simple = S.Struct({
   how: maybe(Text), left: maybe(list(Text)),
 });
 
-// ---- Managers and builders ----
+// ---- Builders ----
 
-const posts = maybe(list(S.Struct({ to: Text, text: Text })));
-export const Split = talk({ tasks: list(Task), posts });
-export const Checked = talk({ fixes: list(Task), posts });
 export const Work = S.Struct({
   worktree: Text, summary: Text, already: maybe(Text), tell: maybe(Text), learned: maybe(Text),
   wrong: maybe(list(S.Struct({ note: Text, proof: Text }))), blocked: maybe(Text),

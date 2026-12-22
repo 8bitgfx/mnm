@@ -1,6 +1,6 @@
 # MnM swarm
 
-A council plans and reviews, managers split work, cheap workers write it, plain code checks it. It runs on T3 Code's workflow engine.
+A council plans, workers write it, one Checker who built none of it looks for what is wrong, and plain code decides whether it passes. It runs on T3 Code's workflow engine.
 
 Working on the code? Start at [ARCHITECTURE.md](ARCHITECTURE.md). Events and the local server: [SWARM-API.md](SWARM-API.md).
 
@@ -60,11 +60,11 @@ Looking saves nothing: a step is saved when you press Next or change something i
 | | Plan (the default) | Build |
 | :--- | :--- | :--- |
 | For | Decisions, research, "is this true?" | Big things, mostly made from scratch |
-| Who | The council and the Scout | The whole team |
+| Who | The council | The whole team |
 | You get | An answer, and what it stands on | A branch with the work |
 | Command | `mnm swarm ask` | `mnm swarm build` |
 
-In plan mode the Lead drafts an answer, and the Questioner questions that draft. He comes from another AI family than the Lead where there is one, so that he doesn't share its blind spots. Meanwhile a **Wildcard** (on by default, capped at one turn at medium reasoning, preferring another family than the Lead) looks for one bold alternative the safe answer passed over, and passes when the safe pick is already the boldest sound move; if it proposes one, the Lead weighs and rules on it. When only you can decide something (a preference, taste, priority, trade-off or feedback), an independent check vets those candidate questions first so you only see clear choices with plain context. If there is something worth looking up, the Scout searches for it meanwhile, and the Lead takes in what he found. Code runs the test that belongs to each claim, and a Referee from another AI family catches what is false in it. He looks at what the Lead shows for each claim and does no research of his own, so it takes minutes. The Lead then settles what didn't hold, and only the claims that changed are checked again. A false claim the decision doesn't rest on is shown, but starts no new round. A claim that is true but carries less than the decision makes of it goes back to the Lead as a question, and the answer says so if he turns it down. The Referee's own small scripts are kept too. Every claim ends up as held, wrong, or not confirmed by anyone else, and then it says whether it was measured once, read in a source or only argued. The Lead answers from what is already known and runs no experiments. Only once the objections are known, and something could still turn the decision around that nothing on hand settles, the Lead sends up to three helpers to try it out side by side, while the new answer is checked. Most questions need none. Each gets exact steps and the result that would speak against the answer, set beforehand, and runs on a model picked for hard jobs, not on the cheapest. A step that can't be done as written is reported, never improvised. A claim that stays is named by its number, so it is neither rewritten nor tested twice. A toy test counts as too small to say, for the answer and against it, and a result that only misses what was hoped is no failure. The Lead hears only a result that speaks against the answer. Longer experiments become the next step. Nobody gets a third round. Whoever runs out of time hands over what they have instead of losing it, and a verdict stays with a claim that didn't change. Your project isn't changed; the test scripts are kept in `~/.mnm/proofs/<run>`. **Build this** hands the answer to the whole team.
+In plan mode the Lead drafts an answer, and the Questioner questions that draft. He comes from another AI family than the Lead where there is one, so that he doesn't share its blind spots. Meanwhile a **Wildcard** (on by default, capped at one turn at medium reasoning, preferring another family than the Lead) looks for one bold alternative the safe answer passed over, and passes when the safe pick is already the boldest sound move; if it proposes one, the Lead weighs and rules on it. When only you can decide something (a preference, taste, priority, trade-off or feedback), an independent check vets those candidate questions first so you only see clear choices with plain context. If there is something worth looking up, a Helper searches for it meanwhile, and the Lead takes in what was found. Code runs the test that belongs to each claim, and the Checker, from another company than the Lead, catches what is false in it. The Checker looks at what the Lead shows for each claim and does no research, so it takes minutes. The Lead then settles what didn't hold. The Checker looks a second time only when the decision itself changed or something it rests on was false, and then only at the claims that are new. A false claim the decision doesn't rest on is shown, but starts no new round. A claim that is true but carries less than the decision makes of it goes back to the Lead as a question, and the answer says so if he turns it down. The Checker's own small scripts are kept too. Every claim ends up as held, wrong, or not confirmed by anyone else, and then it says whether it was measured once, read in a source or only argued. The Lead answers from what is already known and runs no experiments. Only once the objections are known, and something could still turn the decision around that nothing on hand settles, the Lead sends up to three helpers to try it out side by side, while the new answer is checked. Most questions need none. Each gets exact steps and the result that would speak against the answer, set beforehand, and runs on a model picked for hard jobs, not on the cheapest. A step that can't be done as written is reported, never improvised. A claim that stays is named by its number, so it is neither rewritten nor tested twice. A toy test counts as too small to say, for the answer and against it, and a result that only misses what was hoped is no failure. The Lead hears only a result that speaks against the answer. Longer experiments become the next step. Nobody gets a third round. Whoever runs out of time hands over what they have instead of losing it, and a verdict stays with a claim that didn't change. Your project isn't changed; the test scripts are kept in `~/.mnm/proofs/<run>`. **Build this** hands the answer to the whole team.
 
 ## What the panel shows
 
@@ -128,19 +128,19 @@ In Claude Code and Codex, setup also adds one small prompt hook: the first time 
 
 ## What a build does
 
-**How the team works is up to the team.** The steps above are where it starts from. The Lead may choose another way for a job, such as one script instead of fifty edits, and may leave out hidden tests or a manager's check where they would prove nothing. It has to say why, you see it in the result, and the reviewers are told. A worker may take a better way than the one it was given. What can't be left out: the project's own checks and the review by someone who didn't build it. A way that passed every check is noted for the next job.
+**How the team works is up to the team.** The steps above are where it starts from. The Lead may choose another way for a job, such as one script instead of fifty edits, and may leave out hidden tests where they would prove nothing. It has to say why, you see it in the result, and the Checker is told. A worker may take a better way than the one it was given. What can't be left out: the project's own checks and the review by someone who didn't build it. A way that passed every check is noted for the next job.
 
-Small jobs skip managers and the Scout. Finished work stays on its own branch, `mnm/<run>/main`; nothing is merged or pushed.
+Small jobs skip the Wildcard, the Librarian and the search for existing work. Finished work stays on its own branch, `mnm/<run>/main`; nothing is merged or pushed.
 
-**The Wildcard** runs in parallel while the safe plan is built (on by default, recommended, one turn at medium reasoning, preferring another model family than the Lead; with nobody picked for it in Settings, MnM picks one of the council). It tries one bold alternative in its own copy from the starting commit, or passes when the safe plan is already the boldest sound move. Touching `tests/evil/` or dodging a check loses on the spot. Otherwise both builds get the same repair rounds (Judge and fixer) side by side, the Wildcard's in its own copy on `mnm/<run>/wildcard`, so a slip one repair fixes decides nothing. Only then does plain code compare them, on the project's checks and the hidden tests, never on persuasion:
-- If the Wildcard's build is strictly better (or wins a full-pass tie on the goal's `measure` ruler), it replaces `mnm/<run>/main`. When the safe build passed every check too, it is kept on `mnm/<run>/safe`.
-- If both pass every check and hidden test with no ruler deciding, `mnm/<run>/main` keeps the safe build (the one the final review covers) and the Wildcard's passing build stays on `mnm/<run>/wildcard`, so you can compare the two.
-- A build that loses and doesn't pass every check is not kept.
-On stand-in runs, the Wildcard adds 1 AI turn, plus repair rounds only when its build fails a check (0 when turned off via Settings, `--off wildcard` or `--off bold`, and in `--straight` builds).
+**The Wildcard** (on by default, recommended, one turn at medium reasoning, preferring another model family than the Lead; with nobody picked for it in Settings, MnM picks one of the council) looks for the bold alternative the safe plan passed over, or passes when the safe plan is already the boldest sound move. It may try its idea in small, in a copy of its own. It speaks before anything is built, when taking the idea costs a changed plan, and the Lead takes it or says why not. It used to build its idea next to the safe plan; that cost a second build. Turn it off in Settings or with `--off wildcard`.
 
-Nobody waits for what they don't need. The Lead plans while the project's checks from before still run; only a builder's finished work and the gates wait for them. After a review fix, the finders look again while the checks run. The end of a build says how many minutes went to each phase (`took`), so one build can be compared with the next.
+**One Checker** does what four roles did: writes the hidden tests before there is any code, rules on whether a failing test or the work is wrong, and reviews the result, all in one thread, so what was learned at one step isn't read again at the next. It built none of the work and comes from another company than the Lead whenever one can be had. Every hidden test has to quote the promise it tests, in the words of the goal, the plan or your answers; code looks the quote up, sends a test without one back once, and then drops it. Most hidden tests that failed used to be wrong themselves.
 
-**Straight to build** (`mnm swarm build "<goal>" --straight`) is for when you already know precisely what you want. It isn't the default. Nobody asks you anything, and there is no Dispatcher, Wildcard, Scout, debate, manager or Librarian: the Lead writes the contract and the steps, and one strong worker builds the whole plan, in one go and with all of it in mind. The hidden tests are written meanwhile, the project's checks and the hidden tests decide, and one reviewer from another AI family looks at it. Repairs get a small job's rounds unless you set `--size`. On a stand-in two-part plan that is 4 AIs instead of 17.
+**When repairs go in circles**, the Questioner comes back into the thread he had, and questions the Checker about why they keep failing. What that lays open goes to the next ruling and the next repair. At most twice in a run, and never in a small job, which has no repair left by then.
+
+Nobody waits for what they don't need. The Lead plans while the project's checks from before still run; only a builder's finished work and the gates wait for them. After a review fix, the Checker looks again while the checks run. The end of a build says how many minutes went to each phase (`took`), so one build can be compared with the next.
+
+**Straight to build** (`mnm swarm build "<goal>" --straight`) is for when you already know precisely what you want. It isn't the default. Nobody asks you anything, and there is no Dispatcher, Wildcard, Helper, debate or Librarian: the Lead writes the contract and the steps, and one strong worker builds the whole plan, in one go and with all of it in mind. The hidden tests are written meanwhile, the project's checks and the hidden tests decide, and the Checker, from another AI family, looks at it. Repairs get a small job's rounds unless you set `--size`. On a stand-in two-part plan that is 4 AI turns instead of 12.
 
 ## Settings
 
@@ -154,9 +154,9 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 
 `--user-away` is for when nobody is there to answer: questions are written down instead of waited for, the team says what it assumed, and the outcome lists them.
 
-`--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `wildcard` (alias `bold`), `tests` (hidden tests), `checks` (managers checking their part), `score` (beating a number; it has no switch in Settings, since it only runs when the goal is a number), `review`, `free` (free models) and `report` (Show & Tell).
+`--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `pushes` (the questions that push), `wildcard` (alias `bold`), `tests` (hidden tests), `score` (beating a number; it has no switch in Settings, since it only runs when the goal is a number), `review`, `free` (free models) and `report` (Show & Tell).
 
-Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it.
+Who checks the work is a choice of its own: Settings, Models per role, **Checker** (`roles.reviewer`). It follows Council until you change it. Code always takes one from another company than the Lead when one can be had, even when that one is shorter of quota; when none can, the result says so. **Strong workers** (`roles.manager`) do the harder tasks and the repairs, and the Questioner is one of them.
 
 ### What your runs say
 
@@ -166,17 +166,17 @@ Who checks the work is a choice of its own: Settings, Models per role, **Reviewe
 
 Public scores (Artificial Analysis, LMArena, Vectara) are fetched once a week and kept in `~/.mnm/benchmarks.json`. A pick reads that copy, so it takes milliseconds, needs no network and calls no AI. New ones now: Settings > More > Model scores, or `mnm swarm models --refresh`. A refresh takes a few of the 100 requests a day that a free Artificial Analysis key gets.
 
-1. The Dispatcher, a cheap worker model, sizes the job and says what it needs: smart, fast and cheap from 1 to 5 (3 is normal), and what it hangs on, such as coding, reasoning, facts or legal. The Lead or a manager can say the same for one task (`weigh`), and that wins there.
+1. The Dispatcher, a cheap worker model, sizes the job and says what it needs: smart, fast and cheap from 1 to 5 (3 is normal), and what it hangs on, such as coding, reasoning, facts or legal. The Lead can say the same for one task (`weigh`), and that wins there.
 2. Code ranks the models you allow by those weights, their scores and how they did on your own jobs.
-3. The Lead or the manager picks from the best five. Any agent can ask for such a list: `kit models --for hard --smart 5 --cheap 2 --focus coding`. So can you: `mnm swarm models --for hard ...`.
+3. The Lead picks from the best five. Any agent can ask for such a list: `kit models --for hard --smart 5 --cheap 2 --focus coding`. So can you: `mnm swarm models --for hard ...`.
 
 The free Artificial Analysis API has no context size, time per task or coding index. Speed is tokens a second and the wait for the first one; coding comes from LMArena and the engineering index. Whoever judges is always picked by strength: there only the focus counts.
 
 Code ranks every model a role may use; your lists, `--models` and `--without` decide who may, and ranking never adds anyone. Four things count, by role:
 
-- **Strength, price and speed.** The council (Lead, Questioner, reviewers) gets the strongest. Managers, the Scout, the Dispatcher, the Explainer and easy or medium workers get a cheaper, faster model unless the stronger one is clearly better. Hard work goes mostly by strength. Most jobs are medium, and one that fails goes to a stronger model by itself.
+- **Strength, price and speed.** The Lead and the Checker get the strongest. The Questioner, the Helpers, the Dispatcher, the Explainer and easy or medium workers get a cheaper, faster model unless the stronger one is clearly better. Hard work goes mostly by strength. Most jobs are medium, and one that fails goes to a stronger model by itself.
 - **Quota left.** Of two accounts, the one with more of its limit left does more of the routine work. Free models and those on your own computer spend none of your limits. It counts little for the council.
-- **Another company.** Whoever checks the Lead's work (Questioner, Scout, hidden tests, reviewers) prefers another maker than the Lead's.
+- **Another company.** The Checker comes from another maker than the Lead's while any can be had. The Questioner and the Wildcard prefer one.
 - **Spreading the work.** Each job a model already has in this run ranks it a little lower for the next (half as much for another model of the same maker), so workers aren't all one model. Not for the council.
 
 **Workers at once.** Each part runs `workers` jobs at once (3, "Workers at once" in Settings), so four parts run twelve. When every AI you allow has less than a quarter of its limit left and more of the time than that still to go, it is `workers` for each provider instead: a limit reached halfway then cuts off fewer jobs. For a fixed number for the whole run, add `"globalWorkers": 5` to `swarm.json`. Both stop at 32. Checks and installs wait their turn separately, so more workers don't mean more test runs at once.
@@ -256,13 +256,13 @@ It can't judge meaning. "It stopped while working on a shop for cat food" has no
 Plain code decides, not an agent's word.
 
 - The project's checks must pass, and every check that was there before must still be there. A test that was already failing is excused; a test that only fails now is not.
-- Switching a check off is refused: a test that is always skipped or deleted, a linter told to ignore everything. A test that skips where this computer lacks something, or one named rule on one line, is ordinary work, so it goes to the reviewers instead.
+- Switching a check off is refused: a test that is always skipped or deleted, a linter told to ignore everything. A test that skips where this computer lacks something, or one named rule on one line, is ordinary work, so it goes to the Checker instead.
 - A lint that the work itself switched on counts only for the files it touched. Old files aren't its fault.
 - Hidden tests are written by another AI that never sees the code, and are put back as written before each check.
 - Whoever found a problem decides whether it is gone, not whoever fixed it.
-- If a planned check could not happen (a reviewer crashed, every hidden test was dropped, no test ran), the run says so in `unproven` and is not called checked.
+- If a planned check could not happen (the Checker crashed, every hidden test was dropped, no test ran), the run says so in `unproven` and is not called checked.
 - One hidden test that asks for something nobody promised is dropped alone; the rest of its file still counts. Hidden tests that can't run on this computer are named in `unproven`.
-- Code points reviewers at what it noticed: earlier tests that were edited, promises no hidden test covers, and lines that no test notices when they change.
+- Code points the Checker at what it noticed: earlier tests that were edited, promises no hidden test covers, and lines that no test notices when they change.
 
 Agents run with T3 Code's own permissions, so "read only" and "stay in your copy" are instructions, not a sandbox. Code refuses work from any folder but an agent's own copy, and tells you if your folder changed during a run.
 
@@ -271,21 +271,28 @@ Agents run with T3 Code's own permissions, so "read only" and "stay in your copy
 - **A goal with a number** (the fastest, the shortest, a better bound): the team first builds a ruler that checks an answer from scratch and scores it, and hidden tests attack that ruler. Then several models try to beat the score, each from another angle, knowing what was tried before. Code measures one attempt at a time, three times, and a gain smaller than the noise doesn't count. Whoever touches the ruler is disqualified. Turn it off with `--off score`.
 - **A question**: the result is `ANSWER.md` and the code that shows it, reached in two ways that share nothing.
 - **No overclaiming**: the best score found is never called the best possible, and "no counterexample in 9 attempts" is listed as not proven.
-- **Nothing is forgotten**: what a run leaves open is handed to the next one, and only closed when a reviewer gives proof. A question does the same: each point it couldn't settle (at most 8) is noted as open, the next Lead sees it under "Left open by earlier runs", and it is closed only when a Lead's answer settles it with proof.
+- **Nothing is forgotten**: what a run leaves open is handed to the next one, and only closed when the Checker gives proof. A question does the same: each point it couldn't settle (at most 8) is noted as open, the next Lead sees it under "Left open by earlier runs", and it is closed only when a Lead's answer settles it with proof.
 
 ## The Questioner
 
 He works like Socrates, on the team rather than on you: what does the Lead believe, what does it mean by it, what does it rest on, and does that fit the rest of what it said? One short question at a time, each about the Lead's last answer, until it stands or falls. The Lead finds the weak point itself, by answering. He never says how to fix it or which answer he would pick, and he never questions the user. A question that is too long, asks several things at once, or uses code names in the question itself goes back to him before the Lead sees it.
 
 1. **With the Lead**, about its draft plan or answer, at most eight turns on any job size (including small jobs).
-2. The weak point goes back to the Lead, who has to show that it holds or change the plan. If the Lead keeps the plan anyway, the reviewers are told to look there.
-3. **Questions for you** come from the Lead (at most three, usually none) or the Scout (a download or a dealbreaker), never the Questioner. A candidate from the Lead must be something only you can decide: a preference, taste, priority, trade-off or feedback. An independent check and plain-code rules drop anything the team can answer itself or any Socratic questioning before it reaches you. Each question starts with one or two plain sentences of context, lets you tap an option or write your own words, and has no follow-up interrogation. Typing to whoever asked an open question (usually `Lead`, or `Scout`) in the chat counts as the answer; messaging `Questioner` does not answer a question the Lead asked.
+2. The weak point goes back to the Lead, who has to show that it holds or change the plan. If the Lead keeps the plan anyway, the Checker is told to look there.
+3. He also has a list of patterns from other fields (what drives what, what is scarce, what gets measured instead of the goal). They tell him where to press. He names one only when he has shown that it is at work here, with the evidence, what speaks against it and a cheap test.
+4. **Questions for you** come from the Lead (at most three, usually none) or the Helper who looks things up (a download or a dealbreaker), never the Questioner. A candidate from the Lead must be something only you can decide: a preference, taste, priority, trade-off or feedback. An independent check and plain-code rules drop anything the team can answer itself or any Socratic questioning before it reaches you. Each question starts with one or two plain sentences of context, lets you tap an option or write your own words, and has no follow-up interrogation. Typing to whoever asked an open question (usually `Lead`, or `Helper`) in the chat counts as the answer; messaging `Questioner` does not answer a question the Lead asked.
 
 You can read the whole talk in the panel.
 
 Questioning is all he does. How big the job is and how hard the team should think, where you left those on Auto, is up to the **Dispatcher**. He gets the job and a few numbers that code counted about the project, opens nothing, and answers within seconds.
 
 Had enough? Tap **Enough questions, you decide**, and the team goes on with what you said so far. Turn user questions off in Settings, or with `--off questions`, and turn the Questioner's debate off with `--off debate`. A download is never skipped into a yes.
+
+### Questions that push
+
+Finding what is wrong with a plan doesn't make it great. So the Lead also has to answer a few questions that look for no mistake: can this be better while it keeps the goal and the quality, 100 times faster, much cheaper, what is the one bottleneck, what is the ceiling and is it real, and what would a way look like that nobody else uses. It takes what is worth it and says why not for the rest. It may never widen the goal or pay with quality.
+
+Asking takes no intelligence, so code asks them, in the turn where the Lead settles the objections anyway. A small job with nothing to settle isn't held up for them. Change the list in Settings, under your rules (`pushes` in `swarm.json`): at most 10, and an empty list or `--off pushes` turns them off.
 
 ## One role, one job
 
@@ -295,20 +302,17 @@ A goal says "fix this, write a test first", and so do many projects' own rules f
 | :--- | :--- | :--- |
 | Questioner | Questions the team's goal, plan and claims | Asking the user, advice, fixes, code |
 | Dispatcher | How big is it, how hard to think, what kind of AI it needs, and whether a question is really the user's | Causes, plans, fixes |
-| Scout | Finds what exists | Judging, measuring |
+| Helper | Finds what exists, or tries one thing out for the Lead | Judging, deciding |
 | Lead | Decides and writes the plan | Writing or trying out the change |
-| Wildcard | Proposes and tries one bold alternative | Judging who won, rewriting the safe plan, arguing for its own sake |
-| Manager | Splits a part, looks at the result | Code, lint, failing tests |
+| Wildcard | Proposes one bold alternative, tried in small | Building it out, rewriting the safe plan, arguing for its own sake |
 | Worker | One job | Mistakes elsewhere, tidying up |
-| Test writer | Hidden tests | Building the feature |
-| Judge | Is the test wrong, or the work? | Repairs |
-| Reviewer, Referee | Find and show mistakes | Repairs, other ideas |
+| Checker | Hidden tests, whether a test or the work is wrong, and mistakes with proof | Building, repairs, other ideas |
 
-**Nobody reads the same work twice.** A build gets one Reviewer, who looks for bugs and for broken promises in the same reading; only a large one also gets the Referee. A manager checks a part only when they split it themselves and there are several parts. The Judge is the same one in every repair round, and the Dispatcher checks the questions for the user in the thread where it sized the job.
+**Nobody reads the same work twice.** The Lead splits the work, and a part it left whole goes whole to one strong worker. Nobody manages in between: the project's checks look at every job, and the Checker at the whole. The Dispatcher checks the questions for the user in the thread where it sized the job.
 
-Code looks too: files a worker changed outside its job are shown to the reviewers, and code written by somebody who should only plan is counted, for when MnM rethinks itself.
+Code looks too: files a worker changed outside its job are shown to the Checker, and code written by somebody who should only plan is counted, for when MnM rethinks itself.
 
-**Nothing to build** is a good answer. If the Lead finds that the work is there already or the problem isn't real, a Reviewer checks that, and the run ends there. If the Reviewer disagrees, the Lead plans again.
+**Nothing to build** is a good answer. If the Lead finds that the work is there already or the problem isn't real, the Checker checks that, and the run ends there. If the Checker disagrees, the Lead plans again.
 
 **Workers are lazy on purpose.** Everybody who writes code gets [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT), word for word: all of the job, with the least code. Its authors measured about half the code and a quarter less cost, with more tests for risky logic. That was with one agent alone; nobody has measured it inside MnM yet.
 
@@ -336,24 +340,24 @@ Setup downloads these into `~/.mnm/tools` at fixed versions, and tries each one.
 
 The rest is our own plain code in `swarm/mnm/`, for JavaScript, TypeScript, Python, Go, Rust and Lua/Luau. Ideas come from [ShinkaEvolve](https://github.com/SakanaAI/ShinkaEvolve) and [autoresearch](https://github.com/karpathy/autoresearch) (beating a score), [deployment-plan](https://github.com/gigaverse-app/deployment-plan) (open items), [open-math-agents](https://github.com/aviadr1/open-math-agents) (proofs that can't be forged), [CrossHair](https://github.com/pschanely/CrossHair) (solving for the input that breaks a rule), [SkillOpt](https://github.com/microsoft/SkillOpt) (not learning wrong lessons), [dry-lint](https://github.com/gigaverse-app/dry-lint), [CI-esta](https://github.com/gigaverse-app/ci-esta), [pytest-selective](https://github.com/gigaverse-app/pytest-selective) and [context-mode](https://github.com/mksglu/context-mode).
 
-- **No second version.** Each builder is told which existing functions fit its job. Afterwards, new functions that look like existing ones are shown to the reviewers.
+- **No second version.** Each builder is told which existing functions fit its job. Afterwards, new functions that look like existing ones are shown to the Checker.
 - **No excuses.** If lint or types already failed before a run, only those old problems are excused. A new one still has to be fixed.
 - **Side by side.** A project's checks run at the same time, so a gate takes as long as its slowest check, not their sum. A build goes first, alone, because tests may need it.
 - **No check twice.** A check that passed on exactly the same files, packages and `.env` isn't run again that day. One failure on the same files cancels that, so a check that fails now and then can't slip through. After a failure, the one that failed goes first. The finished work is always checked for real, and the hidden tests run once: where the project's own pytest would pick them up too, it leaves them to their own run. The panel shows which check is running and how far it is. When a gate only follows a hidden test file that was ruled wrong, with no repair in between, only what failed runs again: the rest passed on that very work a moment ago.
 - **No walls of text.** Agents see what failed and the end of the output. The full text is kept for a day. A shortened list of matches still names every file, so nobody takes part of it for all of it.
-- **Tests that notice.** Code changes one thing on a new line and runs the tests again. Lines where nothing fails are shown to the reviewers.
+- **Tests that notice.** Code changes one thing on a new line and runs the tests again. Lines where nothing fails are shown to the Checker.
 - **No made-up papers or APIs.** `kit cite` looks a paper up in Crossref, OpenAlex, arXiv and doi.org and says if it was retracted. `kit docs` reads the types and docs of the installed version, then asks [Context7](https://context7.com). Only the paper's title or id, or the package name and the question, leave your computer. A package that looks private is never sent. Both services are free and have limits; a failed lookup says so instead of "not found".
 - **Only the tests that matter, then all of them.** While parts are being built, each runs lint and the tests that reach its change, also through other files (JavaScript, TypeScript, Python). The finished work always runs everything. What failed last time goes first and alone, so a repair that didn't help is known at once. Works with `node --test`, Vitest, Jest, pytest and unittest. A project with a runner of its own can add a script `test:files` that takes file names; otherwise everything runs.
-- **Nobody repairs what isn't broken.** A test that fails among the others runs again alone. If it passes then, the work isn't blamed. The test is named to the reviewers and in the result, because a race can look like that too.
+- **Nobody repairs what isn't broken.** A test that fails among the others runs again alone. If it passes then, the work isn't blamed. The test is named to the Checker and in the result, because a race can look like that too.
 - **The project's own Python.** Checks use the `.venv` or `venv` of your project, also in the copies that agents work in, and always test the copy's code.
 - **First come, first served.** Heavy checks of all jobs wait in one line. A single test file run with `kit run` doesn't stand behind whole suites.
-- **Small jobs stay small.** One reviewer tests the promises, and nobody writes hidden tests. `"smallTests": true` in `swarm.json` brings those back.
+- **Small jobs stay small.** The Checker tests the promises in the review, and nobody writes hidden tests. `"smallTests": true` in `swarm.json` brings those back.
 
 Try it: `node swarm/mnm/kit.mjs` in any project. `mnm swarm tools` downloads the tools again.
 
-**The Scout** has one job: finding what already exists. It only goes out when the Dispatcher sees something worth looking up, and it never judges the plan. That means reading a lot, so it runs on a cheap model from your workers' list, or on a manager's when you allow no cheap one. It looks at what was built before in this project and in your other projects that MnM has worked on (`kit elsewhere`, read only, nothing leaves your computer), then at open source, research papers and proven maths. It doesn't plan, judge or test.
+**Looking things up** is a Helper's job: finding what already exists. It only goes out when the Dispatcher sees something worth looking up, and it never judges the plan. That means reading a lot, so it runs on a cheap model from your workers' list, or on a strong worker's when you allow no cheap one. It looks at what was built before in this project and in your other projects that MnM has worked on (`kit elsewhere`, read only, nothing leaves your computer), then at open source, research papers and proven maths. It doesn't plan, judge or test.
 
-When the Scout finds a project that would really help, you get a question with its link. It is only downloaded if you say yes. That needs questions turned on, and small jobs have no Scout.
+When it finds a project that would really help, you get a question with its link. It is only downloaded if you say yes. That needs questions turned on, and small jobs skip it.
 
 ## Notebook
 
@@ -365,12 +369,12 @@ Each project has one. Code writes down your goal and answers, the Lead's rulings
 
 What an older MnM measured in a project (`.mnm/memory.jsonl`) is in here too: findings, dead ends, open questions and sources. It is only read, and never shared.
 
-The notebook is also the project's library. Besides the notes above, code writes down each plan, experiment, finished job, find of the Scout and mistake from a review: one line to find it by, and a full text with the steps and numbers. Each says who did it (role, model, run), how it ended (works, works less than hoped, failed, not tested enough to say, still open), what it came from and what it led to. No AI is asked for any of this. **Library** in the panel browses it.
+The notebook is also the project's library. Besides the notes above, code writes down each plan, experiment, finished job, find of a Helper and mistake from a review: one line to find it by, and a full text with the steps and numbers. Each says who did it (role, model, run), how it ended (works, works less than hoped, failed, not tested enough to say, still open), what it came from and what it led to. No AI is asked for any of this. **Library** in the panel browses it.
 
 - **What an agent gets.** With its job: the titles of a few entries and documents about it. While it works: at most two lines under the output of a `kit` command, such as `May matter, or not: Is a cached view projection faster? (an experiment, works, unchecked). Open: kit library read n_…`. It may ignore them. `kit library find <words>` searches.
 - **What is suggested.** Entries, and the project's own documents and code, by their words: rare words and names count most, and `viewProjection` is `view_projection`. MnM looks at the output's words, and at what that agent wrote lately and which files it opened, as T3 Code stores it. It only reads that, and never sends a message for it: that would cost a turn or interrupt one.
 - **Not twice.** Each reader's suggestions, opened entries and starting notes are kept in `reading.jsonl`. Nothing comes twice, and nothing it has read. What agents keep ignoring needs a better match each time, so it gets rare by itself.
-- **Those who judge** (Referee, Reviewer, Judge, hidden-test writer) get no suggestions, and the library shows them only what you said. A reader MnM doesn't know is treated the same.
+- **Who judges** (the Checker) gets no suggestions, and the library shows them only what you said. A reader MnM doesn't know is treated the same.
 - **Full texts stay on this computer.** Only the short lines go into the repo, without finished jobs, review mistakes and finds that are places on this computer.
 
 ### Share notes in the repo

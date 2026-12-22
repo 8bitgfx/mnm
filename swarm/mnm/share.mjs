@@ -15,7 +15,7 @@ export const FOLDER = "mnm-notes";
 const MARK = "MnM notes.";
 const HEAD = `${MARK} What AI runs on this project found out, one note on each line: when | what | the note | why, files, from, run.
 goal: what the user wanted. decision: decided. deadend: tried, did not work. gotcha: watch out. result: how a run ended. open: left open.
-plan, experiment, finding, source (found by a Scout): as they say, and end: how it ended.
+plan, experiment, finding, source (found by a helper): as they say, and end: how it ended.
 "forget" takes an earlier note back, "dispute" says it may be wrong. Made by a program: please add and remove whole files only.
 `;
 const NAME = /^\d{4}-\d\d-\d\d-[\w-]{1,40}\.txt$/;

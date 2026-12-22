@@ -63,7 +63,7 @@ const GROUPS: ReadonlyArray<{ name: string; has: (e: Entry) => boolean }> = [
   { name: "Plans and decisions", has: (e) => e.kind === "plan" || e.kind === "decision" },
   { name: "Tests", has: (e) => e.kind === "experiment" },
   { name: "Watch out", has: (e) => e.kind === "gotcha" || e.kind === "mistake" },
-  { name: "Found by the Scout", has: (e) => e.kind === "source" },
+  { name: "Found elsewhere", has: (e) => e.kind === "source" },
 ];
 /** The same entry can be in two: a test that failed is a test, and something that didn't work. */
 export const groupsOf = (all: ReadonlyArray<Entry>) =>

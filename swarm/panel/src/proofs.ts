@@ -46,7 +46,7 @@ export interface Check {
   /** The latest round's counts, where the runner said them. */
   readonly counts: { readonly passed: number; readonly failed: number } | null;
   readonly failing: ReadonlyArray<Readable>;
-  /** Hidden tests a Judge ruled wrong. */
+  /** Hidden tests the Checker ruled wrong. */
   readonly excused: ReadonlyArray<Readable>;
   readonly ran: ReadonlyArray<Ran>;
   /** Claims, one by one, with what their test printed. */

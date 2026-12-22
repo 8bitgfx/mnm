@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { git, project, script, sized, swarm, task, write } from "./fake-swarm.mjs";
+import { git, lastRun, project, script, sized, swarm, task, write } from "./fake-swarm.mjs";
 
 test("a worker that skips a test is sent back with the reason", async () => {
   let tries = 0;
@@ -29,7 +29,7 @@ test("a crashed worker is replaced by a different, stronger model", async () => 
 });
 
 test("parts are built at the same time, and conflicting parts get joined", async () => {
-  const lane = (id) => ({ id, title: id, goal: id, manager: "", tasks: [] });
+  const lane = (id, ...tasks) => ({ id, title: id, goal: id, tasks });
   // Each waits until four are at work at once (20 s at most), so they overlap however busy the computer is, and nobody waits longer.
   let busy = 0, met = false;
   const slow = (f) => async (c) => {
@@ -40,8 +40,7 @@ test("parts are built at the same time, and conflicting parts get joined", async
     } finally { busy--; }
   };
   const over = {
-    ...sized("normal"), lead: () => ({ summary: "Two parts.", contract: "c", acceptance: [], lanes: [lane("x"), lane("y")] }),
-    manager: ({ name }) => ({ tasks: name.endsWith("x") ? [task("add"), task("more")] : [task("same")] }),
+    ...sized("normal"), lead: () => ({ summary: "Two parts.", contract: "c", acceptance: [], lanes: [lane("x", task("add"), task("more")), lane("y", task("same"))] }),
     "1-x": slow(({ name, dir }) => { const add = name.includes("add"); write(dir, add ? "src/add.js" : "src/more.js", "export const add = (a, b) => a + b;\n"); if (add) write(dir, "src/a.js", "export const a = 2;\n"); return { worktree: dir, summary: "ok" }; }),
     "2-y": slow(({ dir }) => { write(dir, "src/a.js", "export const a = 3;\n"); return { worktree: dir, summary: "ok" }; }),
     breaker: slow(script().call.bind(script(), null)),
@@ -60,40 +59,40 @@ test("parts are built at the same time, and conflicting parts get joined", async
 });
 
 test("a message reaches the other part before its next job, and a job starts as soon as its own needs are merged", async () => {
-  let posted, free; const post = new Promise((r) => (posted = r)), slowMayEnd = new Promise((r) => (free = r));
+  let free; const slowMayEnd = new Promise((r) => (free = r));
   const file = (dir, f) => { write(dir, `src/${f}.js`, "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: `${f} works` }; };
-  const lane = (id, tasks) => ({ id, title: id, goal: id, manager: "", tasks });
+  const lane = (id, tasks) => ({ id, title: id, goal: id, tasks });
   const { out, t3, events } = await swarm({
     ...sized("normal"),
-    lead: () => ({ summary: "Two.", contract: "c", acceptance: [], lanes: [lane("x", []), lane("y", [])] }),
-    manager: ({ name }) => (name.endsWith("y") ? { tasks: [task("first"), task("slow"), task("next", { needs: ["first"] })] } : { tasks: [task("add")], posts: [{ to: "2-y", text: `add now takes three numbers. ${"And this too. ".repeat(60)}The last one is optional` }] }),
-    "1-x": ({ dir }) => { posted(); return file(dir, "add"); },
-    "2-y first 0": async ({ dir }) => { await post; return file(dir, "first"); },
+    lead: () => ({ summary: "Two.", contract: "c", acceptance: [], lanes: [lane("x", [task("add")]), lane("y", [task("first"), task("slow"), task("next", { needs: ["first"] })])] }),
+    "1-x": ({ dir }) => ({ ...file(dir, "add"), tell: `add now takes three numbers. ${"And this too. ".repeat(20)}The last one is optional` }),
+    // Until the other part has said it, 60 s at most.
+    "2-y first 0": async ({ dir }) => { for (const end = Date.now() + 60000; !lastRun().some((e) => e.type === "debate" && e.from === "x") && Date.now() < end;) await new Promise((r) => setTimeout(r, 50)); return file(dir, "first"); },
     // Would wait forever if "next" had to wait for the whole wave.
     "2-y slow 0": async ({ dir }) => { await slowMayEnd; return file(dir, "slow"); },
     "2-y next 0": ({ dir }) => { assert.ok(fs.existsSync(path.join(dir, "src/first.js"))); free(); return file(dir, "next"); },
-    "lane check 2-y": () => ({ fixes: [task("extra")] }),
-    "2-y fix extra 0": ({ dir }) => file(dir, "extra"),
   }, {}, { replay: true });
   assert.equal(out.ok, true, JSON.stringify(out));
-  assert.match(t3.seen.find((s) => s.name === "2-y next 0").brief, /x manager: add now takes three numbers[^\n]*The last one is optional/);
-  assert.ok(events.some((e) => e.type === "debate" && e.from === "x manager" && e.to === "y manager"));
-  assert.equal(t3.seen.find((s) => s.name === "lane check 1-x").thread, "manager 1-x");
+  assert.match(t3.seen.find((s) => s.name === "2-y next 0").brief, /x: add now takes three numbers[^\n]*The last one is optional/);
+  assert.ok(events.some((e) => e.type === "debate" && e.from === "x" && e.to === "y"));
 });
 
-test("nobody reads the same work twice: a part the Lead split has no manager to check it, and one reviewer looks for bugs and promises", async () => {
-  const lane = (id, f) => ({ id, title: id, goal: id, manager: "", tasks: [task(f)] });
+test("nobody reads the same work twice, and a part the Lead left whole goes whole to one strong worker", async () => {
+  const lane = (id, ...tasks) => ({ id, title: id, goal: `the goal of ${id}`, tasks });
   const { out, t3, names } = await swarm({
-    ...sized("normal"), lead: () => ({ summary: "Two.", contract: "c", acceptance: ["add(2, 3) is 5"], lanes: [lane("x", "add"), lane("y", "more")] }),
+    ...sized("normal"), lead: () => ({ summary: "Two.", contract: "c", acceptance: ["add(2, 3) is 5"], lanes: [lane("x", task("add")), lane("y")] }),
     "2-y": ({ dir }) => { write(dir, "src/more.js", "export const more = 1;\n"); return { worktree: dir, summary: "ok" }; },
   });
   assert.equal(out.ok, true, JSON.stringify(out));
-  assert.deepEqual(names.filter((n) => /^(manager|lane check|referee)/.test(n)), []);
-  assert.match(t3.seen.find((s) => s.name === "reviewer").brief, /# Promised\n- add\(2, 3\) is 5[\s\S]*parts stubbed or faked/);
+  const of = (n) => t3.seen.filter((s) => s.name.startsWith(n));
+  assert.deepEqual(names.filter((n) => !/^(dispatcher|look up|lead|examine|wildcard|settle|vet|breaker|1-x add 0|2-y all 0|reviewer|librarian)/.test(n)), []);
+  assert.match(of("2-y")[0].brief, /the goal of y/); assert.notEqual(of("2-y")[0].model.model, "deepseek-flash-free");
+  assert.equal(of("reviewer").length, 1);
+  assert.match(of("breaker")[0].brief, /add\(2, 3\) is 5/); assert.match(of("reviewer")[0].brief, /parts stubbed or faked/);
 });
 
 test("work that was there already counts as done, but only when the agent says how it knows", async () => {
-  const lanes = [{ id: "core", title: "Core", goal: "add", manager: "", tasks: [task("add"), task("again", { needs: ["add"] })] }];
+  const lanes = [{ id: "core", title: "Core", goal: "add", tasks: [task("add"), task("again", { needs: ["add"] })] }];
   const lead = () => ({ summary: "Adds numbers.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes });
   const { out, names } = await swarm({ lead, "1-core again 0": ({ dir }) => ({ worktree: dir, summary: "nothing to do", already: "add(2, 3) gives 5" }) });
   assert.equal(out.ok, true, JSON.stringify(out));
@@ -104,10 +103,10 @@ test("work that was there already counts as done, but only when the agent says h
 
 test("the Lead can choose how the team works and leave out what proves nothing, and the next run hears what worked", async () => {
   const plan = script()({ name: "lead" }), way = "One script writes every converter from the table.";
-  const lead = () => ({ ...plan, way, leave: [{ step: "hidden tests", why: "It is only a text." }, { step: "manager check", why: "One file." }] });
+  const lead = () => ({ ...plan, way, leave: [{ step: "hidden tests", why: "It is only a text." }] });
   const { out, t3, names, dir } = await swarm({ ...sized("normal"), lead });
   assert.equal(out.ok, true, JSON.stringify(out));
-  assert.ok(!names.includes("breaker") && !names.some((n) => n.startsWith("lane check")) && names.includes("reviewer") && !names.includes("referee"));
+  assert.ok(!names.includes("breaker") && names.includes("reviewer") && !names.includes("check"));
   assert.match(t3.seen.find((s) => s.name === "1-core add 0").brief, /One script writes every converter/);
   assert.match(t3.seen.find((s) => s.name === "reviewer").brief, /Nobody wrote hidden tests, because the Lead said: It is only a text/);
   assert.match(out.notes.join("\n"), /Nobody wrote hidden tests, because the Lead said: It is only a text/);

@@ -69,5 +69,5 @@ test("the Librarian sorts next to the work, and the next council starts from the
   const next = await swarm({ ...sized("normal"), lead }, {}, { dir });
   const of = (n) => next.t3.seen.find((s) => s.name === n).brief;
   assert.match(of("lead"), /# What is known about this project, by subject[^]*Cache size: 100 is best/);
-  for (const n of ["questioner", "dispatcher", "referee", "reviewer"]) if (next.names.includes(n)) assert.doesNotMatch(of(n), /by subject/, n);
+  for (const n of ["questioner", "dispatcher", "check", "reviewer"]) if (next.names.includes(n)) assert.doesNotMatch(of(n), /by subject/, n);
 });

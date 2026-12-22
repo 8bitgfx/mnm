@@ -12,9 +12,9 @@ export const plan = ({ plan: p, goal, contract, lanes, split }) => ({
   full: text(p.summary, `For: ${goal}`, ...lanes.map((l) => list(`${l.title}: ${l.goal}`, split[l.id].map((t) => `${t.title} (${t.files.join(", ")})`))), list("Promised", p.acceptance), `Contract\n${contract}`, p.way && `How the team works: ${p.way}`),
 });
 
-/** What the Scout found. A place on this computer is somebody's private project, so it stays here. */
+/** What a helper found when looking for existing work. A place on this computer is somebody's private project, so it stays here. */
 export const sources = (value, goal) => (value.found ?? []).slice(0, 10).map((f) => ({
-  kind: "source", text: f.what, why: short(`${f.where}. ${f.effect ?? ""}`, 290), end: undefined, by: "the Scout", here: !/^https?:\/\//.test(f.where ?? ""),
+  kind: "source", text: f.what, why: short(`${f.where}. ${f.effect ?? ""}`, 290), end: undefined, by: "a helper", here: !/^https?:\/\//.test(f.where ?? ""),
   full: text(f.what, `Where: ${f.where}`, f.effect, `Found for: ${short(goal, 300)}`),
 }));
 

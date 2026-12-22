@@ -73,14 +73,7 @@ export function branch(root, run, name, from) {
 
 /** A branch that stays where the run began, for whoever must not see the work. */
 export const startOf = (run) => `mnm/${run}/start`;
-export const mark = (root, run, at) => keepBranch(root, run, "start", at);
-/** Keeps a commit on a branch of the run, `mnm/<run>/<name>`, for work that wasn't merged but that someone may want to see. */
-export const keepBranch = (root, run, name, commit) => git(root, "branch", "-f", `mnm/${run}/${name}`, commit).then(() => `mnm/${run}/${name}`);
-/** Takes away a copy made by `branch`, and its branch. */
-export const unbranch = (root, { dir, branch: br }) => locked(root, async () => {
-  await git(root, "worktree", "remove", "--force", dir).catch(() => {});
-  await git(root, "branch", "-D", br).catch(() => {});
-});
+export const mark = (root, run, at) => git(root, "branch", "-f", startOf(run), at).then(() => startOf(run));
 
 const copies = async (root) => lines(await git(root, "worktree", "list", "--porcelain")).filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
 /** The project's main folder, also from one of its git worktrees: the one T3 Code has on its list. */
@@ -159,7 +152,7 @@ export async function inspect(root, worktree, base, message, opts) {
   const bad = dodges(await git(c.dir, "diff", range), await git(c.dir, "diff", "--name-status", range));
   if (bad.length) return { ...c, ok: false, problem: `These changes dodge the checks. Fix the cause instead:\n${bad.join("\n")}\nAllowed: a skip with a real condition (something this computer doesn't have), and one named rule on one line, with the reason beside it.` };
   // Every gate puts the hidden tests back as their author wrote them, so a change to them would be lost and the same failure back.
-  if (c.changed.some((f) => f.startsWith(EVIL + "/"))) return { ...c, ok: false, problem: `You changed the hidden tests in ${EVIL}/. Put them back as they were: they aren't yours to change. If one is wrong, say which and why in already, and the Judge looks at it.` };
+  if (c.changed.some((f) => f.startsWith(EVIL + "/"))) return { ...c, ok: false, problem: `You changed the hidden tests in ${EVIL}/. Put them back as they were: they aren't yours to change. If one is wrong, say which and why in already, and the Checker looks at it.` };
   const g = await runChecks(c.dir, { changed: c.changed, near: true, ...opts });
   // The copy began later than the run: what other work broke by then isn't this work's fault. The gates still find it.
   const mine = g.results.findIndex((r) => r.name === "test" && !r.ok && !r.known && !r.cut && r.failing?.length);
@@ -182,21 +175,6 @@ export function mergeInto(target, commit, message) {
       const files = await git(target, "diff", "--name-only", "--diff-filter=U").catch(() => "");
       await git(target, "merge", "--abort").catch(() => {});
       return { ok: false, conflict: !!files, problem: files ? `It conflicts with newer work in: ${files.replace(/\n/g, ", ")}` : e.message };
-    }
-  });
-}
-
-/** Makes the files of `target` those of `commit`, as one new commit on top. What git ignores, such as node_modules, stays. */
-export function adopt(target, commit, message) {
-  return locked(target, async () => {
-    try {
-      await git(target, "read-tree", "--reset", "-u", commit);
-      await git(target, "clean", "-fdq");
-      await commitStaged(target, message);
-      return { ok: true, problem: "" };
-    } catch (e) {
-      await git(target, "reset", "-q", "--hard").catch(() => {}); // all of it or nothing
-      return { ok: false, problem: e.message };
     }
   });
 }

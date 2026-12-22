@@ -14,18 +14,18 @@ const answer = (claims, o = {}) => ({ decision: "Use A.", why: "It is faster.", 
 const held = (...states) => () => ({ verdicts: states.map((state, i) => ({ n: i + 1, state, how: "tried it" })) });
 const plan = { config: { mode: "plan" } };
 
-test("a quick question: the Lead answers, the Referee tests it, nobody builds and nothing is left behind", async () => {
+test("a quick question: the Lead answers, the Checker tests it, nobody builds and nothing is left behind", async () => {
   const { out, t3, names, events, dir } = await swarm({
     lead: ({ dir }) => { write(dir, "mnm-proof/a.mjs", "process.exit(0)"); return answer([claim("A is faster", "node mnm-proof/a.mjs")], { worktree: dir }); },
-    referee: held("held"),
+    check: held("held"),
   }, { "Round?": "You decide" }, plan);
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.deepEqual(out.unproven, []);
   assert.deepEqual(out.answer.claims.map((c) => c.state), ["checked"]);
   assert.ok(fs.existsSync(path.join(out.answer.proof, "a.mjs")));
-  assert.deepEqual([...names].sort(), ["aristotle", "dispatcher", "examine 1", "lead", "referee", "wildcard"], "a small question runs Questioner and Aristotle against Lead and skips Scout");
+  assert.deepEqual([...names].sort(), ["check", "dispatcher", "examine 1", "lead", "wildcard"], "nobody looks things up for a small question, and nothing to settle means no turn for the questions that push");
   const of = (name) => t3.seen.find((s) => s.name === name);
-  for (const who of ["referee", "examine 1", "wildcard"]) assert.notEqual(of(who).model.instanceId, of("lead").model.instanceId, `the ${who} is another AI than the Lead`);
+  for (const who of ["check", "examine 1", "wildcard"]) assert.notEqual(of(who).model.instanceId, of("lead").model.instanceId, `the ${who} is another AI than the Lead`);
   assert.match(of("examine 1").brief, /You work like Socrates/);
   assert.equal(git(dir, "branch", "--list", "mnm/*"), "");
   assert.deepEqual(events.filter((e) => e.type === "phase").map((e) => e.phase), ["plan", "review", "done"]);
@@ -40,22 +40,22 @@ test("a claim that fails its own test goes back to the Lead, and only the last a
   const { out, names } = await swarm({
     lead: ({ dir }) => answer([claim("A is faster", "node -e \"process.exit(1)\"")], { worktree: dir }),
     settle: ({ dir, brief }) => { assert.match(brief, /A is faster \(Its own check failed/); return { ...answer([claim("B is smaller")], { worktree: dir, decision: "Use B." }), rulings: [] }; },
-    referee: held("held"),
+    check: held("held"),
   }, {}, plan);
-  assert.ok(names.includes("referee again"));
+  assert.ok(names.includes("check again"));
   assert.equal(out.ok, true); assert.equal(out.answer.decision, "Use B.");
 });
 
 test("what nobody else could show is said out loud, and a false claim that stays is not an ok answer", async () => {
-  const unsure = await swarm({ lead: ({ dir }) => answer([claim("A", "node -e 0"), claim("B")], { worktree: dir }), referee: held("unclear", "held") }, {}, plan);
+  const unsure = await swarm({ lead: ({ dir }) => answer([claim("A", "node -e 0"), claim("B")], { worktree: dir }), check: held("unclear", "held") }, {}, plan);
   assert.deepEqual([unsure.out.ok, unsure.out.unproven], [true, ["1 of 2 claims not confirmed by anyone else."]]);
   assert.deepEqual(unsure.out.answer.claims.map((c) => c.mark), ["passed its own test, not confirmed by anyone else", "held when tested"]);
   const lead = ({ dir }) => answer([claim("A")], { worktree: dir });
-  const wrong = await swarm({ lead, settle: (c) => ({ ...lead(c), rulings: [] }), referee: held("broken") }, {}, plan);
+  const wrong = await swarm({ lead, settle: (c) => ({ ...lead(c), rulings: [] }), check: held("broken") }, {}, plan);
   assert.equal(wrong.out.ok, false); assert.equal(wrong.out.openFindings.length, 1);
 });
 
-test("a Referee who runs out of time hands over what he has, and a verdict stays with a claim that didn't change", async () => {
+test("a Checker who runs out of time hands over what is there, and a verdict stays with a claim that didn't change", async () => {
   const late = () => { throw new Error("the agent's turn was stopped: it was not done after 45m"); };
   const claims = [claim("A"), { ...claim("B"), basis: "measured" }, { ...claim("C"), basis: "argued" }];
   const lead = ({ dir }) => answer(claims, { worktree: dir }), settle = (c) => ({ ...lead(c), rulings: [] });
@@ -63,13 +63,13 @@ test("a Referee who runs out of time hands over what he has, and a verdict stays
   // The first round finds A true and C false. The second one is cut off before it got to A.
   const some = await swarm({
     lead, settle: ({ dir }) => ({ ...answer([...claims.slice(0, 2), { ...claim("D"), basis: "argued" }], { worktree: dir }), rulings: [] }),
-    referee: held("held", "unclear", "broken"), "referee again": late, "referee again so far": held("unclear", "held", "unclear"),
+    check: held("held", "unclear", "broken"), "check again": late, "check again so far": held("unclear", "held", "unclear"),
   }, {}, plan);
-  assert.match(some.t3.seen.find((s) => s.name === "referee again so far").brief, /time is up/);
+  assert.match(some.t3.seen.find((s) => s.name === "check again so far").brief, /time is up/);
   assert.deepEqual(marks(some), ["held when tested", "held when tested", "only argued, not tested"]);
   assert.match(some.out.answer.claims[0].how, /earlier round/);
   // Nothing at all comes back the second time: what the first round found still counts, also what it found false.
-  const none = await swarm({ lead, settle, referee: held("held", "unclear", "broken"), "referee again": late, "referee again so far": late }, {}, plan);
+  const none = await swarm({ lead, settle, check: held("held", "unclear", "broken"), "check again": late, "check again so far": late }, {}, plan);
   assert.deepEqual(marks(none), ["held when tested", "measured once, not confirmed by anyone else", "FALSE"]);
   assert.equal(none.out.ok, false);
 });
@@ -82,7 +82,7 @@ test("a weak point the Questioner lays open reopens the answer, and unsaved chan
     ...sized("normal"), lead: ({ dir }) => { saw = fs.readFileSync(path.join(dir, "src/a.js"), "utf8"); return answer([], { worktree: dir }); },
     "examine 1": () => ({ question: "Faster at what?" }), "examine 2": () => ({ weak: "Nobody measured the reads." }),
     settle: ({ dir, brief }) => { assert.match(brief, /Nobody measured the reads/); return { ...answer([], { worktree: dir }), rulings: [{ n: 1, stance: "dispute", text: "At reading." }] }; },
-    referee: held(),
+    check: held(),
   }, {}, { ...plan, dir });
   assert.match(saw, /a = 2/); assert.ok(names.includes("settle")); assert.equal(out.ok, true);
   assert.equal(fs.readFileSync(path.join(dir, "src/a.js"), "utf8"), "export const a = 2;\n");
@@ -93,46 +93,46 @@ test("what is said during a run reaches those it concerns, and the handover neve
   const id = "talk-test";
   note(id, { type: "steer", from: "The user", to: "Lead", text: "Use Postgres" });
   note(id, { type: "steer", from: "The user", to: "Core manager", text: "Keep it small" });
-  assert.equal(told(id, "Core manager").length, 2); assert.equal(told(id, "Other manager").length, 1); assert.equal(told(id, "Referee", true).length, 2);
-  const { t3 } = await swarm({ lead: ({ dir }) => answer([], { worktree: dir }), referee: held() }, {}, { ...plan, payload: { notes: "I am sure A wins", from: "agent" } });
+  assert.equal(told(id, "Core manager").length, 2); assert.equal(told(id, "Other manager").length, 1); assert.equal(told(id, "Checker", true).length, 2);
+  const { t3 } = await swarm({ lead: ({ dir }) => answer([], { worktree: dir }), check: held() }, {}, { ...plan, payload: { notes: "I am sure A wins", from: "agent" } });
   const brief = (n) => t3.seen.find((s) => s.name === n).brief;
   assert.match(brief("lead"), /I am sure A wins/); assert.match(brief("examine 1"), /I am sure A wins/);
-  assert.doesNotMatch(brief("referee"), /I am sure A wins/);
+  assert.doesNotMatch(brief("check"), /I am sure A wins/);
 });
 
 test("with an automatic reasoning level, the Dispatcher's pick counts for the Lead and for whoever tests the answer", async () => {
   const effort = { council: "auto", manager: "auto", worker: { easy: "auto", medium: "auto", hard: "auto" } };
   const { t3 } = await swarm({
-    ...sized("small", [], "max"), lead: ({ dir }) => answer([claim("A")], { worktree: dir }), referee: held("held"),
+    ...sized("small", [], "max"), lead: ({ dir }) => answer([claim("A")], { worktree: dir }), check: held("held"),
   }, {}, { config: { mode: "plan", effort } });
   const level = (name) => t3.seen.find((s) => s.name === name).model.options?.[0].value;
-  assert.deepEqual([level("lead"), level("referee")], ["max", "high"]);
+  assert.deepEqual([level("lead"), level("check")], ["max", "high"]);
 });
 
-test("the Referee only looks for what is false: what held is not tested again, and a side claim that is wrong starts no new round", async () => {
+test("the Checker only looks for what is false: what held is not tested again, and a side claim that is wrong starts no new round", async () => {
   const lead = ({ dir }) => answer([claim("A"), claim("B")], { worktree: dir });
   const broken = (n, matters) => ({ n, state: "broken", how: "tried it", matters });
   const again = await swarm({
     lead, settle: ({ dir }) => ({ ...answer([claim("A"), claim("C")], { worktree: dir }), rulings: [] }),
-    referee: () => ({ verdicts: [{ n: 1, state: "held", how: "tried it" }, broken(2, true)] }), "referee again": () => ({ verdicts: [broken(2, false)] }),
+    check: () => ({ verdicts: [{ n: 1, state: "held", how: "tried it" }, broken(2, true)] }), "check again": () => ({ verdicts: [broken(2, false)] }),
   }, {}, plan);
-  assert.match(again.t3.seen.find((s) => s.name === "referee again").brief, /Check only claim 2;/);
+  assert.match(again.t3.seen.find((s) => s.name === "check again").brief, /Check only claim 2;/);
   assert.ok(!again.names.includes("settle 2"), again.names.join()); assert.equal(again.out.ok, true);
   assert.deepEqual(again.out.answer.claims.map((c) => c.state), ["checked", "wrong"]);
   assert.match(again.out.unproven.join(), /1 claim turned out false, but the decision doesn't rest on it/);
   // Nothing is left to check when the Lead only took the false claim out.
   const out = await swarm({
     lead, settle: ({ dir }) => ({ ...answer([claim("A")], { worktree: dir }), rulings: [] }),
-    referee: () => ({ verdicts: [{ n: 1, state: "held", how: "tried it" }, broken(2, true)] }),
+    check: () => ({ verdicts: [{ n: 1, state: "held", how: "tried it" }, broken(2, true)] }),
   }, {}, plan);
-  assert.ok(!out.names.includes("referee again")); assert.deepEqual([out.out.ok, out.out.unproven], [true, []]);
+  assert.ok(!out.names.includes("check again")); assert.deepEqual([out.out.ok, out.out.unproven], [true, []]);
 });
 
 test("a claim that is true but carries little goes back to the Lead, and a doubt he turns down is said out loud", async () => {
   const lead = ({ dir }) => answer([claim("A")], { worktree: dir });
   const run = (stance) => swarm({
-    lead, settle: ({ dir, brief }) => { assert.match(brief, /"A" is true, but only 5 of 29 show it\. Does the decision still follow\?/); return { ...lead({ dir }), rulings: [{ n: Number(/(\d+)\. Referee/.exec(brief)[1]), stance, text: "Because." }] }; },
-    referee: () => ({ verdicts: [{ n: 1, state: "held", how: "counted it", but: "only 5 of 29 show it." }] }),
+    lead, settle: ({ dir, brief }) => { assert.match(brief, /"A" is true, but only 5 of 29 show it\. Does the decision still follow\?/); return { ...lead({ dir }), rulings: [{ n: Number(/(\d+)\. Checker/.exec(brief)[1]), stance, text: "Because." }] }; },
+    check: () => ({ verdicts: [{ n: 1, state: "held", how: "counted it", but: "only 5 of 29 show it." }] }),
   }, {}, plan);
   const kept = await run("dispute"), changed = await run("agree");
   assert.match(kept.out.unproven.join(), /may carry less than the decision makes of it: only 5 of 29/);
@@ -143,7 +143,7 @@ test("a claim that is true but carries little goes back to the Lead, and a doubt
 test("the scripts a verdict names are kept with the Lead's, without writing over those", async () => {
   const { out } = await swarm({
     lead: ({ dir }) => { write(dir, "mnm-proof/a.mjs", "process.exit(0)"); return answer([claim("A", "node mnm-proof/a.mjs")], { worktree: dir }); },
-    referee: ({ dir }) => {
+    check: ({ dir }) => {
       write(dir, "mnm-proof/a.mjs", "mine"); write(dir, "mnm-proof/r2.mjs", "own test"); write(dir, "mnm-proof/big.bin", "x".repeat(1000001));
       return { verdicts: [{ n: 1, state: "held", how: "mnm-proof/r2.mjs" }], worktree: dir };
     },
@@ -156,7 +156,7 @@ test("the scripts a verdict names are kept with the Lead's, without writing over
 
 test("a Lead who runs out of time hands over the best answer so far instead of losing it", async () => {
   const late = () => { throw new Error("the agent's turn was stopped: it was not done after 30m"); };
-  const { out, t3, events } = await swarm({ lead: late, "lead so far": ({ dir }) => answer([claim("A")], { worktree: dir }), referee: held("held") }, {}, plan);
+  const { out, t3, events } = await swarm({ lead: late, "lead so far": ({ dir }) => answer([claim("A")], { worktree: dir }), check: held("held") }, {}, plan);
   const brief = (n) => t3.seen.find((s) => s.name === n).brief;
   assert.doesNotMatch(brief("lead"), /30 minutes/); assert.match(brief("lead so far"), /time is up/);
   assert.equal(out.answer.decision, "Use A."); assert.match(out.unproven.join(), /The Lead ran out of time/);
@@ -170,9 +170,9 @@ test("experiments come after the objections, and only a result against the answe
   const tried = (result, found, weight) => ({ dir }) => { write(dir, `mnm-proof/${result}.mjs`, result); return { result, found, worktree: dir, ...(weight && { weight }) }; };
   let last = "";
   const { out, names, t3, events } = await swarm({
-    lead, referee: held("broken"), settle, "referee again": held("held"),
+    lead, check: held("broken"), settle, "check again": held("held"),
     "try 1": tried("for", "It took 3 ms."), "try 2": tried("against", "It broke at 10."), "try 3": tried("unclear", "Too noisy."),
-    "settle 2": ({ dir, brief }) => { last = brief; return { ...answer([claim("C")], { worktree: dir, decision: "Use C." }), rulings: [], tests: asks("Five?") }; }, "referee again 2": held("held"),
+    "settle 2": ({ dir, brief }) => { last = brief; return { ...answer([claim("C")], { worktree: dir, decision: "Use C." }), rulings: [], tests: asks("Five?") }; }, "check again 2": held("held"),
   }, {}, plan);
   const of = (n) => t3.seen.find((s) => s.name === n).brief;
   assert.ok(names.indexOf("try 1") > names.indexOf("settle"), names.join());
@@ -188,32 +188,32 @@ test("experiments come after the objections, and only a result against the answe
   assert.equal(events.find((e) => e.type === "said" && e.who === "Helper 1").role, "worker");
   // A toy test condemns nothing, and a near miss is no failure: neither makes the Lead think again.
   const weak = await swarm({
-    lead, referee: held("broken"), settle, "referee again": held("held"), "try 1": tried("against", "Worse after 10 steps.", "thin"), "try 2": tried("less", "8% better, not 10%.", "solid"), "try 3": tried("for", "Fine."),
+    lead, check: held("broken"), settle, "check again": held("held"), "try 1": tried("against", "Worse after 10 steps.", "thin"), "try 2": tried("less", "8% better, not 10%.", "solid"), "try 3": tried("for", "Fine."),
   }, {}, plan);
   assert.ok(!weak.names.includes("settle 2"));
   assert.match(weak.out.unproven.join(), /too small to say: One\? \(Worse after 10/); assert.match(weak.out.notes.join(), /less than hoped: 8% better/);
 });
 
-test("a claim that stays is named by its number: it keeps its words, and neither the Referee nor its own test looks again", async () => {
+test("a claim that stays is named by its number: it keeps its words, and neither the Checker nor its own test looks again", async () => {
   const count = path.join(project(), "runs.txt"), ran = `node -e "require('fs').appendFileSync('${count.replaceAll("\\", "/")}','x')"`;
   const { out, t3 } = await swarm({
-    lead: ({ dir }) => answer([claim("A", ran), claim("B")], { worktree: dir }), referee: held("held", "broken"),
+    lead: ({ dir }) => answer([claim("A", ran), claim("B")], { worktree: dir }), check: held("held", "broken"),
     settle: ({ dir, brief }) => { assert.match(brief, /# Your claims so far\n1\. A\n2\. B/); return { ...answer([claim("C")], { worktree: dir }), keep: [1, 1, 9], rulings: [] }; },
-    "referee again": () => ({ verdicts: [{ n: 2, state: "held", how: "tried it" }] }),
+    "check again": () => ({ verdicts: [{ n: 2, state: "held", how: "tried it" }] }),
   }, {}, plan);
-  assert.match(t3.seen.find((s) => s.name === "referee again").brief, /Check only claim 2;/);
+  assert.match(t3.seen.find((s) => s.name === "check again").brief, /Check only claim 2;/);
   assert.deepEqual(out.answer.claims.map((c) => [c.text, c.state]), [["A", "checked"], ["C", "checked"]]);
   assert.equal(fs.readFileSync(count, "utf8"), "x");
 });
 
 test("what an answer leaves unsure is remembered as open, at most 8, until a later Lead settles it with proof", async () => {
   const unsure = Array.from({ length: 10 }, (_, i) => `Open point ${i + 1}`);
-  const first = await swarm({ lead: ({ dir }) => answer([claim("A")], { worktree: dir, unsure }), referee: held("held") }, {}, plan);
+  const first = await swarm({ lead: ({ dir }) => answer([claim("A")], { worktree: dir, unsure }), check: held("held") }, {}, plan);
   const left = notesOf(first.dir).filter((n) => n.kind === "open");
   assert.deepEqual(left.map((n) => n.text), unsure.slice(0, 8), "a question run left nothing open for the next one");
   assert.ok(left.every((n) => n.by === "the council" && n.end === "open" && n.from?.length === 1));
   const next = await swarm({
-    lead: ({ dir }) => answer([claim("A")], { worktree: dir, closed: [{ note: left[0].id, proof: "Measured it: 3x." }, { note: "n_invented", proof: "x" }, { note: left[1].id, proof: "" }] }), referee: held("held"),
+    lead: ({ dir }) => answer([claim("A")], { worktree: dir, closed: [{ note: left[0].id, proof: "Measured it: 3x." }, { note: "n_invented", proof: "x" }, { note: left[1].id, proof: "" }] }), check: held("held"),
   }, {}, { ...plan, dir: first.dir });
   assert.match(next.t3.seen.find((s) => s.name === "lead").brief, new RegExp(`Left open by earlier runs[^]*Open point 1 \\(asked in the run [^)]*\\) \\[${left[0].id}\\][^]*return it in closed`));
   const still = notesOf(first.dir).filter((n) => n.kind === "open").map((n) => n.id);
@@ -223,30 +223,30 @@ test("what an answer leaves unsure is remembered as open, at most 8, until a lat
 
 test("an open point said twice, or empty, doesn't push another one past the limit", async () => {
   const twice = Array.from({ length: 8 }, () => "Does it handle empty input?");
-  const { dir } = await swarm({ lead: ({ dir }) => answer([claim("A")], { worktree: dir, unsure: ["", ...twice, "does it handle  empty input?", "What happens at peak load?"] }), referee: held("held") }, {}, plan);
+  const { dir } = await swarm({ lead: ({ dir }) => answer([claim("A")], { worktree: dir, unsure: ["", ...twice, "does it handle  empty input?", "What happens at peak load?"] }), check: held("held") }, {}, plan);
   assert.deepEqual(notesOf(dir).filter((n) => n.kind === "open").map((n) => n.text), ["Does it handle empty input?", "What happens at peak load?"]);
 });
 
-test("plan mode: vetted preference answers reach settle and referee again, and turning debate off drops questions from steps", async () => {
+test("plan mode: vetted preference answers reach settle and check again, and turning debate off drops questions from steps", async () => {
   const q = { context: "Both options work well, and your preference decides whether we optimize for speed or clarity.", question: "Which matters more here?", choices: ["Speed", "Clarity"] };
   const lead = ({ dir }) => answer([claim("A is fast")], { worktree: dir, questions: [q] });
   const { out, t3, names } = await swarm({
     lead,
     settle: ({ dir, brief }) => { assert.match(brief, /Which matters more here\? Clarity/); return { ...answer([claim("A is clear")], { worktree: dir, decision: "Use A clearly." }), rulings: [] }; },
-    referee: held("held"),
-    "referee again": held("held"),
+    check: held("held"),
+    "check again": held("held"),
   }, { "Which matters more here?": "Clarity" }, plan);
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.ok(!names.includes("questioner") && names.includes("vet questions") && names.includes("examine 1"));
-  assert.match(t3.seen.find((s) => s.name === "referee again").brief, /Which matters more here\? Clarity/);
+  assert.match(t3.seen.find((s) => s.name === "check again").brief, /Which matters more here\? Clarity/);
 
-  const noDebate = await swarm({ lead: ({ dir }) => answer([claim("A")], { worktree: dir }), referee: held("held") }, {}, { config: { mode: "plan", council: { debate: false } } });
+  const noDebate = await swarm({ lead: ({ dir }) => answer([claim("A")], { worktree: dir }), check: held("held") }, {}, { config: { mode: "plan", council: { debate: false } } });
   assert.equal(noDebate.out.ok, true);
   assert.deepEqual(noDebate.events[0].steps, ["plan", "review"]);
   assert.ok(!noDebate.names.includes("examine 1"));
 });
 
-test("evidence invalidation: changed check, method, or worktree revision invalidates cached Referee verdicts", async () => {
+test("evidence invalidation: changed check, method, or worktree revision invalidates cached verdicts of the Checker", async () => {
   const known = new Map();
   const c1 = { text: "A holds", check: "node a.mjs", how: "measured", basis: "measured" };
   const first = recall(known, [c1], { value: { verdicts: [{ n: 1, state: "held", how: "verified v1" }] }, cut: false }, "rev-1");
@@ -304,4 +304,12 @@ test("a check that passed runs again once the code it imports has changed", asyn
   assert.deepEqual((await prove(root, d, [], keep, passed)).said, ["it passed before"], "nothing changed, so it isn't run again");
   write(dir, "src/area.mjs", "export const area = (w, h) => w + h;\n");
   assert.deepEqual((await prove(root, d, [], keep, passed)).ran, [false], "the old pass says nothing about the new code");
+});
+
+test("a decision that stays as it was isn't tested a second time, unless something that matters had broken", async () => {
+  const run = async (state, changed) => (await swarm({
+    lead: ({ dir }) => answer([claim("A")], { worktree: dir }), wildcard: () => ({ idea: "Something bold" }), check: held(state),
+    settle: ({ dir }) => ({ ...answer([claim("B")], { worktree: dir }), changed, rulings: [{ n: 1, stance: "dispute", text: "Because." }] }), "check again": held("held"),
+  }, {}, plan)).names.includes("check again");
+  assert.deepEqual([await run("held", false), await run("held", true), await run("broken", false)], [false, true, true]);
 });

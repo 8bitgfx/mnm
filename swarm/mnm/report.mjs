@@ -417,12 +417,12 @@ function howDoneText({ mode, simple, lanes, jobs, buildGates, claimsGates, event
     if (buildGates.length) {
       sentences.push(`Automatic checks ran in ${count(buildGates.length, "round")}${repairs ? ` with ${count(repairs, "repair")}` : ""}.`);
     }
-    const harsh = events.some((e) => e.type === "said" && e.who === "Harsh test writer")
+    const harsh = events.some((e) => e.type === "said" && /^(Harsh test writer|Checker)$/.test(e.who) && e.text?.command)
       || buildGates.some((g) => arr(g.results).some((r) => r?.name === "harsh tests"));
-    const reviewed = events.some((e) => (e.type === "phase" && e.phase === "review") || (e.type === "said" && e.who === "Reviewer"));
-    if (harsh && reviewed) sentences.push("Another AI wrote hidden tests, and an independent reviewer checked the finished work.");
-    else if (harsh) sentences.push("Another AI wrote hidden tests to check the work.");
-    else if (reviewed) sentences.push("An independent reviewer checked the finished work.");
+    const reviewed = events.some((e) => (e.type === "phase" && e.phase === "review") || (e.type === "said" && /^(Reviewer|Checker)$/.test(e.who) && e.text?.verdict));
+    if (harsh && reviewed) sentences.push("An AI that built none of it wrote hidden tests and checked the finished work.");
+    else if (harsh) sentences.push("An AI that built none of it wrote hidden tests to check the work.");
+    else if (reviewed) sentences.push("An AI that built none of it checked the finished work.");
   }
   return sentences.length ? { kind: "text", title: "How it was done", text: sentences.join(" ") } : null;
 }

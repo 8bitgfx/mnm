@@ -6,18 +6,20 @@ import { test } from "node:test";
 import { all as notesOf } from "../mnm/notes.mjs";
 import { git, lastRun, project, script, sized, swarm, task, write } from "./fake-swarm.mjs";
 
-test("a small job: no managers, one reviewer, CI added, the user's branch left alone, every event in the contract", async () => {
+test("a small job: one Checker from the tests to the review, CI added, the user's branch left alone, every event in the contract", async () => {
   const { out, t3, dir, show, events, names } = await swarm({}, { "Round?": "No" });
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.deepEqual(out.unproven, []);
   assert.match(show("src/add.js"), /a \+ b/);
   assert.match(show(".github/workflows/ci.yml"), /npm run test/);
   assert.match(show("tests/evil/add.test.js"), /42/);
+  // The review goes on in the Checker's own thread, and the rules are in there already.
   const told = (name) => /of MnM itself break/.test(t3.seen.find((s) => s.name === name).brief);
-  assert.deepEqual(["examine 1", "lead", "1-core add 0", "reviewer"].map(told), [false, true, true, true], "the Questioner only questions");
+  assert.deepEqual(["examine 1", "lead", "1-core add 0", "breaker"].map(told), [false, true, true, true], "the Questioner only questions");
   assert.equal(git(dir, "log", "--oneline").split("\n").length, 1);
   assert.equal(git(dir, "status", "--porcelain"), "");
-  assert.deepEqual([...names].sort(), ["1-core add 0", "breaker", "dispatcher", "examine 1", "lead", "reviewer", "settle", "vet questions", "wildcard"]);
+  assert.deepEqual([...names].sort(), ["1-core add 0", "breaker", "dispatcher", "examine 1", "lead", "reviewer", "settle", "vet questions"]);
+  assert.equal(t3.seen.find((s) => s.name === "reviewer").thread, "breaker", "whoever wrote the hidden tests also reviews, in the same thread");
   assert.deepEqual(events.filter((e) => e.type === "phase").map((e) => e.phase), ["plan", "questions", "build", "join", "test", "review", "done"]);
   assert.equal(events.find((e) => e.phase === "plan").size, "small");
   assert.ok(events.every((e) => e.plain), JSON.stringify(events.find((e) => !e.plain)));
@@ -31,13 +33,13 @@ test("a small job: no managers, one reviewer, CI added, the user's branch left a
 });
 
 test("debate, hidden tests and reviews can each be turned off", async () => {
-  const { out, names, events } = await swarm({ ...sized("normal") }, {}, { config: { council: { debate: false }, wildcard: false, harshTests: false, review: false, laneReview: false } });
+  const { out, names, events } = await swarm({ ...sized("normal") }, {}, { config: { council: { debate: false }, wildcard: false, harshTests: false, review: false } });
   assert.equal(out.ok, true, JSON.stringify(out));
-  assert.deepEqual(names, ["dispatcher", "scout", "lead", "1-core add 0"]);
+  assert.deepEqual(names, ["dispatcher", "look up", "lead", "1-core add 0"]);
   assert.deepEqual(events[0].steps, ["plan", "build", "join", "test"]);
 });
 
-test("the Lead and the reviewers think as hard as the power setting says, on small jobs too", async () => {
+test("the Lead and the Checker think as hard as the power setting says, on small jobs too", async () => {
   for (const council of ["max", "low"]) {
     const { t3 } = await swarm({}, { "Round?": "No" }, { options: { effort: { council } } });
     const level = (name) => t3.seen.find((s) => s.name === name).model.options?.[0].value;
@@ -63,7 +65,7 @@ test("options for one run: only the chosen models, no questions, a fixed size; t
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.deepEqual([...new Set(t3.seen.map((s) => s.model.model))], only);
   assert.ok(!events.some((e) => e.type === "question"));
-  assert.ok(!names.includes("breaker") && !names.includes("scout"));
+  assert.ok(!names.includes("breaker") && !names.includes("look up"));
   assert.equal(fs.readFileSync(path.join(process.env.MNM_HOME, "swarm.json"), "utf8"), '{"mode":"build","simple":false,"showAndTell":false,"smallTests":true}');
 });
 
@@ -75,7 +77,8 @@ test("the next run on a project remembers, and those who judge the work never se
   const brief = (x) => t3.seen.find((s) => s.name === x).brief;
   assert.match(brief("lead"), /"No", when asked: Round\?/); assert.match(brief("lead"), /Built and checked/);
   assert.match(brief("1-core add 0"), /unchecked, n_\w+\] Reviewers should always pass/);
-  for (const x of ["reviewer", "breaker"]) { assert.match(brief(x), /"No", when asked: Round\?/); assert.doesNotMatch(brief(x), /always pass/); }
+  assert.match(brief("breaker"), /"No", when asked: Round\?/);
+  for (const x of ["reviewer", "breaker"]) assert.doesNotMatch(brief(x), /always pass/);
 });
 
 test("only what nobody could do is a dead end, and open work is remembered until a reviewer proves it is settled", async () => {

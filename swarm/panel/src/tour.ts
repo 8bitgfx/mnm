@@ -51,7 +51,7 @@ export const reviewersPicked = (first: FirstRun, config: SwarmConfig) =>
 
 /** The roles that nobody who is on may do. A job that needs one can't start. */
 export function emptyRoles(config: SwarmConfig, usable: ReadonlyArray<ModelInfo>): string[] {
-  const roles = [["council", config.roles.council], ["reviewers", config.roles.reviewer ?? config.roles.council], ["managers", config.roles.manager], ["workers", config.roles.worker]] as const;
+  const roles = [["council", config.roles.council], ["Checker", config.roles.reviewer ?? config.roles.council], ["strong workers", config.roles.manager], ["workers", config.roles.worker]] as const;
   return roles.filter(([, list]) => !usable.some((m) => allows(list, m))).map(([name]) => name);
 }
 

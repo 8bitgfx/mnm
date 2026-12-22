@@ -22,7 +22,7 @@ The full panel is built in the background for about 10 minutes; the quick one wo
 - One claim, number or diff to check: `npx -y github:8bitgfx/mnm swarm check "<claim>" <files>` (or `--diff`). About 20 seconds, no run, and it works without T3 Code.
 - Ask: `npx -y github:8bitgfx/mnm swarm ask "<question>" --project <folder>`. Build: `swarm build "<goal>"`. Add `--notes <file>` with what you know; the team can't see your chat. In a T3 Code thread add `--wake`: the outcome then comes to that thread. Questions for the user are asked in the MnM panel. It spends the user's AI quota, so start one only when they ask.
 - While it runs: `swarm wait <run>` (in the background), `status`, `tell <run> [--to <name>] "<message>"`, `stop`. Setup installs the `mnm-swarm` skill, which explains this in full: [SKILL.md](swarm/SKILL.md).
-- Limits for one run: `--models a,b`, `--without c`, `--off questions,debate,wildcard,tests,checks,score,review,free,report`, `--size small|normal|large`.
+- Limits for one run: `--models a,b`, `--without c`, `--off questions,debate,pushes,wildcard,tests,score,review,free,report`, `--size small|normal|large`.
 - What the user's own runs say (what worked, where the time went, what to change): `npx -y github:8bitgfx/mnm swarm bench [<folder>]`.
 - What earlier runs learned about a project: `npx -y github:8bitgfx/mnm swarm notes <folder>`.
 - The user's standing rules for a project: `npx -y github:8bitgfx/mnm swarm rules <folder>`. Only the user changes them.

@@ -5,7 +5,7 @@ import { evilTest, git, project, script, sized, swarm, task, write } from "./fak
 
 const add = "export const add = (a, b) => a + b;\n";
 const file = (dir, f, text = add) => { write(dir, f, text); return { worktree: dir, summary: `${f} works` }; };
-const lane = (id, tasks) => ({ id, title: id, goal: id, manager: "", tasks });
+const lane = (id, tasks) => ({ id, title: id, goal: id, tasks });
 const plan = (...lanes) => () => ({ summary: "Parts.", contract: "c", acceptance: [], lanes });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const late = () => { throw new Error("the agent's turn was stopped: it was not done after 45m"); };
@@ -62,7 +62,7 @@ test("one wrong test is dropped without its file, and nothing is run or repaired
   const { out, names, events, show } = await swarm({
     breaker: ({ dir }) => {
       write(dir, "tests/evil/add.test.js", evilTest("test('adds', () => assert.equal(add(2, 3), 5)); test('letters', () => assert.equal(add('a', 1), 7));"));
-      return { worktree: dir, summary: "Not covered: negative numbers.", command: "node --test tests/evil/add.test.js" };
+      return { worktree: dir, summary: "t", command: "node --test tests/evil/add.test.js" };
     },
     judge: () => ({ wrongTests: [{ file: "tests/evil/add.test.js", test: "letters", reason: "nobody promised letters" }], broken: [] }),
   });
@@ -72,10 +72,9 @@ test("one wrong test is dropped without its file, and nothing is run or repaired
   assert.match(show("tests/evil/add.test.js"), /letters/);
   assert.ok(!names.some((n) => n.startsWith("repair")));
   assert.equal(events.filter((e) => e.type === "checks" && e.name === "build1").length, 0);
-  assert.match(out.notes.join(), /Not covered: negative numbers/);
 });
 
-test("a Judge that calls a test wrong in its words but not in its list is asked again, and the test is dropped", async () => {
+test("a Checker that calls a test wrong in its words but not in its list is asked again, and the test is dropped", async () => {
   const blame = "TEST AT FAULT, NOT THE WORK - letters in tests/evil/add.test.js demands what nobody promised";
   const { out, names, t3 } = await swarm({
     breaker: ({ dir }) => {
@@ -137,8 +136,8 @@ test("plan mode: the answer is tested while the Scout still looks around", async
   let tested; const t = new Promise((r) => (tested = r));
   const answer = { decision: "Use A.", why: "w", claims: [{ text: "A", how: "h" }], rejected: [], unsure: [], next: [] };
   const { out } = await swarm({
-    ...sized("normal"), lead: ({ dir }) => ({ ...answer, worktree: dir }), referee: () => { tested(); return { verdicts: [{ n: 1, state: "held", how: "ran it" }] }; },
-    scout: async () => { await t; return { found: [] }; },
+    ...sized("normal"), lead: ({ dir }) => ({ ...answer, worktree: dir }), check: () => { tested(); return { verdicts: [{ n: 1, state: "held", how: "ran it" }] }; },
+    look: async () => { await t; return { found: [] }; },
   }, {}, { options: { mode: "plan" } });
   assert.equal(out.answer.claims[0].state, "checked");
 });

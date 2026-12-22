@@ -69,7 +69,7 @@ export function explain(f: Failure): Trouble {
       return { lead: "The team weighed this option and chose against it.", names: [], text: f.why, log: "" };
     case "dropped": {
       const [, file, why] = /^(\S+\.[a-z]+)(?:\s+\S+)?:\s+([\s\S]*)$/i.exec(f.why) ?? [];
-      return { lead: "A Judge ruled this hidden test wrong, so it didn't count against the work.", names: file ? [readable(file)] : [], text: capital(why ?? f.why), log: "" };
+      return { lead: "The Checker ruled this hidden test wrong, so it didn't count against the work.", names: file ? [readable(file)] : [], text: capital(why ?? f.why), log: "" };
     }
     default:
       return { lead: what ? `${capital(what)}.${fixed}` : "", names, text: found.length ? before : f.why, log };

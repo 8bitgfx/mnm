@@ -2,7 +2,7 @@
 import { isAuto } from "./config.mjs";
 import { kindOf, rank } from "./router.mjs";
 
-const NAME = { council: "the council", reviewer: "the reviewers", manager: "the managers", worker: "the workers", wildcard: "the Wildcard" };
+const NAME = { council: "the council", reviewer: "the Checker", manager: "the strong workers", worker: "the workers", wildcard: "the Wildcard" };
 
 /** The roles this run can't do without. `first` ones start at once; for the others a run waits by itself when a limit is in the way. */
 function needed(config) {

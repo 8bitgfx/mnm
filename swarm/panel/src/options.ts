@@ -19,11 +19,10 @@ type Part = {
 /** The steps of a run that can be switched off. */
 export const PARTS: ReadonlyArray<Part> = [
   { name: "Ask questions", says: "Asks you only what the team can't decide", info: { text: "Asks you only what nobody else can decide: a preference, a taste, a priority, feedback, or a yes to a download. Each question says first where things stand. At most three about the work. Off: the team decides." }, get: (c) => c.ask, set: (ask) => ({ ask }) },
-  { name: "Question the plan", says: "The Questioner tests the plan before the work starts", info: { text: "The Questioner questions the Lead's plan and claims with the Socratic method, before any work starts." }, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
-  { name: "Wildcard", says: "Tries the bold alternative the safe plan passed over", recommended: true, info: { text: "Recommended. One more AI proposes the bold alternative the safe plan passed over, and in a build tries it. Plain code and tests decide whether it wins; when both pass, both are kept to compare." }, get: (c) => c.wildcard, set: (wildcard) => ({ wildcard }) },
-  { name: "Hidden tests", says: "Another AI writes tests the builders never see", onlyBuild: true, info: { text: "A model from another company writes tests the workers never see, and runs them on the finished work." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
-  { name: "Check each part", says: "Managers look over their workers' work", onlyBuild: true, info: { text: "In a build with several parts, a manager who split one reads its workers' work and can order one round of fixes. Parts the Lead split itself go straight to the final review." }, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
-  { name: "Final review", says: "AIs that didn't plan it look for mistakes", onlyBuild: true, info: { text: "Models that didn't plan it read the finished work and report mistakes, which get fixed." }, get: (c) => c.review, set: (review) => ({ review }) },
+  { name: "Question the plan", says: "The Questioner tests the plan before the work starts", info: { text: "The Questioner questions the Lead's plan and claims with the Socratic method, before any work starts. In a build he also comes back when repairs go in circles." }, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
+  { name: "Wildcard", says: "Proposes the bold alternative the safe plan passed over", recommended: true, info: { text: "Recommended. One more AI proposes the bold alternative the safe plan passed over, with a cheap test of it. The Lead takes it or says why not, before anything is built." }, get: (c) => c.wildcard, set: (wildcard) => ({ wildcard }) },
+  { name: "Hidden tests", says: "The Checker writes tests the builders never see", onlyBuild: true, info: { text: "Before seeing any code, the Checker writes tests the workers never see. A test only counts when it quotes the promise it tests, and it runs on the finished work." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
+  { name: "Final review", says: "The Checker looks for mistakes in the finished work", onlyBuild: true, info: { text: "The Checker, who built none of it, reads and runs the finished work and reports mistakes, which get fixed." }, get: (c) => c.review, set: (review) => ({ review }) },
 ];
 // "Optimize score" (config `improve`) has no switch here: it only does something when the goal is a number, and then it is wanted. `--off score` still turns it off for one job.
 
@@ -64,12 +63,12 @@ export const providersInfo = ({ council, manager, worker }: SwarmConfig["quotaFl
   text: "What you have in T3 Code. Switch one off and MnM never uses it; open it for single models. The ring is how much of your limit is left. Below this, another AI takes the job:",
   choices: [
     ["Council", `Needs ${council}% left.`],
-    ["Reviewers", `Need ${council}% left.`],
-    ["Managers", `Need ${manager}% left.`],
+    ["Checker", `Needs ${council}% left.`],
+    ["Strong workers", `Need ${manager}% left.`],
     ["Workers", `Need ${worker}% left.`],
   ],
 });
-export const REVIEWERS_INFO: Info = { text: "The Reviewer, the Referee and the Judge check the work. Best from another company than the planner." };
+export const REVIEWERS_INFO: Info = { text: "The Checker writes the hidden tests, rules on failures and reviews the result. MnM takes one from another company than the Lead whenever it can." };
 /** The plain version is extra: nothing is left out of the full one. */
 /** What stands under a role nobody was picked for. The Wildcard's suggestion only names a model that is there. */
 export const picksNote = (role: string, usable: ReadonlyArray<{ readonly id: string }>) => {

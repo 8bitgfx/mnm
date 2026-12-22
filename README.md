@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/8bitgfx/mnm/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="package.json"><img alt="Version 0.3.15" src="https://img.shields.io/badge/version-0.3.15-121415"></a>
+  <a href="package.json"><img alt="Version 0.3.16" src="https://img.shields.io/badge/version-0.3.16-121415"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-3E5FBF"></a>
 </p>
 
@@ -51,7 +51,7 @@ Any model can write a login page. Use MnM when you can't tell by looking whether
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/how-dark.svg">
-  <img alt="Four steps. 1, the council asks what would count as proof, then plans. 2, managers split the problem into parts that stand alone. 3, builders, which are fast models, do the work and run it. 4, plain code and fresh eyes try to break the answer." src="docs/readme/how-light.svg" width="808">
+  <img alt="Four steps. 1, the council asks what would count as proof, then plans. 2, the Lead splits the problem into parts that stand alone. 3, builders, which are fast models, do the work and run it. 4, plain code and fresh eyes try to break the answer." src="docs/readme/how-light.svg" width="808">
 </picture>
 </p>
 
@@ -66,7 +66,7 @@ Done means the checks passed. Anything that could not be checked is listed.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/trust-dark.svg">
-  <img alt="How work is checked. 1, another AI writes hidden tests. 2, plain code runs them with your own tests, lint and types. 3, if something fails, a judge decides whether the work or the test is wrong. 4, reviewers must prove every problem they find." src="docs/readme/trust-light.svg" width="808">
+  <img alt="How work is checked. 1, an AI that builds nothing writes hidden tests. 2, plain code runs them with your own tests, lint and types. 3, if something fails, it decides whether the work or the test is wrong. 4, it reviews the result and must prove every problem it finds." src="docs/readme/trust-light.svg" width="808">
 </picture>
 </p>
 

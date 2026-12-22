@@ -8,14 +8,14 @@ import { part, roleOf, strayed } from "../mnm/roles.mjs";
 import { wrote } from "../mnm/thread.mjs";
 
 test("a role is known by its name, and a job by what it builds is a worker", () => {
-  assert.deepEqual(["Lead", "Reviewer 2", "Helper 1", "Shop login manager", "Shop login"].map(roleOf), ["Lead", "Reviewer", "Helper", "Manager", "Worker"]);
+  assert.deepEqual(["Lead", "Checker", "Helper 1", "Helper", "Shop login"].map(roleOf), ["Lead", "Checker", "Helper", "Helper", "Worker"]);
   assert.match(part("Lead", true), /settle the question/);
-  assert.ok(part("Worker").length < 900 && part("Scout").length < 1100, "everybody pays for every line");
+  assert.ok(part("Worker").length < 900 && part("Helper").length < 1100, "everybody pays for every line");
 });
 
 test("the Wildcard has a part of its own, and may write code", () => {
   assert.equal(roleOf("Wildcard"), "Wildcard");
-  assert.match(part("Wildcard"), /You only propose and try one bold alternative the safe plan passed over\.\nNot yours: judging who won/);
+  assert.match(part("Wildcard"), /You only propose one bold alternative the safe plan passed over, and try it in small\.\nNot yours: building it out/);
   assert.deepEqual(strayed("Wildcard", ["src/a.mjs"]), []);
 });
 
@@ -24,7 +24,7 @@ test("code in the wrong hands is counted, scripts of those who may try things ar
   assert.equal(strayed("Lead", files).length, 1);
   assert.equal(strayed("Lead", files, true).length, 0, "a council's Lead may show a claim with a script");
   assert.equal(strayed("Dispatcher", files).length, 1);
-  assert.equal(strayed("Referee", files).length + strayed("Shop login", files).length, 0);
+  assert.equal(strayed("Checker", files).length + strayed("Shop login", files).length, 0);
 });
 
 test("what somebody wrote is read from T3 Code's record, also through a shell", async (t) => {

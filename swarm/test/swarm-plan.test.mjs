@@ -160,7 +160,7 @@ test("the Questioner asks the Lead why, answer by answer, and the Lead has to se
   // The talk itself is in the chat, in their own words.
   const said = events.filter((e) => e.type === "said" && !e.quiet).map((e) => e.plain);
   for (const line of ["Why one file?", "It is simpler.", "Simpler than what?", "I assumed that."]) assert.ok(said.includes(line), line);
-  // The Lead kept the plan against it, so the reviewers are told to look there.
+  // The Lead kept the plan against it, so the Checker is told to look there.
   assert.match(brief("reviewer"), /The Lead kept the plan on what it rests on, although the Questioner said/);
   // With questions to the user turned off, vetting and asking are skipped while he still debates with the Lead.
   const off = await swarm(over, {}, { options: { ask: false } });
@@ -181,35 +181,35 @@ test("a dispute is settled by the Lead with a reason, and the settled plan is wh
   };
   const { out, t3, events } = await swarm(over);
   assert.equal(out.ok, true, JSON.stringify(out));
-  assert.deepEqual(events.filter((e) => e.type === "debate").map((e) => [e.from, e.to, e.stance]), [["Questioner", "Lead", "dispute"], ["Lead", "Questioner", "agree"]]);
+  assert.deepEqual(events.filter((e) => e.type === "debate" && !e.push).map((e) => [e.from, e.to, e.stance]), [["Questioner", "Lead", "dispute"], ["Lead", "Questioner", "agree"]]);
   assert.match(t3.seen.find((s) => s.name === "1-core add 0").brief, /SETTLED/);
   assert.match(t3.seen.find((s) => s.name === "breaker").brief, /The user to Lead: Whole numbers only/, "said after the contract was settled, and a test for what was dropped can never pass");
-  // Without a dispute the Lead isn't asked again.
-  assert.ok(!(await swarm({ ...over, examine: () => ({}) })).names.includes("settle"));
+  // With nothing to settle, the Lead isn't asked again.
+  assert.ok(!(await swarm({ ...over, examine: () => ({}) }, {}, { config: { pushes: [] } })).names.includes("settle"));
 });
 
-test("the Scout only goes out when there is something to look up, once, and what he found reaches the Lead", async () => {
-  const size = (search) => ({ dispatcher: () => ({ size: "normal", why: "Because.", search, reasoning: "high" }), scout: () => ({ found: [{ what: "Repo: sums", where: "https://example.com/sums", effect: "adds big numbers" }] }) });
+test("a Helper looks for existing work only when there is something to look up, once, and what was found reaches the Lead", async () => {
+  const size = (search) => ({ dispatcher: () => ({ size: "normal", why: "Because.", search, reasoning: "high" }), look: () => ({ found: [{ what: "Repo: sums", where: "https://example.com/sums", effect: "adds big numbers" }] }) });
   const off = await swarm(size(false));
-  assert.ok(!off.names.some((n) => /scout/i.test(n)) && off.names.includes("examine 1"));
+  assert.ok(!off.names.some((n) => /^look up/.test(n)) && off.names.includes("examine 1"));
   const on = await swarm(size(true));
-  assert.equal(on.names.filter((n) => /scout/i.test(n)).length, 1);
+  assert.equal(on.names.filter((n) => /^look up/.test(n)).length, 1);
   assert.match(on.t3.seen.find((s) => s.name === "settle").brief, /Repo: sums \(https:\/\/example.com\/sums\)/);
   for (const search of [false, true]) {
     const asked = await swarm({ ...size(search), lead: ({ dir }) => ({ decision: "Use A.", why: "w", claims: [], rejected: [], unsure: [], next: [], worktree: dir }) }, {}, { config: { mode: "plan" } });
-    assert.equal(asked.out.ok, true); assert.equal(asked.names.filter((n) => /scout/i.test(n)).length, search ? 1 : 0);
+    assert.equal(asked.out.ok, true); assert.equal(asked.names.filter((n) => /^look up/.test(n)).length, search ? 1 : 0);
   }
 });
 
-test("the Scout's find is downloaded only when the user says yes, and builders are told what already exists", async () => {
+test("what a Helper found is downloaded only when the user says yes, and builders are told what already exists", async () => {
   const tool = (name) => ({ name, url: `https://example.com/${name}`, install: `npm i ${name}@1.0.0`, why: "It saves days." });
   const ask = (name) => `${name} would really help here. It saves days. Can we download and use it? https://example.com/${name}`;
-  const over = { ...sized("normal"), scout: () => ({ found: [], tools: [tool("good"), tool("other")] }), settle: () => { const p = script()({ name: "lead" }); p.lanes[0].tasks[0].instructions = "write the sum of two numbers"; return { ...p, rulings: [] }; } };
+  const over = { ...sized("normal"), look: () => ({ found: [], tools: [tool("good"), tool("other")] }), settle: () => { const p = script()({ name: "lead" }); p.lanes[0].tasks[0].instructions = "write the sum of two numbers"; return { ...p, rulings: [] }; } };
   const dir = project();
   write(dir, "src/sum.js", "// Adds a list of numbers\nexport function sumList(xs) {\n  return xs.reduce((a, b) => a + b, 0);\n}\n");
   git(dir, "add", "-A"); git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "sum");
   const { t3, events } = await swarm(over, { [ask("good")]: "Yes, use it", [ask("other")]: "No, do without" }, { dir });
-  assert.equal(events.find((e) => e.type === "question" && e.wait === "tool 1").who, "Scout");
+  assert.equal(events.find((e) => e.type === "question" && e.wait === "tool 1").who, "Helper");
   const brief = (x) => t3.seen.find((s) => s.name === x).brief;
   assert.match(brief("settle"), /Use good .*npm i good@1\.0\.0/); assert.doesNotMatch(brief("settle"), /Use other/);
   assert.match(brief("1-core add 0"), /Already in the project[\s\S]*src\/sum\.js:2 export function sumList/);
@@ -231,7 +231,7 @@ test("everybody hears what their part is and who does the rest, including the Qu
   const brief = (n) => t3.seen.find((s) => s.name === n).brief;
   assert.match(brief("lead"), /You plan, you don't build[^]*You only decide what gets built[^]*Not yours: writing and trying out the change/);
   assert.match(brief("1-core add 0"), /lazy senior developer[^]*You only do the one job above, all of it/);
-  assert.match(brief("reviewer"), /You only find mistakes in the finished work/);
+  assert.match(brief("breaker"), /You only check work you had no part in: write its hidden tests, rule on what fails/);
   assert.match(brief("examine 1"), /# Your part, and nothing else[^]*You only question the team's goal, plan and claims with the Socratic method[^]*Not yours: asking the user directly/);
 });
 
@@ -248,10 +248,10 @@ test("nothing to build is a good end once somebody else agrees, and otherwise th
   assert.ok(wrong.out.branch && wrong.names.includes("1-core add 0"));
   const stubborn = await swarm({ lead: () => plan, "check nothing to do": look(false), settle: () => ({ ...plan, rulings: [{ n: 1, stance: "dispute", text: "No." }] }) });
   assert.equal(stubborn.out.ok, false);
-  assert.match(stubborn.out.openFindings[0], /Reviewer disagrees: I ran it/);
+  assert.match(stubborn.out.openFindings[0], /Checker disagrees: I ran it/);
 });
 
-test("files a worker changed outside its own job are shown to the reviewer", async () => {
+test("files a worker changed outside its own job are shown to the Checker", async () => {
   const { t3 } = await swarm({ "1-core": ({ dir }) => {
     write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); write(dir, "src/a.js", "export const a = 7;\n"); write(dir, "test/b.test.js", "import test from 'node:test'; test('b', () => {});\n");
     return { worktree: dir, summary: "done" };

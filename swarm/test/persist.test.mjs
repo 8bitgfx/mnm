@@ -77,7 +77,7 @@ test("a paused run: T3 tries first, then we do, with growing waits and a limited
 /** Fails the first `times` turns of this step the way T3 reports it. */
 const failing = (reason, then, times = 1) => { let n = 0; return (c) => { if (n++ < times) throw new Error(reason); return then(c); }; };
 const plan = { summary: "Adds numbers.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"],
-  lanes: [{ id: "core", title: "Core", goal: "add", manager: "", tasks: [{ id: "add", title: "add", instructions: "write add", files: ["src/add.js"], needs: [], difficulty: "easy", model: "" }] }] };
+  lanes: [{ id: "core", title: "Core", goal: "add", tasks: [{ id: "add", title: "add", instructions: "write add", files: ["src/add.js"], needs: [], difficulty: "easy", model: "" }] }] };
 
 test("at a limit another AI takes over with everything the first one knew, and the run still finishes", async () => {
   threadError({ lead: "Claude usage limit reached" });

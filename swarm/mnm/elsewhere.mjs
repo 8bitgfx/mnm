@@ -1,4 +1,4 @@
-// What was built and learned in the user's other projects, for the Scout. Only those MnM has worked on, and it only reads.
+// What was built and learned in the user's other projects, for the Helper who looks things up. Only those MnM has worked on, and it only reads.
 import fs from "node:fs";
 import path from "node:path";
 import * as C from "./code.mjs";

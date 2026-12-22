@@ -35,10 +35,8 @@ test("a build leaves its plan, finds, work and mistakes with how they ended, lin
   assert.match(brief("lead"), new RegExp(`- ${plan.id}: Adds negative numbers with one function\\. \\(a plan, `));
   assert.doesNotMatch(brief("lead").split("# In the library")[1], /with fractions/, "its own goal is no news");
   assert.match(brief("lead"), /- library find <words>, library read <id>/);
-  for (const judge of ["reviewer", "referee", "breaker"]) {
-    assert.doesNotMatch(brief(judge), /In the library|library find|ignores negative/, judge);
-    assert.throws(() => read(dir, mistake.id, { run: next, me: me(brief(judge)) }), /your role/, judge);
-  }
+  for (const judge of ["reviewer", "breaker"]) assert.doesNotMatch(brief(judge), /In the library|library find|ignores negative/, judge);
+  assert.throws(() => read(dir, mistake.id, { run: next, me: me(brief("breaker")) }), /your role/);
   assert.match(read(dir, mistake.id, { run: next, me: me(brief("lead")) }), /add\(-1, 1\) gave 2/);
   assert.equal(me(brief("examine 1")), undefined, "the Questioner gets nothing new");
   assert.doesNotMatch(brief("examine 1"), /In the library|library (?:find|read)/);
@@ -49,8 +47,8 @@ test("an answer keeps its experiments with their numbers, the finds and every cl
   const lead = ({ dir }) => ({ worktree: dir, decision: "Keep the cache in memory.", why: "It is faster.", claims: [{ text: "Memory is faster", how: "ran it" }], rejected: [{ option: "Disk", why: "40 ms slower" }], unsure: [], next: [],
     tests: [{ ask: "Is memory faster than disk?", steps: ["Run a.mjs"], against: "Disk within 5 ms" }] });
   const { out, dir } = await swarm({
-    ...sized("normal"), lead, settle: (c) => ({ ...lead(c), rulings: [] }), referee: held,
-    scout: () => ({ found: [{ what: "lru-cache", where: "https://example.com/lru", effect: "Does it already." }] }),
+    ...sized("normal"), lead, settle: (c) => ({ ...lead(c), rulings: [] }), check: held,
+    look: () => ({ found: [{ what: "lru-cache", where: "https://example.com/lru", effect: "Does it already." }] }),
     "try 1": ({ dir }) => ({ result: "for", found: "Memory 3 ms, disk 43 ms, 20 repeats.", worktree: dir }),
   }, {}, { config: { mode: "plan" }, payload: { goal: "Memory or disk for the cache?" } });
   const all = overview(dir), one = (kind) => all.find((n) => n.kind === kind), answer = one("decision");

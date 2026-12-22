@@ -81,6 +81,7 @@ export function recordOf(run: RunState, events: ReadonlyArray<SwarmEvent>): RunR
         if (e.ok === false) failures.push({ what: `${e.who} could not finish`, why: str(e.text), from: "agent" });
         break;
       case "debate": {
+        if (e.push) break; // it asked for more, and nobody disagreed
         // An answer names the same point and goes back to whoever raised it.
         const i = disputes.findIndex((d) => !d.reply && d.about === (e.about ?? "") && d.from === e.to);
         if (i >= 0) disputes[i] = { ...disputes[i]!, reply: { from: e.from, text: str(e.text), agreed: e.stance !== "dispute" } };

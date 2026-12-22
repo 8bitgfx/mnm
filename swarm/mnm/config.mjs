@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { jsonLines, readText } from "./files.mjs";
+import { MAX_PUSHES, PUSH_LENGTH, PUSHES } from "./pushes.mjs";
 
 /** How anybody can run MnM: setup puts no `mnm` command on the computer. */
 export const MNM = "npx -y github:8bitgfx/mnm swarm";
@@ -18,11 +19,11 @@ export const DEFAULTS = {
   // Models each role may use. Patterns match the model id on any provider that is on in T3 Code.
   roles: {
     council: COUNCIL, // plans and questions
-    reviewer: COUNCIL, // checks: Reviewer, Referee, Judge. Follows the council until the user picks.
+    reviewer: COUNCIL, // the Checker. Follows the council until the user picks, and never comes from the Lead's company while another can.
     manager: ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon", "gemini-4-carbon", "*astra*", "gemini-4-hydrogen"],
     worker: ["*deepseek*", "claude-sonnet-5-5", "claude-haiku-5-5", "*sol*", "gemini-4-hydrogen"],
     explainer: [], // says the outcome in plain words. Empty: a model on the user's own computer when one is on, or else a cheap worker
-    wildcard: [], // proposes and tries a bold alternative. Empty: the best of the council, from another family than the Lead when there is one
+    wildcard: [], // proposes a bold alternative. Empty: the best of the council, from another family than the Lead when there is one
   },
   // How hard each role thinks, whatever the size of the job. The panel calls it Reasoning level. "auto" lets the Dispatcher pick one of LEVELS for each job, so nobody pays for the deepest one without choosing it.
   effort: { council: "auto", manager: "auto", worker: { easy: "auto", medium: "auto", hard: "auto" } },
@@ -35,19 +36,19 @@ export const DEFAULTS = {
   // lower that, never raise it: the lower of the two counts, so the two limits can't add up or contradict each other. Values: SPEEDS.
   speed: { providers: {}, roles: {} },
   freeModels: true, // models whose id ends in "-free"; turn off for private code
-  workers: 3, // workers running at once, per manager. A part with 1 to 3 jobs still takes one wave, and 4 parts have 12 copies at work instead of 16. Fewer when quota is short: globalCap in schedule.mjs
+  workers: 3, // workers running at once, per part. A part with 1 to 3 jobs still takes one wave, and 4 parts have 12 copies at work instead of 16. Fewer when quota is short: globalCap in schedule.mjs
   askTimeout: "10 minutes", // planning goes on meanwhile; an unanswered question becomes "You decide"
   plain: true, // ask agents for an everyday-words sentence about what they did
   simple: true, // results and chat answers in everyday words; the details stay one tap away
   showAndTell: true, // write a visual Markdown + JSON report after a run and after long steps
-  // Each of these buys safety with time and quota. Small jobs skip the debate and the lane review anyway.
-  council: { debate: true, effort: { quick: "medium", wildcard: "medium" } }, // quick: Questioner and Scout, who shouldn't keep the rest waiting
-  wildcard: true, // one more AI proposes and tries a bold alternative; code and tests decide whether it wins
-  harshTests: true, // hidden tests by another model family
-  smallTests: false, // also for a small job, where otherwise the reviewer tests the promises
-  laneReview: true, // a manager who split a part checks it when it is done, when there are several parts
+  // Each of these buys safety with time and quota. A small job skips some of them anyway.
+  council: { debate: true, effort: { quick: "medium", wildcard: "medium" } }, // quick: Questioner and the Helper who looks things up, who shouldn't keep the rest waiting
+  pushes: PUSHES, // what code asks of every plan and answer in the Questioner's name: better, faster, cheaper? Empty is off
+  wildcard: true, // one more AI proposes a bold alternative to the draft; the Lead rules on it
+  harshTests: true, // hidden tests, written by the Checker before there is any code
+  smallTests: false, // also for a small job, where otherwise the Checker tests in the review the promises
   improve: true, // when the goal is a number, let several agents try to beat the score
-  review: true, // reviewers read the finished work
+  review: true, // the Checker reads the finished work
   ask: true, // may ask the user questions; off means the team decides
   away: false, // nobody is there to answer: questions are asked and written down, but not waited for
   size: "auto", // or small, normal, large
@@ -106,10 +107,10 @@ const ALLOWED = {
   workers: (v) => Number.isInteger(v) && v >= 1 && v <= 32,
   askTimeout: str(50),
   council: { debate: bool },
+  pushes: (v) => Array.isArray(v) && v.length <= MAX_PUSHES && v.every((q) => str(PUSH_LENGTH)(q) && q.trim()),
   wildcard: bool,
   harshTests: bool,
   smallTests: bool,
-  laneReview: bool,
   improve: bool,
   review: bool,
   ask: bool,

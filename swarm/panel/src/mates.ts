@@ -113,15 +113,15 @@ export function usedBy(spend: Spend | null | undefined, all: ReadonlyArray<Orb>)
 
 const COUNCIL: ReadonlyArray<readonly [key: string, title: string, who: RegExp]> = [
   ["decide", "Decides", /^Lead$/],
-  ["ask", "Asks and checks", /^(Questioner|Referee|Reviewer|Judge)\b/],
-  ["look", "Looks up", /^Scout$/],
+  ["ask", "Asks and checks", /^(Questioner|Checker|Aristotle|Referee|Reviewer|Judge)\b/],
+  ["look", "Looks up", /^(Helper|Scout)$/],
   ["try", "Tries things out", /^(Wildcard|(Helper|Attempt) \d)/],
   ["test", "Tests", /\btest(er| writer)$/i],
   ["lead", "Leads a part", /\smanager$/i],
   ["chore", "Chores", /./],
 ];
 
-/** Everybody is in exactly one group, and no group is empty. A part of the work is a group: its manager, then who builds it. */
+/** Everybody is in exactly one group, and no group is empty. A part of the work is a group: who builds it, and in old runs its manager first. */
 export function teamOf(run: RunState, all: ReadonlyArray<Mate>): Group[] {
   const groups = new Map<string, { key: string; title: string; mates: Mate[] }>(COUNCIL.map(([key, title]) => [key, { key, title, mates: [] }]));
   const part = (id: string, title: string) => groups.get(`part ${id}`) ?? groups.set(`part ${id}`, { key: `part ${id}`, title, mates: [] }).get(`part ${id}`)!;

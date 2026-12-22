@@ -3,15 +3,15 @@ import { speedCap, SPEEDS, withLevel } from "./config.mjs";
 import { FOCUS, LADDER, measuresFor, METRICS, SPEED, benchmarksFor, costOf, costUnit, evidence, groupUnit } from "./benchmarks.mjs";
 
 /**
- * What counts for each kind of work. `quick`, `search` and `tests` are work of their own, done by a model from the managers'
+ * What counts for each kind of work. `quick`, `search` and `tests` are work of their own, done by a model from the strong workers' (`manager` in the settings)
  * list. Twice the price costs a model a sixth of `cost`, so a better model wins wherever the difference is a real one.
  */
 const WEIGHTS = {
   council: { quality: 0.92, speed: 0.04, cost: 0.04 },
   wildcard: { quality: 0.85, speed: 0.08, cost: 0.07 }, // one bold idea, tried once
-  manager: { quality: 0.65, speed: 0.15, cost: 0.2 }, // splits and checks work: routine, so the frontier only where it is clearly better
+  manager: { quality: 0.65, speed: 0.15, cost: 0.2 }, // the strong pool: mostly routine, so the frontier only where it is clearly better
   quick: { quality: 0.4, speed: 0.3, cost: 0.3 }, // the Dispatcher: one look and one word
-  search: { quality: 0.55, speed: 0.2, cost: 0.25 }, // the Scout. He reads a lot, so a worker does it, and the Lead checks what he brings
+  search: { quality: 0.55, speed: 0.2, cost: 0.25 }, // a Helper looking for what exists. That reads a lot, so a worker does it, and the Lead checks what comes back
   tests: { quality: 0.6, speed: 0.15, cost: 0.25 }, // writes a lot, but a wrong test costs a ruling and a round of checks
   plain: { quality: 0.5, speed: 0.2, cost: 0.3 }, // the Explainer, when no local model is on
   "worker/easy": { quality: 0.4, speed: 0.2, cost: 0.4 },
@@ -58,7 +58,7 @@ const SHARE = {
 /** What a role is for, in a few words, for the one line that says why a model was picked. */
 const AIM = {
   council: "judging, so strength counts most",
-  manager: "routine managing, so price and speed count too",
+  manager: "routine work for a strong model, so price and speed count too",
   quick: "one quick look, so cheap and fast wins",
   search: "a lot of reading, so cheap and fast counts",
   tests: "tests must be right, but price counts too",
@@ -140,9 +140,9 @@ export const kindOf = (role) => ({ reviewer: "council", wildcard: "council", exp
 /**
  * Every model this role may use now, best first. Each carries the numbers behind its rank.
  * `aa` is the merged benchmark data from loadBenchmarks(). `need` picks which benchmarks count (see NEEDS in
- * benchmarks.mjs), and `weigh` what this one job needs (weighOf), or else the whole run. `need` defaults to the role, and "quick", "search", "tests" and "plain" are for the Dispatcher, the Scout, the harsh test writer and the Explainer.
+ * benchmarks.mjs), `other` is a model family that may not have this job while any other can, and `weigh` what this one job needs (weighOf), or else the whole run. `need` defaults to the role, and "quick", "search", "tests" and "plain" are for the Dispatcher, the Scout, the harsh test writer and the Explainer.
  */
-export function rank({ role, difficulty = "medium", need, models, config, aa = {}, record = {}, avoidFamilies = [], exclude = [], busy = [], weigh }) {
+export function rank({ role, difficulty = "medium", need, models, config, aa = {}, record = {}, avoidFamilies = [], exclude = [], busy = [], weigh, other }) {
   const asks = weighOf(weigh) ?? weighOf(config.weigh), focus = asks?.focus ?? [];
   // Nobody picked for the Wildcard? Then it is somebody of the council.
   const names = config.roles[role === "wildcard" && !config.roles.wildcard?.length ? "council" : role], allow = names.map(glob), asked = role;
@@ -169,7 +169,10 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   const not = exclude.map((id) => id.slice(id.indexOf(":") + 1)); // whoever failed would fail on another account too
   const listed = usable.filter((m) => m.order >= 0);
   const able = (listed.length || !only.length ? listed : usable.map((m) => ({ ...m, order: 0 }))).filter((m) => !not.includes(m.model));
-  const full = able.filter((m) => !m.quota || m.quota.left >= floor);
+  // Whoever checks the Lead's work comes from another company, also when that one is short of quota: down to what a worker may use up.
+  const kept = other ? able.filter((m) => m.family !== other) : [], spare = (min) => kept.filter((m) => !m.quota || m.quota.left >= min);
+  const foreign = spare(floor).length ? spare(floor) : spare(Math.min(floor, config.quotaFloor.worker));
+  const full = foreign.length ? foreign : able.filter((m) => !m.quota || m.quota.left >= floor);
   const rows = full.length || !only.length ? full : able.filter((m) => m.quota.left > 0);
   // Searching and trying things out writes none of the project's code. Where no worker model is switched on or free, a manager's does it, so a setup with one big model works too.
   if (!rows.length && asked === "worker" && (need === "search" || need === "quick" || config.mode === "plan")) {

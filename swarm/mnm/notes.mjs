@@ -32,7 +32,7 @@ const now = () => new Date().toISOString();
 
 export const KINDS = {
   goal: "what the user wanted", decision: "decided", deadend: "tried, did not work", gotcha: "watch out", result: "how a run ended", open: "left open",
-  plan: "a plan", experiment: "an experiment", work: "work that was done", source: "found by a Scout", mistake: "a mistake a review found",
+  plan: "a plan", experiment: "an experiment", work: "work that was done", source: "found by a helper", mistake: "a mistake a review found",
   finding: "found out", topic: "what is known about a subject",
   rule: "the user's rule", // see rules.mjs; every agent gets these in full, so recall leaves them out
 };
@@ -119,7 +119,7 @@ such than that their them then there these they this those user users very want 
 const words = (s) => new Set([...(String(s).toLowerCase().match(/[\p{L}\p{N}_]{4,}/gu) ?? []).filter((w) => !STOP.has(w)).map((w) => w.replace(/(?<=\p{L}{3}[^s\P{L}])s$/u, "")), ...(String(s).match(/\b(?=[A-Z\d]*[A-Z])[A-Z\d]{2,3}\b/g) ?? []).map((w) => w.toLowerCase())]);
 
 /**
- * Who may know what. Reviewers, the judge and the hidden-test writer judge the work, so they never see what
+ * Who may know what. The Checker judges the work, so they never see what
  * builders noted about it: that would be a way to talk them round.
  */
 const SEES = {

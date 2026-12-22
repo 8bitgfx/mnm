@@ -44,7 +44,8 @@ export function project() {
 }
 export const task = (id, o = {}) => ({ id, title: id, instructions: `write ${id}`, files: [`src/${id}.js`], needs: [], difficulty: "easy", model: "", ...o });
 export const write = (dir, f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
-export const evilTest = (body) => `import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import { add } from '../../src/add.js';\n${body}\n`;
+/** A hidden test file. It quotes the goal every stand-in run has, as code drops the ones that quote no promise. */
+export const evilTest = (body) => `// Promise: "Add numbers"\nimport test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import { add } from '../../src/add.js';\n${body}\n`;
 
 const DEFAULT_CONTEXT = "We are ready to add numbers, and your preference decides how results are shown.";
 const normQuestion = (q) => ({
@@ -59,7 +60,7 @@ export function script(over = {}) {
   const hasSized = "_questions" in over;
   const defaultLead = () => ({
     summary: "Adds numbers.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"],
-    lanes: [{ id: "core", title: "Core", goal: "add", manager: "", tasks: [task("add")] }],
+    lanes: [{ id: "core", title: "Core", goal: "add", tasks: [task("add")] }],
     ...(!hasSized && { questions: [{ context: DEFAULT_CONTEXT, question: "Round?", choices: ["No", "Yes"] }] }),
   });
   const leadFn = over.lead ?? defaultLead;
@@ -70,11 +71,11 @@ export function script(over = {}) {
     vet: ({ brief }) => ({ verdicts: candidateIds(brief).map((n) => ({ n, keep: true, reason: "user preference" })) }),
     examine: () => ({}), answer: () => ({ answer: "I measured it." }),
     settle: (c) => { const r = leadFn(c); return r && typeof r.then === "function" ? r.then(strip) : strip(r); },
-    scout: () => ({ found: [] }),
+    look: () => ({ found: [] }),
     breaker: ({ dir }) => { write(dir, "tests/evil/add.test.js", evilTest("test('adds', () => assert.equal(add(2, 3), 5)); test('big', () => assert.equal(add(40, 2), 42));")); return { worktree: dir, summary: "tests", command: "node --test tests/evil/add.test.js" }; },
-    lane: () => ({ fixes: [] }), cross: () => ({ verdicts: [] }), confirm: () => ({ verdicts: [] }),
+    check: () => ({ verdicts: [] }), stuck: () => ({}), confirm: () => ({ verdicts: [] }),
     judge: () => ({ wrongTests: [], broken: ["add is missing"] }),
-    reviewer: () => ({ verdict: "PASS", findings: [] }), referee: () => ({ verdict: "PASS", findings: [] }),
+    reviewer: () => ({ verdict: "PASS", findings: [] }),
     wildcard: () => ({}),
     work: ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: "add works" }; },
     librarian: () => ({ cards: [], page: "" }),

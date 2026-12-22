@@ -32,16 +32,14 @@ const script = [
   ["plan", { at: t(8), type: "said", who: "Questioner", role: "council", model: G, ok: true, plain: "I need to know how people should log in before we start." }],
   ["plan", { at: t(20), type: "phase", phase: "plan", plain: "Planning." }],
   ["plan", { at: t(21), type: "thinking", who: "Lead", model: O }],
-  ["plan", { at: t(24), type: "said", who: "Scout", role: "council", model: A, ok: true, plain: "Your project already has a user table, so we can reuse it." }],
+  ["plan", { at: t(24), type: "said", who: "Helper", role: "council", model: A, ok: true, plain: "Your project already has a user table, so we can reuse it." }],
   ["ask", { at: t(25), ...ask, state: "open", plain: "Question for you." }],
   ["build", { at: t(26), ...ask, state: "answered", choice: "People who forget passwords" }],
   ["build", { at: t(27), ...ask, id: "q2", wait: "ask-q2", title: "Why do they forget them here, and not elsewhere?", state: "answered", choice: "You decide", unanswered: true }],
   ["build", { at: t(30), type: "said", who: "Lead", role: "council", model: O, ok: true, plain: "We split the work into three parts." }],
   ["build", { at: t(34), type: "plan", summary: "Three parts.", lanes, plain: "The plan is ready." }],
   ["build", { at: t(36), type: "phase", phase: "build", plain: "Building." }],
-  ["build", { at: t(37), type: "said", who: "API manager", role: "manager", model: S5, ok: true, plain: "Login comes first, then reset." }],
-  ["build", { at: t(37), type: "said", who: "Email manager", role: "manager", model: G, ok: true, plain: "The email text is easy, so a free model can do it." }],
-  ["build", { at: t(38), type: "thinking", who: "Screens manager", model: O }],
+  ["build", { at: t(38), type: "thinking", who: "Checker", model: A }],
   ["build", job(40, "a1", "api", "Login route", D, "done", "The login page now works.", 92)],
   ["build", job(41, "a2", "api", "Reset route", S5, "working", "Started on password reset.")],
   ["build", job(42, "m1", "mail", "Email text", K, "done", "The reset email is written.", 41)],
@@ -53,9 +51,9 @@ const script = [
   ["done", job(93, "a3", "api", "Log out", D, "done", "Log out works.", 30)],
   ["done", job(94, "m2", "mail", "Send email", S5, "done", "The email now sends.", 80)],
   ["done", { at: t(120), type: "phase", phase: "review" }],
-  ["done", { at: t(130), type: "said", who: "Harsh test writer", role: "council", model: A, ok: true, plain: "I could not break it." }],
-  ["done", { at: t(140), type: "said", who: "Reviewer", role: "council", model: O, ok: true, plain: "No real bugs found." }],
-  ["done", { at: t(150), type: "said", who: "Referee", role: "council", model: G, ok: true, plain: "It does what you asked." }],
+  ["done", { at: t(130), type: "said", who: "Checker", role: "council", model: A, ok: true, plain: "I could not break it." }],
+  ["done", { at: t(140), type: "said", who: "Checker", role: "council", model: O, ok: true, plain: "No real bugs found." }],
+  ["done", { at: t(150), type: "said", who: "Checker", role: "council", model: G, ok: true, plain: "It does what you asked." }],
   ["done", { at: t(160), type: "gate", name: "final", ok: true, results: ["types", "lint", "tests", "harsh tests"].map((name) => ({ name, ok: true })) }],
   ["done", { at: t(311), type: "phase", phase: "done" }],
   ["done", { at: t(312), type: "end", ok: true, branch: "mnm/email-login", summary: "People can now log in with email and reset a forgotten password.", unfinished: [], openFindings: [], plain: "All done." }],
@@ -65,20 +63,20 @@ const planMode = [
   { at: t(0), type: "start", mode: "plan", steps: ["questions", "plan", "review"], goal: "Which cache should the trainer use, and is it really faster?", project: "C:\\code\\trainer", runId: "wf_8f3a" },
   { at: t(1), type: "phase", phase: "questions" }, { at: t(2), type: "phase", phase: "plan" },
   said(8, "Questioner", "council", G, "What would show that the cache, and not the disk, is the slow part?"),
-  said(20, "Scout", "manager", A, "The loader already keeps the last file open."),
+  said(20, "Helper", "manager", A, "The loader already keeps the last file open."),
   said(60, "Lead", "council", O, "Keep whole batches in memory. I timed it."),
   { at: t(61), type: "recall", who: "The council", notes: ["- [decision, 2 runs] The training box has 8 GB of memory 2026-12-01", "- [deadend] A bigger disk cache was no faster 2026-12-09"], found: ["src/loader.py:41 def last_file(path)"] },
   { at: t(61), type: "saved", what: "pytest -q", from: 182000, to: 900 }, { at: t(61), type: "saved", what: "rg", from: 61000, to: 12000 },
   { at: t(62), type: "phase", phase: "review" },
   { at: t(62), type: "gate", name: "claims first", ok: false, results: [{ name: "128 batches fit in 8 GB", ok: false, cmd: "python mnm-proof/memory.py 128", said: "peak 10.2 GB" }, { name: "Steps take 4 times less time", ok: true, cmd: "python mnm-proof/steps.py", said: "20 runs each: 0.41s, 0.10s" }], plain: "A claim failed its own test." },
-  { at: t(62), type: "debate", from: "Referee", to: "Lead", stance: "dispute", about: "memory", text: "128 batches take 10 GB. The box has 8." },
-  { at: t(63), type: "steer", from: "Main agent", to: "Referee", text: "Memory is capped at 8 GB on the training box." },
-  { at: t(64), type: "thinking", who: "Referee", model: A },
+  { at: t(62), type: "debate", from: "Checker", to: "Lead", stance: "dispute", about: "memory", text: "128 batches take 10 GB. The box has 8." },
+  { at: t(63), type: "steer", from: "Main agent", to: "Checker", text: "Memory is capped at 8 GB on the training box." },
+  { at: t(64), type: "thinking", who: "Checker", model: A },
 ];
 const decided = [
-  { at: t(88), type: "debate", from: "Lead", to: "Referee", stance: "agree", about: "memory", text: "Right. 64 batches peak at 5.1 GB, so I changed it." },
-  said(90, "Referee", "council", A, "One of the three claims did not hold."),
-  { at: t(91), type: "reply", who: "Referee", model: A, text: "Then the big cache is out. I'll test the small one at 8 GB." },
+  { at: t(88), type: "debate", from: "Lead", to: "Checker", stance: "agree", about: "memory", text: "Right. 64 batches peak at 5.1 GB, so I changed it." },
+  said(90, "Checker", "council", A, "One of the three claims did not hold."),
+  { at: t(91), type: "reply", who: "Checker", model: A, text: "Then the big cache is out. I'll test the small one at 8 GB." },
   { at: t(119), type: "phase", phase: "done" },
   { at: t(120), type: "end", ok: true, branch: null, summary: "Decided", plain: "Decided.", unproven: ["Speed on the real training box"], answer: {
     decision: "Keep the last 64 batches in memory, and drop the disk cache.", why: "Reading from disk was three quarters of each step. Keeping batches in memory removes it.",
@@ -89,7 +87,7 @@ const decided = [
 // SIMPLE=off: nobody has put it in plain words yet.
 const simple = { at: t(119), type: "simple", who: "Explainer", answer: "Keep the last 64 batches in memory, and stop saving them to disk.", why: ["Waiting for the disk took most of the time.", "64 fit in memory with room to spare."], sure: "Two of three reasons were double-checked.", next: "Add the memory cache to the loader." };
 if (process.env.SIMPLE !== "off") decided.splice(-1, 0, simple);
-// SCENE=proof: a finished build whose checks took three rounds, with a part that failed once and a hidden test the Judge dropped.
+// SCENE=proof: a finished build whose checks took three rounds, with a part that failed once and a hidden test the Checker dropped.
 const LOG = "> shop@1.0.0 test\n> node --test\n\n✔ login works (12ms)\n✖ reset link expires after use (8ms)\nℹ tests 48\nℹ pass 46\nℹ fail 2";
 const rounds = [
   { at: t(150), type: "job", job: "m2", lane: "mail", label: "Retry mailer on 5xx", model: D, state: "retrying", step: "m2 0", checks: [{ name: "lint", ok: true }, { name: "test", ok: false }],
@@ -194,9 +192,9 @@ const library = [
   { id: "n_1", kind: "result", end: "works", text: "Login and password reset work, with 14 tests", by: "the Lead", model: O, run: RUN, at: day(0), files: [], from: ["n_2"] },
   { id: "n_3", kind: "experiment", end: "less", text: "Does caching the view projection matrix per frame save a third of the time?", why: "It saved 12%, not 33%", by: "a helper of the council", model: A, run: RUN, at: day(1), files: ["src/camera.ts"], from: ["n_4"] },
   { id: "n_2", kind: "plan", end: "works", text: "Build the login in three parts: API, screens and email", by: "the Lead", model: O, run: RUN, at: day(1), files: [], from: [] },
-  { id: "n_5", kind: "mistake", end: "open", text: "src/reset.ts: a reset link still works after it was used", by: "the Reviewer", model: G, run: RUN, at: day(1), files: ["src/reset.ts"], from: [] },
+  { id: "n_5", kind: "mistake", end: "open", text: "src/reset.ts: a reset link still works after it was used", by: "the Checker", model: G, run: RUN, at: day(1), files: ["src/reset.ts"], from: [] },
   { id: "n_6", kind: "deadend", text: "Sending the mail inside the request: it timed out under load", by: "a builder", model: S5, run: RUN, at: day(2), files: ["src/mail.ts"], from: ["n_2"] },
-  { id: "n_7", kind: "source", text: "Reversed depth keeps more precision far away from the camera", by: "the Scout", model: D, run: RUN, at: day(9), files: [], from: [] },
+  { id: "n_7", kind: "source", text: "Reversed depth keeps more precision far away from the camera", by: "a Helper", model: D, run: RUN, at: day(9), files: [], from: [] },
   { id: "n_4", kind: "decision", end: "thin", text: "Keep one camera matrix for each frame, and share it with the shadow pass", by: "the Lead", model: O, run: RUN, at: day(9), files: [], from: ["n_7"] },
   { id: "n_8", kind: "gotcha", text: "The tests need a free port 5432", by: "a builder", model: K, run: RUN, at: day(20), files: [], from: [] },
   { id: "n_9", kind: "goal", text: "Add a login with email and password", by: "", model: null, run: RUN, at: day(21), files: [], from: [] },
@@ -228,7 +226,7 @@ http.createServer((req, res) => {
     if (p === "/api/update/show") { const shown = waiting; waiting = false; console.log("update/show", shown); return json({ shown }); }
     if (p === "/api/runs" && req.method === "GET") return json(events.length ? [summary()] : []);
     if (p === `/api/runs/${RUN}`) return json({ id: RUN, events });
-    if (p === `/api/runs/${RUN}/spend`) return json({ agents: [{ who: "Referee", model: A, cached: 2.1e6, tokens: 2.3e6, usd: 1.84, context: { used: 161000, max: 258400 } }, { who: "Lead", model: O, cached: 1.2e6, tokens: 1.3e6, usd: 0.97, context: { used: 90000, max: 1e6 } }, { who: "Scout", model: A, cached: 3e5, tokens: 3.4e5, usd: 0.21, context: null }, { who: "Questioner", model: G, cached: 2e5, tokens: 2.2e5, usd: 0.13, context: { used: 37000, max: 1048576 } }], total: { tokens: 4.16e6, usd: 3.15, priced: true }, missing: 0 });
+    if (p === `/api/runs/${RUN}/spend`) return json({ agents: [{ who: "Checker", model: A, cached: 2.1e6, tokens: 2.3e6, usd: 1.84, context: { used: 161000, max: 258400 } }, { who: "Lead", model: O, cached: 1.2e6, tokens: 1.3e6, usd: 0.97, context: { used: 90000, max: 1e6 } }, { who: "Helper", model: A, cached: 3e5, tokens: 3.4e5, usd: 0.21, context: null }, { who: "Questioner", model: G, cached: 2e5, tokens: 2.2e5, usd: 0.13, context: { used: 37000, max: 1048576 } }], total: { tokens: 4.16e6, usd: 3.15, priced: true }, missing: 0 });
     if (p === `/api/runs/${RUN}/report`) {
       const there = events.filter((e) => e.type === "report"), asked = new URL(req.url, "http://x").searchParams.get("file");
       if (asked !== null && !/^[a-z0-9-]{1,80}$/.test(asked)) return json({ error: "Not a report's name" }, 400);

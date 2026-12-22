@@ -227,7 +227,7 @@ test("price counts by role: the frontier model leads the council, a cheaper one 
   assert.equal(go({ role: "council", aa, models })[0].model, "claude-opus-5-5");
   const rows = go({ role: "manager", aa, models });
   assert.equal(rows[0].model, "claude-sonnet-5-5");
-  assert.match(reason(rows), /^claude-sonnet-5-5 over the stronger claude-opus-5-5: cheaper.*; routine managing/);
+  assert.match(reason(rows), /^claude-sonnet-5-5 over the stronger claude-opus-5-5: cheaper.*; routine work for a strong model/);
   assert.doesNotMatch(reason(rows), /\n/);
 });
 
@@ -289,4 +289,13 @@ test("routeWorker sends only tiny isolated easy tasks to cheap workers and route
   assert.deepEqual(routeWorker("medium", ["a.js"], 0), { role: "manager", need: "worker/medium", effort: "low", tiny: false });
   assert.deepEqual(routeWorker("hard", ["a.js"], 0), { role: "manager", need: "worker/hard", effort: "medium", tiny: false });
   assert.deepEqual(routeWorker("easy", ["a.js"], 1), { role: "manager", need: "worker/hard", effort: undefined, tiny: false });
+});
+
+test("whoever checks comes from another company than the Lead, also one short of quota, and from the same one only when nobody else is left", () => {
+  const lead = model("c:claude-opus-5-5", 90), low = model("g:gemini-4-neon", 12), config = merge(DEFAULTS, { roles: { reviewer: ["claude-*", "gemini-*"] } });
+  const who = (models) => go({ role: "reviewer", need: "council", config, models, other: lead.family }).map((r) => r.model);
+  assert.ok(12 < DEFAULTS.quotaFloor.council && 12 >= DEFAULTS.quotaFloor.worker);
+  assert.deepEqual(who([lead, low]), ["gemini-4-neon"]);
+  assert.deepEqual(who([lead, model("g:gemini-4-neon", 2)]), ["claude-opus-5-5"], "nothing left there");
+  assert.deepEqual(who([lead]), ["claude-opus-5-5"]);
 });

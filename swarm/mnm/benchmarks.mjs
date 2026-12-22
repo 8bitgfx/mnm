@@ -38,17 +38,17 @@ export const METRICS = {
 export const NEEDS = {
   // Plan and review: think carefully, do not make things up, know engineering.
   council: { intel: 3, eng: 2, hallu: 2, arenaHard: 1.5, gpqa: 1 },
-  // Wildcard: find a clever way that the others passed over, and build it.
+  // Wildcard: find a clever way that the others passed over.
   wildcard: { arenaHard: 3, intel: 2.5, eng: 2, code: 1.5, gpqa: 1 },
-  // Harsh test writer: write code that breaks other code, and reason about edge cases.
+  // Hidden tests: write code that breaks other code, and reason about edge cases.
   tests: { arenaCode: 2.5, code: 2.5, arenaHard: 2, eng: 2, intel: 1.5, gpqa: 1 },
   // Dispatcher: understand a job at a glance.
   quick: { intel: 2, arenaIF: 2, eng: 1 },
-  // Scout: use tools well, and bring nothing that doesn't exist.
+  // A Helper looking for what exists: use tools well, and bring nothing that doesn't exist.
   search: { hallu: 2, agentWin: 2, tau: 2, agentic: 2, arenaIF: 1.5, intel: 1.5 },
   // Explainer: say it simply, and nothing that isn't so.
   plain: { arenaIF: 3, hallu: 3, intel: 1.5 },
-  // Manager: follow the plan exactly, use tools without inventing calls, split engineering work sensibly.
+  // The strong pool, when no job says more: follow the plan exactly, and use tools without inventing calls.
   manager: { arenaIF: 3, agentWin: 2, tau: 2, agentic: 2, eng: 2, ops: 1.5, intel: 1 },
   // Workers: real coding and agent tasks count most as the job gets harder.
   "worker/easy": { arenaCode: 2, code: 2, eng: 1.5, arenaWeb: 1, intel: 1 },

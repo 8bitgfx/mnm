@@ -31,8 +31,8 @@ const SAYS: Record<string, string> = {
   "Reviewed by someone else": "An AI that didn't build it read the work, looking for mistakes.",
 };
 /** Who did a step of plan mode, so their own words can follow. */
-const WHO: Record<string, string> = {
-  "Goal questioned": "Questioner", "Question examined": "Questioner", "Existing work looked up": "Scout", "Answer written": "Lead", "Tested by another AI": "Referee", "Reviewed by someone else": "Reviewer",
+const WHO: Record<string, string | RegExp> = {
+  "Goal questioned": "Questioner", "Question examined": "Questioner", "Existing work looked up": /^(Helper|Scout)$/, "Answer written": "Lead", "Tested by another AI": /^(Checker|Referee)$/, "Reviewed by someone else": /^(Checker|Reviewer)$/,
 };
 
 export function stepNote(m: Milestone, run: RunState, events: ReadonlyArray<SwarmEvent>): string {
@@ -52,6 +52,7 @@ export function stepNote(m: Milestone, run: RunState, events: ReadonlyArray<Swar
     const said = firstSentence(job.text) || firstSentence(job.plain);
     return said ? `${who} ${job.status === "failed" ? "Why it failed: " : ""}${said}` : who;
   }
-  const own = WHO[m.label] ? firstSentence(run.said.findLast((s) => s.who === WHO[m.label] && s.ok !== false)?.plain) : "";
+  const who = WHO[m.label];
+  const own = who ? firstSentence(run.said.findLast((s) => (typeof who === "string" ? s.who === who : who.test(s.who)) && s.ok !== false)?.plain) : "";
   return [SAYS[m.label] ?? "", own ? `“${own}”` : ""].filter(Boolean).join(" ");
 }

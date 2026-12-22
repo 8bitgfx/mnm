@@ -8,9 +8,9 @@ How the user's agent hands a big piece of work to MnM's team, follows it, and br
 - **Ask** when the question is what to build, which way, or whether it is worth it. Its answer can become a build.
 - **Build** when the work is large, mostly new, and tests can show it is done: a feature with several parts, a tool, a port, a rewrite behind an interface you can state.
 
-A build runs for hours: a Dispatcher sizes it, the council asks the user what is unclear and settles a plan, managers split it, workers each build one part in their own copy, test writers write hidden tests from the goal, code runs the project's checks, and reviewers who built nothing look for mistakes. Small jobs skip the managers and the debate.
+A build runs for hours: a Dispatcher sizes it, the council asks the user what is unclear and settles a plan and splits it, workers each build one part in their own copy, one Checker who built nothing writes hidden tests from the goal, rules on what fails and reviews the result, and code runs the project's checks.
 
-When the user already knows exactly what to build, step by step, `--straight` goes straight to one strong worker: no questions, no debate, no managers; the Lead writes the steps, hidden tests and one reviewer from another AI family check. Not usually the better choice: the council's questions and plan catch most mistakes before they cost hours.
+When the user already knows exactly what to build, step by step, `--straight` goes straight to one strong worker: no questions, no debate; the Lead writes the steps, and a Checker from another AI family writes hidden tests and reviews. Not usually the better choice: the council's questions and plan catch most mistakes before they cost hours.
 
 ## Before you start
 
@@ -20,7 +20,7 @@ When the user already knows exactly what to build, step by step, `--straight` go
 
 ## The notes
 
-The goal goes on the command line, short. Everything else goes in a file outside the project, passed with `--notes`. Test writers and reviewers build their hidden tests from it, so what is vague there becomes tests that guess.
+The goal goes on the command line, short. Everything else goes in a file outside the project, passed with `--notes`. The Checker writes the hidden tests from it, and each has to quote a promise: what is vague there is tested by nothing.
 
 - **What exists**: the parts that matter, where they are, how to run and test them, the scripts that help.
 - **The exact goal**: what the user will be able to do afterwards, with the names, files, commands and formats that must come out.

@@ -49,10 +49,10 @@ async function uninstall() {
 /** Who does what, with the kind of work and the reasoning level the workflow asks for. "others": prefers another maker than the Lead's. */
 const WORK = [
   ["Lead", "council"], ["Wildcard", "wildcard", { need: "wildcard", effort: "medium", others: true }], ["Questioner", "manager", { need: "council", effort: "medium", others: true }], ["Dispatcher", "worker", { need: "quick" }],
-  ["Scout", "worker", { need: "search", others: true }], ["managers", "manager"], ["hidden tests", "manager", { need: "tests", others: true }],
+  ["Helper, looking things up", "worker", { need: "search", others: true }],
   ["worker, easy jobs", "worker", { difficulty: "easy" }], ["worker, medium jobs", "worker", { difficulty: "medium" }], ["worker, hard jobs", "worker", { difficulty: "hard" }],
   ["second try after a worker failed, and attempts at a score", "manager", { difficulty: "hard", need: "worker/hard" }],
-  ["reviewers and Judge", "reviewer", { others: true }], ["Explainer, when no local model is on", "worker", { need: "plain" }],
+  ["Checker", "reviewer", { company: true }], ["Explainer, when no local model is on", "worker", { need: "plain" }],
 ];
 async function models(args = []) {
   const fresh = flag(args, "--refresh"), aa = await loadBenchmarks({ fresh });
@@ -60,9 +60,9 @@ async function models(args = []) {
   const config = withLevel(loadConfig(), "high"), all = await awake(readModels()), record = readRecord();
   const lead = rank({ role: "council", config, models: all, aa, record })[0]?.family;
   const busy = []; // as in a run: each pick counts those above it, so the work is spread
-  for (const [name, role, { effort, others, ...o } = {}] of WORK) {
+  for (const [name, role, { effort, others, company, ...o } = {}] of WORK) {
     const as = effort ? { ...config, effort: { ...config.effort, [kindOf(role)]: effort } } : config;
-    const rows = rank({ role, ...o, avoidFamilies: others && lead ? [lead] : [], busy, config: as, models: all, aa, record });
+    const rows = rank({ role, ...o, avoidFamilies: others && lead ? [lead] : [], other: company ? lead : undefined, busy, config: as, models: all, aa, record });
     console.log(`\n${name}${rows[0]?.effort ? ` (thinks: ${rows[0].effort})` : ""}`);
     if (rows[0]) console.log(`  why: ${reason(rows)}`);
     console.log(menu(rows) || "  none available");
@@ -73,7 +73,7 @@ async function models(args = []) {
 
 /** What --off can turn off, and the setting behind each. */
 const PARTS = {
-  questions: { ask: false }, debate: { council: { debate: false } }, wildcard: { wildcard: false }, tests: { harshTests: false }, checks: { laneReview: false },
+  questions: { ask: false }, debate: { council: { debate: false } }, pushes: { pushes: [] }, wildcard: { wildcard: false }, tests: { harshTests: false },
   review: { review: false }, score: { improve: false }, free: { freeModels: false }, report: { showAndTell: false },
 };
 const ALIAS = { bold: "wildcard" };

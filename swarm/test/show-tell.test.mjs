@@ -19,8 +19,8 @@ const said = {
 };
 const answers = { "Round?": "No" }, LINK = "SHOW & TELL (a report with pictures; give the user this link): ";
 const lead = ({ dir }) => ({ decision: "Use A.", why: "Simpler.", claims: [{ text: "A is fast", how: "measured" }], rejected: [{ option: "B", why: "slower" }], unsure: [], next: ["Measure it"], worktree: dir });
-const referee = () => ({ verdicts: [{ n: 1, state: "held", how: "ran it" }] });
-const asking = { ...sized("small"), lead, referee };
+const check = () => ({ verdicts: [{ n: 1, state: "held", how: "ran it" }] });
+const asking = { ...sized("small"), lead, check };
 /** The Lead finds nothing to build, and the Reviewer agrees. */
 const idle = { lead: () => ({ summary: "It adds already.", contract: "", acceptance: [], lanes: [], already: "add is there" }), check: () => ({ verdicts: [{ n: 1, real: true, reason: "I looked" }] }) };
 
@@ -114,7 +114,7 @@ test("a run that was stopped says so in its report, without an AI", async () => 
 
 test("long steps and the parts of a build get a report of their own, also when T3 replays everything", async (t) => {
   longStep(t, "0");
-  const seen = [], lanes = ["b", "c"].map((id) => ({ id, title: `Part ${id}`, goal: `Make ${id}`, manager: "", tasks: [task(id)] }));
+  const seen = [], lanes = ["b", "c"].map((id) => ({ id, title: `Part ${id}`, goal: `Make ${id}`, tasks: [task(id)] }));
   const { out, of, events } = await play({
     lead: () => ({ summary: "Two parts.", contract: "src/b.js and src/c.js", acceptance: ["both exist"], lanes }),
     breaker: ({ dir }) => { write(dir, "tests/evil/b.test.js", "import '../../src/b.js'; import '../../src/c.js';\n"); return { worktree: dir, summary: "tests", command: "node --test tests/evil/b.test.js" }; },

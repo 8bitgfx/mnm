@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as B from "../mnm/briefs.mjs";
 import { formatFindings, PATTERNS, retrievePatterns, validateFindings } from "../mnm/patterns.mjs";
-import { roleOf, strayed } from "../mnm/roles.mjs";
-import { expected } from "../mnm/team.mjs";
 
 test("retrievePatterns pulls diverse cross-disciplinary candidates across domains", () => {
   const text = "Why is our texture model outperforming the baseline by 11x? Should we train more or improve the pipeline metric and refiner bottleneck?";
@@ -38,22 +36,14 @@ test("validateFindings enforces evidence, counterargument, falsifiable test, and
   assert.match(formatFindings(kept), /Conditions:.*Counter:.*Test:/);
 });
 
-test("Aristotle has its own role, team seat in plan mode, and leaves Socrates untouched", () => {
-  assert.equal(roleOf("Aristotle"), "Aristotle");
-  assert.deepEqual(strayed("Aristotle", ["src/app.ts"]), ["src/app.ts"]);
-  const planTeam = expected({ mode: "plan", size: "normal", council: { debate: true }, wildcard: true });
-  assert.ok(planTeam.includes("Questioner"));
-  assert.ok(planTeam.includes("Aristotle"));
-  const buildTeam = expected({ mode: "build", size: "normal", council: { debate: true }, wildcard: true, harshTests: true, review: true });
-  assert.ok(buildTeam.includes("Questioner"));
-  assert.ok(!buildTeam.includes("Aristotle"), "in build mode Aristotle only wakes when repairs stall");
-
-  const socratesPrompt = B.examine({ goal: "g", draft: { a: 1 }, plan: true });
-  assert.match(socratesPrompt, /You work like Socrates\./);
-  assert.doesNotMatch(socratesPrompt, /Aristotle/);
-
-  const aristotlePrompt = B.aristotle({ goal: "g", stage: "draft answer", draft: { a: 1 }, candidates: retrievePatterns("metric loop", { limit: 3 }) });
-  assert.match(aristotlePrompt, /1\. Abstract/);
-  assert.match(aristotlePrompt, /7\. Synthesize/);
-  assert.match(aristotlePrompt, /Never assume the current approach is flawed/);
+test("the Questioner gets the patterns next to his own method, which stays whole", () => {
+  const patterns = retrievePatterns("metric loop", { limit: 3 });
+  const plain = B.examine({ goal: "g", draft: { a: 1 }, plan: true }), full = B.examine({ goal: "g", draft: { a: 1 }, plan: true, patterns });
+  const socrates = plain.slice(plain.indexOf("You work like Socrates."));
+  assert.ok(socrates.length > 1500);
+  for (const line of socrates.split("\n").filter((l) => l.length > 40)) assert.ok(full.includes(line), line);
+  for (const x of patterns) assert.ok(full.includes(x.name), x.name);
+  for (const text of [full, B.stuck({ goal: "g", what: "a test fails", tried: ["x"], patterns, fresh: true })]) {
+    assert.match(text, /You work like Socrates\./); assert.match(text, /1\. Abstract/); assert.match(text, /6\. Test/);
+  }
 });

@@ -155,7 +155,7 @@ describe("the stage and settings", () => {
       assert.equal(p.get(p.set(true)), true, p.name);
       assert.equal(p.get(p.set(false)), false, p.name);
     }
-    assert.deepEqual(PARTS.map((p) => Object.keys(p.set(true))[0]), ["ask", "council", "wildcard", "harshTests", "laneReview", "review"]);
+    assert.deepEqual(PARTS.map((p) => Object.keys(p.set(true))[0]), ["ask", "council", "wildcard", "harshTests", "review"]);
     assert.equal(PARTS[1]?.set(false).council?.debate, false);
   });
 });
@@ -568,7 +568,7 @@ describe("the panel says what really happens", () => {
 
   it("names the roles nobody may do", () => {
     const config = { ...DEFAULTS, roles: { council: ["claude-*"], manager: ["gpt-*"], worker: ["*"] } } as SwarmConfig;
-    assert.deepEqual(emptyRoles(config, [{ id: "o:gpt-x" }]), ["council", "reviewers"]);
+    assert.deepEqual(emptyRoles(config, [{ id: "o:gpt-x" }]), ["council", "Checker"]);
   });
 
   it("takes the numbers for what must be left from the settings", () => {
@@ -874,6 +874,30 @@ describe("the seats on the stage", () => {
   });
 });
 
+describe("the roles since 0.3.16", () => {
+  const start = (mode: string): SwarmEvent => ({ at: t(0), type: "start", mode, goal: "g" });
+  const said = (n: number, who: string): SwarmEvent => ({ at: t(n), type: "said", who, model: "m", plain: `${who} spoke.` });
+  it("tell the same story under the new names as under the old ones", () => {
+    const labels = (helper: string, checker: string) => {
+      const run = reduceEvents([start("plan"), said(1, "Questioner"), said(2, helper), said(3, "Lead"), said(4, checker)]);
+      return milestones(run).map((m) => [m.label, m.state, /spoke/.test(stepNote(m, run, []))]);
+    };
+    assert.deepEqual(labels("Helper", "Checker"), labels("Scout", "Referee"));
+    assert.deepEqual(labels("Helper", "Checker").find(([l]) => l === "Tested by another AI"), ["Tested by another AI", "done", true]);
+  });
+  it("give the Helper who looks things up and the Checker a seat, and those who try things out a place under the Lead", () => {
+    const run = { ...reduceEvents([start("build"), { at: t(1), type: "plan", lanes: [{ id: "a", title: "API", tasks: [] }] }, said(2, "Lead"), said(3, "Helper"), said(4, "Checker"), said(5, "Helper 1")]), team: ["Helper", "Checker"] };
+    const orbs = cast(run, null), at = (key: string) => orbs.filter((o) => o.key === key).map((o) => [o.boss, o.state]);
+    assert.deepEqual([at("Helper"), at("Checker"), at("Helper 1"), at("part a")], [[[null, "done"]], [[null, "done"]], [["Lead", "done"]], [[null, "part"]]]);
+    assert.match(orbs.find((o) => o.key === "Checker")!.doing, /hidden tests/);
+  });
+  it("show the Questioner talking with the Checker when he comes back", () => {
+    const thinks = (who: string, step: string) => talking(reduceEvents([start("build"), { at: t(1), type: "thinking", who, step }]));
+    assert.deepEqual(thinks("Checker", "stuck answer build2 1"), { from: "Questioner", to: "Checker" });
+    assert.deepEqual(thinks("Questioner", "stuck build2 1"), { from: "Checker", to: "Questioner" });
+  });
+});
+
 describe("the team", () => {
   it("calls a model free only when it did something, not while nobody has counted it yet", () => {
     const a = { model: "g:neon", used: 1, tokens: 0, cached: 0, usd: 0, missing: 0 };
@@ -1097,7 +1121,7 @@ describe("who to expect on the stage", () => {
   it("seats the Wildcard at a plan's table, next to the Questioner", () => {
     const { orbs, scene, state } = seated([start("plan", [...plan, "Wildcard"])]);
     assert.equal(state("Wildcard"), "waiting");
-    assert.equal(orbs.find((o) => o.key === "Wildcard")!.doing, "Proposes and tries a bold alternative");
+    assert.equal(orbs.find((o) => o.key === "Wildcard")!.doing, "Proposes a bold alternative");
     assert.equal(scene.at.size, orbs.length);
   });
 });
