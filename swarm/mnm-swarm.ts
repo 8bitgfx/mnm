@@ -755,7 +755,8 @@ const swarm = Effect.fn(function* (payload, run) {
    * T3 replays this body from the top after every wait, so `done` and `scheduler` are rebuilt from stored results each time.
    */
   const atOnce = yield* code("workers at once", async () => {
-    const models = readModels().filter((m) => config.providers[m.instanceId] !== false);
+    // Only the AIs this run may really give work to.
+    const models = [...await ranked(config, "worker", "easy"), ...await ranked(config, "manager", "medium", [], [], "low", "worker/medium")];
     return globalCap(config, { providers: new Set(models.map((m) => m.instanceId)).size, lanes: lanes.length, short: shortOfQuota(models) });
   });
   const workerPool = createScheduler({ perLane: config.workers, global: atOnce });
