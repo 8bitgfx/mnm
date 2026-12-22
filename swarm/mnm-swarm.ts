@@ -25,7 +25,7 @@ import { awake } from "./mnm/local.mjs";
 import { pause, readModels } from "./mnm/providers.mjs";
 import { begins, keyOf } from "./mnm/reading.mjs";
 import * as R from "./mnm/repo.mjs";
-import { choose, kindOf, menu, rank, reason } from "./mnm/router.mjs";
+import { choose, kindOf, menu, rank, reason, routeWorker } from "./mnm/router.mjs";
 import { createScheduler, globalCap, prioritize } from "./mnm/schedule.mjs";
 import { detectLoop, failCountOf } from "./mnm/thrash.mjs";
 import { forJob as cardsFor, forPlan } from "./mnm/cards.mjs";
@@ -36,6 +36,8 @@ import { part, strayed } from "./mnm/roles.mjs";
 import { rules as standingRules, spoken } from "./mnm/rules.mjs";
 import { explain, explainLater, needsLeadHeadline, outcomeOf, workOf } from "./mnm/explain.mjs";
 import { readText } from "./mnm/files.mjs";
+import fs from "node:fs";
+import path from "node:path";
 import { look } from "./mnm/follow.mjs";
 import { board, forget, note, once, took, version } from "./mnm/runs.mjs";
 import * as Shape from "./mnm/schemas.mjs";
@@ -420,30 +422,62 @@ const swarm = Effect.fn(function* (payload, run) {
       for (const w of (said.wrong ?? []).slice(0, 3)) if (book.includes(w.note)) N.dispute(root, w.note, w.proof, model);
     };
 
+    /** Preloads up to 2 small explicit target files (<=6k chars each, <=10k total) to skip discovery turns without truncating. */
+    const loadTargets = (dir, list) => {
+      if (!Array.isArray(list) || list.length === 0 || list.length > 2) return [];
+      const rootDir = path.resolve(dir), out = [];
+      let total = 0;
+      for (const rel of list) {
+        if (typeof rel !== "string" || !rel || rel.includes("*")) continue;
+        const abs = path.resolve(rootDir, rel);
+        if (!abs.startsWith(rootDir + path.sep)) continue;
+        try {
+          if (!fs.statSync(abs).isFile()) continue;
+          const content = fs.readFileSync(abs, "utf8");
+          if (content.length > 6000 || total + content.length > 10000) return [];
+          out.push({ file: rel, content });
+          total += content.length;
+        } catch {}
+      }
+      return out;
+    };
+
     let problem = "", tried = [], fair = [];
     for (const [round, level] of [difficulty, "hard"].entries()) {
-      // The second round goes to a stronger tier.
-      let m = yield* pick(`${name} ${round}`, round ? "manager" : "worker", {
-        difficulty: level, wanted: round ? undefined : wanted, exclude: tried, optional: round > 0, ...(round && { need: "worker/hard" }), // it is still building, not managing
+      const route = routeWorker(level, files, round);
+      // Tiny, isolated easy tasks go to fast cheap workers; medium/hard/broad tasks go straight to frontier models on low/medium reasoning.
+      let m = yield* pick(`${name} ${round}`, route.role, {
+        difficulty: level, wanted: round ? undefined : wanted, exclude: tried, optional: true, need: route.need, ...(route.effort && { effort: route.effort }),
       });
+      // Fall back to worker pool if no manager/frontier model is available in this setup (e.g. worker-only configs).
+      if (!m && route.role === "manager" && round === 0) {
+        m = yield* pick(`${name} ${round} worker`, "worker", {
+          difficulty: level, wanted, exclude: tried, optional: true, need: route.need,
+        });
+      }
       if (!m) break;
+      const usedRole = m.role === "manager" ? "manager" : "worker";
       tried = [...tried, m.id];
       const why = round ? `The first try failed, so a stronger model took over. ${m.why}` : m.why;
       let event = { type: "job", job: name, lane, label, model: m.id, difficulty: level, why };
       // Messages are read here, inside a step, so a replay sees the same ones.
-      const { t0, news, heard, book, near, cmds, titles, cards } = yield* code(`clock ${name} ${round}`, async () => {
+      const { t0, news, heard, book, near, cmds, titles, cards, preloaded } = yield* code(`clock ${name} ${round}`, async () => {
         log({ ...event, step: `${name} ${round}`, state: "working", text: "", plain: `Working on: ${label}.` });
         const known = N.recalled(root, { as: "build", text: label, files, blobs: await R.blobs(target.dir), size: 900 }), book = known.map((x) => x.line).join("\n");
         const near = await similar(target.dir, `${label} ${brief.split("\n\n# ")[0]}`).catch(() => []);
         recalled(label, book, near);
         const titles = await welcome(`${name} ${round}`, { who: label, as: "build", had: known.map((x) => x.id), text: `${label}. ${brief.split("\n\n# ")[0]}`, files, skip: near.map((l) => l.split(":")[0]) });
-        return { t0: Date.now(), news: board(id, lane), heard: told(id, label), book, near, cmds: detect(target.dir).checks, titles, cards: cardsFor(root, await R.blobs(target.dir), brief.split("\n\n# ")[0], files) };
+        return {
+          t0: Date.now(), news: board(id, lane), heard: told(id, label), book, near, cmds: detect(target.dir).checks, titles,
+          cards: cardsFor(root, await R.blobs(target.dir), brief.split("\n\n# ")[0], files),
+          preloaded: round === 0 ? loadTargets(target.dir, files) : [],
+        };
       });
       const before = round && problem ? B.failed(problem) : "";
       // Whoever takes over after a failure gets the whole contract: what was left out may have been what was missing.
-      const full = (round ? wide : brief) + B.gate(cmds) + B.exists(near) + standing("work", `${name} ${round}`, "Worker") + cards + B.notebook(book) + B.shelf(titles) + B.news(news) + B.told(heard) + before;
+      const full = (round ? wide : brief) + B.targetFiles(preloaded) + B.gate(cmds) + B.exists(near) + standing("work", `${name} ${round}`, "Worker") + cards + B.notebook(book) + B.shelf(titles) + B.news(news) + B.told(heard) + before;
       const see = (anew) => ({
-        role: round ? "manager" : "worker", label, anew, from: target.branch, pick: { difficulty: level, ...(round && { need: "worker/hard" }) },
+        role: usedRole, label, anew, from: target.branch, pick: { difficulty: level, need: route.need, ...(route.effort && { effort: route.effort }) },
         mark: (by, step, thread, plain) => log({ ...event, model: by.id, step, thread, state: "working", text: "", plain: `${label}: ${plain}` }),
       });
       let turn = yield* turnOf(`${name} ${round}`, m, {
@@ -572,8 +606,10 @@ const swarm = Effect.fn(function* (payload, run) {
   /** The Lead drafts the plan while the Scout looks around. A small job gets only the Lead. */
   const planning = Effect.fn(function* (size, search) {
     const menus = yield* code("shortlists", async () => ({
-      manager: menu(await ranked(config, "manager")), easy: menu(await ranked(config, "worker", "easy")),
-      medium: menu(await ranked(config, "worker", "medium")), hard: menu(await ranked(config, "worker", "hard")),
+      manager: menu(await ranked(config, "manager")),
+      easy: menu(await ranked(config, "worker", "easy")),
+      medium: menu(await ranked(config, "manager", "medium", [], [], "low", "worker/medium")),
+      hard: menu(await ranked(config, "manager", "hard", [], [], "medium", "worker/hard")),
     }));
     const draft = (found) => read("lead", "council", "Lead", B.lead({
       goal, size, left: start.left.map((x) => x.text), found: found?.map((f) => `${f.what} (${f.where}): ${f.effect}`),

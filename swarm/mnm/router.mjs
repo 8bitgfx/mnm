@@ -57,6 +57,24 @@ const weighted = (pairs) => pairs.reduce((a, [w, x]) => a + w * x, 0) / pairs.re
 const clamp = (x) => Math.min(1, Math.max(0, x));
 const needOf = (role, difficulty) => (role === "worker" ? `worker/${difficulty}` : role);
 
+/**
+ * Picks which role tier and reasoning effort should execute a build task.
+ * - Tiny, well-scoped `easy` tasks (1-2 explicit files) go to cheap/fast workers.
+ * - `medium` (or unscoped/multi-file `easy`) tasks go directly to frontier/manager models at `low` reasoning.
+ * - `hard` tasks go directly to frontier/manager models at `medium` reasoning (escalating to full strength on round 1).
+ */
+export function routeWorker(difficulty = "medium", files = [], round = 0) {
+  const count = Array.isArray(files) ? files.filter((f) => typeof f === "string" && f.trim()).length : 0;
+  if (round > 0) return { role: "manager", need: "worker/hard", effort: undefined, tiny: false };
+  if (difficulty === "easy" && count > 0 && count <= 2) {
+    return { role: "worker", need: "worker/easy", effort: undefined, tiny: true };
+  }
+  if (difficulty === "hard") {
+    return { role: "manager", need: "worker/hard", effort: "medium", tiny: false };
+  }
+  return { role: "manager", need: "worker/medium", effort: "low", tiny: false };
+}
+
 /** Wilson score interval bounds for Bernoulli success rate (default z=1.645 -> 90% two-sided / 95% one-sided). */
 export function wilsonBounds(passed, n, z = 1.645) {
   if (!(n > 0)) return { low: 0, high: 1 };

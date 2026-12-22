@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseAA } from "../mnm/benchmarks.mjs";
 import { DEFAULTS, LEVELS, merge, withLevel } from "../mnm/config.mjs";
-import { choose, kindOf, menu, pickEffort, rank, reason } from "../mnm/router.mjs";
+import { choose, kindOf, menu, pickEffort, rank, reason, routeWorker } from "../mnm/router.mjs";
 import { model } from "./helpers.mjs";
 
 const go = (o) => rank({ config: DEFAULTS, aa: {}, record: {}, ...o });
@@ -277,4 +277,16 @@ test("a tiny sample of failures doesn't slash a model by 60%, and easy failures 
   assert.ok(explored.parts.explore > 0);
   const councilNoExplore = go({ role: "council", models, record: { "c:claude-sonnet-5-5|review": { n: 10, passed: 8, seconds: [] } } }).find((r) => r.model === "deepseek-flash-free");
   assert.equal(councilNoExplore?.parts.explore ?? 0, 0);
+});
+
+test("routeWorker sends only tiny isolated easy tasks to cheap workers and routes medium/hard/broad to frontier on low/medium effort", () => {
+  assert.deepEqual(routeWorker("easy", ["a.js"], 0), { role: "worker", need: "worker/easy", effort: undefined, tiny: true });
+  assert.deepEqual(routeWorker("easy", ["a.js", "b.js"], 0), { role: "worker", need: "worker/easy", effort: undefined, tiny: true });
+  // Broad or unscoped easy tasks go to frontier at low effort instead of a weak model.
+  assert.deepEqual(routeWorker("easy", ["a.js", "b.js", "c.js"], 0), { role: "manager", need: "worker/medium", effort: "low", tiny: false });
+  assert.deepEqual(routeWorker("easy", [], 0), { role: "manager", need: "worker/medium", effort: "low", tiny: false });
+  // Medium -> frontier low; Hard -> frontier medium; Escalation round 1 -> frontier full strength.
+  assert.deepEqual(routeWorker("medium", ["a.js"], 0), { role: "manager", need: "worker/medium", effort: "low", tiny: false });
+  assert.deepEqual(routeWorker("hard", ["a.js"], 0), { role: "manager", need: "worker/hard", effort: "medium", tiny: false });
+  assert.deepEqual(routeWorker("easy", ["a.js"], 1), { role: "manager", need: "worker/hard", effort: undefined, tiny: false });
 });

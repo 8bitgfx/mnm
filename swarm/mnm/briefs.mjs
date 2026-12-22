@@ -51,6 +51,8 @@ export const trouble = (file, run) => `\n\nDoes something of MnM itself break, o
 /** The commands that decide whether work passes. Without them each builder guesses, and fails once to find out. */
 export const gate = (checks) => (checks?.length ? `\n\n# The project's checks, exactly as they run after you\n${list(checks.map((c) => `${c.name}: ${c.cmd}`))}${checks.some((c) => c.name === "test") ? "\nNew tests count only if that test command finds them." : ""}\nDon't run the whole suite yourself. The helper's kit check runs lint and only the tests that reach your change; kit run -- <command> is for one check of your own.` : "");
 export const exists = (xs) => (xs.length ? `\n\n# Already in the project, and maybe what you need (found by code, so check the fit). Reuse it instead of writing it again\n${list(xs)}` : "");
+/** Pre-inlined contents of small target files so workers don't waste turns locating files they already own. */
+export const targetFiles = (items = []) => (items.length ? `\n\n# Your target files (full contents at branch start — no need to re-read unless another edit changes them)\n${items.map((x) => `## ${x.file}\n\`\`\`\n${x.content}\n\`\`\``).join("\n\n")}` : "");
 
 /**
  * How much of what the user's agent handed over goes into a brief: about 15,000 tokens, small next to the context of the models that
@@ -510,7 +512,7 @@ const TASK_RULES = `- id (lowercase, a-z 0-9 -), title (under 40 characters, in 
 - instructions: what has to be true afterwards, where it goes, and the signatures it needs. Exactly how for an easy task, because its worker is fast and literal. A worker for a hard task is as good as you: give it the problem and what you know, not the steps. It sees only this, the contract and the user's goal. It also writes normal tests for its own code.
 - files: the files it may change. Tasks that run together must not share files.
 - needs: ids of tasks in this lane that must finish first. Every entry makes someone wait, so avoid them for code: the contract already fixes the interfaces. But a task that uses what another one produces by running (results, data, a write-up of them) can't start without it: put both in one lane and name it here.
-- difficulty: easy (one place, and how is clear), medium (ordinary work, also over several files: the usual choice) or hard (a good worker would likely get the approach wrong: races, tricky algorithms, a format that can't be changed later). Long or important isn't hard. Hard costs the most and takes longest, and a medium job that fails goes to a stronger worker by itself.
+- difficulty: easy (tiny and self-contained: 1-2 explicit files with exact steps clear; runs on a fast, cheap worker), medium (ordinary work, >2 files, or anything needing judgment; runs on a frontier model at low reasoning) or hard (races, tricky algorithms, cross-cutting contracts, or a format that can't change later; runs on a frontier model at medium reasoning, escalating to full strength if needed). Long or important isn't hard.
 - model: a worker id from the menu for that difficulty. Take the code's pick unless you have a reason.`;
 
 export const workerMenus = (m) => `
