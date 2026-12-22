@@ -69,7 +69,7 @@ export async function whyStopped({ run, step, turn, model, allowed }, t3) {
   const m = readModels({ used: true }).find((x) => x.id === model);
   const took = Date.now() - began(run, step);
   const why = cause({ reason: turn.reason, error, left: m?.quota?.left ?? null, took: took || 0, allowed });
-  return { why, ...(why === "limit" && { until: resetIn(`${turn.reason} ${error}`) }), provider: m?.provider ?? model.split(":")[0] };
+  return { why, ...(why === "limit" && { until: resetIn(`${turn.reason} ${error}`) }), provider: m?.provider ?? model.split(":")[0], ...(why === "limit" && { reason: `${turn.reason} ${error}`.slice(0, 400) }) };
 }
 
 /** The first moment at which a provider that is used up, or at its limit, comes back. Null when none says. */

@@ -89,6 +89,22 @@ test("at a limit another AI takes over with everything the first one knew, and t
   assert.equal(events.find((e) => e.type === "said" && e.who === "Lead").model, `${next.model.instanceId}:${next.model.model}`);
 });
 
+test("a limit in Claude's own words is a limit: another takes over, and the pause lasts as long as it says", async () => {
+  threadError({ lead: "You've hit your weekly limit \u00b7 resets 6am (Europe/Paris)" });
+  const { out, events } = await swarm({ lead: failing("the agent's turn was cut short: failed", () => plan) });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.ok(events.some((e) => /reached its limit, so .* takes over/.test(e.plain)));
+  assert.equal(new Date(Math.max(...Object.values(paused()))).toLocaleTimeString("en-GB", { timeZone: "Europe/Paris" }), "06:00:00");
+});
+
+test("too many requests at once is over sooner than a used up plan", async () => {
+  threadError({ lead: "429 Too Many Requests" });
+  const { out } = await swarm({ lead: failing("the agent's turn was cut short: failed", () => plan) });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.ok(Object.keys(paused()).length);
+  assert.ok(Math.max(...Object.values(paused())) - Date.now() <= HOUR / 4, "a quarter of an hour, not a whole one");
+});
+
 test("with nobody left it waits for the limit to end, and then goes on in the same thread", async () => {
   const ends = Date.now() + 3 * HOUR;
   for (const p of ["google", "open"]) fs.rmSync(path.join(process.env.MNM_T3_CACHES, `${p}.json`));
