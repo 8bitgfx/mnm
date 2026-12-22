@@ -24,7 +24,7 @@ test("two repairs that change nothing are enough, and then it says so instead of
   const { out, names } = await swarm({ ...sized("large"), work: add("a - b"), repair: (c) => add(c.name.includes("build1") ? "a * b" : "b - a")(c) });
   assert.equal(out.ok, false);
   assert.deepEqual(names.filter((x) => /^repair/.test(x)), ["repair build1 0", "repair build2 0"]);
-  assert.match(out.notes.join(), /2 repairs didn't get the checks to pass, and the last two changed nothing/);
+  assert.match(out.notes.join(), /2 repairs didn't get the checks to pass, and stopped early: the last two repairs failed the exact same way/);
   assert.match(out.checks.join(), /harsh tests: failed/);
 });
 
