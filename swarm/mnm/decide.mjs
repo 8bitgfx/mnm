@@ -5,7 +5,7 @@ import path from "node:path";
 import * as B from "./briefs.mjs";
 import { home, isAuto } from "./config.mjs";
 import * as E from "./entries.mjs";
-import { claimKey, evidenceRev, filesInCheck, recall } from "./evidence.mjs";
+import { claimKey, evidenceRev, recall } from "./evidence.mjs";
 import { KIT } from "./kit.mjs";
 import * as N from "./notes.mjs";
 import { needsLeadHeadline, withLead } from "./outcome.mjs";
@@ -28,22 +28,19 @@ const proofDir = (run) => path.join(home(), "proofs", run);
 const same = (c, rev = "") => claimKey(c, rev);
 /** Runs the claims' own checks in the copy of whoever wrote them. Per claim: true, false, or null without a check. `passed`: what an earlier round ran already on the same content revision/check, with its output. */
 export async function prove(root, decision, mine, keep, passed = new Map()) {
-  const none = { ran: decision.claims.map(() => null), revs: decision.claims.map(() => ""), problem: "", rev: "" };
+  const none = { ran: decision.claims.map(() => null), problem: "", rev: "" };
   if (!decision.claims.some((c) => c.check)) {
     let dir;
     try { dir = await R.ownCopy(root, decision.worktree, mine); } catch { return none; }
-    const rev = await evidenceRev(dir);
-    return { ...none, rev, revs: decision.claims.map(() => rev) };
+    const rev = await evidenceRev(dir, decision.claims);
+    return { ...none, rev };
   }
   let dir;
   try { dir = await R.ownCopy(root, decision.worktree, mine); } catch (e) { return { ...none, problem: e.message }; }
-  const rev = await evidenceRev(dir), ran = [], said = [], revs = [];
+  const rev = await evidenceRev(dir, decision.claims), ran = [], said = [];
   // One at a time, so that timings stay fair.
   for (const c of decision.claims) {
-    const scoped = c.check ? filesInCheck(dir, c.check) : [];
-    const cRev = scoped.length ? await evidenceRev(dir, scoped) : rev;
-    revs.push(cRev);
-    const key = same(c, cRev);
+    const key = same(c, rev);
     if (c.check && passed.has(key)) { ran.push(true); said.push(passed.get(key)); continue; }
     const r = c.check ? await sh(c.check, dir, { timeout: 180000 }) : null;
     ran.push(r ? r.ok : null);
@@ -51,7 +48,7 @@ export async function prove(root, decision, mine, keep, passed = new Map()) {
   }
   const from = path.join(dir, "mnm-proof");
   if (fs.existsSync(from)) fs.cpSync(from, keep, { recursive: true, force: true });
-  return { ran, said, rev, revs, problem: "", proof: fs.existsSync(from) ? keep : undefined };
+  return { ran, said, rev, problem: "", proof: fs.existsSync(from) ? keep : undefined };
 }
 /**
  * Keeps what the Referee and the helpers made, too: somebody will look for the scripts a verdict names. Only small files, because the rest is
@@ -121,7 +118,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
 
   const keep = proofDir(id), known = new Map(), passed = new Map(), theirs = new Set(); // where the Referee and the helpers worked
   const revOf = (name, d) => code(`rev ${name}`, async () => {
-    try { return await evidenceRev(await R.ownCopy(root, d.worktree, start.trees)); } catch { return ""; }
+    try { return await evidenceRev(await R.ownCopy(root, d.worktree, start.trees), d.claims); } catch { return ""; }
   });
   const test = Effect.fn(function* (name, d) {
     const p = yield* code(`prove ${name}`, async () => {
@@ -135,7 +132,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
       }
       return p;
     });
-    d.claims.forEach((c, i) => p.ran[i] && passed.set(same(c, p.revs?.[i] ?? p.rev ?? ""), p.said?.[i] ?? ""));
+    d.claims.forEach((c, i) => p.ran[i] && passed.set(same(c, p.rev ?? ""), p.said?.[i] ?? ""));
     return p;
   });
   // The Referee looks for what is false and does no research of its own, so this is short, and a claim that held on the same evidence revision is not tested again.
