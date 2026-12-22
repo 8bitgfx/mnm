@@ -3,24 +3,21 @@ import { SparklesIcon } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "./api";
-import { Segment } from "./Choices";
 import { withLead } from "./lead";
 import type { RunState } from "./reducer";
 import { useSave } from "./save";
 import { useInspectorData, useInspectorUi } from "./store";
 import type { SwarmConfig } from "./types";
 
-const VIEWS = [
-  { name: "Simple", value: true },
-  { name: "Full", value: false },
-];
-
-/** Simple or full, for every result from now on. */
+/** Simple or full, for every result from now on: one quiet link to the other one. */
 export function View({ config }: { config: SwarmConfig }) {
   const { save } = useSave(config);
+  const simple = config.simple !== false;
   return (
     <div className="m-view">
-      <Segment label="How to say it" choices={VIEWS} at={config.simple === false ? 1 : 0} onPick={(simple) => save({ simple })} />
+      <button type="button" className="m-link" onClick={() => save({ simple: !simple })}>
+        {simple ? "Show full answer" : "Show simple answer"}
+      </button>
     </div>
   );
 }

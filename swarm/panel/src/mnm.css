@@ -86,7 +86,7 @@
 .m-row:active:not(:disabled):is(button) { background: var(--m-fill); }
 .m-icon svg { width: 20px; height: 20px; }
 
-.m-logo { display: grid; place-items: center; flex: none; border-radius: 20%; color: #fff; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.1); }
+.m-logo { display: grid; place-items: center; flex: none; border-radius: 50%; color: #fff; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.1); }
 .dark .m-logo { box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.2); }
 .m-logo img { width: 62%; height: 62%; user-select: none; }
 .m-logo > span { font-weight: 600; }
@@ -111,7 +111,7 @@
 .m-scan { position: absolute; left: 0; top: calc((var(--top, 50) - 50) * 1cqw); width: 100cqw; height: 100cqw; pointer-events: none; }
 .m-scan svg { display: block; width: 100%; height: 100%; overflow: visible; }
 /* The swarm lies on a soft card, like the pictures of the first run. */
-.m-board { position: relative; margin: 4px 0 16px; padding: 12px 0; border-radius: var(--m-r); background: var(--m-card); }
+.m-board { --m-card: var(--m-bg); position: relative; margin: 0 0 8px; padding: 4px 0 8px; }
 
 /* The dial: a piece per step. Done is green, now is the working colour, failed is red, still to do is a faint track. */
 .m-seg { fill: none; stroke: color-mix(in srgb, var(--m-text) 12%, transparent); transition: stroke 0.6s var(--m-ease), opacity 0.6s; }
@@ -204,7 +204,7 @@
 .m-after > div, .m-after > p { margin: 0 !important; padding: 12px 16px; }
 
 /* Badges on logos elsewhere: the team, the dock. */
-.m-badge { position: absolute; right: -6px; top: -6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; color: var(--m-bg); box-shadow: 0 0 0 2.5px var(--m-bg); animation: m-pop 0.35s var(--m-ease) backwards; }
+.m-badge { position: absolute; right: -6px; top: -6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--m-bg); box-shadow: 0 0 0 2.5px var(--m-bg); animation: m-pop 0.35s var(--m-ease) backwards; }
 .m-badge svg { width: 12px; height: 12px; stroke-width: 3.5; }
 .m-badge .lucide-shield-check { width: 14px; height: 14px; stroke-width: 2.6; }
 .m-badge path { stroke-dasharray: 80; animation: m-draw 0.45s 0.25s var(--m-ease) backwards; }
@@ -217,12 +217,11 @@
 .m-sub.m-clamp { -webkit-line-clamp: 2; }
 .m-words { margin-bottom: 14px; }
 .m-context { font-size: 14px; color: var(--m-dim); margin-bottom: 8px !important; line-height: 1.45; overflow-wrap: anywhere; }
-.m-q { overflow-wrap: anywhere; font-size: 17px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; }
-.m-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 10px 16px; border: 0; border-radius: var(--m-r-in); background: var(--m-fill); font-weight: 550; transition: transform 0.15s var(--m-ease); }
+.m-q { overflow-wrap: anywhere; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.4; }
+.m-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 10px 16px; border: 0; border-radius: 999px; background: var(--m-fill); font-weight: 550; transition: transform 0.15s var(--m-ease); }
 .m-btn.main { min-height: 48px; background: var(--m-accent); color: var(--m-on-accent) !important; }
 .m-btn:disabled { opacity: 0.45; }
 @media (hover: hover) and (pointer: fine) { .m-btn:not(.main):hover:not(:disabled) { background: color-mix(in srgb, var(--m-text) 11%, transparent); } }
-.m-btn.main, .m-btn.pill { border-radius: 999px; }
 @media (hover: hover) and (pointer: fine) { .m-btn.main:hover:not(:disabled) { filter: brightness(1.08); } }
 @media (hover: hover) and (pointer: fine) { .m-row:is(button):hover:not(:disabled) { background: var(--m-hover); } }
 .m-stackv { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
@@ -255,7 +254,7 @@
 .m-send.word { width: auto; border-radius: 999px; padding: 0 14px; font-size: 15px !important; font-weight: 600 !important; }
 .m-steps { margin: 8px 0 0 !important; padding-left: 20px !important; list-style: decimal; }
 .m-steps li + li { margin-top: 6px; }
-.m-tile { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: var(--m-r-in); background: var(--m-fill); }
+.m-tile { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--m-fill); }
 .m-tile svg { width: 17px; height: 17px; }
 .m-tick { flex: none; width: 19px; color: var(--m-text); stroke-width: 2.8; opacity: 0; scale: 0.5; transition: opacity 0.2s, scale 0.3s var(--m-ease); }
 [aria-pressed="true"] .m-tick, [aria-checked="true"] .m-tick { opacity: 1; scale: 1; }
@@ -304,7 +303,7 @@ html.wco:has(.m-dock) {
 .m-sheet header { position: relative; cursor: grab; touch-action: none; user-select: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 16px 16px 10px; }
 .m-sheet footer { position: relative; padding: 10px 16px 14px; }
 .m-sheet h2 { grid-column: 2; font-size: 17px; font-weight: 600; }
-.m-done { justify-self: end; min-height: 44px; min-width: 44px; border: 0; background: var(--m-fill); font-weight: 550; font-size: 15px !important; padding: 5px 13px; border-radius: var(--m-r-in); }
+.m-done { justify-self: end; min-height: 44px; min-width: 44px; border: 0; background: var(--m-fill); font-weight: 550; font-size: 15px !important; padding: 5px 13px; border-radius: 999px; }
 header > .m-done { background: none; color: var(--m-accent) !important; font-weight: 600; }
 .m-group { margin: 24px 0 8px 16px !important; color: var(--m-dim); font-size: 14px; font-weight: 600; }
 /* A setting's name, and the window its info button opens */
@@ -493,9 +492,9 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 .m-note.small { font-size: 14px; }
 
 /* Team */
-.m-team-head { display: flex; justify-content: space-between; gap: 12px; margin: 4px 2px 8px !important; font-weight: 600; }
-.m-team-head span { font-size: 15px; font-weight: 400; color: var(--m-dim); }
-.m-team-head.sub { margin: 14px 2px 6px !important; font-size: 15px; }
+.m-team-head { display: flex; justify-content: space-between; gap: 12px; margin: 4px 16px 8px !important; font-size: 14px; font-weight: 600; color: var(--m-dim); }
+.m-team-head span { font-weight: 400; }
+.m-team-head.sub { margin-top: 24px !important; }
 /* Small groups share a row. */
 .m-crews { container-type: inline-size; margin-bottom: 12px; }
 .m-team { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
@@ -511,7 +510,7 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 /* Who works has a light that sweeps round the tile: the ring stands still and the colours turn inside it, which the compositor plays by itself. */
 .m-mate .m-sweep { position: absolute; inset: -4px; padding: 2px; border-radius: 24%; mask: linear-gradient(#000 0 0) exclude, linear-gradient(#000 0 0) content-box; pointer-events: none; }
 .m-mate .m-sweep::before { content: ""; position: absolute; inset: -25%; background: conic-gradient(var(--sweep)); animation: m-spin 2.4s linear infinite; }
-.m-mate .m-badge { --m-bg: var(--m-card); right: -6px; top: -5px; width: 16px; height: 16px; border-radius: 4px; box-shadow: 0 0 0 2px var(--m-bg); animation: none; }
+.m-mate .m-badge { --m-bg: var(--m-card); right: -6px; top: -5px; width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 2px var(--m-bg); animation: none; }
 .m-mate .m-badge svg { width: 10px; height: 10px; }
 .m-mate .m-badge .lucide-shield-check { width: 12px; height: 12px; }
 .m-mate .m-badge path { animation: none; }
@@ -526,20 +525,19 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 .m-note.left { text-align: left; }
 
 /* A result: what came out, how sure it is, and what it used */
-.m-view { width: 190px; margin: 0 auto 12px; }
-.m-card + .m-view { margin-top: 14px; }
+.m-view { display: flex; justify-content: flex-end; margin: 0 4px 4px; }
+.m-view .m-link { margin: 0; }
 .m-card + .m-news-of { margin-top: 12px; }
 .m-day:first-child > .m-group, .m-find + .m-day > .m-group { margin-top: 4px !important; }
 .m-day .m-row[aria-current] { background: var(--m-fill); }
 .m-broken { position: absolute; inset: auto 12px 12px; z-index: 20; background: var(--m-bg); box-shadow: 0 6px 24px rgb(0 0 0 / 0.18), 0 0 0 1px var(--m-line); }
 .m-why { margin: 12px 0 0; padding: 0; list-style: none; }
-.m-why li { position: relative; padding: 4px 0 4px 18px; }
-.m-why li::before { content: ""; position: absolute; left: 1px; top: 12px; width: 9px; height: 6px; transform: skewX(-30deg); background: var(--m-dim); }
-.m-first { margin-top: 12px !important; padding-top: 12px !important; border-top: 1px solid var(--m-line); }
+.m-why li { position: relative; padding: 4px 0 4px 16px; }
+.m-why li::before { content: ""; position: absolute; left: 2px; top: 13px; width: 5px; height: 5px; border-radius: 50%; background: var(--m-dim); }
+.m-first { margin-top: 16px !important; }
 .m-first small { display: block; font-size: 14px; color: var(--m-dim); }
-.m-sure { margin-top: 12px; }
-.m-sure > div { display: flex; gap: 3px; margin-bottom: 10px; }
-.m-sure i { flex: 1; height: 8px; border-radius: 1px; transform: skewX(-30deg); }
+.m-sure { display: flex; align-items: flex-start; gap: 8px; margin: 12px 16px 0; }
+.m-sure svg { flex: none; width: 17px; height: 17px; margin-top: 2px; stroke-width: 2.5; }
 .m-sure p { font-size: 15px; }
 .m-foot { margin: 12px 16px !important; font-size: 14px; color: var(--m-dim); font-variant-numeric: tabular-nums; }
 .m-used { position: relative; padding: 0; border: 0; background: none; color: var(--m-accent) !important; font-size: 14px !important; white-space: nowrap; }
@@ -728,31 +726,25 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 .m-report-page { overflow-wrap: anywhere; }
 .m-verdict { display: flex; align-items: center; gap: 8px; margin-top: 8px !important; font-weight: 550; }
 .m-verdict > svg { flex: none; width: 18px; height: 18px; color: var(--m-dim); }
-.m-rsign { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 5px; background: var(--m-green); color: var(--m-bg); font-size: 14px; font-weight: 800; line-height: 1; }
-.m-rsign[data-state="bad"] { background: var(--m-red); }
-.m-rsign[data-state="unsure"] { background: var(--m-orange); }
-.m-rsign svg { width: 12px; height: 12px; stroke-width: 3.5; }
+.m-rsign { display: grid; place-items: center; flex: none; width: 18px; height: 20px; color: var(--m-done); font-size: 14px; font-weight: 800; line-height: 1; }
+.m-rsign[data-state="bad"] { color: var(--m-fail); }
+.m-rsign[data-state="unsure"] { color: var(--m-wait); }
+.m-rsign svg { width: 16px; height: 16px; stroke-width: 2.5; }
 .m-report-page .m-why:first-child { margin-top: 0; }
-/* One card is one picture: a "Before" and its "Now" never part. */
-.m-flow { padding: 14px; }
-.m-flow-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.m-flow-row[data-many] { padding: 8px; border-radius: var(--m-r); background: var(--m-fill); }
-.m-flow-row[data-many]:has(.m-arrow) { margin-top: 6px; }
+/* One card is one picture: a "Before" and its "Now" never part. Plain lines of text in it, no boxes in boxes. */
+.m-flow-row { display: flex; flex-wrap: wrap; gap: 12px 16px; }
 .m-flow-step { display: flex; flex-direction: column; flex: 1 1 112px; min-width: 0; }
-.m-node { display: flex; flex: 1; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1.5px solid var(--m-line); border-radius: var(--m-r); background: var(--m-bg); font-size: 15px; }
-.m-node[data-state="ok"] { border-color: var(--m-green); }
-.m-node[data-state="bad"] { border-color: var(--m-red); }
-.m-node[data-state="unsure"] { border-color: var(--m-orange); border-style: dashed; }
+.m-node { display: flex; flex: 1; align-items: flex-start; gap: 8px; font-size: 15px; }
 .m-node > div { flex: 1; min-width: 0; }
-.m-node small { display: block; font-size: 14px; font-weight: 600; color: var(--m-dim); }
-.m-arrow { display: flex; justify-content: center; padding: 5px 0; color: var(--m-dim); }
-.m-arrow > svg { flex: none; width: 18px; height: 18px; }
-/* With words on it the arrow is as long as they are, however many lines that takes. */
-.m-arrow[data-words] { position: relative; justify-content: flex-start; padding: 12px 4px 12px 36px; color: var(--m-text); }
-.m-arrow[data-words]::before { content: ""; position: absolute; left: 17px; top: 0; bottom: 8px; width: 2px; background: var(--m-dim); }
-.m-arrow[data-words] > svg { position: absolute; left: 9px; bottom: 0; color: var(--m-dim); clip-path: inset(50% 0 0); }
-.m-arrow p { font-size: 15px; font-weight: 550; }
-.m-arrow p + p { margin-top: 6px; }
+.m-node small { display: block; font-size: 14px; color: var(--m-dim); }
+.m-arrow { display: flex; justify-content: center; padding: 8px 0; color: var(--m-dim); }
+.m-arrow > svg { flex: none; width: 16px; height: 16px; }
+/* The words say why one leads to the other, so they need no arrow beside them. */
+.m-arrow[data-words] { justify-content: flex-start; }
+.m-arrow[data-words] > svg { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.m-arrow p { font-size: 14px; color: var(--m-dim); }
+.m-arrow p + p { margin-top: 4px; }
+.m-cell { display: inline-flex; align-items: flex-start; gap: 6px; }
 .m-bars li { display: block; }
 .m-bars li > p { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; }
 .m-bars li > p > span { min-width: 0; }
@@ -765,11 +757,12 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 .m-grid :is(th, td) { padding: 8px 10px 8px 0; text-align: left; vertical-align: top; }
 .m-grid th { font-size: 14px; font-weight: 500; color: var(--m-dim); }
 .m-grid tbody tr { border-top: 1px solid var(--m-line); }
+.m-report-page > section > .m-group { margin-top: 32px !important; }
 .m-report-page > .m-more { margin-top: 24px; }
 .m-tell-more { padding: 8px 0; }
 .m-tell-more + .m-tell-more { border-top: 1px solid var(--m-line); }
 .m-tell-more h4 { margin: 0; font-size: 15px; font-weight: 600; }
 .m-tell-more li { display: block; padding: 3px 0; font-size: 14px; }
 .m-report-foot { display: flex; gap: 8px; }
-.m-report-foot .m-btn { padding-inline: 8px; }
+.m-report-foot .m-btn:not(:only-child):last-child { background: none; color: var(--m-accent) !important; }
 .m-report-news { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }

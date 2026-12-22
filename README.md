@@ -15,8 +15,8 @@
 
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.png">
-  <img alt="The MnM panel during a job: the team seated in a ring, each manager with their workers under them, 4 of 12 steps done in the middle, and who is working now." src="docs/readme/hero-light.png" width="360">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/run-dark.gif">
+  <img alt="A job from start to finish: the panel asks one question, someone answers, the team fills the ring and works, the dial counts up to 12 of 12 steps, and confetti falls." src="docs/readme/run-light.gif" width="402">
 </picture>
 </p>
 
@@ -51,39 +51,20 @@ Any model can write a login page. Use MnM when you can't tell by looking whether
 </picture>
 </p>
 
-That is **Build**, for big things. **Plan** is the default: the council answers your question, another AI tries to prove it wrong, and you get the decision with what it stands on. You start it in your own chat with "ask MnM", and its questions come back there. Tap any AI to talk to it.
+That is **Build**, for big things. **Plan** is the default: the council answers your question, another AI tries to prove it wrong, and you get the decision with what it stands on. You start it in your own chat with "ask MnM", and its questions come back there. The ring shows who works for whom; tap any AI to talk to it.
 
 What gets built waits on its own branch. Nothing is merged or pushed. [More about the swarm](docs/SWARM.md)
 
-## The panel
+## Look around
 
-The ring shows who works for whom and who is busy; the dial in the middle counts the steps done. Tap any AI to talk to it.
-
-<p>
+<p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/ask-dark.png">
-  <img alt="A question from the team with two answers, a box for your own words, and a way to let the team decide." src="docs/readme/ask-light.png" width="268">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/check-dark.png">
-  <img alt="A finished job: all 12 steps done and 4 of 4 checks held, one button to copy the branch name, then links to go on, the report and the library." src="docs/readme/check-light.png" width="268">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/usage-dark.png">
-  <img alt="Settings: speed or care, and each AI provider with the percentage left and a switch." src="docs/readme/usage-light.png" width="268">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/tour-dark.gif">
+  <img alt="A tour of a finished job: open one AI, read the team chat, scroll the report, and open the settings." src="docs/readme/tour-light.gif" width="402">
 </picture>
 </p>
 
-The chat shows who said what, and you can talk back.
-
-<p>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/chat-dark.png">
-  <img alt="The team chat: each AI says what it did and what the reviewers found." src="docs/readme/chat-light.png" width="268">
-</picture>
-</p>
-
-### It tries to prove itself wrong
+## It tries to prove itself wrong
 
 Done means the checks passed. Anything that could not be checked is listed.
 
