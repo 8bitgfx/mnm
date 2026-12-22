@@ -307,9 +307,11 @@ async function ui(args) {
 }
 
 async function tools() {
-  const { tools, missing } = await (await import("./mnm/tools.mjs")).getTools();
+  const { tools, missing, extras } = await (await import("./mnm/tools.mjs")).getTools();
   console.log(`MNM SWARM TOOLS READY: ${tools.map((t) => t.name).join(", ") || "none"}`);
   if (missing.length) console.log(`Could not run here: ${missing.join(", ")}`);
+  if (extras?.workmaxxing) console.log(`Workmaxxing: ${extras.workmaxxing.note}`);
+  if (extras?.fastsh && !extras.fastsh.skipped) console.log(`fastsh MCP: ${extras.fastsh.note}`);
 }
 
 const COMMANDS = {

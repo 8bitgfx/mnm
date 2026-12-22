@@ -4,6 +4,7 @@ import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { home } from "./config.mjs";
+import { ensureExtras } from "./extras.mjs";
 import { readJson } from "./files.mjs";
 import { sh } from "./shell.mjs";
 
@@ -11,11 +12,11 @@ const TOOLS = [
   { name: "rg", npm: "@vscode/ripgrep@1.18.0", file: "rg", use: "rg <pattern>: fast text search that skips ignored files" },
   { name: "ast-grep", npm: "@ast-grep/cli@0.51.4", file: "ast-grep",
     use: "ast-grep run -p \"foo($A)\" -l ts [-r \"bar($A)\"]: finds code by its shape. With -r and -U it changes every place at once: much cheaper than editing many files by hand" },
-  { name: "oxlint", npm: "oxlint@1.98.0", js: "oxlint/bin/oxlint", use: "oxlint <files>: finds real mistakes in JavaScript and TypeScript, no setup needed" },
-  { name: "ruff", pip: "ruff==0.17.7", file: "ruff", use: "ruff check <files>: the same for Python" },
-  { name: "jscpd", npm: "jscpd@5.4.3", js: "jscpd/run-jscpd.js",
+  { name: "oxlint", npm: "oxlint@1.99.0", js: "oxlint/bin/oxlint", use: "oxlint <files>: finds real mistakes in JavaScript and TypeScript, no setup needed" },
+  { name: "ruff", pip: "ruff==0.17.8", file: "ruff", use: "ruff check <files>: the same for Python" },
+  { name: "jscpd", npm: "jscpd@5.4.4", js: "jscpd/run-jscpd.js",
     use: "jscpd --ignore-identifiers --reporters ai --no-tips <folder>: copied code, in any language" },
-  { name: "secretlint", npm: "secretlint@14.1.0",
+  { name: "secretlint", npm: "secretlint@15.1.0",
     js: "secretlint/bin/secretlint.js",
     args: (at) => ["--maskSecrets", "--secretlintrc", path.join(at, "secrets.json")],
     use: "secretlint <files>: passwords and keys left in files" },
@@ -58,10 +59,13 @@ function find(at, name) {
  * so what doesn't run gets a second, clean download.
  */
 export async function getTools() {
-  const first = await download();
-  if (!TOOLS.some((t) => t.npm && first.missing.includes(t.name))) return first;
-  for (const f of ["node_modules", "package-lock.json"]) fs.rmSync(path.join(dir(), f), { recursive: true, force: true, maxRetries: 3 });
-  return download();
+  let out = await download();
+  if (TOOLS.some((t) => t.npm && out.missing.includes(t.name))) {
+    for (const f of ["node_modules", "package-lock.json"]) fs.rmSync(path.join(dir(), f), { recursive: true, force: true, maxRetries: 3 });
+    out = await download();
+  }
+  const extras = await ensureExtras().catch(() => null);
+  return extras ? { ...out, extras } : out;
 }
 
 async function download() {
@@ -85,7 +89,10 @@ async function download() {
     const at = t.js ? path.join(dir(), "node_modules", t.js) : find(path.join(dir(), t.npm ? "node_modules" : "py"), t.file);
     const run = !at || !fs.existsSync(at) ? null : [...(t.js ? [process.execPath, at] : [at]), ...(t.args?.(dir()) ?? [])];
     if (run && process.platform !== "win32" && !t.js) fs.chmodSync(at, 0o755);
-    const works = run && await new Promise((r) => execFile(run[0], [...run.slice(1), "--version"], { timeout: 30000, windowsHide: true }, (e) => r(!e)));
+    const works = run && await new Promise((r) => {
+      try { execFile(run[0], [...run.slice(1), "--version"], { timeout: 30000, windowsHide: true }, (e) => r(!e)); }
+      catch { r(false); }
+    });
     if (works) tools.push({ name: t.name, use: t.use, run }); else missing.push(t.name);
   }
   const out = { print, tools, missing };

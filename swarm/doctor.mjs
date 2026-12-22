@@ -3,7 +3,9 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { findT3 } from "./frontend.mjs";
-import { t3Home } from "./mnm/config.mjs";
+import { home, t3Home } from "./mnm/config.mjs";
+import { checkExtras } from "./mnm/extras.mjs";
+import { readJson } from "./mnm/files.mjs";
 import { aside, exists, installed, owedNote, reloadSeen } from "./update.mjs";
 import { building, checkVersion, distOf, panelNow, stepsLeft, TRIES } from "./setup.mjs";
 
@@ -29,6 +31,18 @@ export async function look({ t3 = findT3(), git = hasGit(), alive } = {}) {
   else add(null, "The panel works. The full one isn't built yet", SETUP);
   alive ??= await (await import("./server.mjs")).healthy();
   add(alive, "The panel's server", "Run: npx -y github:8bitgfx/mnm swarm ui --background");
+  const toolsState = readJson(path.join(home(), "tools", "ready.json"));
+  if (!toolsState) add(null, "Agent helper tools", "Not downloaded yet. Run: npx -y github:8bitgfx/mnm swarm tools");
+  else if (toolsState.missing?.length) add(null, `Agent helper tools missing: ${toolsState.missing.join(", ")}`, "Run: npx -y github:8bitgfx/mnm swarm tools");
+  else add(true, "Agent helper tools");
+  const extras = checkExtras();
+  if (extras.workmaxxing.ok) add(true, "Workmaxxing");
+  else add(null, "Workmaxxing", "Optional: run npx -y github:8bitgfx/mnm swarm tools (or pip install git+https://github.com/8bitgfx/Workmaxxing.git)");
+  if (extras.fastsh.supported) {
+    const reg = Object.entries(extras.fastsh.mcp).filter(([, on]) => on).map(([k]) => k);
+    if (extras.fastsh.ok) add(true, `fastsh MCP${reg.length ? ` (${reg.join(", ")})` : " (installed, not yet registered)"}`);
+    else add(null, "fastsh MCP (Windows shell accelerator)", "Run: npx -y github:8bitgfx/mnm swarm tools");
+  }
   for (const s of stepsLeft()) add(false, s.name === "panel" ? "T3 Code shows the panel" : "Workflows is on in T3 Code", s.text);
   return out;
 }

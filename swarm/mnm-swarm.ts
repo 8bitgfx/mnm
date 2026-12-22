@@ -51,6 +51,7 @@ import { t3Async } from "./mnm/t3.mjs";
 import { OWN_WORDS, told, YOU_DECIDE } from "./mnm/talk.mjs";
 import { wrote } from "./mnm/thread.mjs";
 import { ready } from "./mnm/tools.mjs";
+import { WORKMAXXING } from "./mnm/workmaxxing.mjs";
 import { mayAsk } from "./mnm/userask.mjs";
 import { wake } from "./mnm/wake.mjs";
 import { compareBuild, hasIdea } from "./mnm/wildcard.mjs";
@@ -160,7 +161,7 @@ const swarm = Effect.fn(function* (payload, run) {
     return titles;
   };
   /** What every agent is told after its own brief. `as`: what a rule of the user's means for them. `name`: the step they start in. `who`: whose part it is. */
-  const standing = (as, name, who) => part(who, config.mode === "plan") + B.kit(KIT, start.tools, id, as === "question" ? "" : keyOf(id, name), as === "work") + B.rules(start.rules, as) + (as === "question" ? "" : B.BEST + B.trouble(KIT, id));
+  const standing = (as, name, who) => part(who, config.mode === "plan") + (as === "question" ? "" : `\n\n${WORKMAXXING}`) + B.kit(KIT, start.tools, id, as === "question" ? "" : keyOf(id, name), as === "work") + B.rules(start.rules, as) + (as === "question" ? "" : B.BEST + B.trouble(KIT, id));
 
   /**
    * Picks a model with code, honouring an AI's choice when it is on the shortlist. When every AI for this job is at its
