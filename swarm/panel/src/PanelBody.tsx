@@ -108,7 +108,7 @@ function Body() {
   const boss = sheet && typeof sheet === "object" && "crew" in sheet ? orbs.find((o) => o.key === sheet.crew) : undefined;
   const running = isRunning(run) && !down && runId !== null;
   const asking = running && openQuestions(run).length > 0;
-  const mood = !run.startedAt ? "idle" : !run.endedAt ? "busy" : run.ok ? "done" : "rest";
+  const mood = !run.startedAt ? "idle" : !run.endedAt ? (down ? "rest" : "busy") : run.ok ? "done" : "rest";
   const confetti = useInspectorUi((s) => s.finish.confetti);
   const card = (
     <>
@@ -171,6 +171,26 @@ function Body() {
       <Jobs />
       {touring ? <Tour first={first} models={models} config={config} onEnd={() => setAsked(false)} /> : null}
       <div className="m-scroll m-main" hidden={touring}>
+        {!down && off ? (
+          <section className="m-card">
+            <p style={{ fontWeight: 600 }}>One switch left</p>
+            <p className="m-sub">MnM needs Workflows, under Settings &gt; Labs in T3 Code. This goes away once it is on.</p>
+            {host.openLabs ? (
+              <button type="button" className="m-done" onClick={host.openLabs}>
+                Show me the switch
+              </button>
+            ) : null}
+          </section>
+        ) : null}
+        {/* A question that waits comes first, above the stage. The keys move them without drawing them anew. */}
+        {asking ? [<div key="news">{card}</div>, board] : [board, <div key="news">{card}</div>]}
+        {running && run.startedAt ? <Working orbs={orbs} onPick={(o) => setSheet(o)} /> : null}
+        {!down && !loading && !begins ? (
+          <div className="m-list m-doors">
+            {runId && (!off || run.endedAt) ? <ReportDoor reports={run.reports} onOpen={() => setSheet({ reportOf: runId })} /> : null}
+            <LibraryDoor runId={runId} ended={run.endedAt} onOpen={setLibrary} />
+          </div>
+        ) : null}
         {down ? (
           <section className="m-card">
             <p style={{ fontWeight: 600 }}>{waking ? "Starting MnM" : "Reconnecting"}</p>
@@ -191,25 +211,6 @@ function Body() {
               </>
             )}
           </section>
-        ) : off ? (
-          <section className="m-card">
-            <p style={{ fontWeight: 600 }}>One switch left</p>
-            <p className="m-sub">MnM needs Workflows, under Settings &gt; Labs in T3 Code. This goes away once it is on.</p>
-            {host.openLabs ? (
-              <button type="button" className="m-done" onClick={host.openLabs}>
-                Show me the switch
-              </button>
-            ) : null}
-          </section>
-        ) : null}
-        {/* A question that waits comes first, above the stage. The keys move them without drawing them anew. */}
-        {asking ? [<div key="news">{card}</div>, board] : [board, <div key="news">{card}</div>]}
-        {running && run.startedAt ? <Working orbs={orbs} onPick={(o) => setSheet(o)} /> : null}
-        {!down && !loading && !begins ? (
-          <div className="m-list m-doors">
-            {runId && (!off || run.endedAt) ? <ReportDoor reports={run.reports} onOpen={() => setSheet({ reportOf: runId })} /> : null}
-            <LibraryDoor runId={runId} ended={run.endedAt} onOpen={setLibrary} />
-          </div>
         ) : null}
         {news && !down ? <UpdateNews text={news} /> : null}
       </div>

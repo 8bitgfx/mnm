@@ -6,6 +6,7 @@ import { findT3 } from "./frontend.mjs";
 import { home, t3Home } from "./mnm/config.mjs";
 import { checkExtras } from "./mnm/extras.mjs";
 import { readJson } from "./mnm/files.mjs";
+import { serviceInstalled } from "./mnm/service.mjs";
 import { aside, exists, installed, owedNote, reloadSeen } from "./update.mjs";
 import { building, checkVersion, distOf, panelNow, stepsLeft, TRIES } from "./setup.mjs";
 
@@ -31,6 +32,8 @@ export async function look({ t3 = findT3(), git = hasGit(), alive } = {}) {
   else add(null, "The panel works. The full one isn't built yet", SETUP);
   alive ??= await (await import("./server.mjs")).healthy();
   add(alive, "The panel's server", "Run: npx -y github:8bitgfx/mnm swarm ui --background");
+  if (!serviceInstalled()) add(null, "Server autostart isn't set up", SETUP);
+  else add(true, "Server autostart");
   const toolsState = readJson(path.join(home(), "tools", "ready.json"));
   if (!toolsState) add(null, "Agent helper tools", "Not downloaded yet. Run: npx -y github:8bitgfx/mnm swarm tools");
   else if (toolsState.missing?.length) add(null, `Agent helper tools missing: ${toolsState.missing.join(", ")}`, "Run: npx -y github:8bitgfx/mnm swarm tools");

@@ -37,18 +37,13 @@ export function sureness(claims: ReadonlyArray<Pick<Claim, "state">>): string {
   return held ? `${held} of ${n} reasons held when tested. Nobody confirmed the rest.` : `Nobody double-checked ${n === 1 ? "the reason" : `the ${n} reasons`} yet, so treat it as a good guess.`;
 }
 
-/** One piece for each reason, in the colour of what testing it showed. */
+/** How well it was checked, in one line. The mark is the worst thing testing showed. */
 function Sure({ claims }: { claims: ReadonlyArray<Claim> }) {
-  const order = { checked: 0, unsure: 1, wrong: 2 };
+  const worst = (["wrong", "unsure", "checked"] as const).find((state) => claims.some((c) => c.state === state));
+  const { Icon, color } = MARK[worst ?? "unsure"];
   return (
-    <section className="m-card m-sure" aria-label="How well it was checked">
-      {claims.length ? (
-        <div aria-hidden>
-          {claims.toSorted((a, b) => order[a.state] - order[b.state]).map((c, i) => (
-            <i key={i} style={{ background: MARK[c.state].color }} />
-          ))}
-        </div>
-      ) : null}
+    <section className="m-sure" aria-label="How well it was checked">
+      <Icon style={{ color }} aria-hidden />
       <p>{sureness(claims)}</p>
     </section>
   );

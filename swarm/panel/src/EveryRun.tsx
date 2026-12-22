@@ -5,6 +5,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import { modelName } from "./brands";
 import { Group, Name, Reasoning, Steps, Toggle } from "./Choices";
 import { Faster } from "./Faster";
+import { ContextTab } from "./ContextTab";
 import { Fold } from "./Fold";
 import { useHost } from "./host";
 import { about, allows, FREE_INFO, isOff, PARTS, picksNote, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SHOW_INFO, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
@@ -212,6 +213,15 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
 
       <Fold name="Steps" count={`${PARTS.filter((p) => p.get(config) !== false).length} of ${PARTS.length} on`}>
         {() => <Steps config={config} onChange={(next) => save(next as DeepPartial<SwarmConfig>)} />}
+      </Fold>
+
+      <Fold name="Skills & MCPs">
+        {() => (
+          <ContextTab
+            overrides={config.context ?? {}}
+            onChange={(name, mode) => save({ context: { [name]: mode } })}
+          />
+        )}
       </Fold>
 
       <Fold name="More">

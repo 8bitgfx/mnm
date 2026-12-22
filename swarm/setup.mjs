@@ -1,6 +1,6 @@
 // mnm swarm setup: everything that needs no person, in seconds and safe to run again. `steps` is what only the user can do.
 // The slow part, building the full panel from T3 Code's source, goes on in the background (`finish`).
-import { execSync, spawn } from "node:child_process";
+import { execSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -12,6 +12,7 @@ import { jsonLines, readJson, readText } from "./mnm/files.mjs";
 import { all as improvements } from "./mnm/improve.mjs";
 import { runFile } from "./mnm/runs.mjs";
 import { hookUp, unhook } from "./mnm/hookup.mjs";
+import { installService, removeService, spawnDetached } from "./mnm/service.mjs";
 import { t3Async, workflowsOn } from "./mnm/t3.mjs";
 import { getTools } from "./mnm/tools.mjs";
 import { clear } from "./mnm/versions.mjs";
@@ -89,6 +90,7 @@ export async function remove(workflows, { user = os.homedir(), port, t3 = t3Asyn
     U.owe(null);
     for (const a of AGENTS) gone(path.join(user, a, "skills/mnm-swarm"));
     unhook(user);
+    removeService({ user });
     gone(path.join(home(), "app"));
   } finally { unlock(); }
 }
@@ -157,9 +159,7 @@ export function build({ version, t3code, into, exec }) {
 
 /** Goes on after setup has ended, in the installed copy, and writes to the same log. */
 function later() {
-  const log = fs.openSync(logFile(), "a");
-  spawn(process.execPath, [at("app/swarm/cli.mjs"), "finish"], { cwd: home(), detached: true, stdio: ["ignore", log, log], windowsHide: true }).unref();
-  fs.closeSync(log);
+  spawnDetached(process.execPath, [at("app/swarm/cli.mjs"), "finish"], { cwd: home(), log: logFile() });
 }
 
 /** One build at a time. A lock whose process is gone, or that is hours old, doesn't count. Not U.lock: setup itself can run meanwhile. */
@@ -288,6 +288,8 @@ async function put(args, how) {
   if (taught.length) console.log(`  These can now ask MnM for help: ${taught.map((a) => a.split("/")[0] === ".config" ? "opencode" : a.slice(1)).join(", ")}`);
   // The first time a chat names MnM, its agent is told to load the skill. Never stands in the way of the rest of setup.
   try { for (const n of hookUp(os.homedir(), path.join(app, "swarm/mnm/mention.mjs"))) console.log(`  ${n}`); } catch (e) { console.error(`MnM's prompt hook wasn't added: ${e.message}`); }
+  // Start the local panel server at login so the panel stays live without manual restarts.
+  try { if (installService({ app }).installed) console.log("  MnM server autostart is on"); } catch (e) { console.error(`MnM's autostart entry wasn't added: ${e.message}`); }
 
   if (made) await handOver(made.from, { ...stamp, full: made.full }, false);
   else if (is) {

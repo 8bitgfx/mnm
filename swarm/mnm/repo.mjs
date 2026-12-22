@@ -2,7 +2,8 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
-import { home } from "./config.mjs";
+import { home, loadConfig } from "./config.mjs";
+import { applyWorktreeContext } from "./context.mjs";
 import { FOLDER, folder, inCommit } from "./share.mjs";
 import { git } from "./shell.mjs";
 import { apartFromOld, ciFile, detect, dodges, runChecks, stillFailing } from "./gates.mjs";
@@ -64,6 +65,7 @@ export function branch(root, run, name, from) {
       // Pruning helps when git still lists a folder that is gone. Never do it up front: it also deletes
       // the copy of an agent that T3 is creating at this very moment.
       await add().catch(async () => { await git(root, "worktree", "prune"); await add(); });
+      await applyWorktreeContext(dir, loadConfig());
     }
     return { dir, branch: br };
   });
@@ -119,7 +121,7 @@ export async function collect(root, worktree, base, message, mine) {
   const from = await git(dir, "merge-base", "HEAD", base), notes = await inCommit(dir, from);
   await git(dir, "add", "-A", "--", ".");
   // Not with :(exclude): git refuses that when .gitignore names the folder too. At any depth: a tool run in a subfolder leaves one there.
-  await git(dir, "reset", "-q", "--", ":(glob)**/.mnm/**", ":(glob)**/.drip/**");
+  await git(dir, "reset", "-q", "--", ":(glob)**/.mnm/**", ":(glob)**/.drip/**", ".claude/settings.local.json");
   // The shared notes are ours to write. Whatever an agent did there is put back.
   if (notes || folder(dir) === "ours") await git(dir, "rm", "-rqf", "--ignore-unmatch", "--", FOLDER);
   if (notes) await git(dir, "checkout", from, "--", FOLDER);

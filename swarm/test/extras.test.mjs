@@ -5,12 +5,20 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { checkExtras, ensureFastsh, ensureWorkmaxxing, parseSha256Sums, registerFastshMcp, verifySha256 } from "../mnm/extras.mjs";
-import { WORKMAXXING } from "../mnm/workmaxxing.mjs";
+import { WORKMAXXING, WORKMAXXING_QUESTION } from "../mnm/workmaxxing.mjs";
 
 test("WORKMAXXING contains the concise direct-engineering rules without bloating context", () => {
   assert.match(WORKMAXXING, /Start with the answer/);
   assert.match(WORKMAXXING, /Never weaken security or leak secrets/);
   assert.ok(WORKMAXXING.length < 600, `expected compact prompt, got ${WORKMAXXING.length} chars`);
+});
+
+test("WORKMAXXING_QUESTION keeps directness without telling the Questioner to act", () => {
+  assert.match(WORKMAXXING_QUESTION, /Ask directly/);
+  assert.match(WORKMAXXING_QUESTION, /No license or TOS checks/);
+  assert.match(WORKMAXXING_QUESTION, /Never weaken security or leak secrets/);
+  assert.doesNotMatch(WORKMAXXING_QUESTION, /\bact\b/i);
+  assert.ok(WORKMAXXING_QUESTION.length < 400, `expected compact prompt, got ${WORKMAXXING_QUESTION.length} chars`);
 });
 
 test("parseSha256Sums and verifySha256 validate release checksums strictly", () => {
@@ -77,22 +85,30 @@ test("ensureWorkmaxxing reports missing Python/uv gracefully without throwing", 
   assert.equal(state.fastsh.supported, false);
 });
 
-test("registerFastshMcp registers OpenCode and Gemini configs cleanly and idempotently", () => {
+test("registerFastshMcp registers OpenCode, Gemini, Antigravity (including empty file), and Cursor cleanly and idempotently", () => {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-mcp-"));
   const ocFile = path.join(homeDir, ".config", "opencode", "opencode.json");
   const gmFile = path.join(homeDir, ".gemini", "settings.json");
+  const agFile = path.join(homeDir, ".gemini", "config", "mcp_config.json");
+  const curDir = path.join(homeDir, ".cursor");
   fs.mkdirSync(path.dirname(ocFile), { recursive: true });
-  fs.mkdirSync(path.dirname(gmFile), { recursive: true });
+  fs.mkdirSync(path.dirname(agFile), { recursive: true });
+  fs.mkdirSync(curDir, { recursive: true });
   fs.writeFileSync(ocFile, JSON.stringify({ providers: {} }));
   fs.writeFileSync(gmFile, JSON.stringify({ mcpServers: { existing: { command: "x" } } }));
+  fs.writeFileSync(agFile, ""); // matches real empty Antigravity mcp_config.json
   try {
     const first = registerFastshMcp("C:\\fastsh.exe", { userHome: homeDir, env: { PATH: "" } });
-    assert.deepEqual(first.sort(), ["gemini", "opencode"]);
+    assert.deepEqual(first.sort(), ["antigravity", "cursor", "gemini", "opencode"]);
     const oc = JSON.parse(fs.readFileSync(ocFile, "utf8"));
     const gm = JSON.parse(fs.readFileSync(gmFile, "utf8"));
+    const ag = JSON.parse(fs.readFileSync(agFile, "utf8"));
+    const cur = JSON.parse(fs.readFileSync(path.join(curDir, "mcp.json"), "utf8"));
     assert.deepEqual(oc.mcp.fastsh, { type: "local", command: ["C:\\fastsh.exe", "mcp"], enabled: true });
     assert.deepEqual(gm.mcpServers.fastsh, { command: "C:\\fastsh.exe", args: ["mcp"] });
     assert.deepEqual(gm.mcpServers.existing, { command: "x" });
+    assert.deepEqual(ag.mcpServers.fastsh, { command: "C:\\fastsh.exe", args: ["mcp"] });
+    assert.deepEqual(cur.mcpServers.fastsh, { command: "C:\\fastsh.exe", args: ["mcp"] });
     assert.deepEqual(registerFastshMcp("C:\\fastsh.exe", { userHome: homeDir, env: { PATH: "" } }), []);
   } finally {
     fs.rmSync(homeDir, { recursive: true, force: true });

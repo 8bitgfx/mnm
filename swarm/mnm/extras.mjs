@@ -48,12 +48,26 @@ const writeJsonAtomic = (file, obj) => {
   fs.renameSync(tmp, file);
 };
 
+const readJsonOrEmpty = (file) => {
+  const raw = readText(file).trim();
+  return raw ? JSON.parse(raw) : {};
+};
+
 const hasFastshMcp = (userHome = os.homedir()) => {
   const claude = readJson(path.join(userHome, ".claude.json"))?.mcpServers?.fastsh;
   const codex = /\[mcp_servers\.fastsh\]/.test(readText(path.join(userHome, ".codex", "config.toml")));
   const opencode = readJson(path.join(userHome, ".config", "opencode", "opencode.json"))?.mcp?.fastsh;
   const gemini = readJson(path.join(userHome, ".gemini", "settings.json"))?.mcpServers?.fastsh;
-  return { claude: Boolean(claude), codex, opencode: Boolean(opencode), gemini: Boolean(gemini) };
+  const antigravity = readJson(path.join(userHome, ".gemini", "config", "mcp_config.json"))?.mcpServers?.fastsh;
+  const cursor = readJson(path.join(userHome, ".cursor", "mcp.json"))?.mcpServers?.fastsh;
+  return {
+    claude: Boolean(claude),
+    codex,
+    opencode: Boolean(opencode),
+    gemini: Boolean(gemini),
+    antigravity: Boolean(antigravity),
+    cursor: Boolean(cursor),
+  };
 };
 
 /** Checks installed status of Workmaxxing and fastsh without network or side effects (for `doctor`). */
@@ -62,7 +76,9 @@ export function checkExtras({ env = process.env, platform = process.platform, us
   const onWindows = platform === "win32";
   const localFastsh = fs.existsSync(fastshExePath()) ? fastshExePath() : null;
   const fastsh = onWindows ? (onPath("fastsh", env) ?? localFastsh) : null;
-  const mcp = onWindows ? hasFastshMcp(userHome) : { claude: false, codex: false, opencode: false, gemini: false };
+  const mcp = onWindows
+    ? hasFastshMcp(userHome)
+    : { claude: false, codex: false, opencode: false, gemini: false, antigravity: false, cursor: false };
   return {
     workmaxxing: { ok: Boolean(wm), path: wm },
     fastsh: onWindows
@@ -101,7 +117,7 @@ export async function ensureWorkmaxxing({ exec = defaultRun, env = process.env }
   };
 }
 
-/** Registers `fastsh` as a user-level MCP server for every installed coding agent (Claude Code, Codex, OpenCode, Gemini/Antigravity). */
+/** Registers `fastsh` as a user-level MCP server for every installed coding agent (Claude Code, Codex, OpenCode, Gemini CLI, Antigravity, Cursor). */
 export function registerFastshMcp(exe, { exec = defaultRun, env = process.env, userHome = os.homedir() } = {}) {
   if (env.MNM_SKIP_MCP_REGISTER) return [];
   const added = [], mcp = hasFastshMcp(userHome);
@@ -116,17 +132,23 @@ export function registerFastshMcp(exe, { exec = defaultRun, env = process.env, u
   const ocFile = path.join(userHome, ".config", "opencode", "opencode.json");
   if (!mcp.opencode && fs.existsSync(ocFile)) {
     try {
-      const oc = JSON.parse(fs.readFileSync(ocFile, "utf8"));
+      const oc = readJsonOrEmpty(ocFile);
       writeJsonAtomic(ocFile, { ...oc, mcp: { ...oc.mcp, fastsh: { type: "local", command: [exe, "mcp"], enabled: true } } });
       added.push("opencode");
     } catch {}
   }
-  const gmFile = path.join(userHome, ".gemini", "settings.json");
-  if (!mcp.gemini && fs.existsSync(gmFile)) {
+  for (const [name, rel, dir] of [
+    ["gemini", ".gemini/settings.json", ".gemini"],
+    ["antigravity", ".gemini/config/mcp_config.json", ".gemini/config"],
+    ["cursor", ".cursor/mcp.json", ".cursor"],
+  ]) {
+    if (mcp[name]) continue;
+    const file = path.join(userHome, rel);
+    if (!fs.existsSync(file) && !fs.existsSync(path.join(userHome, dir))) continue;
     try {
-      const gm = JSON.parse(fs.readFileSync(gmFile, "utf8"));
-      writeJsonAtomic(gmFile, { ...gm, mcpServers: { ...gm.mcpServers, fastsh: { command: exe, args: ["mcp"] } } });
-      added.push("gemini");
+      const cfg = readJsonOrEmpty(file);
+      writeJsonAtomic(file, { ...cfg, mcpServers: { ...cfg.mcpServers, fastsh: { command: exe, args: ["mcp"] } } });
+      added.push(name);
     } catch {}
   }
   return added;

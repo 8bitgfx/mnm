@@ -29,6 +29,7 @@ export const DEFAULTS = {
   // Least quota (percent left) a provider needs before a role may use it.
   quotaFloor: { council: 30, manager: 20, worker: 5 },
   providers: {}, // { "codex": false } turns one off for the swarm only
+  context: {}, // { "roblox-studio": false } overrides automatic MCP/plugin/skill loading in swarm worktrees
   off: [], // models never to use, such as "claude-haiku-5-5", or "codex:gpt-5.6-sol" for one provider only
   // Faster answers for more money. Nothing is faster until the user allows it for a provider: { "claudeAgent": "fast" }. A role can only
   // lower that, never raise it: the lower of the two counts, so the two limits can't add up or contradict each other. Values: SPEEDS.
@@ -89,6 +90,8 @@ const percent = (v) => typeof v === "number" && v >= 0 && v <= 100;
 const switches = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && bool(x));
 const speed = (v) => SPEEDS.includes(v);
 const speeds = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && speed(x));
+const contextMode = (x) => bool(x) || x === "on" || x === "demand" || x === "off";
+const contextModes = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && contextMode(x));
 const ALLOWED = {
   mode: (v) => ["plan", "build"].includes(v),
   straight: bool,
@@ -96,6 +99,7 @@ const ALLOWED = {
   effort: { council: str(20), manager: str(20), worker: { easy: str(20), medium: str(20), hard: str(20) } },
   quotaFloor: { council: percent, manager: percent, worker: percent },
   providers: switches,
+  context: contextModes,
   off: names(2000),
   speed: { providers: speeds, roles: { council: speed, reviewer: speed, manager: speed, worker: speed, explainer: speed, wildcard: speed } },
   freeModels: bool,

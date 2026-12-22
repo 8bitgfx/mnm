@@ -13,7 +13,21 @@ const Stance = S.Literals(["agree", "dispute", "refine"]);
 /** What a model for some work should be like: 1 to 5 each, 3 is normal. weighOf in router.mjs makes it safe. */
 const Weigh = S.Struct({ smart: maybe(S.Number), fast: maybe(S.Number), cheap: maybe(S.Number), focus: maybe(list(Text)) });
 export const Dispatch = S.Struct({ weigh: maybe(Weigh), size: S.Literals(["small", "normal", "large"]), why: Text, search: maybe(S.Boolean), reasoning: S.Literals(["low", "medium", "high", "max"]) });
-/** One turn of the Questioner: his next question, or the end of the talk. */
+/** One evidence-gated finding from Aristotle (Reasoning Pattern Analyzer). */
+export const PatternFinding = S.Struct({
+  name: Text,
+  domain: Text,
+  kind: S.Literals(["failure", "principle", "leverage", "paradox", "law"]),
+  rigor: S.Literals(["proven", "empirical", "heuristic", "speculative"]),
+  structure: Text,
+  conditionsHold: Text,
+  counter: Text,
+  test: Text,
+  action: maybe(Text),
+});
+/** Aristotle's output: verified cross-disciplinary principles and falsifiable tests. */
+export const Patterns = talk({ findings: list(PatternFinding) });
+/** One turn of the Questioner (Socrates): his next question, or the end of the talk. */
 export const Ask = talk({ tests: maybe(Text), question: maybe(Text), where: maybe(Text), weak: maybe(Text) });
 /** One optional preference or feedback question for the user, with plain context. */
 export const UserQuestion = S.Struct({ context: Text, question: Text, choices: maybe(list(Text)) });

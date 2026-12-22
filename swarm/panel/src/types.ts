@@ -417,6 +417,8 @@ export interface SwarmConfig {
     readonly providers?: Readonly<Record<string, Speed>>;
     readonly roles?: { readonly council?: Speed; readonly reviewer?: Speed; readonly manager?: Speed; readonly worker?: Speed; readonly explainer?: Speed; readonly wildcard?: Speed };
   };
+  /** Overrides for automatic MCP, plugin, skill, and optional built-in tool loading in swarm worktrees. */
+  readonly context?: Record<string, boolean | ContextMode>;
   readonly freeModels: boolean;
   /** Models never to use. */
   readonly off?: ReadonlyArray<string>;
@@ -473,6 +475,24 @@ export interface UpdateState {
 export interface Sharing {
   readonly on: boolean;
   readonly there: number;
+}
+
+export type ContextMode = "on" | "demand" | "off";
+
+/** One MCP server, plugin, skill, or optional built-in tool discovered for the Skills & MCPs tab. */
+export interface ContextItem {
+  readonly name: string;
+  readonly kind: "mcp" | "plugin" | "skill" | "tool";
+  readonly uses: number;
+  readonly locked: boolean;
+  readonly core: boolean;
+  readonly autoMode: ContextMode;
+  readonly mode: ContextMode;
+  readonly on: boolean;
+}
+export interface ContextResponse {
+  readonly items: ReadonlyArray<ContextItem>;
+  readonly summary: { readonly total: number; readonly on: number; readonly demand: number; readonly off: number };
 }
 
 /** Settings for the next run only. What is left out follows the settings for every run. */

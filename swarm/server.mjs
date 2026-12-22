@@ -9,6 +9,7 @@ import { lacking } from "./mnm/able.mjs";
 import { goOn } from "./mnm/carry.mjs";
 import { benchmarksFor } from "./mnm/benchmarks.mjs";
 import { checkSettings, configFile, home, loadConfig, merge, SPEEDS } from "./mnm/config.mjs";
+import { contextView } from "./mnm/context.mjs";
 import { jsonLines } from "./mnm/files.mjs";
 import { firstRun } from "./mnm/firstrun.mjs";
 import { entry, overview } from "./mnm/library.mjs";
@@ -438,6 +439,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     "GET /api/models": async (req, res) => send(res, 200, await models()),
     // Asks every source again now, instead of once a week.
     "POST /api/models/refresh": async (req, res) => { await loadBenchmarks({ fresh: true }); send(res, 200, await models()); },
+    "GET /api/context": async (req, res) => send(res, 200, await contextView(loadConfig())),
     "GET /api/config": (req, res) => send(res, 200, loadConfig()),
     "PUT /api/config": async (req, res) => send(res, 200, saveConfig(await body(req))),
     "GET /api/setup": (req, res) => send(res, 200, firstRun()),
@@ -595,6 +597,8 @@ export async function healthy(port = PORT, patience = 1000) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.on("uncaughtException", (e) => console.error(`${new Date().toISOString()} mnm swarm uncaught: ${e?.stack ?? e}`));
+  process.on("unhandledRejection", (e) => console.error(`${new Date().toISOString()} mnm swarm unhandled: ${e?.stack ?? e}`));
   const at = process.argv.indexOf("--port");
   startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then(() => { watchForUpdates(); watchRuns(); watchForImprovements(); }).catch((e) => { console.error(`${new Date().toISOString()} mnm swarm: ${e.message}`); process.exit(e.ours ? 0 : 1); });
 }

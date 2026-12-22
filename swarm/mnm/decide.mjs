@@ -19,6 +19,7 @@ import { squeeze } from "./squeeze.mjs";
 import { notComing } from "./team.mjs";
 import { told } from "./talk.mjs";
 import { formatPoint, hasIdea } from "./wildcard.mjs";
+import { formatFindings, retrievePatterns, validateFindings } from "./patterns.mjs";
 
 export { claimKey, evidenceRev, recall };
 
@@ -180,14 +181,29 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
       return [p];
     });
     const rev = yield* revOf("first", lead.value);
-    const [r, c, argued, wild, asked] = yield* Effect.all([
+    const aristotle = !modes.debate ? Effect.succeed([]) : Effect.gen(function* () {
+      const candidates = retrievePatterns(`${goal}\n${JSON.stringify(without(lead.value)).slice(0, 4000)}`);
+      const a = yield* read("aristotle", "manager", "Aristotle", B.aristotle({ goal, stage: "draft answer", draft: without(lead.value), candidates }), Shape.Patterns, {
+        need: "council", avoid: [lead.m.family], effort: config.council?.effort?.quick ?? "medium", timeout: "10 minutes", optional: true, now: true,
+      });
+      const { kept } = validateFindings(a?.value?.findings);
+      if (!kept.length) return [];
+      const text = formatFindings(kept);
+      yield* code("log aristotle debate", async () => log({
+        type: "debate", from: "Aristotle", to: "Lead", stance: "refine", about: "principles", text,
+        plain: `Aristotle flagged ${kept.length} verified pattern${kept.length === 1 ? "" : "s"}: ${kept.map((p) => p.name).join(", ")}.`,
+      }));
+      return [{ from: "Aristotle", stance: "refine", about: "principles", text }];
+    });
+    const [r, c, argued, wild, principled, asked] = yield* Effect.all([
       test("first", lead.value),
       referee("referee", lead, lead.value, undefined, [], rev),
       modes.debate ? challenge(lead, without(lead.value)) : Effect.succeed([]),
       bolding,
+      aristotle,
       askPreferences(lead.value.questions, { summary: lead.value.decision, avoid: [lead.m.family] }),
-    ], { concurrency: 5 });
-    return [r, c, [...argued, ...wild], asked, rev];
+    ], { concurrency: 6 });
+    return [r, c, [...argued, ...wild, ...principled], asked, rev];
   });
   // Next to everything up to the Lead's last word, so nobody of the council waits for the Librarian.
   const shelving = Effect.gen(function* () {
