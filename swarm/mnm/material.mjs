@@ -41,11 +41,14 @@ export async function gather(root, paths = [], diff = null) {
     if (diff.startsWith("-")) throw new Error(`--diff takes a commit or a branch, not ${diff}`);
     const changed = listed(await git(root, "diff", ...KEEP, "--name-only", "-z", diff, "--")), added = listed(await git(root, "ls-files", "-o", "--exclude-standard", "-z"));
     const all = [...changed, ...added.filter((n) => real(root, n))];
-    const shown = all.filter((n) => !secret(root, path.join(root, n)));
-    for (const n of all) if (!shown.includes(n)) leftOut.add(n);
+    const gone = (n) => { try { fs.lstatSync(path.join(root, n)); return false; } catch { return true; } };
+    // On Windows git reads through a folder that is a link, so what it says is in the project may be somebody else's.
+    const shown = all.filter((n) => !secret(root, path.join(root, n)) && (real(root, n) || gone(n)));
+    const hidden = all.filter((n) => secret(root, path.join(root, n))), led = all.filter((n) => !shown.includes(n) && !hidden.includes(n));
+    for (const n of hidden) leftOut.add(n);
     const old = shown.filter((n) => changed.includes(n)), fresh = shown.filter((n) => !changed.includes(n));
-    change = [old.length && await git(root, "diff", ...KEEP, diff, "--", ...old.map((n) => `:(literal)${n}`)), fresh.length && `New files, not in git yet: ${fresh.join(", ")}`].filter(Boolean).join("\n");
-    if (!shown.length && !paths.length) throw new Error(`Nothing to look at: no change since ${diff}${all.length ? ", apart from files that may hold a secret" : ""}`);
+    change = [old.length && await git(root, "diff", ...KEEP, diff, "--", ...old.map((n) => `:(literal)${n}`)), fresh.length && `New files, not in git yet: ${fresh.join(", ")}`, led.length && `Changed too, but not shown (a submodule, or a link that leads elsewhere): ${led.join(", ")}`].filter(Boolean).join("\n");
+    if (!change && !paths.length) throw new Error(`Nothing to look at: no change since ${diff}${all.length ? ", apart from files that may hold a secret" : ""}`);
     named.push(...shown.filter((n) => real(root, n)).map((n) => path.join(root, n)));
   }
   const add = (f) => {

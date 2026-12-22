@@ -190,7 +190,7 @@ export function calibratePrior(rows, candidates = [1, 2, 3, 5, 8, 12, 16, 20]) {
 /** The newest `limit` runs that started, of one project when `project` is its folder. */
 function readRuns(runsDir, limit, project) {
   if (!fs.existsSync(runsDir)) return [];
-  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
   const want = project && real(project), runs = [];
   const files = fs.readdirSync(runsDir)
     .filter((f) => f.endsWith(".jsonl"))
