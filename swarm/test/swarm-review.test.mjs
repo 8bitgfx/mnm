@@ -105,3 +105,13 @@ test("done is only called checked when it was: a lost reviewer or all hidden tes
   });
   assert.match(none.out.unproven.join(), /Every hidden test was dropped/);
 });
+
+test("in a large job the final review is a fresh reader's, not the one who wrote the hidden tests", async () => {
+  for (const size of ["normal", "large"]) {
+    const { t3, out } = await swarm(sized(size));
+    assert.equal(out.ok, true, JSON.stringify(out));
+    const tests = t3.seen.find((s) => s.name.startsWith("breaker")), look = t3.seen.find((s) => s.name === "reviewer");
+    assert.ok(tests && look);
+    assert.equal(look.thread !== tests.thread, size === "large", size);
+  }
+});

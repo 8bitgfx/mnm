@@ -414,8 +414,8 @@ const swarm = Effect.fn(function* (payload, run) {
   let checker = null;
   const CHECKS = { book: "judge" };
   /** Their next turn, in the thread they have, or their first. */
-  const checks = Effect.fn(function* (name, brief, returns, o = {}) {
-    const r = yield* read(name, "reviewer", "Checker", brief, returns, { ...CHECKS, other: lead.m.family, ...o, after: checker?.thread ? checker : undefined });
+  const checks = Effect.fn(function* (name, brief, returns, { fresh = false, ...o } = {}) {
+    const r = yield* read(name, "reviewer", "Checker", brief, returns, { ...CHECKS, other: lead.m.family, ...o, after: checker?.thread && !fresh ? checker : undefined });
     if (r.thread) checker = r;
     return r;
   });
@@ -1234,7 +1234,13 @@ const swarm = Effect.fn(function* (payload, run) {
     const watch = yield* code("watch list", watchList);
     if (watch.length) notes.push(`Pointed out to the Checker: ${watch.map((w) => clip(w, 160)).join("; ")}`);
     const news = yield* code("news review", async () => board(id));
-    const r = yield* checks("reviewer", B.reviewer({ goal, answers, contract, acceptance, watch, base: start.base, board: news, branch: main.branch, known: !!checker?.thread }), Shape.Review);
+    // Whoever misread the contract writes a wrong test and finds the work right. In a large job, where that costs most, somebody else reads it all with fresh eyes.
+    const fresh = size === "large" && !!checker?.thread, known = !!checker?.thread && !fresh;
+    const others = fresh ? yield* code("fresh reviewer", async () => { // the same model again beats one of the Lead's company
+      const next = choose(await ranked(config, "reviewer", undefined, [], [checker.m.id], undefined, undefined, hired, undefined, lead.m.family));
+      return next && next.family !== lead.m.family ? [checker.m.id] : [];
+    }) : [];
+    const r = yield* checks("reviewer", B.reviewer({ goal, answers, contract, acceptance, watch, base: start.base, board: news, branch: main.branch, known }), Shape.Review, fresh ? { fresh, exclude: others } : {});
     if (!r.value) unproven.push(`The Checker did not finish the review: ${clip(r.reason, 120)}`);
 
     // Findings must point at real lines.

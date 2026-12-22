@@ -136,6 +136,8 @@ Small jobs skip the Wildcard, the Librarian and the search for existing work. Fi
 
 **One Checker** does what four roles did: writes the hidden tests before there is any code, rules on whether a failing test or the work is wrong, and reviews the result, all in one thread, so what was learned at one step isn't read again at the next. It built none of the work and comes from another company than the Lead whenever one can be had. Every hidden test has to quote the promise it tests, in the words of the goal, the plan or your answers; code looks the quote up, sends a test without one back once, and then drops it. Most hidden tests that failed used to be wrong themselves.
 
+In a **large** job the final review goes to a fresh Checker, another model where one can be had: whoever misread the contract would write a wrong test and then find the work right.
+
 **When repairs go in circles**, the Questioner comes back into the thread he had, and questions the Checker about why they keep failing. What that lays open goes to the next ruling and the next repair. At most twice in a run, and never in a small job, which has no repair left by then.
 
 Nobody waits for what they don't need. The Lead plans while the project's checks from before still run; only a builder's finished work and the gates wait for them. After a review fix, the Checker looks again while the checks run. The end of a build says how many minutes went to each phase (`took`), so one build can be compared with the next.
