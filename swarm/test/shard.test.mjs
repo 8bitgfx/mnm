@@ -20,11 +20,11 @@ test("every test is in exactly one piece of one part, and CI runs every part", (
   }
 });
 
-test("the tests take about half the computer, or as many at once as MNM_TEST_JOBS says", () => {
-  assert.equal(jobs({}, 28), 7);
+test("the tests take half the cores, or as many at once as MNM_TEST_JOBS says", () => {
+  assert.equal(jobs({}, 28), 14);
   assert.equal(jobs({}, 4), 2);
   assert.equal(jobs({ MNM_TEST_JOBS: "3" }, 28), 3);
-  assert.equal(jobs({ MNM_TEST_JOBS: "nonsense" }, 28), 7);
+  assert.equal(jobs({ MNM_TEST_JOBS: "nonsense" }, 28), 14);
 });
 
 test("with file names only those run, and an unknown one is an error", () => {

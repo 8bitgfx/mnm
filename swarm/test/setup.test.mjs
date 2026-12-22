@@ -152,7 +152,7 @@ test("an update with the quick panel: no build, kept aside, the pinned commit; a
   c.did.length = 0; c.io.start = start;
   await update(c);
   assert.deepEqual(c.did, ["quick", "tools", "workflow", "ui"]);
-  assert.deepEqual([commit(), c.index()], [{ commit: NEW, clean: true }, "before"]);
+  assert.deepEqual([commit(), c.index()], [{ commit: NEW, clean: true, repo: "8bitgfx/mnm" }, "before"]);
   assert.match(news(), /comes in by itself/);
   assert.equal(showPanel(), true); assert.match(c.index(), /mnm-panel/);
   // The full panel that follows wasn't announced to anybody, so it waits too.
@@ -169,7 +169,7 @@ test("while a job runs its tests an update puts in all but the workflow at once,
   assert.deepEqual([c.did.splice(0, 2), owed()], [["quick", "workflow"], null], "by hand it doesn't wait");
   c.did.length = 0;
   await update(c);
-  assert.deepEqual([c.did, process.exitCode, commit(), owed()?.commit], [["tools", "ui"], undefined, { commit: NEW, clean: true }, NEW], "app and server now, the workflow is owed");
+  assert.deepEqual([c.did, process.exitCode, commit(), owed()?.commit], [["tools", "ui"], undefined, { commit: NEW, clean: true, repo: "8bitgfx/mnm" }, NEW], "app and server now, the workflow is owed");
   assert.ok(fs.existsSync(path.join(process.env.MNM_HOME, "app/swarm/update.mjs")));
   const put = async () => c.did.push("workflow"), idle = async (args) => (args[1] === "list" ? "[]" : "{}"), testsRun = async (args) => (args[1] === "list"
     ? JSON.stringify(args.includes("running") ? [{ workflow: "mnm-swarm", runId: "r", version: 6 }] : []) : JSON.stringify({ steps: [{ kind: "step", status: "running" }] }));

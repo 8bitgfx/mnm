@@ -95,7 +95,7 @@ export function Improve({ mode, onMode }: { mode: Contribute; onMode: (mode: Con
                     {r.why.length ? <p className="m-err">Careful: {r.why.join("; ")}.</p> : null}
                     {r.body ? (
                       <>
-                        <p>{canSend(r, mode) ? "Exactly this becomes public, under your GitHub name:" : "This stays on this computer:"}</p>
+                        <p>{canSend(r, mode) ? "Exactly this is sent, under your GitHub name:" : "This stays on this computer:"}</p>
                         <pre tabIndex={0}>{`${r.title}\n\n${r.body}${r.diff ? `\n\n${r.diff}` : ""}`}</pre>
                       </>
                     ) : (

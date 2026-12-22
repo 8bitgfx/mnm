@@ -16,7 +16,7 @@ import { scrub } from "./scrub.mjs";
 import { git } from "./shell.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const MNM = /[/:]8bitgfx\/mnm(?:\.git)?\/?$/i;
+const MNM = /[/:]8bitgfx\/mnm(?:-singularity)?(?:\.git)?\/?$/i;
 
 // ---- words
 
@@ -115,7 +115,7 @@ async function look(project, { names, files, values, places }) {
   }
   if (!root) return false;
   const remotes = (await git(root, "config", "--get-regexp", "^remote\\..*\\.url$").catch(() => "")).split("\n").filter(Boolean).map((l) => l.split(" ").slice(1).join(" "));
-  if (remotes.some((r) => MNM.test(r))) return true; // MnM itself is public
+  if (remotes.some((r) => MNM.test(r))) return true; // MnM itself: reports about it go to its own repo
   for (const r of remotes) for (const part of r.replace(/\.git\/?$/, "").replace(/^\w+:\/\//, "").split(/[/:@\\]+/)) if (part && !/^(git|github\.com|gitlab\.com|bitbucket\.org|[a-z])$/i.test(part)) names.add(part);
   for (const key of ["user.name", "user.email"]) for (const n of (await git(root, "config", "--get", key).catch(() => "")).split(/[@.+\s]/)) if (n && !PUBLIC_MAIL.test(n.toLowerCase())) names.add(n);
   const called = readJson(path.join(root, "package.json"))?.name ?? /^name\s*=\s*"([^"]+)"/m.exec(readText(path.join(root, "pyproject.toml")) + readText(path.join(root, "Cargo.toml")))?.[1];

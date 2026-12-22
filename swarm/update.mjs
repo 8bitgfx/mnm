@@ -1,4 +1,4 @@
-// MnM updates itself: when main on GitHub has a newer commit whose checks passed, it installs exactly that one.
+// MnM updates itself: when main on GitHub, in the repo it was installed from, has a newer commit whose checks passed, it installs exactly that one.
 // The server looks every hour, `mnm swarm update` does it right away. `node update.mjs <commit>` does the installing.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -13,7 +13,13 @@ import { t3Async, workflowsOn } from "./mnm/t3.mjs";
 import { atWork } from "./mnm/versions.mjs";
 
 const REPO = "8bitgfx/mnm";
-const SETUP = `npx -y github:${REPO} swarm setup`;
+/** Where an MnM can update itself from. An install stays with the one it came from; from anywhere else, such as a fork, it counts as REPO. */
+const REPOS = [REPO, "8bitgfx/MNM-Singularity"];
+/** The repo in a git address, or null when it is none of ours. */
+const repoIn = (url) => { const at = /github\.com[/:]([^/]+\/[^/#]+?)(?:\.git)?\/?(?:#.*)?$/i.exec((url ?? "").trim())?.[1].toLowerCase(); return REPOS.find((r) => r.toLowerCase() === at) ?? null; };
+/** The repo of an install. One from before this was written down came from REPO. */
+export const repoOf = (have) => REPOS.find((r) => r === have?.repo) ?? REPO;
+const setupOf = (repo) => `npx -y github:${repo} swarm setup`;
 const SHA = /^[0-9a-f]{40}$/;
 const MINUTE = 60000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** How often the same commit may fail before MnM waits for the next one. */
@@ -38,14 +44,17 @@ export async function move(from, to) {
 
 // ---- which commit is installed. It is kept inside the app folder, so the two can't disagree.
 
-/** { commit, clean } of the folder MnM is being installed from. The commit is null when nobody can tell. */
+/** { commit, clean, repo } of the folder MnM is being installed from. The commit is null when nobody can tell. */
 export async function sourceOf(top) {
   if (exists(top, ".git")) {
-    try { return { commit: await git(top, "rev-parse", "HEAD"), clean: !(await git(top, "status", "--porcelain")) }; } catch {}
+    // The remote its branch follows, or else origin.
+    const repo = repoIn(await git(top, "ls-remote", "--get-url").catch(() => "")) ?? REPO;
+    try { return { commit: await git(top, "rev-parse", "HEAD"), clean: !(await git(top, "status", "--porcelain")), repo }; } catch {}
   }
   // npx leaves no .git, but npm writes down what it fetched.
   const from = readJson(path.join(top, "../.package-lock.json"))?.packages?.[`node_modules/${path.basename(top)}`]?.resolved;
-  return { commit: new RegExp(`${REPO}(?:\\.git)?#([0-9a-f]{40})$`).exec(from ?? "")?.[1] ?? null, clean: true };
+  const repo = repoIn(from);
+  return { commit: (repo && /#([0-9a-f]{40})$/.exec(from)?.[1]) || null, clean: true, repo: repo ?? REPO };
 }
 
 const record = () => at("app/installed.json");
@@ -74,8 +83,8 @@ export function refused(status, headers) {
   return `GitHub answered ${status}`;
 }
 
-export const github = async (what, { key = token() } = {}) => {
-  const res = await fetch(`https://api.github.com/repos/${REPO}/${what}`, {
+export const github = async (what, { key = token(), repo = REPO } = {}) => {
+  const res = await fetch(`https://api.github.com/repos/${repo}/${what}`, {
     headers: { "User-Agent": "mnm-updater", Accept: "application/vnd.github+json", ...(key && { Authorization: `Bearer ${key}` }) }, signal: AbortSignal.timeout(15000),
   }).catch(() => { throw new Error("GitHub can't be reached right now. Try again later."); });
   if (!res.ok) throw Object.assign(new Error(refused(res.status, res.headers)), { status: res.status });
@@ -93,11 +102,17 @@ async function tested(get, sha) {
 }
 
 /** The decision: the newest version that passed, also while a later one is still being checked. `sha` is there only when it should be installed; `why` is for people. Throws when GitHub can't be asked. */
-export async function check({ get = github, have = installed(), failed = readJson(failFile()), again = false } = {}) {
+export async function check({ have = installed(), get = (what) => github(what, { repo: repoOf(have) }), failed = readJson(failFile()), again = false } = {}) {
+  const repo = repoOf(have);
   const no = (why) => ({ sha: null, why });
-  if (!SHA.test(have?.commit ?? "")) return no(`Nobody wrote down which version is installed. Run this once: ${SETUP}`);
+  if (!SHA.test(have?.commit ?? "")) return no(`Nobody wrote down which version is installed. Run this once: ${setupOf(repo)}`);
   if (!have.clean) return no("MnM was installed from a folder with changes of its own, so it is left alone.");
-  const sha = (await get("git/ref/heads/main")).object?.sha;
+  let sha;
+  try { sha = (await get("git/ref/heads/main")).object?.sha; } catch (e) {
+    // GitHub says 404 about a private repo to whoever may not see it. Another repo's MnM is never taken instead.
+    if (repo === REPO || ![401, 404].includes(e.status)) throw e;
+    return no(`This MnM comes from ${repo}, and this computer can't open that repo, so it is left alone. Sign in to GitHub (gh auth login) with an account that can.`);
+  }
   if (!SHA.test(sha ?? "")) return no("GitHub didn't say which version is the newest.");
   if (sha === have.commit) return { ...no("MnM is up to date."), current: true };
   let status, commits;
@@ -212,16 +227,18 @@ const runSetup = (src, sha) => new Promise((resolve) => {
 });
 
 /** Gets exactly this commit and runs its own setup, which keeps the old version until the new one works. Returns the exit code. */
-export async function install(sha, { from = `https://github.com/${REPO}.git`, setup = runSetup } = {}) {
+export async function install(sha, { from, setup = runSetup } = {}) {
   if (!SHA.test(sha)) throw new Error("Not a commit");
   if (!lock()) { console.log("Another update is under way."); return BUSY; }
-  const src = at("update"), clean = () => fs.rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  const repo = repoOf(installed()), src = at("update"), clean = () => fs.rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   let code = 1;
   try {
     clean();
     fs.mkdirSync(src, { recursive: true });
     await git(src, "init", "--quiet");
-    await git(src, "-c", "core.longpaths=true", "fetch", "--quiet", "--depth", "1", from, sha);
+    // git signs in with what this computer already has, the GitHub CLI as well for a private repo, and never waits for somebody to type.
+    const sign = ["-c", "credential.interactive=false", ...(repo === REPO ? [] : ["-c", "credential.https://github.com.helper=!gh auth git-credential"])];
+    await git(src, ...sign, "-c", "core.longpaths=true", "fetch", "--quiet", "--depth", "1", from ?? `https://github.com/${repo}.git`, sha);
     await git(src, "-c", "core.longpaths=true", "-c", "core.autocrlf=false", "checkout", "--quiet", "--detach", sha);
     code = await setup(src, sha);
   } catch (e) { console.error(`mnm swarm: ${e.message}`); }
@@ -289,7 +306,7 @@ export const reopened = () => ready() && openSince() > fs.statSync(path.join(asi
 export function news({ old = false } = {}) {
   // A panel from before autoshow.ts only offers its button when it reads "Restart T3 Code".
   if (ready()) return old ? "MnM was updated. Restart T3 Code (close it and open it again) to see the new panel." : "MnM was updated. The new panel comes in by itself as soon as you pause, without a restart.";
-  return readJson(failFile())?.tries >= TRIES ? `An update didn't install. Run this in a terminal: ${SETUP}` : null;
+  return readJson(failFile())?.tries >= TRIES ? `An update didn't install. Run this in a terminal: ${setupOf(repoOf(installed()))}` : null;
 }
 
 // ---- what the panel shows, and its buttons
@@ -315,7 +332,7 @@ export function state() {
   return {
     commit, installedAt: have ? fs.statSync(record()).mtime.toISOString() : null, clean: have?.clean !== false, installing,
     current: !!last?.current, newer: last?.sha ?? null, why: last?.why ?? null, failed: !!last?.sha && readJson(failFile())?.sha === last.sha,
-    ...(!commit && { fix: SETUP }),
+    ...(!commit && { fix: setupOf(repoOf(have)) }),
   };
 }
 

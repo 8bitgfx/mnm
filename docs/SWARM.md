@@ -8,9 +8,9 @@ State lives in `~/.mnm` (`MNM_HOME` overrides it): `runs/<run>.jsonl` events, `r
 
 ## Use it
 
-`mnm` on this page is short for `npx -y github:8bitgfx/mnm`. Setup puts no such command on your computer.
+`mnm` on this page is short for `npx -y github:8bitgfx/MNM-Singularity`. Setup puts no such command on your computer.
 
-`npx -y github:8bitgfx/mnm` sets up everything; `mnm swarm setup` only this part. Agents can run both unattended, and both skip what is done. In about a minute it installs the workflow, puts the panel into a copy of your T3 Code's own frontend (in `~/.mnm/t3code`, or `--t3code <folder>`) and starts the local server. Then it names the one thing only a person can click, the new frontend, and notices when that is done. The panel asks the rest, such as Labs > Workflows.
+`npx -y github:8bitgfx/MNM-Singularity` sets up everything; `mnm swarm setup` only this part. Agents can run both unattended, and both skip what is done. In about a minute it installs the workflow, puts the panel into a copy of your T3 Code's own frontend (in `~/.mnm/t3code`, or `--t3code <folder>`) and starts the local server. Then it names the one thing only a person can click, the new frontend, and notices when that is done. The panel asks the rest, such as Labs > Workflows.
 
 That quick panel lacks three things: what an AI is doing right now when you point at it, T3 Code's current project, and starting MnM by itself. The full panel has them. It is built from T3 Code's source in the background in about 10 minutes, and T3 Code's window refreshes once when it is there. `--wait` builds it right away instead. After a T3 Code update the full panel makes itself again; run setup again if it doesn't.
 
@@ -87,7 +87,7 @@ Tap an AI in the panel to see which model it is and what it did, and to message 
 
 The panel is one place for all your jobs: it stays as it is when you move between chats. Tabs show the jobs that run, the one on screen and those that ended while you looked; the clock in the top bar opens the history, by day. A job goes by a short name made from the first words of its goal, and how it stands ("Needs a look", "Building") is said under it, never in its place. The whole team a job will have sits at the table from the start, dimmed and "Waiting" until their turn, so nobody wonders where the reviewers are; who drops out once the job is sized leaves, and builders join when the plan names them. Rather see only the jobs of the chat on screen? Switch on "Only this chat's jobs" in Settings.
 
-Using T3 Code from a second computer, through T3 Connect? Once you open a chat that runs on another computer, the panel lists that computer's jobs too, and a tap shows one from there. That second computer needs the panel too: run `npx -y github:8bitgfx/mnm` there once, and again for a newer panel.
+Using T3 Code from a second computer, through T3 Connect? Once you open a chat that runs on another computer, the panel lists that computer's jobs too, and a tap shows one from there. That second computer needs the panel too: run `npx -y github:8bitgfx/MNM-Singularity` there once, and again for a newer panel.
 
 Your own chat in T3 Code is where a job starts: "ask MnM …" or "build this with MnM …". The panel has no box for that, it shows the work. MnM writes to that chat at most twice: once with the outcome, in a sentence and where the whole result is, and once if a job still stands still 15 minutes after MnM gave up setting it going (the panel shows that at once). Questions for you are asked in the panel; you can also tell your agent and it passes on your own words. A download always needs your own click there. You are only asked what only you can decide: what you prefer, what matters more, what you think of a result, or a yes such as a download. Anything else the team answers itself. Each question first says in a sentence or two where things stand, since you may have seen none of the work.
 
@@ -211,6 +211,7 @@ MnM updates itself. While T3 Code is open it looks on GitHub every hour, and ins
 - When there is a new panel to show, **Show it now** puts it in place and T3 Code reloads its window. Otherwise it shows after the next restart. Nothing else needs one.
 - If an update fails, the version you had keeps working. After three failed tries MnM waits for the next version, and the panel says what to do.
 - A copy installed from your own checkout is only updated when it had no changes of its own and main is ahead of it. It never goes backwards.
+- An install updates only from the repo it came from (`repo` in `~/.mnm/app/installed.json`). From a private one it needs this computer's GitHub sign-in; without that it stays as it is and says so, and never takes the public version instead.
 - GitHub is only asked for public information. Nothing about you or your projects is sent.
 
 Turn it off with Settings > **Update MnM by itself** (`autoUpdate` in `swarm.json`). `mnm swarm update` looks and installs right away, `--check` only looks. Settings shows which version you have, with **Check now** and **Update now**. `~/.mnm/update.log` says what the last update did.
@@ -237,7 +238,7 @@ With the setting on **Off** there is no fixing and no sending, only the list.
 - MnM's version, `win32`, `darwin` or `linux`, and the version of Node.
 - For a fix, the change to MnM's own code and its test.
 
-It goes to [github.com/8bitgfx/mnm](https://github.com/8bitgfx/mnm), which is **public**, under your own GitHub name, through GitHub's `gh` that you signed in to. MnM never asks for a token. Commits carry GitHub's no-reply address, not your email. A fix is sent from a copy (fork) of MnM in your GitHub account.
+It goes to [github.com/8bitgfx/MNM-Singularity](https://github.com/8bitgfx/MNM-Singularity), the **private** repo MnM is developed in, under your own GitHub name, through GitHub's `gh` that you signed in to. MnM never asks for a token. Commits carry GitHub's no-reply address, not your email. A fix is sent from a copy (fork) of MnM in your GitHub account.
 
 **A fix is proven before you see it.** MnM's tests pass with the change, and its new test fails without it. `.github`, the guard, the updater, the gate, the panel, the prompts, the settings and the Questioner are never changed this way. Nothing is merged: that is up to MnM's owner.
 

@@ -41,7 +41,7 @@ import { UpdateNews } from "./Version";
 
 type Open = "chat" | "details" | "settings" | "history" | "issues" | "project" | "stop" | Orb | { readonly crew: string } | { readonly reportOf: string } | null;
 
-const WAKE = "npx -y github:8bitgfx/mnm swarm ui --background";
+const WAKE = "npx -y github:8bitgfx/MNM-Singularity swarm ui --background";
 
 /** What goes on, and for how long already: a number that moves shows that it isn't stuck. */
 function Sub({ text, since }: { text: string; since: string | null }) {

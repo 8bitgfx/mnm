@@ -8,7 +8,7 @@
 <h3 align="center">Make No Mistake. For hard research and logic, where wrong answers look right.</h3>
 
 <p align="center">
-  <a href="https://github.com/8bitgfx/mnm/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/8bitgfx/mnm/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/8bitgfx/MNM-Singularity/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/8bitgfx/MNM-Singularity/actions/workflows/ci.yml/badge.svg"></a>
   <a href="package.json"><img alt="Version 0.3.16" src="https://img.shields.io/badge/version-0.3.16-121415"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-3E5FBF"></a>
 </p>
@@ -30,10 +30,10 @@
 ## Set it up
 
 ```bash
-npx -y github:8bitgfx/mnm
+npx -y github:8bitgfx/MNM-Singularity
 ```
 
-Or tell your agent: "Install MnM from github.com/8bitgfx/mnm".
+Or tell your agent: "Install MnM from github.com/8bitgfx/MNM-Singularity".
 It takes about a minute, says what is missing, and ends with the one thing to click in T3 Code. The panel asks the rest.
 Is something wrong? Add ` doctor` to the command. Had the research skill of an older MnM? This takes it away.
 

@@ -95,7 +95,7 @@ export const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute }> = [
   { name: "Ask me", value: "ask" },
 ];
 export const CONTRIBUTE_INFO: Info = {
-  text: "Agents note what goes wrong in MnM itself. Nothing is fixed or sent by itself: you click. What you send is public on MnM's GitHub, under your name: a few sentences, the MnM and Node versions, your kind of computer and, for a fix, the change. A check keeps your projects out. Needs gh, signed in.",
+  text: "Agents note what goes wrong in MnM itself. Nothing is fixed or sent by itself: you click. What you send goes to MnM's private GitHub repo, under your name: a few sentences, the MnM and Node versions, your kind of computer and, for a fix, the change. A check keeps your projects out. Needs gh, signed in.",
   choices: [
     ["Off", "Only noted here. No fixing and no sending."],
     ["Ask me", "You pick what gets fixed, and read everything before it is sent."],

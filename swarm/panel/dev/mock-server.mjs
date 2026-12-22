@@ -175,7 +175,7 @@ const models = () => ({
 });
 
 const OLD = "1f3a9c27d0".padEnd(40, "0"), NEW = "9b21e07f44".padEnd(40, "0"), VERSION = process.env.VERSION ?? "current";
-let update = { commit: VERSION === "unknown" ? null : OLD, installedAt: t(0), clean: VERSION !== "mixed", installing: false, current: false, newer: null, why: null, failed: false, ...(VERSION === "unknown" && { fix: "npx -y github:8bitgfx/mnm swarm setup" }) };
+let update = { commit: VERSION === "unknown" ? null : OLD, installedAt: t(0), clean: VERSION !== "mixed", installing: false, current: false, newer: null, why: null, failed: false, ...(VERSION === "unknown" && { fix: "npx -y github:8bitgfx/MNM-Singularity swarm setup" }) };
 let sharing = { on: false, there: 3 };
 let rules = [{ id: "n_1", text: "Always ask before you add a package" }];
 // CHECKS=1: code runs the checks right now.

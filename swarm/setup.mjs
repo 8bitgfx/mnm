@@ -268,7 +268,7 @@ async function put(args, how) {
 
   // The panel starts the server from here. npx may clean up the folder this runs from.
   const app = at("app"), top = path.join(SRC, "..");
-  const from = U.updating() ? { commit: process.env.MNM_UPDATE, clean: true } : await U.sourceOf(top);
+  const from = U.updating() ? { commit: process.env.MNM_UPDATE, clean: true, repo: U.repoOf(U.installed()) } : await U.sourceOf(top);
   // While a job runs its tests, an update leaves the workflow for later (U.land): T3 Code would start those tests again. All else goes in now.
   const later = U.updating() && await io.inTheWay(), was = U.owed()?.commit ?? null;
   await U.swap(app, {

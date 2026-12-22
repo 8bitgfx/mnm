@@ -108,8 +108,11 @@ test("a project that is gone, or a folder without git, can't be compared, so it 
 
 test("a project with an everyday name doesn't make that word a secret, and MnM's own copy isn't private", async () => {
   const at = path.join(folder({ "notes/README.md": "x" }), "notes");
-  git(at, "init", "-q"); git(at, "remote", "add", "origin", "https://github.com/8bitgfx/mnm.git");
-  assert.equal((await judge("kit find and the notes stopped", await P.known(at, { all: false }))).text, "kit find and the notes stopped");
+  git(at, "init", "-q"); git(at, "remote", "add", "origin", "");
+  for (const repo of ["mnm", "MNM-Singularity"]) {
+    git(at, "remote", "set-url", "origin", `https://github.com/8bitgfx/${repo}.git`);
+    assert.equal((await judge("kit find and the notes stopped", await P.known(at, { all: false }))).text, "kit find and the notes stopped", repo);
+  }
 });
 
 // ---- a change to the code

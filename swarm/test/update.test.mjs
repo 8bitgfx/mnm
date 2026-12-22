@@ -11,7 +11,7 @@ process.env.T3CODE_HOME = folder({ "userdata/desktop-last-started-version": "0.1
 process.env.HOME = process.env.USERPROFILE = folder({}); // setup teaches the agents it finds here: none
 const U = await import("../update.mjs"), { setup } = await import("../setup.mjs");
 
-const OLD = "a".repeat(40), NEW = "b".repeat(40);
+const OLD = "a".repeat(40), NEW = "b".repeat(40), PRIVATE = "8bitgfx/MNM-Singularity";
 const passed = { status: "completed", conclusion: "success" };
 const github = ({ status = "ahead", checks = [passed, passed], sha = NEW } = {}) => async (what) => {
   if (what.startsWith("git/ref")) return { object: { sha } };
@@ -51,6 +51,25 @@ test("a version that passed is taken while a later one is still being checked, o
   assert.equal(await take({ [NEW]: passed, [MID]: passed }), NEW);
   assert.equal(await take({}), null);
   assert.equal(await take({ [MID]: passed }, { failed: { sha: MID, tries: 3 } }), null);
+});
+
+test("an install only ever looks at the repo it came from, and one it may not open leaves it alone", async () => {
+  const real = globalThis.fetch, key = process.env.GH_TOKEN, seen = [];
+  process.env.GH_TOKEN = "abc";
+  let status = 200;
+  globalThis.fetch = async (url) => { seen.push(url); return status === 200 ? Response.json(await github()(url.split(/repos\/[^/]+\/[^/]+\//)[1])) : new Response("{}", { status }); };
+  const look = (repo) => U.check({ have: { commit: OLD, clean: true, ...(repo && { repo }) }, failed: null });
+  try {
+    assert.equal((await look(PRIVATE)).sha, NEW);
+    assert.ok(seen.length && seen.every((u) => u.startsWith(`https://api.github.com/repos/${PRIVATE}/`)), seen.join());
+    seen.length = 0; status = 404;
+    const no = await look(PRIVATE);
+    assert.equal(no.sha, null); assert.match(no.why, /can't open that repo, so it is left alone.*gh auth login/);
+    assert.ok(seen.every((u) => u.includes(PRIVATE)), "never the public one instead");
+    seen.length = 0; status = 200;
+    assert.equal((await look()).sha, NEW, "from before this was written down");
+    assert.ok(seen.every((u) => u.includes("/8bitgfx/mnm/")));
+  } finally { globalThis.fetch = real; if (key === undefined) delete process.env.GH_TOKEN; else process.env.GH_TOKEN = key; }
 });
 
 test("stops trying a commit that failed three times, until there is another one or the user asks", async () => {
@@ -134,12 +153,18 @@ test("the old version comes back, workflow and server too, when the new one does
 
 test("knows the commit from a checkout, and from what npm wrote down", async () => {
   const npm = (url) => path.join(folder({ ".package-lock.json": { packages: { "node_modules/mnm-ml": { resolved: url } } }, "mnm-ml/package.json": "{}" }), "mnm-ml");
-  assert.deepEqual(await U.sourceOf(npm(`git+ssh://git@github.com/8bitgfx/mnm.git#${NEW}`)), { commit: NEW, clean: true });
+  assert.deepEqual(await U.sourceOf(npm(`git+ssh://git@github.com/8bitgfx/mnm.git#${NEW}`)), { commit: NEW, clean: true, repo: "8bitgfx/mnm" });
+  assert.deepEqual(await U.sourceOf(npm(`git+ssh://git@github.com/8bitgfx/MNM-Singularity.git#${NEW}`)), { commit: NEW, clean: true, repo: PRIVATE });
   assert.equal((await U.sourceOf(npm(`git+ssh://git@github.com/someone/else.git#${NEW}`))).commit, null);
   const repo = folder({ a: "1" }), git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: repo });
   git("init", "--quiet"); git("add", "."); git("commit", "--quiet", "-m", "x");
   const { commit, clean } = await U.sourceOf(repo);
   assert.match(commit, /^[0-9a-f]{40}$/); assert.equal(clean, true);
+  const cameFrom = async () => (await U.sourceOf(repo)).repo;
+  assert.equal(await cameFrom(), "8bitgfx/mnm", "no remote");
+  for (const [url, is] of [["https://github.com/8bitgfx/mnm-singularity", PRIVATE], ["git@github.com:8bitgfx/MNM-Singularity.git", PRIVATE], ["https://github.com/someone/mnm.git", "8bitgfx/mnm"]]) {
+    git("config", "remote.origin.url", url); assert.equal(await cameFrom(), is, url);
+  }
   fs.writeFileSync(path.join(repo, "b"), "2");
   assert.equal((await U.sourceOf(repo)).clean, false);
 });
@@ -147,6 +172,7 @@ test("knows the commit from a checkout, and from what npm wrote down", async () 
 test("setup: an update keeps the new panel aside, a failed build changes nothing", () => quiet(async () => {
   const t3code = folder({ ".git/x": "", "package.json": "{}", "apps/web/dist/index.html": "old", "apps/web/dist/assets/old.js": "" }), dist = path.join(t3code, "apps/web/dist");
   fs.mkdirSync(here("app/swarm"), { recursive: true }); fs.writeFileSync(here("app/swarm/cli.mjs"), "old");
+  fs.writeFileSync(here("app/installed.json"), JSON.stringify({ commit: OLD, clean: true, repo: PRIVATE }));
   fs.writeFileSync(here("t3-panel.json"), JSON.stringify({ version: "0.1.16", print: "old", t3code }));
   const did = [];
   let broken = true;
@@ -169,7 +195,7 @@ test("setup: an update keeps the new panel aside, a failed build changes nothing
     await setup([], how);
   } finally { delete process.env.MNM_UPDATE; }
   assert.deepEqual(did, ["workflow", "ui"]);
-  assert.deepEqual(U.installed(), { commit: NEW, clean: true });
+  assert.deepEqual(U.installed(), { commit: NEW, clean: true, repo: PRIVATE }, "an update stays with the repo");
   assert.ok(fs.existsSync(here("app/swarm/update.mjs")));
   assert.equal(read(dist, "index.html"), "old", "T3 Code would reload while somebody types");
   assert.equal(U.news(), "MnM was updated. The new panel comes in by itself as soon as you pause, without a restart.");

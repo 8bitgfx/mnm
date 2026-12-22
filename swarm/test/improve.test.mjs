@@ -30,10 +30,10 @@ function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.read
       const at = args[3], body = input && JSON.parse(input);
       w.asked.push(args.join(" "));
       if (at === "user") return JSON.stringify({ login, id: 7 });
-      if (at.startsWith("repos/8bitgfx/mnm/issues?")) return JSON.stringify(there);
-      if (at.endsWith("/forks")) return JSON.stringify({ fork: true, full_name: `${login}/mnm-1`, owner: { login }, parent: { full_name: "8bitgfx/mnm" } });
+      if (at.startsWith("repos/8bitgfx/MNM-Singularity/issues?")) return JSON.stringify(there);
+      if (at.endsWith("/forks")) return JSON.stringify({ fork: true, full_name: `${login}/mnm-1`, owner: { login }, parent: { full_name: "8bitgfx/MNM-Singularity" } });
       w.posted.push({ at, ...body });
-      return JSON.stringify({ html_url: `https://github.com/8bitgfx/mnm/${w.posted.length}` });
+      return JSON.stringify({ html_url: `https://github.com/8bitgfx/MNM-Singularity/${w.posted.length}` });
     },
     async push(dir, fork, what) { w.pushed.push({ fork, what, commit: git(dir, "cat-file", "commit", what.split(":")[0]), files: git(dir, "diff", "--name-only", `${what.split(":")[0]}^`, what.split(":")[0]).split("\n") }); },
     async t3(args) {
@@ -134,7 +134,7 @@ test("a click has one worker fix it, it is proven, and it goes out only after a 
   assert.match(push.what, /^[0-9a-f]{40}:refs\/heads\/improve\/[a-z0-9]+$/);
   assert.match(push.commit, /author octo <7\+octo@users\.noreply\.github\.com> \d+ \+0000\ncommitter octo <7\+octo@users/);
   assert.doesNotMatch(push.commit, /zelda|quimby|fjord/i);
-  assert.deepEqual([pull.at, pull.base, pull.title, pull.body], ["repos/8bitgfx/mnm/pulls", "main", item.title, item.body]);
+  assert.deepEqual([pull.at, pull.base, pull.title, pull.body], ["repos/8bitgfx/MNM-Singularity/pulls", "main", item.title, item.body]);
   assert.deepEqual([states(), fs.readdirSync(here("improve"))], [["sent", "ready"], []]);
   await assert.rejects(I.start(item.id, w), /nothing to fix/);
 }));
@@ -212,7 +212,7 @@ test("a fix that isn't proven is back on the list and says why, and nothing was 
 
 test("what is on GitHub already isn't sent again", () => on("ask", async () => {
   await L.note({ kind: "wish", text: WISH, by: "user" });
-  const url = "https://github.com/8bitgfx/mnm/issues/5", w = world({ there: [{ title: "Sort history by project please", body: null, html_url: url }] });
+  const url = "https://github.com/8bitgfx/MNM-Singularity/issues/5", w = world({ there: [{ title: "Sort history by project please", body: null, html_url: url }] });
   await I.round(w);
   const [item] = I.view().items;
   assert.deepEqual(await I.send(item.id, item.print, w), { url, known: true });

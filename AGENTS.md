@@ -10,27 +10,27 @@ MnM ("Make No Mistake") is a swarm: a team of AIs in T3 Code. Pick the mode by w
 
 ## Install
 
-1. Run `npx -y github:8bitgfx/mnm`. In a checkout: `node bin/mnm.mjs`. It takes about a minute, asks you nothing, sets up the swarm as far as it fits this computer, and is safe to repeat. It also takes away what the old research skill left (its copies, hooks and MCP server); `uninstall` does only that.
+1. Run `npx -y github:8bitgfx/MNM-Singularity`. In a checkout: `node bin/mnm.mjs`. It takes about a minute, asks you nothing, sets up the swarm as far as it fits this computer, and is safe to repeat. It also takes away what the old research skill left (its copies, hooks and MCP server); `uninstall` does only that.
 2. Under "Still missing" it gives one command or page for each program. Install one only when the user says yes, then run it again.
-3. Pass on word for word what it says only the user can do. Those are T3 Code's own trust switches: don't edit its settings files to skip them. `npx -y github:8bitgfx/mnm swarm steps --wait` (in the background) ends when they are done.
+3. Pass on word for word what it says only the user can do. Those are T3 Code's own trust switches: don't edit its settings files to skip them. `npx -y github:8bitgfx/MNM-Singularity swarm steps --wait` (in the background) ends when they are done.
 
-Ready or not, and which commit: `npx -y github:8bitgfx/mnm doctor`.
+Ready or not, and which commit: `npx -y github:8bitgfx/MNM-Singularity doctor`.
 The full panel is built in the background for about 10 minutes; the quick one works meanwhile. Only the swarm: `swarm setup`.
 
 ## Use the swarm
 
-- One claim, number or diff to check: `npx -y github:8bitgfx/mnm swarm check "<claim>" <files>` (or `--diff`). About 20 seconds, no run, and it works without T3 Code.
-- Ask: `npx -y github:8bitgfx/mnm swarm ask "<question>" --project <folder>`. Build: `swarm build "<goal>"`. Add `--notes <file>` with what you know; the team can't see your chat. In a T3 Code thread add `--wake`: the outcome then comes to that thread. Questions for the user are asked in the MnM panel. It spends the user's AI quota, so start one only when they ask.
+- One claim, number or diff to check: `npx -y github:8bitgfx/MNM-Singularity swarm check "<claim>" <files>` (or `--diff`). About 20 seconds, no run, and it works without T3 Code.
+- Ask: `npx -y github:8bitgfx/MNM-Singularity swarm ask "<question>" --project <folder>`. Build: `swarm build "<goal>"`. Add `--notes <file>` with what you know; the team can't see your chat. In a T3 Code thread add `--wake`: the outcome then comes to that thread. Questions for the user are asked in the MnM panel. It spends the user's AI quota, so start one only when they ask.
 - While it runs: `swarm wait <run>` (in the background), `status`, `tell <run> [--to <name>] "<message>"`, `stop`. Setup installs the `mnm-swarm` skill, which explains this in full: [SKILL.md](swarm/SKILL.md).
 - Limits for one run: `--models a,b`, `--without c`, `--off questions,debate,pushes,wildcard,tests,score,review,free,report`, `--size small|normal|large`.
-- What the user's own runs say (what worked, where the time went, what to change): `npx -y github:8bitgfx/mnm swarm bench [<folder>]`.
-- What earlier runs learned about a project: `npx -y github:8bitgfx/mnm swarm notes <folder>`.
-- The user's standing rules for a project: `npx -y github:8bitgfx/mnm swarm rules <folder>`. Only the user changes them.
+- What the user's own runs say (what worked, where the time went, what to change): `npx -y github:8bitgfx/MNM-Singularity swarm bench [<folder>]`.
+- What earlier runs learned about a project: `npx -y github:8bitgfx/MNM-Singularity swarm notes <folder>`.
+- The user's standing rules for a project: `npx -y github:8bitgfx/MNM-Singularity swarm rules <folder>`. Only the user changes them.
 - Questions for the user are asked in the MnM panel. If the user answers one in your chat instead, pass on their own words with `answer <run> "<what they said>"`. Never answer it yourself.
 - A build lands on the branch `mnm/<run>/main`. Nothing is merged or pushed; that is the user's call.
-- The panel starts MnM by itself when T3 Code opens. If it stays asleep: `npx -y github:8bitgfx/mnm swarm ui --background`, and `~/.mnm/server.log` says why it stopped.
-- A helper tool is missing or broken: `npx -y github:8bitgfx/mnm swarm tools` downloads them again.
-- Which models it would pick, and why: `npx -y github:8bitgfx/mnm swarm models`. For one kind of job: `models --for hard --smart 5 --cheap 2 --focus coding`. New scores now: `models --refresh`.
+- The panel starts MnM by itself when T3 Code opens. If it stays asleep: `npx -y github:8bitgfx/MNM-Singularity swarm ui --background`, and `~/.mnm/server.log` says why it stopped.
+- A helper tool is missing or broken: `npx -y github:8bitgfx/MNM-Singularity swarm tools` downloads them again.
+- Which models it would pick, and why: `npx -y github:8bitgfx/MNM-Singularity swarm models`. For one kind of job: `models --for hard --smart 5 --cheap 2 --focus coding`. New scores now: `models --refresh`.
 - How it works and every option: [docs/SWARM.md](docs/SWARM.md). Events and the server: [docs/SWARM-API.md](docs/SWARM-API.md).
 
 ## Changing this repo
@@ -40,7 +40,7 @@ The full panel is built in the background for about 10 minutes; the quick one wo
 | After changing | Run |
 | :--- | :--- |
 | anything | `npm run lint`: a few seconds. Then the tests of what you changed, or `npm test` in the root for all of them |
-| the swarm or `bin/` | `npm run test:swarm` (first time: `npm ci` in `swarm/`), or one file: `node --test test/setup.test.mjs` in `swarm/` |
+| the swarm or `bin/` | While you work, only the files you touched: `node test/shard.mjs setup.test.mjs` in `swarm/`. Then `npm run test:swarm` once, in the background (first time: `npm ci` in `swarm/`), and after a fix only what failed: `npm run test:swarm -- -- --failed` |
 | `swarm/panel/` | `npm run build:panel`, and commit `swarm/panel.html` (first time: `npm ci --ignore-scripts` in `swarm/panel/`) |
 
 - Nothing to install at run time: `bin/mnm.mjs` is **Node 18+ built-ins only**, `swarm/` outside the panel **Node 22+ built-ins only**, and its one Python file, `swarm/mnm/vault.py`, **Python 3.9+ standard library only**.
