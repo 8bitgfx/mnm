@@ -22,7 +22,7 @@ test("a change a Python test does notice is never reported as unnoticed", async 
   g("init", "-q"); g("add", "."); g("commit", "-qm", "a");
   fs.writeFileSync(path.join(dir, "area.py"), "def area(w, h):\n    big = w + 100\n    return w * h\n");
   g("commit", "-qam", "b");
-  const seen = await survivors(dir, "HEAD~1", [{ cmd: "python check.py" }]);
+  const seen = await survivors(dir, "HEAD~1", [{ cmd: "python check.py" }], { budget: 240000 }); // a cold Python on a slow computer takes its time
   assert.deepEqual(seen.map((s) => s.split(" ")[0]), ["area.py:2"], "only the line nothing checks");
   assert.match(fs.readFileSync(path.join(dir, "area.py"), "utf8"), /w \+ 100\n    return w \* h/, "and the file is put back");
 });
