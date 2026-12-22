@@ -26,13 +26,18 @@ test("the Lead rules on each of them where it settles the plan, and a no is nobo
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.equal(names.filter((x) => x === "settle").length, 1);
   assert.match(briefs[0], /1\. Questioner \(push\) on [^\n]*: Can it be faster\?\n2\. Questioner \(push\) on [^\n]*: Half the code\?/);
-  assert.match(briefs[0], /Be optimistic first[^]*Never widen the goal/);
+  assert.match(briefs[0], /Good enough is a full answer[^]*Take at most one[^]*Never widen the goal/);
   assert.equal(events.filter((e) => e.type === "debate" && e.push && e.from === "Questioner").length, 1, "one line in the chat for all of them");
   assert.equal(events.filter((e) => e.type === "debate" && e.push && e.from === "Lead").length, 2);
   assert.doesNotMatch(out.notes.join() + out.unproven.join(), /Half the code/);
 });
 
-test("a small job with nothing to settle isn't held up for them, and off means off", async () => {
+test("nobody but the Lead is sent optimizing, and he is asked once", async () => {
+  const { t3 } = await swarm({ ...sized("normal"), settle: settle([]) }, {}, { config: { pushes: ["Can it be faster?"] } });
+  assert.deepEqual(t3.seen.filter((a) => a.brief.includes("Can it be faster?")).map((a) => a.name), ["settle"]);
+});
+
+test("a small job is never held up for them, and off means off", async () => {
   const small = await swarm(sized("small"));
   assert.ok(!small.names.includes("settle"), small.names.join());
   const briefs = [], off = await swarm({ ...sized("normal"), settle: settle(briefs) }, {}, { config: { pushes: [] } });

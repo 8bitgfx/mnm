@@ -4,7 +4,7 @@ import { Group } from "./Choices";
 import { Lines } from "./Lines";
 import { useDraft } from "./store";
 
-const INFO = { text: "The Lead answers each one before the work starts, and changes the plan when that is worth it. MnM asks them by itself, so no AI is needed to ask. They count for every project, in jobs where the Questioner takes part." };
+const INFO = { text: "The Lead answers each one once, before the work starts, and takes one at most, only when you would notice the gain. Good enough is a fine answer. Small jobs skip them. MnM asks them by itself, so no AI is needed to ask. They count for every project, in jobs where the Questioner takes part." };
 
 export function Pushes({ list, onSave }: { list: ReadonlyArray<string>; onSave: (list: string[]) => void }) {
   const [text, setText] = useDraft("push"), said = text.trim(), full = list.length >= MAX_PUSHES;

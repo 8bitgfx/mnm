@@ -235,7 +235,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     d = lead.value; claims = judged(d, ran.rev ?? rev);
     const said = yield* code("wishes", async () => told(id, "Lead")), { changed } = askedUser, found = scout?.value?.found;
     const asked = [...askedUser.points, ...points, ...(yield* newDoubts(1))];
-    asked.push(...yield* push((yield* sizing).size, asked.length));
+    asked.push(...yield* push((yield* sizing).size));
     if (!asked.length && !wrongNow().length && !changed.length && !said.length && !found?.length) return;
     if (!(yield* again("", asked, wrongNow(), { changed, found, ask: true }))) return void noReply(asked);
     // Still something false in it that matters, a new doubt, or an experiment against it? Once more, with what was just found.

@@ -291,9 +291,9 @@ Had enough? Tap **Enough questions, you decide**, and the team goes on with what
 
 ### Questions that push
 
-Finding what is wrong with a plan doesn't make it great. So the Lead also has to answer a few questions that look for no mistake: can this be better while it keeps the goal and the quality, 100 times faster, much cheaper, what is the one bottleneck, what is the ceiling and is it real, and what would a way look like that nobody else uses. It takes what is worth it and says why not for the rest. It may never widen the goal or pay with quality.
+Finding what is wrong with a plan doesn't make it great. So the Lead also has to answer a few questions that look for no mistake: can this be better while it keeps the goal and the quality, 100 times faster, much cheaper, what is the one bottleneck, what is the ceiling and is it real, and what would a way look like that nobody else uses. **Good enough is a full answer, and the usual one.** The questions come once in a run, only to the Lead, who may take one at most, and only when you would notice the gain and it clearly outweighs the extra work. No research or experiments are done for them, and the workers never see them, so nobody goes on optimizing what doesn't need it. They never widen the goal or cost quality.
 
-Asking takes no intelligence, so code asks them, in the turn where the Lead settles the objections anyway. A small job with nothing to settle isn't held up for them. Change the list in Settings, under your rules (`pushes` in `swarm.json`): at most 10, and an empty list or `--off pushes` turns them off.
+Asking takes no intelligence, so code asks them, in the turn where the Lead settles the objections anyway. Small jobs skip them. Change the list in Settings, under your rules (`pushes` in `swarm.json`): at most 10, and an empty list or `--off pushes` turns them off.
 
 ## One role, one job
 

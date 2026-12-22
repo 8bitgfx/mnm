@@ -634,11 +634,11 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   /**
-   * The questions that push (pushes.mjs) join the points the Lead has to rule on. They cost no turn of their own where the Lead settles something anyway,
-   * which is nearly always. A small job with nothing to settle isn't held up for them.
+   * The questions that push (pushes.mjs) join the points the Lead has to rule on. Once in a run, and never in a small job: there the
+   * better way costs more than it brings.
    */
-  const push = Effect.fn(function* (size, others) {
-    if (!modes.debate || straight || (size === "small" && !others)) return [];
+  const push = Effect.fn(function* (size) {
+    if (!modes.debate || straight || size === "small") return [];
     return yield* code("push", async () => {
       const points = pushPoints(config.pushes);
       if (points.length) log({ type: "debate", from: "Questioner", to: "Lead", stance: "refine", push: true, about: "doing it better", text: points.map((p) => p.text).join("\n"), plain: "The Questioner asked whether this can be done better, faster or cheaper." });
@@ -747,7 +747,7 @@ const swarm = Effect.fn(function* (payload, run) {
   // ===== 2. Plan: the Lead speaks again only if somebody disagreed. Otherwise exact improvements simply join the contract =====
 
   let plan = lead.value;
-  if (!nothing) points.push(...yield* push(size, points.length));
+  if (!nothing) points.push(...yield* push(size));
   const disputes = points.filter((p) => p.stance === "dispute");
   const wishes = yield* code("wishes", async () => told(id, "Lead"));
   const news = modes.debate && scout?.value?.found?.length > 0; // the draft was written without it
