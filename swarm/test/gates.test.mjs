@@ -4,6 +4,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { apart, apartFrom, ciFile, detect, dodges, excused, failing, percentOf, problems, runChecks, skipped, tally, touched } from "../mnm/gates.mjs";
 import { sh } from "../mnm/shell.mjs";
+import { snapshot } from "../mnm/thrash.mjs";
 import { inTurn } from "../mnm/slots.mjs";
 import { folder } from "./helpers.mjs";
 import { put, repo, tmp } from "./repos.mjs";
@@ -235,3 +236,10 @@ test("a check's test runner is capped, and the project's own command stays what 
     assert.equal(ciFile(d), yml);
     assert.match(yml, /run: npm run test\n/); assert.doesNotMatch(yml, /concurrency/);
   }));
+
+test("a type checker that ends with 2, as tsc does, still has a number of errors to compare", async () => {
+  const js = (n, code) => `node -e "for (let i = 0; i < ${n}; i++) console.log('src/a.ts(' + (i + 1) + ',1): error TS1: nr' + 'x'.repeat(i)); process.exit(${code})"`;
+  const go = (n, code) => runChecks(repo({ "a.txt": "a" }), { extra: [{ name: "types", cmd: js(n, code) }] }).then((g) => snapshot(g).failCount);
+  assert.deepEqual([await go(1, 2), await go(3, 2), await go(5, 2)], [1, 3, 5]);
+  assert.ok(Number.isNaN(await go(3, 134)), "after a crash nobody knows");
+});

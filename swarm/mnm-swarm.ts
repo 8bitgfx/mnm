@@ -27,7 +27,7 @@ import { begins, keyOf } from "./mnm/reading.mjs";
 import * as R from "./mnm/repo.mjs";
 import { choose, kindOf, menu, rank, reason, routeWorker } from "./mnm/router.mjs";
 import { createScheduler, globalCap, prioritize } from "./mnm/schedule.mjs";
-import { detectLoop, failCountOf } from "./mnm/thrash.mjs";
+import { detectLoop, snapshot } from "./mnm/thrash.mjs";
 import { forJob as cardsFor, forPlan } from "./mnm/cards.mjs";
 import { forJob } from "./mnm/contract.mjs";
 import { subjects } from "./mnm/topics.mjs";
@@ -1041,7 +1041,7 @@ const swarm = Effect.fn(function* (payload, run) {
    */
   const passing = Effect.fn(function* (name, first = null, at = main) {
     let g = first ?? (yield* gate(name, null, at));
-    const tried = [], doubts = [], history = [{ same: g.same, failCount: failCountOf(g) }]; // `doubts`: what a fixer says isn't wrong in the work. Only the Judge can drop a test
+    const tried = [], doubts = [], history = [snapshot(g)]; // `doubts`: what a fixer says isn't wrong in the work. Only the Judge can drop a test
     let stopReason = "";
     for (let n = 1; !g.ok && n <= ROUNDS && !stopReason; n++) {
       const brief = B.judge({ goal, contract, acceptance, log: g.problem, dropped, doubts });
@@ -1063,7 +1063,7 @@ const swarm = Effect.fn(function* (payload, run) {
       if (fix?.already) doubts.push(clip(fix.already, 800));
       const before = g;
       g = yield* gate(`${name}${n}`, !fix && wrong.length && wrong.every((w) => w.test) ? before : null, at);
-      history.push({ same: g.same, failCount: failCountOf(g) });
+      history.push(snapshot(g));
       const loop = !g.ok && detectLoop(history);
       if (loop && loop.stop) stopReason = loop.reason;
       const sameFail = g.same === before.same;
