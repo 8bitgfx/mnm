@@ -50,8 +50,9 @@ export function spawnDetached(node, args, { cwd = home(), log, platform = proces
   }
 }
 
-/** Where the login autostart entry lives on this platform. */
+/** Where the login autostart entry lives on this platform. MNM_STARTUP_DIR moves it: tests must never touch the real one. */
 export function startupPath({ platform = process.platform, user = os.homedir(), env = process.env } = {}) {
+  if (env.MNM_STARTUP_DIR) return path.join(env.MNM_STARTUP_DIR, platform === "win32" ? "MnM Swarm.lnk" : platform === "darwin" ? "io.mnm.swarm.plist" : "mnm-swarm.desktop");
   if (platform === "win32") {
     const appData = env.APPDATA || path.join(user, "AppData", "Roaming");
     return path.join(appData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "MnM Swarm.lnk");

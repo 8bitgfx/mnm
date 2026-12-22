@@ -63,6 +63,8 @@ export const folder = (files) => {
   for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), typeof t === "string" ? t : JSON.stringify(t)); }
   return d;
 };
+// Installing and removing MnM in a test must not switch the autostart of the person who runs it.
+process.env.MNM_STARTUP_DIR = tempDir("mnm-startup-");
 /** The same, as a git project with one commit. */
 export const repo = (files) => {
   const d = folder(files);

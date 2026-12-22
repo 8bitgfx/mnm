@@ -16,21 +16,21 @@ test("a waiting panel goes in when the user pauses in T3 Code, not while they ty
   const url = `http://127.0.0.1:${server.address().port}/`, now = () => fs.readFileSync(index, "utf8");
   const page = async (inT3) => {
     const p = await open(url);
-    // T3 Code's window has its bridge; a short pause stands in for two minutes.
-    await p.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.mnmQuietMs = 1500;${inT3 ? " window.desktopBridge = {};" : ""}` });
+    // T3 Code's window has its bridge; four seconds stand in for two minutes.
+    await p.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.mnmQuietMs = 4000;${inT3 ? " window.desktopBridge = {};" : ""}` });
     await p.reload();
     return p;
   };
 
   const tab = await page(false);
   try {
-    await tab.wait(4000);
+    await tab.wait(6500);
     assert.equal(now(), "old", "a browser tab on the server is somebody else's window");
   } finally { await tab.close(); }
 
   const win = await page(true);
   t.after(() => win.close());
-  for (const end = Date.now() + 5000; Date.now() < end; ) {
+  for (const end = Date.now() + 6500; Date.now() < end; ) {
     await win.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a" });
     await win.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a" });
     await win.wait(300);

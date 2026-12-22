@@ -8,9 +8,10 @@ import { look, verdict } from "../doctor.mjs";
 import { findT3, quick, shortPath, trusted } from "../frontend.mjs";
 import { catchUp, checkVersion, distOf, finish, foreignChanges, panelNow, remove, setup, steps, stepsLeft, teach } from "../setup.mjs";
 import { createServer, healthy } from "../server.mjs";
-import { aside, installed as commit, land, news, owed, showPanel } from "../update.mjs";
+import { aside, installed as commit, land, news, owed, showPanel, sourceOf } from "../update.mjs";
 import { hookUp } from "../mnm/hookup.mjs";
 import { folder } from "./helpers.mjs";
+import { startupPath } from "../mnm/service.mjs";
 
 // setup teaches the agents it finds in the user's home. In here that is an empty folder, never the real one.
 process.env.HOME = process.env.USERPROFILE = folder({});
@@ -39,6 +40,9 @@ function installed(version = "0.1.16") {
   asar(path.join(d, "server.asar"), CLIENT);
   return d;
 }
+
+/** The repo these tests are run from: a clone of either one, or npm's copy. */
+const { repo: HERE } = await sourceOf(path.resolve(import.meta.dirname, "../.."));
 
 /** Runs with MnM's and T3 Code's folders somewhere else, and keeps what was printed. */
 async function inHomes(f, t3files = {}) {
@@ -152,7 +156,7 @@ test("an update with the quick panel: no build, kept aside, the pinned commit; a
   c.did.length = 0; c.io.start = start;
   await update(c);
   assert.deepEqual(c.did, ["quick", "tools", "workflow", "ui"]);
-  assert.deepEqual([commit(), c.index()], [{ commit: NEW, clean: true, repo: "8bitgfx/mnm" }, "before"]);
+  assert.deepEqual([commit(), c.index()], [{ commit: NEW, clean: true, repo: HERE }, "before"]);
   assert.match(news(), /comes in by itself/);
   assert.equal(showPanel(), true); assert.match(c.index(), /mnm-panel/);
   // The full panel that follows wasn't announced to anybody, so it waits too.
@@ -169,7 +173,7 @@ test("while a job runs its tests an update puts in all but the workflow at once,
   assert.deepEqual([c.did.splice(0, 2), owed()], [["quick", "workflow"], null], "by hand it doesn't wait");
   c.did.length = 0;
   await update(c);
-  assert.deepEqual([c.did, process.exitCode, commit(), owed()?.commit], [["tools", "ui"], undefined, { commit: NEW, clean: true, repo: "8bitgfx/mnm" }, NEW], "app and server now, the workflow is owed");
+  assert.deepEqual([c.did, process.exitCode, commit(), owed()?.commit], [["tools", "ui"], undefined, { commit: NEW, clean: true, repo: HERE }, NEW], "app and server now, the workflow is owed");
   assert.ok(fs.existsSync(path.join(process.env.MNM_HOME, "app/swarm/update.mjs")));
   const put = async () => c.did.push("workflow"), idle = async (args) => (args[1] === "list" ? "[]" : "{}"), testsRun = async (args) => (args[1] === "list"
     ? JSON.stringify(args.includes("running") ? [{ workflow: "mnm-swarm", runId: "r", version: 6 }] : []) : JSON.stringify({ steps: [{ kind: "step", status: "running" }] }));
@@ -300,6 +304,7 @@ test("removing MnM also stops its server and takes the installed copy and the sk
     await remove(flows, { user, port, t3: async (args) => calls.push(args.slice(0, 3)) });
     assert.deepEqual(calls, [["workflow", "cancel", "workflow-a"]]);
     assert.equal(await healthy(port), false);
+    assert.ok(startupPath().startsWith(process.env.MNM_STARTUP_DIR) && !startupPath().startsWith(process.env.APPDATA ?? os.homedir() + path.sep + ".config"), "never the real autostart");
     assert.deepEqual(fs.readdirSync(flows), ["mine.ts", "mnm-mine"]);
     assert.deepEqual(fs.readdirSync(path.join(user, ".claude/skills")), ["mine"]);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(user, ".claude/settings.json"), "utf8")).hooks, { Stop: [{ hooks: [{ type: "command", command: "mine" }] }] });
