@@ -158,6 +158,10 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 
 Who checks the work is a choice of its own: Settings, Models per role, **Reviewers** (`roles.reviewer`). It covers the Reviewer, the Referee and the Judge, and follows Council until you change it.
 
+### What your runs say
+
+`mnm swarm bench [<folder>]` reads your own run logs and says how many runs worked, where the time went, what was wasted (second tries, work the checks sent back, waiting for a limit or for you), which steps changed something, and at most 3 settings worth changing, each with how many times it was seen. Under 5 finished runs it suggests nothing. Tokens by role come from T3 Code's database when it can be read. `--last <n>` looks at the newest runs only (100 without it), a folder at one project, and `--json` prints the numbers: counts, times and model names, no goals, code or folders.
+
 ### How code picks a model
 
 Code ranks every model a role may use; your lists, `--models` and `--without` decide who may, and ranking never adds anyone. Four things count, by role:
