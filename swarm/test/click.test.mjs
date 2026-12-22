@@ -295,7 +295,7 @@ click("a chat on another computer: the panel stays, lists that computer's jobs, 
     await page.wait(1500);
     await page.says("Which matters more here?");
     door.close();
-    await page.says("MnM isn't running on the other computer.");
+    await page.says("MnM isn't reachable on the other computer.");
   } finally { door.close(); await there.close(); }
 });
 

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { all as notesOf } from "../mnm/notes.mjs";
-import { claimKey, evidenceRev, filesInCheck, recall } from "../mnm/evidence.mjs";
+import { claimKey, evidenceRev, recall } from "../mnm/evidence.mjs";
 import { told } from "../mnm/talk.mjs";
 import { note } from "../mnm/runs.mjs";
 import { git, project, sized, swarm, write } from "./fake-swarm.mjs";
@@ -262,24 +262,46 @@ test("evidence invalidation: changed check, method, or worktree revision invalid
   assert.deepEqual(recall(known, [{ ...c1, how: "different" }], { value: null, cut: true }, "rev-1"), []);
 
   const dir = project();
-  write(dir, "src/target.js", "export const x = 1;\n");
-  write(dir, "README.md", "hello\n");
-  const scoped = filesInCheck(dir, "node src/target.js");
-  assert.deepEqual(scoped, ["src/target.js"]);
-  const s1 = await evidenceRev(dir, scoped);
-  write(dir, "README.md", "unrelated doc edit\n");
-  assert.equal(await evidenceRev(dir, scoped), s1, "unrelated repo changes must not invalidate scoped claim evidence");
-  write(dir, "src/target.js", "export const x = 2;\n");
-  assert.notEqual(await evidenceRev(dir, scoped), s1, "editing the checked file itself must invalidate scoped claim evidence");
-
-  // Unscoped dirty files hash their actual contents, not just git status filenames.
-  const d1 = await evidenceRev(dir);
-  write(dir, "README.md", "second dirty content edit\n");
-  assert.notEqual(await evidenceRev(dir), d1, "changing contents of an already-dirty file must change evidenceRev");
+  // The proof imports this file and its command doesn't name it, so any change has to count, also in names that git puts in quotes.
+  for (const f of ["src/target.js", "data/my numbers.csv", "données.txt"]) {
+    write(dir, f, "one\n");
+    const before = await evidenceRev(dir);
+    assert.equal(await evidenceRev(dir), before, "nothing changed");
+    write(dir, f, "two\n");
+    assert.notEqual(await evidenceRev(dir), before, `${f} changed, so what stood on it is tested again`);
+  }
+  write(dir, ".gitignore", "*.csv\n"); write(dir, "out/big.csv", "1\n");
+  const on = [{ check: "node check.mjs out/big.csv" }], ignored = await evidenceRev(dir, on);
+  write(dir, "out/big.csv", "2\n");
+  assert.notEqual(await evidenceRev(dir, on), ignored, "an ignored file that the check names");
+  const inner = path.join(dir, "vendor");
+  write(inner, "lib.js", "1\n"); git(inner, "init", "-q"); git(inner, "add", "."); git(inner, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a");
+  write(inner, "lib.js", "2\n");
+  const nested = await evidenceRev(dir);
+  write(inner, "lib.js", "3\n");
+  assert.notEqual(await evidenceRev(dir), nested, "a file in a repo inside this one, of which git only names the folder");
+  const clean = await evidenceRev(dir);
+  write(dir, "src/__pycache__/a.pyc", "made by running it\n");
+  assert.equal(await evidenceRev(dir), clean, "what a check leaves behind by itself is no change");
 
   write(dir, "mnm-proof/check.mjs", "console.log(1);\n");
   const r1 = await evidenceRev(dir);
   write(dir, "mnm-proof/check.mjs", "console.log(2);\n");
   const r2 = await evidenceRev(dir);
   assert.notEqual(r1, r2, "editing proof script must change evidenceRev");
+});
+
+test("a check that passed runs again once the code it imports has changed", async () => {
+  const { prove } = await import("../mnm/decide.mjs"); // needs what fake-swarm.mjs sets up
+  const root = project(), dir = `${root}-lead`, keep = `${root}-proof`;
+  git(root, "worktree", "add", "-q", "--detach", dir);
+  write(dir, "src/area.mjs", "export const area = (w, h) => w * h;\n");
+  write(dir, "check.mjs", 'import { area } from "./src/area.mjs";\nprocess.exit(area(3, 2) === 6 ? 0 : 1);\n');
+  const d = { ...answer([claim("area multiplies", "node check.mjs")]), worktree: dir }, passed = new Map();
+  const one = await prove(root, d, [], keep, passed);
+  assert.deepEqual(one.ran, [true], JSON.stringify(one));
+  passed.set(claimKey(d.claims[0], one.rev), "it passed before");
+  assert.deepEqual((await prove(root, d, [], keep, passed)).said, ["it passed before"], "nothing changed, so it isn't run again");
+  write(dir, "src/area.mjs", "export const area = (w, h) => w + h;\n");
+  assert.deepEqual((await prove(root, d, [], keep, passed)).ran, [false], "the old pass says nothing about the new code");
 });

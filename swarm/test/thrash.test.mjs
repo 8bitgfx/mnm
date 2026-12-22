@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { detectLoop, failCountOf } from "../mnm/thrash.mjs";
+import { detectLoop, failCountOf, snapshot } from "../mnm/thrash.mjs";
 
 test("detectLoop catches repeated failures, A -> B -> A oscillation, and worsening streaks", () => {
   assert.equal(detectLoop([{ same: "a", failCount: 1 }]).stop, false);
@@ -41,4 +41,12 @@ test("failCountOf sums failing tests per failed non-known check", () => {
       { ok: false, name: "test", failing: ["a", "b", "c"] },
     ],
   }), 3);
+});
+
+test("more failures than before are no loop when they only came into sight", () => {
+  const gate = (...raw) => snapshot({ ok: false, same: JSON.stringify(raw), raw }), bad = (name, n, o) => ({ name, ok: false, failing: Array.from({ length: n }, (_, i) => `${name} ${i}`), ...o });
+  assert.equal(detectLoop([gate(bad("build", 1)), gate(bad("test", 3)), gate(bad("test", 3), bad("harsh tests", 5))]).stop, false, "the build works again, then the tests do");
+  assert.equal(detectLoop([gate(bad("test", 1, { cut: true })), gate(bad("test", 3)), gate(bad("test", 5))]).stop, false, "the first run crashed, so it couldn't count them");
+  assert.equal(detectLoop([gate({ name: "lint", ok: false, failing: null }), gate(bad("lint", 2)), gate(bad("lint", 3))]).stop, false, "nothing was named the first time");
+  assert.equal(detectLoop([gate(bad("test", 1)), gate(bad("test", 3)), gate(bad("test", 5))]).kind, "worsening", "the same tests, and more of them each time");
 });

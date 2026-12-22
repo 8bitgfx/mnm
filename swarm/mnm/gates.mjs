@@ -364,7 +364,7 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     }
     const tests = /^(test|harsh tests)$/.test(c.name), missed = r.ok && tests ? skipped(r.out) : 0, counts = tests && !cached && !part && !flaky.length ? tally(r.out) : null;
     const said = r.ok ? { known: false, failing: null, log: "", ...(missed && { skipped: missed }) } : blame(c.name, r.out, dir, known, !expect.includes(c.name) && changed);
-    const result = apartFrom({ name: c.name, cmd, ok: r.ok, ...(cached && { cached }), ...(flaky.length && { flaky }), ...said, ...(counts && { counts }), ...(!r.ok && cut(r, said.failing) && { cut: true }) }, wrong);
+    const result = apartFrom({ name: c.name, cmd, ok: r.ok, ...(cached && { cached }), ...(flaky.length && { flaky }), ...said, ...(counts && { counts }), ...(!r.ok && (tests ? cut(r, said.failing) : r.late || ![1, 2].includes(r.code)) && { cut: true }) }, wrong);
     done[i] = result;
     now(i, { state: result.ok || result.known ? "ok" : "bad" });
     return result.ok || result.known;

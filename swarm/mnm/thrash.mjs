@@ -15,14 +15,24 @@ export function detectLoop(history) {
   if (last.same && history.slice(0, -2).some((h) => h.same === last.same)) {
     return { stop: true, kind: "oscillation", reason: "repair started oscillating back to an earlier failure" };
   }
-  // Worsening streak: failing count strictly increased twice in a row.
-  if (history.length >= 3) {
+  // Worsening streak: failing count strictly increased twice in a row, in the same checks. A build that works again, or tests
+  // that no longer crash, show failures that nobody could see before: that is progress, though the number grows.
+  if (history.length >= 3 && last.what === prev.what && prev.what === history.at(-3).what) {
     const a = history.at(-3).failCount, b = prev.failCount, c = last.failCount;
     if (Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(c) && a > 0 && b > a && c > b) {
       return { stop: true, kind: "worsening", reason: `failures kept growing (${a} -> ${b} -> ${c})` };
     }
   }
   return { stop: false, reason: "", kind: null };
+}
+
+/**
+ * What a gate looks like to detectLoop: how it failed, how many failures, and in which checks. No number when a check stopped
+ * before its end or named nothing, because then nobody knows how many there are.
+ */
+export function snapshot(gate) {
+  const bad = gate?.ok ? [] : (gate?.raw ?? gate?.results ?? []).filter((r) => !r?.ok && !r?.known);
+  return { same: gate?.same, what: bad.map((r) => r.name).sort().join(), failCount: bad.some((r) => r.cut || !r.failing?.length) ? NaN : failCountOf(gate) };
 }
 
 /** Counts failing items in a gate result list for loop/worsening tracking. */
