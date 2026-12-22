@@ -773,3 +773,6 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 .m-report-foot { display: flex; gap: 8px; }
 .m-report-foot .m-btn { padding-inline: 8px; }
 .m-report-news { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+/* A name with a few choices beside it; on a narrow panel the choices go under it. */
+.m-speed { flex-wrap: wrap; }
+.m-speed .m-seg { flex: 0 1 230px; }

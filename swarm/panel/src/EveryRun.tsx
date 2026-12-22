@@ -4,6 +4,7 @@ import { Fragment, useState, type ReactNode } from "react";
 
 import { modelName } from "./brands";
 import { Group, Name, Reasoning, Steps, Toggle } from "./Choices";
+import { Faster } from "./Faster";
 import { Fold } from "./Fold";
 import { useHost } from "./host";
 import { about, allows, FREE_INFO, isOff, PARTS, picksNote, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SHOW_INFO, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
@@ -11,6 +12,7 @@ import { Improve } from "./Improve";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";
 import { useInspectorUi } from "./store";
+import { Scores } from "./Scores";
 import { Share } from "./Share";
 import { usableModels } from "./tour";
 import type { ModelsResponse, SwarmConfig } from "./types";
@@ -30,8 +32,8 @@ const ROLES_INFO: Info = {
   choices: [
     ["Council", "The Lead: plans and settles the answer."],
     ["Reviewers", REVIEWERS_INFO.text],
-    ["Managers", "The Questioner, the Dispatcher, and in a build those who split, check and test the work."],
-    ["Workers", "Do the tasks and fix what is found."],
+    ["Managers", "The Questioner, and in a build those who split, check and test the work."],
+    ["Workers", "The Dispatcher and the Scout, and whoever does the tasks and fixes what is found."],
     ["Explainer", "Says the outcome in plain words. Nobody picked: MnM chooses."],
     ["Wildcard", "Proposes and tries a bold alternative to the safe plan. Nobody picked: MnM chooses."],
   ],
@@ -204,6 +206,10 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
         )}
       </Fold>
 
+      <Fold name="Faster modes" count={Object.entries(config.speed?.providers ?? {}).some(([id, s]) => s !== "off" && on.has(id)) ? "On" : "Off"}>
+        {() => <Faster providers={listed.filter((p) => on.has(p.id))} roles={ROLES} config={config} save={save} />}
+      </Fold>
+
       <Fold name="Steps" count={`${PARTS.filter((p) => p.get(config) !== false).length} of ${PARTS.length} on`}>
         {() => <Steps config={config} onChange={(next) => save(next as DeepPartial<SwarmConfig>)} />}
       </Fold>
@@ -229,6 +235,7 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
                 </button>
               </span>
             </div>
+            <Scores models={models} />
             <Share key={project} project={project} onChooseProject={onChooseProject} />
             <Toggle name="Update MnM by itself" info={UPDATE_INFO} on={config.autoUpdate !== false} onChange={(autoUpdate) => save({ autoUpdate })} />
             <Version />

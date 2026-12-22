@@ -162,7 +162,15 @@ Who checks the work is a choice of its own: Settings, Models per role, **Reviewe
 
 `mnm swarm bench [<folder>]` reads your own run logs and says how many runs worked, where the time went, what was wasted (second tries, work the checks sent back, waiting for a limit or for you), which steps changed something, and at most 3 settings worth changing, each with how many times it was seen. Under 5 finished runs it suggests nothing. Tokens by role come from T3 Code's database when it can be read. `--last <n>` looks at the newest runs only (100 without it), a folder at one project, and `--json` prints the numbers: counts, times and model names, no goals, code or folders.
 
-### How code picks a model
+### How code picks a model (Adaptive Model Routing)
+
+Public scores (Artificial Analysis, LMArena, Vectara) are fetched once a week and kept in `~/.mnm/benchmarks.json`. A pick reads that copy, so it takes milliseconds, needs no network and calls no AI. New ones now: Settings > More > Model scores, or `mnm swarm models --refresh`. A refresh takes a few of the 100 requests a day that a free Artificial Analysis key gets.
+
+1. The Dispatcher, a cheap worker model, sizes the job and says what it needs: smart, fast and cheap from 1 to 5 (3 is normal), and what it hangs on, such as coding, reasoning, facts or legal. The Lead or a manager can say the same for one task (`weigh`), and that wins there.
+2. Code ranks the models you allow by those weights, their scores and how they did on your own jobs.
+3. The Lead or the manager picks from the best five. Any agent can ask for such a list: `kit models --for hard --smart 5 --cheap 2 --focus coding`. So can you: `mnm swarm models --for hard ...`.
+
+The free Artificial Analysis API has no context size, time per task or coding index. Speed is tokens a second and the wait for the first one; coding comes from LMArena and the engineering index. Whoever judges is always picked by strength: there only the focus counts.
 
 Code ranks every model a role may use; your lists, `--models` and `--without` decide who may, and ranking never adds anyone. Four things count, by role:
 
@@ -174,6 +182,10 @@ Code ranks every model a role may use; your lists, `--models` and `--without` de
 **Workers at once.** Each part runs `workers` jobs at once (3, "Workers at once" in Settings), so four parts run twelve. When every AI you allow has less than a quarter of its limit left and more of the time than that still to go, it is `workers` for each provider instead: a limit reached halfway then cuts off fewer jobs. For a fixed number for the whole run, add `"globalWorkers": 5` to `swarm.json`. Both stop at 32. Checks and installs wait their turn separately, so more workers don't mean more test runs at once.
 
 `mnm swarm models` shows each role's pick with one line on why, such as `gemini-4-hydrogen over the stronger gemini-4-neon: cheaper, faster, gemini-4-neon is already busy in this run; routine managing, so price and speed count too`.
+
+### Faster modes
+
+Some AIs answer faster for more money: Claude's fast mode, Codex's Fast and Ultrafast. MnM uses none of them until you allow it, in Settings > Faster modes, for each provider. There you can also set the most each role may use. The lower of the two limits counts, so they never add up, and a role alone allows nothing. When little of a limit is left (under twice what the role needs) MnM uses the normal speed. Only modes that T3 Code offers for a model can be chosen. Claude bills its fast mode as [usage credits](https://code.claude.com/docs/en/fast-mode), on top of a plan. In `swarm.json`: `"speed": { "providers": { "claudeAgent": "fast" }, "roles": { "worker": "off" } }`, with `off`, `fast`, `superfast` or `ultrafast`.
 
 To switch a model off for good, open Settings > AIs, tap the provider and flip the model's switch (`off` in `swarm.json`).
 
@@ -282,7 +294,7 @@ A goal says "fix this, write a test first", and so do many projects' own rules f
 | | Does only this | Leaves to others |
 | :--- | :--- | :--- |
 | Questioner | Questions the team's goal, plan and claims | Asking the user, advice, fixes, code |
-| Dispatcher | How big is it, how hard to think | Causes, plans, fixes |
+| Dispatcher | How big is it, how hard to think, what kind of AI it needs, and whether a question is really the user's | Causes, plans, fixes |
 | Scout | Finds what exists | Judging, measuring |
 | Lead | Decides and writes the plan | Writing or trying out the change |
 | Wildcard | Proposes and tries one bold alternative | Judging who won, rewriting the safe plan, arguing for its own sake |
@@ -291,6 +303,8 @@ A goal says "fix this, write a test first", and so do many projects' own rules f
 | Test writer | Hidden tests | Building the feature |
 | Judge | Is the test wrong, or the work? | Repairs |
 | Reviewer, Referee | Find and show mistakes | Repairs, other ideas |
+
+**Nobody reads the same work twice.** A build gets one Reviewer, who looks for bugs and for broken promises in the same reading; only a large one also gets the Referee. A manager checks a part only when they split it themselves and there are several parts. The Judge is the same one in every repair round, and the Dispatcher checks the questions for the user in the thread where it sized the job.
 
 Code looks too: files a worker changed outside its job are shown to the reviewers, and code written by somebody who should only plan is counted, for when MnM rethinks itself.
 

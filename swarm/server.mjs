@@ -8,18 +8,18 @@ import { pathToFileURL } from "node:url";
 import { lacking } from "./mnm/able.mjs";
 import { goOn } from "./mnm/carry.mjs";
 import { benchmarksFor } from "./mnm/benchmarks.mjs";
-import { checkSettings, configFile, home, loadConfig, merge } from "./mnm/config.mjs";
+import { checkSettings, configFile, home, loadConfig, merge, SPEEDS } from "./mnm/config.mjs";
 import { jsonLines } from "./mnm/files.mjs";
 import { firstRun } from "./mnm/firstrun.mjs";
 import { entry, overview } from "./mnm/library.mjs";
-import { paused, readModels, statuses, usageNote } from "./mnm/providers.mjs";
+import { paused, readModels, speedsOf, statuses, usageNote } from "./mnm/providers.mjs";
 import { launch } from "./mnm/launch.mjs";
 import { rootOf, startable } from "./mnm/repo.mjs";
 import { rank } from "./mnm/router.mjs";
 import { addRule, removeRule, rules, USER } from "./mnm/rules.mjs";
 import { note as noteMnm } from "./mnm/improve.mjs";
 import { note, runFile, runsDir } from "./mnm/runs.mjs";
-import { loadBenchmarks, readRecord, saveScoresKey } from "./mnm/scores.mjs";
+import { benchmarks, benchmarksAt, hasKey, loadBenchmarks, readRecord, saveScoresKey } from "./mnm/scores.mjs";
 import { setSharing, sharing } from "./mnm/share.mjs";
 import { t3Async, workflowsOn } from "./mnm/t3.mjs";
 import { awake } from "./mnm/local.mjs";
@@ -208,6 +208,8 @@ function providers(config) {
       id: p.instanceId, name: p.displayName ?? p.name ?? p.instanceId,
       enabled: !!p.enabled && p.status !== "disabled" && config.providers[p.instanceId] !== false,
       quota: quotaOf(p), note: usageNote(p),
+      // The faster modes any of its models has, for the choice in Settings.
+      speeds: SPEEDS.filter((s) => (p.models ?? []).some((m) => speedsOf(m.capabilities?.optionDescriptors).speeds.some((x) => x.speed === s))),
     }));
   } catch { return []; }
 }
@@ -217,7 +219,7 @@ async function models() {
   let all = [];
   try { all = readModels(); } catch {}
   const up = new Set((await awake(all)).map((m) => m.id));
-  const bench = await loadBenchmarks(), record = readRecord();
+  const bench = await benchmarks(), record = readRecord();
   const own = (m) => {
     const rows = Object.entries(record).filter(([k]) => k.startsWith(`${m.id}|`)).map(([, r]) => r);
     return rows.length ? { n: rows.reduce((n, r) => n + r.n, 0), passed: rows.reduce((n, r) => n + r.passed, 0) } : null;
@@ -227,6 +229,7 @@ async function models() {
   const wildConfig = { ...config, effort: { ...config.effort, council: config.council?.effort?.wildcard ?? "medium" } };
   return {
     providers: providers(config),
+    scoresAt: benchmarksAt(), scoresKey: hasKey("AA_API_KEY"),
     models: all.map((m) => ({
       id: m.id, name: m.name, provider: m.instanceId, family: m.family, free: m.free, ...(m.local && { local: up.has(m.id) ? "on" : "off" }), efforts: m.efforts, quota: m.quota,
       benchmarks: benchmarksFor(bench, m.model), record: own(m),
@@ -433,6 +436,8 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
       setTimeout(() => { server.close(); server.closeAllConnections(); }, 50);
     },
     "GET /api/models": async (req, res) => send(res, 200, await models()),
+    // Asks every source again now, instead of once a week.
+    "POST /api/models/refresh": async (req, res) => { await loadBenchmarks({ fresh: true }); send(res, 200, await models()); },
     "GET /api/config": (req, res) => send(res, 200, loadConfig()),
     "PUT /api/config": async (req, res) => send(res, 200, saveConfig(await body(req))),
     "GET /api/setup": (req, res) => send(res, 200, firstRun()),

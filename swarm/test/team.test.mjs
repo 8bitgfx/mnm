@@ -21,6 +21,8 @@ test("the team a run expects follows its settings, and a small job lets some of 
   assert.deepEqual(notComing(as({ mode: "plan" }), { size: "small", search: false }), ["Scout", "Librarian"]);
   assert.deepEqual(notComing(as({ mode: "build" }), { size: "large", search: false }), ["Scout"]);
   assert.deepEqual(notComing(as({ mode: "build" }), { size: "large", search: true }), []);
+  assert.deepEqual(notComing(as({ mode: "build" }), { size: "normal", search: true }), ["Referee"], "one reviewer reads a build once, unless it is large");
+  assert.deepEqual(notComing(as({ mode: "plan" }), { size: "normal", search: true }), []);
 });
 
 test("a run names its team at the start, and who drops out when it is sized", async () => {

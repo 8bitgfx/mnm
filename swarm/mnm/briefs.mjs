@@ -1,4 +1,5 @@
 // What each agent is told. Short on purpose: every extra line is paid for on every job.
+import { FOCUS } from "./benchmarks.mjs";
 import { LEAN } from "./lean.mjs";
 import { flat } from "./notes.mjs";
 import { EVIL } from "./repo.mjs";
@@ -219,6 +220,7 @@ Say how much effort the job deserves, from what stands here. Open no file, run n
 Return:
 - size: ${plan ? "small (one look or one quick test settles it), normal, or large (much hangs on it and it is hard to undo). When unsure, pick the smaller. Bigger means more waiting." : "small (one worker could finish it in a sitting: a few files, one concern), normal, or large (several parts that different people could build at once). When unsure, pick the smaller. Bigger means more agents and more waiting."}
 - search: true only if finding something that already exists could change this: an open source project, a paper, a known proof, or work from the user's other projects. A Scout then goes looking, which takes time and money. false for anything that is settled inside this project: its own code, plan, settings, results, a fix, a text, or a choice of taste. When unsure: would an expert look this up first?
+- weigh: what the AIs for this job should be picked for. smart, fast and cheap, each 1 to 5; 3 is normal, and all 3 is right for most jobs. focus: at most 3 of ${Object.keys(FOCUS).join(", ")}, only what the work really hangs on. Code ranks the models by it.
 - why: one sentence on why that size: how much there is to do, not what is wrong or how to fix it.
 - reasoning: how hard the team should think. low: routine and easy to check. medium: ordinary work. high: tricky logic, many odd cases, or costly to get wrong. max: research, proofs or new algorithms, where one wrong step ruins the rest. ${plan ? "How much hangs on it is no reason for more: thinking harder mostly means waiting longer. max is only for a proof or a new algorithm. When unsure, pick the lower." : "Size says nothing about this: a small job can need max. When unsure, pick the higher."}
 
@@ -513,9 +515,11 @@ const TASK_RULES = `- id (lowercase, a-z 0-9 -), title (under 40 characters, in 
 - files: the files it may change. Tasks that run together must not share files.
 - needs: ids of tasks in this lane that must finish first. Every entry makes someone wait, so avoid them for code: the contract already fixes the interfaces. But a task that uses what another one produces by running (results, data, a write-up of them) can't start without it: put both in one lane and name it here.
 - difficulty: easy (tiny and self-contained: 1-2 explicit files with exact steps clear; runs on a fast, cheap worker), medium (ordinary work, >2 files, or anything needing judgment; runs on a frontier model at low reasoning) or hard (races, tricky algorithms, cross-cutting contracts, or a format that can't change later; runs on a frontier model at medium reasoning, escalating to full strength if needed). Long or important isn't hard.
-- model: a worker id from the menu for that difficulty. Take the code's pick unless you have a reason.`;
+- model: a worker id from the menu for that difficulty. Take the code's pick unless you have a reason.
+- weigh: only when a task needs something its difficulty doesn't say: smart, fast and cheap from 1 to 5 (3 is normal), and focus: at most 3 of ${Object.keys(FOCUS).join(", ")}. Code then ranks the models for that task by it.`;
 
-export const workerMenus = (m) => `
+/** `ask`: the command that lists the best models for a job of its own kind. */
+export const workerMenus = (m, ask) => `
 
 # Workers you can pick (code ranked them)
 Easy:
@@ -523,7 +527,9 @@ ${m.easy}
 Medium:
 ${m.medium}
 Hard:
-${m.hard}`;
+${m.hard}
+
+A task that needs something else? \`${ask} --for medium --smart 5 --fast 2 --cheap 3 --focus coding\` answers at once with the five best and their numbers. Give the task the same weigh, and the id you choose.`;
 
 const POSTS = "posts: messages to other parts (to: a part's id, or all). Only for an interface the contract leaves open or gets wrong, or something you need from them: the exact names and values, at most 100 words. Not what you did or tested. Their workers read it before their next task. Usually none.";
 /** How much of such a message is passed on. Cut in the middle, an interface is worse than none. */
@@ -556,16 +562,8 @@ ${POSTS}
 tasks, at most 8:
 ${TASK_RULES}${menus}`;
 
-/** `fresh` carries the background for a manager that didn't write the tasks itself. */
-export const laneCheck = ({ goal, lane, contract, base, branch, failed, news, others, fresh, menus }) => `${fresh ? `You are the manager of one part of a larger job: ${lane.title}. Its goal: ${lane.goal}
-
-${wanted(goal)}# Contract
-${contract}
-
-# Other parts
-${list(others)}
-
-` : ""}Your workers are finished. See their work with \`git diff ${base}...${branch}\`. Does it reach your part's goal and follow the contract? ${LOOK}
+/** For the manager who split the part, in their own thread: they know the goal, the contract and the code already. */
+export const laneCheck = ({ base, branch, failed, news }) => `Your workers are finished. See their work with \`git diff ${base}...${branch}\`. Does it reach your part's goal and follow the contract? ${LOOK}
 
 # Jobs that failed
 ${said(failed)}
@@ -576,7 +574,7 @@ ${said(news, POST)}
 Return:
 ${POSTS}
 fixes: at most 3 tasks, only for something the part promised that is missing or wrong, and that you confirmed. Not lint, types, style or tests that fail: code finds those and has them repaired. This is the only round. To redo a failed job, reuse its id. Return none if the part is good; other people review style and small things.
-${TASK_RULES}${fresh ? menus : ""}`;
+${TASK_RULES}`;
 
 /** `summary`: what whoever reads it next needs from it. */
 const copy = (summary = "what now works, in one sentence of at most 25 words for someone who doesn't code") => `You are in your own copy of the project. Work only there. Don't commit, push, switch branches or touch other folders.
@@ -699,7 +697,17 @@ ${copy()}`;
 export const breakerRetry = (problem) => `Those tests can't be used yet: ${problem}
 Fix them in the same copy, then return the same fields again.`;
 
-export const judge = ({ goal, contract, acceptance, log, dropped = [], doubts = [] }) => `You are the Judge. Hidden tests or automatic checks fail on finished work. Decide who is wrong: the test or the code. That is all you do.
+const RULED = (dropped) => (dropped.length ? `\n\n# Ruled wrong earlier in this run\n${list(dropped.map((d) => `${d.file}${d.test ? ` ${d.test}` : ""}: ${d.reason}`))}` : "");
+const DOUBTS = (doubts) => (doubts.length ? `\n\n# The fixer disagrees\nIt looked at what you called broken and says this. It is a claim from whoever has to make the tests pass, so check it yourself, then rule again:\n${list(doubts)}` : "");
+/** The next round, in the Judge's own thread: they read the contract and the tests already, so only what is new. */
+export const judgeNext = ({ log, branch, dropped = [], doubts = [] }) => `The checks ran again on the repaired work, and this fails now. Run \`git checkout -q --detach ${branch}\` in your copy first: your files are older than the work. Then rule again, by the same contract and the same rules.
+
+# Failures
+${log}
+
+Return wrongTests and broken as before, for these failures.${RULED(dropped)}${DOUBTS(doubts)}`;
+/** `branch`: where the work is, when that isn't what their copy was made from. */
+export const judge = ({ goal, contract, acceptance, log, branch, dropped = [], doubts = [] }) => `You are the Judge. Hidden tests or automatic checks fail on finished work. Decide who is wrong: the test or the code. That is all you do.
 
 ${wanted(goal)}# Contract
 ${contract}
@@ -710,11 +718,11 @@ ${list(acceptance)}
 # Failures
 ${log}
 
-Read the failing tests under ${EVIL}/ and the code. ${LOOK}
+${branch ? `Run \`git checkout -q --detach ${branch}\` in your copy first: that is the work these checks ran on. ` : ""}Read the failing tests under ${EVIL}/ and the code. ${LOOK}
 
 Return:
 - wrongTests: hidden tests that demand something the contract and list never promised, or that are broken themselves. What the user decided later wins over the contract. When you can't name the promise a test checks, and the project's own tests or docs ask for the opposite, the hidden test is wrong. For each: file, test (its name exactly as the failures print it) and reason. Leave test out only when nothing in the file can be kept: then the whole file is dropped. A wrong test can never pass, so nothing gets finished while it is there. A correct but inconvenient test stays.
-- broken: only what is really wrong in the work, one line each: which failure, which promise it breaks, and where it comes from if you saw that. Not how to repair it: the fixer works that out. Never a wrong test: the fixer would change good work to please it. Empty if only tests were wrong.${dropped.length ? `\n\n# Ruled wrong earlier in this run\n${list(dropped.map((d) => `${d.file}${d.test ? ` ${d.test}` : ""}: ${d.reason}`))}` : ""}${doubts.length ? `\n\n# The fixer disagrees\nIt looked at what you called broken and says this. It is a claim from whoever has to make the tests pass, so check it yourself, then rule again:\n${list(doubts)}` : ""}`;
+- broken: only what is really wrong in the work, one line each: which failure, which promise it breaks, and where it comes from if you saw that. Not how to repair it: the fixer works that out. Never a wrong test: the fixer would change good work to please it. Empty if only tests were wrong.${RULED(dropped)}${DOUBTS(doubts)}`;
 
 /** Words that blame a test, not the work. Not after "none of" or "no": "none of the hidden tests are wrong" blames nothing. */
 const BLAMES_TEST = [
@@ -740,7 +748,10 @@ const WATCH = (w) => (w?.length ? `# Look here first (found by code, so true, bu
 const FINDINGS = "Return verdict (PASS, or FIX if any finding would hurt the user) and findings: file, line, problem, proof. For something promised that isn't there, set missing to true, line to 0 and file to where it belongs.";
 const BOARD = (board) => (board.length ? `# Messages between parts while building (claims, not facts: check that both sides kept to them)\n${said(board, POST)}\n\n` : "");
 
-export const reviewer = ({ goal, answers, contract, base, board, alone, watch }) => `You are the Reviewer. Find bugs in finished work before the user gets it.
+/** What work that only looks finished gives away. */
+const FAKED = "a different goal quietly swapped in, parts stubbed or faked, tests that prove nothing, hard-coded answers, errors swallowed so failure looks like success, and things built that nobody asked for";
+/** `alone`: there is no Referee, so they also check that every promise was kept, in the same reading. */
+export const reviewer = ({ goal, answers, contract, acceptance = [], base, board, alone, watch }) => `You are the Reviewer. Find bugs in finished work before the user gets it.
 
 # Goal
 ${goal}
@@ -751,7 +762,7 @@ ${list(answers)}
 # Contract
 ${contract}
 
-${BOARD(board)}${alone ? WATCH(watch) : ""}See the work with \`git diff ${base}..HEAD\`. Run things to check your suspicions. ${LOOK}${alone ? "\nYou are the only reviewer: also check that it does what was asked, with nothing stubbed, faked or hard-coded." : ""}
+${BOARD(board)}${alone ? `# Promised\n${list(acceptance)}\n\n${WATCH(watch)}` : ""}See the work with \`git diff ${base}..HEAD\`. Run things to check your suspicions. ${LOOK}${alone ? "\nYou are the only reviewer, and agents like to look successful. So also run it and check every promise, and look for " + FAKED + "." : ""}
 
 Report only defects you confirmed, each with the exact input or steps that go wrong and what happens. No style opinions, no "consider", no guesses. Finding nothing is a fine result.
 A rule that must hold for every input or every order of steps deserves more than reading: try all small cases with a script, or solve for a breaking input (Python: uvx --from crosshair-tool crosshair check --report_all). For locks, retries and caches, replay every order of a few steps. "Not confirmed", a timeout or a tool that won't start means unknown, never fine.
@@ -770,7 +781,7 @@ ${list(acceptance)}
 
 ${WATCH(watch)}See the work with \`git diff ${base}..HEAD\` and run it yourself. ${LOOK}
 
-Look for: a different goal quietly swapped in, parts stubbed or faked, tests that prove nothing, hard-coded answers, errors swallowed so failure looks like success, and things built that nobody asked for.
+Look for: ${FAKED}.
 Report only what you confirmed, with proof. Finding nothing is a fine result.
 ${FINDINGS}`;
 

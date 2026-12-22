@@ -1,11 +1,30 @@
 // Which models are usable right now and how much quota is left. Read from T3 Code's status cache: no AI, no network.
 import fs from "node:fs";
 import path from "node:path";
-import { home, t3Home } from "./config.mjs";
+import { home, SPEEDS, t3Home } from "./config.mjs";
 import { readJson } from "./files.mjs";
 import { localProviders } from "./local.mjs";
 
 const EFFORT_IDS = ["effort", "reasoningEffort", "thought_level", "variant"];
+const FASTER = [[/ultra/i, "ultrafast"], [/super|turbo/i, "superfast"], [/fast|priority/i, "fast"]];
+/**
+ * The faster modes T3 Code offers for a model, slowest first: [{ speed, option }]. Claude and Cursor have a switch, Codex and Pi a
+ * list of service tiers. `normal` is the option that says "not faster" out loud, where a list could have another default.
+ */
+export function speedsOf(descriptors = []) {
+  const found = [];
+  let normal = null;
+  for (const d of descriptors) {
+    if (d.id === "fastMode" && d.type === "boolean") found.push({ speed: "fast", option: { id: d.id, value: true } });
+    if (d.id !== "serviceTier" || d.type !== "select") continue;
+    for (const o of d.options ?? []) {
+      const speed = FASTER.find(([re]) => re.test(`${o.id} ${o.label ?? ""}`))?.[1];
+      if (speed) found.push({ speed, option: { id: d.id, value: o.id } });
+      else if (o.id === "default") normal = { id: d.id, value: o.id };
+    }
+  }
+  return { speeds: found.sort((a, b) => SPEEDS.indexOf(a.speed) - SPEEDS.indexOf(b.speed)), normal };
+}
 const cacheDir = () => process.env.MNM_T3_CACHES || path.join(t3Home(), "caches");
 
 /** What T3 Code last saw of each provider, with its instanceId. Throws when T3 has no cache. */
@@ -139,10 +158,11 @@ export function readModels({ dir = cacheDir(), now = Date.now(), used = false } 
       if (until && !used) continue;
       const local = /opencode/i.test(p.driver ?? instanceId) ? mine[m.slug.split("/")[0]] : undefined;
       const opt = (m.capabilities?.optionDescriptors ?? []).find((o) => EFFORT_IDS.includes(o.id) && o.type === "select");
+      const { speeds, normal } = speedsOf(m.capabilities?.optionDescriptors);
       out.push({
         id: `${instanceId}:${m.slug}`, instanceId, provider: p.displayName ?? p.name ?? instanceId, model: m.slug, name: m.name ?? m.slug, family: familyOf(m.slug),
         effortId: opt?.id ?? null, efforts: (opt?.options ?? []).map((o) => o.id),
-        quota: quotaFor(p.usageLimits, m.slug, now), free: !local && /-free$/.test(m.slug), ...(local && { local }), ...(until && { until }),
+        quota: quotaFor(p.usageLimits, m.slug, now), free: !local && /-free$/.test(m.slug), ...(local && { local }), ...(until && { until }), ...(speeds.length && { speeds }), ...(normal && { normal }),
       });
     }
   }

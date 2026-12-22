@@ -1,6 +1,6 @@
 // Picks models. Code ranks every allowed model; an AI may then choose, but only from the shortlist.
-import { withLevel } from "./config.mjs";
-import { LADDER, METRICS, NEEDS, SPEED, benchmarksFor, costOf, costUnit, evidence, groupUnit } from "./benchmarks.mjs";
+import { speedCap, SPEEDS, withLevel } from "./config.mjs";
+import { FOCUS, LADDER, measuresFor, METRICS, SPEED, benchmarksFor, costOf, costUnit, evidence, groupUnit } from "./benchmarks.mjs";
 
 /**
  * What counts for each kind of work. `quick`, `search` and `tests` are work of their own, done by a model from the managers'
@@ -18,6 +18,26 @@ const WEIGHTS = {
   "worker/medium": { quality: 0.45, speed: 0.2, cost: 0.35 },
   "worker/hard": { quality: 0.7, speed: 0.12, cost: 0.18 }, // a try that fails goes to a stronger one anyway
 };
+/** How many models an AI gets to choose from. */
+export const TOP = 5;
+/**
+ * What an AI said a job needs, made safe: smart, fast and cheap from 1 to 5, where 3 changes nothing, and at most three things of
+ * FOCUS it hangs on. Null when that says nothing.
+ */
+export function weighOf(x) {
+  if (!x || typeof x !== "object") return null;
+  const n = (v) => (Number.isFinite(v) ? Math.min(5, Math.max(1, v)) : 3);
+  const w = { smart: n(x.smart), fast: n(x.fast), cheap: n(x.cheap), focus: [...new Set(Array.isArray(x.focus) ? x.focus : [])].filter((f) => Object.hasOwn(FOCUS, f)).slice(0, 3) };
+  return w.smart === 3 && w.fast === 3 && w.cheap === 3 && !w.focus.length ? null : w;
+}
+/** The weights of a kind of work, shifted to what this job needs. Whoever judges is always picked by strength: there only the focus counts. */
+export function weightsFor(need, weigh) {
+  const w = WEIGHTS[need];
+  if (!weigh || need === "council" || need === "wildcard") return w;
+  const raw = { quality: w.quality * weigh.smart, speed: w.speed * weigh.fast, cost: w.cost * weigh.cheap }, all = raw.quality + raw.speed + raw.cost;
+  return { quality: raw.quality / all, speed: raw.speed / all, cost: raw.cost / all };
+}
+
 /**
  * `room`: how much the quota left on a model's account counts, so the account with more left does more of the work.
  * `spread`: how much a model already busy in this run is ranked down, so one run doesn't put everything on one model
@@ -120,15 +140,16 @@ export const kindOf = (role) => ({ reviewer: "council", wildcard: "council", exp
 /**
  * Every model this role may use now, best first. Each carries the numbers behind its rank.
  * `aa` is the merged benchmark data from loadBenchmarks(). `need` picks which benchmarks count (see NEEDS in
- * benchmarks.mjs): it defaults to the role, and "quick", "search", "tests" and "plain" are for the Dispatcher, the Scout, the harsh test writer and the Explainer.
+ * benchmarks.mjs), and `weigh` what this one job needs (weighOf), or else the whole run. `need` defaults to the role, and "quick", "search", "tests" and "plain" are for the Dispatcher, the Scout, the harsh test writer and the Explainer.
  */
-export function rank({ role, difficulty = "medium", need, models, config, aa = {}, record = {}, avoidFamilies = [], exclude = [], busy = [] }) {
+export function rank({ role, difficulty = "medium", need, models, config, aa = {}, record = {}, avoidFamilies = [], exclude = [], busy = [], weigh }) {
+  const asks = weighOf(weigh) ?? weighOf(config.weigh), focus = asks?.focus ?? [];
   // Nobody picked for the Wildcard? Then it is somebody of the council.
   const names = config.roles[role === "wildcard" && !config.roles.wildcard?.length ? "council" : role], allow = names.map(glob), asked = role;
   role = kindOf(role);
   const floor = config.quotaFloor[role];
   need ??= asked === "wildcard" ? asked : needOf(role, difficulty);
-  const w = WEIGHTS[need], share = SHARE[need];
+  const w = weightsFor(need, asks), measures = measuresFor(need, focus), share = SHARE[need];
   const { effort } = withLevel(config, "high"); // nobody has picked a level yet
   const level = building(need), wanted = level ? effort.worker[level] : role === "worker" ? effort.worker[difficulty] : effort[role];
   // Passing building jobs says nothing about judging work. Whoever judges is measured by how often a second reviewer agreed.
@@ -151,8 +172,8 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   const full = able.filter((m) => !m.quota || m.quota.left >= floor);
   const rows = full.length || !only.length ? full : able.filter((m) => m.quota.left > 0);
   // Searching and trying things out writes none of the project's code. Where no worker model is switched on or free, a manager's does it, so a setup with one big model works too.
-  if (!rows.length && asked === "worker" && (need === "search" || config.mode === "plan")) {
-    return rank({ role: "manager", difficulty, need, models, config: { ...config, effort: { ...effort, manager: wanted } }, aa, record, avoidFamilies, exclude, busy });
+  if (!rows.length && asked === "worker" && (need === "search" || need === "quick" || config.mode === "plan")) {
+    return rank({ role: "manager", difficulty, need, models, config: { ...config, effort: { ...effort, manager: wanted } }, aa, record, avoidFamilies, exclude, busy, weigh });
   }
   for (const r of rows) {
     // A free model that lacks the level thinks longer instead of shorter: that costs nothing, and a job that comes back does.
@@ -160,8 +181,11 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
     Object.assign(r, book ? ownRecord(record, r.model, book) : { own: null, count: { n: 0, passed: 0 } });
     r.role = role;
     r.need = need;
+    // Whoever builds is a worker to the user, also when a manager's model does it. A faster mode eats a limit sooner, so not when little is left.
+    const cap = r.quota && r.quota.left < floor * 2 ? "off" : speedCap(config, r.instanceId, level ? "worker" : asked);
+    r.faster = (r.speeds ?? []).filter((s) => SPEEDS.indexOf(s.speed) <= SPEEDS.indexOf(cap)).at(-1) ?? null;
     r.aa = benchmarksFor(aa, r.model, r.effort); // the listing for the reasoning level we will actually use
-    r.ev = evidence(aa, r.aa, need);
+    r.ev = evidence(aa, r.aa, need, focus);
     r.evidence = [...r.ev.items].sort((a, b) => b.w - a.w).slice(0, 3);
     r.coverage = r.ev.coverage;
   }
@@ -172,7 +196,7 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   for (const r of uniqueRows) for (const i of r.ev.items) (others[i.metric] ??= []).push(i.n);
   for (const r of rows) {
     const { ev } = r;
-    const q = ev.q == null ? null : weighted(Object.entries(others).map(([metric, xs]) => [NEEDS[need][metric], ev.items.find((i) => i.metric === metric)?.n ?? mean(xs)]));
+    const q = ev.q == null ? null : weighted(Object.entries(others).map(([metric, xs]) => [measures[metric], ev.items.find((i) => i.metric === metric)?.n ?? mean(xs)]));
     // With no benchmark data, trust the order the user listed the models in, and be careful with free ones.
     const listed = r.free || r.local ? 0.5 : 0.9 - 0.1 * Math.min(5, r.order);
     const trust = Math.min(1, ev.coverage / 0.6); // thin evidence counts for less
@@ -235,6 +259,7 @@ function why(r, ev, avoid) {
   else if (p.explore > 0) f.push("explored to gather local evidence");
   if (r.quota) f.push(p.pace < 0.8 ? `${Math.round(r.quota.left)}% quota left, behind pace, so used less` : `${Math.round(r.quota.left)}% quota left`);
   if (avoid) f.push("same maker as the other side, ranked down");
+  if (r.faster) f.push(`${r.faster.speed} mode, as you allowed`);
   if (r.busy && r.parts.spread < 1) f.push(`already busy in this run, ranked down to spread the work`);
   return f.join("; ");
 }
@@ -268,13 +293,14 @@ export function reason(rows) {
 }
 
 /** The table an AI sees when it picks: the few numbers that mattered for the role, named. */
-export function menu(rows, n = 4) {
+export function menu(rows, n = TOP) {
   return rows.slice(0, n).map((r, i) => {
     const m = r.aa?.m ?? {}, worker = r.role === "worker", council = r.role === "council";
     const f = [i === 0 ? "code's pick" : null,
       ...(r.evidence?.length ? r.evidence.slice(0, worker ? 2 : 3).map((e) => e.text) : ["no benchmark data"]),
       !council && m.tps != null ? METRICS.tps.fmt(m.tps) : null,
       r.local ? "free, runs on the user's computer" : r.free ? "free" : !council && r.usd != null ? `about ${METRICS.costTask.fmt(r.usd)}` : null,
+      r.faster && `${r.faster.speed} mode`,
       r.quota ? `${Math.round(r.quota.left)}% quota left` : "quota unknown",
       r.own ? `passed ${r.own.passed} of ${r.own.n} of our jobs` : "untried here"];
     return `- ${r.id}: ${f.filter(Boolean).join(", ")}`;
@@ -285,9 +311,9 @@ export function menu(rows, n = 4) {
  * Use the AI's choice if it is on the shortlist, otherwise the code's. With few models everybody is on it, and the planner
  * chose before the first job came back. So one that is clearly worse by now isn't taken.
  */
-export function choose(rows, wanted, n = 4) {
+export function choose(rows, wanted, n = TOP) {
   const r = rows.slice(0, n).find((x) => x.id === wanted && x.score >= rows[0].score * 0.75) ?? rows[0];
   if (!r) return null;
-  const options = r.effortId && r.effort ? { options: [{ id: r.effortId, value: r.effort }] } : {};
-  return { id: r.id, family: r.family, effort: r.effort, honoured: r.id === wanted, model: { instanceId: r.instanceId, model: r.model, ...options } };
+  const options = [...(r.effortId && r.effort ? [{ id: r.effortId, value: r.effort }] : []), ...(r.faster ? [r.faster.option] : r.normal ? [r.normal] : [])];
+  return { id: r.id, family: r.family, effort: r.effort, ...(r.faster && { speed: r.faster.speed }), honoured: r.id === wanted, model: { instanceId: r.instanceId, model: r.model, ...(options.length && { options }) } };
 }

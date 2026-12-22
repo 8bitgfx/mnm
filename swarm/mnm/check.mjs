@@ -11,7 +11,7 @@ import { copy, gather, shown } from "./material.mjs";
 import { isLimit, pause, readModels, resetIn } from "./providers.mjs";
 import { rank } from "./router.mjs";
 import { ability, runScript } from "./sandbox.mjs";
-import { loadBenchmarks, readRecord } from "./scores.mjs";
+import { benchmarks, readRecord } from "./scores.mjs";
 import { flat } from "./notes.mjs";
 import { scratch } from "./underway.mjs";
 
@@ -88,7 +88,7 @@ export async function crew(config = loadConfig()) {
   let models;
   try { models = readModels(); } catch { models = usual(); } // without T3 Code
   models = models.filter((m) => askable(m));
-  const aa = await loadBenchmarks().catch(() => ({})), record = readRecord();
+  const aa = await benchmarks().catch(() => ({})), record = readRecord();
   const of = (role, need) => rank({ role, need, config: { ...withLevel(config, "medium"), mode: "plan" }, models, aa, record });
   const [a] = of("worker", "quick"), [strong] = of("manager", "council");
   if (!a && !strong) throw new Error("No model to ask. This needs Claude Code, Codex or OpenCode on this computer, signed in and with quota left.");

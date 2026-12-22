@@ -371,7 +371,11 @@ export interface ProviderInfo {
   readonly quota: { left: number; resetsAt?: string | null; label?: string | null } | null;
   /** Why there is no number. */
   readonly note?: string | null;
+  /** The faster modes its models have in T3 Code, slowest first. */
+  readonly speeds?: ReadonlyArray<Speed>;
 }
+/** How fast a provider answers. "off" is its normal speed and price. */
+export type Speed = "off" | "fast" | "superfast" | "ultrafast";
 export interface ModelInfo {
   readonly id: string;
   readonly name?: string;
@@ -393,6 +397,9 @@ export interface ModelsResponse {
   readonly providers: ReadonlyArray<ProviderInfo>;
   readonly models: ReadonlyArray<ModelInfo>;
   readonly picks: Partial<Record<PickRole, ReadonlyArray<Pick>>>;
+  /** When each source of scores last answered, in ms. */
+  readonly scoresAt?: Readonly<Record<string, number>>;
+  readonly scoresKey?: boolean;
 }
 
 export interface SwarmConfig {
@@ -405,6 +412,11 @@ export interface SwarmConfig {
   };
   readonly quotaFloor: { council: number; manager: number; worker: number };
   readonly providers: Record<string, boolean>;
+  /** The fastest mode allowed for a provider (off when missing) and for a role (no limit of its own when missing). The lower one counts. */
+  readonly speed?: {
+    readonly providers?: Readonly<Record<string, Speed>>;
+    readonly roles?: { readonly council?: Speed; readonly reviewer?: Speed; readonly manager?: Speed; readonly worker?: Speed; readonly explainer?: Speed; readonly wildcard?: Speed };
+  };
   readonly freeModels: boolean;
   /** Models never to use. */
   readonly off?: ReadonlyArray<string>;

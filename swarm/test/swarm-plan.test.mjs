@@ -26,6 +26,7 @@ test("vetted user preference questions reach the user with plain context and no 
   assert.ok(!names.some((n) => n.startsWith("questioner")), "the Questioner never talks to the user");
   assert.match(brief("examine 1"), /You work like Socrates/, "small jobs still run Socratic questioning on the Lead");
   assert.notEqual(t3.seen.find((s) => s.name === "vet questions").model.instanceId, t3.seen.find((s) => s.name === "lead").model.instanceId);
+  assert.equal(t3.seen.find((s) => s.name === "vet questions").thread, "dispatcher", "the Dispatcher knows the job already, so nobody new is hired");
   assert.ok(!events.some((e) => e.type === "thinking" && e.step === "vet questions"), "vetting creates no extra stage orb");
   assert.match(brief("settle"), /Faster for whom\? Readers/);
   assert.match(brief("settle"), /Should totals round\? Whole numbers for totals only/);
@@ -160,7 +161,7 @@ test("the Questioner asks the Lead why, answer by answer, and the Lead has to se
   const said = events.filter((e) => e.type === "said" && !e.quiet).map((e) => e.plain);
   for (const line of ["Why one file?", "It is simpler.", "Simpler than what?", "I assumed that."]) assert.ok(said.includes(line), line);
   // The Lead kept the plan against it, so the reviewers are told to look there.
-  assert.match(brief("referee"), /The Lead kept the plan on what it rests on, although the Questioner said/);
+  assert.match(brief("reviewer"), /The Lead kept the plan on what it rests on, although the Questioner said/);
   // With questions to the user turned off, vetting and asking are skipped while he still debates with the Lead.
   const off = await swarm(over, {}, { options: { ask: false } });
   assert.ok(!off.names.includes("questioner") && !off.names.includes("vet questions"));

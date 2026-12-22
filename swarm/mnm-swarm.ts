@@ -25,7 +25,7 @@ import { awake } from "./mnm/local.mjs";
 import { pause, readModels } from "./mnm/providers.mjs";
 import { begins, keyOf } from "./mnm/reading.mjs";
 import * as R from "./mnm/repo.mjs";
-import { choose, kindOf, menu, rank, reason, routeWorker } from "./mnm/router.mjs";
+import { choose, kindOf, menu, rank, reason, routeWorker, weighOf } from "./mnm/router.mjs";
 import { createScheduler, globalCap, prioritize, shortOfQuota } from "./mnm/schedule.mjs";
 import { detectLoop, snapshot } from "./mnm/thrash.mjs";
 import { forJob as cardsFor, forPlan } from "./mnm/cards.mjs";
@@ -43,7 +43,7 @@ import { board, forget, note, once, took, version } from "./mnm/runs.mjs";
 import * as Shape from "./mnm/schemas.mjs";
 import { FIRST, FOLDER, folder, isOn, share } from "./mnm/share.mjs";
 import { git } from "./mnm/shell.mjs";
-import { loadBenchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
+import { benchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
 import { finalReport, partReport, stepReport } from "./mnm/showtell.mjs";
 import { sketch } from "./mnm/sketch.mjs";
 import { expected, notComing } from "./mnm/team.mjs";
@@ -76,9 +76,9 @@ const USE_IT = "Yes, use it";
 const TURNS = { user: 3, lead: 8 };
 
 /** `busy`: the models this run already gave work to, so that it spreads over several. */
-async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need, busy = []) {
-  const config = effort ? { ...base, effort: { ...base.effort, [kindOf(role)]: effort } } : base;
-  return rank({ role, difficulty, need, avoidFamilies, exclude, busy, config, models: await awake(readModels()), aa: await loadBenchmarks(), record: readRecord() });
+async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need, busy = [], weigh = undefined) {
+  const kind = kindOf(role), config = effort ? { ...base, effort: { ...base.effort, [kind]: kind === "worker" ? { easy: effort, medium: effort, hard: effort } : effort } } : base;
+  return rank({ role, difficulty, need, avoidFamilies, exclude, busy, weigh, config, models: await awake(readModels()), aa: await benchmarks(), record: readRecord() });
 }
 
 /** The user's pick; or a model on their own computer when one is on; or a cheap one that writes well enough. Null when there is none. */
@@ -119,7 +119,7 @@ const swarm = Effect.fn(function* (payload, run) {
     N.write(repo.root, { kind: "goal", text: goal, by: byAgent ? "the user's agent" : "the user", run: id, proven: !byAgent });
     const d = detect(repo.main.dir);
     log({
-      type: "start", goal, version: version(), mode: config.mode, ...(straight && { straight: true }), ...(config.showAndTell && { showAndTell: true }), project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id, ...(payload.wake && { wake: payload.wake }), ...(payload.thread && { thread: payload.thread }), ...(payload.parent && { parent: payload.parent }),
+      type: "start", goal, version: version(), mode: config.mode, ...(straight && { straight: true }), ...(config.showAndTell && { showAndTell: true }), project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id, ...(payload.wake && { wake: payload.wake }), ...(payload.thread && { thread: payload.thread }), ...(payload.parent && { parent: payload.parent }), ...(payload.options && { options: payload.options }),
       // The stages this run will go through, so that progress counts real ones. Straight to build asks nothing.
       steps: planning
         ? ["plan", ...(config.council.debate ? ["questions"] : []), "review"]
@@ -172,7 +172,7 @@ const swarm = Effect.fn(function* (payload, run) {
     for (let n = 0, blind = 0; ; n++) {
       const tag = n ? `${name} after wait ${n}` : name;
       const c = yield* code(`pick ${tag}`, async () => {
-        const rows = await ranked(config, role, o.difficulty, o.avoid, o.exclude, o.effort ?? config.effort[o.like], o.need, hired);
+        const rows = await ranked(config, role, o.difficulty, o.avoid, o.exclude, o.effort ?? config.effort[o.like], o.need, hired, o.weigh);
         const c = choose(rows, o.wanted);
         if (!c) {
           const free = o.now ? null : P.freeAgain({ role, difficulty: o.difficulty, config, exclude: o.exclude, models: readModels({ used: true }) });
@@ -187,7 +187,7 @@ const swarm = Effect.fn(function* (payload, run) {
         }
         if (n) P.sayOver(id, `The limit is over, so the work goes on.`);
         const facts = menu(rows).split("\n").find((l) => l.startsWith(`- ${c.id}: `))?.slice(c.id.length + 4).replace(/^code's pick, /, "");
-        if (o.who) log({ type: "thinking", who: o.who, model: c.id, step: o.step ?? name, ...(o.about && { about: clip(o.about, 160) }), plain: o.about ? `${o.who} is testing: ${clip(o.about, 160)}` : `The ${o.who} is thinking.` });
+        if (o.who) log({ type: "thinking", who: o.who, model: c.id, step: o.step ?? name, ...(c.speed && { speed: c.speed }), ...(o.about && { about: clip(o.about, 160) }), plain: o.about ? `${o.who} is testing: ${clip(o.about, 160)}` : `The ${o.who} is thinking.` });
         return { ...c, why: c.honoured ? `The planner chose it: ${facts}` : `${reason(rows)}. ${facts}` };
       });
       if (c && !c.wait) hired.push({ model: c.model.model, family: c.family });
@@ -324,6 +324,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const asking = { need: "council", avoid: others, effort: config.council.effort.quick, timeout: "10 minutes", redo: B.sayShorter, say: (v) => v.question ?? v.weak ?? "I have no more questions." };
   const laidOpen = (about, weak) => (weak ? [{ from: "Questioner", stance: "dispute", about, text: weak }] : []);
 
+  let sizer = null; // the Dispatcher, once it has sized the job
   /** Vets candidate user questions through an independent AI gate and code guard, then asks only approved preferences. */
   const askPreferences = Effect.fn(function* (questions = [], { summary = "", avoid = others } = {}) {
     if (!config.ask || !questions?.length) return { answers: [], changed: [], points: [] };
@@ -334,12 +335,12 @@ const swarm = Effect.fn(function* (payload, run) {
     })).filter((q) => q.question).slice(0, TURNS.user);
     if (!raw.length) return { answers: [], changed: [], points: [] };
 
-    // Layer 1: an independent fast model from another family drops team-answerable or Socratic questions.
+    // Layer 1: the Dispatcher, who knows the job and didn't write the questions, drops team-answerable or Socratic ones in its own thread. Without one, a fast model does.
     let kept = raw;
-    const m = yield* pick("vet questions", "manager", { need: "quick", avoid, effort: "medium", optional: true, now: true });
-    if (m) {
+    const m = sizer ? null : yield* pick("vet questions", "manager", { need: "quick", avoid, effort: "medium", optional: true, now: true });
+    if (sizer || m) {
       const r = yield* agent.try("vet questions", {
-        project: home, model: m.model, title: "Question check",
+        ...(sizer ? { thread: sizer.thread } : { project: home, model: m.model, title: "Question check" }),
         brief: B.ours(B.vetUserQuestions({ goal, summary, questions: raw })),
         returns: Shape.Vetted, timeout: "5 minutes",
       });
@@ -401,7 +402,7 @@ const swarm = Effect.fn(function* (payload, run) {
    * One writing job: agent works in its own copy, code checks it, one retry, then a stronger model. `early`: other work is
    * still coming that it may be waiting for, so a blocked one comes back at once instead of going to a second model on the same files.
    */
-  const job = Effect.fn(function* (name, { lane = "council", brief, wide = brief, target, difficulty, wanted, label, files = [], checks = {}, tell, from = [], early = false }) {
+  const job = Effect.fn(function* (name, { lane = "council", brief, wide = brief, target, difficulty, wanted, label, files = [], checks = {}, tell, from = [], early = false, weigh }) {
     /** Checks what the agent made and merges it when it is fine. `dead` means that asking the same agent again is no use. */
     const accept = async (turn, first, known) => {
       if (turn.outcome !== "done") return { ok: false, problem: turn.reason, dead: true };
@@ -446,21 +447,23 @@ const swarm = Effect.fn(function* (payload, run) {
     let problem = "", tried = [], fair = [];
     for (const [round, level] of [difficulty, "hard"].entries()) {
       const route = routeWorker(level, files, round);
+      // After a failure only what the job hangs on still counts: strength decides then, not price or speed.
+      const needs = round && weigh ? { focus: weigh.focus } : weigh;
       // Tiny, isolated easy tasks go to fast cheap workers; medium/hard/broad tasks go straight to frontier models on low/medium reasoning.
       let m = yield* pick(`${name} ${round}`, route.role, {
-        difficulty: level, wanted: round ? undefined : wanted, exclude: tried, optional: true, need: route.need, ...(route.effort && { effort: route.effort }),
+        difficulty: level, wanted: round ? undefined : wanted, exclude: tried, optional: true, need: route.need, ...(route.effort && { effort: route.effort }), weigh: needs,
       });
       // Fall back to worker pool if no manager/frontier model is available in this setup (e.g. worker-only configs).
       if (!m && route.role === "manager" && round === 0) {
         m = yield* pick(`${name} ${round} worker`, "worker", {
-          difficulty: level, wanted, exclude: tried, optional: true, need: route.need,
+          difficulty: level, wanted, exclude: tried, optional: true, need: route.need, weigh: needs,
         });
       }
       if (!m) break;
       const usedRole = m.role === "manager" ? "manager" : "worker";
       tried = [...tried, m.id];
       const why = round ? `The first try failed, so a stronger model took over. ${m.why}` : m.why;
-      let event = { type: "job", job: name, lane, label, model: m.id, difficulty: level, why };
+      let event = { type: "job", job: name, lane, label, model: m.id, difficulty: level, why, ...(m.speed && { speed: m.speed }) };
       // Messages are read here, inside a step, so a replay sees the same ones.
       const { t0, news, heard, book, near, cmds, titles, cards, preloaded } = yield* code(`clock ${name} ${round}`, async () => {
         log({ ...event, step: `${name} ${round}`, state: "working", text: "", plain: `Working on: ${label}.` });
@@ -478,7 +481,7 @@ const swarm = Effect.fn(function* (payload, run) {
       // Whoever takes over after a failure gets the whole contract: what was left out may have been what was missing.
       const full = (round ? wide : brief) + B.targetFiles(preloaded) + B.gate(cmds) + B.exists(near) + standing("work", `${name} ${round}`, "Worker") + cards + B.notebook(book) + B.shelf(titles) + B.news(news) + B.told(heard) + before;
       const see = (anew) => ({
-        role: usedRole, label, anew, from: target.branch, pick: { difficulty: level, need: route.need, ...(route.effort && { effort: route.effort }) },
+        role: usedRole, label, anew, from: target.branch, pick: { difficulty: level, need: route.need, weigh: needs, ...(route.effort && { effort: route.effort }) },
         mark: (by, step, thread, plain) => log({ ...event, model: by.id, step, thread, state: "working", text: "", plain: `${label}: ${plain}` }),
       });
       let turn = yield* turnOf(`${name} ${round}`, m, {
@@ -535,6 +538,7 @@ const swarm = Effect.fn(function* (payload, run) {
 
   // ===== 1. Questions: the Questioner questions the job, and the Dispatcher sizes it. The council drafts the plan meanwhile =====
 
+  const askModels = `node "${KIT}" --run ${id} models`;
   const modes = config.council, elsewhere = `node "${KIT}" --run ${id} elsewhere`;
   // The project's own checks run meanwhile, to learn what is already broken: { check: names of what fails, or null }. Nobody
   // waits for them before they need them: the plan doesn't, only a builder's finished work and the gates do.
@@ -577,11 +581,18 @@ const swarm = Effect.fn(function* (payload, run) {
   const dispatch = Effect.gen(function* () {
     const set = config.size !== "auto", auto = isAuto(config);
     const quick = config.size === "small" && !auto, facts = quick ? [] : yield* code("sketch", () => sketch(main.dir, goal));
-    const d = quick ? {} : yield* read("dispatcher", "manager", "Dispatcher", B.dispatcher(goal, config.mode === "plan", facts), Shape.Dispatch, {
+    const d = quick ? {} : yield* read("dispatcher", "worker", "Dispatcher", B.dispatcher(goal, config.mode === "plan", facts), Shape.Dispatch, {
       need: "quick", effort: "medium", timeout: "5 minutes", say: (v) => `${{ small: "A small job", normal: "A normal job", large: "A big job" }[v.size]}. ${v.why}`,
     });
     const level = d.value?.reasoning ?? "high";
-    config = withLevel(config, level);
+    const weigh = weighOf(d.value?.weigh);
+    config = { ...withLevel(config, level), ...(weigh && { weigh }) };
+    if (d.value && d.thread) sizer = d;
+    // What the job hangs on can make another AI the Lead. Whoever has to think differently from the Lead goes by that one.
+    if (weigh?.focus.length && (auto || config.mode !== "plan")) {
+      const now = yield* code("who leads this job", async () => choose(await ranked(config, "council"))?.family ?? null);
+      others.splice(0, others.length, ...(now ? [now] : []));
+    }
     const why = set ? "You set the size." : d.value?.why ?? "Nobody could size it, so it is treated as normal.";
     const size = set ? config.size : d.value?.size ?? "normal", search = size !== "small" && d.value?.search !== false;
     return { size, search, why: `${why}${auto ? ` Reasoning level: ${level}.` : ""}${size !== "small" && !search ? " There is nothing to look up, so no Scout." : ""}` };
@@ -615,7 +626,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const draft = (found) => read("lead", "council", "Lead", B.lead({
       goal, size, left: start.left.map((x) => x.text), found: found?.map((f) => `${f.what} (${f.where}): ${f.effect}`),
       checks: start.checks, missing: start.missing, menu: menus.manager, straight, ask: config.ask,
-    }) + B.workerMenus(menus), Shape.Plan);
+    }) + B.workerMenus(menus, askModels), Shape.Plan);
 
     if (!search) return { menus, lead: yield* draft([]) };
     // With a debate, the Lead settles the plan once more and hears then what the Scout found. Without one, it has to wait for that.
@@ -775,7 +786,7 @@ const swarm = Effect.fn(function* (payload, run) {
         go: () => go(Effect.void),
       }));
       const r = yield* job(`${l.id} ${kind}${t.key}`, {
-        lane: l.id, label: t.title, files: t.files, difficulty: t.difficulty, wanted: t.model, target, wide: B.worker({ goal, task: t, contract: { text: contract, rest: [] }, way }),
+        lane: l.id, label: t.title, files: t.files, difficulty: t.difficulty, wanted: t.model, weigh: t.weigh, target, wide: B.worker({ goal, task: t, contract: { text: contract, rest: [] }, way }),
         brief: B.worker({ goal, task: t, contract: forJob(contract, t, tasks.filter((x) => t.needs.includes(x.key ?? x.id)).flatMap((x) => x.files)), way }) + WITHOUT(t.needs.flatMap((n) => missing.get(n) ?? [])),
         tell: (text) => post(l, [{ to: "all", text }]), early: early(t),
       });
@@ -787,13 +798,16 @@ const swarm = Effect.fn(function* (payload, run) {
     return [...results, ...tasks.slice(8).map((t) => ({ id: t.id, ok: false, label: t.title, problem: "Not started: one part takes at most 8 jobs" }))];
   });
 
-  /** One part: its manager splits it unless the Lead already did, a team builds it, and the manager checks it once. */
+  /**
+   * One part: its manager splits it unless the Lead already did, a team builds it, and a manager who split it checks it once. Nobody is hired
+   * just to check: they would read everything the reviewer reads right after. Nor is a build's only part checked, for the same reason.
+   */
   const lane = Effect.fn(function* (l) {
     const target = yield* code(`branch ${l.id}`, async () => ({ ...await R.branch(root, id, l.id, main.branch), since: Date.now() }));
     const who = `${l.title} manager`, others = lanes.filter((x) => x.id !== l.id).map((x) => `${x.id} (${x.title}): ${x.goal}`);
     let tasks = l.tasks, boss = null;
     if (!tasks.length) {
-      const brief = B.manager({ goal, contract, lane: l, others, way, menus: B.workerMenus(menus) });
+      const brief = B.manager({ goal, contract, lane: l, others, way, menus: B.workerMenus(menus, askModels) });
       boss = yield* read(`manager ${l.id}`, "manager", who, brief, Shape.Split, { wanted: l.manager });
       tasks = boss.value?.tasks ?? [];
       if (!tasks.length) return { target, results: [{ ok: false, label: l.title, problem: boss.reason ?? "The manager returned no tasks" }] };
@@ -802,15 +816,14 @@ const swarm = Effect.fn(function* (payload, run) {
       yield* logPlan(l.id, `The ${l.title} manager split the work into ${count(tasks.length, "job")}.`);
     }
     const results = yield* team(l, target, tasks);
-    if (size === "small" || straight || !config.laneReview || without("manager check") || !results.some((r) => r.ok)) return { target, results };
+    if (size === "small" || straight || lanes.length < 2 || !boss?.thread || !config.laneReview || without("manager check") || !results.some((r) => r.ok)) return { target, results };
 
     // The manager checks its part once and may order one round of fixes.
     const news = yield* code(`news ${l.id}`, async () => board(id, l.id));
-    const after = boss?.thread ? boss : undefined;
     const c = yield* read(`lane check ${l.id}`, "manager", who, B.laneCheck({
-      goal, lane: l, contract, base: main.branch, branch: target.branch, news, others, fresh: !after, menus: B.workerMenus(menus),
+      base: main.branch, branch: target.branch, news,
       failed: results.filter((r) => !r.ok).map((r) => `${r.id} (${r.label}): ${clip(r.problem)}`),
-    }), Shape.Checked, { after, wanted: l.manager });
+    }), Shape.Checked, { after: boss });
     yield* code(`post check ${l.id}`, async () => post(l, c.value?.posts));
     const fixes = (c.value?.fixes ?? []).slice(0, 3);
     fixesOf[l.id] = fixes;
@@ -1002,6 +1015,8 @@ const swarm = Effect.fn(function* (payload, run) {
   // ===== 5. Check: the project's checks plus the hidden tests. A judge decides whether the code or a test is wrong =====
 
   const extra = evil.ok ? [{ name: "harsh tests", cmd: evil.command }] : [];
+  /** The Judge of each copy: the same one every round, who has read the contract and the tests already. */
+  const judges = new Map();
   /** The gate before this one in each copy, for what it already proved about the same work. */
   const lastGate = new Map();
   /**
@@ -1048,9 +1063,11 @@ const swarm = Effect.fn(function* (payload, run) {
     const tried = [], doubts = [], history = [snapshot(g)]; // `doubts`: what a fixer says isn't wrong in the work. Only the Judge can drop a test
     let stopReason = "";
     for (let n = 1; !g.ok && n <= ROUNDS && !stopReason; n++) {
-      const brief = B.judge({ goal, contract, acceptance, log: g.problem, dropped, doubts });
-      const j = yield* read(`judge ${name}${n}`, "reviewer", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family], like: "manager", redo: B.judgeAgain });
+      const same = judges.get(at.dir);
+      const brief = same ? B.judgeNext({ log: g.problem, branch: at.branch, dropped, doubts }) : B.judge({ goal, contract, acceptance, log: g.problem, branch: at === main ? "" : at.branch, dropped, doubts });
+      const j = yield* read(`judge ${name}${n}`, "reviewer", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family], like: "manager", redo: B.judgeAgain, after: same });
       if (!j.value) break;
+      if (j.thread) judges.set(at.dir, j);
       const wrong = j.value.wrongTests.filter((w) => w.file.startsWith(R.EVIL + "/"));
       dropped.push(...wrong);
       yield* code(`note judge ${name}${n}`, async () =>
@@ -1228,7 +1245,7 @@ const swarm = Effect.fn(function* (payload, run) {
   if (ruler && !g.ok) unproven.push("Nobody tried to improve the score, because the checks don't pass yet.");
   const scored = ruler && g.ok ? yield* beatScore(ruler) : null;
 
-  // ===== 7. Review: someone who didn't build it looks for mistakes. One reviewer is enough for a small job =====
+  // ===== 7. Review: someone who didn't build it looks for mistakes. One reviewer is enough, except for a large job =====
 
   /** What plain code noticed and only a reader can judge: edited tests, promises no test covers, lines no test notices. */
   const shaky = () => [...new Set((g.raw ?? []).flatMap((r) => r.flaky ?? []))];
@@ -1309,8 +1326,8 @@ const swarm = Effect.fn(function* (payload, run) {
     const watch = yield* code("watch list", watchList);
     if (watch.length) notes.push(`Pointed out to the reviewers: ${watch.map((w) => clip(w, 160)).join("; ")}`);
 
-    // Two reviewers come from different families.
-    const alone = size === "small" || straight, avoid = alone ? [lead.m.family] : [];
+    // Two reviewers come from different families. They read the same work, so only a large job pays for the second.
+    const alone = size !== "large" || straight, avoid = alone ? [lead.m.family] : [];
     const ctx = { goal, answers, contract, acceptance, watch, base: start.base, alone, board: yield* code("news review", async () => board(id)) };
     const r1 = yield* pick("reviewer family", "reviewer", { avoid });
     const panel = yield* Effect.all([

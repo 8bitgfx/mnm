@@ -30,7 +30,7 @@ The full panel is built in the background for about 10 minutes; the quick one wo
 - A build lands on the branch `mnm/<run>/main`. Nothing is merged or pushed; that is the user's call.
 - The panel starts MnM by itself when T3 Code opens. If it stays asleep: `npx -y github:8bitgfx/mnm swarm ui --background`, and `~/.mnm/server.log` says why it stopped.
 - A helper tool is missing or broken: `npx -y github:8bitgfx/mnm swarm tools` downloads them again.
-- Which models it would pick, and why: `npx -y github:8bitgfx/mnm swarm models`.
+- Which models it would pick, and why: `npx -y github:8bitgfx/mnm swarm models`. For one kind of job: `models --for hard --smart 5 --cheap 2 --focus coding`. New scores now: `models --refresh`.
 - How it works and every option: [docs/SWARM.md](docs/SWARM.md). Events and the server: [docs/SWARM-API.md](docs/SWARM-API.md).
 
 ## Changing this repo

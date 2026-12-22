@@ -1,4 +1,4 @@
-// What we know about each model: public benchmarks (refreshed daily, several sources) and our own record of jobs passed.
+// What we know about each model: public benchmarks (fetched once a week or when asked, several sources) and our own record of jobs passed.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -7,7 +7,7 @@ import { mergeRows, parseAA, parseArena, parseOpenRouter, parseVectara } from ".
 import { home } from "./config.mjs";
 import { jsonLines, readJson, readText } from "./files.mjs";
 
-const DAY = 86400000, HOUR = 3600000;
+const DAY = 86400000, HOUR = 3600000, WEEK = 7 * DAY;
 const benchFile = () => path.join(home(), "benchmarks.json");
 const recordFile = () => path.join(home(), "scoreboard.jsonl");
 
@@ -101,9 +101,9 @@ const cached = () => readJson(benchFile())?.sources ?? {};
 
 /**
  * Merged benchmark rows from every source that answers. Never throws: a source that fails keeps its last good copy,
- * and with nothing at all the swarm still runs on its own record. Each source is fetched at most once a day.
+ * and with nothing at all the swarm still runs on its own record. Each source is fetched once a week, or now with `fresh`.
  */
-export async function loadBenchmarks({ key, keys = {}, fetcher = fetch, now = Date.now(), sources = SOURCES } = {}) {
+export async function loadBenchmarks({ key, keys = {}, fetcher = fetch, now = Date.now(), sources = SOURCES, fresh = false } = {}) {
   const cache = cached();
   const load = async (url, headers) => {
     const r = await fetcher(url, { headers, signal: AbortSignal.timeout(20000) });
@@ -115,8 +115,8 @@ export async function loadBenchmarks({ key, keys = {}, fetcher = fetch, now = Da
   let changed = false;
   await Promise.all(sources.map(async (s) => {
     const c = cache[s.id];
-    if (c && now - c.at < DAY) return;
-    if (c && now - (c.tried ?? 0) < HOUR) return; // failed lately: do not hammer it
+    if (c && !fresh && now - c.at < WEEK) return;
+    if (c && !fresh && now - (c.tried ?? 0) < HOUR) return; // failed lately: do not hammer it
     const k = s.key ? (s.id === "aa" ? key : keys[s.key]) ?? vaultKey(s.key) : null;
     if (s.key && !k) return;
     try {
@@ -134,10 +134,30 @@ export async function loadBenchmarks({ key, keys = {}, fetcher = fetch, now = Da
       fs.writeFileSync(benchFile(), JSON.stringify({ sources: cache }));
     } catch {}
   }
+  return mergedOf(cache, sources);
+}
+const mergedOf = (cache, sources = SOURCES) => {
   const merged = {};
   for (const s of sources) if (cache[s.id]) mergeRows(merged, cache[s.id].rows);
   return merged;
+};
+
+let kept = { stamp: "", rows: null }, refreshing = null;
+/**
+ * The same rows for whoever picks a model in the middle of work: from the copy on this computer, so a pick takes milliseconds and
+ * needs no network. A copy older than a week is renewed meanwhile, for the next pick. Only the very first time does anybody wait.
+ */
+export async function benchmarks(options = {}) {
+  const stat = fs.statSync(benchFile(), { throwIfNoEntry: false }), sources = cached(), now = options.now ?? Date.now();
+  if (!Object.values(sources).some((s) => Object.keys(s.rows ?? {}).length)) return loadBenchmarks(options);
+  const stamp = `${benchFile()} ${stat.mtimeMs} ${stat.size}`;
+  if (kept.stamp !== stamp) kept = { stamp, rows: mergedOf(sources) };
+  if (Object.values(sources).some((s) => now - s.at >= WEEK)) refreshing ??= loadBenchmarks(options).catch(() => {}).finally(() => (refreshing = null));
+  return kept.rows;
 }
+
+/** When each source last answered: { id: ms }. */
+export const benchmarksAt = () => Object.fromEntries(Object.entries(cached()).filter(([, s]) => s.at > 0).map(([id, s]) => [id, s.at]));
 
 /** Credit lines for the sources that have data right now. */
 export function credits() {

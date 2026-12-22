@@ -65,8 +65,8 @@ test("a message reaches the other part before its next job, and a job starts as 
   const lane = (id, tasks) => ({ id, title: id, goal: id, manager: "", tasks });
   const { out, t3, events } = await swarm({
     ...sized("normal"),
-    lead: () => ({ summary: "Two.", contract: "c", acceptance: [], lanes: [lane("x", []), lane("y", [task("first"), task("slow"), task("next", { needs: ["first"] })])] }),
-    manager: () => ({ tasks: [task("add")], posts: [{ to: "2-y", text: `add now takes three numbers. ${"And this too. ".repeat(60)}The last one is optional` }] }),
+    lead: () => ({ summary: "Two.", contract: "c", acceptance: [], lanes: [lane("x", []), lane("y", [])] }),
+    manager: ({ name }) => (name.endsWith("y") ? { tasks: [task("first"), task("slow"), task("next", { needs: ["first"] })] } : { tasks: [task("add")], posts: [{ to: "2-y", text: `add now takes three numbers. ${"And this too. ".repeat(60)}The last one is optional` }] }),
     "1-x": ({ dir }) => { posted(); return file(dir, "add"); },
     "2-y first 0": async ({ dir }) => { await post; return file(dir, "first"); },
     // Would wait forever if "next" had to wait for the whole wave.
@@ -79,6 +79,17 @@ test("a message reaches the other part before its next job, and a job starts as 
   assert.match(t3.seen.find((s) => s.name === "2-y next 0").brief, /x manager: add now takes three numbers[^\n]*The last one is optional/);
   assert.ok(events.some((e) => e.type === "debate" && e.from === "x manager" && e.to === "y manager"));
   assert.equal(t3.seen.find((s) => s.name === "lane check 1-x").thread, "manager 1-x");
+});
+
+test("nobody reads the same work twice: a part the Lead split has no manager to check it, and one reviewer looks for bugs and promises", async () => {
+  const lane = (id, f) => ({ id, title: id, goal: id, manager: "", tasks: [task(f)] });
+  const { out, t3, names } = await swarm({
+    ...sized("normal"), lead: () => ({ summary: "Two.", contract: "c", acceptance: ["add(2, 3) is 5"], lanes: [lane("x", "add"), lane("y", "more")] }),
+    "2-y": ({ dir }) => { write(dir, "src/more.js", "export const more = 1;\n"); return { worktree: dir, summary: "ok" }; },
+  });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.deepEqual(names.filter((n) => /^(manager|lane check|referee)/.test(n)), []);
+  assert.match(t3.seen.find((s) => s.name === "reviewer").brief, /# Promised\n- add\(2, 3\) is 5[\s\S]*parts stubbed or faked/);
 });
 
 test("work that was there already counts as done, but only when the agent says how it knows", async () => {
@@ -96,9 +107,9 @@ test("the Lead can choose how the team works and leave out what proves nothing, 
   const lead = () => ({ ...plan, way, leave: [{ step: "hidden tests", why: "It is only a text." }, { step: "manager check", why: "One file." }] });
   const { out, t3, names, dir } = await swarm({ ...sized("normal"), lead });
   assert.equal(out.ok, true, JSON.stringify(out));
-  assert.ok(!names.includes("breaker") && !names.some((n) => n.startsWith("lane check")) && names.includes("reviewer") && names.includes("referee"));
+  assert.ok(!names.includes("breaker") && !names.some((n) => n.startsWith("lane check")) && names.includes("reviewer") && !names.includes("referee"));
   assert.match(t3.seen.find((s) => s.name === "1-core add 0").brief, /One script writes every converter/);
-  assert.match(t3.seen.find((s) => s.name === "referee").brief, /Nobody wrote hidden tests, because the Lead said: It is only a text/);
+  assert.match(t3.seen.find((s) => s.name === "reviewer").brief, /Nobody wrote hidden tests, because the Lead said: It is only a text/);
   assert.match(out.notes.join("\n"), /Nobody wrote hidden tests, because the Lead said: It is only a text/);
   const next = await swarm(sized("small"), {}, { dir });
   assert.match(next.t3.seen.find((s) => s.name === "lead").brief, /A way of working that passed every check: One script/);
@@ -123,4 +134,17 @@ test("a test that breaks next to one that was already failing is not excused", a
   const { out, t3 } = await swarm({ "1-core": ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); write(dir, "src/a.js", `export const a = ${tries++ ? 1 : 2};\n`); return { worktree: dir, summary: "done" }; } }, {}, { dir });
   assert.match(t3.seen.find((s) => s.name === "1-core add 0 again").brief, /new since this work started:\na is one/);
   assert.equal(out.ok, true, JSON.stringify(out));
+});
+
+test("what the Dispatcher says a run needs, and the Lead a job, decides who gets the work", async () => {
+  const lead = script()({ name: "lead" }), weigh = { smart: 5, fast: 1, cheap: 1, focus: ["coding"] };
+  const by = async (job) => {
+    const { out, t3, events } = await swarm({ dispatcher: () => ({ size: "small", why: "x", reasoning: "high", weigh: { cheap: 5, focus: ["reasoning"] } }), lead: () => ({ ...lead, lanes: [{ ...lead.lanes[0], tasks: [task("add", job)] }] }) }, {}, { replay: true });
+    assert.equal(out.ok, true, JSON.stringify(out));
+    assert.match(t3.seen.find((s) => s.name === "lead").brief, /models --for medium --smart 5/);
+    assert.deepEqual(events.find((e) => e.who === "Dispatcher" && e.type === "said").text.weigh, { cheap: 5, focus: ["reasoning"] });
+    return t3.seen.find((s) => s.name === "1-core add 0").model.model;
+  };
+  assert.equal(await by({}), "deepseek-flash-free");
+  assert.notEqual(await by({ weigh }), "deepseek-flash-free");
 });

@@ -30,7 +30,7 @@ test("a build leaves its plan, finds, work and mistakes with how they ended, lin
   assert.match(N.fullText(dir, N.all(dir).find((n) => n.id === plan.id)), /Promised\n- add\(2, 3\) is 5\n\nContract\nsrc\/add\.js exports add/);
   assert.ok(!events.some((e) => e.type === "library"));
 
-  const { t3 } = await swarm({ ...sized("normal"), lead: lead("Subtract negative numbers", "Subtracts.") }, {}, { dir, payload: { goal: "Make add work for negative numbers with fractions" } }), brief = briefs(t3), next = overview(dir)[0].run;
+  const { t3 } = await swarm({ ...sized("large"), lead: lead("Subtract negative numbers", "Subtracts.") }, {}, { dir, payload: { goal: "Make add work for negative numbers with fractions" } }), brief = briefs(t3), next = overview(dir)[0].run;
   assert.match(brief("lead"), /# In the library about this \(titles only[^\n]*\n(- n_[^\n]*\n?){1,4}/);
   assert.match(brief("lead"), new RegExp(`- ${plan.id}: Adds negative numbers with one function\\. \\(a plan, `));
   assert.doesNotMatch(brief("lead").split("# In the library")[1], /with fractions/, "its own goal is no news");

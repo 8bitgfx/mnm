@@ -18,6 +18,9 @@ test("checks that keep failing are repaired another way, told what was tried, as
   assert.match(brief("repair build2 0"), /Already tried[\s\S]*add is a \+ b \+ 1 Afterwards the same things failed[\s\S]*Find another way[\s\S]*Never make a check easier/);
   assert.doesNotMatch(brief("judge build2"), /Already tried/); // the Judge only says who is wrong
   assert.match(brief("judge build1"), /What the user wants[\s\S]*Add numbers/);
+  // The same Judge goes on, on the repaired work, and isn't told the contract again.
+  assert.equal(t3.seen.find((s) => s.name === "judge build2").thread, "judge build1");
+  assert.match(brief("judge build2"), /git checkout -q --detach mnm\//); assert.doesNotMatch(brief("judge build2"), /# Contract/);
 });
 
 test("two repairs that change nothing are enough, and then it says so instead of claiming success", async () => {

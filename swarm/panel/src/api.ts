@@ -49,6 +49,7 @@ export const api = {
   run: (base: string, id: string) =>
     call<{ id: string; events: SwarmEvent[] }>(base, `/api/runs/${enc(id)}`),
   models: (base: string) => call<ModelsResponse>(base, "/api/models"),
+  refreshScores: (base: string) => call<ModelsResponse>(base, "/api/models/refresh", { method: "POST", ...json({}) }),
   config: (base: string) => call<SwarmConfig>(base, "/api/config"),
   saveConfig: (base: string, partial: unknown) =>
     call<SwarmConfig>(base, "/api/config", { method: "PUT", ...json(partial) }),

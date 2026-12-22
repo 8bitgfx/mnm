@@ -10,7 +10,9 @@ const talk = (fields) => S.Struct({ ...fields, plain: maybe(Text) });
 // ---- The council ----
 
 const Stance = S.Literals(["agree", "dispute", "refine"]);
-export const Dispatch = S.Struct({ size: S.Literals(["small", "normal", "large"]), why: Text, search: maybe(S.Boolean), reasoning: S.Literals(["low", "medium", "high", "max"]) });
+/** What a model for some work should be like: 1 to 5 each, 3 is normal. weighOf in router.mjs makes it safe. */
+const Weigh = S.Struct({ smart: maybe(S.Number), fast: maybe(S.Number), cheap: maybe(S.Number), focus: maybe(list(Text)) });
+export const Dispatch = S.Struct({ weigh: maybe(Weigh), size: S.Literals(["small", "normal", "large"]), why: Text, search: maybe(S.Boolean), reasoning: S.Literals(["low", "medium", "high", "max"]) });
 /** One turn of the Questioner: his next question, or the end of the talk. */
 export const Ask = talk({ tests: maybe(Text), question: maybe(Text), where: maybe(Text), weak: maybe(Text) });
 /** One optional preference or feedback question for the user, with plain context. */
@@ -27,7 +29,7 @@ export const Found = talk({
 
 const Task = S.Struct({
   id: Text, title: Text, instructions: Text, files: list(Text), needs: list(Text),
-  difficulty: S.Literals(["easy", "medium", "hard"]), model: Text,
+  difficulty: S.Literals(["easy", "medium", "hard"]), model: Text, weigh: maybe(Weigh),
 });
 const planned = {
   summary: Text, contract: Text, acceptance: list(Text), already: maybe(Text),

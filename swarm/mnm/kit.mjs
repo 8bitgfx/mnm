@@ -6,7 +6,7 @@ import { capCommand } from "./cap.mjs";
 import { card } from "./cards.mjs";
 import { cite } from "./cite.mjs";
 import * as C from "./code.mjs";
-import { home } from "./config.mjs";
+import { home, loadConfig, merge } from "./config.mjs";
 import { sections } from "./contract.mjs";
 import { docs } from "./docs.mjs";
 import { elsewhere } from "./elsewhere.mjs";
@@ -16,6 +16,7 @@ import { reading } from "./reading.mjs";
 import { blobs } from "./repo.mjs";
 import { note, runFile } from "./runs.mjs";
 import { git, sh } from "./shell.mjs";
+import * as S from "./shortlist.mjs";
 import { inTurn } from "./slots.mjs";
 import { matches, outline, seek, squeeze } from "./squeeze.mjs";
 import { ready, use } from "./tools.mjs";
@@ -34,6 +35,8 @@ kit check [base]           lint and only the tests that reach your change, as Mn
 kit run -- <command>       waits its turn, caps runner workers, and shows only what failed; the full output is kept. --about "<words>" before the --: shows the lines that fit instead
 kit log <id> [words]       that output again: the lines that fit these words best, or all of it
 kit docs <package> <question>  how the installed version of a library works
+kit ${S.USAGE}
+                           the five best models for a job, by what it needs, with their numbers
 kit cite <paper>           does it exist, and was it retracted (title, DOI or arXiv id)
 kit mnm "<what happened>"   notes a problem with MnM itself: [--did "<...>"] [--expected "<...>"] [--wish]`;
 
@@ -159,6 +162,13 @@ const COMMANDS = {
   },
 
   docs: async ([pkg, ...question]) => console.log(await docs(process.cwd(), pkg, question.join(" "))),
+
+  /** With the settings of this run and what its Dispatcher said it needs, so that it shows whom the run would really take. */
+  async models(words) {
+    const events = run ? jsonLines(readText(runFile(run))) : [], sized = events.findLast((e) => e.type === "said" && e.who === "Dispatcher" && e.ok);
+    const config = merge(loadConfig(), events.find((e) => e.type === "start")?.options);
+    console.log(await S.shortlist({ ...S.parse(words), config: { ...config, weigh: sized?.text?.weigh } }));
+  },
   cite: async (words) => console.log(await cite(words.join(" "))),
 
   async mnm(words) {

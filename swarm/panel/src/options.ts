@@ -1,6 +1,6 @@
 // What can be chosen in Settings, and what a tap does to the saved lists. No components here.
 import { modelName } from "./brands";
-import type { Contribute, RunOptions, SwarmConfig } from "./types";
+import type { Contribute, RunOptions, Speed, SwarmConfig } from "./types";
 
 /** What an info button shows: a sentence, then what each choice means. */
 export type Info = { text: string; choices?: ReadonlyArray<readonly [string, string]> };
@@ -22,7 +22,7 @@ export const PARTS: ReadonlyArray<Part> = [
   { name: "Question the plan", says: "The Questioner tests the plan before the work starts", info: { text: "The Questioner questions the Lead's plan and claims with the Socratic method, before any work starts." }, get: (c) => c.council?.debate, set: (debate) => ({ council: { debate } }) },
   { name: "Wildcard", says: "Tries the bold alternative the safe plan passed over", recommended: true, info: { text: "Recommended. One more AI proposes the bold alternative the safe plan passed over, and in a build tries it. Plain code and tests decide whether it wins; when both pass, both are kept to compare." }, get: (c) => c.wildcard, set: (wildcard) => ({ wildcard }) },
   { name: "Hidden tests", says: "Another AI writes tests the builders never see", onlyBuild: true, info: { text: "A model from another company writes tests the workers never see, and runs them on the finished work." }, get: (c) => c.harshTests, set: (harshTests) => ({ harshTests }) },
-  { name: "Check each part", says: "Managers look over their workers' work", onlyBuild: true, info: { text: "Each manager reads its workers' work and can order one round of fixes." }, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
+  { name: "Check each part", says: "Managers look over their workers' work", onlyBuild: true, info: { text: "In a build with several parts, a manager who split one reads its workers' work and can order one round of fixes. Parts the Lead split itself go straight to the final review." }, get: (c) => c.laneReview, set: (laneReview) => ({ laneReview }) },
   { name: "Final review", says: "AIs that didn't plan it look for mistakes", onlyBuild: true, info: { text: "Models that didn't plan it read the finished work and report mistakes, which get fixed." }, get: (c) => c.review, set: (review) => ({ review }) },
 ];
 // "Optimize score" (config `improve`) has no switch here: it only does something when the goal is a number, and then it is wanted. `--off score` still turns it off for one job.
@@ -78,6 +78,15 @@ export const picksNote = (role: string, usable: ReadonlyArray<{ readonly id: str
 };
 export const SIMPLE_INFO: Info = { text: "A small AI says in a few plain sentences what came out, and chats answer the same way. The full answer stays one tap away. A few cents a job." };
 export const SHOW_INFO: Info = { text: "After a job, and after its long steps, MnM writes a short report: mostly pictures of what changed and why. Open it here, or ask your agent for it. At most one small AI call a job." };
+export const SCORES_INFO: Info = { text: "MnM ranks your models by public test scores and by how they did on your own jobs. It keeps the scores on this computer and renews them once a week, so picking a model needs no network and costs nothing. Scores: Artificial Analysis, LMArena and Vectara." };
+
+/** Slowest first, as in config.mjs. */
+export const SPEEDS: ReadonlyArray<Speed> = ["off", "fast", "superfast", "ultrafast"];
+const SPEED_NAMES: Record<Speed, string> = { off: "Off", fast: "Fast", superfast: "Superfast", ultrafast: "Ultrafast" };
+export const speedChoices = (speeds: ReadonlyArray<Speed>) => (["off", ...speeds.filter((s) => s !== "off")] as Speed[]).map((s) => ({ name: SPEED_NAMES[s], value: s }));
+/** The fastest of `there` that a limit allows. */
+export const capOf = (limit: Speed, there: ReadonlyArray<Speed>): Speed => SPEEDS.findLast((s) => there.includes(s) && SPEEDS.indexOf(s) <= SPEEDS.indexOf(limit)) ?? "off";
+export const FASTER_INFO = "The same AI, answering sooner for more money. Off until you allow it here. Claude bills its fast mode as extra usage credits, on top of your plan. MnM leaves it out when little of a limit is left.";
 export const FREE_INFO: Info = { text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." };
 export const UPDATE_INFO: Info = { text: "A new version that passes its tests installs itself between jobs. If it fails, yours stays." };
 

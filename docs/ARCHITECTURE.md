@@ -12,7 +12,10 @@ Around it: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli
 | what the simple version of an outcome says | `explain` in `swarm/mnm/briefs.mjs`, its shape in `schemas.mjs`; `swarm/mnm/explain.mjs` runs it |
 | what a run cost, and how that is counted | `swarm/mnm/spend.mjs` |
 | the order of a run | `swarm/mnm-swarm.ts`, search for `=====` |
-| how a model is picked | `swarm/mnm/router.mjs` (`WEIGHTS`: strength, speed and price by role; `SHARE`: quota left and spreading a run's work; `reason`: the one line `swarm models` prints); its data comes from `scores.mjs`, `benchmarks.mjs`, `providers.mjs` |
+| how a model is picked | `swarm/mnm/router.mjs` (`WEIGHTS`: strength, speed and price by role; `weighOf` and `weightsFor`: what one job needs; `SHARE`: quota left and spreading a run's work; `reason`: the one line `swarm models` prints); its data comes from `scores.mjs`, `benchmarks.mjs`, `providers.mjs` |
+| the five best models for one job, as an agent or the user asks for them | `swarm/mnm/shortlist.mjs` (`kit models`, `swarm models --for`); what a job can hang on is `FOCUS` in `benchmarks.mjs` |
+| faster modes and their limits | `speedCap` in `swarm/mnm/config.mjs`; what T3 Code offers: `speedsOf` in `providers.mjs`; in the panel: `Faster.tsx` |
+| how often scores are fetched | `loadBenchmarks` (fetches) and `benchmarks` (reads the copy, for a pick) in `swarm/mnm/scores.mjs`; the button: `Scores.tsx` |
 | whether a run can start, and what it says if not | `swarm/mnm/able.mjs` for the AIs, `startable` in `swarm/mnm/repo.mjs` for the folder |
 | when a run waits, goes on or gives up | `swarm/mnm/persist.mjs` decides; `turnOf` and `pick` in `swarm/mnm-swarm.ts` act inside a run, `watch.mjs` from the server |
 | what counts as a rule of the user's | `swarm/mnm/rules.mjs` |
@@ -78,9 +81,9 @@ swarm/
 | The library | `librarian` (a cheap model sums up long files and sorts notes, part of the workflow), `cards` (picks the files, checks and keeps the cards), `topics` (what is known, by subject), `research` (what an older MnM wrote in a project's `.mnm/memory.jsonl`, read only), `library` (finding, reading and suggesting, for agents and the panel), `shelf` (the word index and the ranking), `reading` (who was told or opened what), `thread` (what an agent wrote, opened and changed, from T3 Code's data) |
 | One claim | `check` (`mnm swarm check`: two cheap looks, a strong model when they don't settle it), `material` (the files it looks at, as text and as a copy, never a secret), `sandbox` (runs a script an AI wrote where it can't do harm), `direct` (asks a model through its own program, without T3 Code), `underway` (ends and tidies all that at Ctrl-C) |
 | Checking | `gates` (the project's checks), `venv` (a project's own Python, also in a copy), `narrow` (runs only the test files that reach a change, or that just failed), `slots` (whose turn it is, across all jobs), `halt` (ends the commands of a run that was stopped), `cap` (how many workers a check's test runner may start), `hints` (what reviewers should look at), `mutate` (do the tests notice?), `measure` (beating a score) |
-| Models | `router` (picks), `providers` (what is usable, quota), `local` (models on the user's own computer), `scores` and `benchmarks` (how good) |
+| Models | `router` (picks), `shortlist` (the best five for whoever asks), `providers` (what is usable, quota), `local` (models on the user's own computer), `scores` and `benchmarks` (how good) |
 | Improving MnM | `improve` (the list of problems and wishes, and which of them are the same), `privacy` (the gate before anything becomes public), `scrub` (keys and folders out of a text) |
-| The user's agent | `mention` (the prompt hook: the first time a chat names MnM, load the skill), `hookup` (puts that hook and `/mnm` in, and takes them out) |
+| The user's agent | `extras` (installs Workmaxxing and the fastsh MCP next to MnM), `workmaxxing` (its rules, for every agent of a run), `mention` (the prompt hook: the first time a chat names MnM, load the skill), `hookup` (puts that hook and `/mnm` in, and takes them out) |
 | For the agents | `kit` (the commands), `code` (search), `elsewhere` (the user's other projects, for the Scout), `cite` (papers), `docs` and `packages` (libraries), `web`, `squeeze` (short output), `tools` (downloads) |
 | Basics | `config`, `vault.py` (API keys, kept safe by the operating system; Python 3.9+ standard library, the only Python in MnM), `firstrun` (what is still to set up), `files`, `words`, `scrub` (takes keys and folders out of text that leaves), `shell`, `t3` |
 

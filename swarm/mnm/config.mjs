@@ -30,6 +30,9 @@ export const DEFAULTS = {
   quotaFloor: { council: 30, manager: 20, worker: 5 },
   providers: {}, // { "codex": false } turns one off for the swarm only
   off: [], // models never to use, such as "claude-haiku-5-5", or "codex:gpt-5.6-sol" for one provider only
+  // Faster answers for more money. Nothing is faster until the user allows it for a provider: { "claudeAgent": "fast" }. A role can only
+  // lower that, never raise it: the lower of the two counts, so the two limits can't add up or contradict each other. Values: SPEEDS.
+  speed: { providers: {}, roles: {} },
   freeModels: true, // models whose id ends in "-free"; turn off for private code
   workers: 3, // workers running at once, per manager. A part with 1 to 3 jobs still takes one wave, and 4 parts have 12 copies at work instead of 16. Fewer when quota is short: globalCap in schedule.mjs
   askTimeout: "10 minutes", // planning goes on meanwhile; an unanswered question becomes "You decide"
@@ -41,7 +44,7 @@ export const DEFAULTS = {
   wildcard: true, // one more AI proposes and tries a bold alternative; code and tests decide whether it wins
   harshTests: true, // hidden tests by another model family
   smallTests: false, // also for a small job, where otherwise the reviewer tests the promises
-  laneReview: true, // each manager checks its finished part
+  laneReview: true, // a manager who split a part checks it when it is done, when there are several parts
   improve: true, // when the goal is a number, let several agents try to beat the score
   review: true, // reviewers read the finished work
   ask: true, // may ask the user questions; off means the team decides
@@ -51,6 +54,12 @@ export const DEFAULTS = {
   contribute: "ask", // improving MnM itself: off, or ask (nothing is fixed or sent before the user says so)
   only: [], // when not empty, the only models a run may use, for every role
 };
+
+/** How fast a provider can answer, slowest first. "off" is its normal speed and price. */
+export const SPEEDS = ["off", "fast", "superfast", "ultrafast"];
+/** The fastest this role may have at this provider. */
+export const speedCap = (config, instanceId, role) =>
+  SPEEDS[Math.max(0, Math.min(SPEEDS.indexOf(config.speed?.providers?.[instanceId] ?? "off"), SPEEDS.indexOf(config.speed?.roles?.[role] ?? "ultrafast")))];
 
 const worker = { easy: "low", medium: "medium", hard: "high" };
 /** The reasoning levels: what each role gets. The panel offers the same ones, in options.ts. */
@@ -78,6 +87,8 @@ const list = names(100);
 const bool = (v) => typeof v === "boolean";
 const percent = (v) => typeof v === "number" && v >= 0 && v <= 100;
 const switches = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && bool(x));
+const speed = (v) => SPEEDS.includes(v);
+const speeds = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && speed(x));
 const ALLOWED = {
   mode: (v) => ["plan", "build"].includes(v),
   straight: bool,
@@ -86,6 +97,7 @@ const ALLOWED = {
   quotaFloor: { council: percent, manager: percent, worker: percent },
   providers: switches,
   off: names(2000),
+  speed: { providers: speeds, roles: { council: speed, reviewer: speed, manager: speed, worker: speed, explainer: speed, wildcard: speed } },
   freeModels: bool,
   workers: (v) => Number.isInteger(v) && v >= 1 && v <= 32,
   askTimeout: str(50),

@@ -13,6 +13,10 @@ export const METRICS = {
   intel: { label: "intelligence index", dir: 1, fmt: (v) => v.toFixed(0) },
   eng: { label: "engineering index", dir: 1, fmt: (v) => v.toFixed(0) },
   ops: { label: "strategy-and-ops index", dir: 1, fmt: (v) => v.toFixed(0) },
+  finance: { label: "finance index", dir: 1, fmt: (v) => v.toFixed(0) },
+  legal: { label: "legal index", dir: 1, fmt: (v) => v.toFixed(0) },
+  health: { label: "healthcare index", dir: 1, fmt: (v) => v.toFixed(0) },
+  econ: { label: "economics index", dir: 1, fmt: (v) => v.toFixed(0) },
   code: { label: "AA coding index", dir: 1, fmt: (v) => v.toFixed(0) },
   agentic: { label: "AA agentic index", dir: 1, fmt: (v) => v.toFixed(0) },
   arenaCode: { label: "coding Elo", dir: 1, fmt: (v) => v.toFixed(0) },
@@ -51,6 +55,24 @@ export const NEEDS = {
   "worker/medium": { arenaCode: 2, code: 2, eng: 2, agentWin: 1.5, arenaWeb: 1.5, intel: 1 },
   "worker/hard": { agentWin: 3, code: 3, eng: 2.5, arenaWeb: 2, arenaCode: 2, intel: 1.5 },
 };
+/** What a job can hang on, and the measures that show it. An AI names some of these for a job, and they count on top of its usual ones. */
+export const FOCUS = {
+  coding: ["arenaCode", "code", "eng", "arenaWeb"],
+  agentic: ["agentWin", "tau", "agentic", "ops"],
+  reasoning: ["arenaHard", "gpqa", "intel"],
+  instructions: ["arenaIF"],
+  facts: ["hallu"], // doesn't make things up
+  finance: ["finance"], legal: ["legal"], health: ["health"], economics: ["econ"],
+};
+/** The measures for a kind of work, with what this one job hangs on counted extra: as much as the heaviest measure has by itself. */
+export function measuresFor(need, focus = []) {
+  const spec = { ...(NEEDS[need] ?? NEEDS.council) };
+  for (const name of focus) {
+    const own = FOCUS[name] ?? [];
+    for (const metric of own) spec[metric] = (spec[metric] ?? 0) + 3 / Math.sqrt(own.length);
+  }
+  return spec;
+}
 export const SPEED = ["tps", "ttft"];
 const COST = ["costTask", "agentCost"]; // price is the fallback
 
@@ -83,6 +105,10 @@ export function parseAA(body, rows = {}) {
     set("intel", ev.artificial_analysis_intelligence_index);
     set("eng", ev.artificial_analysis_engineering_index);
     set("ops", ev.artificial_analysis_strategy_and_ops_index);
+    set("finance", ev.artificial_analysis_finance_and_accounting_index);
+    set("legal", ev.artificial_analysis_legal_index);
+    set("health", ev.artificial_analysis_healthcare_and_medical_index);
+    set("econ", ev.artificial_analysis_economics_index);
     set("code", ev.artificial_analysis_coding_index); // null on the free tier today; used when present
     set("agentic", ev.artificial_analysis_agentic_index);
     set("tps", m.performance_v3?.mean_output_tokens_per_second);
@@ -174,7 +200,7 @@ function levelFor(levels, want, dir) {
 }
 
 /** Measures that depend on how long a model thinks, and the measure that shows by how much. A chat Elo hardly does. */
-const CURVE = { intel: "intel", eng: "eng", ops: "ops", code: "intel", agentic: "intel", agentWin: "intel", arenaWeb: "intel", costTask: "costTask", agentCost: "costTask", ttft: "ttft" };
+const CURVE = { intel: "intel", eng: "eng", ops: "ops", finance: "intel", legal: "intel", health: "intel", econ: "intel", code: "intel", agentic: "intel", agentWin: "intel", arenaWeb: "intel", costTask: "costTask", agentCost: "costTask", ttft: "ttft" };
 const curves = new WeakMap();
 /**
  * What is usually left of a measure when a model thinks at level `to` instead of `from`: the middle of all models that are
@@ -254,8 +280,8 @@ function unit(all, metric, value) {
 }
 
 /** The weighted average of whatever measures this job cares about that exist for this model. */
-export function evidence(all, b, need) {
-  const spec = NEEDS[need] ?? NEEDS.council;
+export function evidence(all, b, need, focus) {
+  const spec = measuresFor(need, focus);
   const total = Object.values(spec).reduce((a, w) => a + w, 0);
   const items = [];
   for (const [metric, w] of Object.entries(spec)) {

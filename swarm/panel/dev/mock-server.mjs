@@ -167,8 +167,8 @@ const row = (id, free = false) => ({ id, provider: id.split(":")[0], free });
 const pick = (id) => ({ id, score: 0.8, why: "Best score" });
 const models = () => ({
   providers: [
-    { id: "claudeAgent", name: "Claude", quota: { left: 82 } },
-    { id: "codex", name: "Codex", quota: { left: 12 } },
+    { id: "claudeAgent", name: "Claude", quota: { left: 82 }, speeds: ["fast"] },
+    { id: "codex", name: "Codex", quota: { left: 12 }, speeds: ["fast", "ultrafast"] },
     { id: "antigravity", name: "Antigravity", quota: { left: 35 } },
     { id: "opencode", name: "OpenCode", quota: null },
   ].map((p) => ({ ...p, enabled: config.providers[p.id] !== false })),
@@ -239,7 +239,7 @@ http.createServer((req, res) => {
       return json({ file: e.file, path: e.path, markdown: `# ${r.title}\n\n**${r.verdict}**\n`, report: r });
     }
     if (p === `/api/runs/${RUN}/explain`) { setTimeout(() => push({ ...simple, at: new Date().toISOString() }), 2500); return json({ ok: true }, 202); }
-    if (p === "/api/models") return json(models());
+    if (p === "/api/models" || p === "/api/models/refresh") return json({ ...models(), scoresAt: { aa: Date.now() } });
     if (p.startsWith("/api/improve")) return json({ items: [{ id: "r1", state: "ready", text: "kit find crashed on a folder with very deep nesting", url: null, why: [], stopped: false, title: "[from MnM] kit find crashed", body: "**What happened:** kit find crashed on a folder with very deep nesting", diff: "+export const one = 2;", print: "x" }, { id: "r2", state: "ready", text: "A run lost all its work when one turn took too long", url: null, why: [], stopped: false, title: "[from MnM] A run lost all its work", body: "**What happened:** A run lost all its work when one turn took too long", print: "y", seen: 2, also: ["A large question ended with no answer at all"], fixable: true }] });
     if (p === "/api/config" && req.method === "GET") return json(config);
     if (p === "/api/config") {

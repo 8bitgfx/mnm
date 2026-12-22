@@ -16,7 +16,8 @@ import { inT3, launch } from "./mnm/launch.mjs";
 import { startable } from "./mnm/repo.mjs";
 import { runFile } from "./mnm/runs.mjs";
 import { FOLDER, setSharing, share, sharing } from "./mnm/share.mjs";
-import { credits, loadBenchmarks, readRecord } from "./mnm/scores.mjs";
+import { benchmarksAt, credits, loadBenchmarks, readRecord } from "./mnm/scores.mjs";
+import * as shortlist from "./mnm/shortlist.mjs";
 import { t3, t3Async } from "./mnm/t3.mjs";
 import { answer, people, tell } from "./mnm/talk.mjs";
 import { place } from "./mnm/versions.mjs";
@@ -24,7 +25,7 @@ import { seen } from "./mnm/wake.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
-const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models | tools\
+const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>] | steps [--wait] | doctor | update [--check] | install | uninstall | models [--refresh] | ${shortlist.USAGE} | tools\
  | check "<claim>" [<file>...] [--diff [<commit>]] [--each <file>] [--notes <file>] [--project <folder>] [--models a,b] [--off free] [--json]\
  | ask "<question>" | build "<goal>" [--straight] [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate,report] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
  | continue <run> "<what's new>" [--notes <file>] [--wake] [--wait]\
@@ -46,14 +47,16 @@ async function uninstall() {
 
 /** Who does what, with the kind of work and the reasoning level the workflow asks for. "others": prefers another maker than the Lead's. */
 const WORK = [
-  ["Lead", "council"], ["Wildcard", "wildcard", { need: "wildcard", effort: "medium", others: true }], ["Questioner", "manager", { need: "council", effort: "medium", others: true }], ["Dispatcher", "manager", { need: "quick", effort: "medium" }],
+  ["Lead", "council"], ["Wildcard", "wildcard", { need: "wildcard", effort: "medium", others: true }], ["Questioner", "manager", { need: "council", effort: "medium", others: true }], ["Dispatcher", "worker", { need: "quick" }],
   ["Scout", "worker", { need: "search", others: true }], ["managers", "manager"], ["hidden tests", "manager", { need: "tests", others: true }],
   ["worker, easy jobs", "worker", { difficulty: "easy" }], ["worker, medium jobs", "worker", { difficulty: "medium" }], ["worker, hard jobs", "worker", { difficulty: "hard" }],
   ["second try after a worker failed, and attempts at a score", "manager", { difficulty: "hard", need: "worker/hard" }],
   ["reviewers and Judge", "reviewer", { others: true }], ["Explainer, when no local model is on", "worker", { need: "plain" }],
 ];
-async function models() {
-  const config = withLevel(loadConfig(), "high"), all = await awake(readModels()), aa = await loadBenchmarks(), record = readRecord();
+async function models(args = []) {
+  const fresh = flag(args, "--refresh"), aa = await loadBenchmarks({ fresh });
+  if (args.length) return console.log(await shortlist.shortlist({ ...shortlist.parse(args), config: loadConfig() }));
+  const config = withLevel(loadConfig(), "high"), all = await awake(readModels()), record = readRecord();
   const lead = rank({ role: "council", config, models: all, aa, record })[0]?.family;
   const busy = []; // as in a run: each pick counts those above it, so the work is spread
   for (const [name, role, { effort, others, ...o } = {}] of WORK) {
@@ -64,7 +67,7 @@ async function models() {
     console.log(menu(rows) || "  none available");
     if (rows[0]) busy.push({ model: rows[0].model, family: rows[0].family });
   }
-  console.log(Object.keys(aa).length ? `\nBenchmarks: ${credits().join("; ")}` : "\nNo benchmark data. Add a free Artificial Analysis key named AA_API_KEY.");
+  console.log(Object.keys(aa).length ? `\nBenchmarks: ${credits().join("; ")}\nFetched ${new Date(Math.min(...Object.values(benchmarksAt()))).toISOString().slice(0, 10)}, renewed once a week or with models --refresh` : "\nNo benchmark data. Add a free Artificial Analysis key named AA_API_KEY.");
 }
 
 /** What --off can turn off, and the setting behind each. */
