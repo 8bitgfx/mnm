@@ -74,7 +74,6 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
               ? `${theirs.length} ${theirs.length === 1 ? "model" : "models"}`
               : `${active.length} of ${theirs.length} models on`
             : null;
-          const details = [count, p.quota ? `${Math.round(p.quota.left)}% left` : null].filter(Boolean);
           return (
             <Fragment key={p.id}>
               <div className="m-row">
@@ -89,11 +88,11 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
                   <span className="grow">
                     {p.name}
                     {p.note ? <small>{p.note}</small> : null}
-                    {details.length ? <small>{details.join(" · ")}</small> : null}
+                    {count ? <small>{count}</small> : null}
                   </span>
                   {on.has(p.id) && theirs.length ? <ChevronRightIcon className="chev" /> : null}
                 </button>
-                {p.quota ? <Gauge percent={Math.round(p.quota.left)} /> : null}
+                <span className="m-quota">{p.quota ? <Gauge percent={Math.round(p.quota.left)} /> : null}</span>
                 <Switch
                   on={on.has(p.id)}
                   label={p.name ?? p.id}

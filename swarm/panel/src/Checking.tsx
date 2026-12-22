@@ -32,7 +32,7 @@ export function useNow(): number {
 export function Checking({ since, checks }: { since: string; checks: ReadonlyArray<CheckStep> }) {
   const now = useNow();
   return (
-    <section className="m-card m-rise" aria-label="Checks">
+    <section className="m-card" aria-label="Checks">
       <p style={{ fontWeight: 600 }}>Testing the finished work</p>
       <p className="m-sub">Running for {soFar(since, now)}. No AI is needed for this.</p>
       <div className="m-checks">

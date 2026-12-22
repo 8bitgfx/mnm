@@ -18,7 +18,7 @@ function Them({ who, model, to, about, children }: { who: string; model: string 
     <div className="m-msg">
       <AiLogo model={model} size={30} />
       <div>
-        <small>{to ? `${who} to ${to}` : who}</small>
+        <small>{(to ? `${who} to ${to}` : who).replace("Harsh test writer", "Tester")}</small>
         {about ? <blockquote className="m-clamp" style={{ WebkitLineClamp: 2 }}>{about}</blockquote> : null}
         <Text>{children}</Text>
       </div>

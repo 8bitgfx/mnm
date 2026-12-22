@@ -188,7 +188,7 @@ function Door({ project, onOpen }: { project: string; onOpen: (entries: Readonly
   useMountEffect(() => void api.library(base, project).then(setEntries, () => {}));
   if (!entries.length) return null;
   return (
-    <div className="m-list m-lib-door">
+    <>
       {/* What was read when the panel opened can be old by now. */}
       <button type="button" className="m-row" onClick={() => void api.library(base, project).then(onOpen, () => onOpen(entries))}>
         <BookOpenIcon className="lead" />
@@ -196,7 +196,7 @@ function Door({ project, onOpen }: { project: string; onOpen: (entries: Readonly
         <small>{entries.length}</small>
         <ChevronRightIcon className="chev" />
       </button>
-    </div>
+    </>
   );
 }
 

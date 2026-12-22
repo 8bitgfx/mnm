@@ -7,7 +7,7 @@ import { standing, type Orb, type Talk } from "./cast";
 import { Dial } from "./Dial";
 import type { Milestone, Progress } from "./milestones";
 import { Peek } from "./Peek";
-import { along, arrange, crewDrop, GAP, handOver, NAME_HIGH, SMALL, voice } from "./seats";
+import { along, arrange, crewDrop, GAP, handOver, NAME_HIGH, SMALL, table, voice, type Hole } from "./seats";
 import { AiLogo } from "./ui";
 
 /** What somebody is doing, in one word. */
@@ -99,13 +99,17 @@ export function Stage(props: {
   const nameOf = (o: Orb) => shorten(o.name || modelName(o.model), room);
   // The table passes under the names and the rows, not through them.
   const cut = useId();
-  const holes: Hole[] = seated.filter(({ o }) => !o.boss && o.state !== "ghost").flatMap(({ o, p }) => {
+  const boxes = seated.filter(({ o }) => !o.boss && o.state !== "ghost").flatMap(({ o, p }) => {
     const row = orbs.some((x) => x.boss === o.key);
     return [
-      { key: o.key, x: p.x - wide / 2, y: p.y + p.size / 2 + GAP, w: wide, h: NAME_HIGH },
-      ...(row ? [{ key: `${o.key} row`, x: p.x - wide / 2, y: p.y + crewDrop(p.size) - SMALL / 2 - 0.4, w: wide, h: SMALL + 0.8 }] : []),
+      { x: p.x - wide / 2, y: p.y + p.size / 2 + GAP, w: wide, h: NAME_HIGH },
+      ...(row ? [{ x: p.x - wide / 2, y: p.y + crewDrop(p.size) - SMALL / 2 - 0.4, w: wide, h: SMALL + 0.8 }] : []),
     ];
   });
+  // The table also stops short of each logo.
+  const holes: Hole[] = [...boxes, ...seated.map(({ p }) => ({ x: p.x, y: p.y, r: p.size / 2 + 1.5 }))];
+  // Who leads a part but has no AI of its own yet wears the Lead's.
+  const lead = orbs.find((o) => o.key === "Lead")?.model ?? null;
   return (
     <>
       <div className="m-stage" data-mood={mood} data-testing={testing || undefined} data-team={over && orbs.some((o) => o.boss === over) ? "" : undefined} style={{ "--tall": tall, "--top": top, "--wide": wide } as CSSProperties}>
@@ -113,13 +117,13 @@ export function Stage(props: {
           <mask id={cut} maskUnits="userSpaceOnUse" x={-20} y={-40} width={140} height={180}>
             <rect x={-20} y={-40} width={140} height={180} fill="#fff" />
             <g fill="#000">
-              {holes.map((h) => (
-                <rect key={h.key} x={h.x} y={h.y} width={h.w} height={h.h} rx={1} />
+              {boxes.map((h) => (
+                <rect key={`${h.x} ${h.y}`} x={h.x} y={h.y} width={h.w} height={h.h} rx={1} />
               ))}
             </g>
           </mask>
+          <path className="m-table" d={table(holes, orbit)} />
           <g mask={`url(#${cut})`}>
-            <circle className="m-table" cx={50} cy={50} r={orbit.rx} />
             {was && wasTo ? <path key={`out ${gone.from} ${gone.to}`} className="m-talk" data-out="" d={along(was, wasTo, orbit)} onAnimationEnd={() => setGone(null)} /> : null}
             {from && to ? <path key={`${talk.from} ${talk.to}`} className="m-talk" data-new={moved || undefined} d={along(from, to, orbit)} /> : null}
           </g>
@@ -166,12 +170,12 @@ export function Stage(props: {
                 <span className="m-float">
                   <span className="m-voice" />
                   <span className="m-whirl" />
-                  {o.state === "part" ? (
+                  {o.state === "part" && !lead ? (
                     <span className="m-part">
                       <LayersIcon />
                     </span>
                   ) : (
-                    <AiLogo model={o.model} />
+                    <AiLogo model={o.state === "part" ? lead : o.model} />
                   )}
                   {look === "failed" ? <span className="m-sign" /> : null}
                 </span>
@@ -198,15 +202,6 @@ export function Stage(props: {
       </div>
     </>
   );
-}
-
-/** Where a name sits, so the table and the talk pass under it. In the stage's units. */
-interface Hole {
-  readonly key: string;
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
 }
 
 /** A thin line that goes round outside the dial while code runs the checks. Turned as a whole, so the compositor plays it on its own. */

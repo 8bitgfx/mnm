@@ -121,22 +121,13 @@ export function SpendLine({ runId, time }: { runId: string; time: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="m-card m-tiles m-used" disabled={!spend?.models.length} onClick={() => setOpen(true)} aria-label="What this run used">
-        <div>
-          <b>{time}</b>
-          <span>Time</span>
-        </div>
-        <div>
-          <b>{spend ? tokens(spend.total.tokens) : spend === null ? "?" : "…"}</b>
-          <span>Tokens</span>
-        </div>
-        <div>
+      <p className="m-foot">
+        {time} · {spend ? tokens(spend.total.tokens) : spend === null ? "?" : "…"} tokens ·{" "}
+        <button type="button" className="m-used" disabled={!spend?.models.length} onClick={() => setOpen(true)} aria-label="What this run used">
           <b>{spend ? `${dollars(spend.total.usd)}${atLeast(spend) ? "+" : ""}` : spend === null ? "?" : "…"}</b>
-          <span>
-            Worth <ChevronRightIcon />
-          </span>
-        </div>
-      </button>
+          <ChevronRightIcon aria-hidden />
+        </button>
+      </p>
       {open && spend ? (
         <Sheet title={`${atLeast(spend) ? "At least " : ""}${dollars(spend.total.usd)} in total`} onClose={() => setOpen(false)}>
           <SpendList spend={spend} />

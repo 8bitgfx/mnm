@@ -33,9 +33,9 @@ export interface Scene {
 export const GAP = 0.6, NAME_HIGH = 4.4, SMALL = 6;
 /** How many circles fit in a team's row. When there are more, the last one says "+n". */
 export const CREW = 4;
-/** How far apart the little logos in a row are: they overlap a little, like a stack of faces. */
-export const STEP = SMALL * 0.8;
-const DIAL = 15;
+/** How far apart the little logos in a row are: they barely overlap, so each face can be seen. */
+export const STEP = SMALL - 0.4;
+const DIAL = 14;
 /** How many parts of a build have a seat of their own. A run has at most this many. */
 export const PARTS = 4;
 
@@ -124,6 +124,33 @@ export const onTable = (t: number, orbit: Orbit) => `${(50 + orbit.rx * Math.sin
 export function along(a: Place, b: Place, orbit: Orbit) {
   const { from, turn, dir } = stretch(a, b, orbit);
   return `M${onTable(from, orbit)}A${orbit.rx} ${orbit.ry} 0 ${Math.abs(turn) > Math.PI ? 1 : 0} ${dir > 0 ? 1 : 0} ${onTable(from + turn, orbit)}`;
+}
+
+/** What a seat covers of the table: a circle round its logo, or the box of its name or row. */
+export type Hole = { readonly x: number; readonly y: number; readonly r: number } | { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+/** Pieces of the table shorter than this would only be stray dashes beside a seat or a name. */
+const PIECE = 6;
+
+/** The table as the pieces that show between the seats. */
+export function table(holes: ReadonlyArray<Hole>, orbit: Orbit): string {
+  const STEPS = 720, turn = (2 * Math.PI) / STEPS;
+  const hidden = Array.from({ length: STEPS }, (_, i) => {
+    const x = 50 + orbit.rx * Math.sin(i * turn), y = 50 - orbit.ry * Math.cos(i * turn);
+    return holes.some((h) => ("r" in h ? Math.hypot(x - h.x, y - h.y) <= h.r : x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h));
+  });
+  const from = hidden.indexOf(true);
+  const piece = (a: number, b: number) => `M${onTable(a * turn, orbit)}A${orbit.rx} ${orbit.ry} 0 ${(b - a) * turn > Math.PI ? 1 : 0} 1 ${onTable(b * turn, orbit)}`;
+  if (from < 0) return piece(0, STEPS / 2) + piece(STEPS / 2, STEPS);
+  let out = "", start = -1;
+  // Once round, from a hidden point to the same one.
+  for (let i = from; i <= from + STEPS; i++) {
+    if (!hidden[i % STEPS]) start = start < 0 ? i : start;
+    else if (start >= 0) {
+      if ((i - 1 - start) * turn * orbit.rx >= PIECE) out += piece(start, i - 1);
+      start = -1;
+    }
+  }
+  return out;
 }
 
 /** Who takes part in a talk: the one who spoke breathes softly, the one who thinks about it has a faint ring. Nobody else. */

@@ -242,7 +242,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
       </div>
       <div ref={scroll} className="m-scroll">
         <div aria-live="polite" className="m-says">
-          <h3 key={step} className="m-q m-rise">
+          <h3 key={step} className="m-q">
             {says.title}
           </h3>
           <p className="m-sub">{says.text}</p>
@@ -252,7 +252,7 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
             That change wasn't saved. Try again.
           </p>
         ) : null}
-        <div key={step} className="m-rise">
+        <div key={step}>
           {isIntro(step) ? <Intro step={step} /> : null}
           {step === "t3" ? (
             <div className="m-list">

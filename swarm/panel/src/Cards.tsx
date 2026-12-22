@@ -1,24 +1,21 @@
-// The one card under the swarm: a question, the latest news, or the result.
-import { ArrowUpIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+// The one card for the moment: a question, the checks, or the result.
+import { ArrowUpIcon, CheckIcon, XIcon } from "lucide-react";
+import { useState } from "react";
 
 import { Answer } from "./Answer";
 import { GoOn } from "./GoOn";
-import { Checking, soFar, useNow } from "./Checking";
+import { Checking } from "./Checking";
 import { formatLead, withLead } from "./lead";
-import { Simple, useSimple, View } from "./Simple";
+import { Explain, Simple, useSimple, View } from "./Simple";
 import { SpendLine } from "./Spend";
 import { api } from "./api";
-import { modelName } from "./brands";
-import { roleOf } from "./cast";
 import { endedEarly } from "./ended";
 import { whyNot } from "./failed";
-import { ownWords, plainLine, roughly } from "./plain";
-import { elapsedSeconds, jobCounts, openQuestions, type Question, type RunState } from "./reducer";
+import { roughly } from "./plain";
+import { elapsedSeconds, openQuestions, type Question, type RunState } from "./reducer";
 import { useDraft, useInspectorData, useInspectorUi } from "./store";
 import { ToChat } from "./ToChat";
-import type { SwarmEvent } from "./types";
-import { AiLogo, Copy, intoView, Long } from "./ui";
+import { Copy, intoView, Long } from "./ui";
 
 /** Answering this leaves it to the team, and ends the questions about the work. */
 const SKIP = "You decide";
@@ -47,17 +44,17 @@ function Ask({ q, runId }: { q: Question; runId: string }) {
   };
   const say = () => void (words.trim() && answer(OWN_WORDS, words.trim()));
   return (
-    <section className="m-card m-ask m-rise" aria-label="Question for you" ref={intoView}>
+    <section className="m-card m-ask" aria-label="Question for you" ref={intoView}>
       {q.context ? <p className="m-context">{q.context}</p> : null}
       <p className="m-q">{q.title}</p>
       <p className="m-sub" role="status" style={{ marginTop: 6 }}>{sent ? "Sent. The team goes on with it." : `No answer in ${q.timeout ?? usual ?? "time"}? Then the team decides.`}</p>
       <div className="m-stackv">
-        {q.choices.filter((c) => c.value !== SKIP && c.value !== OWN_WORDS).map((c, i) => (
+        {q.choices.filter((c) => c.value !== SKIP && c.value !== OWN_WORDS).map((c) => (
           <button
             key={c.value}
             type="button"
-            // What the user likes has no best answer, so none stands out.
-            className={i === 0 && !talking ? "m-btn main" : "m-btn"}
+            // No answer stands out: it is the user's to pick.
+            className="m-btn pill"
             disabled={sent || !q.wait}
             onClick={() => void answer(c.value)}
           >
@@ -119,19 +116,21 @@ export const gapsOf = (run: RunState) => asList(run.end?.unproven);
 function Result({ run, runId, early = false, onIssues }: { run: RunState; runId: string; early?: boolean; onIssues: () => void }) {
   const config = useInspectorData((s) => s.config);
   const simple = useSimple();
-  const { done, total } = jobCounts(run);
-  const checks = run.gates.at(-1)?.results ?? [];
   const issues = issuesOf(run).length;
   const gaps = gapsOf(run).length;
+  const checks = run.gates.at(-1)?.results ?? [];
+  const failed = checks.filter((c) => !c.ok).length;
   const branch = run.branch;
-  const summary = !early && typeof run.end?.summary === "string" ? run.end.summary : "";
+  const said = !early && typeof run.end?.summary === "string" ? run.end.summary : "";
+  // A summary that only says "Done" repeats the title: it gets no card.
+  const summary = /^done\.?$/i.test(said.trim()) && !run.end?.bestLead && !run.simple ? "" : said;
   const headline = summary ? withLead(summary, run.end?.askedStatus, run.end?.bestLead) : "";
   const lead = !early ? run.end?.bestLead : undefined;
   return (
     <>
-      {summary && config ? <View config={config} /> : null}
-      {summary && simple ? <Simple run={run} runId={runId} short={headline} /> : null}
-      {summary && !simple ? (
+      {summary && run.simple && config ? <View config={config} /> : null}
+      {summary && simple ? <Simple run={run} short={headline} /> : null}
+      {summary && !(simple && run.simple) ? (
         <section className="m-card" aria-label="What was made">
           <Long lines={8}>{headline}</Long>
           {lead ? (
@@ -142,21 +141,13 @@ function Result({ run, runId, early = false, onIssues }: { run: RunState; runId:
           ) : null}
         </section>
       ) : null}
-      <SpendLine runId={runId} time={roughly(elapsedSeconds(run, 0))} />
-      {total || checks.length ? (
-        <section className="m-card m-tiles two" aria-label="Result">
-          <div>
-            <b>
-              {done}/{total}
-            </b>
-            <span>Jobs</span>
-          </div>
-          <div>
-            <b>{checks.length ? `${checks.filter((c) => c.ok).length}/${checks.length}` : "0"}</b>
-            <span>Checks</span>
-          </div>
-        </section>
+      {checks.length ? (
+        <p className="m-held" data-failed={failed || undefined}>
+          {failed ? <XIcon aria-hidden /> : <CheckIcon aria-hidden />}
+          {`${checks.length - failed} of ${checks.length} checks held${failed ? ` · ${failed} failed` : ""}`}
+        </p>
       ) : null}
+      <SpendLine runId={runId} time={roughly(elapsedSeconds(run, 0))} />
       <div className="m-stackv">
         {issues ? (
           <button type="button" className="m-btn main" onClick={onIssues}>
@@ -168,52 +159,24 @@ function Result({ run, runId, early = false, onIssues }: { run: RunState; runId:
           </button>
         ) : null}
         {branch ? <Copy text={branch} name="Copy branch name" main={!issues && !early} /> : null}
+      </div>
+      <div className="m-list m-after">
+        {summary ? <Explain run={run} runId={runId} /> : null}
         {early ? null : <GoOn runId={runId} />}
       </div>
-      {branch ? <p className="m-note">{early ? "What was finished is on this branch." : "Your project is unchanged so far. To get the work in, ask your agent to merge this branch."}</p> : null}
+      {branch ? <p className="m-foot">{early ? "What was finished is on this branch." : "Your project is unchanged so far. To get the work in, ask your agent to merge this branch."}</p> : null}
     </>
   );
 }
 
-const Item = ({ model, who, children }: { model: string | null; who: string; children: ReactNode }) => (
-  <section className="m-card m-news m-rise">
-    <AiLogo model={model} size={42} />
-    <div style={{ minWidth: 0 }}>
-      <p>{who}</p>
-      {typeof children === "string" ? <p>{children}</p> : children}
-    </div>
-  </section>
-);
-
-/** Who is at it right now, since when and on what. Without it, the last thing said stands there for minutes and looks stuck. */
-function Busy({ run }: { run: RunState }) {
-  const now = useNow(), long = run.thinking.filter((t) => now - Date.parse(t.at) >= 60000);
-  return long.length ? (
-    <p className="m-note small">
-      {long.map((t) => (
-        <span key={t.who} style={{ display: "block" }}>
-          {t.who} has been {t.about ? `testing this for ${soFar(t.at, now)}: ${t.about}` : `working for ${soFar(t.at, now)}`}
-        </span>
-      ))}
-    </p>
-  ) : null;
-}
-
-export function News(props: {
-  run: RunState;
-  events: ReadonlyArray<SwarmEvent>;
-  runId: string;
-  onIssues: () => void;
-  /** The live view under the stage already says who does what: then the latest line isn't said again here. */
-  live?: boolean;
-}) {
-  const { run, events } = props;
+export function News(props: { run: RunState; runId: string; onIssues: () => void }) {
+  const { run } = props;
   if (run.end?.answer) return <Answer key={props.runId} answer={run.end.answer} run={run} runId={props.runId} />;
   const early = endedEarly(run);
   if (early) {
     return (
       <>
-        <section className="m-card m-early m-rise" aria-label={early.title}>
+        <section className="m-card m-early" aria-label={early.title}>
           <p style={{ fontWeight: 600 }}>{early.title}</p>
           <Long className="m-sub" lines={6}>{early.text}</Long>
           {run.goal ? (
@@ -232,25 +195,5 @@ export function News(props: {
   const first = openQuestions(run)[0];
   if (first) return <Ask key={first.id} q={first} runId={props.runId} />;
   if (run.checking) return <Checking {...run.checking} />;
-
-  if (props.live) return null;
-  const e = events.findLast((x) => (x.type === "said" && !x.quiet) || x.type === "debate" || x.type === "job");
-  if (!e) {
-    // Nobody has said anything yet: say who is at work and on what, so that it doesn't look stuck.
-    const t = run.thinking.at(-1);
-    return t ? <Item key={t.who} model={t.model ?? null} who={t.who}>{roleOf(t.who)}</Item> : null;
-  }
-  const who = e.type === "said" ? e.who : e.type === "debate" ? e.from : "";
-  const model =
-    e.type === "said" || e.type === "job"
-      ? e.model
-      : (run.said.findLast((s) => s.who === who) ?? run.thinking.find((t) => t.who === who))?.model;
-  return (
-    <>
-      <Item key={`${e.at}${e.type}`} model={model ?? null} who={who || modelName(model)}>
-        <Long lines={3}>{ownWords(e) ?? plainLine(e)}</Long>
-      </Item>
-      <Busy run={run} />
-    </>
-  );
+  return null;
 }

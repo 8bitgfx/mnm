@@ -27,10 +27,10 @@ import { isRunning, openQuestions } from "./reducer";
 import { Settings } from "./Settings";
 import { Still } from "./Still";
 import { Sheet } from "./Sheet";
-import { Happening } from "./Happening";
 import { Stage } from "./Stage";
-import { Stop } from "./Stop";
+import { Working } from "./Working";
 import { Group } from "./Choices";
+import { Stop } from "./Stop";
 import { Examples } from "./Examples";
 import { heading, jobName } from "./name";
 import { Tour } from "./FirstRun";
@@ -106,15 +106,45 @@ function Body() {
   // Someone can leave the stage while their sheet is open; show them as they were.
   const person = sheet && typeof sheet === "object" && "key" in sheet ? (orbs.find((o) => o.key === sheet.key) ?? sheet) : null;
   const boss = sheet && typeof sheet === "object" && "crew" in sheet ? orbs.find((o) => o.key === sheet.crew) : undefined;
+  const running = isRunning(run) && !down && runId !== null;
+  const asking = running && openQuestions(run).length > 0;
   const mood = !run.startedAt ? "idle" : !run.endedAt ? "busy" : run.ok ? "done" : "rest";
   const confetti = useInspectorUi((s) => s.finish.confetti);
+  const card = (
+    <>
+      {/* What has ended can be read whether or not MnM is on. */}
+      {runId && run.startedAt && (!(down || off) || run.endedAt) ? (
+        <div key={runId} className="m-news-of">
+          {run.still ? <Still still={run.still} runId={runId} /> : null}
+          <div aria-live={run.endedAt ? "off" : "polite"}>
+            <Guard again={events.length}>
+              <News run={run} runId={runId} onIssues={() => setSheet("issues")} />
+            </Guard>
+          </div>
+        </div>
+      ) : !down && !off && !begins && !loading && !runId ? (
+        <>
+          <Group name="Ask MnM in your chat" />
+          <Examples />
+        </>
+      ) : null}
+    </>
+  );
+  // The team round the table, and the confetti that bursts out of it.
+  const board = (
+    <div key="board" className="m-board">
+      {/* A new run or another computer is drawn as it is, not grown out of the last one: only changes within a run move. */}
+      <Stage key={`${base} ${loaded ?? ""}`} orbs={orbs} mode={run.mode} value={value} steps={milestones(run)} mood={down ? "rest" : mood} talk={talking(run)} testing={!down && run.checking !== null} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} onCrew={(crew) => setSheet({ crew })} />
+      <Party runId={runId} on={confetti} colors={[...new Set(orbs.flatMap((o) => (o.model ? [colorOf(o.model)] : [])))]} />
+    </div>
+  );
   return (
     // While a job runs, the first tap is a good moment to ask about notifications.
     <div className="m-panel" onPointerDown={isRunning(run) ? askOnce : undefined}>
       <div className="m-nav">
         <div style={{ flex: 1, minWidth: 0 }}>
           <div role="status">
-            <h2 key={touring ? "tour" : title} className="m-title m-one">
+            <h2 key={touring ? "tour" : title} className="m-title">
               {touring ? (!at || isIntro(at) ? "Welcome to MnM" : "Set up MnM") : title}
             </h2>
           </div>
@@ -141,13 +171,6 @@ function Body() {
       <Jobs />
       {touring ? <Tour first={first} models={models} config={config} onEnd={() => setAsked(false)} /> : null}
       <div className="m-scroll m-main" hidden={touring}>
-        <div className="m-board" data-mood={down ? "rest" : mood}>
-        {/* A new run or another computer is drawn as it is, not grown out of the last one: only changes within a run move. */}
-        <Stage key={`${base} ${loaded ?? ""}`} orbs={orbs} mode={run.mode} value={value} steps={milestones(run)} mood={down ? "rest" : mood} talk={talking(run)} testing={!down && run.checking !== null} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} onCrew={(crew) => setSheet({ crew })} />
-        <Party runId={runId} on={confetti} colors={[...new Set(orbs.flatMap((o) => (o.model ? [colorOf(o.model)] : [])))]} />
-        </div>
-        {/* While it runs: who is at work on what, and the last few things said or done. */}
-        {!down && runId && run.startedAt && !run.endedAt ? <Happening orbs={orbs} events={events} onPick={(key) => setSheet(orbs.find((o) => o.key === key) ?? null)} /> : null}
         {down ? (
           <section className="m-card">
             <p style={{ fontWeight: 600 }}>{waking ? "Starting MnM" : "Reconnecting"}</p>
@@ -179,24 +202,15 @@ function Body() {
             ) : null}
           </section>
         ) : null}
-        {/* What has ended can be read whether or not MnM is on. */}
-        {runId && run.startedAt && (!(down || off) || run.endedAt) ? (
-          <div key={runId} className="m-news-of">
-            {run.still ? <Still still={run.still} runId={runId} /> : null}
-            <div aria-live={run.endedAt ? "off" : "polite"}>
-              <Guard again={events.length}>
-                <News run={run} events={events} runId={runId} onIssues={() => setSheet("issues")} live={!down} />
-              </Guard>
-            </div>
-            <ReportDoor reports={run.reports} onOpen={() => setSheet({ reportOf: runId })} />
+        {/* A question that waits comes first, above the stage. The keys move them without drawing them anew. */}
+        {asking ? [<div key="news">{card}</div>, board] : [board, <div key="news">{card}</div>]}
+        {running && run.startedAt ? <Working orbs={orbs} onPick={(o) => setSheet(o)} /> : null}
+        {!down && !loading && !begins ? (
+          <div className="m-list m-doors">
+            {runId && (!off || run.endedAt) ? <ReportDoor reports={run.reports} onOpen={() => setSheet({ reportOf: runId })} /> : null}
+            <LibraryDoor runId={runId} ended={run.endedAt} onOpen={setLibrary} />
           </div>
-        ) : !down && !off && !begins && !loading && !runId ? (
-          <>
-            <Group name="Ask MnM in your chat" />
-            <Examples />
-          </>
         ) : null}
-        {!down && !loading && !begins ? <LibraryDoor runId={runId} ended={run.endedAt} onOpen={setLibrary} /> : null}
         {news && !down ? <UpdateNews text={news} /> : null}
       </div>
       {sheet === "project" ? (
@@ -257,7 +271,7 @@ export function Rail() {
         <Ring value={value} width={5} />
       </svg>
       {waiting ? (
-        <span className="m-badge" style={{ background: "var(--m-fail)", fontSize: 12 }}>
+        <span className="m-badge" style={{ background: "var(--m-fail)", fontSize: 13 }}>
           {waiting}
         </span>
       ) : null}

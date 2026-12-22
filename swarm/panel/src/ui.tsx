@@ -80,22 +80,13 @@ export function Mark({ on }: { on: boolean }) {
   );
 }
 
-/** Steps that are done, of those that are known. No percentage: nobody knows how long research takes. */
-export function Total({ value }: { value: Progress }) {
-  return (
-    <text className="m-total" x={50} y={53}>
-      {value.done}/{value.total}
-    </text>
-  );
-}
-
 /** A small ring for one number, such as quota left. */
 export function Gauge({ percent }: { percent: number }) {
   const length = 2 * Math.PI * 12;
   const color =
     percent >= 40 ? "var(--m-done)" : percent >= 15 ? "var(--m-wait)" : "var(--m-fail)";
   return (
-    <svg width={36} height={36} viewBox="0 0 32 32" role="img" aria-label={`${percent}% left`}>
+    <svg width={44} height={44} viewBox="0 0 32 32" role="img" aria-label={`${percent}% left`}>
       <g stroke={color} strokeWidth={3}>
         <circle className="m-ring m-track" cx={16} cy={16} r={12} />
         <circle

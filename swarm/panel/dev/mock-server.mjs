@@ -13,7 +13,9 @@ import { crowd } from "./crowd.mjs";
 const PORT = Number(process.env.PORT ?? 47821);
 let waiting = process.env.MNM_WAITING === "1";
 const RUN = "2026-12-15T09-00-00-login";
-const t = (s) => new Date(Date.parse("2026-12-15T09:00:00Z") + s * 1000).toISOString();
+// The run started a few minutes ago, so the panel never counts days.
+const START = Date.now() - 6 * 60000;
+const t = (s) => new Date(START + s * 1000).toISOString();
 const O = "claudeAgent:claude-opus-5-5", G = "antigravity:gemini-4-neon", S5 = "claudeAgent:claude-sonnet-5-5", D = "opencode:opencode/deepseek-v4.1-flash-free", A = "codex:gpt-5.6-sol", K = "opencode:opencode/kimi-k3";
 const lanes = [
   { id: "api", title: "API", goal: "Login routes", tasks: [{ id: "a1", title: "Login route" }, { id: "a2", title: "Reset route" }, { id: "a3", title: "Log out" }] },
@@ -56,7 +58,7 @@ const script = [
   ["done", { at: t(150), type: "said", who: "Referee", role: "council", model: G, ok: true, plain: "It does what you asked." }],
   ["done", { at: t(160), type: "gate", name: "final", ok: true, results: ["types", "lint", "tests", "harsh tests"].map((name) => ({ name, ok: true })) }],
   ["done", { at: t(311), type: "phase", phase: "done" }],
-  ["done", { at: t(312), type: "end", ok: true, branch: "mnm/email-login", summary: "Done", unfinished: [], openFindings: [], plain: "All done." }],
+  ["done", { at: t(312), type: "end", ok: true, branch: "mnm/email-login", summary: "People can now log in with email and reset a forgotten password.", unfinished: [], openFindings: [], plain: "All done." }],
 ];
 const said = (at, who, role, model, plain) => ({ at: t(at), type: "said", who, role, model, ok: true, plain });
 const planMode = [
@@ -113,7 +115,7 @@ const rounds = [
 if (process.env.SCENE === "proof") {
   const i = script.findIndex(([, e]) => e.type === "gate");
   script.splice(i, 1, ...rounds.map((e) => ["done", e]));
-  script.push(["done", { at: t(313), type: "end", ok: true, branch: "mnm/email-login", summary: "Done", unfinished: [], openFindings: [], droppedTests: ["tests/evil/p7-login-locks-after-five.test.mjs: it expects a lock after five tries, and the goal says ten"], plain: "All done." }]);
+  script.push(["done", { at: t(313), type: "end", ok: true, branch: "mnm/email-login", summary: "People can now log in with email and reset a forgotten password.", unfinished: [], openFindings: [], droppedTests: ["tests/evil/p7-login-locks-after-five.test.mjs: it expects a lock after five tries, and the goal says ten"], plain: "All done." }]);
   script.splice(script.findIndex(([, e]) => e.type === "end"), 1);
 }
 const SCENES = ["idle", "plan", "ask", "build", "done"];

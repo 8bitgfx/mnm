@@ -4,7 +4,6 @@ import type { Milestone, Progress } from "./milestones";
 import { Mark } from "./ui";
 
 const WIDTH = 2.2;
-/** Past this many steps the pieces would be crumbs: one bar that fills instead. */
 const DOING: Record<Milestone["part"], string> = { plan: "Planning", build: "Building", check: "Checking" };
 
 const point = (R: number, deg: number) => {
@@ -29,16 +28,17 @@ export function doingNow(steps: ReadonlyArray<Milestone>, mood: string): string 
 export function Dial({ steps, value, counted, size }: { steps: ReadonlyArray<Milestone>; value: Progress; counted: boolean; size: number; mood?: string }) {
   const R = size - WIDTH / 2;
   const n = counted ? steps.length : 0;
-  // One calm ring: a grey track and how much is done. The steps themselves are in Details.
+  // A small gap between the pieces, smaller when there are many. One step alone still leaves the arc its two ends.
+  const turn = 360 / Math.max(1, n), gap = Math.min(3, turn / 4);
   return (
     <g className="m-dial" strokeWidth={WIDTH}>
-      <circle className="m-seg" cx={50} cy={50} r={R} />
-      {n ? <path className="m-seg" data-state="done" d={arc(R, 0, Math.min(359.99, (value.done / n) * 360))} opacity={value.done ? 1 : 0} /> : null}
+      {n ? steps.map((s, i) => <path key={i} className="m-seg" data-state={s.state} d={arc(R, i * turn + gap / 2, (i + 1) * turn - gap / 2)} />) : <circle className="m-seg" cx={50} cy={50} r={R} />}
       <Mark on={!counted} />
       {counted ? (
-        <text className="m-total" x={50} y={53}>
+        <text className="m-total" x={50} y={51.5}>
           {value.done}
           <tspan className="m-of"> of {value.total}</tspan>
+          <tspan className="m-steps" x={50} dy={5.5}>steps</tspan>
         </text>
       ) : null}
     </g>

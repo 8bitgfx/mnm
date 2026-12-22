@@ -1,5 +1,5 @@
 // "Go on with this" on a finished job: the user says what is new, and a new run goes on from this one, in the same tab. The tap is the go-ahead.
-import { ArrowUpIcon } from "lucide-react";
+import { ArrowUpIcon, CornerDownRightIcon } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "./api";
@@ -29,13 +29,14 @@ export function GoOn({ runId }: { runId: string }) {
   };
   if (!open) {
     return (
-      <button type="button" className="m-btn" onClick={() => setOpen(true)}>
-        Go on with this
+      <button type="button" className="m-row" onClick={() => setOpen(true)}>
+        <CornerDownRightIcon className="lead" aria-hidden />
+        <span className="grow">Go on with this</span>
       </button>
     );
   }
   return (
-    <>
+    <div>
       <form
         className="m-box"
         onSubmit={(e) => {
@@ -67,6 +68,6 @@ export function GoOn({ runId }: { runId: string }) {
           {error}
         </p>
       ) : null}
-    </>
+    </div>
   );
 }

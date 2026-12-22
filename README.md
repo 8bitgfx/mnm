@@ -14,10 +14,10 @@
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.gif">
-    <img alt="The MnM panel from start to finish: someone picks Build and asks where Pólya's conjecture breaks. The team plans, asks what should count as proof, works on it in two separate ways while the ring counts the steps that are done, tries to break the answer, and finishes with 12 of 12 steps: it breaks at 906,150,257." src="docs/readme/hero-light.gif" width="808">
-  </picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.png">
+  <img alt="The MnM panel during a job: the team seated in a ring, each manager with their workers under them, 4 of 12 steps done in the middle, and who is working now." src="docs/readme/hero-light.png" width="360">
+</picture>
 </p>
 
 ## Set it up
@@ -55,29 +55,31 @@ That is **Build**, for big things. **Plan** is the default: the council answers 
 
 What gets built waits on its own branch. Nothing is merged or pushed. [More about the swarm](docs/SWARM.md)
 
-### It asks what would convince you
+## The panel
 
-Tap an answer, or let the team decide. The chat shows who said what.
+The ring shows who works for whom and who is busy; the dial in the middle counts the steps done. Tap any AI to talk to it.
 
 <p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/ask-dark.gif">
-  <img alt="The panel asks what should count as proof, with two answers, a box for your own words, and a way to let the team decide. Someone picks two methods that agree, and the Lead plans it that way." src="docs/readme/ask-light.gif" width="402">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/ask-dark.png">
+  <img alt="A question from the team with two answers, a box for your own words, and a way to let the team decide." src="docs/readme/ask-light.png" width="268">
 </picture>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/chat-dark.png">
-  <img alt="The team's chat: the Scout warns that a quick test gets it wrong, the Questioner asks what should count as proof and says the two methods must not share code, and the Lead splits the work into three parts. Below is a box to message everyone." src="docs/readme/chat-light.png" width="402">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/check-dark.png">
+  <img alt="A finished job: all 12 steps done and 4 of 4 checks held, one button to copy the branch name, then links to go on, the report and the library." src="docs/readme/check-light.png" width="268">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/usage-dark.png">
+  <img alt="Settings: speed or care, and each AI provider with the percentage left and a switch." src="docs/readme/usage-light.png" width="268">
 </picture>
 </p>
 
-### Your models, your limits
-
-Pick the AIs for each job. See how much of each plan is left, and switch a company off when you want to save it.
+The chat shows who said what, and you can talk back.
 
 <p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/usage-dark.gif">
-  <img alt="Settings for every run: each provider with the percentage left and a switch. Codex is low, so it is switched off, and it leaves the reviewers under Models per role." src="docs/readme/usage-light.gif" width="402">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/chat-dark.png">
+  <img alt="The team chat: each AI says what it did and what the reviewers found." src="docs/readme/chat-light.png" width="268">
 </picture>
 </p>
 
@@ -87,12 +89,8 @@ Done means the checks passed. Anything that could not be checked is listed.
 
 <p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/check-dark.gif">
-  <img alt="The last steps of a job: tests run, then a Reviewer and a Referee check the work. The ring goes from 10 to 12 of 12 steps, and the panel says Done." src="docs/readme/check-light.gif" width="402">
-</picture>
-<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/trust-dark.svg">
-  <img alt="How work is checked. 1, another AI writes hidden tests. 2, plain code runs them with your own tests, lint and types. 3, if something fails, a judge decides whether the work or the test is wrong. 4, reviewers must prove every problem they find." src="docs/readme/trust-light.svg" width="402">
+  <img alt="How work is checked. 1, another AI writes hidden tests. 2, plain code runs them with your own tests, lint and types. 3, if something fails, a judge decides whether the work or the test is wrong. 4, reviewers must prove every problem they find." src="docs/readme/trust-light.svg" width="808">
 </picture>
 </p>
 

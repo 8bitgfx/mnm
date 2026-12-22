@@ -10,7 +10,7 @@ import { formatLead, withLead } from "./lead";
 import { showStarted } from "./live";
 import { roughly } from "./plain";
 import { elapsedSeconds, type RunState } from "./reducer";
-import { Simple, useSimple, View } from "./Simple";
+import { Explain, Simple, useSimple, View } from "./Simple";
 import { SpendLine } from "./Spend";
 import { Copy, Long } from "./ui";
 import { useInspectorData, useInspectorUi } from "./store";
@@ -85,7 +85,7 @@ const Item = ({ title, children }: { title: string; children?: ReactNode }) => (
 function Full({ a }: { a: Decision }) {
   return (
     <>
-      <section className="m-card m-rise" aria-label="The decision">
+      <section className="m-card" aria-label="The decision">
         <Long className="m-q" lines={4}>{withLead(a.decision, a.askedStatus, a.bestLead)}</Long>
         {a.bestLead ? (
           <p className="m-first">
@@ -164,10 +164,10 @@ export function Answer({ answer, run, runId }: { answer: Decision; run: RunState
   };
   return (
     <>
-      {config ? <View config={config} /> : null}
-      {simple ? (
+      {run.simple && config ? <View config={config} /> : null}
+      {simple && run.simple ? (
         <>
-          <Simple run={run} runId={runId} short={withLead(answer.decision, answer.askedStatus, answer.bestLead)} />
+          <Simple run={run} short={withLead(answer.decision, answer.askedStatus, answer.bestLead)} />
           <Sure claims={answer.claims} />
         </>
       ) : (
@@ -175,10 +175,13 @@ export function Answer({ answer, run, runId }: { answer: Decision; run: RunState
       )}
       <SpendLine runId={runId} time={roughly(elapsedSeconds(run, 0))} />
       <div className="m-stackv">
-        <button type="button" className={simple && !run.simple ? "m-btn" : "m-btn main"} disabled={busy} onClick={() => void build()}>
+        <button type="button" className="m-btn main" disabled={busy} onClick={() => void build()}>
           {busy ? "Starting…" : "Build this"}
         </button>
         <Copy text={asText(answer)} name="Copy the full answer" />
+      </div>
+      <div className="m-list m-after">
+        <Explain run={run} runId={runId} />
         <GoOn runId={runId} />
       </div>
       {error ? (

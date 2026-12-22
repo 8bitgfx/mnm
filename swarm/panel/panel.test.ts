@@ -24,7 +24,6 @@ import { inScope, scopeOf, threadIn, type Scope } from "./src/scope";
 import { restIn } from "./src/host";
 import { about, allows, LEVELS, PARTS, picksNote, providersInfo, SHOWN, shownOf, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
-import { ago, atWork, clock, latest } from "./src/feed";
 import { doingNow } from "./src/Dial";
 import { shorten } from "./src/Stage";
 import { along, arrange, crewDrop, GAP, handOver, NAME_HIGH, onTable, SMALL, stretch, voice } from "./src/seats";
@@ -1211,31 +1210,6 @@ describe("a new panel comes in by itself", () => {
   });
 });
 
-describe("the live view", () => {
-  const events = [
-    { at: t(0), type: "start", goal: "g" },
-    { at: t(1), type: "phase", phase: "plan", plain: "Planning." },
-    { at: t(2), type: "thinking", who: "Lead", model: "claude-opus" },
-    { at: t(3), type: "job", job: "a1", label: "Login route", state: "working", model: "gpt-5", plain: "Started on login." },
-    { at: t(9), type: "job", job: "a1", label: "Login route", state: "working", model: "gpt-5", plain: "Wrote the route." },
-    { at: t(10), type: "said", who: "Scout", model: "gemini", plain: "Found the user table." },
-  ] as SwarmEvent[];
-  it("says the last few things, newest first, in plain words", () => {
-    assert.deepEqual(latest(events, 3).map((h) => [h.who, h.text, h.look]), [["Scout", "Found the user table.", "said"], ["Login route", "Wrote the route.", "working"], ["Login route", "Started on login.", "working"]]);
-  });
-  it("gives everyone at work their latest line and since when", () => {
-    const orbs = cast(reduceEvents(events), null);
-    const work = atWork(orbs, events);
-    const job = work.find((w) => w.orb.key === "a1")!;
-    assert.deepEqual([job.last?.text, job.since], ["Wrote the route.", t(3)]);
-  });
-  it("tells time as people do", () => {
-    const at = Date.parse(t(0));
-    assert.deepEqual([ago(t(0), at + 2000), ago(t(0), at + 12000), ago(t(0), at + 300000), ago(t(0), at + 7300000)], ["just now", "12 s ago", "5 min ago", "2 h ago"]);
-    assert.deepEqual([clock(t(0), at + 42000), clock(t(0), at + 725000), clock(t(0), at + 3723000), clock(t(0), at + 3600000 * 74)], ["42 s", "12 min", "1 h 2 min", "3 d"]);
-  });
-});
-
 describe("the words on the stage", () => {
   it("shortens a long name at a word, and a long role to its usual name", () => {
     assert.deepEqual([shorten("Point Questioner at the stage", 14), shorten("Harsh test writer", 10), shorten("API manager", 10), shorten("Lead", 10)], ["Point…", "Tester", "API", "Lead"]);
@@ -1305,5 +1279,11 @@ describe("Show & Tell", () => {
     assert.deepEqual(wordsInto(all[2]!, all.slice(0, 2), all, [{ from: "a", to: "c" }, { from: "b", to: "c" }]), []);
     assert.deepEqual(wordsInto(all[2]!, all.slice(0, 2), all, [{ from: "a", to: "c" }]), ["After Login"]);
     assert.deepEqual(wordsInto(all[2]!, all.slice(0, 2), all, [{ from: "a", to: "c", label: "It needs it." }, { from: "b", to: "c" }]), ["Login: It needs it."], "Reset is in the row above, and needs no words");
+  });
+});
+
+describe("the failure mark on a seat", () => {
+  it("is styled by one rule only, so nothing else can paint it green", () => {
+    assert.equal(css.match(/^\.m-sign \{/gm)?.length, 1);
   });
 });

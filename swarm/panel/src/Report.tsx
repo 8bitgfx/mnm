@@ -1,5 +1,5 @@
 // Show & Tell: the button for a job's report, and the sheet that draws its blocks. No chart library: boxes, arrows and bars are plain HTML. The logic is in report.ts.
-import { ArrowDownIcon, CheckIcon, HourglassIcon, PresentationIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, CheckIcon, ChevronRightIcon, HourglassIcon, PresentationIcon, XIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { api } from "./api";
@@ -15,9 +15,10 @@ import { useMountEffect } from "./useMountEffect";
 export function ReportDoor({ reports, onOpen }: { reports: ReadonlyArray<ReportFile>; onOpen: () => void }) {
   const first = newest(reports);
   return first ? (
-    <button type="button" className="m-btn m-report-door" onClick={onOpen}>
-      <PresentationIcon aria-hidden />
-      {first.final ? "Report" : "Report so far"}
+    <button type="button" className="m-row" onClick={onOpen}>
+      <PresentationIcon className="lead" aria-hidden />
+      <span className="grow">{first.final ? "Report" : "Report so far"}</span>
+      <ChevronRightIcon className="chev" aria-hidden />
     </button>
   ) : null;
 }
@@ -32,7 +33,7 @@ function Sign({ state }: { state: NodeState }) {
   if (state === "plain") return null;
   const { mark, says } = SIGN[state];
   return (
-    <span className="m-sign" data-state={state} role="img" aria-label={says}>
+    <span className="m-rsign" data-state={state} role="img" aria-label={says}>
       {mark}
     </span>
   );
