@@ -3,19 +3,23 @@ import { order } from "./plan.mjs";
 
 const DIFFICULTY = { hard: 3, medium: 2, easy: 1 };
 
+const LOW = 25; // percent of a limit left, under which it is spent carefully
+
 /**
- * Total workers allowed to run at once across every lane in one run.
- * Adapts to available provider capacity (and explicit `config.globalWorkers` if set) instead of a fixed magic cap.
+ * True when every AI in `models` (as readModels lists them) is running out: under a quarter left, with more of the time
+ * than that still to go. One that reports no limit has room.
  */
-export function globalCap(config = {}, { providers = 1, lanes = 1 } = {}) {
-  const perLane = Math.max(1, Math.floor(Number(config.workers) || 3));
-  if (Number.isInteger(config.globalWorkers) && config.globalWorkers >= 1) {
-    return Math.min(32, config.globalWorkers);
-  }
-  // Scale with active providers and lanes rather than clamping multi-provider runs to a fixed number.
-  const activeProviders = Math.max(1, Math.floor(Number(providers) || 1));
-  const laneCount = Math.max(1, Math.floor(Number(lanes) || 1));
-  return Math.min(32, Math.max(perLane, perLane * Math.min(laneCount, activeProviders)));
+export const shortOfQuota = (models) => models.length > 0 && models.every(({ quota: q }) => q && q.left < LOW && q.left < (q.ahead ?? 100));
+
+/**
+ * Workers allowed at once across every part of one run: what `workers` promises, that many for each part. When quota is
+ * short, only that many for each provider, so that a limit reached halfway cuts off fewer of them. `globalWorkers` wins.
+ */
+export function globalCap(config = {}, { providers = 1, lanes = 1, short = false } = {}) {
+  const whole = (n, other) => Math.max(1, Math.floor(Number(n) || other));
+  if (Number.isInteger(config.globalWorkers) && config.globalWorkers >= 1) return Math.min(32, config.globalWorkers);
+  const parts = whole(lanes, 1);
+  return Math.min(32, whole(config.workers, 3) * (short ? Math.min(parts, whole(providers, 1)) : parts));
 }
 
 /**

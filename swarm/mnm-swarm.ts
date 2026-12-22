@@ -26,7 +26,7 @@ import { pause, readModels } from "./mnm/providers.mjs";
 import { begins, keyOf } from "./mnm/reading.mjs";
 import * as R from "./mnm/repo.mjs";
 import { choose, kindOf, menu, rank, reason, routeWorker } from "./mnm/router.mjs";
-import { createScheduler, globalCap, prioritize } from "./mnm/schedule.mjs";
+import { createScheduler, globalCap, prioritize, shortOfQuota } from "./mnm/schedule.mjs";
 import { detectLoop, snapshot } from "./mnm/thrash.mjs";
 import { forJob as cardsFor, forPlan } from "./mnm/cards.mjs";
 import { forJob } from "./mnm/contract.mjs";
@@ -754,9 +754,11 @@ const swarm = Effect.fn(function* (payload, run) {
    * global worker cap (`globalCap`), dispatching critical-path tasks first.
    * T3 replays this body from the top after every wait, so `done` and `scheduler` are rebuilt from stored results each time.
    */
-  const providerCount = yield* code("provider capacity", async () =>
-    new Set(readModels().filter((m) => config.providers[m.instanceId] !== false).map((m) => m.instanceId)).size || 1);
-  const workerPool = createScheduler({ perLane: config.workers, global: globalCap(config, { providers: providerCount, lanes: lanes.length }) });
+  const atOnce = yield* code("workers at once", async () => {
+    const models = readModels().filter((m) => config.providers[m.instanceId] !== false);
+    return globalCap(config, { providers: new Set(models.map((m) => m.instanceId)).size, lanes: lanes.length, short: shortOfQuota(models) });
+  });
+  const workerPool = createScheduler({ perLane: config.workers, global: atOnce });
   const team = Effect.fn(function* (l, target, tasks, kind = "") {
     const done = new Set(), missing = new Map(); // `missing`: jobs that came to nothing
     const jobs = prioritize(tasks.slice(0, 8));

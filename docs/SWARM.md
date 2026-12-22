@@ -171,6 +171,8 @@ Code ranks every model a role may use; your lists, `--models` and `--without` de
 - **Another company.** Whoever checks the Lead's work (Questioner, Scout, hidden tests, reviewers) prefers another maker than the Lead's.
 - **Spreading the work.** Each job a model already has in this run ranks it a little lower for the next (half as much for another model of the same maker), so workers aren't all one model. Not for the council.
 
+**Workers at once.** Each part runs `workers` jobs at once (3, "Workers at once" in Settings), so four parts run twelve. When every AI you allow has less than a quarter of its limit left and more of the time than that still to go, it is `workers` for each provider instead: a limit reached halfway then cuts off fewer jobs. For a fixed number for the whole run, add `"globalWorkers": 5` to `swarm.json`. Both stop at 32. Checks and installs wait their turn separately, so more workers don't mean more test runs at once.
+
 `mnm swarm models` shows each role's pick with one line on why, such as `gemini-4-hydrogen over the stronger gemini-4-neon: cheaper, faster, gemini-4-neon is already busy in this run; routine managing, so price and speed count too`.
 
 To switch a model off for good, open Settings > AIs, tap the provider and flip the model's switch (`off` in `swarm.json`).
