@@ -82,6 +82,35 @@ test("build mode: the idea comes before anything is built, the Lead takes it or 
   }
 });
 
+const first = { idea: "Drop the cache and index every record directly", whyBetter: "Half the code", disprove: "Slower", cheapTest: "time it" };
+const later = { idea: "Sort the numbers once and search by halves", whyBetter: "Ten times faster", disprove: "Sorting costs more", cheapTest: "time it", shown: "10 ms for a million" };
+
+test("a tested answer brings the Wildcard back in its own thread, and only a new idea that is shown to work costs the Lead a turn", async () => {
+  for (const [what, back] of [["new", later], ["same", { ...first, shown: "it ran" }], ["guess", { ...later, shown: "" }], ["pass", {}]]) {
+    const briefs = [], settle = ({ brief, dir }) => { briefs.push(brief); return { ...answer("Use A.", [claim("A holds")], { worktree: dir }), rulings: [{ n: 1, stance: "dispute", text: "Not worth it." }] }; };
+    const { out, t3, names, events } = await swarm({
+      ...sized("normal"), lead: ({ dir }) => answer("Use A.", [claim("A holds")], { worktree: dir }), check: held("held"),
+      wildcard: ({ name }) => (name === "wildcard" ? first : back), settle,
+    }, {}, plan);
+    assert.equal(out.ok, true, JSON.stringify(out));
+    const told = info(t3, "wildcard tested");
+    assert.equal(told.thread, info(t3, "wildcard").thread, "it remembers what it said");
+    assert.match(told.brief, /A holds: checked[^]*Drop the cache and index every record directly/);
+    assert.equal(names.includes("settle 2"), what === "new", `${what}: ${names.join()}`);
+    assert.equal(events.filter((e) => e.type === "debate" && e.from === "Wildcard" && e.later).length, what === "new" ? 1 : 0);
+    if (what === "new") assert.match(briefs[1], /search by halves[^]*What shows that it can work: 10 ms for a million/);
+  }
+});
+
+test("a finished build gets an idea for the next version, and stays as it is", async () => {
+  const { out, names, dir } = await swarm({ ...sized("normal"), wildcard: ({ name }) => (name === "wildcard next" ? later : {}) });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.match(out.notes.join("\n"), /An idea for the next version, from the Wildcard: Sort the numbers once/);
+  assert.equal(names.filter((x) => x.startsWith("1-core")).length, 1);
+  const { own } = await import("../mnm/notes.mjs");
+  assert.ok(own(dir).some((n) => n.by === "the Wildcard" && /search by halves/.test(n.text)), "later runs know it too");
+});
+
 test("Wildcard failure or usage limit never retries or escalates to a second model in plan or build mode", async () => {
   const council = { ...sized("small"), lead: ({ dir }) => answer("Use A.", [claim("A holds")], { worktree: dir }), check: held("held") };
   try {
@@ -113,7 +142,8 @@ test("wildcard: false and --straight cast 0 Wildcard turns, and stand-in turn co
   assert.equal(buildOn.names.filter((n) => n === "wildcard").length, 1);
   assert.equal(buildOff.names.filter((n) => n === "wildcard").length, 0);
   assert.equal(buildStraight.names.filter((n) => n === "wildcard").length, 0);
-  assert.equal(buildOn.names.length, buildOff.names.length + 1, `build turns: on=${buildOn.names.length}, off=${buildOff.names.length}`);
+  assert.equal(buildOn.names.length, buildOff.names.length + 2, // at the start, and when the work is built
+     `build turns: on=${buildOn.names.length}, off=${buildOff.names.length}`);
   assert.ok(buildStraight.names.length < buildOff.names.length, `straight=${buildStraight.names.length}, off=${buildOff.names.length}`);
 });
 

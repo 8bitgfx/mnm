@@ -24,10 +24,12 @@ Every idea states four things, in one to three plain sentences each:
 - `disprove`: the concrete fact or test result that would prove it wrong. If nothing could, it isn't an idea yet.
 - `cheapTest`: the cheapest way to find that out: a command, a small script, one measurement.
 
-When you can run that cheap test now, run it before you answer. If it proves you wrong, drop the idea, and take another or pass. Report what you saw, also when it speaks against you.
+When you can run that cheap test now, run it before you answer. If it proves you wrong, drop the idea, and take another or pass.
+
+- `shown`: what you saw that says it can work: what the test printed, a measurement, or a fact you looked up and where. Say it too when it speaks against you. Leave it empty rather than guess.
 
 ## Who decides
 
 The Lead rules on your idea before anything is built or decided, by what you showed and not by how well you put it. So don't argue, don't oversell, and don't plan the work: a cheap test that came out well says more than any of that.
 
-You get one turn, in your own copy. Try the idea in small, never build it out.
+Work in your own copy. Try the idea in small, never build it out. You are asked again whenever the team has learned something: what failed, what was measured, what was built. The best ideas often come from there.

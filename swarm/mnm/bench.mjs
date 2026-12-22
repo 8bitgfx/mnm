@@ -93,6 +93,8 @@ function stepsOf(events, mode) {
   add("pushes", pushed.length, pushed.filter((d) => d.stance !== "dispute").length);
   const wild = wildcardOf(events);
   add("wildcard", ["won", "tie", "lost", "pass", "failed", "taken", "refused"].includes(wild) ? 1 : 0, ["won", "taken"].includes(wild) ? 1 : 0);
+  // Coming back later, with what the team had learned: how often it was asked, and how often it had something new that was shown to work.
+  add("wildcardBack", Math.max(0, of("said").filter((e) => e.who === "Wildcard").length - 1), of("debate").filter((d) => d.from === "Wildcard" && d.later).length);
   if (mode !== "build") return out;
   const checks = of("said").filter((e) => Array.isArray(e.text?.fixes));
   add("managerCheck", checks.length, checks.filter((e) => e.text.fixes.length).length);
@@ -115,13 +117,13 @@ function stepsOf(events, mode) {
  * two results and compared them (won, tie, lost).
  */
 function wildcardOf(events) {
-  const said = events.findLast((e) => e?.type === "said" && e.who === "Wildcard");
+  const said = events.find((e) => e?.type === "said" && e.who === "Wildcard");
   if (!said) return "skipped";
-  const point = events.findLast((e) => e?.type === "debate" && e.from === "Wildcard");
+  const point = events.findLast((e) => e?.type === "debate" && e.from === "Wildcard" && !e.later);
   if (point) {
     const contest = /^(Wildcard won|Wildcard tied|Safe build kept)/.exec(point.plain ?? "")?.[1];
     if (contest) return { "Wildcard won": "won", "Wildcard tied": "tie", "Safe build kept": "lost" }[contest];
-    const ruling = events.findLast((e) => e?.type === "debate" && e.from === "Lead" && e.to === "Wildcard");
+    const ruling = events.find((e) => e?.type === "debate" && e.from === "Lead" && e.to === "Wildcard");
     return ruling ? (ruling.stance === "dispute" ? "refused" : "taken") : "other";
   }
   if (said.ok === false) return "failed";
@@ -414,7 +416,7 @@ export function errorCorrelation(runEventsList) {
 }
 
 const STEPS = {
-  questioner: ["Questioner", "points changed the plan"], pushes: ["Questions that push", "answers changed the plan"], wildcard: ["Wildcard", "ideas used"], managerCheck: ["Managers' check", "checks asked for a fix"], rethink: ["Questioner, back when repairs went in circles", "times the checks passed after it"],
+  questioner: ["Questioner", "points changed the plan"], pushes: ["Questions that push", "answers changed the plan"], wildcard: ["Wildcard", "ideas used"], wildcardBack: ["Wildcard, coming back", "new ideas shown to work"], managerCheck: ["Managers' check", "checks asked for a fix"], rethink: ["Questioner, back when repairs went in circles", "times the checks passed after it"],
   hiddenTests: ["Hidden tests", "runs where they caught a real mistake"], review: ["Final review", "runs where it found something to fix"],
 };
 const mins = (m) => (m >= 120 ? `${round1(m / 60)} hours` : `${Math.round(m)} minutes`);

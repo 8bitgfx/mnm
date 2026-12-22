@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { test } from "node:test";
 import { lacking } from "../mnm/able.mjs";
 import { DEFAULTS, checkSettings, merge } from "../mnm/config.mjs";
-import { WILDCARD_PROMPT, formatPoint, hasIdea } from "../mnm/wildcard.mjs";
+import { WILDCARD_PROMPT, formatPoint, hasIdea, isFresh } from "../mnm/wildcard.mjs";
 import { model } from "./helpers.mjs";
 
 test("the prompt is short and says what makes a bold idea worth a try", () => {
@@ -21,6 +21,14 @@ test("an idea is text, and what it leaves out doesn't show", () => {
   assert.equal(p.text, "Drop the cache\nWhy it could be much better: half the code\nThe cheapest test: time it");
   assert.match(formatPoint({ idea: "x", disprove: "a slower run" }).text, /wrong: a slower run/);
   assert.equal(formatPoint(null).text, "");
+});
+
+test("a later idea counts only when it is new and something shows that it can work", () => {
+  const had = ["Drop the cache and index every record directly"], v = (idea, shown) => ({ idea, shown });
+  assert.equal(isFresh(v("Sort the records once and search by halves", "10 ms for a million"), had), true);
+  assert.equal(isFresh(v("Index every record directly, drop the cache", "10 ms"), had), false, "the same in other words");
+  for (const shown of [undefined, "", " "]) assert.equal(isFresh(v("Sort the records once and search by halves", shown), had), false, "a guess");
+  assert.equal(isFresh({}, had), false);
 });
 
 test("the Wildcard is on, thinks at medium and has nobody picked; the panel may change that", () => {

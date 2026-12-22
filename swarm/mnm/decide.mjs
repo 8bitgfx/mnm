@@ -95,7 +95,7 @@ export function merge(before, { keep = [], claims }) {
   return [...kept, ...claims.filter((c) => !kept.some((k) => k.text === c.text))];
 }
 
-export const decide = ({ goal, id, start, code, log, phase, read, askPreferences, challenge, bold, push, jot, dispatch, simply, others, reading }) => Effect.gen(function* () {
+export const decide = ({ goal, id, start, code, log, phase, read, askPreferences, challenge, bold, inspired, push, jot, dispatch, simply, others, reading }) => Effect.gen(function* () {
   const { root, main, config } = start, modes = config.council;
   const unproven = [], notes = [];
 
@@ -235,11 +235,18 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     d = lead.value; claims = judged(d, ran.rev ?? rev);
     const said = yield* code("wishes", async () => told(id, "Lead")), { changed } = askedUser, found = scout?.value?.found;
     const asked = [...askedUser.points, ...points, ...(yield* newDoubts(1))];
-    asked.push(...yield* push((yield* sizing).size));
+    const { size } = yield* sizing;
+    asked.push(...yield* push(size));
     if (!asked.length && !wrongNow().length && !changed.length && !said.length && !found?.length) return;
-    if (!(yield* again("", asked, wrongNow(), { changed, found, ask: true }))) return void noReply(asked);
+    // Now that the answer was tested, the Wildcard knows what fell and what held. It looks while the Lead answers, and only a new idea that holds costs the Lead another turn.
+    const seen = `The Lead's answer was tested: ${d.decision}\n${claims.map((c) => `- ${c.text}: ${c.state}. ${c.how}`).join("\n")}${asked.some((p) => p.stance === "dispute") ? `\nWhat was said against it:\n${asked.filter((p) => p.stance === "dispute").map((p) => `- ${p.text}`).join("\n")}` : ""}`;
+    const [answered, way] = yield* Effect.all([
+      again("", asked, wrongNow(), { changed, found, ask: true }),
+      size === "small" ? Effect.succeed(null) : inspired("tested", seen, "The Lead rules on it before the answer is final."),
+    ], { concurrency: 2 });
+    if (!answered) return void noReply(asked);
     // Still something false in it that matters, a new doubt, or an experiment against it? Once more, with what was just found.
-    const more = [...against.sort((a, b) => a.n - b.n).map((x) => x.point), ...(yield* newDoubts(2))];
+    const more = [...against.sort((a, b) => a.n - b.n).map((x) => x.point), ...(yield* newDoubts(2)), ...(way ? [way] : [])];
     if ((more.length || falseNow().length) && !(yield* again(" 2", more, falseNow())) && more.length) noReply(more);
   });
   yield* Effect.all([settling, shelving], { concurrency: 2 });

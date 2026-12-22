@@ -54,7 +54,7 @@ import { WORKMAXXING, WORKMAXXING_QUESTION } from "./mnm/workmaxxing.mjs";
 import { formatFindings, retrievePatterns, validateFindings } from "./mnm/patterns.mjs";
 import { mayAsk } from "./mnm/userask.mjs";
 import { wake } from "./mnm/wake.mjs";
-import { formatPoint, hasIdea } from "./mnm/wildcard.mjs";
+import { formatPoint, hasIdea, isFresh } from "./mnm/wildcard.mjs";
 import { unpromised } from "./mnm/promised.mjs";
 import { pushPoints } from "./mnm/pushes.mjs";
 
@@ -78,6 +78,8 @@ const USE_IT = "Yes, use it";
 const TURNS = { user: 3, lead: 8, stuck: 3 };
 /** How often in one run he comes back for that. */
 const WAKES = 2;
+/** How many ideas the Wildcard may bring in one run, the first one included. A turn in which it passes doesn't count. */
+const IDEAS = 6;
 
 /** `busy`: the models this run already gave work to, so that it spreads over several. */
 async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need, busy = [], weigh = undefined, other = undefined) {
@@ -425,7 +427,7 @@ const swarm = Effect.fn(function* (payload, run) {
    * The team goes in circles: before it tries more of the same, the Questioner comes back and questions the Checker, who says each time what is wrong.
    * Returns what came to light, for the next ruling and the next repair, or "" when nothing did.
    */
-  const rethink = Effect.fn(function* (tag, what, tried) {
+  const questioned = Effect.fn(function* (tag, what, tried) {
     if (!modes.debate || straight || !checker?.thread || woken >= WAKES) return "";
     woken++;
     const patterns = retrievePatterns(`${goal}\n${what}\n${tried.join("\n")}`), fresh = !asker?.thread, o = { ...asking, optional: true, now: true };
@@ -443,15 +445,48 @@ const swarm = Effect.fn(function* (payload, run) {
     return points.map((p) => p.text).join("\n");
   });
 
+  const ideas = []; // every idea the Wildcard brought, so that a later one is new
+  let dreamer = null;
   /** The Wildcard looks for the bold alternative the safe draft passed over. The Lead rules on it. Returns the point, if any, and the copy it was tried in. */
   const bold = Effect.fn(function* (lead, draft) {
     const w = yield* read("wildcard", "wildcard", "Wildcard", B.wildcard({ goal, draft, plan: config.mode === "plan" }), Shape.WildcardIdea, {
       need: "wildcard", avoid: [lead.m.family], effort: modes.effort?.wildcard ?? "medium", timeout: "10 minutes", optional: true, now: true, once: true,
     });
+    if (w?.value && w.thread) dreamer = w;
     if (!hasIdea(w?.value)) return { points: [], worktree: w?.value?.worktree };
+    ideas.push(w.value.idea);
     const p = formatPoint(w.value);
     yield* code("log wildcard debate", async () => log({ type: "debate", to: "Lead", ...p, plain: `The Wildcard proposed a bold alternative: ${short(w.value.idea, 160)}` }));
     return { points: [p], worktree: w.value.worktree };
+  });
+  /**
+   * The Wildcard comes back when the team knows more than at the start, because that is where new ideas come from: after each round for a better score,
+   * when repairs go in circles, when an answer was tested, and when the work is built. Code drops an idea that is an earlier one again, or that
+   * nothing shows can work. The others are noted for later runs too. Returns the idea as a point, or null.
+   */
+  const inspired = Effect.fn(function* (tag, news, use) {
+    if (config.wildcard === false || !dreamer || ideas.length >= IDEAS) return null;
+    const w = yield* read(`wildcard ${tag}`, "wildcard", "Wildcard", B.wildcardAgain({ news, use, ideas }), Shape.WildcardIdea, {
+      effort: modes.effort?.wildcard ?? "medium", timeout: "10 minutes", optional: true, now: true, once: true, after: dreamer,
+    });
+    if (!w?.value) return null;
+    if (w.thread) dreamer = w;
+    if (!isFresh(w.value, ideas)) return null;
+    ideas.push(w.value.idea);
+    const p = formatPoint(w.value);
+    yield* code(`new idea ${tag}`, async () => {
+      log({ type: "debate", to: "Lead", ...p, later: true, plain: `The Wildcard came back with a new idea: ${short(w.value.idea, 160)}` });
+      jot({ kind: "experiment", text: `${w.value.idea} (an idea, tried in small: ${clip(w.value.shown, 200)})`, files: [], by: "the Wildcard", proven: false, model: w.m.id, end: "thin", full: p.text });
+    });
+    return { ...p, idea: w.value.idea };
+  });
+  /** Repairs go in circles: the Questioner asks why, and the Wildcard looks for a way around it. What comes of it goes to the next ruling and repair. */
+  const rethink = Effect.fn(function* (tag, what, tried) {
+    const [why, way] = yield* Effect.all([
+      questioned(tag, what, tried),
+      inspired(`stuck ${tag}`, `The repairs go in circles. What fails:\n${clip(what, 4000)}\n\nWhat was tried:\n${tried.map((t) => `- ${t}`).join("\n")}\n\nThe work is on the branch ${main.branch}.`, "The next repair. It must keep the goal and every promise, so look for another way to the same thing."),
+    ], { concurrency: 2 });
+    return [why, way && `A way nobody tried yet, from the Wildcard. Take it only if it holds and keeps every promise:\n${way.text}`].filter(Boolean).join("\n\n");
   });
 
   /**
@@ -680,7 +715,7 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   if (config.mode === "plan") {
-    const out = yield* decide({ goal, id, start, code, log, phase, read, askPreferences, challenge, bold, push, jot, dispatch, simply, others, reading });
+    const out = yield* decide({ goal, id, start, code, log, phase, read, askPreferences, challenge, bold, inspired, push, jot, dispatch, simply, others, reading });
     return out.failed ? yield* stop(out.failed) : out;
   }
 
@@ -1135,7 +1170,10 @@ const swarm = Effect.fn(function* (payload, run) {
         const other = yield* pick(`try ${n}.${i + 1}`, "manager", { difficulty: "hard", need: "worker/hard", exclude: crew.map((m) => m.id), optional: true, now: true });
         crew.push(other ?? crew[i % Math.max(1, crew.length)] ?? (yield* pick(`try ${n}.${i + 1} any`, "manager", { difficulty: "hard", need: "worker/hard" })));
       }
-      const tries = yield* all(B.ANGLES.slice(0, wide).map((angle, i) => Effect.gen(function* () {
+      // What the rounds so far showed is what a new idea starts from. It takes the place of the angle that asks for one.
+      const way = n === 1 ? null : yield* inspired(`round ${n}`, `The score to beat is ${show(best)} (${ruler.better} is better). What was tried, and what it got:\n${table.map((t) => `- ${t}`).join("\n")}\n\nThe best work so far is on the branch ${main.branch}.`, "One attempt of the next round starts from it.");
+      const angles = B.ANGLES.slice(0, wide).map((angle, i) => (way && i === 1 ? `Make this idea work, and measure early whether it can:\n${way.text}` : angle));
+      const tries = yield* all(angles.map((angle, i) => Effect.gen(function* () {
         const name = `try ${n}.${i + 1}`, label = `Attempt ${n}.${i + 1}`, who = crew[i];
         yield* code(`start ${name}`, async () => {
           log({
@@ -1253,7 +1291,12 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   if (!config.review) notes.push("Review is turned off in your settings, so no AI reviewed this work.");
-  const open = config.review ? yield* review : [];
+  // Next to the review, because it changes nothing in this work: what building it taught is where the next version starts.
+  const [open, next] = yield* Effect.all([
+    config.review ? review : Effect.succeed([]),
+    g.ok ? inspired("next", `The work is built and passes its checks: ${plan.summary}\nIt is on the branch ${main.branch}.${notes.length ? `\nWhat happened on the way:\n${notes.map((x) => `- ${clip(x, 300)}`).join("\n")}` : ""}`, "The next version. This one is finished and stays as it is.") : Effect.succeed(null),
+  ], { concurrency: 2 });
+  if (next) notes.push(`An idea for the next version, from the Wildcard: ${clip(next.text, 600)}`);
 
   // ===== 8. Finish: what the user gets to read, and what the next run should know =====
 

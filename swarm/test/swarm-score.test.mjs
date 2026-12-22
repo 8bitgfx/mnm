@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { archiveCandidates, nearMiss } from "../mnm/measure.mjs";
 import { all as notesOf } from "../mnm/notes.mjs";
-import { script, swarm, write } from "./fake-swarm.mjs";
+import { script, sized, swarm, write } from "./fake-swarm.mjs";
 
 const RULER = "import fs from 'node:fs'; const n = JSON.parse(fs.readFileSync('answer.json', 'utf8')).n; console.log(JSON.stringify(n > 100 ? { valid: false, score: n, note: 'over 100' } : { valid: true, score: n }));\n";
 const answer = (dir, n) => write(dir, "answer.json", JSON.stringify({ n }));
@@ -27,6 +27,18 @@ test("a goal with a number: attempts compete, code picks the winner, cheating th
   assert.match(events.find((e) => e.job === "try 2.1" && e.state === "failed").text, /changed the ruler itself: ruler\.mjs/);
   assert.deepEqual(out.unproven, []);
   assert.equal(notesOf(dir).filter((x) => x.kind === "deadend").length, 0, "answers that never counted teach nothing");
+});
+
+test("each round for a better score starts one attempt from a new idea, drawn from what the rounds before showed", async () => {
+  const { t3, names } = await swarm({
+    ...contest, ...sized("normal"), lead: contest.lead, try: ({ name, dir }) => { answer(dir, 4); return { worktree: dir, summary: `idea ${name}` }; },
+    wildcard: ({ name }) => (name === "wildcard round 2" ? { idea: "Count down from the limit", shown: "99 is accepted" } : {}),
+  });
+  const brief = (n) => t3.seen.find((s) => s.name === n).brief;
+  assert.match(brief("wildcard round 2"), /score to beat is 5[^]*idea try 1\.1/);
+  assert.match(brief("try 2.2"), /Make this idea work[^]*Count down from the limit/);
+  assert.doesNotMatch(brief("try 2.1") + brief("try 2.3") + brief("try 1.2"), /Count down/);
+  assert.ok(!names.includes("wildcard round 1"));
 });
 
 test("the score stage stops when nothing gets better, says what that does not show, and can be turned off", async () => {
