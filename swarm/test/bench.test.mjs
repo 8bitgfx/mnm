@@ -170,11 +170,19 @@ test("suggest asks for enough runs before naming a setting", () => {
   assert.equal(s.n, 8);
   const many = suggest({
     minutes: 100, waste: { limitRuns: 3, limitMinutes: 40, userRuns: 3, userMinutes: 30 },
-    tries: [{ model: "a:bad", n: 6, passed: 1, lostMinutes: 50 }, { model: "a:good", n: 20, passed: 19, lostMinutes: 1 }],
+    tries: [{ model: "a:bad", difficulty: "easy", n: 6, passed: 1, lostMinutes: 50 }, { model: "a:good", difficulty: "easy", n: 20, passed: 19, lostMinutes: 1 }],
     steps: { wildcard: { ran: 9, changed: 0 } },
   });
   assert.equal(many.length, 3);
   assert.match(many[0].change, /--without bad/);
+  const uneven = { ...quiet, steps: {}, tries: [{ model: "a:strong", difficulty: "hard", n: 9, passed: 3, lostMinutes: 50 }, { model: "a:small", difficulty: "easy", n: 20, passed: 19, lostMinutes: 1 }] };
+  assert.deepEqual(suggest(uneven), [], "hard jobs aren't held against whoever gets them");
+});
+
+test("a second try at a job that somebody else failed doesn't count against a model", () => {
+  const job = (name, model, state, difficulty) => ({ type: "job", job: name, model, state, difficulty, seconds: 60 });
+  const { tries } = summarizeRun("r", [{ type: "start", at: "2026-01-01T00:00:00Z" }, job("a", "x:small", "failed", "easy"), job("a", "x:strong", "failed", "hard"), job("b", "x:small", "failed", "easy"), job("b", "x:strong", "done", "hard"), job("c", "x:strong", "done", "hard")]);
+  assert.deepEqual(tries.map((t) => [t.model, t.again]), [["x:small", false], ["x:strong", true], ["x:small", false], ["x:strong", true], ["x:strong", false]]);
 });
 
 test("tokensByRole names no job or part, and is null without T3 Code's count", async () => {

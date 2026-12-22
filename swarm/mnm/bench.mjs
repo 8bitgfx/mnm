@@ -44,7 +44,8 @@ function jobsOf(events) {
     job.ok = e.state === "done";
     if (!job.ok) job.failed++;
     jobs.set(key, job);
-    tries.push({ model: e.model, ok: job.ok, minutes: seconds / 60 });
+    // Who takes over after a failure gets the jobs that somebody else couldn't do, so that says little about who is better.
+    tries.push({ model: e.model, ok: job.ok, minutes: seconds / 60, difficulty: e.difficulty ?? "medium", again: job.failed > (job.ok ? 0 : 1) });
   }
   const all = [...jobs.values()], failed = tries.filter((t) => !t.ok).length;
   return {
@@ -244,7 +245,8 @@ function totals(done) {
     }
     for (const t of r.tries) {
       if (!t.model) continue;
-      const m = (models[t.model] ??= { model: t.model, n: 0, passed: 0, lostMinutes: 0 });
+      if (t.again) continue;
+      const m = (models[`${t.model}|${t.difficulty}`] ??= { model: t.model, difficulty: t.difficulty, n: 0, passed: 0, lostMinutes: 0 });
       m.n++;
       if (t.ok) m.passed++;
       else m.lostMinutes = round1(m.lostMinutes + t.minutes);
@@ -276,11 +278,13 @@ export function suggest({ minutes, waste, steps, tries }) {
   if (waste.userRuns >= 2 && waste.userMinutes >= minutes * 0.15) {
     add("Start jobs you won't watch with --user-away, so nothing waits for an answer.", `runs waited for your answer ${share(waste.userMinutes)}% of the time`, waste.userRuns, waste.userMinutes);
   }
-  const passed = sum(tries.map((t) => t.passed)), all = sum(tries.map((t) => t.n));
+  const named = new Set();
   for (const t of tries) {
-    const rest = all - t.n, others = rest ? (passed - t.passed) / rest : 0;
-    if (t.n >= 5 && rest >= 5 && wilsonBounds(t.passed, t.n).high < others) {
-      add(`Leave ${t.model.slice(t.model.indexOf(":") + 1)} out: --without ${t.model.slice(t.model.indexOf(":") + 1)}, or switch it off under Settings > AIs.`, `it passed ${t.passed} of ${t.n} tries, the other models ${Math.round(100 * others)}%`, t.n, t.lostMinutes);
+    const same = tries.filter((x) => x !== t && x.difficulty === t.difficulty); // whoever gets the hard jobs fails more often
+    const rest = sum(same.map((x) => x.n)), others = rest ? sum(same.map((x) => x.passed)) / rest : 0;
+    if (!named.has(t.model) && t.n >= 5 && rest >= 5 && wilsonBounds(t.passed, t.n).high < others) {
+      named.add(t.model);
+      add(`Leave ${t.model.slice(t.model.indexOf(":") + 1)} out: --without ${t.model.slice(t.model.indexOf(":") + 1)}, or switch it off under Settings > AIs.`, `it passed ${t.passed} of ${t.n} first tries at ${t.difficulty} jobs, the other models ${Math.round(100 * others)}%`, t.n, t.lostMinutes);
     }
   }
   const rarely = (name) => steps[name]?.ran >= SEEN && steps[name].changed / steps[name].ran < RARELY;
