@@ -111,6 +111,20 @@ function Bars({ items, note }: { items: ReadonlyArray<BarItem>; note?: string | 
   );
 }
 
+/** The report's files mark a result with an emoji; here it gets the same sign as everywhere else. */
+const MARKS: ReadonlyArray<readonly [string, NodeState]> = [["✅", "ok"], ["❌", "bad"], ["⚠️", "unsure"]];
+function Cell({ text }: { text: string }) {
+  const [emoji, state] = MARKS.find(([m]) => text.startsWith(m)) ?? [];
+  return emoji && state ? (
+    <span className="m-cell">
+      <Sign state={state} />
+      {text.slice(emoji.length).trim()}
+    </span>
+  ) : (
+    text
+  );
+}
+
 function Grid({ title, head, rows }: Extract<Block, { kind: "table" }>) {
   return (
     <div className="m-card m-grid">
@@ -128,7 +142,9 @@ function Grid({ title, head, rows }: Extract<Block, { kind: "table" }>) {
           {rows.map((r, i) => (
             <tr key={i}>
               {r.map((c, k) => (
-                <td key={k}>{c}</td>
+                <td key={k}>
+                  <Cell text={c} />
+                </td>
               ))}
             </tr>
           ))}

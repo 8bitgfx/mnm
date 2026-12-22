@@ -7,6 +7,7 @@
  */
 const PARTS = {
   Questioner: ["question the team's goal, plan and claims with the Socratic method", "Asking the user directly, giving advice, proposing fixes, planning and writing code"],
+  Aristotle: ["identify verified cross-disciplinary principles, paradoxes, biases and leverage patterns and turn them into falsifiable tests", "Planning, writing code, fixing bugs, questioning the user, or forcing unverified labels"],
   Dispatcher: ["say how big the job is and how hard it needs thinking about", "Finding the cause, judging the idea, planning, fixing and testing"],
   Scout: ["find things that already exist and can be used", "Judging the plan or the code, measuring, planning and building"],
   Lead: ["decide what gets built, and write it down so that others can build it", "Writing and trying out the change (workers), its tests (workers and the test writer) and looking for mistakes in it (reviewers)"],
@@ -38,7 +39,7 @@ export function part(who, plan = false) {
 }
 
 /** These never have a reason to write a file of code. The others try things out, in mnm-proof/ or a temporary folder. */
-const HANDS_OFF = new Set(["Questioner", "Dispatcher", "Scout", "Lead", "Manager", "Librarian"]);
+const HANDS_OFF = new Set(["Questioner", "Aristotle", "Dispatcher", "Scout", "Lead", "Manager", "Librarian"]);
 const CODE = /\.(?:[cm]?[jt]sx?|py|go|rs|luau?|java|kt|cs|cpp|cc|c|h|rb|php|swift|css|html|vue|svelte|sh|ps1|sql)$/i;
 /** The files of code somebody wrote although their role never writes any. `files`: what T3 Code saw them write. */
 export const strayed = (who, files, plan = false) => (HANDS_OFF.has(roleOf(who)) && !(plan && roleOf(who) === "Lead") ? [...new Set(files.filter((f) => CODE.test(f)))] : []);

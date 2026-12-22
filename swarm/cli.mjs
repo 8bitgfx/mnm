@@ -1,5 +1,5 @@
 // mnm swarm setup | steps | doctor | update | install | uninstall | models | check | start, ask, build, continue | status, wait, result, tell, stop | notes | bench | improve | ui
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,7 @@ import { inT3, launch } from "./mnm/launch.mjs";
 import { startable } from "./mnm/repo.mjs";
 import { runFile } from "./mnm/runs.mjs";
 import { FOLDER, setSharing, share, sharing } from "./mnm/share.mjs";
+import { spawnDetached } from "./mnm/service.mjs";
 import { credits, loadBenchmarks, readRecord } from "./mnm/scores.mjs";
 import { t3, t3Async } from "./mnm/t3.mjs";
 import { answer, people, tell } from "./mnm/talk.mjs";
@@ -287,9 +288,7 @@ async function ui(args) {
   if (args.includes("--background")) {
     fs.mkdirSync(home(), { recursive: true });
     const file = path.join(home(), "server.log"); // says why, if it ever stops
-    const log = fs.openSync(file, fs.existsSync(file) && fs.statSync(file).size > 256 * 1024 ? "w" : "a"); // another one may be writing in it
-    const args = [path.join(SRC, "server.mjs"), "--port", String(port)];
-    spawn(process.execPath, args, { cwd: home(), detached: true, stdio: ["ignore", log, log], windowsHide: true }).unref();
+    spawnDetached(process.execPath, [path.join(SRC, "server.mjs"), "--port", String(port)], { cwd: home(), log: file });
     for (let i = 0; i < 30; i++) {
       if (await healthy(port)) {
         console.log(`MNM SWARM PANEL SERVER STARTED (${url})`);

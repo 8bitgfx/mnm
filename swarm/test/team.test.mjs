@@ -9,7 +9,7 @@ import { sized, swarm } from "./fake-swarm.mjs";
 const as = (o) => merge(DEFAULTS, o);
 
 test("the team a run expects follows its settings, and a small job lets some of them go", () => {
-  assert.deepEqual(expected(as({ mode: "plan" })), ["Questioner", "Dispatcher", "Lead", "Wildcard", "Scout", "Librarian", "Referee"]);
+  assert.deepEqual(expected(as({ mode: "plan" })), ["Questioner", "Aristotle", "Dispatcher", "Lead", "Wildcard", "Scout", "Librarian", "Referee"]);
   assert.deepEqual(expected(as({ mode: "build" })), ["Questioner", "Dispatcher", "Lead", "Wildcard", "Scout", "Librarian", "Harsh test writer", "Reviewer", "Referee"]);
   assert.deepEqual(expected(as({ mode: "build", straight: true })), ["Lead", "Harsh test writer", "Reviewer"]);
   assert.deepEqual(expected(as({ mode: "build", harshTests: false, review: false })), ["Questioner", "Dispatcher", "Lead", "Wildcard", "Scout", "Librarian"]);

@@ -51,7 +51,8 @@ import { t3Async } from "./mnm/t3.mjs";
 import { OWN_WORDS, told, YOU_DECIDE } from "./mnm/talk.mjs";
 import { wrote } from "./mnm/thread.mjs";
 import { ready } from "./mnm/tools.mjs";
-import { WORKMAXXING } from "./mnm/workmaxxing.mjs";
+import { WORKMAXXING, WORKMAXXING_QUESTION } from "./mnm/workmaxxing.mjs";
+import { formatFindings, retrievePatterns, validateFindings } from "./mnm/patterns.mjs";
 import { mayAsk } from "./mnm/userask.mjs";
 import { wake } from "./mnm/wake.mjs";
 import { compareBuild, hasIdea } from "./mnm/wildcard.mjs";
@@ -161,7 +162,7 @@ const swarm = Effect.fn(function* (payload, run) {
     return titles;
   };
   /** What every agent is told after its own brief. `as`: what a rule of the user's means for them. `name`: the step they start in. `who`: whose part it is. */
-  const standing = (as, name, who) => part(who, config.mode === "plan") + (as === "question" ? "" : `\n\n${WORKMAXXING}`) + B.kit(KIT, start.tools, id, as === "question" ? "" : keyOf(id, name), as === "work") + B.rules(start.rules, as) + (as === "question" ? "" : B.BEST + B.trouble(KIT, id));
+  const standing = (as, name, who) => part(who, config.mode === "plan") + `\n\n${as === "question" ? WORKMAXXING_QUESTION : WORKMAXXING}` + B.kit(KIT, start.tools, id, as === "question" ? "" : keyOf(id, name), as === "work") + B.rules(start.rules, as) + (as === "question" ? "" : B.BEST + B.trouble(KIT, id));
 
   /**
    * Picks a model with code, honouring an AI's choice when it is on the shortlist. When every AI for this job is at its
@@ -1046,9 +1047,9 @@ const swarm = Effect.fn(function* (payload, run) {
   const passing = Effect.fn(function* (name, first = null, at = main) {
     let g = first ?? (yield* gate(name, null, at));
     const tried = [], doubts = [], history = [snapshot(g)]; // `doubts`: what a fixer says isn't wrong in the work. Only the Judge can drop a test
-    let stopReason = "";
+    let stopReason = "", reexamined = false, qNote = "";
     for (let n = 1; !g.ok && n <= ROUNDS && !stopReason; n++) {
-      const brief = B.judge({ goal, contract, acceptance, log: g.problem, dropped, doubts });
+      const brief = B.judge({ goal, contract, acceptance, log: g.problem, dropped, doubts: qNote ? [...doubts, qNote] : doubts });
       const j = yield* read(`judge ${name}${n}`, "reviewer", "Judge", brief, Shape.Ruling, { book: "judge", avoid: [lead.m.family], like: "manager", redo: B.judgeAgain });
       if (!j.value) break;
       const wrong = j.value.wrongTests.filter((w) => w.file.startsWith(R.EVIL + "/"));
@@ -1060,7 +1061,7 @@ const swarm = Effect.fn(function* (payload, run) {
       if (broken.length) {
         fix = yield* job(`repair ${name}${n}`, {
           label: at === main ? "Fix failing checks" : "Fix the Wildcard's failing checks", difficulty: "medium", target: at,
-          brief: B.fixer({ goal, contract, what: `${broken.map((x) => `- ${x}`).join("\n")}\n\n# What the checks printed\n${g.problem}` }) + B.another(tried),
+          brief: B.fixer({ goal, contract, what: `${broken.map((x) => `- ${x}`).join("\n")}${qNote ? `\n\n# Questioner re-check\n${qNote}` : ""}\n\n# What the checks printed\n${g.problem}` }) + B.another(tried),
           checks: { skip: ["test"] }, // they fail for now, and the next gate runs them in a minute
         });
       }
@@ -1069,6 +1070,20 @@ const swarm = Effect.fn(function* (payload, run) {
       g = yield* gate(`${name}${n}`, !fix && wrong.length && wrong.every((w) => w.test) ? before : null, at);
       history.push(snapshot(g));
       const loop = !g.ok && detectLoop(history);
+      // Wake Aristotle once when repairs stall or start looping, before quitting blind.
+      if (!g.ok && !reexamined && config.council.debate && ((loop && loop.stop) || n === 2)) {
+        reexamined = true;
+        const candidates = retrievePatterns(`${goal}\n${g.problem}\n${tried.join("\n")}`);
+        const a = yield* read(`aristotle ${name}${n}`, "manager", "Aristotle", B.aristotle({ goal, stage: "stalled repair loop", what: g.problem, tried, candidates }), Shape.Patterns, { ...asking, optional: true });
+        const kept = validateFindings(a?.value?.findings).kept;
+        if (kept.length) {
+          qNote = formatFindings(kept);
+          yield* code(`log aristotle ${name}${n}`, async () =>
+            log({ type: "debate", from: "Aristotle", to: "Judge", stance: "refine", about: "repair loop", text: qNote, plain: `Aristotle stepped in: ${kept.map((p) => p.name).join(", ")}.` }));
+          // Grant one guided repair after Aristotle reframes a loop, instead of aborting without trying it.
+          if (loop && loop.stop && n < ROUNDS) continue;
+        }
+      }
       if (loop && loop.stop) stopReason = loop.reason;
       const sameFail = g.same === before.same;
       if (fix) tried.push(`${clip(fix.ok ? fix.said : `Nothing usable came back: ${fix.problem}`, 500)} Afterwards ${sameFail ? "the same things failed" : "this failed"}: ${g.results.filter((r) => r.endsWith(": failed")).join(", ")}`);

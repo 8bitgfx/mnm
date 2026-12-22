@@ -10,7 +10,7 @@ export function expected(config) {
   if (!plan && config.straight) return ["Lead", ...(config.harshTests ? ["Harsh test writer"] : []), ...(config.review ? ["Reviewer"] : [])];
   const team = [
     // He questions only the team: the Lead's draft. The user's questions come from the Lead, vetted.
-    ...(debate ? ["Questioner"] : []),
+    ...(debate ? ["Questioner", ...(plan ? ["Aristotle"] : [])] : []),
     ...(small && !isAuto(config) ? [] : ["Dispatcher"]),
     "Lead",
     ...(config.wildcard === false ? [] : ["Wildcard"]),

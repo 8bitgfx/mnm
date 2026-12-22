@@ -1,6 +1,6 @@
 import { tidyEntries } from "./shelf";
 import { tidySpend } from "./tidy";
-import type { FirstRun, ModelsResponse, Report, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
+import type { ContextResponse, FirstRun, ModelsResponse, Report, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
 
 export const DEFAULT_BASE = "http://127.0.0.1:47821";
 
@@ -49,6 +49,7 @@ export const api = {
   run: (base: string, id: string) =>
     call<{ id: string; events: SwarmEvent[] }>(base, `/api/runs/${enc(id)}`),
   models: (base: string) => call<ModelsResponse>(base, "/api/models"),
+  context: (base: string) => call<ContextResponse>(base, "/api/context"),
   config: (base: string) => call<SwarmConfig>(base, "/api/config"),
   saveConfig: (base: string, partial: unknown) =>
     call<SwarmConfig>(base, "/api/config", { method: "PUT", ...json(partial) }),

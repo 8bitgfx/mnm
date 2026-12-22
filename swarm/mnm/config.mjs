@@ -29,6 +29,7 @@ export const DEFAULTS = {
   // Least quota (percent left) a provider needs before a role may use it.
   quotaFloor: { council: 30, manager: 20, worker: 5 },
   providers: {}, // { "codex": false } turns one off for the swarm only
+  context: {}, // { "roblox-studio": false } overrides automatic MCP/plugin/skill loading in swarm worktrees
   off: [], // models never to use, such as "claude-haiku-5-5", or "codex:gpt-5.6-sol" for one provider only
   freeModels: true, // models whose id ends in "-free"; turn off for private code
   workers: 3, // workers running at once, per manager. A part with 1 to 3 jobs still takes one wave, and 4 parts have 12 copies at work instead of 16. Fewer when quota is short: globalCap in schedule.mjs
@@ -78,6 +79,8 @@ const list = names(100);
 const bool = (v) => typeof v === "boolean";
 const percent = (v) => typeof v === "number" && v >= 0 && v <= 100;
 const switches = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && bool(x));
+const contextMode = (x) => bool(x) || x === "on" || x === "demand" || x === "off";
+const contextModes = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => str(100)(k) && contextMode(x));
 const ALLOWED = {
   mode: (v) => ["plan", "build"].includes(v),
   straight: bool,
@@ -85,6 +88,7 @@ const ALLOWED = {
   effort: { council: str(20), manager: str(20), worker: { easy: str(20), medium: str(20), hard: str(20) } },
   quotaFloor: { council: percent, manager: percent, worker: percent },
   providers: switches,
+  context: contextModes,
   off: names(2000),
   freeModels: bool,
   workers: (v) => Number.isInteger(v) && v >= 1 && v <= 32,
