@@ -7,8 +7,10 @@ import { home, isAuto } from "./config.mjs";
 import * as E from "./entries.mjs";
 import { claimKey, evidenceRev, recall } from "./evidence.mjs";
 import { KIT } from "./kit.mjs";
+import { badSteps, clashes } from "./logic.mjs";
 import * as N from "./notes.mjs";
 import { needsLeadHeadline, withLead } from "./outcome.mjs";
+import { lens, retrievePatterns } from "./patterns.mjs";
 import { clip, count, short } from "./plan.mjs";
 import * as R from "./repo.mjs";
 import * as Shape from "./schemas.mjs";
@@ -112,7 +114,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
   }));
   const answering = yield* Effect.cached(Effect.gen(function* () {
     if (auto) yield* sizing;
-    return yield* read("lead", "council", "Lead", B.advise({ goal, left: start.left.map((x) => `${x.text} [${x.id}]`), ask: config.ask }), Shape.Decision);
+    return yield* read("lead", "council", "Lead", B.advise({ goal, left: start.left.map((x) => `${x.text} [${x.id}]`), ask: config.ask }) + lens("plan", goal), Shape.Decision);
   }));
 
   const keep = proofDir(id), known = new Map(), passed = new Map(), theirs = new Set(); // where the Checker and the helpers worked
@@ -165,6 +167,17 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     if (result === "against" && !tiny) against.push({ n: i, point: { from: `Helper ${i + 1}`, stance: "dispute", about: "an experiment", text: `${t.ask} ${r.value.found}` } });
   })), { concurrency: HELPERS });
   // The test of the answer, Socratic questioning of the Lead, and any vetted preference questions run in parallel once the draft is ready.
+  /** Whether the answer follows from its claims, by somebody who neither wrote nor checks them. A small question has too few steps for that. */
+  const reasoned = Effect.fn(function* (lead) {
+    const { decision, why, claims } = lead.value;
+    if (!modes.debate || claims.length < 2 || (yield* sizing).size === "small") return;
+    const patterns = retrievePatterns(`${decision}\n${why}\n${claims.map((c) => c.text).join("\n")}`, { limit: 3, maxPerDomain: 3, domains: ["logic", "statistics"] });
+    const r = yield* read("aristotle", "manager", "Aristotle", B.aristotle({ goal, decision, why, claims, patterns }), Shape.Gaps, {
+      need: "council", weigh: { focus: ["reasoning"] }, avoid: [lead.m.family], effort: "medium", bare: true, optional: true, now: true, once: true, timeout: "8 minutes",
+      say: (v) => (v.gaps.length ? v.gaps.map((g) => g.flaw).join(" ") : "The decision follows from the claims."),
+    });
+    gaps = r?.value?.gaps ?? [];
+  });
   const testing = Effect.gen(function* () {
     const lead = yield* answering;
     if (!lead.value) return [];
@@ -183,7 +196,8 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
       modes.debate ? challenge(lead, without(lead.value)) : Effect.succeed([]),
       bolding,
       askPreferences(lead.value.questions, { summary: lead.value.decision, avoid: [lead.m.family] }),
-    ], { concurrency: 5 });
+      reasoned(lead),
+    ], { concurrency: 6 });
     return [r, c, [...argued, ...wild], asked, rev];
   });
   // Next to everything up to the Lead's last word, so nobody of the council waits for the Librarian.
@@ -196,12 +210,17 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
   const wrongNow = () => claims.filter((c) => c.state === "wrong"), falseNow = () => wrongNow().filter((c) => !c.aside);
   // True, but it carries less than the decision makes of it: the Lead has to say whether the decision still follows.
   const doubts = new Map(); // claim text -> answered
+  let gaps = []; // steps of the first answer that don't follow
   const newDoubts = (n) => code(`doubts ${n}`, async () => claims.filter((c) => c.but && !doubts.has(c.text)).map((c) => {
     const p = { from: "Checker", stance: "dispute", about: "how much a claim carries", text: `"${c.text}" is true, but ${c.but} Does the decision still follow?`, claim: c.text };
     const { claim, ...e } = p;
     log({ type: "debate", to: "Lead", ...e, plain: `The Checker has a doubt: ${c.but}` });
     return p;
-  }));
+  }).concat([...clashes(claims.filter((c) => c.state !== "wrong").map((c) => c.text)).map((p) => ({ ...p, claim: p.text })), ...badSteps(n === 1 ? gaps : [], d, claims)].filter((p) => !doubts.has(p.claim)).map((p) => {
+    const { claim, ...e } = p;
+    log({ type: "debate", to: "Lead", ...e, plain: `The reasoning has a gap: ${short(p.text, 200)}` });
+    return p;
+  })));
   /**
    * The Lead decides again. Its claims' own tests run again, but the Checker comes back only when the decision is another one now, or had to be: over 27
    * such second looks at a decision that mostly stayed the same, two found something. `n` names the round. False when the Lead gave no answer.

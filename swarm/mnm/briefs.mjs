@@ -39,6 +39,7 @@ Instead of find retry request:
 - find <words>: functions and types that already do something like that
 ${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n" : ""}- card <file>: what is where in a long file, if somebody summed it up. map [folder]: what each file defines. tests: the test files that reach your changes
 - run -- <command>: for checks, package installs and anything else that prints a lot. Waits its turn and caps the test runner's workers, so the computer stays usable. Shows what failed, keeps the rest. Want one thing out of it? run --about "<words>" -- <command> shows only the lines that fit. Ends within 2 minutes? run --quick -- <command> hardly waits
+- long -- <command>: the same for what takes minutes. One call that answers when it is done, instead of many that look. Give it a 10 minute limit; if your calls can't last that long, long --for <minutes> -- <command>, and long <id> to wait on
 - docs <package> <question>: how a library works in the version installed here. APIs change, so look instead of remembering
 - cite <title, DOI or arXiv id>: whether a paper exists and was retracted. Check every paper you name, and read for yourself what it proves
 ${tools.map((t) => `- ${t.use}`).join("\n")}
@@ -407,6 +408,31 @@ Return verdicts: one per claim you checked, with n (its place in the answer, cou
 - matters: only for broken. true if the decision would have to change because of it, false if it stands without this claim.
 Also worktree: the output of \`git rev-parse --show-toplevel\`, so that the scripts you name are kept.`;
 
+/** Aristotle reads only the reasoning. Whether the facts are right is the Checker's, at the same time and apart from him. */
+export const aristotle = ({ goal, decision, why, claims, patterns = [] }) => `You are Aristotle. Take every claim below as true, also when you doubt it: others check the facts right now. Your question is only whether the reasoning holds: does the decision follow from them?
+
+# The question
+${goal}
+
+# The claims, all taken as true
+${claims.map((c, i) => `${i + 1}. ${c.text}`).join("\n")}
+
+# The decision, and why
+${decision}
+${why}
+
+Write the argument down for yourself as steps: from these claims, this follows, and so that. Then look at each step:
+- Does it need something nobody said? Does a word mean one thing here and another there?
+- Do two claims, or a claim and the decision, contradict each other? Is the conclusion hidden in what should prove it?
+- Known ways a step fails: B follows from A, so A follows from B; it came after, so because of it; true of each, so true of all; only two choices, though there is a third; nothing found, so there is nothing; an average that turns round within the groups.${patterns.length ? `\n- These may fit here: ${patterns.map((p) => `${p.name} (${p.structure})`).join("; ")}` : ""}
+Try to build a case where every claim is true and the step still fails. If you can't, the step stands, whatever its form. An argument that is only short or plain isn't wrong, and "it could be shown better" is no gap. Open no files and run nothing. Most sound answers have no gap: return none then.
+
+Return gaps, at most 2, the ones the decision hangs on:
+- from: the numbers of the claims the step rests on.
+- step: the words of the step, copied exactly from the decision, the why or a claim.
+- flaw: what is wrong with it, in everyday words.
+- unless: the case: concrete, with all those claims true and the step false.`;
+
 /** For a Checker whose time ran out: what was tested already should count. */
 export const timeUp = "Your time is up. Test nothing more. Return the verdicts you have now: held or broken only for what you already tested, unclear for the rest, with \"time ran out\" as how.";
 
@@ -623,7 +649,7 @@ What has to come out is fixed: the job above, the contract and the checks. The w
 # Rules
 - Your files: ${task.files.join(", ")}, and test files for them. Others may be working in the rest. If it can't work without a line elsewhere, change that line and name it in tell.
 - Run the project's checks and package installs through kit run -- <command>, never directly: other agents share this computer.
-- What the job names comes first, in a simple form that works. Improve it after, and check early how long a command takes. Nothing wakes you when a background command ends: run it in the foreground, or wait for it before you return.
+- What the job names comes first, in a simple form that works. Improve it after, and check early how long a command takes. Nothing wakes you when a background command ends, and every look whether it is done costs you your whole memory read again. So what takes over a minute goes through kit long -- <command>, which answers once, at the end.
 - At the end, run kit check once and fix what you broke: lint and the tests that reach your change. Don't run the whole test suite, it takes long and code runs it on the finished work anyway, with tests you won't see. A test that fails and has nothing to do with your change: leave it and say so.
 - Never make a check pass by weakening it: no deleted or always skipped test, no linter or type checker switched off, no hard-coded expected answer. That is detected and rejected. A skip where this computer lacks something, or one named rule on one line with the reason beside it, is fine; a reviewer reads it.
 - If your interface had to differ from the contract, return the exact difference in tell, so the other parts hear it.
@@ -660,11 +686,30 @@ ${copy("the idea and why it works or failed, in one sentence someone can learn f
 export const failed = (problem) => `\n\n# A first attempt failed. Avoid this:\n${problem}`;
 
 /** For everybody who builds. In one long run workers spent 85% of their time waiting for their own experiments, unaware that there was a limit, and a third of the tries ended without the files. */
-export const timeBox = (minutes, computer = "") => `\n\n# Your time\nAbout ${minutes} minutes, and waiting for your own commands is most of it.
+export const timeBox = (minutes) => `\n\n# Your time\nAbout ${minutes} minutes, and waiting for your own commands is most of it.
 - In the first third: every file the job names, simple and working, in your copy. What lies only in a temp folder is lost.
 - Then improve, one change at a time, and keep what works.
 - An experiment is the shortest run that settles the question: few cases, short limits, several side by side. The full one comes once, at the end.
-- Stop when the job is done as asked. Better than asked is no part of it.${computer ? `\n- The computer: ${computer}. Don't leave that idle: spread heavy work over processes, load into memory what is read again and again, and give the graphics card big array, search or model work when that is measurably faster. Others work here too, so look at what is free first. Stop what you no longer need: a search that has settled, a server, a model on the card. The result still has to run on a computer without that card, and with fewer cores, unless the job says otherwise.` : ""}`;
+- Stop when the job is done as asked. Better than asked is no part of it.`;
+
+/** Repairs go in circles: one Helper finds out why, and repairs nothing. `clue`: what code found by running earlier states. */
+export const sherlock = ({ goal, what, tried, clue, branch }) => `You are a Helper with one job: find out why this keeps failing. You repair nothing. Run \`git checkout -qf --detach ${branch}\` in your copy first.
+
+${wanted(goal)}# What fails
+${ends(String(what), 4000)}
+
+# Repairs that didn't help
+${said(tried, 600)}${clue ? `\n\n# What code found out\n${clue}` : ""}
+
+1. See it fail yourself, with the smallest command that shows it.
+2. Write down what could cause it, also that the test, the data or this computer is wrong. What do the failed repairs rule out already?
+3. For the likeliest, do the one experiment that comes out differently if it is false: print a value, undo one change, feed one input. Go on until one is left.
+4. Follow it back to where it starts, not to where it shows.
+Fifteen minutes is plenty. Return:
+- cause: in one or two sentences, only if an experiment showed it. Leave it out if you don't know: a guess sends everybody the wrong way.
+- where: file:line where it starts.
+- shown: the command you ran, and what it printed that proves it.
+- ruledOut: what you showed not to be the cause.`;
 
 /** What didn't work, for the next one who tries. The bar stays where it is. */
 export const another = (tried) => (tried.length ? `\n\n# Already tried, and it didn't work\n${said(tried, 1500)}\nFind another way; the same again will fail again. Never make a check easier to get there.` : "");

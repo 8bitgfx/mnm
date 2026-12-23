@@ -134,7 +134,7 @@ export const onlyEvilSince = async (dir, base) => (await changedFiles(dir, base)
 const isMerged = async (dir, branch, head) => lines(await git(dir, "rev-list", "--merges", "--parents", "-n", "500", branch)).some((l) => l.split(" ").slice(2).includes(head));
 
 /** Which of these tests already fail at `commit`, in a copy made for it that is gone afterwards. */
-async function failedAt(root, commit, names) {
+export async function failedAt(root, commit, names) {
   const dir = path.join(home(), "trees", `before-${commit.slice(0, 8)}-${crypto.randomUUID().slice(0, 8)}`);
   await locked(root, () => git(root, "worktree", "add", "-q", "--detach", dir, commit));
   try { return await stillFailing(dir, names); } finally {

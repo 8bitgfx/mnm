@@ -1,4 +1,5 @@
 // Small helpers for the agents: less reading, no second version of what exists. `node kit.mjs` lists them.
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,6 +34,7 @@ kit same [base]            new functions that look like existing ones
 kit tests [base]           test files that reach what changed, nearest first
 kit check [base]           lint and only the tests that reach your change, as MnM checks it after you
 kit run -- <command>       waits its turn, caps runner workers, and shows only what failed; the full output is kept. --about "<words>" before the --: shows the lines that fit instead. --quick before the --: for what ends within 2 minutes, which hardly waits and is stopped after that
+kit long -- <command>       the same for what takes minutes: it goes on by itself, and this answers when it is done. Not done after 9 minutes: kit long <id> waits on. Give the call 10 minutes, or say --for <minutes> first
 kit log <id> [words]       that output again: the lines that fit these words best, or all of it
 kit docs <package> <question>  how the installed version of a library works
 kit ${S.USAGE}
@@ -155,6 +157,37 @@ const COMMANDS = {
     saved(command, r.out.length, short.length);
     await hint(about, r.ok ? "" : short);
     process.exitCode = r.ok ? 0 : 1;
+  },
+
+  /**
+   * Waits for a long command without anybody looking: each look makes an AI read its whole memory again. In one build of 392 million tokens 97% was
+   * that, and up to half of what its workers did was looking whether something was done. The command goes on when the call that waits is cut off.
+   */
+  async long(words) {
+    let minutes = 9;
+    if (words[0] === "--for") minutes = Math.min(60, Math.max(0.01, Number(words.splice(0, 2)[1]) || 9));
+    let [id = ""] = words;
+    const at = (what) => path.join(outDir(), `${id}.${what}`);
+    if (!/^l[a-z0-9]+$/.test(id) || !fs.existsSync(at("long"))) {
+      const command = asTyped(words[0] === "--" ? words.slice(1) : words);
+      if (!command || /^l[a-z0-9]+$/.test(command)) throw new Error("Say what to run: kit long -- python bench.py. Or which one to wait for: kit long <id>");
+      fs.mkdirSync(outDir(), { recursive: true });
+      sweep(outDir(), 86400000);
+      id = `l${Date.now().toString(36)}${process.pid.toString(36)}`;
+      const out = fs.openSync(at("long"), "w");
+      const p = spawn(process.execPath, [KIT, ...(run ? ["--run", run] : []), ...(me ? ["--me", me] : []), "run", "--", command], { detached: true, windowsHide: true, stdio: ["ignore", out, out] });
+      fs.closeSync(out);
+      fs.writeFileSync(at("pid"), String(p.pid));
+      p.unref();
+      console.log(`Started. If this call is cut off, it goes on: kit long ${id}`);
+    }
+    const alive = () => { try { process.kill(Number(readText(at("pid"))), 0); return true; } catch (e) { return e.code === "EPERM"; } };
+    for (const end = Date.now() + minutes * 60000; ;) {
+      const text = readText(at("long")), code = /^\[exit (-?\d+)/m.exec(text)?.[1];
+      if (code !== undefined || !alive()) { console.log(readText(at("long")).trim() || "It ended without a word."); process.exitCode = code === "0" ? 0 : 1; return; }
+      if (Date.now() >= end) return console.log(`Still running after ${Math.round((Date.now() - fs.statSync(at("pid")).mtimeMs) / 60000)} min. Do other work, or wait on: kit long ${id}`);
+      await new Promise((r) => setTimeout(r, Math.min(1000, minutes * 30000)));
+    }
   },
 
   async log([id = "", ...words]) {

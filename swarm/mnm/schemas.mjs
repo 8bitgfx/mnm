@@ -113,6 +113,10 @@ export const Review = talk({
   findings: list(S.Struct({ file: Text, line: S.Number, problem: Text, proof: Text, missing: maybe(S.Boolean) })),
   closed: maybe(list(S.Struct({ note: Text, proof: Text }))),
 });
+/** Steps that don't follow, from Aristotle. */
+export const Gaps = talk({ gaps: list(S.Struct({ from: maybe(list(S.Number)), step: Text, flaw: Text, unless: Text })) });
+/** What keeps repairs from working. */
+export const Cause = talk({ cause: maybe(Text), where: maybe(Text), shown: maybe(Text), ruledOut: maybe(list(Text)) });
 export const Verdicts = talk({ verdicts: list(S.Struct({ n: S.Number, real: S.Boolean, reason: Text })) });
 
 // ---- The run itself ----

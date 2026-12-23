@@ -21,7 +21,7 @@ test("how many at once follows the cores and the free memory, also while they ru
   for (let i = 0; i < 8; i++) void d.enter().then(() => inside++);
   await rest(); assert.equal(inside, 3, "its share");
   share = 5; await rest(); assert.equal(inside, 5, "others are done");
-  free = GB; share = 9; await rest(); assert.equal(inside, 5, "no memory left");
+  free = 0; share = 9; await rest(); assert.equal(inside, 5, "no memory left");
   for (let i = 0; i < 4; i++) d.leave(); // one is still in
   await rest(); assert.equal(inside, 6, "two always run");
   free = 40 * GB; await rest(); assert.equal(inside, 8); // nobody is left waiting

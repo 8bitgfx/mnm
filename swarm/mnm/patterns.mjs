@@ -10,6 +10,17 @@ export const PATTERNS = [
   { id: "circular-reasoning", name: "Circular reasoning", domain: "logic", kind: "failure", rigor: "proven", structure: "The conclusion is assumed inside the premise or test used to prove it.", conditions: "The evidence relies on the same unverified claim or generator it claims to validate.", test: "Replace the premise with an independent source or counter-case; does the conclusion still follow?", tags: ["proof", "test", "claim", "verify", "circular", "self", "validate", "tautology"] },
   { id: "false-dichotomy", name: "False dichotomy", domain: "logic", kind: "failure", rigor: "proven", structure: "Only two extreme options are considered when intermediate, hybrid, or reframed options exist.", conditions: "A third option violates no stated constraint.", test: "Construct one hybrid or minimal-change option and test if it violates any hard constraint.", tags: ["either", "choice", "tradeoff", "option", "binary", "replace", "rewrite", "keep"] },
   { id: "nirvana-fallacy", name: "Nirvana fallacy", domain: "logic", kind: "failure", rigor: "heuristic", structure: "A workable solution is rejected for falling short of an unachievable ideal.", conditions: "The rejected option beats the status quo or baseline on the stated goal.", test: "Compare both options against the current baseline under identical constraints, not against an ideal.", tags: ["perfect", "ideal", "reject", "flaw", "baseline", "good enough", "limitation"] },
+  { id: "affirming-consequent", name: "Affirming the consequent", domain: "logic", kind: "failure", rigor: "proven", structure: "If A then B; B is seen, so A is taken as shown.", conditions: "Something other than A also leads to B.", test: "Name another cause of B and check whether it is present.", tags: ["because", "therefore", "implies", "proves", "symptom", "cause"] },
+  { id: "composition", name: "Composition and division", domain: "logic", kind: "failure", rigor: "proven", structure: "What holds for each part is claimed for the whole, or the other way round.", conditions: "The parts interact, share something or add up unevenly.", test: "Test the whole, not only the parts.", tags: ["each", "every", "all parts", "together", "combined", "unit test", "integrat"] },
+  { id: "equivocation", name: "Equivocation", domain: "logic", kind: "failure", rigor: "proven", structure: "One word means two things in two steps of an argument.", conditions: "Replacing the word by its meaning breaks one of the steps.", test: "Write out the meaning in each step and read it again.", tags: ["means", "define", "done", "valid", "correct", "same", "equal"] },
+  { id: "post-hoc", name: "After it, so because of it", domain: "logic", kind: "failure", rigor: "proven", structure: "A change came first, so it is taken as the cause.", conditions: "Something else changed too, or it happens without the change.", test: "Undo only that change and see whether the effect goes.", tags: ["after", "since", "caused", "regression", "broke", "changed", "started"] },
+  { id: "absence-of-evidence", name: "No evidence taken as evidence of none", domain: "logic", kind: "failure", rigor: "proven", structure: "Nothing was found, so it is said not to exist.", conditions: "The search could have missed it.", test: "Plant one and see whether the search finds it.", tags: ["no errors", "not found", "none", "never happens", "no issue", "no evidence"] },
+  { id: "berksons-paradox", name: "Berkson's paradox", domain: "statistics", kind: "paradox", rigor: "proven", structure: "Two things look related only because of how the cases were chosen.", conditions: "Cases came in because of one or the other.", test: "Look at the cases that were left out.", tags: ["selected", "filter", "sample", "correlat", "among"] },
+  { id: "regression-to-mean", name: "Regression to the mean", domain: "statistics", kind: "failure", rigor: "proven", structure: "An extreme result is followed by a normal one, and the step in between gets the credit.", conditions: "The case was picked for being extreme, and results vary.", test: "Repeat without the step.", tags: ["improved", "worst", "best run", "flaky", "noise", "random", "outlier"] },
+  { id: "bayes-update", name: "Bayesian updating", domain: "statistics", kind: "principle", rigor: "proven", structure: "How likely something was before counts next to the new evidence.", conditions: "The evidence would also be seen, at some rate, if it were false.", test: "Ask how often this evidence shows up when the claim is false.", tags: ["probab", "likely", "evidence", "intermittent", "flaky", "suspect", "diagnos"] },
+  { id: "jevons-paradox", name: "Jevons paradox", domain: "economics", kind: "paradox", rigor: "empirical", structure: "Making something cheaper to use raises its total use.", conditions: "Demand grows with a lower cost.", test: "Estimate use after the change, not only cost per use.", tags: ["cheaper", "efficien", "usage", "tokens", "cost per"] },
+  { id: "murphys-law", name: "Murphy's law", domain: "engineering", kind: "principle", rigor: "heuristic", structure: "What can go wrong at a step will, at the worst step.", conditions: "The step can fail halfway and leaves something behind.", test: "Kill it at that step and start again.", tags: ["network", "payment", "deploy", "migrat", "crash", "write file", "backup", "restore"] },
+  { id: "occams-razor", name: "Occam's razor", domain: "research", kind: "principle", rigor: "heuristic", structure: "Of the explanations that fit everything, the one with the fewest new assumptions goes first.", conditions: "It explains all that was seen, not only most of it.", test: "Look for one observation it can't explain.", tags: ["causes", "explain", "several", "complicated", "hypothes", "mystery"] },
   // Statistics
   { id: "simpsons-paradox", name: "Simpson's paradox", domain: "statistics", kind: "paradox", rigor: "proven", structure: "An aggregate trend reverses or disappears once split by a hidden subgroup.", conditions: "Subgroup sizes differ across conditions and subgroup membership correlates with outcome.", test: "Stratify the metric by category, size, difficulty, or time bucket and compare directions.", tags: ["average", "aggregate", "rate", "metric", "compare", "group", "sample", "success", "score", "bench"] },
   { id: "survivorship-bias", name: "Survivorship bias", domain: "statistics", kind: "failure", rigor: "empirical", structure: "Conclusions come only from cases that succeeded or stayed visible, omitting failures.", conditions: "Failed, dropped, timed-out, or filtered cases are excluded from the analyzed set.", test: "Include every dropped, cancelled, or failed record and recompute the statistic.", tags: ["success", "history", "log", "filter", "missing", "drop", "fail", "sample", "data"] },
@@ -59,32 +70,36 @@ const RIGORS = new Set(["proven", "empirical", "heuristic", "speculative"]);
 
 /**
  * Retrieves up to `limit` diverse cross-disciplinary pattern candidates matching `text`.
- * Caps each domain to at most 1 candidate on the first pass so the Questioner always sees genuinely different lenses.
+ * Only what really fits by its words: a list filled up with others sends him the wrong way. At most 1 of each domain first, so that they differ.
  */
-export function retrievePatterns(text, { limit = 6, maxPerDomain = 1 } = {}) {
-  const hay = String(text ?? "").toLowerCase();
-  const scored = PATTERNS.map((p) => {
-    let score = 0;
-    for (const tag of p.tags) if (hay.includes(tag)) score += tag.includes(" ") ? 2 : 1;
-    return { p, score };
-  }).sort((a, b) => b.score - a.score || (a.p.rigor === "proven" ? -1 : 1));
-
-  const out = [];
-  const usedDomains = new Map();
+export function retrievePatterns(text, { limit = 6, maxPerDomain = 1, domains } = {}) {
+  const hay = String(text ?? "").toLowerCase(), starts = (tag) => new RegExp(`(?<![a-z])${tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(hay);
+  const scored = PATTERNS.filter((p) => !domains || domains.includes(p.domain)).map((p) => ({ p, score: p.tags.reduce((n, tag) => n + (starts(tag) ? (tag.includes(" ") ? 2 : 1) : 0), 0) }))
+    .filter((x) => x.score).sort((a, b) => b.score - a.score || (b.p.rigor === "proven") - (a.p.rigor === "proven"));
+  const out = [], used = new Map();
   for (const { p } of scored) {
-    if (out.length >= limit) break;
-    const n = usedDomains.get(p.domain) ?? 0;
-    if (n >= maxPerDomain) continue;
-    usedDomains.set(p.domain, n + 1);
-    out.push(p);
+    const n = used.get(p.domain) ?? 0;
+    if (out.length < limit && n < maxPerDomain) { used.set(p.domain, n + 1); out.push(p); }
   }
-  // If domain cap left room and we still want `limit`, backfill highest-scoring remaining entries.
-  for (const { p } of scored) {
-    if (out.length >= limit) break;
-    if (!out.includes(p)) out.push(p);
-  }
+  // Room left: the next best that fit.
+  for (const { p } of scored) if (out.length < limit && !out.includes(p)) out.push(p);
   return out;
 }
+
+/** Ways of thinking for those who work, each only where the text shows that it fits: [who, when, what to do]. The Questioner has the whole catalog. */
+const LENSES = [
+  ["judge look", /\b(?:flak\w*|intermittent\w*|sometimes|random\w*|nondeterminis\w*|likely|noise)\b/i, "Bayes: how often would you see this if the work were right? Something that also happens then proves little; repeat it before you believe it."],
+  ["judge look", /\b(?:several|multiple|different|all) (?:\w+ )?(?:causes|failures|tests|errors)\b|(?:\u2716|FAILED|not ok)[\s\S]*(?:\u2716|FAILED|not ok)/i, "Occam: look first for one cause that explains every failure. If one failure doesn't fit it, there are two."],
+  ["tests", /\b(?:network|https?|payments?|migrat\w*|delet\w*|deploy\w*|writes?|saves?|upload\w*|retr(?:y|ies)|crash\w*|backup|queue|lock)\b/i, "Murphy: whatever can fail halfway will. Break it off after each step that changes something, then run it again: nothing lost, nothing done twice."],
+  ["plan", /\b(?:slow\w*|faster|speed|performance|optimi[sz]\w*|cheaper|costs?)\b/i, "Pareto and Amdahl: measure which few parts make up most of it, and plan only those. A part that takes 5% can't save more than 5%."],
+  ["plan", /\b(?:remov\w+|delet\w+|refactor\w*|simplif\w+|clean ?up|rewrit\w+|legacy)\b/i, "Chesterton's fence: find out why something is there before the plan takes it away."],
+  ["plan", /\b(?:score|metrics?|benchmarks?|leaderboard|accuracy)\b/i, "Goodhart: say how the number could rise without the goal getting closer, and make that impossible."],
+];
+/** The one or two that fit, as an addition to a brief, or "". */
+export const lens = (who, text) => {
+  const xs = LENSES.filter(([w, when]) => w.split(" ").includes(who) && when.test(String(text ?? ""))).slice(0, 2);
+  return xs.length ? `\n\n# Think of this here\n${xs.map(([, , what]) => `- ${what}`).join("\n")}` : "";
+};
 
 /**
  * Deterministic evidence gate for Reasoning Pattern Analyzer findings.
