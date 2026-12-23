@@ -23,7 +23,10 @@ const SHA = /^[0-9a-f]{40}$/;
 const plain = (paths) => { for (const p of paths) if (/[^\x20-\x7e]|["\\]/.test(p)) real(); return paths; }; // git quotes the others
 
 /** The project `cwd` is in: its top folder, that copy's own git folder and the one all copies share. */
+const places = new Map();
 function at(cwd) {
+  const had = places.get(cwd);
+  if (had && fs.existsSync(path.join(had.top, ".git")) && fs.existsSync(path.join(had.dir, "HEAD"))) return { ...had, config: settings(had.common) };
   let top = path.resolve(cwd);
   sure(fs.existsSync(top));
   while (!fs.existsSync(path.join(top, ".git"))) { const up = path.dirname(top); if (up === top) real(); top = up; }
@@ -31,9 +34,14 @@ function at(cwd) {
   if (!fs.statSync(dir).isDirectory()) dir = path.resolve(top, sure(/^gitdir: (.+)/.exec(text(dir)))[1]);
   const shared = text(path.join(dir, "commondir")), common = shared ? path.resolve(dir, shared.trim()) : dir;
   sure(fs.existsSync(path.join(common, "objects")));
+  const place = { cwd: path.resolve(cwd), top, dir, common };
+  if (top === place.cwd) places.set(cwd, place); // a folder inside may become a project of its own
+  return { ...place, config: settings(common) };
+}
+function settings(common) {
   const config = text(path.join(common, "config")) ?? "";
   if (/worktreeconfig|excludesfile|hookspath|attributesfile|\[include|objectformat|refstorage|bare\s*=\s*true/i.test(config)) real();
-  return { cwd: path.resolve(cwd), top, dir, common, config };
+  return config;
 }
 
 // Objects never change, so what was read once is kept.
@@ -52,17 +60,15 @@ function store(r, type, body) {
   const id = idOf(type, body), file = path.join(r.common, "objects", id.slice(0, 2), id.slice(2));
   if (!fs.existsSync(file)) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}`;
-    fs.writeFileSync(tmp, zlib.deflateSync(Buffer.concat([Buffer.from(`${type} ${body.length}\0`), body]), { level: 1 }));
-    fs.renameSync(tmp, file);
+    fs.writeFileSync(file, zlib.deflateSync(Buffer.concat([Buffer.from(`${type} ${body.length}\0`), body]), { level: 1 })); // nothing names it yet
   }
   return id;
 }
 function commit(r, id) {
   const o = object(r, id);
   if (o.type !== "commit") real();
-  const head = o.body.toString("utf8").split("\n\n")[0];
-  return { tree: /^tree (\w+)/.exec(head)[1], parents: [...head.matchAll(/^parent (\w+)/gm)].map((m) => m[1]) };
+  const all = o.body.toString("utf8"), cut = all.indexOf("\n\n"), head = all.slice(0, cut);
+  return { message: all.slice(cut + 2), tree: /^tree (\w+)/.exec(head)[1], parents: [...head.matchAll(/^parent (\w+)/gm)].map((m) => m[1]) };
 }
 function entries(r, id) {
   const b = object(r, id).body, out = [];
@@ -88,6 +94,8 @@ const headRef = (dir) => /^ref: (\S+)/.exec(text(path.join(dir, "HEAD")) ?? "")?
 const headOf = (r, dir = r.dir) => { const ref = headRef(dir), id = ref ? refIn(r, ref) : text(path.join(dir, "HEAD"))?.trim(); return id && SHA.test(id) ? id : null; };
 /** The id a name stands for, or null. */
 function lookup(r, name) {
+  const of = /^(.+?)(\^|\^\{commit\})$/.exec(name);
+  if (of) { const id = lookup(r, of[1]), up = id && commit(r, id).parents[0]; return of[2] === "^" ? up ?? null : id; }
   if (SHA.test(name)) return fs.existsSync(path.join(r.common, "objects", name.slice(0, 2), name.slice(2))) ? name : real();
   if (name === "HEAD") return headOf(r);
   if (name === "MERGE_HEAD") { const id = text(path.join(r.dir, name))?.trim(); return !id ? null : SHA.test(id) ? id : real(); }
@@ -131,9 +139,9 @@ function writeIndex(r, all) {
 function writeTree(r, all) {
   const top = new Map();
   for (const [p, e] of all) { let d = top; const parts = p.split("/"), name = parts.pop(); for (const x of parts) { if (!d.has(x)) d.set(x, new Map()); d = d.get(x); } d.set(name, e); }
-  const write = (d) => store(r, "tree", Buffer.concat([...d].map(([name, e]) => (e instanceof Map ? { name, key: `${name}/`, mode: "40000", id: write(e) } : { name, key: name, mode: e.mode, id: e.id }))
+  const put = (d) => store(r, "tree", Buffer.concat([...d].map(([name, e]) => (e instanceof Map ? { name, key: `${name}/`, mode: "40000", id: put(e) } : { name, key: name, mode: e.mode, id: e.id }))
     .sort((a, b) => byBytes(a.key, b.key)).flatMap((e) => [Buffer.from(`${e.mode} ${e.name}\0`), Buffer.from(e.id, "hex")])));
-  return write(top);
+  return put(top);
 }
 
 const same = (a, b) => a?.id === b?.id && a?.mode === b?.mode;
@@ -204,21 +212,34 @@ function gone(top, p) {
   fs.rmSync(path.join(top, p), { force: true });
   for (let d = path.dirname(p); d !== "."; d = path.dirname(d)) try { fs.rmdirSync(path.join(top, d)); } catch { return; }
 }
-/** Commits what is staged on whatever is checked out. */
-function save(r, all, message, more = [], empty = false) {
+/** A commit by whoever git would say, now. */
+function make(r, tree, parents, message) {
   const [name, email] = ["name", "email"].map((k) => sure(setting(r, "user", k)));
   const who = `${name} <${email}>`, min = -new Date().getTimezoneOffset(), z = Math.abs(min);
   if (["AUTHOR", "COMMITTER"].some((k) => ["NAME", "EMAIL", "DATE"].some((x) => process.env[`GIT_${k}_${x}`]))) real();
+  const when = `${Math.floor(Date.now() / 1000)} ${min < 0 ? "-" : "+"}${String(Math.floor(z / 60)).padStart(2, "0")}${String(z % 60).padStart(2, "0")}`;
+  return write(r, tree, parents, `${who} ${when}`, message);
+}
+const write = (r, tree, parents, who, message) => store(r, "commit", Buffer.from(`tree ${tree}\n${parents.map((p) => `parent ${p}\n`).join("")}author ${who}\ncommitter ${who}\n\n${message}`));
+/** Commits what is staged on whatever is checked out. */
+function save(r, all, message, more = [], empty = false) {
   const hooks = path.join(r.common, "hooks");
   if (fs.existsSync(hooks) && fs.readdirSync(hooks).some((f) => !f.endsWith(".sample"))) real();
-  const when = `${Math.floor(Date.now() / 1000)} ${min < 0 ? "-" : "+"}${String(Math.floor(z / 60)).padStart(2, "0")}${String(z % 60).padStart(2, "0")}`;
-  const ref = headRef(r.dir), old = headOf(r), tree = writeTree(r, all);
+  const old = headOf(r), tree = writeTree(r, all);
   if (old && !more.length && !empty && commit(r, old).tree === tree) real();
-  const id = store(r, "commit", Buffer.from(`tree ${tree}\n${[old, ...more].filter(Boolean).map((p) => `parent ${p}\n`).join("")}author ${who} ${when}\ncommitter ${who} ${when}\n\n${message.trim()}\n`));
-  setRef(ref ? path.join(r.common, ref) : path.join(r.dir, "HEAD"), id);
+  move(r, make(r, tree, [old, ...more].filter(Boolean), `${message.trim()}\n`));
 }
+const move = (r, id) => { const ref = headRef(r.dir); setRef(ref ? path.join(r.common, ref) : path.join(r.dir, "HEAD"), id); };
 function setRef(file, id) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `${id}\n`); }
 
+/** The commits of `b` that aren't in the history of `a`. */
+function since(r, a, b) {
+  const all = (from, skip = new Set()) => { const todo = [from], seen = new Set(); for (let id; (id = todo.pop());) if (!skip.has(id) && !seen.has(id)) { seen.add(id); todo.push(...commit(r, id).parents); } return seen; };
+  return [...all(b, a ? all(a) : undefined)];
+}
+const span = (r, x) => { const m = /^([\w./^-]+?)\.\.([\w./^-]+)$/.exec(x); return m ? since(r, need(r, m[1]), need(r, m[2])) : since(r, null, need(r, x)); };
+/** The order of several goes by their times, which is git's to say. */
+const one = (list) => (list.length > 1 ? real() : list);
 /** Is `a` in the history of `b`? */
 function before(r, a, b) {
   const todo = [b], seen = new Set();
@@ -246,11 +267,12 @@ function within(paths) {
 }
 const under = (p, d) => p === d || p.startsWith(`${d}/`);
 const simple = (p) => (/^[\w.][\w./-]*$/.test(p) && !/\.\.|\/$/.test(p) && p !== "." ? p : real());
-const lines = (list) => plain(list).map((l) => `${l}\n`).join("");
+const lines = (list) => plain([...list]).map((l) => `${l}\n`).join("");
 
 const COMMANDS = {
   "rev-parse"(r, a) {
     if (a.length === 1 && a[0] === "--git-common-dir" && r.cwd === r.top) return `${r.dir === r.common ? ".git" : slash(r.common)}\n`;
+    if (a.length === 2 && a[0] === "--git-path" && /^mnm-\w+$/.test(a[1]) && r.cwd === r.top) return `${r.dir === r.common ? ".git" : slash(r.dir)}/${a[1]}\n`;
     if (a.length === 1 && a[0] === "--show-toplevel") return `${slash(fs.realpathSync.native(r.top))}\n`;
     const quiet = a.includes("-q") && a.includes("--verify"), [name, more] = a.filter((x) => x !== "-q" && x !== "--verify");
     if (more || !name || name.startsWith("-") || (!quiet && a.length > 1)) real();
@@ -279,14 +301,16 @@ const COMMANDS = {
   "ls-tree"(r, a) {
     if (r.cwd !== r.top) real();
     if (a.length === 2 && a[0] === "-r") return lines([]) + [...files(r, commit(r, need(r, a[1])).tree)].map(([p, e]) => `${e.mode} ${e.mode === "160000" ? "commit" : "blob"} ${e.id}\t${plain([p])[0]}\n`).join("");
+    if (a.slice(0, 2).join(" ") === "-r --name-only" && a[3] === "--") return lines([...files(r, commit(r, need(r, a[2])).tree).keys()].filter((p) => a.slice(4).some((d) => under(p, simple(d)))));
     if (a.length !== 3 || a[0] !== "--name-only" || !a[2].endsWith("/")) real();
     let tree = commit(r, need(r, a[1])).tree;
     for (const part of a[2].slice(0, -1).split("/")) { tree = entries(r, tree).find((e) => e.name === part && e.mode === "040000")?.id; if (!tree) return ""; }
     return lines(entries(r, tree).map((e) => a[2] + e.name));
   },
   show(r, a) {
-    const m = a.length === 1 && /^([^:]+):([\w./-]+)$/.exec(a[0]), e = m && !m[2].startsWith(".") && files(r, commit(r, need(r, m[1])).tree).get(m[2]);
-    if (m && !e && need(r, m[1])) throw new No(128, `fatal: path '${m[2]}' does not exist in '${m[1]}'`);
+    const m = a.length === 1 && /^([^:]+):([\w./-]+)$/.exec(a[0]), e = m && files(r, commit(r, need(r, m[1])).tree).get(m[2]);
+    if (m && /(^|\/)\.{0,2}(\/|$)/.test(m[2])) real();
+    if (m && !e) throw new No(128, `fatal: path '${m[2]}' does not exist in '${m[1]}'`);
     return sure(e && e.mode.startsWith("100") && object(r, e.id)).body;
   },
   "merge-base"(r, a) {
@@ -295,8 +319,8 @@ const COMMANDS = {
     return `${before(r, y, x) ? y : before(r, x, y) ? x : real()}\n`;
   },
   diff(r, a) {
-    const cut = a.indexOf("--"), opts = cut < 0 ? a : a.slice(0, cut), ranges = opts.filter((x) => !x.startsWith("-")), how = opts.filter((x) => x.startsWith("-"));
-    const m = ranges.length === 1 && /^([\w/-]+?)(?:\.\.([\w/-]+))?$/.exec(ranges[0]);
+    const cut = a.indexOf("--"), opts = cut < 0 ? a : a.slice(0, cut), names = opts.filter((x) => !x.startsWith("-")), ranges = names.length === 2 && !names.some((x) => x.includes("..")) ? [names.join("..")] : names, how = opts.filter((x) => x.startsWith("-"));
+    const m = ranges.length === 1 && /^([\w/^-]+?)(?:\.\.([\w/^-]+))?$/.exec(ranges[0]);
     if (!m) real();
     const x = files(r, commit(r, need(r, m[1])).tree), y = m[2] ? files(r, commit(r, need(r, m[2])).tree) : index(r);
     if (!m[2] && unstaged(r, y).length) real();
@@ -329,7 +353,8 @@ const COMMANDS = {
     writeIndex(r, all);
     return "";
   },
-  reset(r, a) { // only the folders of tools, which are hardly ever there
+  reset(r, a) { // --soft, and only the folders of tools, which are hardly ever there
+    if (a.length === 3 && a.slice(0, 2).join(" ") === "-q --soft" && !fs.existsSync(path.join(r.dir, "MERGE_HEAD"))) { const id = need(r, a[2]); commit(r, id); move(r, id); return ""; }
     const cut = a.indexOf("--"), name = (p) => /^:\(glob\)\*\*\/(\.[\w]+)\/\*\*$/.exec(p)?.[1];
     if (cut !== 1 || a[0] !== "-q" || r.cwd !== r.top) real();
     const all = index(r), was = files(r, commit(r, need(r, "HEAD")).tree);
@@ -337,12 +362,49 @@ const COMMANDS = {
     return "";
   },
   rm(r, a) {
-    const what = a.filter((x) => x !== "--");
-    if (what.length !== 3 || !/^-r?qf$/.test(what[0]) || what[1] !== "--ignore-unmatch" || r.cwd !== r.top) real();
-    const all = index(r), hit = [...all.keys()].filter((p) => under(p, simple(what[2])));
-    if (hit.some((p) => p !== what[2]) && what[0] !== "-rqf") real();
-    for (const p of hit) { gone(r.top, p); all.delete(p); }
+    const cached = a[1] === "--cached", what = a.filter((x) => x !== "--" && x !== "--cached"), names = what.slice(2).map(simple);
+    if (!names.length || !/^-r?qf$/.test(what[0]) || what[1] !== "--ignore-unmatch" || r.cwd !== r.top) real();
+    const all = index(r), hit = [...all.keys()].filter((p) => names.some((n) => under(p, n)));
+    if (hit.some((p) => !names.includes(p)) && what[0] !== "-rqf") real();
+    for (const p of hit) { if (!cached) gone(r.top, p); all.delete(p); }
     if (hit.length) writeIndex(r, all);
+    return "";
+  },
+  log(r, a) {
+    if (a.join(" ") === "-1 --format=%B") return `${commit(r, need(r, "HEAD")).message}\n`;
+    const want = /^--grep=([\w: ]+)$/.exec(a[2]);
+    if (a.length !== 4 || a.slice(0, 2).join(" ") !== "--format=%H --fixed-strings" || !want) real();
+    return lines(one(span(r, a[3]).filter((id) => commit(r, id).message.split("\n").some((l) => l.includes(want[1])))));
+  },
+  "rev-list"(r, a) {
+    if (a.slice(0, 2).join(" ") !== "--merges --parents" || (a.length !== 3 && !(a.length === 5 && a[2] === "-n"))) real();
+    return lines(one(span(r, a.at(-1)).filter((id) => commit(r, id).parents.length > 1)).map((id) => [id, ...commit(r, id).parents].join(" ")));
+  },
+  "commit-tree"(r, a) {
+    const m = a.indexOf("-m"), ps = a.slice(1, m);
+    if (m !== a.length - 2 || ps.length % 2 || ps.some((x, i) => i % 2 === 0 && x !== "-p")) real();
+    const tree = a[0].endsWith("^{tree}") ? commit(r, need(r, a[0].slice(0, -7))).tree : object(r, a[0]).type === "tree" ? a[0] : real();
+    return `${make(r, tree, ps.filter((_, i) => i % 2).map((p) => need(r, p)), a.at(-1).replace(/\n?$/, "\n"))}\n`;
+  },
+  "for-each-ref"(r, a) {
+    const m = a.length === 2 && a[0] === "--format=%(refname:short)" && /^refs\/heads\/([\w./-]+)\/([\w-]*)\*$/.exec(a[1]), dir = m && path.join(r.common, "refs/heads", m[1]);
+    if (!m || fs.existsSync(path.join(r.common, "packed-refs"))) real();
+    return lines((fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []).filter((e) => e.isFile() && e.name.startsWith(m[2])).map((e) => `${m[1]}/${e.name}`).sort(byBytes));
+  },
+  /** One commit on a new branch with files given in full. */
+  "fast-import"(r, a, input) {
+    if (a.join(" ") !== "--quiet --force" || input === undefined) real();
+    const b = Buffer.from(input);
+    let i = 0;
+    const line = () => { const n = b.indexOf(10, i), l = b.toString("utf8", i, n < 0 ? b.length : n); i = n < 0 ? b.length : n + 1; return l; };
+    const data = () => { const n = Number(sure(/^data (\d+)$/.exec(line()))[1]), d = b.subarray(i, i += n); if (b[i] === 10) i++; return d; };
+    const ref = sure(/^commit (refs\/heads\/([\w./-]+))$/.exec(line())), who = sure(/^committer ([^<>\n]+ <[^<>\n]*> \d+ [+-]\d{4})$/.exec(line()))[1], message = data().toString("utf8");
+    const from = need(r, sure(/^from ([0-9a-f]{40})$/.exec(line()))[1]), all = files(r, commit(r, from).tree), put = [];
+    while (i < b.length) { const l = line(); if (l) put.push([simple(sure(/^M 100644 inline (.+)$/.exec(l))[1]), data()]); }
+    if (checkedOut(r, ref[1])) real();
+    branchName(ref[2]);
+    for (const [p, d] of put) { if ([...all.keys()].some((q) => q !== p && (under(p, q) || under(q, p)))) real(); all.set(p, { mode: "100644", id: store(r, "blob", d) }); }
+    setRef(path.join(r.common, ref[1]), write(r, writeTree(r, all), [from], who, message));
     return "";
   },
   checkout(r, a) {
@@ -455,15 +517,17 @@ export function sameAnswer(all, cwd) {
 }
 
 export const counted = { fast: 0, real: new Map() }; // what still goes to the real git, for whoever makes this faster
+/** These read their input, so they wait for it. */
+export const READS = /^(?:-c \S+ )*(fast-import|hash-object|update-index|cat-file|apply|mktree)\b/;
 /** What `git ...args` in `cwd` prints: { out }, or { code, err } when git says no. Null: ask the real git. */
-export function fastGit(args, cwd) {
+export function fastGit(args, cwd, input) {
   const set = {};
   let i = 0;
   for (; args[i] === "-c"; i += 2) { const [k, ...v] = args[i + 1].split("="); set[k.toLowerCase()] = v.join("="); }
   const [name, ...rest] = args.slice(i), run = Object.hasOwn(COMMANDS, name) && COMMANDS[name];
   try {
     if (["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"].some((k) => process.env[k]) || Object.keys(set).some((k) => !["maintenance.auto", "user.name", "user.email", "commit.gpgsign", "core.autocrlf", "core.quotepath"].includes(k))) real();
-    const out = name === "init" ? init(cwd, rest) : sure(run)({ ...at(cwd), set }, rest);
+    const out = name === "init" ? init(cwd, rest) : sure(run)({ ...at(cwd), set }, rest, input);
     counted.fast++;
     return { out: Buffer.from(out) };
   } catch (e) {

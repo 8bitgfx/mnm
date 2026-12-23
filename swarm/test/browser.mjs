@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { after } from "node:test";
 
 const PLACES = {
   win32: ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"].flatMap((v) => (process.env[v] ? ["Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe"].map((f) => path.join(process.env[v], f)) : [])),
@@ -20,29 +21,53 @@ const FIND = `(name, only) => {
   return all.find((e) => name_(e) === name) ?? all.find((e) => [e.placeholder, e.innerText?.replace(/\\s+/g, " ").trim()].includes(name)) ?? all.find((e) => name_(e).startsWith(name));
 }`;
 
-/** `motion`: things move as they do for most people. Without it the browser asks for less motion, so nothing slides under a click. */
-export async function open(url, { width = 490, height = 860, motion = false } = {}) {
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const running = new Map();
+/** One browser for all tests of this process. Each page gets a profile of its own in it, so nothing one test stored reaches the next. */
+function start(motion) {
+  if (!running.has(motion)) running.set(motion, launch(motion));
+  return running.get(motion);
+}
+after(async () => { for (const b of running.values()) await (await b).close(); });
+
+async function launch(motion) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-browser-"));
-  const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${home}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", ...(motion ? [] : ["--force-prefers-reduced-motion"]), "about:blank"];
+  const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${home}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", ...(motion ? [] : ["--force-prefers-reduced-motion"]), "about:blank"];
   if (process.platform === "linux") args.unshift("--no-sandbox"); // where CI runs it as root
   const p = spawn(browser(), args, { stdio: "ignore", windowsHide: true });
-  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
   let at;
-  for (let i = 0; i < 300 && !at; i++) { try { at = fs.readFileSync(path.join(home, "DevToolsActivePort"), "utf8").split("\n"); } catch { await wait(100); } }
+  for (let i = 0; i < 600 && !at; i++) { try { at = fs.readFileSync(path.join(home, "DevToolsActivePort"), "utf8").split("\n"); if (!at[1]) at = null; } catch {} if (!at) await wait(50); }
   if (!at) throw new Error("The browser did not start");
   const ws = new WebSocket(`ws://127.0.0.1:${at[0]}${at[1]}`);
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
-  const calls = new Map(), errors = [];
-  let n = 0, session;
+  const calls = new Map(), hears = new Map(); // by session: what a page says by itself
+  let n = 0;
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
-    if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    if (m.method) hears.get(m.sessionId)?.(m);
     const c = calls.get(m.id);
     if (c) { calls.delete(m.id); if (m.error) c.no(new Error(m.error.message)); else c.ok(m.result); }
   };
-  const send = (method, params = {}) => new Promise((ok, no) => { calls.set(++n, { ok, no }); ws.send(JSON.stringify({ id: n, method, params, ...(session && { sessionId: session }) })); });
-  const { targetInfos } = await send("Target.getTargets");
-  session = (await send("Target.attachToTarget", { targetId: targetInfos.find((t) => t.type === "page").targetId, flatten: true })).sessionId;
+  const send = (method, params = {}, sessionId) => new Promise((ok, no) => { calls.set(++n, { ok, no }); ws.send(JSON.stringify({ id: n, method, params, ...(sessionId && { sessionId }) })); });
+  return {
+    send, hears,
+    async close() {
+      const over = new Promise((ok) => p.once("exit", ok)), stuck = setTimeout(() => p.kill(), 5000);
+      send("Browser.close").catch(() => {});
+      await over;
+      clearTimeout(stuck);
+      ws.close();
+      try { fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {}
+    },
+  };
+}
+
+/** `motion`: things move as they do for most people. Without it the browser asks for less motion, so nothing slides under a click. */
+export async function open(url, { width = 490, height = 860, motion = false } = {}) {
+  const b = await start(motion), errors = [];
+  const { browserContextId } = await b.send("Target.createBrowserContext"), { targetId } = await b.send("Target.createTarget", { url: "about:blank", browserContextId });
+  const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true }), send = (method, params) => b.send(method, params, sessionId);
+  b.hears.set(sessionId, (m) => { if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text); });
   await send("Page.enable"); await send("Runtime.enable");
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   await send("Emulation.setFocusEmulationEnabled", { enabled: true });
@@ -108,14 +133,7 @@ export async function open(url, { width = 490, height = 860, motion = false } = 
     async type(name, text) { await page.click(name, { only: "textarea, input" }); await send("Input.insertText", { text }); await wait(30); },
     async key(key) { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: { Tab: 9, Enter: 13, Escape: 27, ArrowRight: 39 }[key], ...(key === "Enter" && type === "keyDown" && { text: "\r" }) }); await wait(30); },
     async shot(file) { fs.writeFileSync(file, Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64")); },
-    async close() {
-      const over = new Promise((ok) => p.once("exit", ok));
-      session = undefined;
-      send("Browser.close").catch(() => {});
-      await Promise.race([over, wait(5000).then(() => p.kill())]);
-      ws.close();
-      try { fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {}
-    },
+    async close() { b.hears.delete(sessionId); await b.send("Target.disposeBrowserContext", { browserContextId }); },
   };
   await page.goto(url);
   return page;

@@ -39,8 +39,8 @@ The full panel is built in the background for about 10 minutes; the quick one wo
 
 | After changing | Run |
 | :--- | :--- |
-| anything | `npm run lint`: a few seconds. Then the tests of what you changed, or `npm test` in the root for all of them |
-| the swarm or `bin/` | While you work, only the files you touched: `node test/shard.mjs setup.test.mjs` in `swarm/`. Then `npm run test:swarm` once, in the background (first time: `npm ci` in `swarm/`), and after a fix only what failed: `npm run test:swarm -- -- --failed` |
+| anything | `npm run lint`: a few seconds. Then the tests of what you changed (next row), or `npm test` in the root for all of them |
+| the swarm or `bin/` | While you work `npm run test:near`: the tests that name what you changed, 10 to 25 s (first time: `npm ci` in `swarm/`). When done `npm run test:changed` once, in the background: all it can touch, at most about 80 s; what passed with the same files is skipped. After a fix only what failed: `npm run test:files -- --failed` |
 | `swarm/panel/` | `npm run build:panel`, and commit `swarm/panel.html` (first time: `npm ci --ignore-scripts` in `swarm/panel/`) |
 
 - Nothing to install at run time: `bin/mnm.mjs` is **Node 18+ built-ins only**, `swarm/` outside the panel **Node 22+ built-ins only**, and its one Python file, `swarm/mnm/vault.py`, **Python 3.9+ standard library only**.

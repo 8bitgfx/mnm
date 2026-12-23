@@ -138,6 +138,7 @@ test("a test that breaks next to one that was already failing is not excused", a
 test("what the Dispatcher says a run needs, and the Lead a job, decides who gets the work", async () => {
   const lead = script()({ name: "lead" }), weigh = { smart: 5, fast: 1, cheap: 1, focus: ["coding"] };
   const by = async (job) => {
+    fs.rmSync(process.env.MNM_HOME, { recursive: true, force: true }); // what a model did in earlier jobs counts too
     const { out, t3, events } = await swarm({ dispatcher: () => ({ size: "small", why: "x", reasoning: "high", weigh: { cheap: 5, focus: ["reasoning"] } }), lead: () => ({ ...lead, lanes: [{ ...lead.lanes[0], tasks: [task("add", job)] }] }) }, {}, { replay: true });
     assert.equal(out.ok, true, JSON.stringify(out));
     assert.match(t3.seen.find((s) => s.name === "lead").brief, /models --for medium --smart 5/);
