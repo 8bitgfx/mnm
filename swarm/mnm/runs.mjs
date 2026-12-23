@@ -73,6 +73,6 @@ export function projects() {
   try { logs = fs.readdirSync(runsDir()).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(runsDir(), f)); } catch {}
   return logs.flatMap((f) => {
     const s = jsonLines(readText(f).split("\n", 5).join("\n")).find((e) => e.type === "start");
-    return s?.project ? [{ project: s.project, goal: s.goal ?? "", at: fs.statSync(f).mtimeMs }] : [];
+    return s?.project ? [{ run: path.basename(f, ".jsonl"), project: s.project, goal: s.goal ?? "", at: fs.statSync(f).mtimeMs }] : [];
   }).sort((a, b) => b.at - a.at);
 }

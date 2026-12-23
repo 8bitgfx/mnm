@@ -37,7 +37,7 @@ export const kit = (file, tools, run, me, shelf) => `
 Type the whole command, such as: node "${file}" --run ${run}${me ? ` --me ${me}` : ""} find retry request
 Instead of find retry request:
 - find <words>: functions and types that already do something like that
-${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n" : ""}- card <file>: what is where in a long file, if somebody summed it up. map [folder]: what each file defines. tests: the test files that reach your changes
+${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n- before <words>: was this tried here, how did it end, with its number. Ask before you try an idea\n" : ""}- card <file>: what is where in a long file, if somebody summed it up. map [folder]: what each file defines. tests: the test files that reach your changes
 - run -- <command>: for checks, package installs and anything else that prints a lot. Waits its turn and caps the test runner's workers, so the computer stays usable. Shows what failed, keeps the rest. Want one thing out of it? run --about "<words>" -- <command> shows only the lines that fit. Ends within 2 minutes? run --quick -- <command> hardly waits
 - long -- <command>: the same for what takes minutes. One call that answers when it is done, instead of many that look. Give it a 10 minute limit; if your calls can't last that long, long --for <minutes> -- <command>, and long <id> to wait on
 - docs <package> <question>: how a library works in the version installed here. APIs change, so look instead of remembering
@@ -45,7 +45,7 @@ ${shelf ? "- library find <words>, library read <id>: plans, experiments with th
 ${tools.map((t) => `- ${t.use}`).join("\n")}
 Have a script print the answer from a huge log or data file instead of reading it all. Open long files one or two at a time: what gets too long for one answer is cut, and you would read it twice. A tool you need isn't installed? Run a well-known one through npx or uvx; install nothing system-wide, and never fake the check.`;
 /** Titles of what earlier work left about this job. Nothing at all when there is nothing. */
-export const shelf = (titles) => (titles.length ? `\n\n# In the library about this (titles only: open one with library read if it helps, or ignore them)\n${list(titles.map((t) => (t.title.startsWith(t.key) ? t.title : `${t.key}: ${t.title}`)))}` : "");
+export const shelf = (titles) => (titles.length ? `\n\n# In the library about this (from earlier work, to check, not to follow. library read <id> has the rest)\n${list(titles.map((t) => (t.title.startsWith(t.key) ? t.title : `${t.key}: ${t.title}`)))}` : "");
 /** For everyone but the Questioner. The user keeps the say over money; nobody saves it for them unasked. */
 export const BEST = "\n\nAim for the best result. Don't make the work smaller or weaker to save money, tokens or quota, and don't advise waiting for that reason: code watches the limits. A budget counts only where the goal or the user names one, and then it is there to be used well. An earlier run's worry about cost is not a rule. Spending the user's money still needs their yes.";
 /** For everyone but the Questioner, who only questions. */

@@ -15,7 +15,7 @@ import * as E from "./mnm/entries.mjs";
 import { apartFrom, failures, detect, isTest, runChecks, sameAs } from "./mnm/gates.mjs";
 import { changedChecks, hints, similar } from "./mnm/hints.mjs";
 import { KIT } from "./mnm/kit.mjs";
-import { offer } from "./mnm/library.mjs";
+import { doneBefore, offer, tripped } from "./mnm/library.mjs";
 import { archiveCandidates, beats, nearMiss, reached, score, show } from "./mnm/measure.mjs";
 import { survivors } from "./mnm/mutate.mjs";
 import * as N from "./mnm/notes.mjs";
@@ -168,12 +168,13 @@ const swarm = Effect.fn(function* (payload, run) {
   const asked = N.idOf("goal", N.flat(goal, 400));
   let planned = asked;
   /**
-   * Inside a step: writes down who starts on step `name`, what they may see and what is in their brief (`had`), and returns titles out of the
-   * library that fit their job. Those who judge get none, and nobody's start ever fails over it.
+   * Inside a step: writes down who starts on step `name`, what they may see and what is in their brief (`had`), and returns lines out of the
+   * library that fit their job: what was tried like it before, 3 at most, then 2 of anything else. Those who judge get none, and nobody's start ever fails over it.
    */
-  const welcome = async (name, { who, as, had: inBrief, text, files, skip }) => {
+  const welcome = async (name, { who, as, had: inBrief, text, files, skip, cwd = main.dir }) => {
     const reader = { run: id, me: keyOf(id, name) }, had = [...inBrief, asked, planned];
-    const titles = as === "judge" || !text ? [] : await offer(root, { ...reader, as }, { texts: [text], files, n: 4, look: true, skip: [...had, ...(skip ?? [])] }).catch(() => []);
+    const none = as === "judge" || !text, before = none ? [] : (await doneBefore(root, text, { files, as, cwd, skip: had }).catch(() => [])).map((x) => ({ key: x.id, title: x.line }));
+    const titles = none ? [] : [...before, ...await offer(root, { ...reader, as }, { texts: [text], files, n: 2, look: true, cwd, skip: [...had, ...before.map((t) => t.key), ...(skip ?? [])] }).catch(() => [])];
     try { begins(root, { ...reader, who, as, had: [...had, ...titles.map((t) => t.key)] }); } catch {}
     return titles;
   };
@@ -456,6 +457,11 @@ const swarm = Effect.fn(function* (payload, run) {
     return points.map((p) => p.text).join("\n");
   });
 
+  /** Says next to an idea what came of one like it, so that nobody rules on it or tries it again unknowingly. */
+  const withPast = (tag, p, idea) => code(`before ${tag}`, async () => {
+    const past = await doneBefore(root, idea, { as: "plan", cwd: main.dir, skip: [asked, planned] }).catch(() => []);
+    return past.length ? { ...p, text: `${p.text}\nTried here before:\n${past.map((x) => `- ${x.id} ${x.line}`).join("\n")}` } : p;
+  });
   const ideas = []; // every idea the Wildcard brought, so that a later one is new
   let dreamer = null;
   /** The Wildcard looks for the bold alternative the safe draft passed over. The Lead rules on it. Returns the point, if any, and the copy it was tried in. */
@@ -466,7 +472,7 @@ const swarm = Effect.fn(function* (payload, run) {
     if (w?.value && w.thread) dreamer = w;
     if (!hasIdea(w?.value)) return { points: [], worktree: w?.value?.worktree };
     ideas.push(w.value.idea);
-    const p = formatPoint(w.value);
+    const p = yield* withPast("wildcard", formatPoint(w.value), w.value.idea);
     yield* code("log wildcard debate", async () => log({ type: "debate", to: "Lead", ...p, plain: `The Wildcard proposed a bold alternative: ${short(w.value.idea, 160)}` }));
     return { points: [p], worktree: w.value.worktree };
   });
@@ -484,7 +490,7 @@ const swarm = Effect.fn(function* (payload, run) {
     if (w.thread) dreamer = w;
     if (!isFresh(w.value, ideas)) return null;
     ideas.push(w.value.idea);
-    const p = formatPoint(w.value);
+    const p = yield* withPast(tag, formatPoint(w.value), w.value.idea);
     yield* code(`new idea ${tag}`, async () => {
       log({ type: "debate", to: "Lead", ...p, later: true, plain: `The Wildcard came back with a new idea: ${short(w.value.idea, 160)}` });
       jot({ kind: "experiment", text: `${w.value.idea} (an idea, tried in small: ${clip(w.value.shown, 200)})`, files: [], by: "the Wildcard", proven: false, model: w.m.id, end: "thin", full: p.text });
@@ -561,7 +567,7 @@ const swarm = Effect.fn(function* (payload, run) {
 
     // Where such jobs mostly failed with a small model, trying one first only costs time. The Lead's pick was for the lower level.
     if (start.levels?.[difficulty]) { difficulty = start.levels[difficulty]; wanted = undefined; }
-    let problem = "", tried = [], fair = [], base = begun, expert = null;
+    let problem = "", failing = [], others = "", tried = [], fair = [], base = begun, expert = null;
     for (const [round, level] of [difficulty, "hard"].entries()) {
       const route = routeWorker(level, files, round);
       // After a failure only what the job hangs on still counts: strength decides then, not price or speed.
@@ -584,21 +590,21 @@ const swarm = Effect.fn(function* (payload, run) {
       const why = round ? `The first try failed, so a stronger model took over. ${m.why}` : m.why;
       let event = { type: "job", job: name, lane, label, model: m.id, difficulty: level, why: expert ? `${why} Works as a specialist for ${expert.id}.` : why, ...(expert && { as: expert.id }), ...(m.speed && { speed: m.speed }) };
       // Messages are read here, inside a step, so a replay sees the same ones.
-      const { t0, news, heard, book, near, cmds, titles, cards, preloaded, minutes, place } = yield* code(`clock ${name} ${round}`, async () => {
+      const { t0, news, heard, book, near, cmds, titles, trips, cards, preloaded, minutes, place } = yield* code(`clock ${name} ${round}`, async () => {
         log({ ...event, step: `${name} ${round}`, state: "working", text: "", plain: `Working on: ${label}.` });
         const known = N.recalled(root, { as: "build", text: label, files, blobs: await R.blobs(target.dir), size: 900 }), book = known.map((x) => x.line).join("\n");
         const near = await similar(target.dir, `${label} ${brief.split("\n\n# ")[0]}`).catch(() => []);
         recalled(label, book, near);
-        const titles = await welcome(`${name} ${round}`, { who: label, as: "build", had: known.map((x) => x.id), text: `${label}. ${brief.split("\n\n# ")[0]}`, files, skip: near.map((l) => l.split(":")[0]) });
+        const titles = await welcome(`${name} ${round}`, { who: label, as: "build", had: known.map((x) => x.id), text: `${label}. ${brief.split("\n\n# ")[0]}`, files, skip: near.map((l) => l.split(":")[0]), cwd: target.dir });
         return {
-          t0: Date.now(), minutes: tuned(root).minutes, place: await around(`${label}\n${brief.split("\n\n# ")[0]}\n${files.join(" ")}`, target.dir, { config }), news: board(id, lane), heard: told(id, label), book, near, cmds: detect(target.dir).checks, titles,
+          t0: Date.now(), minutes: tuned(root).minutes, place: await around(`${label}\n${brief.split("\n\n# ")[0]}\n${files.join(" ")}`, target.dir, { config }), news: board(id, lane), heard: told(id, label), book, near, cmds: detect(target.dir).checks, titles, trips: tripped(root, id, { label }),
           cards: cardsFor(root, await R.blobs(target.dir), brief.split("\n\n# ")[0], files),
           preloaded: round === 0 ? loadTargets(target.dir, files) : [],
         };
       });
-      const before = round && problem ? (base ? B.begun(problem) : B.failed(problem)) : "", start_ = base || target.branch;
+      const before = round && problem ? (base ? B.begun(problem + others) : B.failed(problem + others)) : "", start_ = base || target.branch;
       // Whoever takes over after a failure gets the whole contract: what was left out may have been what was missing.
-      const full = (round ? wide : brief) + B.targetFiles(preloaded) + B.gate(cmds) + B.exists(near) + standing("work", `${name} ${round}`, "Worker") + cards + B.notebook(book) + B.shelf(titles) + B.news(news) + B.told(heard) + before + asOne(expert) + place + B.timeBox(minutes);
+      const full = (round ? wide : brief) + B.targetFiles(preloaded) + B.gate(cmds) + B.exists(near) + standing("work", `${name} ${round}`, "Worker") + cards + B.notebook(book) + B.shelf(titles) + B.news([...news, ...trips]) + B.told(heard) + before + asOne(expert) + place + B.timeBox(minutes);
       const see = (anew) => ({
         role: usedRole, label, anew, from: start_, pick: { difficulty: level, need: route.need, weigh: needs, ...(route.effort && { effort: route.effort }) },
         mark: (by, step, thread, plain) => log({ ...event, model: by.id, step, thread, state: "working", text: "", plain: `${label}: ${plain}` }),
@@ -625,7 +631,9 @@ const swarm = Effect.fn(function* (payload, run) {
           const waits = early && !stopped && turn.outcome === "done" && !!turn.value.blocked;
           if (over && !cut && !r.conflict && !waits && !stopped) recordJob({ model: m.id, role: "worker", difficulty: level, ok: r.ok, seconds });
           if (r.ok) await learn(turn.value, book, m.id);
-          if (r.ok && r.head) jot({ ...E.work({ label, said: turn.value.summary, head: r.head, checks: r.checks, changed: r.changed, seconds, brief: brief.split("\n\n# ")[0] }), model: m.id, from: [planned, ...from] });
+          // Turned down by a check, so it says something about the change: running out of quota or time doesn't.
+          if (!r.ok && !cut && r.changed?.length && r.failed) jot({ ...E.rejected({ label, said: turn.value?.summary ?? "", ...r }), model: m.id, from: [planned, ...from] }, await R.blobs(target.dir));
+          if (r.ok && r.head) jot({ ...E.work({ label, said: turn.value.summary, head: r.head, checks: r.checks, changed: r.changed, seconds, brief: brief.split("\n\n# ")[0] }), model: m.id, from: [planned, ...from] }, await R.blobs(target.dir));
           log({
             ...event, ...(r.failed && { check: r.failed }), ...(r.checks && { checks: r.checks }), state: r.ok ? "done" : over ? "failed" : "retrying",
             ...(turn.late && { late: true }), text: r.ok ? (r.head ? turn.value.summary : `Nothing to change: ${clip(turn.value.already)}`) : clip(r.problem, 1500), seconds, thread: turn.thread?.threadId,
@@ -635,30 +643,29 @@ const swarm = Effect.fn(function* (payload, run) {
           });
           retune();
           return {
-            ok: r.ok, dead: over, waits, failed: r.failed ?? "", problem: r.problem ?? "", ...(goOn && { goOn }), ...(kept && { kept }), ...(r.idle && { idle: r.idle }),
+            ok: r.ok, dead: over, waits, failed: r.failed ?? "", failing: r.failing ?? [], others: r.failing?.length ? tripped(root, id, { label, failing: r.failing }).map((l) => `\n- ${l}`).join("") : "", problem: r.problem ?? "", ...(goOn && { goOn }), ...(kept && { kept }), ...(r.idle && { idle: r.idle }),
             beside: files.length && r.ok ? (r.changed ?? []).filter((f) => !isTest(f) && !files.some((x) => f === x || f.startsWith(x.replace(/[\\/]?\**$/, "/")))) : [],
             fair: over && !r.ok && !r.conflict && turn.outcome === "done" && !turn.value.blocked,
           };
         });
         problem = seen.problem;
         failed = seen.failed;
+        failing = seen.failing;
+        others = seen.others && `\n\nWhat other jobs found about these tests:${seen.others}`;
         if (seen.fair) fair = [...fair, m.id];
         if (seen.ok) return { ok: true, label, problem: "", ...(seen.idle && { idle: seen.idle }), ...(seen.beside?.length && { beside: seen.beside }), ...(turn.value.already && { already: turn.value.already }), said: turn.value.already ?? turn.value.summary };
         if (seen.waits) return { ok: false, label, problem, early: true };
         if (seen.kept) base = seen.kept;
         if (seen.dead) break;
         if (seen.goOn) more++;
-        const next = `${name} ${round} again${n ? ` ${n + 1}` : ""}`, how = see(full + B.failed(problem));
-        turn = yield* turnOf(next, m, { thread: turn.thread, brief: seen.goOn ? B.moreTime(turn.value.blocked) : B.retry(problem), returns: Shape.Work, timeout: seen.goOn ? `${minutes} minutes` : "30 minutes" }, how);
+        const next = `${name} ${round} again${n ? ` ${n + 1}` : ""}`, how = see(full + B.failed(problem + others));
+        turn = yield* turnOf(next, m, { thread: turn.thread, brief: seen.goOn ? B.moreTime(turn.value.blocked) : B.retry(problem + others), returns: Shape.Work, timeout: seen.goOn ? `${minutes} minutes` : "30 minutes" }, how);
         turn = yield* handedOver(next, turn, Shape.Work, how);
       }
     }
     // A dead end only when nobody could do it: what one model fails, the next often solves.
     if (fair.length) {
-      yield* code(`dead end ${name}`, async () => jot({
-        kind: "deadend", text: `${label}: ${clip(problem, 250)}`, why: `tried by ${fair.join(" and ")}`, files, by: "the checks", proven: true,
-        full: `${label}\n\n${problem}`, end: "failed", from: [planned, ...from],
-      }, await R.blobs(target.dir)));
+      yield* code(`dead end ${name}`, async () => jot({ ...E.deadend({ label, problem, failing, by: fair, files }), from: [planned, ...from] }, await R.blobs(target.dir)));
     }
     return { ok: false, label, problem, ...(base && { begun: base }) };
   });

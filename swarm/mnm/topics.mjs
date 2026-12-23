@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readJson } from "./files.mjs";
-import { all, bookFile, ENDS, flat, fullText, idOf, KINDS, stands } from "./notes.mjs";
+import { all, bookFile, doubts, ENDS, flat, fullText, idOf, KINDS, stands } from "./notes.mjs";
 
 const at = (root) => path.join(path.dirname(bookFile(root)), "topics.json");
 /** { topics: [{ title, short, at, lines: [{ text, from: [ids], mark }] }], sorted: [ids] } */
@@ -18,7 +18,7 @@ export function unsorted(root) {
   const news = all(root).filter((n) => KNOWS.has(n.kind) && stands(n, root) && !done.has(n.id));
   return news.length < ENOUGH ? [] : news.slice(0, MOST).map((n) => ({ id: n.id, line: lineOf(root, n) }));
 }
-const lineOf = (root, n) => `[${[KINDS[n.kind], n.end && ENDS[n.end], !n.proven && "unchecked", n.disputed && `someone found this wrong: ${n.disputed}`, n.at.slice(0, 10)].filter(Boolean).join(", ")}] ${flat(`${fullText(root, n) || n.text}${n.why && !n.full && !n.body ? ` Why: ${n.why}` : ""}`, EACH)}`;
+const lineOf = (root, n) => `[${[KINDS[n.kind], n.end && ENDS[n.end], !n.proven && "unchecked", doubts(n).trim(), n.at.slice(0, 10)].filter(Boolean).join(", ")}] ${flat(`${fullText(root, n) || n.text}${n.why && !n.full && !n.body ? ` Why: ${n.why}` : ""}`, EACH)}`;
 
 /** The pages there are, in the numbers of this sorting: what the Librarian may go on from. `asked`: the new notes. Returns { pages, ids }, where number n is ids[n - 1]. */
 export function numbered(root, asked) {
@@ -63,12 +63,12 @@ export function keepTopics(root, asked, ids, back) {
 
 /** The pages as notes, so that they are found, suggested and opened like any other. `notes`: those that still stand, to say what was taken back since. */
 export function topics(root, notes) {
-  const by = new Map(notes.map((n) => [n.id, n]));
+  const by = new Map(notes.flatMap((n) => [n, ...(n.also ?? [])].map((x) => [x.id, n])));
   return load(root).topics.map((t) => {
-    const lines = t.lines.filter((l) => !l.from.length || l.from.some((id) => by.has(id))), from = [...new Set(lines.flatMap((l) => l.from))].filter((id) => by.has(id));
-    const wrong = (l) => { const d = l.from.map((id) => by.get(id)?.disputed).find(Boolean); return d ? ` BUT someone found this wrong: ${d}` : ""; };
+    const lines = t.lines.filter((l) => !l.from.length || l.from.some((id) => by.has(id))), from = [...new Set(lines.flatMap((l) => l.from))].flatMap((id) => (by.has(id) ? [by.get(id).id] : []));
+    const wrong = (l) => { return l.from.map((id) => by.get(id) && doubts(by.get(id))).find(Boolean) ?? ""; };
     return {
-      id: idOf("topic", key(t.title)), at: t.at, kind: "topic", text: flat(`${t.title}: ${t.short}`, 400), files: [], from, by: "the Librarian", run: undefined, runs: [], seen: 1, proven: false,
+      id: idOf("topic", key(t.title)), at: t.at, kind: "topic", text: flat(`${t.title}: ${t.short}`, 400), files: [], from: [...new Set(from)], by: "the Librarian", run: undefined, runs: [], seen: 1, proven: false,
       body: lines.map((l) => `- ${l.text}${l.mark ? ` (${l.mark})` : ""}${wrong(l)} [${l.from.join(", ")}]`).join("\n"),
     };
   }).filter((t) => t.body);

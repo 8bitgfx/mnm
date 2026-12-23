@@ -27,6 +27,7 @@ const HELP = `kit find <words>           functions and types that fit, with file
 kit elsewhere <words>      the same in the user's other projects, and what was learned there
 kit library find <words>   plans, experiments, results and documents of this project that fit
 kit library read <id>      one of them in full, with what it came from and led to
+kit before <words>         was this tried or built here before, how did it end, with its number. Ask before you try something
 kit card <file>            what is where in a long file, in short
 kit contract [number]      the contract of this run, or one part of it
 kit map [folder]           what each file defines
@@ -96,6 +97,11 @@ const COMMANDS = {
     if (what !== "find" || !words.length) throw new Error("kit library find <words>, or kit library read <id>");
     const { as } = reading(await project(), reader());
     say(await L.find(await project(), words.join(" "), as, process.cwd()), "Nothing about that in the library.");
+  },
+
+  async before(words) {
+    const at = await project(), { as } = reading(at, reader());
+    say((await L.doneBefore(at, words.join(" "), { as, cwd: await root(), n: 5 })).map((x) => `${x.id}  ${x.line}`), "Nothing like that was tried here.");
   },
 
   async card([file = ""]) {
