@@ -8,6 +8,7 @@ import { install } from "./fake-t3.mjs";
 /** Spelled in full: on GitHub's Windows the temp folder is a short name (RUNNER~1) that git writes out. */
 export const tmp = fs.realpathSync.native(tempDir("mnm-e2e-"));
 process.env.MNM_HOME = path.join(tmp, "home");
+process.env.T3CODE_HOME = path.join(tmp, "t3"); // not the data of the person who runs this, which may be gigabytes
 process.env.MNM_T3_CACHES = path.join(tmp, "caches");
 process.env.MNM_CHECKS ??= "64"; // stand-in runs are timed without the limit on checks across jobs
 process.env.MNM_HEADROOM ??= "0"; // and without waiting for free CPU and memory

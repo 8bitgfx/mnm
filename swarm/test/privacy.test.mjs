@@ -144,10 +144,10 @@ test("a change with anything of the user's in it is refused", async () => {
 });
 
 test("agents don't change checks, permissions, the updater, the gate, the Questioner, or what can't be read", async () => {
-  for (const f of [
+  await Promise.all([
     ".github/workflows/ci.yml", ".claude/settings.json", "swarm/update.mjs", "swarm/mnm/versions.mjs", "swarm/server.mjs", "swarm/test/server.test.mjs", "swarm/mnm/vault.py", "swarm/setup.mjs", "swarm/improve.mjs", "swarm/mnm/privacy.mjs", "swarm/mnm/scrub.mjs", "swarm/mnm/briefs.mjs",
     "swarm/test/privacy.test.mjs", "package.json", "swarm/package-lock.json", "swarm/panel.html", "bin/mnm.mjs", "AGENTS.md",
-  ]) assert.match((await P.checkDiff(...change({ [f]: "one\n" }), k)).stop.join(), /leave alone/, f);
+  ].map(async (f) => assert.match((await P.checkDiff(...change({ [f]: "one\n" }), k)).stop.join(), /leave alone/, f)));
   const stops = async (...a) => (await P.checkDiff(...change(...a), k)).stop.join();
   assert.match(await stops({}, (d) => fs.rmSync(path.join(d, "swarm/test/words.test.mjs"))), /removes/);
   assert.match(await stops({ "swarm/mnm/a.mjs": Buffer.from([0, 1, 2, 0]) }), /isn't text/);
