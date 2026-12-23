@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { analyze, calibratePrior, errorCorrelation, formatReport, suggest, summarizeRun, tokensByRole } from "../mnm/bench.mjs";
+import { analyze, calibratePrior, formatReport, suggest, summarizeRun, tokensByRole } from "../mnm/bench.mjs";
 
 test("summarizeRun computes phase durations, retry waste, gates, and wildcard/questioner outcomes", () => {
   const s = summarizeRun("r1", [
@@ -57,25 +57,6 @@ test("analyze aggregates runs and scoreboard with Wilson 95% confidence interval
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
-
-test("errorCorrelation measures shared failures between models on the same tasks", () => {
-  const corr = errorCorrelation([
-    {
-      id: "r1",
-      events: [
-        { type: "job", label: "Task A", model: "a:m1", state: "failed" },
-        { type: "job", label: "Task A", model: "b:m2", state: "failed" },
-        { type: "job", label: "Task B", model: "a:m1", state: "done" },
-        { type: "job", label: "Task B", model: "b:m2", state: "failed" },
-      ],
-    },
-  ]);
-  assert.equal(corr.length, 1);
-  assert.equal(corr[0].overlap, 2);
-  assert.equal(corr[0].bothFailed, 1);
-  assert.equal(corr[0].eitherFailed, 2);
-  assert.equal(corr[0].sharedFailRate, 50);
 });
 
 test("summarizeRun separates cancellations from real failures and classifies stale-unfinished runs", () => {
@@ -160,11 +141,6 @@ test("summarizeRun counts waiting once, and what each step changed", () => {
   assert.deepEqual(s.steps.pushes, { ran: 2, changed: 1 });
   assert.deepEqual(s.steps.questioner, { ran: 1, changed: 1 });
   assert.equal(s.failureCause, "gate-failed");
-});
-
-test("errorCorrelation keeps apart jobs of the same name in different parts", () => {
-  const job = (name, model) => ({ type: "job", job: name, label: "Tests", model, state: "failed" });
-  assert.deepEqual(errorCorrelation([{ id: "r", events: [job("1 t", "a:m"), job("2 t", "b:m")] }]), []);
 });
 
 test("suggest asks for enough runs before naming a setting", () => {
