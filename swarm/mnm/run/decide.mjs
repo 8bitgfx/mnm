@@ -97,7 +97,7 @@ export function merge(before, { keep = [], claims }) {
   return [...kept, ...claims.filter((c) => !kept.some((k) => k.text === c.text))];
 }
 
-export const decide = ({ goal, id, start, code, log, phase, read, askPreferences, challenge, bold, inspired, push, jot, dispatch, simply, others, reading }) => Effect.gen(function* () {
+export const decide = ({ goal, id, start, code, log, phase, read, askPreferences, challenge, bold, inspired, push, pressed, jot, dispatch, simply, others, reading }) => Effect.gen(function* () {
   const { root, main, config } = start, modes = config.council;
   const unproven = [], notes = [];
 
@@ -193,7 +193,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     const [r, c, argued, wild, asked] = yield* Effect.all([
       test("first", lead.value),
       checkIt("check", lead, lead.value, undefined, [], rev),
-      modes.debate ? challenge(lead, without(lead.value)) : Effect.succeed([]),
+      modes.debate ? sizing.pipe(Effect.flatMap(({ size }) => challenge(lead, without(lead.value), size))) : Effect.succeed([]),
       bolding,
       askPreferences(lead.value.questions, { summary: lead.value.decision, avoid: [lead.m.family] }),
       reasoned(lead),
@@ -221,6 +221,8 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     log({ type: "debate", to: "Lead", ...e, plain: `The reasoning has a gap: ${short(p.text, 200)}` });
     return p;
   })));
+  const fell = []; // reasons to turn something down that didn't hold when the Questioner asked about them
+  const turnedDown = Effect.fn(function* (asked) { fell.push(...yield* pressed(lead, d.rulings, asked, (yield* sizing).size)); });
   /**
    * The Lead decides again. Its claims' own tests run again, but the Checker comes back only when the decision is another one now, or had to be: over 27
    * such second looks at a decision that mostly stayed the same, two found something. `n` names the round. False when the Lead gave no answer.
@@ -241,7 +243,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     }));
     const rev = yield* revOf(`last${n}`, d), stays = checker.value && s.value.changed === false && !broken.some((c) => !c.aside);
     if (stays) checker = { ...checker, value: { ...checker.value, verdicts: [] }, cut: false };
-    [ran, checker] = yield* Effect.all([test(`last${n}`, d), stays ? Effect.succeed(checker) : checkIt(`check again${n}`, lead, d, checker.thread ? checker : undefined, askedUser?.answers ?? [], rev), more.ask ? tries(d) : Effect.void], { concurrency: 3 });
+    [ran, checker] = yield* Effect.all([test(`last${n}`, d), stays ? Effect.succeed(checker) : checkIt(`check again${n}`, lead, d, checker.thread ? checker : undefined, askedUser?.answers ?? [], rev), more.ask ? tries(d) : Effect.void, more.ask ? turnedDown(asked) : Effect.void], { concurrency: 4 });
     claims = judged(d, ran.rev ?? rev);
     return true;
   });
@@ -265,7 +267,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     ], { concurrency: 2 });
     if (!answered) return void noReply(asked);
     // Still something false in it that matters, a new doubt, or an experiment against it? Once more, with what was just found.
-    const more = [...against.sort((a, b) => a.n - b.n).map((x) => x.point), ...(yield* newDoubts(2)), ...(way ? [way] : [])];
+    const more = [...against.sort((a, b) => a.n - b.n).map((x) => x.point), ...fell, ...(yield* newDoubts(2)), ...(way ? [way] : [])];
     if ((more.length || falseNow().length) && !(yield* again(" 2", more, falseNow())) && more.length) noReply(more);
   });
   yield* Effect.all([settling, shelving], { concurrency: 2 });

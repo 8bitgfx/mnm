@@ -256,7 +256,7 @@ export const isTest = (f) => /(^|\/)tests?\//.test(f);
 const MAX_LINES = 400;
 
 /** Lines that are about him, also without his name: how many questions he may ask, what he is told next, and what he may answer with. */
-const HIS = /questioner|socrat|\bTURNS\b|\bB\.(why|examine|answerHim|sayShorter)\b|\bShape\.Ask\b|\bconst (Ask|asking|SOCRATES|ASKED|TAPS|WORDS|CODE_TALK)\b/i;
+const HIS = /questioner|socrat|\bTURNS\b|\bB\.(why|examine|answerHim|sayShorter|askIdea|lookOnce|untouched|kept)\b|\bShape\.Ask\b|\bconst (Ask|asking|SOCRATES|ASKED|TAPS|WORDS|CODE_TALK)\b/i;
 /** Did anything change in what the Questioner is told, or on a line that is about him? When his part can't be found, nobody can tell, so yes. */
 async function touchesHim(dir, base, to) {
   const [old, now] = await Promise.all([base, to].map((c) => git(dir, "show", `${c}:${BRIEFS}`).catch(() => "")));

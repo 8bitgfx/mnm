@@ -8,7 +8,7 @@ How the user's agent hands a big piece of work to MnM's team, follows it, and br
 - **Ask** when the question is what to build, which way, or whether it is worth it. Its answer can become a build.
 - **Build** when the work is large, mostly new, and tests can show it is done: a feature with several parts, a tool, a port, a rewrite behind an interface you can state.
 
-A build runs for hours: a Dispatcher sizes it, the council asks the user what is unclear and settles a plan and splits it, workers each build one part in their own copy, one Checker who built nothing writes hidden tests from the goal, rules on what fails and reviews the result, and code runs the project's checks.
+A build runs for hours: a Dispatcher sizes it, the council asks the user what is unclear and settles a plan and splits it, workers each build one part in their own copy, a Checker who built nothing writes hidden tests from the goal and reviews the result, a Judge rules on what fails, and code runs the project's checks.
 
 When the user already knows exactly what to build, step by step, `--straight` goes straight to one strong worker: no questions, no debate; the Lead writes the steps, and a Checker from another AI family writes hidden tests and reviews. Not usually the better choice: the council's questions and plan catch most mistakes before they cost hours.
 

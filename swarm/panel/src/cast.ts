@@ -42,14 +42,14 @@ const ROLE: Record<string, string> = {
   Helper: "Finds what already exists: your own work, open source, papers and proven maths",
   Lead: "Makes the plan and settles it",
   Wildcard: "Proposes a bold alternative",
-  Checker: "Built none of it. Writes the hidden tests, rules on failures and reviews the result",
+  Checker: "Built none of it. Writes the hidden tests and reviews the result",
+  Judge: "Decides whether the code or the test is wrong",
   Librarian: "Sums up long files, so nobody has to read them again",
   // From here on: names that only runs from before 0.3.16 have.
   Scout: "Finds what already exists: your own work, open source, papers and proven maths",
   Aristotle: "Looks for the pattern behind a claim",
   Reviewer: "Looks for bugs",
   Referee: "Catches what is false",
-  Judge: "Decides whether the code or the test is wrong",
   "Harsh test writer": "Writes tough tests to catch mistakes",
 };
 export const roleOf = (who: string) => ROLE[who] ?? (/^Helper \d/.test(who) ? "Tries one thing out for the Lead" : null) ?? "Leads this part and checks its work";
@@ -91,14 +91,15 @@ export interface Talk {
   readonly from: string;
   readonly to: string;
 }
-/** The Questioner talks with the Lead about the draft, and with the Checker when repairs go in circles. Who just spoke, and who is thinking about it. */
+/** The Questioner talks with the Lead about the draft, and with the Judge or the Checker when repairs go in circles. Who just spoke, and who is thinking about it. */
 export function talking(run: RunState): Talk | null {
   if (run.endedAt) return null;
   const at = (who: string, step: RegExp) => run.thinking.some((t) => t.who === who && step.test(t.step ?? ""));
-  if (at("Lead", /^answer \d/)) return { from: "Questioner", to: "Lead" };
-  if (at("Checker", /^stuck answer /)) return { from: "Questioner", to: "Checker" };
-  if (at("Questioner", /^examine \d/)) return { from: "Lead", to: "Questioner" };
-  return at("Questioner", /^stuck /) ? { from: "Checker", to: "Questioner" } : null;
+  if (at("Lead", /^(?:kept )?answer \d/)) return { from: "Questioner", to: "Lead" };
+  for (const to of ["Judge", "Checker"]) if (at(to, /^stuck answer /)) return { from: "Questioner", to };
+  if (at("Questioner", /^(?:examine|kept) \d/)) return { from: "Lead", to: "Questioner" };
+  if (at("Questioner", /^stuck review/)) return { from: "Checker", to: "Questioner" };
+  return at("Questioner", /^stuck /) ? { from: "Judge", to: "Questioner" } : null;
 }
 
 /** Everyone who has spoken or is thinking, newest word each. */

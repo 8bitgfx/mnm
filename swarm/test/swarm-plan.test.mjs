@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { answerHim, checkUserQuestion, sayShorter } from "../mnm/agents/briefs.mjs";
-import { git, project, script, sized, swarm, write } from "./fake-swarm.mjs";
+import { answerHim, checkUserQuestion, askIdea, sayShorter } from "../mnm/agents/briefs.mjs";
+import { git, project, provider, script, sized, swarm, write } from "./fake-swarm.mjs";
 import { note } from "../mnm/run/runs.mjs";
 
 /** What each agent was told, by the name of its step. */
@@ -231,7 +231,7 @@ test("everybody hears what their part is and who does the rest, including the Qu
   const brief = (n) => t3.seen.find((s) => s.name === n).brief;
   assert.match(brief("lead"), /You plan, you don't build[^]*You only decide what gets built[^]*Not yours: writing and trying out the change/);
   assert.match(brief("1-core add 0"), /lazy senior developer[^]*You only do the one job above, all of it/);
-  assert.match(brief("breaker"), /You only check work you had no part in: write its hidden tests, rule on what fails/);
+  assert.match(brief("breaker"), /You only check work you had no part in: write its hidden tests, and find what is false/);
   assert.match(brief("examine 1"), /# Your part, and nothing else[^]*You only question the team's goal, plan and claims with the Socratic method[^]*Not yours: asking the user directly/);
 });
 
@@ -257,4 +257,61 @@ test("files a worker changed outside its own job are shown to the Checker", asyn
     return { worktree: dir, summary: "done" };
   } });
   assert.match(t3.seen.find((s) => s.name === "reviewer").brief, /"add" also changed files that weren't its own[^\n]*\? src\/a\.js\n/);
+});
+
+test("the Questioner goes on after a weak point, and may not stop with the goal or the idea never questioned", async () => {
+  const over = {
+    ...sized("large"),
+    "examine 1": () => ({ question: "Why would one file help them?", about: "goal" }), "answer 1": () => ({ answer: "I assumed it would." }),
+    "examine 2": () => ({ weak: "Nobody knows whether one file helps.", question: "Why this way and no other?", about: "idea" }), "answer 2": () => ({ answer: "It was the first that came up." }),
+    "examine 3": () => ({ weak: "No other way was looked at." }),
+    "examine 4": ({ brief }) => { assert.match(brief, /nothing you asked went into this:\n- evidence:/); assert.doesNotMatch(brief, /- (?:goal|idea):/); return { question: "How do you know it adds up?", about: "evidence" }; },
+    "answer 4": () => ({ answer: "I ran it." }), "examine 5": () => ({}),
+  };
+  const { t3, names, events } = await swarm(over, {}, { replay: true });
+  assert.equal(names.filter((x) => /^examine \d+$/.test(x)).length, 5, "one weak point doesn't end the talk, and stopping with everything asked does");
+  const settle = told(t3)("settle");
+  assert.match(settle, /on whether it reaches the goal: Nobody knows whether one file helps\. \(Asked: "Why would one file help them\?" The answer: "I assumed it would\."\)/);
+  assert.match(settle, /on the idea itself: No other way was looked at\./);
+  assert.equal(events.filter((e) => e.type === "debate" && e.from === "Questioner" && !e.push).length, 2);
+  // With nothing to ask after a second look he stops for good, and a small job isn't stretched.
+  assert.equal((await swarm(sized("normal"))).names.filter((x) => x.startsWith("examine")).length, 2);
+  assert.equal((await swarm(sized("small"))).names.filter((x) => x.startsWith("examine")).length, 1);
+});
+
+test("the Questioner asks: a verdict before any answer, or a question about how one piece is made, goes back to him", async () => {
+  assert.match(askIdea({ weak: "The watchdog has no guard." }, true), /You don't tell them, you ask/);
+  assert.equal(askIdea({ weak: "Nobody looked." }), null, "after an answer it is what the answer laid open");
+  assert.match(askIdea({ question: "What stops the last call from hanging?", about: "detail" }), /for the Checker to look at/);
+  assert.match(askIdea({ question: "How do you know it is quick?", about: "evidence" }, true), /why would this get the person what they want/);
+  for (const about of ["goal", "idea"]) assert.equal(askIdea({ question: "Why this way?", about }, true), null);
+  assert.equal(askIdea({ question: "How do you know it is quick?", about: "evidence" }), null);
+  const { names } = await swarm({ ...sized("small"), "examine 1": () => ({ question: "What stops the last call?", about: "detail" }), "examine 1 shorter": () => ({ question: "Why this way?", about: "idea" }) });
+  assert.ok(names.includes("examine 1 shorter"));
+});
+
+test("what the Lead turns down is questioned once more, and a reason that doesn't hold goes back to it", async () => {
+  const plan = script()({ name: "lead" }), idea = { idea: "Use the sum that is there already", shown: "node -e printed 5" };
+  const over = {
+    ...sized("normal"), wildcard: () => idea,
+    settle: ({ name }) => ({ ...plan, contract: name === "settle 2" ? "SECOND" : "FIRST", rulings: name === "settle 2" ? [{ n: 1, stance: "agree", text: "true" }] : [{ n: 1, stance: "dispute", text: "Too risky." }] }),
+    "kept 1": ({ brief }) => { assert.match(brief, /Wildcard[^]*the sum that is there already[^]*Their reason to keep it: Too risky\./); return { question: "What is the risk?", about: "evidence" }; },
+    "kept answer 1": () => ({ answer: "I never looked." }), "kept 2": () => ({ weak: "The risk was never looked at." }),
+  };
+  const { t3, names } = await swarm(over, {}, { replay: true });
+  const seen = (name) => t3.seen.find((s) => s.name === name);
+  assert.equal(seen("kept 1").thread, "examine 1", "in the thread he already has");
+  assert.match(told(t3)("settle 2"), /The risk was never looked at\./);
+  assert.match(seen("1-core add 0").brief, /SECOND/);
+  assert.equal(names.filter((x) => x.startsWith("kept")).length, 3);
+  const agreed = await swarm({ ...over, settle: () => ({ ...plan, rulings: [{ n: 1, stance: "agree", text: "yes" }] }) });
+  assert.ok(!agreed.names.some((x) => x.startsWith("kept")), "nothing turned down, nothing to question");
+});
+
+test("the Questioner is never the Lead's own kind of AI while another can be had, also one short of quota", async () => {
+  provider("google", ["gemini-4-neon"], { usageLimits: { windows: [{ id: "weekly", label: "Weekly", usedPercent: 89 }] } });
+  try {
+    const { t3 } = await swarm(sized("small")), by = (name) => t3.seen.find((s) => s.name === name).model.instanceId;
+    assert.deepEqual([by("lead"), by("examine 1")], ["claude", "google"]);
+  } finally { provider("google", ["gemini-4-neon"]); }
 });

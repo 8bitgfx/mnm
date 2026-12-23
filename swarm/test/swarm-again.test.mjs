@@ -16,10 +16,10 @@ test("checks that keep failing are repaired another way, told what was tried, as
   const brief = (name) => t3.seen.find((s) => s.name === name).brief;
   assert.doesNotMatch(brief("repair build1 0"), /Already tried/);
   assert.match(brief("repair build2 0"), /Already tried[\s\S]*add is a \+ b \+ 1 Afterwards the same things failed[\s\S]*Find another way[\s\S]*Never make a check easier/);
-  assert.doesNotMatch(brief("judge build2"), /Already tried/); // the Checker only says who is wrong
-  // Whoever wrote the hidden tests rules on them, on the repaired work, and isn't told the goal and the contract again.
-  for (const x of ["judge build1", "judge build2"]) assert.equal(t3.seen.find((s) => s.name === x).thread, "breaker");
-  assert.doesNotMatch(brief("judge build1"), /What the user wants|# Contract/);
+  assert.doesNotMatch(brief("judge build2"), /Already tried/); // the Judge only says who is wrong
+  // Nobody is judge in their own case: whoever wrote the hidden tests doesn't rule on them. The Judge keeps one thread, and hears the goal and the contract once.
+  for (const x of ["judge build1", "judge build2"]) assert.equal(t3.seen.find((s) => s.name === x).thread, "judge build1");
+  assert.match(brief("judge build1"), /You are the Judge[^]*You wrote neither the tests nor the work[^]*# Contract/);
   assert.match(brief("judge build2"), /git checkout -qf --detach mnm\//); assert.doesNotMatch(brief("judge build2"), /# Contract/);
 });
 

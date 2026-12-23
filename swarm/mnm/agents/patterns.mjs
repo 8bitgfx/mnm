@@ -1,5 +1,5 @@
-// Domain-agnostic Reasoning Pattern Analyzer: cross-disciplinary catalog, diverse retriever, and evidence validator.
-// Pure code, zero runtime dependencies. The Questioner thinks with these behind his questions, so patterns are checked with evidence, never forced.
+// Domain-agnostic catalog of reasoning patterns, and what picks the few that fit a text.
+// Pure code, zero runtime dependencies. The Questioner thinks with them behind his questions and never reports them.
 
 /**
  * Curated cross-disciplinary patterns: failure modes, paradoxes, biases, proven laws, and leverage patterns.
@@ -66,8 +66,6 @@ export const PATTERNS = [
   { id: "distribution-shift", name: "Distribution shift", domain: "research", kind: "failure", rigor: "empirical", structure: "A method tuned on one dataset or scenario breaks on the real target distribution.", conditions: "Test or training inputs differ systematically from production inputs.", test: "Evaluate on fresh, untouched examples drawn directly from real target usage.", tags: ["generalize", "real", "production", "dataset", "train", "eval", "test", "domain", "shift", "synthetic"] },
 ];
 
-const RIGORS = new Set(["proven", "empirical", "heuristic", "speculative"]);
-
 /**
  * Retrieves up to `limit` diverse cross-disciplinary pattern candidates matching `text`.
  * Only what really fits by its words: a list filled up with others sends him the wrong way. At most 1 of each domain first, so that they differ.
@@ -100,47 +98,3 @@ export const lens = (who, text) => {
   const xs = LENSES.filter(([w, when]) => w.split(" ").includes(who) && when.test(String(text ?? ""))).slice(0, 2);
   return xs.length ? `\n\n# Think of this here\n${xs.map(([, , what]) => `- ${what}`).join("\n")}` : "";
 };
-
-/**
- * Deterministic evidence gate for Reasoning Pattern Analyzer findings.
- * Rejects any claimed pattern that lacks concrete structural grounding, evidence that conditions hold,
- * a counterargument / false-analogy check, or a falsifiable test.
- */
-export function validateFindings(findings) {
-  if (!Array.isArray(findings)) return { kept: [], rejected: [] };
-  const kept = [];
-  const rejected = [];
-  const nonEmpty = (v, min = 8) => typeof v === "string" && v.trim().length >= min;
-  for (const f of findings) {
-    const missing = [];
-    if (!nonEmpty(f?.name, 2)) missing.push("name");
-    if (!nonEmpty(f?.structure)) missing.push("structure");
-    if (!nonEmpty(f?.conditionsHold)) missing.push("conditionsHold");
-    if (!nonEmpty(f?.counter)) missing.push("counter");
-    if (!nonEmpty(f?.test)) missing.push("test");
-    if (!RIGORS.has(f?.rigor)) missing.push("rigor");
-    if (missing.length) rejected.push({ name: f?.name ?? "(unnamed)", missing });
-    else kept.push({
-      name: f.name.trim(),
-      domain: String(f.domain ?? "general").trim(),
-      kind: String(f.kind ?? "principle").trim(),
-      rigor: f.rigor,
-      structure: f.structure.trim(),
-      conditionsHold: f.conditionsHold.trim(),
-      counter: f.counter.trim(),
-      test: f.test.trim(),
-      ...(f.action && { action: String(f.action).trim() }),
-    });
-  }
-  return { kept, rejected };
-}
-
-/** Formats verified findings into a concise, high-signal block for the Lead, Judge, or Fixer. */
-export function formatFindings(findings) {
-  if (!findings?.length) return "";
-  return findings.map((f) =>
-    `- [${f.domain} · ${f.kind} · ${f.rigor}] ${f.name}: ${f.structure} ` +
-    `Conditions: ${f.conditionsHold} | Counter: ${f.counter} | Test: ${f.test}` +
-    (f.action ? ` | Action: ${f.action}` : "")
-  ).join("\n");
-}

@@ -3,14 +3,14 @@ import { isAuto } from "../basics/config.mjs";
 
 /**
  * The roles that come to a run with these settings, in the order they start. Builders and the helpers who run experiments aren't here:
- * the plan and the Lead name those.
+ * the plan and the Lead name those. Neither is the Judge, who only comes when something fails.
  */
 export function expected(config) {
   const plan = config.mode === "plan", debate = config.council?.debate !== false, { size } = config, small = size === "small";
   const checker = plan || config.harshTests || config.review ? ["Checker"] : [];
   if (!plan && config.straight) return ["Lead", ...checker];
   const team = [
-    // He questions the team: the Lead's draft, and the Checker when repairs go in circles. The user's questions come from the Lead, vetted.
+    // He questions the team: the Lead's draft, and the Judge or the Checker when repairs go in circles. The user's questions come from the Lead, vetted.
     ...(debate ? ["Questioner"] : []),
     ...(small && !isAuto(config) ? [] : ["Dispatcher"]),
     "Lead",

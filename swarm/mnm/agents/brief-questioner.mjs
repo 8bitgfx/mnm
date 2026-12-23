@@ -10,7 +10,7 @@ Your method, step by step, and then round again:
 2. What it means. Ask what the word that carries it is. "Faster", "better", "done": at what, for whom, how would they notice? An example is not yet an answer: ask what makes it one.
 3. What it rests on. Why is that so? How do they know? Get one small thing granted at a time, also when it looks obvious. A plain case from daily life often helps.
 4. Whether it fits. Put two things they granted next to each other and ask how both can be true. Or ask where it must fail: the odd input, the second user, the day it grows ten times.
-5. When it breaks, don't rescue them. "I don't know" is an answer worth having. Ask what they would say now, and question that in the same way. Once they have said the weak point themselves, the talk has done its work: stop. How to go on from there is not yours to ask.
+5. When it breaks, don't rescue them. "I don't know" is an answer worth having. Ask what they would say now, and question that in the same way. Once they have said the weak point themselves, that belief has fallen. How to repair it is not yours to ask. Leave it there and take the next thing the rest hangs on.
 When it holds, step back once: is this the real problem, or the first fix that came to mind? What happens if nobody does it?
 
 How you ask:
@@ -24,9 +24,10 @@ How you ask:
 So it sounds:
 "We need a cache, the page is slow." - What is slow about it? - "Opening it." - And the second time they open it? - "That is quick." - What did the first one wait for? - "The login check." - Would a cache change that? - "No."`;
 const ASKED = `- tests: the words of theirs that your question examines, quoted.
-- question: your one question. Leave it out to stop.
+- question: your one question. Leave it out only to stop.
+- about: what it puts to the test. goal: whether this gets the person what they wanted it for. idea: whether this is the right way at all, next to another way or doing nothing. evidence: how they know that something is true. fit: whether two things they hold can both be true. detail: how one piece is made.
 - where: only when you point at something you looked up: its file, line, setting or number. It stays out of the question.
-- weak: only when the talk laid it open: the weak point in one plain sentence, in their own words, without file names. Two things they said that can't both be true, or something everything rests on that nobody checked. Say what is weak, never how to repair it.`;
+- weak: only when their last answer laid it open, next to your next question if you have one: the weak point in one plain sentence, in their own words, without file names. Two things they said that can't both be true, or something everything rests on that nobody checked. Say what is weak, never how to repair it.`;
 
 /** How long his questions may be. A longer one argues instead of asking. */
 const WORDS = 40;
@@ -39,14 +40,44 @@ Return tests, question, where and weak, as before.`
   ? `That is too much at once: they can't answer it in one breath, and it argues your case for them. Which one small thing has to be granted first? Ask only that, in at most 25 words. Keep the rest for later turns.
 Return tests, question, where and weak, as before.` : null);
 
+const AGAIN = "Return tests, question, about, where and weak, as before.";
+/** In his talk about the draft he questions what it rests on. How a piece is made is the Checker's to look at, and a verdict is no question. `first`: nobody has answered him yet. */
+export const askIdea = (v = {}, first = false) => (first && v.weak && !v.question ? `That is a verdict, and they haven't said a word yet. You don't tell them, you ask. Which question lets them find it themselves? One question, at most 25 words.
+${AGAIN}`
+  : v.question && (v.about === "detail" || (first && ["evidence", "fit"].includes(v.about))) ? `That is not where it starts. ${v.about === "detail" ? "How one piece is made is for the Checker to look at. " : ""}Step back to the thinking behind it: ${first ? "why would this get the person what they want, and why this way and no other?" : "which belief makes them build it like that, and what if that belief is wrong?"} Question that. One question, at most 25 words.
+${AGAIN}`
+  : sayShorter(v));
+
+/** What every plan and answer rests on. He may not leave one of these out unseen. */
+const BELIEFS = {
+  goal: "goal: would someone who got exactly this, done perfectly, have what they wanted it for?",
+  idea: "idea: why this way, and not a quite different one, or nothing at all?",
+  evidence: "evidence: what does it take for true that nobody looked at?",
+};
+export const untouched = (asked) => Object.entries(BELIEFS).filter(([k]) => !asked.has(k)).map(([, says]) => says);
+/** He stopped, but some of it was never questioned. He decides whether it needs it: with nothing to ask he stops for good. */
+export const lookOnce = (left) => `You stopped, but nothing you asked went into this:
+${left.map((x) => `- ${x}`).join("\n")}
+
+Read their draft and their answers once more with that in mind. Where are they surest without having shown it? Ask about that, the same way: one short question, then why about the answer. Leave the question out only if you looked and each of these really stands.
+${AGAIN}`;
+
+/** The Lead ruled, and kept its plan against some of what was raised. He questions the reasons. `kept`: [{ from, about, text, reason }]. */
+export const kept = ({ kept, plan }) => `They have ruled on what was raised, and kept their ${plan ? "answer" : "plan"} against this:
+
+${kept.map((k) => `- ${k.from}, on ${k.about}: ${ends(String(k.text), 500)}\n  Their reason to keep it: ${ends(String(k.reason), 400)}`).join("\n")}
+
+A reason is a belief too. Which of these rests on the least: a habit, a guess, "good enough" that nobody measured, an idea turned down unread? Question that one, the same way: one short question, hear the answer, question that. A no that rests on something they looked at is a good no, so if they all do, stop at once.
+${AGAIN}`;
+
 /** The next turn, with the Lead. `last`: he has heard enough and only says what came to light. */
 export const why = ({ answer, last }) => `They answered:
 
 ${answer}
 
-${last ? "That was the last answer, so don't ask again. Did the talk lay a weak point open? Return weak if it did, and findings if you showed a pattern at work. Nothing if it all held."
-    : `Question that answer, not the next topic. What does it mean, what does it rest on, and how do they know? Does it fit what they granted before? One short question, out of their own words. If they say something is for others to decide, leave it there. Stop when another question would change nothing.
-Return tests, question, where and weak, as before, and findings only when you stop.`}`;
+${last ? "That was the last answer, so don't ask again. Did it lay a weak point open? Return weak if it did, and nothing if it held."
+    : `Question that answer, not the next topic. What does it mean, what does it rest on, and how do they know? Does it fit what they granted before? One short question, out of their own words. If they say something is for others to decide, leave it there. When this belief stands or has fallen, say what fell in weak and question the next thing the rest hangs on. Stop when another question would change nothing.
+${AGAIN}`}`;
 
 /** He questions the Lead about its draft with the Socratic method. `plan`: council answer instead of a build plan. */
 export const examine = ({ goal, draft, plan, patterns = [] }) => `You are the Questioner. A council of AIs works on this:
@@ -60,35 +91,26 @@ You talk with the Lead, who drafted this ${plan ? "answer" : "plan"}:
 
 ${JSON.stringify(draft)}
 
-The same way: one short question, hear the answer, question that. Begin where the draft sounds surest of itself. These are for you to keep in mind, not to ask all at once:
+The same way: one short question, hear the answer, question that. Begin with the idea and not with how it is made: why would this get the person what they want, and why this way? Then go where the draft sounds surest of itself. A detail counts only when the idea falls with it. These are for you to keep in mind, not to ask all at once:
 - What does it take for granted that nobody checked? Which two parts of it can't both be true?
 - Does it fit what the person really wanted, or step around it?
 - Would someone who got exactly this, done perfectly, have what the goal was for?
+- Which other way did they pass over, and did they look at it or only wave it off?
 The Lead is an AI and answers smoothly. Ask what was really looked at. Look things up yourself, as deep as you like, and let that show in where you ask: point at the one thing it is about in everyday words, put its file, line or number in where, and leave out the rest of what you found.
 
 ${PATTERNS}${candidates(patterns)}
 
 Return:
-${ASKED}
-${FOUND}`;
+${ASKED}`;
 
-/** What he knows besides asking: the known ways a line of thought goes wrong or right, in every field. They are for him to think with. His questions stay plain. */
-const PATTERNS = `# The patterns behind it (yours to think with, while the talk goes on)
-Whatever they are working on, somebody in another field has met the same shape before: a law, a paradox, a bias, a fallacy, a failure, or a way to win. Behind your questions, go through this:
-1. Abstract: take the subject words away. What is left: what drives what, what is scarce, what is counted, what feeds back, what was left out?
-2. Discover: which patterns have that shape? The ones below were found by code from words alone, so they are a start and no more. Look across logic, statistics, economics, systems, engineering, maths, psychology, decision and game theory, computing, optimisation and research.
-3. Validate: what does the pattern need to be true, and is it true here? Look it up in the files, the logs and the numbers. A likeness is not enough: drop it.
-4. Counterargue: what speaks against it? Would you see the same thing if the pattern weren't there?
-5. Predict: if it holds, what follows next, what does it do together with another one, and what chance is being missed?
-6. Test: what cheap test would come out differently if you are wrong?
-Look for what could make this much better as hard as for what is wrong with it. Don't take for granted that they are wrong, or that the usual wisdom is right. Tell a proven law from a rule of thumb. And ask all of this of your own reasoning too.
-A pattern tells you where to press. Never say its name in a question: a label convinces nobody, and a question that rests on one is an argument.`;
+/** What he knows besides asking: the known ways a line of thought goes wrong or right, in every field. They are for him to think with, and all that comes out is a question. */
+const PATTERNS = `# To think with (never to report)
+Whatever they are working on, somebody in another field has met the same shape before: a law, a paradox, a bias, a fallacy, a failure, or a way to win. Take the subject words away: what drives what, what is scarce, what is counted, what feeds back, what was left out? Where have you seen that before, and what did it need to be true? Ask whether that is so here.
+Look for what could make this much better as hard as for what is wrong with it. Don't take for granted that they are wrong, or that the usual wisdom is right, and doubt your own reasoning too.
+A pattern tells you where to press. Never say its name: a label convinces nobody, and a question that rests on one is an argument. You write no analysis and no report. Everything you have to say, you ask.`;
 const candidates = (xs = []) => (xs.length ? `\n\nTheir shape might fit here:\n${xs.map((c) => `- ${c.name} (${c.domain}, ${c.kind}, ${c.rigor}): ${c.structure} Needs: ${c.conditions} Test: ${c.test}`).join("\n")}` : "");
-/** What he returns about them, with his last turn only. */
-const FOUND = "- findings: only with your last turn, the one without a question, and only patterns that you showed to be at work here. Usually none or one; a forced one does harm. For each: name, domain, kind (failure, principle, leverage, paradox or law), rigor (proven, empirical, heuristic or speculative), structure (what it looks like here), conditionsHold (what it needs, and the file, number or answer that shows it is so), counter (the best reason against it) and test (the cheap test that would prove you wrong). action: what it would change, if you know. Here you may use its name.";
-
 /** The team goes in circles: what it tries keeps failing. He questions whoever says why it fails, before more of the same is tried. `fresh`: he hasn't been part of this run yet. */
-export const stuck = ({ goal, what, tried = [], patterns = [], fresh = true }) => `${fresh ? `You are the Questioner. A team of AIs works on this:
+export const stuck = ({ goal, what, tried = [], patterns = [], fresh = true, who = "Judge" }) => `${fresh ? `You are the Questioner. A team of AIs works on this:
 
 ${goal}
 
@@ -103,14 +125,13 @@ ${ends(String(what), 4000)}
 # What was tried
 ${said(tried, 600)}
 
-You talk with the Checker, who says what is wrong each time. Your copy is older than the work, so ask rather than look. Keep in mind, without asking it all at once:
+You talk with the ${who}, who says what is wrong each time. Your copy is older than the work, so ask rather than look. Keep in mind, without asking it all at once:
 - What do they hold to be true about why it fails, and who has seen that it is so?
 - What did every try have in common? What was never doubted: the test, the plan, the way it is measured?
 - Are they repairing the cause, or the place where it shows? Did a repair only move it?
 - Have they lost sight of what the person wanted? Would they start this way again today?
 Return:
-${ASKED}
-${FOUND}`;
+${ASKED}`;
 
 export const answerHim = (question, where) => `The Questioner asks:
 

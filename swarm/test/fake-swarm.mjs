@@ -71,7 +71,7 @@ export function script(over = {}) {
   const base = {
     dispatcher: () => ({ size: "small", why: "One file.", reasoning: "high" }),
     vet: ({ brief }) => ({ verdicts: candidateIds(brief).map((n) => ({ n, keep: true, reason: "user preference" })) }),
-    examine: () => ({}), answer: () => ({ answer: "I measured it." }),
+    examine: () => ({}), kept: () => ({}), answer: () => ({ answer: "I measured it." }),
     settle: (c) => { const r = leadFn(c); return r && typeof r.then === "function" ? r.then(strip) : strip(r); },
     look: () => ({ found: [] }),
     breaker: ({ dir }) => { write(dir, "tests/evil/add.test.js", evilTest("test('adds', () => assert.equal(add(2, 3), 5)); test('big', () => assert.equal(add(40, 2), 42));")); return { worktree: dir, summary: "tests", command: "node --test tests/evil/add.test.js" }; },

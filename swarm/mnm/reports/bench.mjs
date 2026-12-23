@@ -8,6 +8,9 @@ import { wilsonBounds } from "../models/router.mjs";
 import { asleep, tookOf } from "../run/runs.mjs";
 import { hasIdea } from "../agents/wildcard.mjs";
 
+/** Whom the Questioner talks with when repairs go in circles. It was the Checker until the Judge had a job of its own. */
+const CIRCLES = new Set(["Judge", "Checker"]);
+
 export const FEW = 5; // finished runs, under which nothing is concluded
 const SEEN = 8; // times a step must have run before it is called rarely useful
 const RARELY = 0.1;
@@ -87,7 +90,7 @@ function stepsOf(events, mode) {
   const add = (name, ran, changed) => { if (ran) out[name] = { ran, changed }; };
   const of = (type) => events.filter((e) => e?.type === type);
   const all = of("debate").filter((d) => d.from === "Lead"), rulings = all.filter((d) => !d.push), kept = (who) => rulings.filter((d) => d.to === who && d.stance !== "dispute").length;
-  const points = of("debate").filter((d) => d.from === "Questioner" && d.to !== "Checker" && !d.push).length;
+  const points = of("debate").filter((d) => d.from === "Questioner" && !CIRCLES.has(d.to) && !d.push).length;
   add("questioner", points, Math.min(points, kept("Questioner")));
   const pushed = all.filter((d) => d.push);
   add("pushes", pushed.length, pushed.filter((d) => d.stance !== "dispute").length);
@@ -106,7 +109,7 @@ function stepsOf(events, mode) {
   }
   add("hiddenTests", of("gate").some((g) => (g.results ?? []).some((r) => r.name === "harsh tests")) ? 1 : 0, caught ? 1 : 0);
   // How often the Questioner came back because repairs went in circles, and whether the checks passed after that.
-  const back = events.findIndex((e) => e?.type === "debate" && e.from === "Questioner" && e.to === "Checker");
+  const back = events.findIndex((e) => e?.type === "debate" && e.from === "Questioner" && CIRCLES.has(e.to));
   add("rethink", back >= 0 ? 1 : 0, back >= 0 && events.slice(back).some((e) => e?.type === "gate" && e.ok) ? 1 : 0);
   add("review", of("phase").some((e) => e.phase === "review") ? 1 : 0, of("job").some((e) => e.label === "Fix review findings") ? 1 : 0);
   return out;

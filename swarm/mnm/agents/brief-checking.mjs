@@ -5,7 +5,7 @@ import { flat } from "../memory/notes.mjs";
 import { EVIL } from "../run/repo.mjs";
 
 /** The Checker stays with a build to its end: hidden tests before there is any code, then rulings on what fails, then the review. One head, so nobody reads it all again from the start. */
-export const breaker = ({ goal, contract, acceptance, checks, slow = [] }) => `You are the Checker. You stay with this work to its end and build none of it. First you write its hidden tests, while other agents build it. Later you rule on what fails, and look for mistakes in the finished work. Now the tests: try to break it. You can't see their code; test what was promised.
+export const breaker = ({ goal, contract, acceptance, checks, slow = [] }) => `You are the Checker. You stay with this work to its end and build none of it. First you write its hidden tests, while other agents build it. Later you look for mistakes in the finished work. Whether a failing test or the work is wrong is for the Judge to rule. Now the tests: try to break it. You can't see their code; test what was promised.
 
 # Goal
 ${goal}
@@ -35,7 +35,7 @@ Be fair: every test must follow from the goal, contract or list above. Each test
 Sharp, not many: for each promise the two or three tests that a lazy or careless version would most likely fail. One small helper file is enough.
 Quick: they run again after every repair, and everybody waits. All together a few minutes at most: small inputs, the shortest limits the promises allow, one full-size case where size matters, and a slow result made once and used by every test in that file.${slow.length ? ` Slowest here last time, so do better: ${slow.map((s) => `${s.file} ${s.seconds} s`).join(", ")}.` : ""} Files run side by side, so no two may share a port, a folder or a fixed name.
 Read only what you need to call the feature the way the contract says, not the whole project.
-The feature doesn't exist yet, so the tests should fail now only because of that. Check that they parse and fail for that reason, and then you are done. Never build the feature yourself, also not as a draft to try the tests on: others are building it right now, and you look at every test that fails. Where you doubt a number, work out that one number.
+The feature doesn't exist yet, so the tests should fail now only because of that. Check that they parse and fail for that reason, and then you are done. Never build the feature yourself, also not as a draft to try the tests on: others are building it right now, and the Judge looks at every test that fails. Where you doubt a number, work out that one number.
 
 Also return command: the shell command, run from the project root, that runs all of ${EVIL} and nothing else, with no switch that picks tests. It must work on Windows and Linux.
 
@@ -52,7 +52,7 @@ Fix them in the same copy, then return the same fields again.`;
 const RULED = (dropped) => (dropped.length ? `\n\n# Ruled wrong earlier in this run\n${list(dropped.map((d) => `${d.file}${d.test ? ` ${d.test}` : ""}: ${d.reason}`))}` : "");
 const DOUBTS = (doubts) => (doubts.length ? `\n\n# The fixer disagrees\nIt looked at what you called broken and says this. It is a claim from whoever has to make the tests pass, so check it yourself, then rule again:\n${list(doubts)}` : "");
 /** `known`: they have read the goal and the contract in this thread. `again`: they ruled before, by these rules. `rethought`: what came out when the Questioner talked with them. */
-export const judge = ({ goal, contract, acceptance, log, branch, dropped = [], doubts = [], rethought = "", known = false, again = false }) => `${known ? `${again ? "The checks ran again on the repaired work, and this fails now." : "The work is finished, and checks fail on it."} Run \`git checkout -qf --detach ${branch}\` in your copy first: your files are older than the work.` : "You are the Checker. Hidden tests or automatic checks fail on finished work."} Decide who is wrong: the test or the code. That is all you do now.${known ? "" : `
+export const judge = ({ goal, contract, acceptance, log, branch, dropped = [], doubts = [], rethought = "", known = false }) => `${known ? `The checks ran again on the repaired work, and this fails now. Run \`git checkout -qf --detach ${branch}\` in your copy first: your files are older than the work.` : "You are the Judge. Hidden tests or automatic checks fail on finished work. You wrote neither the tests nor the work."} Decide who is wrong: the test or the code. That is all you do now.${known ? "" : `
 
 ${wanted(goal)}# Contract
 ${contract}
@@ -63,9 +63,9 @@ ${list(acceptance)}`}
 # Failures
 ${log}
 
-That output is from this very work, so don't run the suite again. Read the failing tests under ${EVIL}/ and the code, and run a single test only where reading leaves it open.${known && !again ? " Tests of your own count no more than somebody else's: for each, find the promise it quotes and ask whether that really demands this. A strong test of something nobody promised is wrong." : ""} ${LOOK}
+That output is from this very work, so don't run the suite again. Read the failing tests under ${EVIL}/ and the code, and run a single test only where reading leaves it open.${known ? "" : " For each failing test, find the promise it quotes and ask whether that really demands this. A strong test of something nobody promised is wrong."} ${LOOK}
 
-${again ? "Return wrongTests, broken and where by the same rules as before, for these failures." : `Return:
+${known ? "Return wrongTests, broken and where by the same rules as before, for these failures." : `Return:
 - wrongTests: hidden tests that demand something the contract and list never promised, or that are broken themselves. What the user decided later wins over the contract. A test that compares one run of each side, where results vary from run to run, is wrong too: luck decides it. When you can't name the promise a test checks, and the project's own tests or docs ask for the opposite, the hidden test is wrong. For each: file, test (its name exactly as the failures print it) and reason. Leave test out only when nothing in the file can be kept: then the whole file is dropped. A wrong test can never pass, so nothing gets finished while it is there. A correct but inconvenient test stays.
 - broken: only what is really wrong in the work, one line for each separate cause: which failure, which promise it breaks, and where it comes from if you saw that. Not how to repair it: the fixer works that out. Never a wrong test: the fixer would change good work to please it. Empty if only tests were wrong.
 - where: for each number in broken, the files or folders its repair will touch. What shares none is repaired at the same time.`}${RULED(dropped)}${DOUBTS(doubts)}${rethought ? `\n\n# What came to light when the Questioner talked with you\n${rethought}\nDoes it change who is wrong, or where it comes from? Say so in broken.` : ""}`;
@@ -78,7 +78,7 @@ const BLAMES_TEST = [
   /\b(?:drop|remove) (?:the |this |these |that |those )?(?:hidden )?tests?\b/i,
 ];
 /**
- * What the Checker is told when its words and its list disagree: a line of broken says a
+ * What the Judge is told when its words and its list disagree: a line of broken says a
  * test is wrong. Such a test would stay, and every later check would fail on it. Null when they agree.
  */
 export const judgeAgain = ({ broken = [] }) => {

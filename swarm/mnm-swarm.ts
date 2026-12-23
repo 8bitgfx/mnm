@@ -61,7 +61,7 @@ import { OWN_WORDS, told, YOU_DECIDE } from "./mnm/contact/talk.mjs";
 import { wrote } from "./mnm/memory/thread.mjs";
 import { ready } from "./mnm/computer/tools.mjs";
 import { WORKMAXXING, WORKMAXXING_QUESTION } from "./mnm/agents/workmaxxing.mjs";
-import { formatFindings, lens, retrievePatterns, validateFindings } from "./mnm/agents/patterns.mjs";
+import { lens, retrievePatterns } from "./mnm/agents/patterns.mjs";
 import { mayAsk } from "./mnm/agents/userask.mjs";
 import { wake } from "./mnm/contact/wake.mjs";
 import { formatPoint, hasIdea, isFresh } from "./mnm/agents/wildcard.mjs";
@@ -79,7 +79,7 @@ const copyOf = (branch) => ({ type: "worktree", baseRef: branch, startFromOrigin
 const headline = (v) => { const t = v.decision ?? v.answer ?? v.summary ?? v.idea ?? v.cause ?? v.found ?? v.verdict; return typeof t === "string" && t ? clip(t, 200) : undefined; };
 const all = (effects) => Effect.all(effects, { concurrency: "unbounded" });
 /** They get every message to the team, so that a wish nobody followed is noticed. */
-const JUDGES = ["Checker"];
+const JUDGES = ["Checker", "Judge"];
 const OUT_OF_TIME = /was not done after/; // how T3 Code says that an agent was stopped at its time limit
 /** For an agent whose work conflicts with what others merged meanwhile. It still knows what it did, so it joins the two best. */
 const JOIN = (branch) => `Run \`git merge --no-commit ${branch}\` in your copy and resolve it so that both sides' work is kept.`;
@@ -87,7 +87,7 @@ const JOIN = (branch) => `Run \`git merge --no-commit ${branch}\` in your copy a
 const WITHOUT = (missing) => (missing.length ? `\n\n# Not there yet\nYou build on these, but they weren't finished. Do your own part as the contract says; leave theirs alone.\n${missing.map((m) => `- ${m.label}: ${clip(m.problem, 300)}`).join("\n")}` : "");
 const USE_IT = "Yes, use it";
 /** How many preference questions may reach the user, how many Socratic turns the Questioner may take with the Lead, and how many with the Checker when repairs go in circles. */
-const TURNS = { user: 3, lead: 8, stuck: 3 };
+const TURNS = { user: 3, lead: { small: 8, normal: 10, large: 14 }, kept: 3, stuck: 3 };
 /** How often in one run he comes back for that. */
 const WAKES = 2;
 /** How many ideas the Wildcard may bring in one run, the first one included. A turn in which it passes doesn't count. */
@@ -352,7 +352,10 @@ const swarm = Effect.fn(function* (payload, run) {
   // Whoever looks at the Lead's work thinks like another AI where there is one: the same one has the same blind spots.
   const leads = yield* code("who leads", async () => choose(await ranked(config, "council"))?.family ?? null), others = leads ? [leads] : [];
   const asking = { need: "council", avoid: others, effort: config.council.effort.quick, timeout: "10 minutes", redo: B.sayShorter, say: (v) => v.question ?? v.weak ?? "I have no more questions." };
-  const laidOpen = (about, weak) => (weak ? [{ from: "Questioner", stance: "dispute", about, text: weak }] : []);
+  /** What a question was about, in the words of a point the Lead rules on. */
+  const RESTS = { goal: "whether it reaches the goal", idea: "the idea itself", fit: "whether it fits together" };
+  /** A weak point is what an answer gave away, so the question and that answer stay with it. */
+  const laidOpen = (about, weak, before) => ({ from: "Questioner", stance: "dispute", about, text: before ? `${weak} (Asked: "${before.question}" The answer: "${clip(before.answer, 300)}")` : weak, weak });
 
   let sizer = null; // the Dispatcher, once it has sized the job
   /** Vets candidate user questions through an independent AI gate and code guard, then asks only approved preferences. */
@@ -415,25 +418,59 @@ const swarm = Effect.fn(function* (payload, run) {
 
   /** The Questioner's own thread, once he has talked with the Lead: he comes back in it when the team goes in circles. */
   let asker = null;
-  /** What his talk left behind: the weak point, and the patterns of reasoning he showed to be at work, each with its evidence and a test. */
-  const cameOut = (turn, about) => {
-    const { kept } = validateFindings(turn?.value?.findings);
-    return [...laidOpen(about, turn?.value?.weak), ...(kept.length ? [{ from: "Questioner", stance: "refine", about: "the pattern behind it", text: formatFindings(kept) }] : [])];
-  };
-  /** The Questioner questions the Lead about its draft with the Socratic method. What that lays open is for the Lead to settle. */
-  const examine = Effect.fn(function* (lead, draft) {
-    const brief = B.examine({ goal, draft, plan: config.mode === "plan", patterns: retrievePatterns(`${goal}\n${JSON.stringify(draft).slice(0, 4000)}`) });
-    let turn = yield* read("examine 1", "manager", "Questioner", brief, Shape.Ask, { ...asking });
-    for (let n = 1; n <= TURNS.lead && turn.value?.question; n++) {
-      const { question } = turn.value;
-      const a = yield* read(`answer ${n}`, "council", "Lead", B.answerHim(question, turn.value.where), Shape.Reply, { after: lead, timeout: "10 minutes", say: (v) => v.answer });
-      if (!a.value) { asker = turn; return laidOpen("a question nobody answered", question); }
-      const next = yield* read(`examine ${n + 1}`, "manager", "Questioner", B.why({ answer: a.value.answer, last: n === TURNS.lead }), Shape.Ask, { ...asking, after: turn });
+  /**
+   * One talk of the Questioner: a question, the answer, and why about that answer. A belief that falls doesn't end it: he takes the next one the rest hangs on.
+   * `wide`: he may not stop with the goal, the idea or the evidence never questioned, without looking at it once more. Returns the weak points, each once.
+   */
+  const talk = Effect.fn(function* ({ asks, answers, brief, most, first = asking, how = asking, answer, about, unanswered, wide = false }) {
+    const laid = [], asked = new Set();
+    let turn = yield* read(asks(1), "manager", "Questioner", brief, Shape.Ask, first), before = null, sent = false;
+    for (let n = 1; ; n++) {
+      const v = turn.value;
+      if (v?.weak && !laid.some((p) => p.weak === v.weak)) laid.push(laidOpen(RESTS[before?.about] ?? about, v.weak, before));
+      if (!v || n > most) break;
+      let say;
+      if (v.question) {
+        const a = yield* answer(answers(n), B.answerHim(v.question, v.where), Shape.Reply, { timeout: "10 minutes", say: (x) => x.answer });
+        if (!a.value) { if (unanswered) laid.push(laidOpen(unanswered, v.question)); break; }
+        before = { question: v.question, about: v.about, answer: a.value.answer };
+        asked.add(v.about);
+        sent = false;
+        say = B.why({ answer: a.value.answer, last: n === most });
+      } else {
+        const left = wide ? B.untouched(asked) : [];
+        if (sent || !left.length || n === most) break;
+        sent = true;
+        say = B.lookOnce(left);
+      }
+      const next = yield* read(asks(n + 1), "manager", "Questioner", say, Shape.Ask, { ...how, after: turn });
       if (!next.value) break;
       turn = next;
     }
-    asker = turn;
-    return cameOut(turn, "what it rests on");
+    if (turn.thread) asker = turn;
+    return laid.map(({ weak, ...p }) => p);
+  });
+  const leadSays = (lead) => (name, brief, returns, o) => read(name, "council", "Lead", brief, returns, { ...o, after: lead });
+  /** The Questioner questions the Lead about its draft with the Socratic method. What that lays open is for the Lead to settle. Never the Lead's own kind of AI while another can be had. */
+  const examine = (lead, draft, size) => {
+    const how = { ...asking, other: lead.m.family, redo: (v) => B.askIdea(v) };
+    return talk({
+      asks: (n) => `examine ${n}`, answers: (n) => `answer ${n}`, answer: leadSays(lead), most: TURNS.lead[size] ?? TURNS.lead.normal, wide: size !== "small",
+      brief: B.examine({ goal, draft, plan: config.mode === "plan", patterns: retrievePatterns(`${goal}\n${JSON.stringify(draft).slice(0, 4000)}`) }),
+      first: { ...how, redo: (v) => B.askIdea(v, true) }, how, about: "what it rests on", unanswered: "a question nobody answered",
+    });
+  };
+  /** The Lead turned some of it down. A no is a belief too, so he questions the one that rests on the least. Returns the weak points that brings. Never in a small job. */
+  const pressed = Effect.fn(function* (lead, rulings, points, size) {
+    const kept = rulings.flatMap((r) => (r.stance === "dispute" && points[r.n - 1] ? [{ ...points[r.n - 1], reason: r.text }] : []));
+    if (!modes.debate || size === "small" || !asker?.thread || !kept.length) return [];
+    const how = { ...asking, optional: true, now: true, after: asker };
+    const laid = yield* talk({
+      asks: (n) => `kept ${n}`, answers: (n) => `kept answer ${n}`, answer: leadSays(lead), most: TURNS.kept,
+      brief: B.kept({ kept, plan: config.mode === "plan" }), first: how, how, about: "a reason to turn something down",
+    });
+    yield* code("log kept", async () => laid.forEach((p) => log({ type: "debate", to: "Lead", ...p, plain: `The Questioner asked about a no, and it didn't hold: ${p.text}` })));
+    return laid;
   });
 
   /** Who checks this build: one AI from its hidden tests to its review, in one thread, always from another company than the Lead where one can be had. */
@@ -446,26 +483,29 @@ const swarm = Effect.fn(function* (payload, run) {
     return r;
   });
 
+  /** Who rules, when something fails, on whether the test or the work is wrong. Never whoever wrote that test: nobody is judge in their own case. One thread for the whole build. */
+  let judge = null;
+  const judges = Effect.fn(function* (name, brief, returns, o = {}) {
+    const r = yield* read(name, "reviewer", "Judge", brief, returns, { ...CHECKS, other: lead.m.family, ...o, after: judge?.thread ? judge : undefined });
+    if (r.thread) judge = r;
+    return r;
+  });
+
   let woken = 0;
   /**
-   * The team goes in circles: before it tries more of the same, the Questioner comes back and questions the Checker, who says each time what is wrong.
+   * The team goes in circles: before it tries more of the same, the Questioner comes back and questions whoever says each time what is wrong: `who`, the Judge of failing tests or the Checker of its findings.
    * Returns what came to light, for the next ruling and the next repair, or "" when nothing did.
    */
-  const questioned = Effect.fn(function* (tag, what, tried) {
-    if (!modes.debate || straight || !checker?.thread || woken >= WAKES) return "";
+  const questioned = Effect.fn(function* (tag, what, tried, who) {
+    const [theirs, says] = who === "Judge" ? [judge, judges] : [checker, checks];
+    if (!modes.debate || straight || !theirs?.thread || woken >= WAKES) return "";
     woken++;
-    const patterns = retrievePatterns(`${goal}\n${what}\n${tried.join("\n")}`), fresh = !asker?.thread, o = { ...asking, optional: true, now: true };
-    let turn = yield* read(`stuck ${tag} 1`, "manager", "Questioner", B.stuck({ goal, what, tried, patterns, fresh }), Shape.Ask, { ...o, after: fresh ? undefined : asker });
-    for (let n = 1; n <= TURNS.stuck && turn.value?.question; n++) {
-      const a = yield* checks(`stuck answer ${tag} ${n}`, B.answerHim(turn.value.question, turn.value.where), Shape.Reply, { timeout: "10 minutes", say: (v) => v.answer });
-      if (!a.value) break;
-      const next = yield* read(`stuck ${tag} ${n + 1}`, "manager", "Questioner", B.why({ answer: a.value.answer, last: n === TURNS.stuck }), Shape.Ask, { ...o, after: turn });
-      if (!next.value) break;
-      turn = next;
-    }
-    if (turn.thread) asker = turn;
-    const points = cameOut(turn, "why repairs don't help");
-    yield* code(`log stuck ${tag}`, async () => points.forEach((p) => log({ type: "debate", to: "Checker", ...p, plain: p.stance === "dispute" ? `The repairs went in circles, so the Questioner came back: ${p.text}` : "The Questioner came back and found the pattern behind the failing repairs." })));
+    const patterns = retrievePatterns(`${goal}\n${what}\n${tried.join("\n")}`), fresh = !asker?.thread, how = { ...asking, optional: true, now: true };
+    const points = yield* talk({
+      asks: (n) => `stuck ${tag} ${n}`, answers: (n) => `stuck answer ${tag} ${n}`, answer: says, most: TURNS.stuck,
+      brief: B.stuck({ goal, what, tried, patterns, fresh, who }), first: { ...how, after: fresh ? undefined : asker }, how, about: "why repairs don't help",
+    });
+    yield* code(`log stuck ${tag}`, async () => points.forEach((p) => log({ type: "debate", to: who, ...p, plain: `The repairs went in circles, so the Questioner came back: ${p.text}` })));
     return points.map((p) => p.text).join("\n");
   });
 
@@ -538,8 +578,8 @@ const swarm = Effect.fn(function* (payload, run) {
    * Repairs go in circles: the Questioner asks why while a Helper looks for the cause. Only when no cause was shown the Wildcard looks for a way around it.
    * What comes of it goes to the next ruling and repair.
    */
-  const rethink = Effect.fn(function* (tag, what, tried, names = []) {
-    const [why, cause] = yield* Effect.all([questioned(tag, what, tried), investigated(tag, what, tried, names)], { concurrency: 2 });
+  const rethink = Effect.fn(function* (tag, what, tried, who, names = []) {
+    const [why, cause] = yield* Effect.all([questioned(tag, what, tried, who), investigated(tag, what, tried, names)], { concurrency: 2 });
     const way = cause ? null : yield* inspired(`stuck ${tag}`, `The repairs go in circles. What fails:\n${clip(what, 4000)}\n\nWhat was tried:\n${tried.map((t) => `- ${t}`).join("\n")}\n\nThe work is on the branch ${main.branch}.`, "The next repair. It must keep the goal and every promise, so look for another way to the same thing.");
     return [cause, why, way && `A way nobody tried yet, from the Wildcard. Take it only if it holds and keeps every promise:\n${way.text}`].filter(Boolean).join("\n\n");
   });
@@ -736,9 +776,9 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   /** The draft is questioned by the Questioner, for the Lead to settle. */
-  const challenge = Effect.fn(function* (lead, draft) {
-    const points = yield* examine(lead, draft);
-    yield* code("log debate", async () => points.forEach((p) => log({ type: "debate", to: "Lead", ...p, plain: p.stance === "dispute" ? `The Questioner found a weak point: ${p.text}` : "The Questioner showed a known pattern at work in it." })));
+  const challenge = Effect.fn(function* (lead, draft, size) {
+    const points = yield* examine(lead, draft, size);
+    yield* code("log debate", async () => points.forEach((p) => log({ type: "debate", to: "Lead", ...p, plain: `The Questioner's questions laid a weak point open: ${p.text}` })));
     return points;
   });
 
@@ -789,7 +829,7 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   if (config.mode === "plan") {
-    const out = yield* decide({ goal, id, start, code, log, phase, read, askPreferences, challenge, bold, inspired, push, jot, dispatch, simply, others, reading });
+    const out = yield* decide({ goal, id, start, code, log, phase, read, askPreferences, challenge, bold, inspired, push, pressed, jot, dispatch, simply, others, reading });
     return out.failed ? yield* stop(out.failed) : out;
   }
 
@@ -838,7 +878,7 @@ const swarm = Effect.fn(function* (payload, run) {
       // The Wildcard's idea comes before anything is built, when taking it costs a changed plan. Built next to the safe plan, it cost a second build.
       [askedUser, debated, wild] = yield* Effect.all([
         askPreferences(questions, { summary: lead.value.summary, avoid: [lead.m.family] }),
-        debate ? challenge(lead, draft) : Effect.succeed([]),
+        debate ? challenge(lead, draft, size) : Effect.succeed([]),
         config.wildcard === false || size === "small" ? Effect.succeed(wild) : bold(lead, draft),
       ], { concurrency: 3 });
     }
@@ -861,25 +901,31 @@ const swarm = Effect.fn(function* (payload, run) {
   const disputes = points.filter((p) => p.stance === "dispute");
   const wishes = yield* code("wishes", async () => told(id, "Lead"));
   const news = modes.debate && scout?.value?.found?.length > 0; // the draft was written without it
-  if (changed.length || points.length || wishes.length || news) {
-    const s = yield* read("settle", "council", "Lead", B.settle({ points, changed, found: scout?.value?.found }), Shape.Settled, { after: lead });
-    if (s.value && (s.value.lanes.length || nothing)) {
-      plan = { ...s.value, measure: s.value.measure ?? lead.value.measure, way: s.value.way ?? lead.value.way, leave: s.value.leave ?? lead.value.leave };
-      // Outside the step below, because a replay skips what happens inside one.
-      for (const r of s.value.rulings) {
-        const p = points[r.n - 1];
-        if (p?.stance === "dispute" && r.stance === "dispute") overruled.push(`The Lead kept the plan on ${p.about}, although the ${p.from} said: ${clip(p.text, 200)} The Lead's reason: ${clip(r.text, 200)}`);
-      }
-      yield* code("log rulings", async () => s.value.rulings.forEach((r) => {
-        const p = points[r.n - 1], kept = r.stance === "dispute";
-        if (!p) return;
-        if (kept && !p.push) jot({ kind: "decision", text: `Kept the plan on ${p.about}, although the ${p.from} said: ${p.text}`, why: r.text, by: "the Lead" });
-        log({
-          type: "debate", from: "Lead", to: p.from, stance: r.stance, about: p.about, text: r.text, ...(p.push && { push: true }),
-          plain: `The Lead ${kept ? "kept the plan" : "changed the plan"} on ${p.about}.`,
-        });
-      }));
+  /** One word of the Lead on these points. `n` names a second one. Returns its rulings. */
+  const settle = Effect.fn(function* (n, points, more = {}) {
+    const s = yield* read(`settle${n}`, "council", "Lead", B.settle({ points, changed: [], ...more }), Shape.Settled, { after: lead });
+    if (!s.value || !(s.value.lanes.length || nothing)) return [];
+    plan = { ...s.value, measure: s.value.measure ?? plan.measure, way: s.value.way ?? plan.way, leave: s.value.leave ?? plan.leave };
+    // Outside the step below, because a replay skips what happens inside one.
+    for (const r of s.value.rulings) {
+      const p = points[r.n - 1];
+      if (p?.stance === "dispute" && r.stance === "dispute") overruled.push(`The Lead kept the plan on ${p.about}, although the ${p.from} said: ${clip(p.text, 200)} The Lead's reason: ${clip(r.text, 200)}`);
     }
+    yield* code(`log rulings${n}`, async () => s.value.rulings.forEach((r) => {
+      const p = points[r.n - 1], kept = r.stance === "dispute";
+      if (!p) return;
+      if (kept && !p.push) jot({ kind: "decision", text: `Kept the plan on ${p.about}, although the ${p.from} said: ${p.text}`, why: r.text, by: "the Lead" });
+      log({
+        type: "debate", from: "Lead", to: p.from, stance: r.stance, about: p.about, text: r.text, ...(p.push && { push: true }),
+        plain: `The Lead ${kept ? "kept the plan" : "changed the plan"} on ${p.about}.`,
+      });
+    }));
+    return s.value.rulings;
+  });
+  if (changed.length || points.length || wishes.length || news) {
+    const rulings = yield* settle("", points, { changed, found: scout?.value?.found });
+    const more = yield* pressed(lead, rulings, points, size);
+    if (more.length) yield* settle(" 2", more);
   }
   const settled = plan !== lead.value;
   if (!plan.lanes.length) {
@@ -1171,23 +1217,22 @@ const swarm = Effect.fn(function* (payload, run) {
     if (got) hiddenNow = { ...evil, ...got };
   });
   /**
-   * Runs the checks and, while they fail, has the Checker rule and a fixer find another way, knowing what was tried. When that goes in circles the
+   * Runs the checks and, while they fail, has the Judge rule and a fixer find another way, knowing what was tried. When that goes in circles the
    * Questioner comes back once, and what came to light gets one more repair. Stops when repairs change nothing, or after enough rounds for a job of
    * this size. `first`: the gate that ran already. Returns the last gate.
    */
   const passing = Effect.fn(function* (name, first = null) {
     let g = first ?? (yield* gate(name));
-    const tried = [], doubts = [], history = [snapshot(g)]; // `doubts`: what a fixer says isn't wrong in the work. Only the Checker can drop a test
-    let stopReason = "", asked = false, rethought = "", ruled = false;
+    const tried = [], doubts = [], history = [snapshot(g)]; // `doubts`: what a fixer says isn't wrong in the work. Only the Judge can drop a test
+    let stopReason = "", asked = false, rethought = "";
     for (let n = 1; !g.ok && n <= ROUNDS && !stopReason; n++) {
-      const brief = B.judge({ goal, contract, acceptance, log: g.problem, branch: main.branch, dropped, doubts, rethought, known: !!checker?.thread, again: ruled }) + lens("judge", g.problem);
-      const j = yield* checks(`judge ${name}${n}`, brief, Shape.Ruling, { redo: B.judgeAgain, timeout: "20 minutes" });
+      const brief = B.judge({ goal, contract, acceptance, log: g.problem, branch: main.branch, dropped, doubts, rethought, known: !!judge?.thread }) + lens("judge", g.problem);
+      const j = yield* judges(`judge ${name}${n}`, brief, Shape.Ruling, { redo: B.judgeAgain, timeout: "20 minutes" });
       if (!j.value) break;
-      ruled = true;
       const wrong = j.value.wrongTests.filter((w) => w.file.startsWith(R.EVIL + "/"));
       dropped.push(...wrong);
       yield* code(`note judge ${name}${n}`, async () =>
-        wrong.forEach((w) => jot({ kind: "decision", text: `Dropped the hidden test ${w.file}${w.test ? ` ${w.test}` : ""}`, why: w.reason, by: "the Checker" })));
+        wrong.forEach((w) => jot({ kind: "decision", text: `Dropped the hidden test ${w.file}${w.test ? ` ${w.test}` : ""}`, why: w.reason, by: "the Judge" })));
       const { broken } = j.value;
       // What shares no file is repaired at the same time, each by somebody of their own.
       const parts = groups(broken, j.value.where, config.workers), many = parts.length > 1;
@@ -1208,7 +1253,7 @@ const swarm = Effect.fn(function* (payload, run) {
       if (loop && loop.stop) stopReason = loop.reason;
       if (!g.ok && !asked && n < ROUNDS && (stopReason || n === 2)) {
         asked = true;
-        rethought = yield* rethink(`${name}${n}`, g.problem, tried, g.raw.flatMap((r) => (r.ok || r.known ? [] : r.failing ?? [])));
+        rethought = yield* rethink(`${name}${n}`, g.problem, tried, "Judge", g.raw.flatMap((r) => (r.ok || r.known ? [] : r.failing ?? [])));
         if (rethought) stopReason = "";
       }
     }
@@ -1290,7 +1335,7 @@ const swarm = Effect.fn(function* (payload, run) {
       const still = (c.value?.verdicts ?? []).filter((v) => v.real && seen[v.n - 1]).map((v) => ({ ...seen[v.n - 1], proof: v.reason }));
       stuck = still.length === seen.length ? stuck + 1 : 0;
       found = still;
-      if (stuck === 1 && n < ROUNDS) rethought = yield* rethink(`review${n}`, what, [f.said ?? "A fix that changed nothing"]);
+      if (stuck === 1 && n < ROUNDS) rethought = yield* rethink(`review${n}`, what, [f.said ?? "A fix that changed nothing"], "Checker");
     }
     const left = idsOf(found), gone = idsOf(findings).filter((x) => !left.includes(x));
     if (gone.length) yield* code("mistakes gone", async () => gone.forEach((x) => N.ended(root, x, "works")));

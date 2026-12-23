@@ -893,8 +893,10 @@ describe("the roles since 0.3.16", () => {
   });
   it("show the Questioner talking with the Checker when he comes back", () => {
     const thinks = (who: string, step: string) => talking(reduceEvents([start("build"), { at: t(1), type: "thinking", who, step }]));
-    assert.deepEqual(thinks("Checker", "stuck answer build2 1"), { from: "Questioner", to: "Checker" });
-    assert.deepEqual(thinks("Questioner", "stuck build2 1"), { from: "Checker", to: "Questioner" });
+    assert.deepEqual(thinks("Judge", "stuck answer build2 1"), { from: "Questioner", to: "Judge" });
+    assert.deepEqual(thinks("Checker", "stuck answer review1 1"), { from: "Questioner", to: "Checker" });
+    assert.deepEqual(thinks("Questioner", "stuck build2 1"), { from: "Judge", to: "Questioner" });
+    assert.deepEqual(thinks("Questioner", "stuck review1 1"), { from: "Checker", to: "Questioner" });
   });
 });
 

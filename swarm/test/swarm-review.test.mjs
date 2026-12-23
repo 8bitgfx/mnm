@@ -46,21 +46,20 @@ test("a hidden test that quotes no promise is sent back once and then doesn't co
 });
 
 test("repairs that go in circles bring the Questioner and the Wildcard back once, and what they find reaches the next ruling and the next repair", async () => {
-  const pattern = { name: "Goodhart's law", domain: "optimization", kind: "law", rigor: "empirical", structure: "The repair chases the message of the test.", conditionsHold: "Each repair changed only the printed text.", counter: "The message could be the bug.", test: "Change the sum and keep the text: the test passes.", action: "Fix the sum." };
   const way = { idea: "Let the caller add both numbers", shown: "node -e printed 5 and 42" };
   let asked = 0;
   const { t3, names, events } = await swarm({
     ...sized("normal"), wildcard: ({ name }) => (name.startsWith("wildcard stuck") ? way : {}), "1-core": ({ dir }) => { write(dir, "src/add.js", "export const add = () => 5;\n"); return { worktree: dir, summary: "add" }; },
     repair: ({ dir, name, brief }) => { write(dir, "src/add.js", /came to light/.test(brief) ? "export const add = (a, b) => a + b;\n" : `export const add = () => 5; // ${name}\n`); return { worktree: dir, summary: "tried" }; },
-    stuck: ({ name }) => (/^stuck answer/.test(name) ? { answer: "Because the text is wrong." } : asked++ ? { findings: [pattern], weak: "The sum itself was never looked at." } : { question: "Why would another text help?" }),
+    stuck: ({ name }) => (/^stuck answer/.test(name) ? { answer: "Because the text is wrong." } : asked++ ? { weak: "The sum itself was never looked at." } : { question: "Why would another text help?" }),
   });
   const at = names.findIndex((x) => x.startsWith("stuck")), brief = (x) => t3.seen[x].brief;
   assert.ok(at > 0, names.join());
   assert.deepEqual(names.filter((x) => x.startsWith("stuck")).map((x) => x.replace(/build\d/, "")), ["stuck  1", "stuck answer  1", "stuck  2"]);
   const next = names.findIndex((x, i) => i > at && x.startsWith("judge")), repair = names.findIndex((x, i) => i > at && x.startsWith("repair"));
-  assert.match(brief(next), /never looked at|Goodhart/); assert.match(brief(repair), /came to light[^]*Goodhart[^]*A way nobody tried yet[^]*Let the caller add both numbers/);
+  assert.match(brief(next), /never looked at/); assert.match(brief(repair), /came to light[^]*never looked at[^]*A way nobody tried yet[^]*Let the caller add both numbers/);
   assert.equal(t3.seen[at].thread, "examine 1", "in the thread he already has");
-  assert.ok(events.some((e) => e.type === "debate" && e.from === "Questioner" && e.to === "Checker"));
+  assert.ok(events.some((e) => e.type === "debate" && e.from === "Questioner" && e.to === "Judge"));
   assert.equal(events.filter((e) => e.type === "gate").at(-1).ok, true);
 });
 
