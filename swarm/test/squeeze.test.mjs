@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { matches, outline, seek, squeeze } from "../mnm/squeeze.mjs";
+import { matches, outline, seek, squeeze } from "../mnm/kit/squeeze.mjs";
 
 test("long output keeps the failure and the end, and says a thing once", () => {
   const out = squeeze(`${"ok 1 - fine\n".repeat(900)}not ok 901 - adds\n  expected 5, got 4\n${"Error: boom 12\n".repeat(400)}${"ok 2 - fine\n".repeat(900)}# fail 1\n`);
@@ -26,7 +26,7 @@ test("a shortened list of matches still names every file, JSON shows its make-up
 
 test("a helper tells the run how much reading it saved, and never starts a log of its own", async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-kit-")), log = path.join(home, "runs", "abc.jsonl");
-  const kit = (id) => execFileSync(process.execPath, [fileURLToPath(new URL("../mnm/kit.mjs", import.meta.url)), "--run", id, "run", "--", `node -e "console.log('fine '.repeat(4000))"`], { encoding: "utf8", env: { ...process.env, MNM_HOME: home } });
+  const kit = (id) => execFileSync(process.execPath, [fileURLToPath(new URL("../mnm/kit/kit.mjs", import.meta.url)), "--run", id, "run", "--", `node -e "console.log('fine '.repeat(4000))"`], { encoding: "utf8", env: { ...process.env, MNM_HOME: home } });
   try {
     fs.mkdirSync(path.dirname(log)); fs.writeFileSync(log, "");
     assert.match(kit("abc"), /exit 0/);
@@ -38,7 +38,7 @@ test("a helper tells the run how much reading it saved, and never starts a log o
 });
 
 test("a command handed over in words keeps its quotes", () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-kit-")), kit = fileURLToPath(new URL("../mnm/kit.mjs", import.meta.url));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-kit-")), kit = fileURLToPath(new URL("../mnm/kit/kit.mjs", import.meta.url));
   try {
     const out = execFileSync(process.execPath, [kit, "run", "--", "node", "-e", "console.log(process.argv[1] + '|' + \"b's\")", "one & two"], { encoding: "utf8", env: { ...process.env, MNM_HOME: home } });
     assert.match(out, /^one & two\|b's\n/);
@@ -54,7 +54,7 @@ test("kit run waits its turn, and caps the test runner it starts", async () => {
   fs.writeFileSync(path.join(dir, "a.test.cjs"), `require("node:fs").writeFileSync("saw", JSON.stringify([require("node:fs").readFileSync("home/slots/0", "utf8"),
     process.execArgv.filter((a) => /concurrency/.test(a)), process.env.VITEST_MAX_WORKERS, process.env.PYTEST_XDIST_AUTO_NUM_WORKERS])); require("node:test")("a", () => {});`);
   try {
-    const p = spawn(process.execPath, [fileURLToPath(new URL("../mnm/kit.mjs", import.meta.url)), "run", "--", "node", "--test"], { // one file by name would not stand in line
+    const p = spawn(process.execPath, [fileURLToPath(new URL("../mnm/kit/kit.mjs", import.meta.url)), "run", "--", "node", "--test"], { // one file by name would not stand in line
       cwd: dir, env: { ...env, MNM_HOME: path.join(dir, "home"), MNM_CHECKS: "1", MNM_SLOT_WAIT: "10", MNM_RUNNER_WORKERS: "3" },
     });
     let out = "";
@@ -71,7 +71,7 @@ test("kit run waits its turn, and caps the test runner it starts", async () => {
 });
 
 test("kit help notes that kit run waits its turn and caps runner workers", () => {
-  const out = execFileSync(process.execPath, [fileURLToPath(new URL("../mnm/kit.mjs", import.meta.url))], {
+  const out = execFileSync(process.execPath, [fileURLToPath(new URL("../mnm/kit/kit.mjs", import.meta.url))], {
     encoding: "utf8", env: { ...process.env, MNM_HOME: os.tmpdir() },
   });
   const line = out.split("\n").find((l) => l.startsWith("kit run "));
@@ -80,7 +80,7 @@ test("kit help notes that kit run waits its turn and caps runner workers", () =>
 });
 
 test("kit run --quick doesn't stand in line, and is stopped when it isn't quick", () => {
-  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "mnm-kit-"))), home = path.join(dir, "home"), kit = fileURLToPath(new URL("../mnm/kit.mjs", import.meta.url));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "mnm-kit-"))), home = path.join(dir, "home"), kit = fileURLToPath(new URL("../mnm/kit/kit.mjs", import.meta.url));
   fs.mkdirSync(path.join(home, "slots"), { recursive: true });
   fs.writeFileSync(path.join(home, "slots", "0"), String(process.pid)); // somebody else's long check
   const run = (...words) => spawnSync(process.execPath, [kit, "run", "--quick", "--", "node", "-e", ...words], { cwd: dir, encoding: "utf8", timeout: 30000, env: { ...process.env, MNM_HOME: home, MNM_CHECKS: "1", MNM_SLOT_WAIT: "10", MNM_SLOT_COOLDOWN: "0", MNM_HEADROOM: "0", MNM_QUICK_MS: "3000" } });

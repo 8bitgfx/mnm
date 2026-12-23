@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { filesIn } from "../mnm/files.mjs";
-import { place } from "../mnm/versions.mjs";
+import { filesIn } from "../mnm/basics/files.mjs";
+import { place } from "../mnm/computer/versions.mjs";
 import { folder } from "./helpers.mjs";
 
 test("files in folders are found in one order, without the READMEs, and go into T3 Code's folder as they are", async () => {

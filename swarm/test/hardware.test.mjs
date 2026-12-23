@@ -1,7 +1,7 @@
 // Workers are told what the computer has, also when it has no graphics card.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cardsIn, hardware, namesIn } from "../mnm/hardware.mjs";
+import { cardsIn, hardware, namesIn } from "../mnm/computer/hardware.mjs";
 
 const GB = 1024 ** 3, pc = { cores: 28, total: 32 * GB, free: 10 * GB, now: "here" };
 

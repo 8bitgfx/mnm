@@ -1,9 +1,9 @@
 // Who a run says will come, so the panel can seat them early, and questions to the user: only theirs to decide, and standing on their own.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULTS, LEVELS, merge } from "../mnm/config.mjs";
-import { notComing, expected } from "../mnm/team.mjs";
-import { mayAsk } from "../mnm/userask.mjs";
+import { DEFAULTS, LEVELS, merge } from "../mnm/basics/config.mjs";
+import { notComing, expected } from "../mnm/agents/team.mjs";
+import { mayAsk } from "../mnm/agents/userask.mjs";
 import { sized, swarm } from "./fake-swarm.mjs";
 
 const as = (o) => merge(DEFAULTS, o);

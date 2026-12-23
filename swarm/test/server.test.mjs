@@ -5,7 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { retire, startServer } from "../server.mjs";
+import { retire, startServer } from "../app/server.mjs";
 import { folder, repo } from "./helpers.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-srv-"));
@@ -207,7 +207,7 @@ test("finds the thread of an agent that is still at work, once, and says so in t
 });
 
 test("reviewers follow the council until the user gives them a list of their own", async () => {
-  const { loadConfig } = await import("../mnm/config.mjs"), { rank } = await import("../mnm/router.mjs");
+  const { loadConfig } = await import("../mnm/basics/config.mjs"), { rank } = await import("../mnm/models/router.mjs");
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mnm-roles-")), "swarm.json");
   const models = ["claude-opus-5-5", "gemini-4-neon"].map((model) => ({ id: `x:${model}`, model, instanceId: "x", family: model.split("-")[0], efforts: ["high"] }));
   const who = (role) => rank({ role, models, config: loadConfig(file) }).map((m) => m.model);

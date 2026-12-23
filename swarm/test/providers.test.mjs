@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isLimit, pause, paused, quotaFor, readModels, resetIn, usageNote } from "../mnm/providers.mjs";
+import { isLimit, pause, paused, quotaFor, readModels, resetIn, usageNote } from "../mnm/models/providers.mjs";
 import { folder, withHome } from "./helpers.mjs";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");

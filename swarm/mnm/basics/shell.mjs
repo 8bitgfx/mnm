@@ -1,0 +1,55 @@
+// Running other programs: shell commands that may fail or hang, and git.
+import { spawn, execFile } from "node:child_process";
+import { goingOn, whenOver } from "../computer/halt.mjs";
+import { venvEnv } from "../checks/venv.mjs";
+
+/**
+ * Run a shell command. Kills the whole process tree after `timeout` ms. With `most`, that is how long it may
+ * print nothing, and `most` is the end in any case: a slow test run that still gets somewhere isn't a hanging one.
+ * In a Python project `python` is its own environment's (venv.mjs).
+ * Throws only when the run it belongs to was stopped, which ends the command too (halt.mjs).
+ * `hear` gets what it printed so far, each time there is more. `began` gets its process id.
+ */
+export function sh(command, cwd, { timeout = 600000, most, env, hear, began } = {}) {
+  // Inherited by a nested "node --test", this makes it skip every test and still report success.
+  const { NODE_TEST_CONTEXT, ...inherited } = process.env;
+  return new Promise((done, no) => {
+    goingOn();
+    const p = spawn(command, { cwd, shell: true, windowsHide: true, detached: process.platform !== "win32",
+      env: { ...inherited, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1", ...venvEnv(cwd, inherited), ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    if (p.pid) began?.(p.pid);
+    let out = "", late = 0, over = false, gone = false, halted = null, t, grace;
+    const t0 = Date.now();
+    const add = (b) => { out += b; if (out.length > 400000) out = out.slice(-200000); if (most && !late && !gone) arm(); hear?.(out); };
+    const end = (code) => {
+      if (over) return;
+      over = true; clearTimeout(t); clearTimeout(grace); unwatch();
+      p.stdout?.destroy(); p.stderr?.destroy();
+      if (halted) return no(halted);
+      done({ ok: code === 0 && !late, code, ...(late && { late: true }), out: late ? `${out}\n[stopped after ${Math.round(late / 1000)}s]` : out });
+    };
+    const stop = () => {
+      late = Date.now() - t0;
+      grace = setTimeout(() => end(null), 5000); // whatever is left of it can't be killed, and nobody waits for that
+      if (process.platform === "win32") execFile("taskkill", ["/pid", String(p.pid), "/T", "/F"], { windowsHide: true }, () => {});
+      else try { process.kill(-p.pid, "SIGKILL"); } catch {}
+    };
+    const unwatch = whenOver((why) => { halted = why; clearTimeout(t); clearTimeout(grace); stop(); });
+    const arm = () => { clearTimeout(t); t = setTimeout(stop, most ? Math.max(0, Math.min(timeout, most - (Date.now() - t0))) : timeout); };
+    p.stdout.on("data", add); p.stderr.on("data", add);
+    arm();
+    p.on("error", (e) => { out += e.message; end(-1); });
+    p.on("close", end);
+    // A server that a test left running keeps the output open, and then "close" never comes.
+    p.on("exit", (code) => { gone = true; clearTimeout(t); if (!late) grace = setTimeout(() => end(code), 3000); });
+  });
+}
+
+/** After a commit git tidies up in the background, which deletes a copy that T3 is still creating for an agent. Not for ours. */
+const QUIET = ["-c", "maintenance.auto=false"];
+/** `cwd`: a folder, or { cwd, input } for a command that reads its input. */
+export function git(cwd, ...args) {
+  const { input = "", ...at } = typeof cwd === "string" ? { cwd } : cwd;
+  return new Promise((ok, no) => execFile("git", [...QUIET, ...args], { ...at, windowsHide: true, maxBuffer: 1 << 26 }, (e, stdout, stderr) =>
+    e ? no(new Error(`git ${args[0]}: ${(stderr || stdout || e.message).trim().slice(0, 600)}`)) : ok(stdout.replace(/\s+$/, ""))).stdin.on("error", () => {}).end(input));
+}

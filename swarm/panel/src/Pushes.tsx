@@ -1,5 +1,5 @@
 // The questions that push: what MnM asks of every plan and answer so that it comes out better, faster or cheaper. The user can change the list.
-import { MAX_PUSHES, PUSH_LENGTH, PUSHES } from "../../mnm/pushes.mjs";
+import { MAX_PUSHES, PUSH_LENGTH, PUSHES } from "../../mnm/agents/pushes.mjs";
 import { Group } from "./Choices";
 import { Lines } from "./Lines";
 import { useDraft } from "./store";

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { capCommand, runnerEnv, runnerWorkers, spare } from "../mnm/cap.mjs";
-import { sh } from "../mnm/shell.mjs";
+import { capCommand, runnerEnv, runnerWorkers, spare } from "../mnm/checks/cap.mjs";
+import { sh } from "../mnm/basics/shell.mjs";
 import { folder } from "./helpers.mjs";
 
 const KEYS = [

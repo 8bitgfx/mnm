@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { analyze, formatReport, suggest, summarizeRun, tokensByRole } from "../mnm/bench.mjs";
+import { analyze, formatReport, suggest, summarizeRun, tokensByRole } from "../mnm/reports/bench.mjs";
 
 test("summarizeRun computes phase durations, retry waste, gates, and wildcard/questioner outcomes", () => {
   const s = summarizeRun("r1", [

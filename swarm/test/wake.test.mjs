@@ -6,8 +6,8 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
-import { note } from "../mnm/runs.mjs";
-import { outcome, wake } from "../mnm/wake.mjs";
+import { note } from "../mnm/run/runs.mjs";
+import { outcome, wake } from "../mnm/contact/wake.mjs";
 import { tmp } from "./fake-swarm.mjs";
 
 /** Plays T3 Code's server: a ticket for the session's token, then one answer on the socket for each command. */
@@ -131,7 +131,7 @@ test("outcome keeps the full two-part sentence including next check when decisio
 });
 
 test("an agent of a run that is done is shut down, unless it works again or somebody wrote to it", async () => {
-  const { busy, rest, settle } = await import("../mnm/rest.mjs");
+  const { busy, rest, settle } = await import("../mnm/agents/rest.mjs");
   const server = await fakeServer(() => ({ _tag: "Success", value: { sequence: 1 } })), looked = [];
   const t3 = (thread) => async (args) => { if (args[0] !== "thread") return cli([])(args); looked.push(args[2]); return JSON.stringify({ thread }); };
   const soon = () => new Promise((ok) => setTimeout(ok, 400));

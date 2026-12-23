@@ -7,10 +7,10 @@ import { after, test } from "node:test";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-talk-"));
 process.env.MNM_HOME = tmp;
-const { people, tell, told } = await import("../mnm/talk.mjs");
-const F = await import("../mnm/follow.mjs");
-const { wake } = await import("../mnm/wake.mjs");
-const { note } = await import("../mnm/runs.mjs");
+const { people, tell, told } = await import("../mnm/contact/talk.mjs");
+const F = await import("../mnm/contact/follow.mjs");
+const { wake } = await import("../mnm/contact/wake.mjs");
+const { note } = await import("../mnm/run/runs.mjs");
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 test("someone free answers in their own thread, someone busy reads it later, a wrong name is refused", async () => {

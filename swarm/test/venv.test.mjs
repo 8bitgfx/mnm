@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { git, repo } from "./repos.mjs";
-import { venvEnv, venvOf } from "../mnm/venv.mjs";
+import { venvEnv, venvOf } from "../mnm/checks/venv.mjs";
 
 const win = process.platform === "win32", bin = win ? ".venv/Scripts" : ".venv/bin";
 

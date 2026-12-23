@@ -1,72 +1,72 @@
 // MnM swarm: a council plans and checks, cheap workers write it, plain code decides whether it passes.
-// Runs on T3 Code's workflow engine. Installed to ~/.t3/workflows/ with its helpers beside it; mnm/versions.mjs keeps one folder for each version.
+// Runs on T3 Code's workflow engine. Installed to ~/.t3/workflows/ with its helpers beside it; mnm/computer/versions.mjs keeps one folder for each version.
 //
 // T3 replays this body from the top after every wait, and answers each step it already ran from storage, by name.
 // So everything that reads or changes the world belongs inside a `code(name, ...)` step with a name of its own, and
 // renaming a step breaks the runs that are under way.
 //
-// In plan mode only the council works, in mnm/decide.mjs. The rest of this file is build mode.
+// In plan mode only the council works, in mnm/run/decide.mjs. The rest of this file is build mode.
 // The stages, in order (search for "====="):
 //   1 questions   2 plan   3 build, and hidden tests   4 join   5 check   6 beat the score   7 review   8 finish
-import * as B from "./mnm/briefs.mjs";
-import { isAuto, loadConfig, merge, userRules, withLevel } from "./mnm/config.mjs";
-import { decide } from "./mnm/decide.mjs";
-import * as E from "./mnm/entries.mjs";
-import { apartFrom, failures, detect, isTest, runChecks, sameAs } from "./mnm/gates.mjs";
-import { climb } from "./mnm/climb.mjs";
-import { changedChecks, hints, similar } from "./mnm/hints.mjs";
-import { KIT } from "./mnm/kit.mjs";
-import { doneBefore, offer, tripped } from "./mnm/library.mjs";
-import { survivors } from "./mnm/mutate.mjs";
-import * as N from "./mnm/notes.mjs";
-import * as P from "./mnm/persist.mjs";
-import { around } from "./mnm/around.mjs";
-import { clashes } from "./mnm/logic.mjs";
-import { culprit, solved } from "./mnm/sherlock.mjs";
-import { asOne, lookAs, recruit, weighAs } from "./mnm/specialists.mjs";
-import { fit } from "./mnm/fit.mjs";
-import { add as observed, belied, costly, counted, slowTests } from "./mnm/observe.mjs";
-import { leftovers } from "./mnm/state.mjs";
-import { inWords, learn as learnTuning, tuned } from "./mnm/tune.mjs";
-import { groups, onlyUnfinished } from "./mnm/unfinished.mjs";
-import { clip, contractOf, count, place, runName, short, slug, together } from "./mnm/plan.mjs";
-import { awake } from "./mnm/local.mjs";
-import { pause, readModels } from "./mnm/providers.mjs";
-import { begins, keyOf } from "./mnm/reading.mjs";
-import * as R from "./mnm/repo.mjs";
-import { choose, kindOf, menu, rank, reason, routeWorker, weighOf } from "./mnm/router.mjs";
-import { createScheduler, globalCap, prioritize, shortOfQuota } from "./mnm/schedule.mjs";
-import { detectLoop, snapshot } from "./mnm/thrash.mjs";
-import { forJob as cardsFor, forPlan } from "./mnm/cards.mjs";
-import { forJob } from "./mnm/contract.mjs";
-import { hiring } from "./mnm/hire.mjs";
-import { subjects } from "./mnm/topics.mjs";
-import { librarian } from "./mnm/librarian.mjs";
-import { part, strayed } from "./mnm/roles.mjs";
-import { rules as standingRules, spoken } from "./mnm/rules.mjs";
-import { explain, explainLater, needsLeadHeadline, outcomeOf, workOf } from "./mnm/explain.mjs";
-import { readText } from "./mnm/files.mjs";
+import * as B from "./mnm/agents/briefs.mjs";
+import { isAuto, loadConfig, merge, userRules, withLevel } from "./mnm/basics/config.mjs";
+import { decide } from "./mnm/run/decide.mjs";
+import * as E from "./mnm/memory/entries.mjs";
+import { apartFrom, failures, detect, isTest, runChecks, sameAs } from "./mnm/checks/gates.mjs";
+import { climb } from "./mnm/score/climb.mjs";
+import { changedChecks, hints, similar } from "./mnm/checks/hints.mjs";
+import { KIT } from "./mnm/kit/kit.mjs";
+import { doneBefore, offer, tripped } from "./mnm/memory/library.mjs";
+import { survivors } from "./mnm/checks/mutate.mjs";
+import * as N from "./mnm/memory/notes.mjs";
+import * as P from "./mnm/run/persist.mjs";
+import { around } from "./mnm/computer/around.mjs";
+import { clashes } from "./mnm/checks/logic.mjs";
+import { culprit, solved } from "./mnm/run/sherlock.mjs";
+import { asOne, lookAs, recruit, weighAs } from "./mnm/agents/specialists.mjs";
+import { fit } from "./mnm/run/fit.mjs";
+import { add as observed, belied, costly, counted, slowTests } from "./mnm/checks/observe.mjs";
+import { leftovers } from "./mnm/kit/state.mjs";
+import { inWords, learn as learnTuning, tuned } from "./mnm/run/tune.mjs";
+import { groups, onlyUnfinished } from "./mnm/run/unfinished.mjs";
+import { clip, contractOf, count, place, runName, short, slug, together } from "./mnm/run/plan.mjs";
+import { awake } from "./mnm/models/local.mjs";
+import { pause, readModels } from "./mnm/models/providers.mjs";
+import { begins, keyOf } from "./mnm/memory/reading.mjs";
+import * as R from "./mnm/run/repo.mjs";
+import { choose, kindOf, menu, rank, reason, routeWorker, weighOf } from "./mnm/models/router.mjs";
+import { createScheduler, globalCap, prioritize, shortOfQuota } from "./mnm/run/schedule.mjs";
+import { detectLoop, snapshot } from "./mnm/run/thrash.mjs";
+import { forJob as cardsFor, forPlan } from "./mnm/memory/cards.mjs";
+import { forJob } from "./mnm/agents/contract.mjs";
+import { hiring } from "./mnm/agents/hire.mjs";
+import { subjects } from "./mnm/memory/topics.mjs";
+import { librarian } from "./mnm/memory/librarian.mjs";
+import { part, strayed } from "./mnm/agents/roles.mjs";
+import { rules as standingRules, spoken } from "./mnm/memory/rules.mjs";
+import { explain, explainLater, needsLeadHeadline, outcomeOf, workOf } from "./mnm/reports/explain.mjs";
+import { readText } from "./mnm/basics/files.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { look } from "./mnm/follow.mjs";
-import { board, forget, note, once, took, version } from "./mnm/runs.mjs";
-import * as Shape from "./mnm/schemas.mjs";
-import { FIRST, FOLDER, folder, isOn, share } from "./mnm/share.mjs";
-import { benchmarks, readRecord, recordJob } from "./mnm/scores.mjs";
-import { finalReport, partReport, stepReport } from "./mnm/showtell.mjs";
-import { sketch } from "./mnm/sketch.mjs";
-import { expected, notComing } from "./mnm/team.mjs";
-import { t3Async } from "./mnm/t3.mjs";
-import { OWN_WORDS, told, YOU_DECIDE } from "./mnm/talk.mjs";
-import { wrote } from "./mnm/thread.mjs";
-import { ready } from "./mnm/tools.mjs";
-import { WORKMAXXING, WORKMAXXING_QUESTION } from "./mnm/workmaxxing.mjs";
-import { formatFindings, lens, retrievePatterns, validateFindings } from "./mnm/patterns.mjs";
-import { mayAsk } from "./mnm/userask.mjs";
-import { wake } from "./mnm/wake.mjs";
-import { formatPoint, hasIdea, isFresh } from "./mnm/wildcard.mjs";
-import { unpromised } from "./mnm/promised.mjs";
-import { pushPoints } from "./mnm/pushes.mjs";
+import { look } from "./mnm/contact/follow.mjs";
+import { board, forget, note, once, took, version } from "./mnm/run/runs.mjs";
+import * as Shape from "./mnm/agents/schemas.mjs";
+import { FIRST, FOLDER, folder, isOn, share } from "./mnm/memory/share.mjs";
+import { benchmarks, readRecord, recordJob } from "./mnm/models/scores.mjs";
+import { finalReport, partReport, stepReport } from "./mnm/reports/showtell.mjs";
+import { sketch } from "./mnm/run/sketch.mjs";
+import { expected, notComing } from "./mnm/agents/team.mjs";
+import { t3Async } from "./mnm/basics/t3.mjs";
+import { OWN_WORDS, told, YOU_DECIDE } from "./mnm/contact/talk.mjs";
+import { wrote } from "./mnm/memory/thread.mjs";
+import { ready } from "./mnm/computer/tools.mjs";
+import { WORKMAXXING, WORKMAXXING_QUESTION } from "./mnm/agents/workmaxxing.mjs";
+import { formatFindings, lens, retrievePatterns, validateFindings } from "./mnm/agents/patterns.mjs";
+import { mayAsk } from "./mnm/agents/userask.mjs";
+import { wake } from "./mnm/contact/wake.mjs";
+import { formatPoint, hasIdea, isFresh } from "./mnm/agents/wildcard.mjs";
+import { unpromised } from "./mnm/checks/promised.mjs";
+import { pushPoints } from "./mnm/agents/pushes.mjs";
 
 const { workflow, ask, sleep, step, title, stop } = T3;
 
@@ -325,7 +325,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const unheard = [];
   /**
    * Null when nobody answered in time or the user left it to us. `who`: who asks. `context`: where things stand, for a user who saw none of the work.
-   * `only`: why only the user can answer (see ONLY_USER in mnm/userask.mjs). Without one the team answers it, and the user isn't bothered.
+   * `only`: why only the user can answer (see ONLY_USER in mnm/agents/userask.mjs). Without one the team answers it, and the user isn't bothered.
    */
   const askUser = Effect.fn(function* (wait, question, options, { who = "Lead", context = "", only } = {}) {
     if (!config.ask) return null;

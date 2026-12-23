@@ -5,11 +5,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { COMMAND, hookUp, unhook } from "../mnm/hookup.mjs";
-import { decide, SAY } from "../mnm/mention.mjs";
+import { COMMAND, hookUp, unhook } from "../mnm/contact/hookup.mjs";
+import { decide, SAY } from "../mnm/contact/mention.mjs";
 import { folder, withHome } from "./helpers.mjs";
 
-const SCRIPT = fileURLToPath(new URL("../mnm/mention.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../mnm/contact/mention.mjs", import.meta.url));
 const say = (prompt, sid = "chat", more = {}) => decide({ session_id: sid, prompt, ...more });
 
 test("the first mention of MnM in a chat says one line, and nothing after it", () => withHome({}, () => {
@@ -78,7 +78,7 @@ test("setup adds the hook and /mnm next to the user's own hooks, once, and takes
     ".claude/commands/other.md": "mine",
     ".codex/config.toml": "",
   });
-  const script = path.join(user, "mnm-home/app/swarm/mnm/mention.mjs"), settings = path.join(user, ".claude/settings.json");
+  const script = path.join(user, "mnm-home/app/swarm/mnm/contact/mention.mjs"), settings = path.join(user, ".claude/settings.json");
   const notes = hookUp(user, script);
   assert.match(notes.join(), /trust/, "Codex asks once");
   const once = fs.readFileSync(settings, "utf8"), cfg = JSON.parse(once);
@@ -93,7 +93,7 @@ test("setup adds the hook and /mnm next to the user's own hooks, once, and takes
   assert.deepEqual(hookUp(user, script), [], "again: nothing to say");
   assert.equal(fs.readFileSync(settings, "utf8"), once);
   assert.equal(fs.statSync(settings).mtimeMs, stamp, "not even written");
-  hookUp(user, path.join(user, "elsewhere/swarm/mnm/mention.mjs"));
+  hookUp(user, path.join(user, "elsewhere/swarm/mnm/contact/mention.mjs"));
   assert.equal(JSON.parse(fs.readFileSync(settings, "utf8")).hooks.UserPromptSubmit.length, 2, "a moved MnM replaces its hook");
 
   unhook(user);

@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { reach } from "../mnm/code.mjs";
-import { dodges, runChecks } from "../mnm/gates.mjs";
-import { near, only, where } from "../mnm/narrow.mjs";
+import { reach } from "../mnm/kit/code.mjs";
+import { dodges, runChecks } from "../mnm/checks/gates.mjs";
+import { near, only, where } from "../mnm/checks/narrow.mjs";
 import { folder, repo } from "./helpers.mjs";
 
 process.env.MNM_HOME = folder({});

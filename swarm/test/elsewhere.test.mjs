@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { elsewhere, others } from "../mnm/elsewhere.mjs";
-import { dispute, write } from "../mnm/notes.mjs";
+import { elsewhere, others } from "../mnm/kit/elsewhere.mjs";
+import { dispute, write } from "../mnm/memory/notes.mjs";
 import { repo, withHome } from "./helpers.mjs";
 
 test("code and lessons from the other projects are found, each repository once, and never the project itself", async () => {

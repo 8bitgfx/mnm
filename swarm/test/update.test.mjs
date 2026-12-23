@@ -9,7 +9,7 @@ import { folder, withHome } from "./helpers.mjs";
 process.env.MNM_HOME = folder({ "t3-panel.json": "{}" });
 process.env.T3CODE_HOME = folder({ "userdata/desktop-last-started-version": "0.1.16" });
 process.env.HOME = process.env.USERPROFILE = folder({}); // setup teaches the agents it finds here: none
-const U = await import("../update.mjs"), { setup } = await import("../setup.mjs");
+const U = await import("../app/update.mjs"), { setup } = await import("../app/setup.mjs");
 
 const OLD = "a".repeat(40), NEW = "b".repeat(40), PRIVATE = "8bitgfx/MNM-Singularity";
 const passed = { status: "completed", conclusion: "success" };
@@ -196,7 +196,7 @@ test("setup: an update keeps the new panel aside, a failed build changes nothing
   } finally { delete process.env.MNM_UPDATE; }
   assert.deepEqual(did, ["workflow", "ui"]);
   assert.deepEqual(U.installed(), { commit: NEW, clean: true, repo: PRIVATE }, "an update stays with the repo");
-  assert.ok(fs.existsSync(here("app/swarm/update.mjs")));
+  assert.ok(fs.existsSync(here("app/swarm/app/update.mjs")));
   assert.equal(read(dist, "index.html"), "old", "T3 Code would reload while somebody types");
   assert.equal(U.news(), "MnM was updated. The new panel comes in by itself as soon as you pause, without a restart.");
   assert.match(U.news({ old: true }), /Restart T3 Code/, "a panel from before autoshow.ts offers its button only then");
@@ -273,7 +273,7 @@ test("Update now goes in also while a job runs its tests, and only the installed
 });
 
 test("while tests run, a new run gets the old workflow whole and keeps it after the owed one went in", () => withHome({ "runs/a.jsonl": '{"type":"start","runId":"t3"}\n' }, async () => {
-  const { place } = await import("../mnm/versions.mjs"), dir = folder({});
+  const { place } = await import("../mnm/computer/versions.mjs"), dir = folder({});
   const release = (name) => {
     const d = folder({ "mnm-swarm.ts": `import { x } from "./mnm/a.mjs";\nexport default workflow("mnm-swarm", { version: 6 }, ${name});\n`, "a.mjs": `// ${name}` });
     return { flow: path.join(d, "mnm-swarm.ts"), helpers: { "a.mjs": path.join(d, "a.mjs") } };
@@ -323,7 +323,7 @@ test("a waiting panel goes in at once only where nobody can be typing, and T3 Co
 }));
 
 test("asking GitHub uses this computer's token, and a used-up limit is said in words", async () => {
-  const { github, refused, token } = await import("../update.mjs");
+  const { github, refused, token } = await import("../app/update.mjs");
   assert.equal(token({ GH_TOKEN: "abc" }), "abc");
   const seen = [], real = globalThis.fetch;
   globalThis.fetch = async (url, o) => { seen.push(o.headers); return new Response("{}", { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1700000000" } }); };

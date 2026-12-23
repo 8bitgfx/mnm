@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { note } from "../mnm/runs.mjs";
-import { answer, tell, told } from "../mnm/talk.mjs";
-import { stuck } from "../mnm/wake.mjs";
-import { startServer } from "../server.mjs";
+import { note } from "../mnm/run/runs.mjs";
+import { answer, tell, told } from "../mnm/contact/talk.mjs";
+import { stuck } from "../mnm/contact/wake.mjs";
+import { startServer } from "../app/server.mjs";
 import { localFetch, sized, swarm } from "./fake-swarm.mjs";
 
 test("every question a run asks can be answered from the panel, with a button and in the user's own words", async () => {

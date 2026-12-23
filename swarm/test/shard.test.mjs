@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { graph } from "./reach.mjs";
-import { affected, jobs, names, nearest, pieces, read, split } from "./shard.mjs";
+import { affected, jobs, names, nearest, pieces, read, split, stillFailed } from "./shard.mjs";
 
 test("every test is in exactly one piece of one part, and CI runs every part", () => {
   const files = read(), inAll = (ps) => ps.flatMap((p) => (p.only ?? names(files[p.file]) ?? [p.file]).map((n) => `${p.file} ${n}`)).sort();
@@ -71,4 +71,9 @@ test("a program that names its own folder doesn't reach all of the project, a te
   const reach = graph("", Object.keys(files), (f) => files[f]);
   assert.deepEqual([...reach("swarm/test/a.test.mjs")].sort(), ["swarm/cli.mjs", "swarm/package.json", "swarm/test/a.test.mjs"]);
   assert.equal(reach("swarm/test/b.test.mjs").size, 5);
+});
+
+test("a file that passes takes only its own failures off the list", () => {
+  const list = [{ file: "a", only: ["x"] }, { file: "b" }];
+  assert.deepEqual(stillFailed(list, [{ p: { file: "b" }, ok: true }, { p: { file: "c" }, ok: false }]), [{ file: "a", only: ["x"] }, { file: "c" }]);
 });

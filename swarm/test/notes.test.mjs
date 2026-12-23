@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { all, bookFile, dependentsOf, dispute, forget, recall, weakenedMap, write } from "../mnm/notes.mjs";
+import { all, bookFile, dependentsOf, dispute, forget, recall, weakenedMap, write } from "../mnm/memory/notes.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-notes-"));
 process.env.MNM_HOME = dir;
@@ -90,7 +90,7 @@ test("what a builder believed about MnM's own checks ends with that version of M
     assert.match(told(p), /any test skip/); assert.match(told(p), /crashes/);
     installed("b".repeat(40));
     assert.doesNotMatch(told(p), /any test skip/); assert.match(told(p), /crashes/);
-    const own = path.join(p, "swarm/mnm/notes.mjs"); fs.mkdirSync(path.dirname(own), { recursive: true }); fs.writeFileSync(own, "");
+    const own = path.join(p, "swarm/mnm/memory/notes.mjs"); fs.mkdirSync(path.dirname(own), { recursive: true }); fs.writeFileSync(own, "");
     assert.match(told(p), /any test skip/, "in MnM's own project that is knowledge about the project");
   } finally { fs.rmSync(path.join(dir, "app"), { recursive: true }); }
 });

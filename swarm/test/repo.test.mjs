@@ -6,8 +6,8 @@ import { after, test } from "node:test";
 import { git, repo, tmp } from "./repos.mjs";
 
 process.env.MNM_HOME = path.join(tmp, "home");
-const { branch, collect, inspect, mergeInto } = await import("../mnm/repo.mjs");
-const { git: ours } = await import("../mnm/shell.mjs");
+const { branch, collect, inspect, mergeInto } = await import("../mnm/run/repo.mjs");
+const { git: ours } = await import("../mnm/basics/shell.mjs");
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
 
 test("a new branch leaves alone the copy that T3 is still creating", async () => {

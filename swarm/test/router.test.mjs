@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseAA } from "../mnm/benchmarks.mjs";
-import { DEFAULTS, LEVELS, merge, withLevel } from "../mnm/config.mjs";
-import { choose, kindOf, menu, pickEffort, rank, reason, routeWorker } from "../mnm/router.mjs";
+import { parseAA } from "../mnm/models/benchmarks.mjs";
+import { DEFAULTS, LEVELS, merge, withLevel } from "../mnm/basics/config.mjs";
+import { choose, kindOf, menu, pickEffort, rank, reason, routeWorker } from "../mnm/models/router.mjs";
 import { model } from "./helpers.mjs";
 
 const go = (o) => rank({ config: DEFAULTS, aa: {}, record: {}, ...o });

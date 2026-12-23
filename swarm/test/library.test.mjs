@@ -4,15 +4,15 @@ import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import * as E from "../mnm/entries.mjs";
-import { KIT } from "../mnm/kit.mjs";
-import { doneBefore, entry, find, offer, overview, read, tripped } from "../mnm/library.mjs";
-import * as N from "../mnm/notes.mjs";
-import { begins, keyOf, opened, reading, suggested } from "../mnm/reading.mjs";
-import * as R from "../mnm/reputation.mjs";
-import { share, FOLDER } from "../mnm/share.mjs";
-import { index, rank, suggest } from "../mnm/shelf.mjs";
-import { phrase } from "../mnm/words.mjs";
+import * as E from "../mnm/memory/entries.mjs";
+import { KIT } from "../mnm/kit/kit.mjs";
+import { doneBefore, entry, find, offer, overview, read, tripped } from "../mnm/memory/library.mjs";
+import * as N from "../mnm/memory/notes.mjs";
+import { begins, keyOf, opened, reading, suggested } from "../mnm/memory/reading.mjs";
+import * as R from "../mnm/memory/reputation.mjs";
+import { share, FOLDER } from "../mnm/memory/share.mjs";
+import { index, rank, suggest } from "../mnm/memory/shelf.mjs";
+import { phrase } from "../mnm/basics/words.mjs";
 import { repo, withHome } from "./helpers.mjs";
 
 /** A project has other things in it, too. */

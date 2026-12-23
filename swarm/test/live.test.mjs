@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { localFetch, project, sized, tmp } from "./fake-swarm.mjs";
 import { live } from "./live.mjs";
-import { rules } from "../mnm/rules.mjs";
+import { rules } from "../mnm/memory/rules.mjs";
 
 const lead = ({ dir }) => ({ worktree: dir, decision: "Use A.", why: "Fast.", claims: [{ text: "A is fast", how: "ran it" }], rejected: [], unsure: [], next: [] });
 const check = () => ({ verdicts: [{ n: 1, state: "held", how: "tried" }] });

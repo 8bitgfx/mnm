@@ -4,10 +4,10 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { inT3, launch } from "../mnm/launch.mjs";
-import { note } from "../mnm/runs.mjs";
+import { inT3, launch } from "../mnm/contact/launch.mjs";
+import { note } from "../mnm/run/runs.mjs";
 import { git, project, sized, swarm, tmp } from "./fake-swarm.mjs";
-import * as F from "../mnm/follow.mjs";
+import * as F from "../mnm/contact/follow.mjs";
 
 const same = (a, b) => assert.equal(fs.realpathSync.native(a), fs.realpathSync.native(b));
 const cli = (...a) => spawnSync(process.execPath, [path.resolve(import.meta.dirname, "../cli.mjs"), ...a], { encoding: "utf8", env: process.env, input: "" });

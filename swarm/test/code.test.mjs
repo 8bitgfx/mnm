@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
-import { added, doubles, reach, search, symbols, twins } from "../mnm/code.mjs";
+import { added, doubles, reach, search, symbols, twins } from "../mnm/kit/code.mjs";
 import { git, put, repo, tmp } from "./repos.mjs";
 
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
@@ -60,6 +60,6 @@ test("arrow functions over several lines and conftest fixtures are seen", async 
 });
 
 test("kit map finds a file by its name from where you are, and from the top of the project", () => {
-  const kit = path.resolve(import.meta.dirname, "../mnm/kit.mjs"), dir = path.resolve(import.meta.dirname, "..");
+  const kit = path.resolve(import.meta.dirname, "../mnm/kit/kit.mjs"), dir = path.resolve(import.meta.dirname, "..");
   for (const file of ["test/helpers.mjs", "swarm/test/helpers.mjs"]) assert.match(execFileSync(process.execPath, [kit, "map", file], { cwd: dir, encoding: "utf8" }), /\d+ .*\brepo\b/, file);
 });

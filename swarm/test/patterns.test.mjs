@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import * as B from "../mnm/briefs.mjs";
-import { formatFindings, PATTERNS, retrievePatterns, validateFindings } from "../mnm/patterns.mjs";
+import * as B from "../mnm/agents/briefs.mjs";
+import { formatFindings, PATTERNS, retrievePatterns, validateFindings } from "../mnm/agents/patterns.mjs";
 
 test("retrievePatterns pulls diverse cross-disciplinary candidates across domains", () => {
   const text = "Why is our texture model outperforming the baseline by 11x? Should we train more or improve the pipeline metric and refiner bottleneck?";

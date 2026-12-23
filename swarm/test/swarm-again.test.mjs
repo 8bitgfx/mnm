@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import { all as notesOf } from "../mnm/notes.mjs";
+import { all as notesOf } from "../mnm/memory/notes.mjs";
 import { evilTest, git, sized, swarm, task, write } from "./fake-swarm.mjs";
 
 const add = (body) => ({ dir }) => { write(dir, "src/add.js", `export const add = (a, b) => ${body};\n`); return { worktree: dir, summary: `add is ${body}` }; };

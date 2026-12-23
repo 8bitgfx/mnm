@@ -2,14 +2,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { carried } from "../mnm/carry.mjs";
-import { answer as entryAnswer } from "../mnm/entries.mjs";
-import { result } from "../mnm/follow.mjs";
-import { jsonLines, readText } from "../mnm/files.mjs";
-import { finalizeSimple, needsLeadHeadline, outcomeOf, withLead } from "../mnm/outcome.mjs";
-import { runFile } from "../mnm/runs.mjs";
-import { outcome as wakeOutcome } from "../mnm/wake.mjs";
-import { startServer } from "../server.mjs";
+import { carried } from "../mnm/contact/carry.mjs";
+import { answer as entryAnswer } from "../mnm/memory/entries.mjs";
+import { result } from "../mnm/contact/follow.mjs";
+import { jsonLines, readText } from "../mnm/basics/files.mjs";
+import { finalizeSimple, needsLeadHeadline, outcomeOf, withLead } from "../mnm/reports/outcome.mjs";
+import { runFile } from "../mnm/run/runs.mjs";
+import { outcome as wakeOutcome } from "../mnm/contact/wake.mjs";
+import { startServer } from "../app/server.mjs";
 import { localFetch, swarm } from "./fake-swarm.mjs";
 
 const lead = ({ dir }) => ({ decision: "Adopt option (d) at conf 0.35", why: "w", claims: [{ text: "A", how: "h", basis: "argued" }], rejected: [], unsure: [], next: [], worktree: dir });
@@ -52,7 +52,7 @@ test("a run that ended before can be explained from the panel, into its own log"
 test("workOf takes the last plan's parts and up to 20 finished or failed jobs with clipped text, and outcomeOf skips it in plan mode", async () => {
   const { install } = await import("./fake-t3.mjs");
   install({ agents: () => ({}) });
-  const { outcomeOf, workOf } = await import("../mnm/explain.mjs");
+  const { outcomeOf, workOf } = await import("../mnm/reports/explain.mjs");
   const long = "x".repeat(700);
   const events = [
     { type: "plan", lanes: [{ id: "1-old", title: "Old", goal: "g0" }] },
@@ -72,7 +72,7 @@ test("workOf takes the last plan's parts and up to 20 finished or failed jobs wi
 });
 
 test("workOf and outcomeOf import cleanly without T3 globals", () => {
-  const url = new URL("../mnm/explain.mjs", import.meta.url).href;
+  const url = new URL("../mnm/reports/explain.mjs", import.meta.url).href;
   const out = execFileSync(process.execPath, [
     "--input-type=module",
     "-e",

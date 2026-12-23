@@ -1,8 +1,8 @@
 // What a run's own log says about its time.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { summarizeRun } from "../mnm/bench.mjs";
-import { asleep, tookOf } from "../mnm/runs.mjs";
+import { summarizeRun } from "../mnm/reports/bench.mjs";
+import { asleep, tookOf } from "../mnm/run/runs.mjs";
 
 const at = (minutes) => new Date(Date.parse("2026-12-01T00:00:00Z") + minutes * 60000).toISOString();
 

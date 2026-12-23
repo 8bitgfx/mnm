@@ -7,7 +7,7 @@
 // MNM_WAITING=1: an update left a new panel waiting.
 import fs from "node:fs";
 import http from "node:http";
-import { DEFAULTS, merge } from "../../mnm/config.mjs";
+import { DEFAULTS, merge } from "../../mnm/basics/config.mjs";
 import { crowd } from "./crowd.mjs";
 
 const PORT = Number(process.env.PORT ?? 47821);

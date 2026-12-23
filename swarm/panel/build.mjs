@@ -1,4 +1,4 @@
-// Builds the panel into one file, swarm/panel.html, which swarm/server.mjs serves. Run: npm run build
+// Builds the panel into one file, swarm/panel.html, which swarm/app/server.mjs serves. Run: npm run build
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";

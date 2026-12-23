@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cite } from "../mnm/cite.mjs";
+import { cite } from "../mnm/kit/cite.mjs";
 import { calls, web } from "./fake-web.mjs";
 
 const work = (title, o = {}) => ({ title, doi: "https://doi.org/10.1/a", publication_year: 2013, cited_by_count: 5, is_retracted: false, authorships: [{ author: { display_name: "Ann Lee" } }], ...o });

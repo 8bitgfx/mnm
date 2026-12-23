@@ -88,7 +88,7 @@ test("a Checker that calls a test wrong in its words but not in its list is aske
   assert.ok(names.includes("judge build1 shorter"), names.join());
   assert.match(t3.seen.find((s) => s.name === "judge build1 shorter").brief, /your list of wrong tests doesn't have it[\s\S]*letters/);
   assert.deepEqual(out.droppedTests, ["tests/evil/add.test.js letters: nobody promised letters"]);
-  const { judgeAgain } = await import("../mnm/briefs.mjs");
+  const { judgeAgain } = await import("../mnm/agents/briefs.mjs");
   for (const v of [{ broken: ["add is missing"] }, { wrongTests: [{}], broken: ["add is missing"] }])
     assert.equal(judgeAgain(v), null, JSON.stringify(v));
   for (const v of [{ broken: ["NOT a fault in the work, 2 outdated checks: test_a and test_b in tests/evil/t.py"] }])
@@ -120,7 +120,7 @@ test("hidden tests that nobody could write, or that didn't run here, are never c
 });
 
 test("the writer of the hidden tests hears what was said since the plan, and a job hears what it builds on is missing", async () => {
-  const { note } = await import("../mnm/runs.mjs");
+  const { note } = await import("../mnm/run/runs.mjs");
   const { t3 } = await swarm({
     ...sized("normal"), lead: plan(lane("x", [task("add"), task("base"), task("top", { needs: ["base"] })])),
     "1-x": ({ name, dir }) => { if (/ base/.test(name)) throw new Error("crashed"); return file(dir, `src/${name.split(" ")[1]}.js`); },

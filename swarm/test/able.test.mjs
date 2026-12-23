@@ -1,8 +1,8 @@
 // Who is missing for a run, and that the sentence names the role and the real number.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lacking } from "../mnm/able.mjs";
-import { DEFAULTS, merge } from "../mnm/config.mjs";
+import { lacking } from "../mnm/models/able.mjs";
+import { DEFAULTS, merge } from "../mnm/basics/config.mjs";
 import { model } from "./helpers.mjs";
 
 const roles = { council: ["claude-*"], reviewer: ["claude-*"], manager: ["gpt-*"], worker: ["gemini-*"] };

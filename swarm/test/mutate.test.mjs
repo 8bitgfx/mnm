@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { flips, survivors } from "../mnm/mutate.mjs";
+import { flips, survivors } from "../mnm/checks/mutate.mjs";
 import { folder } from "./helpers.mjs";
 
 process.env.MNM_HOME = folder({}); // it takes a place among the checks, and not among the user's own

@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, beforeEach, test } from "node:test";
-import { AGAIN, cause, clock, decideRun, freeAgain } from "../mnm/persist.mjs";
-import { DEFAULTS } from "../mnm/config.mjs";
-import { pause, paused, resetIn } from "../mnm/providers.mjs";
-import { look } from "../mnm/watch.mjs";
-import { jsonLines, readText } from "../mnm/files.mjs";
-import { note, runFile } from "../mnm/runs.mjs";
+import { AGAIN, cause, clock, decideRun, freeAgain } from "../mnm/run/persist.mjs";
+import { DEFAULTS } from "../mnm/basics/config.mjs";
+import { pause, paused, resetIn } from "../mnm/models/providers.mjs";
+import { look } from "../mnm/contact/watch.mjs";
+import { jsonLines, readText } from "../mnm/basics/files.mjs";
+import { note, runFile } from "../mnm/run/runs.mjs";
 import { provider, swarm, tmp } from "./fake-swarm.mjs";
 
 const HOUR = 3600000, NOW = Date.parse("2026-12-15T12:00:00Z");
@@ -132,7 +132,7 @@ test("cut off by a restart, a worker goes on in its own thread; stopped by the u
 });
 
 test("the server never resumes a paused improvement job from a previous installation", async () => {
-  const { set } = await import("../mnm/improve.mjs");
+  const { set } = await import("../mnm/improve/improve.mjs");
   const row = { runId: "old", workflow: "mnm-swarm", status: "paused", updatedAt: new Date(NOW).toISOString() };
   note("old", { type: "start", runId: row.runId });
   set("problem", { state: "fixing", fix: { run: "old", id: row.runId } });
@@ -163,7 +163,7 @@ test("the server sets a paused run going again, says when, gives up honestly, an
 });
 
 test("the agent's chat hears of a stall once, and only when the run still stands still a while later", async () => {
-  const { STILL } = await import("../mnm/watch.mjs");
+  const { STILL } = await import("../mnm/contact/watch.mjs");
   const sent = [], row = (detail) => ({ runId: "eee", workflow: "mnm-swarm", status: "paused", detail, updatedAt: new Date(NOW).toISOString(), resumesAt: null, retired: true });
   let rows = [row("first")];
   note("eee", { type: "start", goal: "g", runId: "eee", wake: "chat-1" });

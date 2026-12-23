@@ -46,7 +46,7 @@ export function swarm(args) {
 }
 
 /** The swarm's own finder also reads the installed app, so T3 Code need not have been opened yet. */
-const t3Version = async () => (await import("../swarm/frontend.mjs")).findT3().version;
+const t3Version = async () => (await import("../swarm/app/frontend.mjs")).findT3().version;
 
 /**
  * The whole setup. `m` is what bin/mnm.mjs gives it: `cli`, how it is run, and `clean`, which takes away what the old research skill

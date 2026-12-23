@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { htmlReport } from "../mnm/reporthtml.mjs";
+import { htmlReport } from "../mnm/reports/reporthtml.mjs";
 
 test("htmlReport renders self-contained SVG visuals, phase timeline, agent cards, spend table, and escapes HTML", () => {
   const rep = {

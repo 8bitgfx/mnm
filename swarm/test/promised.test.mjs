@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { tempDir } from "./helpers.mjs";
-import { holdsTests, quotes, unpromised } from "../mnm/promised.mjs";
+import { holdsTests, quotes, unpromised } from "../mnm/checks/promised.mjs";
 
 test("a hidden test file stays only when it quotes words that were really promised", () => {
   const dir = tempDir("mnm-promised-"), at = path.join(dir, "tests/evil");

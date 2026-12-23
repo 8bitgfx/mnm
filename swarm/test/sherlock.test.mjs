@@ -1,9 +1,9 @@
 // Sherlock: when repairs go in circles somebody finds the cause, and a guess never passes for one.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { culprit, firstBroken, solved } from "../mnm/sherlock.mjs";
-import { own } from "../mnm/notes.mjs";
-import { add, fold, named, rowsOf } from "../mnm/observe.mjs";
+import { culprit, firstBroken, solved } from "../mnm/run/sherlock.mjs";
+import { own } from "../mnm/memory/notes.mjs";
+import { add, fold, named, rowsOf } from "../mnm/checks/observe.mjs";
 import { git, project, sized, swarm, write } from "./fake-swarm.mjs";
 import { folder, repo } from "./helpers.mjs";
 

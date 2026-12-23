@@ -1,11 +1,11 @@
 // What an older MnM found out (.mnm/memory.jsonl) is in the library too, and the Librarian sorts everything known into pages by subject.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { overview, read } from "../mnm/library.mjs";
-import * as N from "../mnm/notes.mjs";
-import { begins, keyOf } from "../mnm/reading.mjs";
-import { research } from "../mnm/research.mjs";
-import { keepTopics, numbered, subjects, unsorted } from "../mnm/topics.mjs";
+import { overview, read } from "../mnm/memory/library.mjs";
+import * as N from "../mnm/memory/notes.mjs";
+import { begins, keyOf } from "../mnm/memory/reading.mjs";
+import { research } from "../mnm/memory/research.mjs";
+import { keepTopics, numbered, subjects, unsorted } from "../mnm/memory/topics.mjs";
 import { project, script, sized, swarm, write } from "./fake-swarm.mjs";
 
 const line = (id, kind, text, more = {}) => ({ op: "add", id, timestamp_utc: `2026-01-01T00:00:${id.slice(-2)}Z`, kind, who: "builder", status: "active", text, ...more });

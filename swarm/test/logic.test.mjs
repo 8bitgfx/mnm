@@ -1,7 +1,7 @@
 // Aristotle: reasoning that doesn't hold is found although every fact is true, and nobody is bothered with gaps that aren't there.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { badSteps, clashes, contradictions } from "../mnm/logic.mjs";
+import { badSteps, clashes, contradictions } from "../mnm/checks/logic.mjs";
 import { sized, swarm } from "./fake-swarm.mjs";
 
 test("statements that deny each other or give other numbers are found, near misses are not", () => {

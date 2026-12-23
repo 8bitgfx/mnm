@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { asText, sureness } from "./src/Answer";
 import { formatLead, withLead } from "./src/lead";
 // @ts-expect-error plain JavaScript, without types
-import { formatLead as coreFormatLead, withLead as coreWithLead } from "../mnm/outcome.mjs";
+import { formatLead as coreFormatLead, withLead as coreWithLead } from "../mnm/reports/outcome.mjs";
 import { AWAY_MS, idle, QUIET_MS } from "./src/autoshow";
 import { modelName } from "./src/brands";
 import { activityOf, memoryLine, tokens } from "./src/activity";
@@ -14,7 +14,7 @@ import { milestones, progress } from "./src/milestones";
 import { notesOnce, recordOf } from "./src/record";
 import { jobCounts, openQuestions, reduceEvents } from "./src/reducer";
 // @ts-expect-error plain JavaScript, without types
-import { DEFAULTS, LEVELS as SWARM_LEVELS } from "../mnm/config.mjs";
+import { DEFAULTS, LEVELS as SWARM_LEVELS } from "../mnm/basics/config.mjs";
 import { ApiError } from "./src/api";
 import { endedEarly } from "./src/ended";
 import { whyNot, whyNotStarted } from "./src/failed";

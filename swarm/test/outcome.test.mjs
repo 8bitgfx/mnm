@@ -1,7 +1,7 @@
 // The failure-first headline: what failed, then the lead, how strong it is and the next check; never good news alone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { leadHeadline, withLead } from "../mnm/outcome.mjs";
+import { leadHeadline, withLead } from "../mnm/reports/outcome.mjs";
 
 const lead = { finding: "Pages load faster on phones", scope: "slow networks", effect: "30% quicker", strength: "suggestive", verifyNext: "repeat the test with 100 phones" };
 const named = { ...lead, failure: "Caching every page did not speed up loads" };

@@ -12,7 +12,7 @@ process.env.MNM_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-slots-"));
 process.env.MNM_CHECKS = "2";
 delete process.env.MNM_HEADROOM; // shard.mjs may switch these off for the other tests; here the real defaults count
 delete process.env.MNM_SLOT_COOLDOWN;
-const { budget, canAdmit, cooldownMs, headroomOn, inTurn, most, PATIENCE_MS, traffic, trafficLine } = await import("../mnm/slots.mjs");
+const { budget, canAdmit, cooldownMs, headroomOn, inTurn, most, PATIENCE_MS, traffic, trafficLine } = await import("../mnm/computer/slots.mjs");
 
 const GB = 1024 ** 3, dir = path.join(process.env.MNM_HOME, "slots"), lastFile = path.join(process.env.MNM_HOME, "slots.last");
 const plenty = { mem: () => ({ free: 60 * GB, total: 64 * GB }), cores: 16, every: 5 };
@@ -105,7 +105,7 @@ test("the next check starts only some time after the last, and a wrong clock doe
 });
 
 test("a check in another process counts, for the number and the cooldown", async () => {
-  const code = `const { inTurn } = await import(${JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, "../mnm/slots.mjs")).href)});
+  const code = `const { inTurn } = await import(${JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, "../mnm/computer/slots.mjs")).href)});
     await inTurn(() => new Promise((ok) => { console.log("in"); process.stdin.once("data", ok); })); process.exit();`;
   const other = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["pipe", "pipe", "inherit"] }), closed = new Promise((r) => other.on("close", r));
   try {

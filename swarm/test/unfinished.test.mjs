@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { readRecord } from "../mnm/scores.mjs";
-import { groups, onlyUnfinished } from "../mnm/unfinished.mjs";
+import { readRecord } from "../mnm/models/scores.mjs";
+import { groups, onlyUnfinished } from "../mnm/run/unfinished.mjs";
 import { git, script, sized, swarm, task, write } from "./fake-swarm.mjs";
 
 const add = "export const add = (a, b) => a + b;\n", late = (dir) => ({ worktree: dir, summary: "", blocked: "Time ran out during prototyping. The tests still have to be written." });

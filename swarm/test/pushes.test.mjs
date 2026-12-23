@@ -1,8 +1,8 @@
 // The questions that push: which there are, what the user may change, and that they cost no turn of their own.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkSettings, DEFAULTS } from "../mnm/config.mjs";
-import { MAX_PUSHES, PUSH_LENGTH, PUSHES, pushPoints } from "../mnm/pushes.mjs";
+import { checkSettings, DEFAULTS } from "../mnm/basics/config.mjs";
+import { MAX_PUSHES, PUSH_LENGTH, PUSHES, pushPoints } from "../mnm/agents/pushes.mjs";
 import { script, sized, swarm } from "./fake-swarm.mjs";
 
 test("the list is the standard one until the user changes it, and an empty one is off", () => {

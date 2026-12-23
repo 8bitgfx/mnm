@@ -3,18 +3,18 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { bayesianEarlyStop } from "../mnm/earlystop.mjs";
-import { paretoFronts, removeDominated, selectCandidate } from "../mnm/frontier.mjs";
-import { KNOBS, knobsIn, seeded, tuneKnobs } from "../mnm/knobs.mjs";
-import { gate, heldOut, holds, stagesOf } from "../mnm/measure.mjs";
-import { ParadigmTracker, Yield } from "../mnm/paradigm.mjs";
-import { staticCheck } from "../mnm/static.mjs";
+import { bayesianEarlyStop } from "../mnm/score/earlystop.mjs";
+import { paretoFronts, removeDominated, selectCandidate } from "../mnm/score/frontier.mjs";
+import { KNOBS, knobsIn, seeded, tuneKnobs } from "../mnm/score/knobs.mjs";
+import { gate, heldOut, holds, stagesOf } from "../mnm/score/measure.mjs";
+import { ParadigmTracker, Yield } from "../mnm/score/paradigm.mjs";
+import { staticCheck } from "../mnm/score/static.mjs";
 import { tempDir } from "./helpers.mjs";
 
 process.env.MNM_PRESENCE = "here";
 globalThis.Effect ??= { fn: (f) => f };
 globalThis.Schema ??= new Proxy(() => {}, { get: () => () => ({}) });
-const { aim, effort, gainOf, gapsOf } = await import("../mnm/climb.mjs");
+const { aim, effort, gainOf, gapsOf } = await import("../mnm/score/climb.mjs");
 
 /** A ruler over answer.json { case: score }, that writes down which cases it ran. */
 const RULER = `import fs from "node:fs";

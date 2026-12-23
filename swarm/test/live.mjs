@@ -7,9 +7,9 @@ import http from "node:http";
 import path from "node:path";
 import { install } from "./fake-t3.mjs";
 import { project, script, tmp } from "./fake-swarm.mjs";
-import { runName } from "../mnm/plan.mjs";
-import { runFile } from "../mnm/runs.mjs";
-import { startServer } from "../server.mjs";
+import { runName } from "../mnm/run/plan.mjs";
+import { runFile } from "../mnm/run/runs.mjs";
+import { startServer } from "../app/server.mjs";
 
 process.env.T3CODE_HOME = path.join(tmp, "t3");
 process.env.MNM_CONFIG = path.join(process.env.MNM_HOME, "config.json"); // the vault goes by this one

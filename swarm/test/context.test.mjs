@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { contextView, discover, LOCKED, resolveContext, swarmUsage } from "../mnm/context.mjs";
+import { contextView, discover, LOCKED, resolveContext, swarmUsage } from "../mnm/computer/context.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "mnm-ctx-"));
 

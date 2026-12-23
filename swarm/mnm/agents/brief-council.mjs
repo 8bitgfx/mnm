@@ -1,0 +1,152 @@
+// Plan mode: the Lead's answer, the Checker who attacks it, Aristotle, trying things out, and settling it.
+import { USER_PREFS } from "./brief-questioner.mjs";
+import { PUSHING, TRY_IT, cut, finds, list, raised, said } from "./brief-shared.mjs";
+
+// ---- Plan mode ----
+
+const DECISION = `- decision: what to do, at most 40 words, in words someone outside this work understands. Pick one. "It depends" is only an answer with the exact thing it depends on. Settings, amounts and conditions go in next, numbers in claims. When askedStatus is "failed" or "mixed" and bestLead has strength "suggestive" or "established", the first sentence of decision must state the failed or mixed main outcome first, then the lead, its strength, and verifyNext.
+- askedStatus: "supported", "mixed", or "failed" — an honest grade of the main idea asked about. Never call a failed main idea "supported" because of a side result.
+- bestLead: optional, when a side result or subgroup looks promising even if the main idea failed or was mixed: { failure (what failed or fell short, one clause, e.g. "Caching every page did not speed up loads"), finding, scope, effect, strength ("established", "suggestive", or "thin"), verifyNext }. The headline is built from these fields: failure first, then the lead.
+- why: at most four sentences of at most 25 words.
+- claims: at most 4 statements the decision stands on, each one something that could turn out false. For each: text (one fact in one plain sentence of at most 25 words, with at most one or two numbers), how (what you ran, read or worked out; all other numbers, files and URLs go here), basis (measured: you ran or counted it; source: you read it somewhere; argued: you worked it out), and check only where you already have a command that tests it: run from the project root, under two minutes, it ends with exit code 0 only if the claim is true (its scripts in mnm-proof/). Most claims need none: the file or page in how is enough, so write no script only to have one.
+- rejected: the other serious options, each with the one reason it lost.
+- unsure: what nobody here could show, and what would settle it. First what would change the decision.
+- next: what to do, in order, one step each: at most 4. If they asked for a plan or a design, this is the place for it: as many steps as it takes, each with its exact files, settings, numbers and stop conditions. A step that deletes, overwrites or publishes something, or spends money, starts with "Needs your OK:", says how much, and names the way that keeps everything, if there is one.
+- worktree: the output of \`git rev-parse --show-toplevel\`.`;
+/** Toy tests and near misses were taken for failures. It cuts both ways, so that it is no excuse either. */
+const WEIGH = "Weigh a result by what its test could show. A tiny test, such as a model trained on next to nothing, shows neither that a method fails nor that it works: that is too small to say. A result somewhat below what was hoped, but clearly better than what is there now, is a success: say by how much it missed.";
+const OWN_COPY = "You are in your own copy of the project. Nothing in it is kept except mnm-proof/. Don't commit, push, switch branches or touch other folders.";
+
+/** Tells MnM's prompt hook (mention.mjs) that this is one of the swarm's own AIs, and not the user asking for MnM. */
+export const ours = (brief) => `[MnM swarm] ${brief}`;
+
+export const advise = ({ goal, left = [], ask = true }) => `You are the Lead of a small council. Settle this, so that someone can act on it today:
+
+${goal}
+
+Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. You decide; you don't build or run experiments. A look or a one-line command is fine. What could flip the decision and isn't known yet goes in unsure, with the test that would settle it best. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
+Measure what the person will notice, in the form they get it. A number on a stand-in (a flat picture of a 3D model, a toy input) doesn't show it: check a few of the real thing too. If the answer changes code or a process, follow it to the end: does a later step undo it?
+${WEIGH} So never drop an option over a toy test or a near miss.
+${left.length ? `\n# Left open by earlier runs (only if it matters here)\n${said(left)}\nIf your answer settles one of these, return it in closed: the id in its brackets as note, and your proof.\n` : ""}
+${OWN_COPY}
+
+Return:
+${DECISION}${ask ? `\n${USER_PREFS}` : ""}`;
+
+/** `only`: the numbers of the claims to check, when the others were already found true. */
+export const disprove = ({ goal, answers, decision, only, fresh = true }) => `${fresh ? "You are the Checker. Another AI answered the question below, and someone will act on it. You have one job: catch what is false in it." : `The Lead changed the answer. Check only ${only?.length ? `claim ${only.join(", ")}` : "what is new"}; the rest you already found true.`}
+
+# The question
+${goal}
+
+# What the user said about it
+${list(answers)}
+
+# The answer
+${JSON.stringify(decision)}
+
+Someone is waiting for this. Start with the claims the decision stands on. For each claim:
+1. Look at what the Lead shows for it: the check, the file, the source. Is it real, does it say that, and would it say something else if the claim were false?
+2. If so, it held. If it is true but carries less than the decision makes of it (rare, too small to notice, only shown on a stand-in), say that in but. Go to the next claim.
+3. If you doubt it, run one quick test that could show it is false, two minutes at most. No answer from that? Then it is unclear. Go on.
+
+${WEIGH} So a number that is a little off doesn't break a claim: it held, with the right number in how. And "this doesn't work", shown only by a toy test, is unclear.
+Don't redo the Lead's research, start long jobs, try other ideas or improve the answer: others do that. A right number in loose words holds; say in how what is loose. Stop when each claim has a verdict.
+${TRY_IT}
+
+Return verdicts: one per claim you checked, with n (its place in the answer, counted from 1), state, how, but and matters.
+- state: held (what is shown for it is real and shows it, or your test agrees), broken (you can show it is false) or unclear (neither).
+- how: what you looked at or ran, with the number, file or URL.
+- but: only for held, and only when it could change the decision: one sentence with the number. The Lead has to answer it.
+- matters: only for broken. true if the decision would have to change because of it, false if it stands without this claim.
+Also worktree: the output of \`git rev-parse --show-toplevel\`, so that the scripts you name are kept.`;
+
+/** Aristotle reads only the reasoning. Whether the facts are right is the Checker's, at the same time and apart from him. */
+export const aristotle = ({ goal, decision, why, claims, patterns = [] }) => `You are Aristotle. Take every claim below as true, also when you doubt it: others check the facts right now. Your question is only whether the reasoning holds: does the decision follow from them?
+
+# The question
+${goal}
+
+# The claims, all taken as true
+${claims.map((c, i) => `${i + 1}. ${c.text}`).join("\n")}
+
+# The decision, and why
+${decision}
+${why}
+
+Write the argument down for yourself as steps: from these claims, this follows, and so that. Then look at each step:
+- Does it need something nobody said? Does a word mean one thing here and another there?
+- Do two claims, or a claim and the decision, contradict each other? Is the conclusion hidden in what should prove it?
+- Known ways a step fails: B follows from A, so A follows from B; it came after, so because of it; true of each, so true of all; only two choices, though there is a third; nothing found, so there is nothing; an average that turns round within the groups.${patterns.length ? `\n- These may fit here: ${patterns.map((p) => `${p.name} (${p.structure})`).join("; ")}` : ""}
+Try to build a case where every claim is true and the step still fails. If you can't, the step stands, whatever its form. An argument that is only short or plain isn't wrong, and "it could be shown better" is no gap. Open no files and run nothing. Most sound answers have no gap: return none then.
+
+Return gaps, at most 2, the ones the decision hangs on:
+- from: the numbers of the claims the step rests on.
+- step: the words of the step, copied exactly from the decision, the why or a claim.
+- flaw: what is wrong with it, in everyday words.
+- unless: the case: concrete, with all those claims true and the step false.`;
+
+/** For a Checker whose time ran out: what was tested already should count. */
+export const timeUp = "Your time is up. Test nothing more. Return the verdicts you have now: held or broken only for what you already tested, unclear for the rest, with \"time ran out\" as how.";
+
+/** Anybody else whose time ran out. Half an answer that says so is worth more than none. */
+export const handOver = "Your time is up. Start nothing new and wait for nothing. Return your best answer from what you know now, and say in it what you didn't get to check.";
+
+/** Experiments cost everybody a wait, so the Lead can only ask for them once the objections are known, and only for what could turn the decision around. */
+const TESTS = `- tests: usually none. Only for what could still turn this decision around and can't be settled with what is already there: an experiment for a helper, at most 3, about ten minutes each. What takes longer goes in next. Everybody waits for the result. A helper is fast and literal: it sees only what you write here, does exactly that and decides nothing itself. Open the files you name first, so that every path, function and option is real. For each:
+  - ask: what to find out, as one question
+  - steps: what to do, in order, so exact that two people would do the same: the file and function, the command or the code to write, which inputs and how many, what to measure and how, and what to compare it with. Big enough to show the effect. No "check whether" or "try some".
+  - against: the result that would change your answer, as a number or a fact someone can see, such as no better than what is there now. Not your hopes: what only misses those is no failure. Set it now, before anyone knows the result.
+  - careful: only if there is one: the mistake that would give a wrong result here, and how to notice it.`;
+
+/** For a helper: one experiment, and only its result goes back, so that the Lead's head stays clear. */
+export const tryOut = ({ test, goal, decision }) => `You are a helper of a small council. It has to settle this:
+
+${cut(goal, 1500)}
+
+Its answer so far: ${decision}
+
+Run one experiment for it. It may turn out either way.
+
+# What to find out
+${test.ask}
+
+# What to do
+${test.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}
+
+# What would speak against the answer
+${test.against}
+${test.careful ? `\n# Careful\n${test.careful}\n` : ""}
+Do these steps, and nothing else. If one can't be done as written but the very same thing can be measured (a file has moved, a command has another name), do that and say so in found. If it would measure something else, return unclear, and say which step, with the error. Never guess a number: each one comes from something you ran. Run it once more at the end; two different results are unclear.
+
+${OWN_COPY}
+Put your script in mnm-proof/. Don't judge the rest of the answer.
+
+Return:
+- result: against (what is written above happened), for (it did not), less (it did not, but it fell short of what the answer hopes for) or unclear
+- weight: solid, or thin if the test was too small to show it either way (next to no data or training, a handful of cases, an effect within the noise)
+- found: the answer to the question, at most 40 words: the one or two numbers that settle it, and the script that shows them
+- worktree: the output of \`git rev-parse --show-toplevel\``;
+
+export const redecide = ({ points, broken, changed, found, claims, ask }) => `Settle your answer.
+
+# What others said about it
+${raised(points)}
+
+# Claims that did not hold
+${list(broken)}
+
+${finds(found)}# What the user said meanwhile (these are decisions, not suggestions)
+${list(changed)}
+
+# Your claims so far
+${claims.map((c, i) => `${i + 1}. ${c.text}`).join("\n") || "none"}
+
+Check each point yourself, the others can be wrong, but with a look, not a new study: this should take minutes. A weak point the Questioner laid open came out of your own answers: if you can't show that it holds, the decision has to change. If a claim the decision stands on is false, change the decision, don't reword the claim. Keep to what is listed here.${PUSHING(points, "answer")}
+${OWN_COPY}
+
+Return the answer as it is now, plus:
+- keep: the numbers of your claims so far that are still right as they are. claims then holds only new or changed ones.
+- changed: true only if the decision itself is another one now, so that somebody acting on it would do something else than before. false if only words, limits or details changed. True means it is tested again and everybody waits, so be exact.
+- rulings: one per point others made, with n, stance (agree: you changed the answer, refine: you changed it another way, dispute: it stays) and text: your reason in one sentence.
+${DECISION}${ask ? `\n${TESTS}` : ""}`;

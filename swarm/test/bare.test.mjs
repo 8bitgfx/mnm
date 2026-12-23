@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { bareFiles as filesOf } from "../mnm/bare.mjs";
+import { bareFiles as filesOf } from "../mnm/agents/bare.mjs";
 
 /** A made-up user with something in every program. */
 function user(t) {

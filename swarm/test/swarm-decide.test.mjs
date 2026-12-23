@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { all as notesOf } from "../mnm/notes.mjs";
-import { claimKey, evidenceRev, recall } from "../mnm/evidence.mjs";
-import { told } from "../mnm/talk.mjs";
-import { note } from "../mnm/runs.mjs";
+import { all as notesOf } from "../mnm/memory/notes.mjs";
+import { claimKey, evidenceRev, recall } from "../mnm/checks/evidence.mjs";
+import { told } from "../mnm/contact/talk.mjs";
+import { note } from "../mnm/run/runs.mjs";
 import { git, project, sized, swarm, write } from "./fake-swarm.mjs";
 
 const claim = (text, check) => ({ text, how: "ran it", ...(check && { check }) });
@@ -292,7 +292,7 @@ test("evidence invalidation: changed check, method, or worktree revision invalid
 });
 
 test("a check that passed runs again once the code it imports has changed", async () => {
-  const { prove } = await import("../mnm/decide.mjs"); // needs what fake-swarm.mjs sets up
+  const { prove } = await import("../mnm/run/decide.mjs"); // needs what fake-swarm.mjs sets up
   const root = project(), dir = `${root}-lead`, keep = `${root}-proof`;
   git(root, "worktree", "add", "-q", "--detach", dir);
   write(dir, "src/area.mjs", "export const area = (w, h) => w * h;\n");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contractOf, order, runName, short } from "../mnm/plan.mjs";
+import { contractOf, order, runName, short } from "../mnm/run/plan.mjs";
 
 const task = (id, ...needs) => ({ id, needs });
 

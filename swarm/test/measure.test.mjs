@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { beats, uncertainty } from "../mnm/measure.mjs";
+import { beats, uncertainty } from "../mnm/score/measure.mjs";
 
 test("uncertainty computes mean, SE, and Student-t confidence interval", () => {
   const u = uncertainty([10, 12, 14]);

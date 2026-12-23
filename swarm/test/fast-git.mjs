@@ -508,7 +508,7 @@ COMMANDS.config = (r, a) => {
 };
 /** What the real git answers to "which setting is this" stays true while the files with settings are the same. A key for that, or null. */
 export function sameAnswer(all, cwd) {
-  const args = all.slice(0, 2).join(" ") === "-c maintenance.auto=false" ? all.slice(2) : all; // mnm/shell.mjs says that each time
+  const args = all.slice(0, 2).join(" ") === "-c maintenance.auto=false" ? all.slice(2) : all; // mnm/basics/shell.mjs says that each time
   if (args[0] !== "config" || !/^--get/.test(args[1] === "--global" ? args[2] : args[1] ?? "")) return null;
   let own = "";
   try { own = at(cwd).config; } catch (e) { if (e !== REAL || args[1] !== "--global") return null; }

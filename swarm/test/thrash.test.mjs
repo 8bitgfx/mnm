@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { detectLoop, failCountOf, snapshot } from "../mnm/thrash.mjs";
+import { detectLoop, failCountOf, snapshot } from "../mnm/run/thrash.mjs";
 
 test("detectLoop catches repeated failures, A -> B -> A oscillation, and worsening streaks", () => {
   assert.equal(detectLoop([{ same: "a", failCount: 1 }]).stop, false);

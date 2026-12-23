@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { browser, open } from "./browser.mjs";
 import { folder } from "./helpers.mjs";
-import { startServer } from "../server.mjs";
+import { startServer } from "../app/server.mjs";
 
 test("a waiting panel goes in when the user pauses in T3 Code, not while they type, and never from a browser tab", { skip: browser() ? false : "no Edge or Chrome here", timeout: 120000 }, async (t) => {
   const t3code = folder({ "apps/web/dist/index.html": "old" }), index = path.join(t3code, "apps/web/dist/index.html");

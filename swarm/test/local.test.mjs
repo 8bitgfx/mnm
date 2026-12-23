@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
 import { after, test } from "node:test";
-import { localProviders } from "../mnm/local.mjs";
-import { priceOf } from "../mnm/spend.mjs";
-import { runOptions } from "../server.mjs";
+import { localProviders } from "../mnm/models/local.mjs";
+import { priceOf } from "../mnm/reports/spend.mjs";
+import { runOptions } from "../app/server.mjs";
 import { swarm, write } from "./fake-swarm.mjs";
 import { folder } from "./helpers.mjs";
 

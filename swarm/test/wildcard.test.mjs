@@ -6,7 +6,7 @@ import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { startServer } from "../server.mjs";
+import { startServer } from "../app/server.mjs";
 import { localFetch, project, script, sized, swarm, write } from "./fake-swarm.mjs";
 
 const claim = (text) => ({ text, how: "checked", basis: "measured" });
@@ -107,7 +107,7 @@ test("a finished build gets an idea for the next version, and stays as it is", a
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.match(out.notes.join("\n"), /An idea for the next version, from the Wildcard: Sort the numbers once/);
   assert.equal(names.filter((x) => x.startsWith("1-core")).length, 1);
-  const { own } = await import("../mnm/notes.mjs");
+  const { own } = await import("../mnm/memory/notes.mjs");
   assert.ok(own(dir).some((n) => n.by === "the Wildcard" && /search by halves/.test(n.text)), "later runs know it too");
 });
 

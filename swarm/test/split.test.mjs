@@ -4,8 +4,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { runChecks, tally } from "../mnm/gates.mjs";
-import { door, sideBySide } from "../mnm/split.mjs";
+import { runChecks, tally } from "../mnm/checks/gates.mjs";
+import { door, sideBySide } from "../mnm/checks/split.mjs";
 import { folder, repo } from "./helpers.mjs";
 
 process.env.MNM_HOME = folder({});

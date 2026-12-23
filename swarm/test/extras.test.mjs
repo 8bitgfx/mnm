@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { checkExtras, ensureFastsh, ensureWorkmaxxing, parseSha256Sums, registerFastshMcp, verifySha256 } from "../mnm/extras.mjs";
-import { WORKMAXXING, WORKMAXXING_QUESTION } from "../mnm/workmaxxing.mjs";
+import { checkExtras, ensureFastsh, ensureWorkmaxxing, parseSha256Sums, registerFastshMcp, verifySha256 } from "../mnm/computer/extras.mjs";
+import { WORKMAXXING, WORKMAXXING_QUESTION } from "../mnm/agents/workmaxxing.mjs";
 
 test("WORKMAXXING contains the concise direct-engineering rules without bloating context", () => {
   assert.match(WORKMAXXING, /Only AIs and code read you/);

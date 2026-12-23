@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { all as notesOf } from "../mnm/notes.mjs";
+import { all as notesOf } from "../mnm/memory/notes.mjs";
 import { git, lastRun, project, script, sized, swarm, task, write } from "./fake-swarm.mjs";
 
 test("a small job: one Checker from the tests to the review, CI added, the user's branch left alone, every event in the contract", async () => {

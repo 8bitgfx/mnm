@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { outfit, PROMPT, SETTINGS } from "../mnm/outfit.mjs";
-import { collect, dressed, undressed } from "../mnm/repo.mjs";
+import { outfit, PROMPT, SETTINGS } from "../mnm/agents/outfit.mjs";
+import { collect, dressed, undressed } from "../mnm/run/repo.mjs";
 import { git, project, tmp, write } from "./fake-swarm.mjs";
 
 const ITEMS = [["mcp", "t3-code", "on"], ["mcp", "fastsh", "on"], ["mcp", "meshy", "demand"], ["mcp", "roblox-studio", "off"], ["plugin", "drip@x", "off"], ["skill", "mnm-swarm", "on"], ["skill", "apple-design", "off"]]
@@ -67,7 +67,7 @@ test("a settings file the project has itself is left alone", async () => {
 });
 
 test("every file of a setup is in the note that says it isn't the project's", async () => {
-  const { setupNote } = await import("../mnm/outfit.mjs");
+  const { setupNote } = await import("../mnm/agents/outfit.mjs");
   for (const driver of ["claudeAgent", "codex", "opencode"]) for (const f of Object.keys(outfit([], { who: "Lead", driver, text: "x", brief: "y" }))) assert.ok(setupNote(driver).includes(f), `${driver}: ${f}`);
   assert.match(setupNote("antigravity"), /_agents\//);
   assert.equal(setupNote("cursor"), "", "nothing is put there for a program MnM can't dress");

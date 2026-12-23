@@ -43,9 +43,9 @@ The full panel is built in the background for about 10 minutes; the quick one wo
 | the swarm or `bin/` | While you work `npm run test:near`: the tests that name what you changed, 10 to 25 s (first time: `npm ci` in `swarm/`). When done `npm run test:changed` once, in the background: all it can touch, at most about 80 s; what passed with the same files is skipped. After a fix only what failed: `npm run test:files -- --failed` |
 | `swarm/panel/` | `npm run build:panel`, and commit `swarm/panel.html` (first time: `npm ci --ignore-scripts` in `swarm/panel/`) |
 
-- Nothing to install at run time: `bin/mnm.mjs` is **Node 18+ built-ins only**, `swarm/` outside the panel **Node 22+ built-ins only**, and its one Python file, `swarm/mnm/vault.py`, **Python 3.9+ standard library only**.
+- Nothing to install at run time: `bin/mnm.mjs` is **Node 18+ built-ins only**, `swarm/` outside the panel **Node 22+ built-ins only**, and its one Python file, `swarm/mnm/basics/vault.py`, **Python 3.9+ standard library only**.
 - "You're smarter than the system I've built. Don't preserve it out of politeness." If a rule, a step or a role makes the work worse, slower or dearer, change it and show with a test or numbers that it is better. Only the Questioner's method stays.
-- One job per file, with a line on top saying what it is for. Look for an existing helper before writing one (`node swarm/mnm/kit.mjs find <words>`).
+- One job per file, with a line on top saying what it is for. Look for an existing helper before writing one (`node swarm/mnm/kit/kit.mjs find <words>`).
 - A bug fix comes with a test that fails without it. A prompt change doesn't need a real AI run; tests use stand-ins.
 - Prompts are short on purpose: `swarm/SKILL.md` under 5.5 KB; detail goes in `swarm/BUILD.md` or `docs/`.
 - The Questioner works like Socrates. Never trim or soften his method to save space.

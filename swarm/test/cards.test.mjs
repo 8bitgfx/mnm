@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { LEAN } from "../mnm/lean.mjs";
+import { LEAN } from "../mnm/agents/lean.mjs";
 import { project, script, sized, swarm, write, git, tmp, lastRun } from "./fake-swarm.mjs";
-import { card, forJob, forPlan, keep, wanted } from "../mnm/cards.mjs";
-import * as C from "../mnm/contract.mjs";
-import { blobs } from "../mnm/repo.mjs";
+import { card, forJob, forPlan, keep, wanted } from "../mnm/memory/cards.mjs";
+import * as C from "../mnm/agents/contract.mjs";
+import { blobs } from "../mnm/run/repo.mjs";
 
 const LONG = `// Adds up\nexport function addUp(a, b) {\n  return a + b;\n}\nexport const LIMIT = 3;\n${"// filler line\n".repeat(700)}`;
 const commit = (d) => { git(d, "add", "-A"); git(d, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "more"); };
@@ -50,7 +50,7 @@ test("parts about files with the same name go by the folder, so nobody gets ever
 });
 
 test("builders get every rule of Ponytail, without what is for a person at a keyboard", () => {
-  const original = fs.readFileSync(path.join(import.meta.dirname, "../mnm/ponytail.md"), "utf8").replace(/\r/g, "");
+  const original = fs.readFileSync(path.join(import.meta.dirname, "../mnm/agents/ponytail.md"), "utf8").replace(/\r/g, "");
   const rules = original.slice(original.indexOf("## Before you write"), original.indexOf("## Levels")).trim();
   assert.ok(rules.length > 2000 && LEAN.includes(rules));
   assert.doesNotMatch(LEAN, /ponytail lite|stop ponytail|End your reply|ultra/);

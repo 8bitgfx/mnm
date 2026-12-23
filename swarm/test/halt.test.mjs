@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { runChecks } from "../mnm/gates.mjs";
-import { once } from "../mnm/runs.mjs";
-import { sh } from "../mnm/shell.mjs";
-import { inTurn } from "../mnm/slots.mjs";
+import { runChecks } from "../mnm/checks/gates.mjs";
+import { once } from "../mnm/run/runs.mjs";
+import { sh } from "../mnm/basics/shell.mjs";
+import { inTurn } from "../mnm/computer/slots.mjs";
 import { folder, repo } from "./helpers.mjs";
 
 const sql = await import("node:sqlite").catch(() => null), skip = sql ? false : "this Node has no SQLite";

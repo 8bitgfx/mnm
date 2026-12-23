@@ -3,29 +3,29 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { NOTES_MOST, TOLD_MOST } from "./mnm/briefs.mjs";
-import { goOn } from "./mnm/carry.mjs";
-import { home, LEVELS, loadConfig, MNM, t3Home, withLevel } from "./mnm/config.mjs";
-import { filesIn } from "./mnm/files.mjs";
-import * as F from "./mnm/follow.mjs";
-import * as N from "./mnm/notes.mjs";
-import { awake } from "./mnm/local.mjs";
-import { readModels } from "./mnm/providers.mjs";
-import { kindOf, menu, rank, reason } from "./mnm/router.mjs";
-import { addRule, removeRule, rules as standing, USER } from "./mnm/rules.mjs";
-import { inT3, launch } from "./mnm/launch.mjs";
-import { startable } from "./mnm/repo.mjs";
-import { runFile } from "./mnm/runs.mjs";
-import { FOLDER, setSharing, share, sharing } from "./mnm/share.mjs";
-import { benchmarksAt, credits, loadBenchmarks, readRecord } from "./mnm/scores.mjs";
-import * as shortlist from "./mnm/shortlist.mjs";
-import { spawnDetached } from "./mnm/service.mjs";
-import { t3, t3Async } from "./mnm/t3.mjs";
-import { answer, people, tell } from "./mnm/talk.mjs";
-import { place } from "./mnm/versions.mjs";
-import { fit } from "./mnm/fit.mjs";
-import { inWords, tuned, untune } from "./mnm/tune.mjs";
-import { seen } from "./mnm/wake.mjs";
+import { NOTES_MOST, TOLD_MOST } from "./mnm/agents/briefs.mjs";
+import { goOn } from "./mnm/contact/carry.mjs";
+import { home, LEVELS, loadConfig, MNM, t3Home, withLevel } from "./mnm/basics/config.mjs";
+import { filesIn } from "./mnm/basics/files.mjs";
+import * as F from "./mnm/contact/follow.mjs";
+import * as N from "./mnm/memory/notes.mjs";
+import { awake } from "./mnm/models/local.mjs";
+import { readModels } from "./mnm/models/providers.mjs";
+import { kindOf, menu, rank, reason } from "./mnm/models/router.mjs";
+import { addRule, removeRule, rules as standing, USER } from "./mnm/memory/rules.mjs";
+import { inT3, launch } from "./mnm/contact/launch.mjs";
+import { startable } from "./mnm/run/repo.mjs";
+import { runFile } from "./mnm/run/runs.mjs";
+import { FOLDER, setSharing, share, sharing } from "./mnm/memory/share.mjs";
+import { benchmarksAt, credits, loadBenchmarks, readRecord } from "./mnm/models/scores.mjs";
+import * as shortlist from "./mnm/models/shortlist.mjs";
+import { spawnDetached } from "./mnm/computer/service.mjs";
+import { t3, t3Async } from "./mnm/basics/t3.mjs";
+import { answer, people, tell } from "./mnm/contact/talk.mjs";
+import { place } from "./mnm/computer/versions.mjs";
+import { fit } from "./mnm/run/fit.mjs";
+import { inWords, tuned, untune } from "./mnm/run/tune.mjs";
+import { seen } from "./mnm/contact/wake.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.T3CODE_WORKFLOWS || path.join(t3Home(), "workflows");
@@ -45,7 +45,7 @@ async function install() {
 }
 
 async function uninstall() {
-  await (await import("./setup.mjs")).remove(DIR);
+  await (await import("./app/setup.mjs")).remove(DIR);
   console.log(`MNM SWARM REMOVED. Your settings and runs are still in ${home()}.\nIn T3 Code, switch off View > Use Custom Frontend to get its own window back.`);
 }
 
@@ -116,7 +116,7 @@ async function start(args, mode) {
   if (level && !Object.hasOwn(LEVELS, level)) throw new Error(`--reasoning takes ${Object.keys(LEVELS).join(", ")}`);
   const picked = Object.assign({}, mode && { mode }, ...off.map((x) => PARTS[x]), only && { only: commas(only) }, size && { size }, level && { effort: LEVELS[level] }, away && { away }, straight && { straight },
     without && { off: [...loadConfig().off, ...commas(without)] });
-  const options = Object.keys(picked).length ? await (await import("./server.mjs")).runOptions(picked) : undefined;
+  const options = Object.keys(picked).length ? await (await import("./app/server.mjs")).runOptions(picked) : undefined;
   const goal = args.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
   if (!goal) throw new Error(`Say what you want: ${MNM} ask "<question>" | build "<goal>" [--project <folder>]`);
   await startable(project).catch((e) => { throw new Error(`Nothing was started. ${project}: ${e.message}${named ? "" : " Name it with --project <folder>."}`); });
@@ -126,7 +126,7 @@ async function start(args, mode) {
 
 /** Is one thing true? Answered here and now, without a run (check.mjs). */
 async function check(args) {
-  const C = await import("./mnm/check.mjs"), file = take(args, "--notes"), each = take(args, "--each"), root = path.resolve(take(args, "--project") ?? ".");
+  const C = await import("./mnm/checks/check.mjs"), file = take(args, "--notes"), each = take(args, "--each"), root = path.resolve(take(args, "--project") ?? ".");
   const only = take(args, "--models"), without = take(args, "--without"), off = take(args, "--off"), json = flag(args, "--json");
   if (off && off !== "free") throw new Error("Nothing was checked. check only knows --off free");
   const at = args.indexOf("--diff"), next = args[at + 1];
@@ -167,7 +167,7 @@ async function goOnWith(args) {
   if (!id) throw new Error(`${MNM} continue <run> "<what's new>" [--notes <file>]`);
   const from = F.findRun(id), what = words.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
   const { options, ...input } = goOn(from, { what, notes: more });
-  const ok = await (await import("./server.mjs")).runOptions(options);
+  const ok = await (await import("./app/server.mjs")).runOptions(options);
   const thread = process.env.T3CODE_THREAD_ID ?? input.thread;
   const { run, added } = await launch({ ...input, options: ok, from: byUser() ? "user" : "agent", ...(wake && { wake }), ...(thread && { thread }) });
   await started(run, { added, wake, waits, notes: input.notes, from });
@@ -184,7 +184,7 @@ async function known(id) {
 const show = (how) => async ([id]) => { const r = await known(id); console.log(r.says ?? await how(r.run)); };
 /** What a run used, in one line, or with a line for each AI. */
 async function used(run, full) {
-  const { spend, inWords, line } = await import("./mnm/spend.mjs"), s = await spend(run);
+  const { spend, inWords, line } = await import("./mnm/reports/spend.mjs"), s = await spend(run);
   return s?.agents.length ? `\nUsed: ${inWords(s)}\n${full ? s.models.map((m) => `- ${line(m)}\n`).join("") : ""}` : "";
 }
 
@@ -256,7 +256,7 @@ function tuning(args) {
 
 /** What runs in a project, what is odd and what each command should take. The agents act on it with `kit state`. */
 async function state(args) {
-  const S = await import("./mnm/state.mjs"), id = args.find((a) => /^(?:p\d+|[0-9a-f]{6})$/.test(a) && !fs.existsSync(a)), root = rootOf(args.find((a) => a !== id && fs.existsSync(a)));
+  const S = await import("./mnm/kit/state.mjs"), id = args.find((a) => /^(?:p\d+|[0-9a-f]{6})$/.test(a) && !fs.existsSync(a)), root = rootOf(args.find((a) => a !== id && fs.existsSync(a)));
   const at = F.latest(root);
   console.log(await S.state(root, id ? [id] : [], { run: at, events: at ? F.look(at).events : [] }));
 }
@@ -295,7 +295,7 @@ async function bench(args) {
   if (!Number.isInteger(limit) || limit < 1) throw new Error("--last takes how many runs, such as 20");
   const typo = args.find((a) => a.startsWith("-"));
   if (typo) throw new Error(`There is no option ${typo}. See: ${MNM} --help`);
-  const B = await import("./mnm/bench.mjs"), { spend } = await import("./mnm/spend.mjs");
+  const B = await import("./mnm/reports/bench.mjs"), { spend } = await import("./mnm/reports/spend.mjs");
   const { ids, ...report } = B.analyze({ limit, ...(args[0] && { project: rootOf(args[0]) }) });
   const tokens = await B.tokensByRole(ids, spend);
   console.log(json ? JSON.stringify({ holds: "counts, times and model names. No goals, code or folders.", ...report, tokens }, null, 2) : B.formatReport(report, tokens));
@@ -306,19 +306,19 @@ async function ui(args) {
   const at = args.indexOf("--port");
   const port = Number(at >= 0 ? args[at + 1] : 47821);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("--port needs a number from 1 to 65535");
-  const { healthy, retire, startServer } = await import("./server.mjs");
+  const { healthy, retire, startServer } = await import("./app/server.mjs");
   const url = `http://127.0.0.1:${port}`;
   if (!(await retire(port))) throw new Error(`An older panel server is still running on ${url}. Stop it (or restart the computer), then run this again.`);
   if (await healthy(port)) return console.log(`MNM SWARM PANEL SERVER ALREADY RUNNING (${url})`);
   if (args.includes("--background")) {
     fs.mkdirSync(home(), { recursive: true });
     const file = path.join(home(), "server.log"); // says why, if it ever stops
-    spawnDetached(process.execPath, [fileURLToPath(new URL("./server.mjs", import.meta.url)), "--port", String(port)], { cwd: home(), log: file });
+    spawnDetached(process.execPath, [fileURLToPath(new URL("./app/server.mjs", import.meta.url)), "--port", String(port)], { cwd: home(), log: file });
     for (let i = 0; i < 30; i++) {
       if (await healthy(port)) {
         console.log(`MNM SWARM PANEL SERVER STARTED (${url})`);
         // T3 Code has only just opened, so this is the moment for a panel that an update left ready.
-        const U = await import("./update.mjs");
+        const U = await import("./app/update.mjs");
         if (!U.updating()) U.showPanel();
         return;
       }
@@ -331,7 +331,7 @@ async function ui(args) {
 }
 
 async function tools() {
-  const { tools, missing, extras } = await (await import("./mnm/tools.mjs")).getTools();
+  const { tools, missing, extras } = await (await import("./mnm/computer/tools.mjs")).getTools();
   console.log(`MNM SWARM TOOLS READY: ${tools.map((t) => t.name).join(", ") || "none"}`);
   if (missing.length) console.log(`Could not run here: ${missing.join(", ")}`);
   if (extras?.workmaxxing) console.log(`Workmaxxing: ${extras.workmaxxing.note}`);
@@ -340,14 +340,14 @@ async function tools() {
 
 const COMMANDS = {
   async setup(args) {
-    const s = await import("./setup.mjs");
+    const s = await import("./app/setup.mjs");
     await s.setup(args, { install });
     if (!args.includes("--no-steps") && !process.env.MNM_UPDATE) await s.steps({ wait: !!process.stdout.isTTY });
   },
-  async steps(args) { if (!(await (await import("./setup.mjs")).steps({ wait: args.includes("--wait") })) && args.includes("--wait")) process.exitCode = 1; },
-  finish: async () => { await (await import("./setup.mjs")).finish(); },
-  doctor: async () => (await import("./doctor.mjs")).report(),
-  update: async (args) => (await import("./update.mjs")).update(args),
+  async steps(args) { if (!(await (await import("./app/setup.mjs")).steps({ wait: args.includes("--wait") })) && args.includes("--wait")) process.exitCode = 1; },
+  finish: async () => { await (await import("./app/setup.mjs")).finish(); },
+  doctor: async () => (await import("./app/doctor.mjs")).report(),
+  update: async (args) => (await import("./app/update.mjs")).update(args),
   async install() {
     await install();
     console.log("Turn on Settings > Labs > Workflows in T3 Code.");
@@ -356,9 +356,9 @@ const COMMANDS = {
   async ui(args) {
     await ui(args);
     // T3 Code has just opened, maybe as a newer version.
-    if (args.includes("--background")) try { (await import("./setup.mjs")).catchUp(); } catch {}
+    if (args.includes("--background")) try { (await import("./app/setup.mjs")).catchUp(); } catch {}
   },
-  improve: async (args) => (await import("./improve.mjs")).improve(args, { save: (await import("./server.mjs")).saveConfig }),
+  improve: async (args) => (await import("./app/improve.mjs")).improve(args, { save: (await import("./app/server.mjs")).saveConfig }),
   uninstall, tools, models, check, notes, rules, state, tune: tuning, bench, wait, tell: say, answer: reply, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"), continue: goOnWith,
   status: (args) => (args.length ? show(F.status)(args) : console.log(F.overview())), result: (args) => { const full = args.includes("--full"); return show(async (run) => { const text = F.result(run, full) + await used(run, full); seen(run); return text; })(args.filter((a) => a !== "--full")); },

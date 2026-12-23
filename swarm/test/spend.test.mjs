@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { note } from "../mnm/runs.mjs";
-import { byModel, inWords, line, priceOf, spend, worth } from "../mnm/spend.mjs";
+import { note } from "../mnm/run/runs.mjs";
+import { byModel, inWords, line, priceOf, spend, worth } from "../mnm/reports/spend.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-spend-")), data = path.join(dir, "t3", "userdata");
 Object.assign(process.env, { MNM_HOME: path.join(dir, "mnm"), T3CODE_HOME: path.join(dir, "t3"), CLAUDE_CONFIG_DIR: path.join(dir, "claude") });

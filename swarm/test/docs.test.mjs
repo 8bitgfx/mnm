@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { docs } from "../mnm/docs.mjs";
+import { docs } from "../mnm/kit/docs.mjs";
 import { calls, project, web } from "./fake-web.mjs";
 
 const INSTALLED = { "package.json": { name: "app", dependencies: { wait: "^2.0.0" } }, "node_modules/wait/package.json": { name: "wait", version: "2.1.0", repository: "github:acme/wait" },

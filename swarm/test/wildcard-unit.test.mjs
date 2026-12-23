@@ -2,13 +2,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import { lacking } from "../mnm/able.mjs";
-import { DEFAULTS, checkSettings, merge } from "../mnm/config.mjs";
-import { WILDCARD_PROMPT, formatPoint, hasIdea, isFresh } from "../mnm/wildcard.mjs";
+import { lacking } from "../mnm/models/able.mjs";
+import { DEFAULTS, checkSettings, merge } from "../mnm/basics/config.mjs";
+import { WILDCARD_PROMPT, formatPoint, hasIdea, isFresh } from "../mnm/agents/wildcard.mjs";
 import { model } from "./helpers.mjs";
 
 test("the prompt is short and says what makes a bold idea worth a try", () => {
-  const text = fs.readFileSync(new URL("../mnm/wildcard.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const text = fs.readFileSync(new URL("../mnm/agents/wildcard.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.ok(Buffer.byteLength(text) < 3600, `${Buffer.byteLength(text)} bytes`);
   assert.equal(WILDCARD_PROMPT, text.trim());
   for (const must of ["`idea`", "`whyBetter`", "`disprove`", "`cheapTest`", "Never disagree just to be different", "don't argue"]) assert.ok(WILDCARD_PROMPT.includes(must), must);

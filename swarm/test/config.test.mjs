@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULTS, isAuto, LEVELS, loadConfig, merge, userRules, withLevel } from "../mnm/config.mjs";
+import { DEFAULTS, isAuto, LEVELS, loadConfig, merge, userRules, withLevel } from "../mnm/basics/config.mjs";
 import { folder, withHome } from "./helpers.mjs";
 
 test("the user's rules reach the swarm, and a withdrawn one does not", async () => {

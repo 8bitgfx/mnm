@@ -12,7 +12,7 @@ process.env.GIT_CONFIG_GLOBAL = path.join(folder({ c: "[user]\n\tname = Zelda Qu
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 process.env.VERY_API_KEY = "plainlookingvalue";
 process.env.MNM_HOME = folder({});
-const P = await import("../mnm/privacy.mjs");
+const P = await import("../mnm/improve/privacy.mjs");
 
 const CODE = "export const settle = (list) => list.filter((one) => one.open).map((one) => one.price)";
 const shop = path.join(folder({
@@ -119,7 +119,7 @@ test("a project with an everyday name doesn't make that word a secret, and MnM's
 
 /** A small MnM with one commit, and a second one with these files. */
 function change(files, also = () => {}) {
-  const dir = folder({ "swarm/mnm/words.mjs": "export const one = 1;\n", "swarm/test/words.test.mjs": "// tests\n", "README.md": "MnM and some words\n" });
+  const dir = folder({ "swarm/mnm/basics/words.mjs": "export const one = 1;\n", "swarm/test/words.test.mjs": "// tests\n", "README.md": "MnM and some words\n" });
   git(dir, "init", "-q"); git(dir, "add", "."); git(dir, "commit", "-qm", "one");
   const base = git(dir, "rev-parse", "HEAD");
   for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); }
@@ -127,7 +127,7 @@ function change(files, also = () => {}) {
   git(dir, "add", "-A"); git(dir, "commit", "-qm", "fjord-ledger two");
   return [dir, base, git(dir, "rev-parse", "HEAD")];
 }
-const W = "swarm/mnm/words.mjs";
+const W = "swarm/mnm/basics/words.mjs";
 
 test("a clean change passes", async () => {
   const r = await P.checkDiff(...change({ [W]: "export const one = 2; // so that the list is read once\n", "swarm/test/words.test.mjs": "// tests that one is read once\n" }), k);
@@ -145,7 +145,7 @@ test("a change with anything of the user's in it is refused", async () => {
 
 test("agents don't change checks, permissions, the updater, the gate, the Questioner, or what can't be read", async () => {
   await Promise.all([
-    ".github/workflows/ci.yml", ".claude/settings.json", "swarm/update.mjs", "swarm/mnm/versions.mjs", "swarm/server.mjs", "swarm/test/server.test.mjs", "swarm/mnm/vault.py", "swarm/setup.mjs", "swarm/improve.mjs", "swarm/mnm/privacy.mjs", "swarm/mnm/scrub.mjs", "swarm/mnm/briefs.mjs",
+    ".github/workflows/ci.yml", ".claude/settings.json", "swarm/app/update.mjs", "swarm/mnm/computer/versions.mjs", "swarm/app/server.mjs", "swarm/test/server.test.mjs", "swarm/mnm/basics/vault.py", "swarm/app/setup.mjs", "swarm/app/improve.mjs", "swarm/mnm/improve/privacy.mjs", "swarm/mnm/basics/scrub.mjs", "swarm/mnm/agents/briefs.mjs",
     "swarm/test/privacy.test.mjs", "package.json", "swarm/package-lock.json", "swarm/panel.html", "bin/mnm.mjs", "AGENTS.md",
   ].map(async (f) => assert.match((await P.checkDiff(...change({ [f]: "one\n" }), k)).stop.join(), /leave alone/, f)));
   const stops = async (...a) => (await P.checkDiff(...change(...a), k)).stop.join();
@@ -157,10 +157,10 @@ test("agents don't change checks, permissions, the updater, the gate, the Questi
 
 test("a change never touches the Questioner, also outside the prompts, nor the prompts and settings, but a check may be fixed", async () => {
   const wide = async (...a) => (await P.checkDiff(...change(...a), k)).stop.join();
-  assert.match(await wide({ "swarm/mnm/briefs.mjs": "export const one = 2;\n" }), /leave alone/);
+  assert.match(await wide({ "swarm/mnm/agents/briefs.mjs": "export const one = 2;\n" }), /leave alone/);
   assert.match(await wide({ [W]: "export const one = 2; // the Questioner reads it once\n" }), /Questioner/);
   // Also without his name on the line: how often he may ask, and what he is told.
   for (const line of ["const TURNS = { user: 1, lead: 1 };", "const one = B.why({ answer });", "export const Ask = one;"]) assert.match(await wide({ [W]: `${line}\n` }), /Questioner/, line);
-  for (const f of ["swarm/mnm/gates.mjs", "swarm/mnm/repo.mjs"]) assert.equal(await wide({ [f]: "export const one = 2;\n" }), "", f);
-  for (const f of ["swarm/mnm/improve.mjs", "swarm/mnm/privacy.mjs", "swarm/mnm/config.mjs", "swarm/panel.html"]) assert.match(await wide({ [f]: "one\n" }), /leave alone/, f);
+  for (const f of ["swarm/mnm/checks/gates.mjs", "swarm/mnm/run/repo.mjs"]) assert.equal(await wide({ [f]: "export const one = 2;\n" }), "", f);
+  for (const f of ["swarm/mnm/improve/improve.mjs", "swarm/mnm/improve/privacy.mjs", "swarm/mnm/basics/config.mjs", "swarm/panel.html"]) assert.match(await wide({ [f]: "one\n" }), /leave alone/, f);
 });

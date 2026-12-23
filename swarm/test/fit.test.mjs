@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, test } from "node:test";
-import { DEFAULTS } from "../mnm/config.mjs";
-import { fit } from "../mnm/fit.mjs";
-import { untune } from "../mnm/tune.mjs";
+import { DEFAULTS } from "../mnm/basics/config.mjs";
+import { fit } from "../mnm/run/fit.mjs";
+import { untune } from "../mnm/run/tune.mjs";
 import { sized, swarm, task } from "./fake-swarm.mjs";
 import { folder } from "./helpers.mjs";
 

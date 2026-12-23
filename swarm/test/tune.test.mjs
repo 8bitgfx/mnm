@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { bookFile, own } from "../mnm/notes.mjs";
-import { builtSoFar, lostTests } from "../mnm/repo.mjs";
-import { learn, lessons, tune, tuned, untune } from "../mnm/tune.mjs";
+import { bookFile, own } from "../mnm/memory/notes.mjs";
+import { builtSoFar, lostTests } from "../mnm/run/repo.mjs";
+import { learn, lessons, tune, tuned, untune } from "../mnm/run/tune.mjs";
 import { evilTest, git, swarm, write } from "./fake-swarm.mjs";
 import { folder, repo } from "./helpers.mjs";
 

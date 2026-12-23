@@ -1,12 +1,12 @@
 // Picking a model by what a job needs, without the network, and faster modes only where the user allows them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkSettings, DEFAULTS, merge, speedCap } from "../mnm/config.mjs";
-import { parseAA } from "../mnm/benchmarks.mjs";
-import { speedsOf } from "../mnm/providers.mjs";
-import { choose, rank, TOP, weighOf, weightsFor } from "../mnm/router.mjs";
-import { benchmarks, loadBenchmarks } from "../mnm/scores.mjs";
-import { parse } from "../mnm/shortlist.mjs";
+import { checkSettings, DEFAULTS, merge, speedCap } from "../mnm/basics/config.mjs";
+import { parseAA } from "../mnm/models/benchmarks.mjs";
+import { speedsOf } from "../mnm/models/providers.mjs";
+import { choose, rank, TOP, weighOf, weightsFor } from "../mnm/models/router.mjs";
+import { benchmarks, loadBenchmarks } from "../mnm/models/scores.mjs";
+import { parse } from "../mnm/models/shortlist.mjs";
 import { folder, model } from "./helpers.mjs";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z"), DAY = 86400000;

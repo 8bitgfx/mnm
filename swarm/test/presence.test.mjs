@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { look, macSays, mood, moodOf, windowsSays } from "../mnm/presence.mjs";
+import { look, macSays, mood, moodOf, windowsSays } from "../mnm/computer/presence.mjs";
 import { folder } from "./helpers.mjs";
 
 delete process.env.MNM_PRESENCE; // shard.mjs sets it for the other tests

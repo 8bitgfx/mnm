@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { archiveCandidates, nearMiss } from "../mnm/measure.mjs";
-import { all as notesOf } from "../mnm/notes.mjs";
+import { archiveCandidates, nearMiss } from "../mnm/score/measure.mjs";
+import { all as notesOf } from "../mnm/memory/notes.mjs";
 import { script, sized, swarm, write } from "./fake-swarm.mjs";
 
 const RULER = "import fs from 'node:fs'; const n = JSON.parse(fs.readFileSync('answer.json', 'utf8')).n; console.log(JSON.stringify(n > 100 ? { valid: false, score: n, note: 'over 100' } : { valid: true, score: n }));\n";

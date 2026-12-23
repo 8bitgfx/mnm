@@ -10,7 +10,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ensureEffect } from "./helpers.mjs";
 import { graph, markOf } from "./reach.mjs";
-import { inTurn } from "../mnm/slots.mjs";
+import { inTurn } from "../mnm/computer/slots.mjs";
 
 /** Seconds of the slow files, for a computer that hasn't run them yet, such as GitHub's. Only for the balance: what isn't here counts as quick. */
 const TOOK = {
@@ -53,6 +53,9 @@ export const jobs = (env = process.env, cores = os.availableParallelism()) => Ma
 
 const here = import.meta.dirname, swarm = path.dirname(here), root = path.dirname(swarm);
 export const read = () => Object.fromEntries(fs.readdirSync(here).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => [f, fs.readFileSync(path.join(here, f), "utf8")]));
+
+/** What failed and hasn't passed since: running one file says nothing about the others. */
+export const stillFailed = (before, done) => [...before.filter((p) => !done.some((d) => d.p.file === p.file)), ...done.filter((d) => !d.ok).map((d) => d.p)];
 
 /** What this copy remembers: the pieces that failed last time, and how long each test took. */
 const LAST = path.join(swarm, "node_modules/.cache/mnm-failed-tests.json"), TIMES = path.join(swarm, "node_modules/.cache/mnm-test-times.json");
@@ -105,6 +108,8 @@ function changedFiles() {
 const LIMIT = 4 * 60000;
 
 const env = { ...process.env, MNM_PRESENCE: process.env.MNM_PRESENCE ?? "here", MNM_CHECKS: process.env.MNM_CHECKS ?? "64", MNM_HEADROOM: process.env.MNM_HEADROOM ?? "0", MNM_SLOT_COOLDOWN: process.env.MNM_SLOT_COOLDOWN ?? "0", ...(process.platform === "win32" && { MNM_TEST_CONSOLE: "1" }) }; // tests set their own limit on checks at once
+// Who commits must not depend on the shell this was started from: a name in there sent some commits to the real git and others to the stand-in.
+for (const k of Object.keys(env)) if (/^GIT_(AUTHOR|COMMITTER)_/.test(k)) delete env[k];
 const run = (p) => new Promise((done) => {
   const only = (p.only ?? []).map((n) => `--test-name-pattern=^${n.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$`), t = Date.now();
   // The file itself, without "node --test" around it: that is one Node more for each piece, with the same output.
@@ -142,7 +147,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const failed = (again ? json(LAST, []) : []).filter((p) => every[p.file]).map((p) => (p.only?.every((x) => names(every[p.file])?.includes(x)) ? p : { file: p.file, time: p.time }));
   const [i, n] = (some.length || again || changed ? "1/1" : args[0] ?? "1/1").split("/").map(Number);
   if (!(i >= 1 && i <= n)) throw new Error("node test/shard.mjs <part>/<parts>, such as 2/5, or --near, --changed, --failed or names of test files");
-  const times = json(TIMES, {}), todo = again ? failed : split(pieces(files, n > 1 ? {} : times), n)[i - 1], done = [];
+  const times = json(TIMES, {}), todo = again ? failed : split(pieces(files, n > 1 || process.env.MNM_TEST_GIT === "real" ? {} : times), n)[i - 1], done = [];
   // Several copies of this repo are often tested at once. They share one line, so that together they leave half of the computer free.
   const most = jobs(), turn = (p) => inTurn(() => run(p), { limit: most, every: 50, cooldown: 0, headroom: false });
   Object.assign(process.env, { MNM_HOME: SHARED, MNM_PRESENCE: "here" }); // where inTurn keeps the line. The tests get `env`
@@ -156,7 +161,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   };
   await Promise.all(Array.from({ length: Math.min(most, todo.length) }, next));
   const bad = done.filter((d) => !d.ok).length, whole = done.filter((d) => d.ok && !d.p.only);
-  save(LAST, done.filter((d) => !d.ok).map((d) => d.p));
+  save(LAST, stillFailed(json(LAST, []), done));
   save(TIMES, { ...times, ...Object.fromEntries(whole.map((d) => [d.p.file, d.time])), ...Object.assign({}, ...done.map((d) => d.each)) });
   if (!again && marks.size) {
     const good = Object.keys(files).filter((f) => { const of = done.filter((d) => d.p.file === f); return of.length && of.every((d) => d.ok) && (n === 1); });

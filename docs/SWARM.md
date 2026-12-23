@@ -403,7 +403,7 @@ Plain code times every command that goes through `kit run` and every check, and 
 
 `kit state`, or `mnm swarm state [<folder>]`, shows what runs and whose it is, what is odd or fails, and what each command takes. Each line has an id: `kit state <id>` tells more, and `stop`, `again`, `cause` or `expect "<why>"` after it acts. An agent stops only its own commands. Hidden tests are never named there.
 
-Try it: `node swarm/mnm/kit.mjs` in any project. `mnm swarm tools` downloads the tools again.
+Try it: `node swarm/mnm/kit/kit.mjs` in any project. `mnm swarm tools` downloads the tools again.
 
 **Looking things up** is a Helper's job: finding what already exists. It only goes out when the Dispatcher sees something worth looking up, and it never judges the plan. That means reading a lot, so it runs on a cheap model from your workers' list, or on a strong worker's when you allow no cheap one. It looks at what was built before in this project and in your other projects that MnM has worked on (`kit elsewhere`, read only, nothing leaves your computer), then at open source, research papers and proven maths. It doesn't plan, judge or test.
 

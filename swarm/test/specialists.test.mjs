@@ -1,9 +1,9 @@
 // Specialists and what a job is told about its surroundings: there when the job calls for it, gone when it doesn't.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { around, named } from "../mnm/around.mjs";
-import { lens, PATTERNS, retrievePatterns } from "../mnm/patterns.mjs";
-import { asOne, lookAs, recruit, weighAs } from "../mnm/specialists.mjs";
+import { around, named } from "../mnm/computer/around.mjs";
+import { lens, PATTERNS, retrievePatterns } from "../mnm/agents/patterns.mjs";
+import { asOne, lookAs, recruit, weighAs } from "../mnm/agents/specialists.mjs";
 
 test("the failure decides who comes next, and nobody comes without a reason", () => {
   const job = { files: ["src/login.ts"], text: "Check the password on the server, tokens expire" };

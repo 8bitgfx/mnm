@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { answerHim, checkUserQuestion, sayShorter } from "../mnm/briefs.mjs";
+import { answerHim, checkUserQuestion, sayShorter } from "../mnm/agents/briefs.mjs";
 import { git, project, script, sized, swarm, write } from "./fake-swarm.mjs";
-import { note } from "../mnm/runs.mjs";
+import { note } from "../mnm/run/runs.mjs";
 
 /** What each agent was told, by the name of its step. */
 const told = (t3) => (name) => t3.seen.find((s) => s.name === name)?.brief;

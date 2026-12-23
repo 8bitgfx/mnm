@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { browser, open } from "./browser.mjs";
 import { localFetch, project, sized } from "./fake-swarm.mjs";
 import { live } from "./live.mjs";
-import { runFile } from "../mnm/runs.mjs";
+import { runFile } from "../mnm/run/runs.mjs";
 
 const lead = ({ dir, brief }) => (/Plan this work/.test(brief)
   ? { summary: "Adds numbers.", contract: "src/add.js", acceptance: ["works"], lanes: [{ id: "core", title: "Core", goal: "add", tasks: [] }] }

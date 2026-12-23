@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { checkSettings, DEFAULTS } from "../mnm/config.mjs";
-import { jsonLines, readText } from "../mnm/files.mjs";
-import { longStep, reportOf } from "../mnm/report.mjs";
-import { markdown } from "../mnm/reportmd.mjs";
-import { note, runFile, took, tookOf } from "../mnm/runs.mjs";
-import { finalReport, partReport, readReport, reportDir, stepReport } from "../mnm/showtell.mjs";
+import { checkSettings, DEFAULTS } from "../mnm/basics/config.mjs";
+import { jsonLines, readText } from "../mnm/basics/files.mjs";
+import { longStep, reportOf } from "../mnm/reports/report.mjs";
+import { markdown } from "../mnm/reports/reportmd.mjs";
+import { note, runFile, took, tookOf } from "../mnm/run/runs.mjs";
+import { finalReport, partReport, readReport, reportDir, stepReport } from "../mnm/reports/showtell.mjs";
 import { withHome } from "./helpers.mjs";
 
 const T0 = Date.parse("2026-12-18T10:00:00.000Z");
@@ -155,7 +155,7 @@ function goodBuildEvents({ withChanges = true, multiPart = true, unproven = [] }
       ok: true,
       summary: "Everything built and passed.",
       size: "5 files changed",
-      files: ["swarm/mnm/report.mjs", "swarm/mnm/reportmd.mjs"],
+      files: ["swarm/mnm/reports/report.mjs", "swarm/mnm/reports/reportmd.mjs"],
       checks: ["lint: passed", "test: passed"],
       unfinished: [],
       droppedTests: [],
@@ -281,9 +281,9 @@ test("good multi-part build produces all blocks, resolves per-part task needs, s
   // Plain part has no literal branch name or file path written by code
   const plainMd = markdown(rep).split("<details>")[0];
   assert.ok(!plainMd.includes("mnm/good1/main"), "branch name must stay out of plain part");
-  assert.ok(!plainMd.includes("swarm/mnm/report.mjs"), "file paths must stay out of plain part");
+  assert.ok(!plainMd.includes("swarm/mnm/reports/report.mjs"), "file paths must stay out of plain part");
   assert.match(plainMd, /^# Add Show &amp; Tell reports\n\n\*\*✅ Done, and it passed every check\*\*/);
-  assert.ok(markdown(rep).includes("swarm/mnm/report.mjs"), "files listed in technical details");
+  assert.ok(markdown(rep).includes("swarm/mnm/reports/report.mjs"), "files listed in technical details");
 });
 
 test("one-part build with and without Explainer changes, plus 0-dollar spend uses tokens", () => {

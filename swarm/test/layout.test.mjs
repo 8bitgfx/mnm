@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { filesIn } from "../mnm/files.mjs";
+import { filesIn } from "../mnm/basics/files.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const read = (f, root = ROOT) => fs.readFileSync(path.join(root, f), "utf8");

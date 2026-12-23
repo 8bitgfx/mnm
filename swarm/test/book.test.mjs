@@ -6,8 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { bookFile, forget, history, own, write } from "../mnm/notes.mjs";
-import { isOn, setSharing } from "../mnm/share.mjs";
+import { bookFile, forget, history, own, write } from "../mnm/memory/notes.mjs";
+import { isOn, setSharing } from "../mnm/memory/share.mjs";
 import { repo, tempDir, withHome } from "./helpers.mjs";
 
 const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -43,7 +43,7 @@ test("every checkout of a repository has one book, and old ones are added once, 
     const before = fs.readFileSync(bookFile(main), "utf8");
     // An older MnM that still runs writes in the old place, and may be seen by another process.
     fs.appendFileSync(path.join(old, "notes.jsonl"), `${JSON.stringify(row("Written by an old run", 6))}\n`);
-    const code = `import { own } from ${JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, "../mnm/notes.mjs")).href)}; console.log(own(${JSON.stringify(wt)}).length);`;
+    const code = `import { own } from ${JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, "../mnm/memory/notes.mjs")).href)}; console.log(own(${JSON.stringify(wt)}).length);`;
     const said = await Promise.all([1, 2, 3].map(() => new Promise((ok) => { let out = ""; const p = spawn(process.execPath, ["--input-type=module", "-e", code], { env: process.env }); p.stdout.on("data", (b) => { out += b; }); p.on("close", () => ok(out.trim())); })));
     assert.deepEqual(said, ["4", "4", "4"]);
     assert.equal(fs.readFileSync(bookFile(main), "utf8"), `${before}${JSON.stringify(row("Written by an old run", 6))}\n`, "one line more, once");

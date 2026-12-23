@@ -4,14 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { atLeast, command, everything, NEEDS } from "../../bin/setup.mjs";
-import { look, verdict } from "../doctor.mjs";
-import { findT3, quick, shortPath, trusted } from "../frontend.mjs";
-import { catchUp, checkVersion, distOf, finish, foreignChanges, panelNow, remove, setup, steps, stepsLeft, teach } from "../setup.mjs";
-import { createServer, healthy } from "../server.mjs";
-import { aside, installed as commit, land, news, owed, showPanel, sourceOf } from "../update.mjs";
-import { hookUp } from "../mnm/hookup.mjs";
+import { look, verdict } from "../app/doctor.mjs";
+import { findT3, quick, shortPath, trusted } from "../app/frontend.mjs";
+import { catchUp, checkVersion, distOf, finish, foreignChanges, panelNow, remove, setup, steps, stepsLeft, teach } from "../app/setup.mjs";
+import { createServer, healthy } from "../app/server.mjs";
+import { aside, installed as commit, land, news, owed, showPanel, sourceOf } from "../app/update.mjs";
+import { hookUp } from "../mnm/contact/hookup.mjs";
 import { folder } from "./helpers.mjs";
-import { startupPath } from "../mnm/service.mjs";
+import { startupPath } from "../mnm/computer/service.mjs";
 
 // setup teaches the agents it finds in the user's home. In here that is an empty folder, never the real one.
 process.env.HOME = process.env.USERPROFILE = folder({});
@@ -121,7 +121,7 @@ test("setup is done at once, builds the full panel afterwards, and skips what is
   assert.deepEqual(c.did.splice(0), ["quick", "workflow", "ui", "later"]);
   assert.notEqual(os.homedir(), os.userInfo().homedir, "tests stay out of the real home");
   assert.equal(panelNow().full, false); assert.match(c.index(), /mnm-panel/); assert.match(said.join("\n"), /background/);
-  for (const f of ["swarm/doctor.mjs", "swarm/update.mjs", "swarm/panel/t3/build.mjs", "installed.json"]) assert.ok(fs.existsSync(path.join(process.env.MNM_HOME, "app", f)), f);
+  for (const f of ["swarm/app/doctor.mjs", "swarm/app/update.mjs", "swarm/panel/t3/build.mjs", "installed.json"]) assert.ok(fs.existsSync(path.join(process.env.MNM_HOME, "app", f)), f);
   chosen(fs.realpathSync(distOf(panelNow().t3code)));
   await finish(c.io);
   assert.deepEqual(c.did.splice(0), ["tools", "build"]);
@@ -174,7 +174,7 @@ test("while a job runs its tests an update puts in all but the workflow at once,
   c.did.length = 0;
   await update(c);
   assert.deepEqual([c.did, process.exitCode, commit(), owed()?.commit], [["tools", "ui"], undefined, { commit: NEW, clean: true, repo: HERE }, NEW], "app and server now, the workflow is owed");
-  assert.ok(fs.existsSync(path.join(process.env.MNM_HOME, "app/swarm/update.mjs")));
+  assert.ok(fs.existsSync(path.join(process.env.MNM_HOME, "app/swarm/app/update.mjs")));
   const put = async () => c.did.push("workflow"), idle = async (args) => (args[1] === "list" ? "[]" : "{}"), testsRun = async (args) => (args[1] === "list"
     ? JSON.stringify(args.includes("running") ? [{ workflow: "mnm-swarm", runId: "r", version: 6 }] : []) : JSON.stringify({ steps: [{ kind: "step", status: "running" }] }));
   c.did.length = 0;
@@ -289,15 +289,15 @@ test("what a missing program costs and the one way to get it", () => {
 });
 
 test("removing MnM also stops its server and takes the installed copy and the skill, but no runs or other skills", async () => {
-  const home = folder({ "app/swarm/update.mjs": "", "runs/a.jsonl": "" }), user = folder({ ".claude/skills/mnm-swarm/SKILL.md": "", ".claude/skills/mine/SKILL.md": "", ".claude/settings.json": { hooks: { Stop: [{ hooks: [{ type: "command", command: "mine" }] }] } } });
-  hookUp(user, path.join(home, "app/swarm/mnm/mention.mjs"));
+  const home = folder({ "app/swarm/app/update.mjs": "", "runs/a.jsonl": "" }), user = folder({ ".claude/skills/mnm-swarm/SKILL.md": "", ".claude/skills/mine/SKILL.md": "", ".claude/settings.json": { hooks: { Stop: [{ hooks: [{ type: "command", command: "mine" }] }] } } });
+  hookUp(user, path.join(home, "app/swarm/mnm/contact/mention.mjs"));
   const flows = folder({ "mnm-swarm.ts": "", "mnm/config.mjs": "", "mnm-swarm-v6.ts": "", "mnm-0123456789ab/config.mjs": "", "mnm-mine/a.mjs": "", "mine.ts": "" }), old = process.env.MNM_HOME;
   const server = createServer().listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   const { port } = server.address();
   process.env.MNM_HOME = home;
   try {
-    const { set } = await import("../mnm/improve.mjs");
+    const { set } = await import("../mnm/improve/improve.mjs");
     set("old", { state: "fixing", fix: { id: "workflow-a", run: "a" } });
     set("done", { state: "sent", fix: { id: "workflow-b", run: "b" } });
     const calls = [];

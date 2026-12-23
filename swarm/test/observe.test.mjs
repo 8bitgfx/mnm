@@ -4,11 +4,11 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { runChecks } from "../mnm/gates.mjs";
-import { KIT } from "../mnm/kit.mjs";
-import { add, belied, costly, counted, expect, fold, limit, named, rowsOf, slowTests, watch } from "../mnm/observe.mjs";
-import { sh } from "../mnm/shell.mjs";
-import { leftovers, owned, processes, read, state } from "../mnm/state.mjs";
+import { runChecks } from "../mnm/checks/gates.mjs";
+import { KIT } from "../mnm/kit/kit.mjs";
+import { add, belied, costly, counted, expect, fold, limit, named, rowsOf, slowTests, watch } from "../mnm/checks/observe.mjs";
+import { sh } from "../mnm/basics/shell.mjs";
+import { leftovers, owned, processes, read, state } from "../mnm/kit/state.mjs";
 import { folder, repo } from "./helpers.mjs";
 
 Object.assign(process.env, { MNM_HOME: folder({}), MNM_PRESENCE: "here", MNM_CHECKS: "9", MNM_HEADROOM: "0", MNM_SLOT_COOLDOWN: "0" });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createScheduler, globalCap, pickNext, prioritize, shortOfQuota } from "../mnm/schedule.mjs";
+import { createScheduler, globalCap, pickNext, prioritize, shortOfQuota } from "../mnm/run/schedule.mjs";
 
 test("globalCap gives every part its workers, also with one provider", () => {
   assert.equal(globalCap({ workers: 3 }, { providers: 1, lanes: 1 }), 3);

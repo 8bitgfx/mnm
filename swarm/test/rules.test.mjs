@@ -5,11 +5,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
 import { localFetch, project, sized, swarm, tmp } from "./fake-swarm.mjs";
-import { recall } from "../mnm/notes.mjs";
-import { addRule, findRules, MAX_LENGTH, MAX_RULES, remember, removeRule, rules, spoken } from "../mnm/rules.mjs";
-import { note } from "../mnm/runs.mjs";
-import { tell } from "../mnm/talk.mjs";
-import { startServer } from "../server.mjs";
+import { recall } from "../mnm/memory/notes.mjs";
+import { addRule, findRules, MAX_LENGTH, MAX_RULES, remember, removeRule, rules, spoken } from "../mnm/memory/rules.mjs";
+import { note } from "../mnm/run/runs.mjs";
+import { tell } from "../mnm/contact/talk.mjs";
+import { startServer } from "../app/server.mjs";
 
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const texts = (dir) => rules(dir).map((r) => r.text);

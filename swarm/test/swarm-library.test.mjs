@@ -1,9 +1,9 @@
 // Whole runs: what they leave in the library without asking any AI, and what the next ones get of it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import * as N from "../mnm/notes.mjs";
-import { overview, read } from "../mnm/library.mjs";
-import { startServer } from "../server.mjs";
+import * as N from "../mnm/memory/notes.mjs";
+import { overview, read } from "../mnm/memory/library.mjs";
+import { startServer } from "../app/server.mjs";
 import { git, localFetch, project, script, sized, swarm, task, write } from "./fake-swarm.mjs";
 
 const briefs = (t3) => (name) => t3.seen.find((s) => s.name === name).brief;

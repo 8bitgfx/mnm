@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
-import { apart, apartFrom, ciFile, detect, dodges, excused, failing, percentOf, problems, runChecks, skipped, tally, touched } from "../mnm/gates.mjs";
-import { sh } from "../mnm/shell.mjs";
-import { snapshot } from "../mnm/thrash.mjs";
-import { inTurn } from "../mnm/slots.mjs";
+import { apart, apartFrom, ciFile, detect, dodges, excused, failing, percentOf, problems, runChecks, skipped, tally, touched } from "../mnm/checks/gates.mjs";
+import { sh } from "../mnm/basics/shell.mjs";
+import { snapshot } from "../mnm/run/thrash.mjs";
+import { inTurn } from "../mnm/computer/slots.mjs";
 import { folder } from "./helpers.mjs";
 import { put, repo, tmp } from "./repos.mjs";
 

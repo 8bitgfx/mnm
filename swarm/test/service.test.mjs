@@ -3,13 +3,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { installService, removeService, renderService, serviceInstalled, spawnDetached, startupPath, winCommand } from "../mnm/service.mjs";
+import { installService, removeService, renderService, serviceInstalled, spawnDetached, startupPath, winCommand } from "../mnm/computer/service.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "mnm-svc-"));
 
 test("winCommand quotes paths and keeps what is said in the log", () => {
   const cmd = winCommand("C:\\Program Files\\nodejs\\node.exe", ["C:\\Users\\a b\\server.mjs", "--port", "47821"], "C:\\Users\\a b\\server.log");
-  assert.equal(cmd, `"C:\\Program Files\\nodejs\\node.exe" "${path.resolve(import.meta.dirname, "../mnm/logged.mjs")}" "C:\\Users\\a b\\server.log" "C:\\Users\\a b\\server.mjs" "--port" "47821"`);
+  assert.equal(cmd, `"C:\\Program Files\\nodejs\\node.exe" "${path.resolve(import.meta.dirname, "../mnm/computer/logged.mjs")}" "C:\\Users\\a b\\server.log" "C:\\Users\\a b\\server.mjs" "--port" "47821"`);
 });
 
 test("a background job and the next one can write to the log it was started with", async () => {

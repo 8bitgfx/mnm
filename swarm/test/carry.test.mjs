@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { test } from "node:test";
-import * as B from "../mnm/briefs.mjs";
-import { goOn } from "../mnm/carry.mjs";
-import { note } from "../mnm/runs.mjs";
+import * as B from "../mnm/agents/briefs.mjs";
+import { goOn } from "../mnm/contact/carry.mjs";
+import { note } from "../mnm/run/runs.mjs";
 import { sized, swarm, tmp } from "./fake-swarm.mjs";
 
 const cli = (...a) => spawnSync(process.execPath, [path.resolve(import.meta.dirname, "../cli.mjs"), ...a], { encoding: "utf8", env: { ...process.env, T3CODE_THREAD_ID: "" }, input: "" });

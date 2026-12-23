@@ -4,12 +4,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { all, forget, open as left, recall, write } from "../mnm/notes.mjs";
-import { collect, commitNotes, open } from "../mnm/repo.mjs";
-import { addRule, rules } from "../mnm/rules.mjs";
-import { scrub } from "../mnm/scrub.mjs";
-import { FOLDER, folder, setSharing, share, sharing } from "../mnm/share.mjs";
-import { startServer } from "../server.mjs";
+import { all, forget, open as left, recall, write } from "../mnm/memory/notes.mjs";
+import { collect, commitNotes, open } from "../mnm/run/repo.mjs";
+import { addRule, rules } from "../mnm/memory/rules.mjs";
+import { scrub } from "../mnm/basics/scrub.mjs";
+import { FOLDER, folder, setSharing, share, sharing } from "../mnm/memory/share.mjs";
+import { startServer } from "../app/server.mjs";
 import { git, put, repo, tmp } from "./repos.mjs";
 
 const before = process.env.MNM_HOME;

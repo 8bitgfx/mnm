@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { KIT } from "../mnm/kit.mjs";
+import { KIT } from "../mnm/kit/kit.mjs";
 import { folder } from "./helpers.mjs";
 
 const dir = folder({ "slow.mjs": "setTimeout(() => { console.log('best 42'); process.exit(Number(process.argv[2] ?? 0)); }, 2500);\n" }), env = { ...process.env, MNM_HOME: folder({}), MNM_CHECKS: "9", MNM_HEADROOM: "0", MNM_SLOT_COOLDOWN: "0" };

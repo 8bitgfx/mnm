@@ -4,8 +4,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { filesIn } from "../mnm/files.mjs";
-import { clear, place } from "../mnm/versions.mjs";
+import { filesIn } from "../mnm/basics/files.mjs";
+import { clear, place } from "../mnm/computer/versions.mjs";
 import { folder } from "./helpers.mjs";
 
 const flow = (version, body) => `import { x } from "./mnm/a.mjs";\nimport * as B from "./mnm/b.mjs";\nexport default workflow("mnm-swarm", { version: ${version}, payload }, ${body});\n`;

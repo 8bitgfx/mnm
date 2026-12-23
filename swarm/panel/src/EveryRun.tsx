@@ -10,7 +10,7 @@ import { Fold } from "./Fold";
 import { useHost } from "./host";
 import { about, allows, FREE_INFO, isOff, PARTS, picksNote, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SHOW_INFO, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
 import { Improve } from "./Improve";
-import { PUSHES } from "../../mnm/pushes.mjs";
+import { PUSHES } from "../../mnm/agents/pushes.mjs";
 import { Pushes } from "./Pushes";
 import { Rules } from "./Rules";
 import { type DeepPartial, useSave } from "./save";

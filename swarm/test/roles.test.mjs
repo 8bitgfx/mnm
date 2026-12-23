@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { part, roleOf, strayed } from "../mnm/roles.mjs";
-import { wrote } from "../mnm/thread.mjs";
+import { part, roleOf, strayed } from "../mnm/agents/roles.mjs";
+import { wrote } from "../mnm/memory/thread.mjs";
 
 test("a role is known by its name, and a job by what it builds is a worker", () => {
   assert.deepEqual(["Lead", "Checker", "Helper 1", "Helper", "Shop login"].map(roleOf), ["Lead", "Checker", "Helper", "Helper", "Worker"]);

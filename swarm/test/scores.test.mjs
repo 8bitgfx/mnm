@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { benchmarksFor, parseAA } from "../mnm/benchmarks.mjs";
-import { DEFAULTS, LEVELS, merge } from "../mnm/config.mjs";
-import { menu, rank } from "../mnm/router.mjs";
-import { hasKey, loadBenchmarks, readRecord, recordJob, saveScoresKey } from "../mnm/scores.mjs";
+import { benchmarksFor, parseAA } from "../mnm/models/benchmarks.mjs";
+import { DEFAULTS, LEVELS, merge } from "../mnm/basics/config.mjs";
+import { menu, rank } from "../mnm/models/router.mjs";
+import { hasKey, loadBenchmarks, readRecord, recordJob, saveScoresKey } from "../mnm/models/scores.mjs";
 import { folder, model } from "./helpers.mjs";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");

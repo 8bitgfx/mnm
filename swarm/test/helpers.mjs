@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import "./fast-spawn.mjs";
-import { familyOf } from "../mnm/providers.mjs";
+import { familyOf } from "../mnm/models/providers.mjs";
 
 const SWARM_DIR = path.resolve(import.meta.dirname, "..");
 

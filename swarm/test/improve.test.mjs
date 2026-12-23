@@ -9,20 +9,20 @@ import { folder, withHome } from "./helpers.mjs";
 const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 process.env.GIT_CONFIG_GLOBAL = path.join(folder({ c: "[user]\n\tname = Zelda Quimby\n\temail = zelda@quimbyworks.com\n[core]\n\tautocrlf = false\n" }), "c");
 process.env.GIT_CONFIG_NOSYSTEM = "1";
-const { sharing } = await import("../mnm/share.mjs");
-const L = await import("../mnm/improve.mjs"), I = await import("../improve.mjs"), { kit: helpers } = await import("../mnm/briefs.mjs");
+const { sharing } = await import("../mnm/memory/share.mjs");
+const L = await import("../mnm/improve/improve.mjs"), I = await import("../app/improve.mjs"), { kit: helpers } = await import("../mnm/agents/briefs.mjs");
 
 const here = (...p) => path.join(process.env.MNM_HOME, ...p);
 const shop = folder({ "src/pricing_rules.py": "x = 1\n" });
 git(shop, "init", "-q"); git(shop, "remote", "add", "origin", "https://github.com/wombat-inc/fjord-core.git"); git(shop, "add", "."); git(shop, "commit", "-qm", "x");
-const mnm = folder({ "swarm/mnm/words.mjs": "export const one = 1;\n", "swarm/test/words.test.mjs": "// tests\n", "README.md": "words\n" });
+const mnm = folder({ "swarm/mnm/basics/words.mjs": "export const one = 1;\n", "swarm/test/words.test.mjs": "// tests\n", "README.md": "words\n" });
 git(mnm, "init", "-q", "-b", "main"); git(mnm, "add", "."); git(mnm, "commit", "-qm", "one");
 
 const CRASH = "kit find crashed on a folder with very deep nesting", WISH = "Please let me sort the history by project";
-const FIX = { "swarm/mnm/words.mjs": "export const one = 2;\n", "swarm/test/words.test.mjs": "// tests that one is read\n" };
+const FIX = { "swarm/mnm/basics/words.mjs": "export const one = 2;\n", "swarm/test/words.test.mjs": "// tests that one is read\n" };
 
 /** A world where nothing is real. `fix`: the files the team changes, or null when it gives up. */
-function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.readFileSync(path.join(dir, "swarm/mnm/words.mjs"), "utf8").includes("2"), ...more } = {}) {
+function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.readFileSync(path.join(dir, "swarm/mnm/basics/words.mjs"), "utf8").includes("2"), ...more } = {}) {
   const w = { started: [], pushed: [], posted: [], asked: [], listed: [], tested: [] };
   return Object.assign(w, {
     from: mnm, pause: 0, async test(dir, files) { w.tested.push(files.length); return tests(dir); },
@@ -196,8 +196,8 @@ test("a text that isn't safe is never sent, and one that isn't sure only with a 
 
 test("a fix that isn't proven is back on the list and says why, and nothing was sent", async () => {
   const cases = {
-    "could not fix": { fix: null }, "has no test": { fix: { "swarm/mnm/words.mjs": "export const one = 2;\n" } }, "only changes tests": { fix: { "swarm/test/words.test.mjs": "// tests that one\n" } },
-    "don't pass": { tests: () => false }, "passes without": { tests: () => true }, "leave alone": { fix: { ...FIX, ".github/workflows/ci.yml": "on: push\n" } }, "files of a project": { fix: { ...FIX, "swarm/mnm/words.mjs": "export const one = 2; // pricing_rules.py\n" } },
+    "could not fix": { fix: null }, "has no test": { fix: { "swarm/mnm/basics/words.mjs": "export const one = 2;\n" } }, "only changes tests": { fix: { "swarm/test/words.test.mjs": "// tests that one\n" } },
+    "don't pass": { tests: () => false }, "passes without": { tests: () => true }, "leave alone": { fix: { ...FIX, ".github/workflows/ci.yml": "on: push\n" } }, "files of a project": { fix: { ...FIX, "swarm/mnm/basics/words.mjs": "export const one = 2; // pricing_rules.py\n" } },
   };
   for (const [why, how] of Object.entries(cases)) await on("ask", async () => {
     await say(CRASH);
@@ -250,7 +250,7 @@ test("only a person turns it on, starts a fix or sends from the command line; an
 }));
 
 test("an agent in a run notes it with the kit, as coming from the project of that run", () => withHome({ "runs/r1.jsonl": `${JSON.stringify({ type: "start", project: shop })}\n` }, async () => {
-  const kit = path.resolve(import.meta.dirname, "../mnm/kit.mjs");
+  const kit = path.resolve(import.meta.dirname, "../mnm/kit/kit.mjs");
   assert.match(helpers(kit, [], "r1", "me"), /--run r1 --me me <command>[^]*- mnm "/);
   const out = execFileSync(process.execPath, [kit, "--run", "r1", "mnm", CRASH, "--did", "kit find retry"], { cwd: mnm, encoding: "utf8", env: process.env });
   assert.match(out, /^NOTED/);

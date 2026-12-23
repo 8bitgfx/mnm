@@ -5,12 +5,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { check, claimsIn, quoted, say, verdictIn } from "../mnm/check.mjs";
-import { askable, askDirect, onPath } from "../mnm/direct.mjs";
-import { copy, gather, shown } from "../mnm/material.mjs";
-import { paused } from "../mnm/providers.mjs";
-import { ability, runScript } from "../mnm/sandbox.mjs";
-import { dropKeys } from "../mnm/scrub.mjs";
+import { check, claimsIn, quoted, say, verdictIn } from "../mnm/checks/check.mjs";
+import { askable, askDirect, onPath } from "../mnm/models/direct.mjs";
+import { copy, gather, shown } from "../mnm/checks/material.mjs";
+import { paused } from "../mnm/models/providers.mjs";
+import { ability, runScript } from "../mnm/checks/sandbox.mjs";
+import { dropKeys } from "../mnm/basics/scrub.mjs";
 import { folder, withHome } from "./helpers.mjs";
 
 const CLI = fileURLToPath(new URL("../cli.mjs", import.meta.url));

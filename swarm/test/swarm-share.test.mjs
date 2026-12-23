@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { FOLDER, setSharing } from "../mnm/share.mjs";
+import { FOLDER, setSharing } from "../mnm/memory/share.mjs";
 import { git, project, swarm } from "./fake-swarm.mjs";
 
 const answer = { decision: "Use a plain sum.", why: "Short.", claims: [], rejected: [], unsure: [], next: [] };
