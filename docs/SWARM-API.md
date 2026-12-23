@@ -21,7 +21,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `reply` | `who, model, text`. An AI's answer to that, or a sentence saying that none came |
 | `rule` | `id, text`. Something the user said is kept for every run of this project |
 | `tuned` | `knob` (`minutes`, `lanes`, `away`, `pushes`, `wildcard`, `easy jobs`, `medium jobs`), `from?, to, by, plain`. MnM or one of its agents changed how it works on this project |
-| `outfit` | `failed: true, text`. An AI's own settings could not be put in its copy, so it started with yours |
+| `outfit` | `who` (the job), `failed: true, plain`. An AI's own settings could not be put in its copy, so it started with yours |
 | `odd` | `text, plain`. A check took far longer than it does or fails without a change, or a job's leftover processes were ended |
 | `wait` | `state` (`waiting`, `over`, `gave up`), `until?` (ISO time), `why?` (`limit`: the run waits by itself, `paused`: T3 paused it), `who?`. The run stands still, or goes on again |
 | `resumed` | A paused run was set going again |
