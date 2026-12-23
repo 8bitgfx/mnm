@@ -109,6 +109,8 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           MNM_TEST_JOBS: 4 # a machine of its own: all of it, as before
+          # Real git and every check for real on Ubuntu, and everywhere once a week; else swarm/test/fast-git.mjs answers, which has its own test against git.
+          MNM_TEST_GIT: ${{ (github.event_name == 'schedule' || contains(matrix.part, 'ubuntu')) && 'real' || '' }}
         run: node test/shard.mjs "$(echo "$PART" | sed -E 's/.*-([0-9]+)of([0-9]+)$/\1\/\2/')"
       - name: ${{ needs.plan.outputs.swarm-receipt || 'Passed, without a receipt' }}
         run: "true"

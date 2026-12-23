@@ -46,6 +46,8 @@
   "scripts": {
     "test": "npm run test:swarm",
     "test:files": "node swarm/test/shard.mjs",
+    "test:near": "node swarm/test/shard.mjs --near",
+    "test:changed": "node swarm/test/shard.mjs --changed",
     "lint": "node bin/lint.mjs",
     "test:swarm": "npm --prefix swarm test",
     "build:panel": "npm --prefix swarm/panel run build",

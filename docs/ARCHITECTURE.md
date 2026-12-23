@@ -75,8 +75,11 @@ swarm/
 ├── panel/t3/         Puts the panel inside T3 Code, with the files it shares with the swarm (`shared.mjs`)
 ├── panel.html        Built from panel/src. Don't edit
 └── test/             fake-t3.mjs plays T3, fake-swarm.mjs plays the AIs, fake-npm.mjs runs a project's scripts without npm's start-up. shard.mjs runs the tests in
-                      pieces, side by side, below normal priority: most of the cores at once, or MNM_TEST_JOBS. Each piece removes its
-                      temporary projects and worktrees when it ends (helpers.mjs). live.mjs joins
+                      pieces, side by side: half of the cores for all copies of this repo together, or MNM_TEST_JOBS. --near runs the tests that
+                      name what changed, --changed all that reach it (reach.mjs) and aren't proven with exactly these files.
+                      fast-git.mjs answers git and fast-spawn.mjs saves other processes, because starting one is slow on Windows;
+                      what they aren't sure of goes to the real program, and MNM_TEST_GIT=real (GitHub's Ubuntu) switches both off.
+                      Each piece removes its temporary projects and worktrees when it ends (helpers.mjs). live.mjs joins
                       them to the real server, page and command line; browser.mjs clicks in the page. Test there what passes from one piece to another
 ```
 

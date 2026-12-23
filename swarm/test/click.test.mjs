@@ -29,9 +29,8 @@ const click = (name, options, play) => test(name, { skip: browser() ? false : "n
   t.after(() => m.close());
   const page = await open(`${m.url}/?project=${encodeURIComponent(dir)}`);
   t.after(() => page.close());
-  // The first-run screen shows wherever this browser hasn't seen the panel before, and each server can be a new address.
-  for (let i = 0; i < 30 && !(await page.seen("Skip")); i++) await new Promise((r) => setTimeout(r, 100));
-  if (await page.seen("Skip")) await page.click("Skip");
+  // The first-run screen shows while this computer has no runs, and each server can be a new address.
+  if ((await (await localFetch(`${m.url}/api/setup`)).json()).fresh) await page.click("Skip");
   await play(m, page, dir);
   assert.deepEqual(page.errors, []);
 });
@@ -184,6 +183,7 @@ click("a narrow panel: the price stays on one line, and a tap shows who made a m
   const agents = [["Harsh test writer", 1111.02], ["Reviewer", 1.4]].map(([who, usd]) => ({ who, model: "codex:gpt-5.6-sol", usd, tokens: 1e6 }));
   await page.js(`{ const real = window.fetch; window.fetch = (u, o) => String(u).endsWith("/spend") ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify({ agents, total: { tokens: 2e6, usd: 1112.42, priced: false } }))})) : real(u, o); }`);
   written(OLD, [{ at: at(0), type: "start", mode: "plan", goal: "An old one", project: "/p" }, { at: at(1), type: "novel" }, { at: at(1), type: "said" }, { at: at(2), type: "said", who: "Lead", plain: "word ".repeat(200) }, { at: at(3), type: "end", ok: true, answer: { decision: "Use A." } }]);
+  await page.says("An old one"); // the job of an earlier test may still be on screen, with the same answer
   await page.says("Use A.");
   await page.says("$1112+");
   const tall = await page.js(`(() => { const r = document.createRange(); r.selectNodeContents([...document.querySelectorAll(".m-used b")].at(-1)); return r.getClientRects().length; })()`);

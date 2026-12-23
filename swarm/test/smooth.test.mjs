@@ -22,9 +22,7 @@ const scene = (name, env, play) => test(name, { skip: browser() ? false : "no Ed
   });
   const page = await open(url, { motion: true });
   t.after(() => page.close());
-  for (let i = 0; i < 30 && !(await page.seen("Skip")); i++) await page.wait(100);
-  if (await page.seen("Skip")) await page.click("Skip");
-  await page.until("the stage", () => page.js(`!!document.querySelector(".m-stage .m-orb")`));
+  await page.until("the stage", () => page.js(`!!document.querySelector(".m-main:not([hidden]) .m-stage .m-orb")`)); // the first-run screen goes by itself once the job is there
   await play(page);
   // What comes in is allowed to move in; after that only what loops goes on.
   await page.wait(1200);

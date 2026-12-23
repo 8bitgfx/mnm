@@ -14,7 +14,7 @@ test("a small job: one Checker from the tests to the review, CI added, the user'
   assert.match(show(".github/workflows/ci.yml"), /npm run test/);
   assert.match(show("tests/evil/add.test.js"), /42/);
   // The review goes on in the Checker's own thread, and the rules are in there already.
-  const told = (name) => /of MnM itself break/.test(t3.seen.find((s) => s.name === name).brief);
+  const told = (name) => /MnM itself broke/.test(t3.seen.find((s) => s.name === name).brief);
   assert.deepEqual(["examine 1", "lead", "1-core add 0", "breaker"].map(told), [false, true, true, true], "the Questioner only questions");
   assert.equal(git(dir, "log", "--oneline").split("\n").length, 1);
   assert.equal(git(dir, "status", "--porcelain"), "");
