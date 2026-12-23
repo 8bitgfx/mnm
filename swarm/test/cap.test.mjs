@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { capCommand, runnerEnv, runnerWorkers } from "../mnm/cap.mjs";
+import { capCommand, runnerEnv, runnerWorkers, spare } from "../mnm/cap.mjs";
 import { sh } from "../mnm/shell.mjs";
 import { folder } from "./helpers.mjs";
 
@@ -19,10 +19,12 @@ const KEYS = [
 ];
 const capped = (cmd, dir) => capCommand(cmd, dir, { workers: 3, env: {} }).cmd;
 
-test("the checks at work share nearly all cores as far as memory goes, and each gets at least one worker", () => {
-  for (const [cores, slots, n] of [[28, 1, 23], [16, 2, 6], [12, 2, 5], [8, 1, 6], [4, 2, 1], [2, 2, 1], [1, 1, 1], [0, 0, 1], [32, 64, 1]]) assert.equal(runnerWorkers({ cores, slots, free: 64 * 1024 ** 3, env: {} }), n, `${cores} cores, ${slots} slots`);
-  for (const [own, n] of [["6", 6], ["2.9", 2], ["0", 6], ["-3", 6], ["many", 6], ["", 6], ["Infinity", 6]]) assert.equal(runnerWorkers({ cores: 16, slots: 2, free: 64 * 1024 ** 3, env: { MNM_RUNNER_WORKERS: own } }), n, `MNM_RUNNER_WORKERS=${own}`);
-  for (const [free, n] of [[8, 12], [3, 2], [0, 2]]) assert.equal(runnerWorkers({ cores: 28, slots: 1, free: free * 1024 ** 3, env: {} }), n, `${free} GB free`);
+test("the checks at work share the cores as far as memory and the user allow, and each gets at least one worker", () => {
+  for (const [cores, slots, n] of [[28, 1, 21], [16, 2, 6], [12, 2, 4], [8, 1, 6], [4, 2, 1], [2, 2, 1], [1, 1, 1], [0, 0, 1], [32, 64, 1]]) assert.equal(runnerWorkers({ cores, slots, free: 64 * 1024 ** 3, env: {}, now: "here" }), n, `${cores} cores, ${slots} slots`);
+  for (const [own, n] of [["6", 6], ["2.9", 2], ["0", 6], ["-3", 6], ["many", 6], ["", 6], ["Infinity", 6]]) assert.equal(runnerWorkers({ cores: 16, slots: 2, free: 64 * 1024 ** 3, env: { MNM_RUNNER_WORKERS: own }, now: "here" }), n, `MNM_RUNNER_WORKERS=${own}`);
+  for (const [free, n] of [[8, 12], [3, 2], [0, 2]]) assert.equal(runnerWorkers({ cores: 28, slots: 1, free: spare() + (free - 2) * 1024 ** 3, env: {}, now: "here" }), n, `${free} GB free`);
+  assert.deepEqual(["away", "here", "battery"].map((now) => runnerWorkers({ cores: 28, slots: 1, free: 64 * 1024 ** 3, env: {}, now })), [28, 21, 11]);
+  assert.deepEqual([4, 8, 32, 128].map((n) => Math.round((10 * spare(n * 1024 ** 3)) / 1024 ** 3) / 10), [1, 1, 2.6, 4], "by the size of the computer");
 });
 
 test("the environment caps every runner, but keeps what the user set", () => {

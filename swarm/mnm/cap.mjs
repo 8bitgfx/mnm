@@ -3,16 +3,21 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseJson, readText } from "./files.mjs";
+import { coresNow, mood } from "./presence.mjs";
 import { sharing } from "./slots.mjs";
 
+const GB = 1024 ** 3;
+/** Memory that tests leave alone, by the size of the computer: 1 GB of 8, 2.5 of 32, never more than 4. */
+export const spare = (total = os.totalmem()) => Math.min(4 * GB, Math.max(GB, total * 0.08));
+
 /**
- * Workers for one check: the checks at work now share nearly all cores, so one that is alone gets them all. They run below normal priority, which
- * keeps the computer usable. Each worker needs memory too, half a gigabyte beyond the two that stay free. MNM_RUNNER_WORKERS overrides it.
+ * Workers for one check: the checks at work now share the cores, so one that is alone gets them all: every core while the user is away, fewer while they are here (presence.mjs). They run below normal priority, which
+ * keeps the computer usable. Each worker needs memory too, half a gigabyte beyond what stays free (`spare`). MNM_RUNNER_WORKERS overrides it.
  */
-export function runnerWorkers({ cores = os.availableParallelism(), slots = sharing(), free = os.freemem(), env = process.env } = {}) {
+export function runnerWorkers({ cores = os.availableParallelism(), slots = sharing(), free = os.freemem(), env = process.env, now = mood() } = {}) {
   const own = Number(env.MNM_RUNNER_WORKERS);
   if (Number.isFinite(own) && own >= 1) return Math.floor(own);
-  const byCpu = Math.floor((Math.max(1, cores) * 0.85) / Math.max(1, slots)), byMemory = Math.max(2, Math.floor((free / 1024 ** 3 - 2) * 2));
+  const byCpu = Math.floor(coresNow(cores, now) / Math.max(1, slots)), byMemory = Math.max(2, Math.floor((free - spare()) / (GB / 2)));
   return Math.max(1, Math.min(byCpu, byMemory));
 }
 

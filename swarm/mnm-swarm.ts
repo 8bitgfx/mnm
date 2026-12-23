@@ -20,6 +20,7 @@ import { archiveCandidates, beats, nearMiss, reached, score, show } from "./mnm/
 import { survivors } from "./mnm/mutate.mjs";
 import * as N from "./mnm/notes.mjs";
 import * as P from "./mnm/persist.mjs";
+import { fit } from "./mnm/fit.mjs";
 import { hardware } from "./mnm/hardware.mjs";
 import { inWords, learn as learnTuning, slowOnes, tuned } from "./mnm/tune.mjs";
 import { groups, onlyUnfinished } from "./mnm/unfinished.mjs";
@@ -119,8 +120,9 @@ const swarm = Effect.fn(function* (payload, run) {
   yield* title(`MnM: ${goal.split("\n")[0].slice(0, 80)}`);
 
   const start = yield* code("start", async () => {
-    const config = merge(loadConfig(), payload.options), planning = config.mode === "plan", byAgent = payload.from === "agent", straight = !planning && !!config.straight;
+    const asked = merge(loadConfig(), payload.options), planning = asked.mode === "plan", byAgent = payload.from === "agent", straight = !planning && !!asked.straight;
     const repo = await R.open(payload.project, id, { asIs: planning });
+    const { config, levels, changes } = fit(asked, { root: repo.root, run: id, from: payload.from, options: payload.options });
     const blobs = await R.blobs(repo.main.dir);
     const recall = (as) => N.recalled(repo.root, { as, text: goal, blobs, skipRun: id }), lines = (xs) => xs.map((x) => x.line).join("\n");
     const known = { plan: recall("plan"), judge: recall("judge") }, book = { plan: lines(known.plan), judge: lines(known.judge) };
@@ -128,7 +130,7 @@ const swarm = Effect.fn(function* (payload, run) {
     N.write(repo.root, { kind: "goal", text: goal, by: byAgent ? "the user's agent" : "the user", run: id, proven: !byAgent });
     const d = detect(repo.main.dir);
     log({
-      type: "start", goal, version: version(), mode: config.mode, ...(straight && { straight: true }), ...(config.showAndTell && { showAndTell: true }), project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id, ...(payload.wake && { wake: payload.wake }), ...(payload.thread && { thread: payload.thread }), ...(payload.parent && { parent: payload.parent }), ...(payload.options && { options: payload.options }),
+      type: "start", ...(payload.from && { from: payload.from }), goal, version: version(), mode: config.mode, ...(straight && { straight: true }), ...(config.showAndTell && { showAndTell: true }), project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id, ...(payload.wake && { wake: payload.wake }), ...(payload.thread && { thread: payload.thread }), ...(payload.parent && { parent: payload.parent }), ...(payload.options && { options: payload.options }),
       // The stages this run will go through, so that progress counts real ones. Straight to build asks nothing.
       steps: planning
         ? ["plan", ...(config.council.debate ? ["questions"] : []), "review"]
@@ -138,9 +140,10 @@ const swarm = Effect.fn(function* (payload, run) {
       plain: planning ? `Started. The council only thinks and tests; your files stay untouched${isOn(repo.root) ? `, apart from its notes in ${FOLDER}` : ""}.`
         : `Started${straight ? " straight to build: one plan, one strong worker, then the checks and a review" : ""}. Your own files stay untouched; the work happens in a copy.`,
     });
+    for (const c of changes) log({ type: "tuned", by: "MnM", ...c });
     recalled("The council", book.plan);
     return {
-      ...repo, notes: payload.notesFile ? readText(payload.notesFile) : payload.notes, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
+      ...repo, levels, notes: payload.notesFile ? readText(payload.notesFile) : payload.notes, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
       had: { plan: [...known.plan, ...left].map((x) => x.id), judge: known.judge.map((x) => x.id) }, tools: ready().map(({ use }) => ({ use })), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.root).map(spoken)])],
     };
   });
@@ -266,7 +269,7 @@ const swarm = Effect.fn(function* (payload, run) {
       if (o.after || as === "question") return { heard, titles: [] };
       return { heard, titles: await welcome(name, { who: label, as: as === "judge" ? "judge" : "plan", had: o.bare ? [] : start.had[o.book ?? "plan"], text: o.need === "quick" || o.bare ? "" : goal }) };
     });
-    const first = o.after ? "" : o.bare ? part(label) + B.rules(start.rules, as) + (yield* code(`project ${name}`, async () => cardsFor(root, await R.blobs(main.dir), brief))) : o.need === "quick" ? part(label) + B.rules(start.rules, as) + B.background(start.notes ?? payload.notes, { most: B.QUICK_NOTES, file: payload.notesFile }) : standing(as, name, label) + (as === "work" ? yield* code(`project ${name}`, async () => forPlan(root, await R.blobs(main.dir), goal) + subjects(root)) : "") + B.notebook(start.book[o.book ?? "plan"]) + B.shelf(titles) + (judging || label.endsWith(" manager") ? "" : B.background(start.notes ?? payload.notes, { file: payload.notesFile }));
+    const first = o.after ? "" : o.bare ? part(label) + B.rules(start.rules, as) + (yield* code(`project ${name}`, async () => cardsFor(root, await R.blobs(main.dir), brief))) : o.need === "quick" ? part(label) + B.rules(start.rules, as) + B.background(start.notes ?? payload.notes, { most: B.QUICK_NOTES, file: payload.notesFile }) : standing(as, name, label) + (as === "work" ? yield* code(`project ${name}`, async () => forPlan(root, await R.blobs(main.dir), goal) + subjects(root)) : "") + B.notebook(start.book[o.book ?? "plan"]) + B.shelf(titles) + (judging || label.endsWith(" manager") ? "" : B.caller(payload.from) + B.background(start.notes ?? payload.notes, { file: payload.notesFile }));
     const limit = o.timeout ?? "30 minutes"; // a safety net. Nobody is told, because a limit invites them to fill it
     const text = brief + first + B.told(heard) + (config.plain && !o.say && o.need !== "quick" ? B.SAY : "");
     const anew = o.after ? B.takeOver(o.after.anew, o.after.value, text) : text; // for a model that has to take over
@@ -542,6 +545,8 @@ const swarm = Effect.fn(function* (payload, run) {
       return out;
     };
 
+    // Where such jobs mostly failed with a small model, trying one first only costs time. The Lead's pick was for the lower level.
+    if (start.levels?.[difficulty]) { difficulty = start.levels[difficulty]; wanted = undefined; }
     let problem = "", tried = [], fair = [], base = begun;
     for (const [round, level] of [difficulty, "hard"].entries()) {
       const route = routeWorker(level, files, round);

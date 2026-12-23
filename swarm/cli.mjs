@@ -22,6 +22,7 @@ import { spawnDetached } from "./mnm/service.mjs";
 import { t3, t3Async } from "./mnm/t3.mjs";
 import { answer, people, tell } from "./mnm/talk.mjs";
 import { place } from "./mnm/versions.mjs";
+import { fit } from "./mnm/fit.mjs";
 import { inWords, tuned, untune } from "./mnm/tune.mjs";
 import { seen } from "./mnm/wake.mjs";
 
@@ -245,7 +246,11 @@ function tuning(args) {
   const reset = args.includes("--reset"), root = rootOf(args.find((a) => a !== "--reset"));
   if (reset) { untune(root); return console.log("BACK TO NORMAL. MnM learns again from the next runs."); }
   const t = tuned(root);
-  console.log(`A worker's turn: ${t.minutes} minutes. Test files side by side: at most ${t.lanes}.${t.slow.length ? `\nSlowest tests: ${t.slow.map((s) => `${s.file} ${s.seconds} s`).join(", ")}` : ""}${t.why.map((c) => `\n- ${c.at.slice(0, 10)} ${inWords(c)}`).join("")}`);
+  console.log(`A worker's turn: ${t.minutes} minutes. Test files side by side: ${t.lanes >= 256 ? "as many as the computer can take" : `at most ${t.lanes}`}.${t.slow.length ? `\nSlowest tests: ${t.slow.map((s) => `${s.file} ${s.seconds} s`).join(", ")}` : ""}${t.why.map((c) => `\n- ${c.at.slice(0, 10)} ${inWords(c)}`).join("")}`);
+  for (const [from, who] of [["user", "When you start a run"], ["agent", "When an agent starts one"]]) {
+    const { changes } = fit(loadConfig(), { root, from });
+    console.log(`\n${who}:${changes.length ? changes.map((c) => `\n- ${c.plain}`).join("") : " as in your settings."}`);
+  }
 }
 
 /** What earlier runs noted about a project. */

@@ -1,26 +1,25 @@
 // Runs a pytest suite as several at once, one for each test file: pytest itself uses one core, however many there are.
 import os from "node:os";
 import path from "node:path";
-import { capCommand, runnerWorkers } from "./cap.mjs";
+import { look } from "./presence.mjs";
+import { capCommand, runnerWorkers, spare } from "./cap.mjs";
 import { readText } from "./files.mjs";
 import { sh } from "./shell.mjs";
 
 /** Settings with which a part of the suite isn't judged like the whole: a coverage limit, an early stop, or a split of its own. */
 const WHOLE = /(?:^|[\s"'=[,])(?:-n\b|--numprocesses|--dist\b|--cov\b|--cov-|--maxfail|--exitfirst|-x\b|--lf\b|--ff\b|--sw\b|--stepwise)/;
-const GB = 1024 ** 3;
-
 /** How many at once: what one check may start when it is alone here (at most), and what it may have right now, beside others. */
-export const lanes = () => runnerWorkers({ slots: 1, free: Infinity });
+export const lanes = () => runnerWorkers({ slots: 1, free: Infinity, now: "away" }); // also when the user goes away meanwhile
 const fair = () => runnerWorkers({ free: Infinity });
 /**
  * Says when the next file may start: no more than this check's share of the cores, which grows when others are done, and past two only while memory is left. How much a file needs shows when it runs, so they start a
  * moment apart and free memory is looked at each time, which uses all of it without a guess that is wrong for most projects.
  */
-export function door({ share = fair, free = os.freemem, keep = 2.5 * GB, apart = 200, every = 500 } = {}) {
+export function door({ share = fair, free = os.freemem, keep = spare(), apart = 200, every = 500 } = {}) {
   let inside = 0, before = Promise.resolve();
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   return {
-    enter: () => (before = before.then(async () => { while (inside >= share() || (inside >= 2 && free() < keep)) await wait(every); if (inside++ >= 2) await wait(apart); })),
+    enter: () => (before = before.then(async () => { void look(); while (inside >= share() || (inside >= 2 && free() < keep)) { await wait(every); void look(); } if (inside++ >= 2) await wait(apart); })),
     leave: () => { inside--; },
   };
 }

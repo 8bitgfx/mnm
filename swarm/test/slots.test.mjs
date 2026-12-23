@@ -27,6 +27,8 @@ function held(opts) {
 
 test("no more checks run at once than the limit, and every one runs", async () => {
   assert.equal(most(), 2);
+  delete process.env.MNM_CHECKS;
+  try { assert.deepEqual([[2, 4], [8, 16], [28, 32], [64, 16], [128, 512]].map(([c, m]) => most(c, m * GB)), [2, 2, 3, 2, 3]); } finally { process.env.MNM_CHECKS = "2"; }
   let now = 0, peak = 0, waited = 0;
   const job = () => inTurn(async () => { now++; peak = Math.max(peak, now); await new Promise((r) => setTimeout(r, 40)); now--; return "done"; }, { ...plenty, cooldown: 0, wait: () => waited++ });
   assert.deepEqual(await Promise.all(Array.from({ length: 6 }, job)), Array(6).fill("done"));

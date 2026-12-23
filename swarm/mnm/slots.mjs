@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { home } from "./config.mjs";
 import { goingOn } from "./halt.mjs";
+import { look as lookForUser } from "./presence.mjs";
 
 export const MIN_FREE_RATIO = 0.1; // of the memory, which stays free
 export const MIN_CPU_HEADROOM = 0.1; // of the CPU, which no check reserves
@@ -18,8 +19,8 @@ export const PATIENCE_MS = 2 * 60000;
 export const LEAST_FREE_RATIO = 0.08, LEAST_FREE = 3 * 1024 ** 3;
 export const DEFAULT_COOLDOWN_MS = 3000; // between two starts, so that the first one's memory shows before the next is let in
 
-/** How many checks may run at once on this computer: two, three on a big one. A test suite often fills every core by itself. MNM_CHECKS overrides it. */
-export const most = (cores = os.availableParallelism()) => Math.max(1, Math.floor(Number(process.env.MNM_CHECKS)) || (cores >= 24 ? 3 : 2));
+/** How many checks may run at once on this computer: two, or three where there are 8 cores and 9 GB for each. A test suite often fills every core by itself. MNM_CHECKS overrides it. */
+export const most = (cores = os.availableParallelism(), memory = os.totalmem()) => Math.max(1, Math.floor(Number(process.env.MNM_CHECKS)) || Math.min(3, Math.max(2, Math.floor(Math.min(cores / 8, memory / (9 * 1024 ** 3))))));
 
 /** Milliseconds between two starts. MNM_SLOT_COOLDOWN overrides it, and "0" means none. */
 export function cooldownMs() {
@@ -120,6 +121,7 @@ export async function inTurn(job, {
   if (light) { limit += 1; budgets = { cpuBudget: budget().cpu / 2, ...budgets }; }
   fs.mkdirSync(dir, { recursive: true });
   if (!light) { fs.mkdirSync(line, { recursive: true }); fs.writeFileSync(path.join(line, ticket), ""); }
+  await lookForUser();
   const since = now();
   let at, told = false, refused = 0;
   try {

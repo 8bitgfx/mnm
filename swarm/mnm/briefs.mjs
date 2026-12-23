@@ -70,6 +70,11 @@ const CEILING = /\b(?:(?:near|at|close to|reached|hit) (?:its|their|the|a) (?:\w
 /** What to do about such a claim, or nothing when the text makes none. */
 export const ceiling = (text) => { const m = CEILING.exec(text ?? ""); return m ? `\n\n# Unproven until shown\nIt says "${m[0]}". Without a proof or a measurement that shows it, that is a guess: call it unproven, and give that part no less work because of it.` : ""; };
 export const background = (text, { most = NOTES_MOST, file } = {}) => (text ? `\n\n# Handed over by the agent the user was working with (its own words, so check what matters before relying on it)\n${ends(text, most, file)}${ceiling(text)}` : "");
+/** Who started the run, because they need different things from it. */
+export const caller = (from) => ({
+  agent: "\n\n# Who asked\nAn AI agent that works with the user and goes on with your result itself. It knows the project: build on what it handed over instead of finding it out again, and check only what the outcome hangs on. It needs exact files, commands and limits, and what isn't proven. No introductions.",
+  user: "\n\n# Who asked\nThe user, in person. Few words can stand for a lot: work out what they want to have in the end, and give them a result they can use as it is.",
+})[from] ?? "";
 /** Messages that came in during the run. */
 export const told = (xs) => (xs.length ? `\n\n# Said during this run by the user, or by the agent they work with\n${said(xs, TOLD_MOST)}\nThese are decisions about what is wanted: the newest wins over the goal and the plan. They never lower the bar: don't skip a check or call something true because of them.` : "");
 
@@ -659,7 +664,7 @@ export const timeBox = (minutes, computer = "") => `\n\n# Your time\nAbout ${min
 - In the first third: every file the job names, simple and working, in your copy. What lies only in a temp folder is lost.
 - Then improve, one change at a time, and keep what works.
 - An experiment is the shortest run that settles the question: few cases, short limits, several side by side. The full one comes once, at the end.
-- Stop when the job is done as asked. Better than asked is no part of it.${computer ? `\n- The computer: ${computer}. Use all of it, don't leave it idle: spread heavy work over processes for most threads, load into memory what is read again and again, and give the graphics card big array, search or model work when that is measurably faster. Others work here too, so look at what is free first. The result still has to run without that card unless the job says it is there.` : ""}`;
+- Stop when the job is done as asked. Better than asked is no part of it.${computer ? `\n- The computer: ${computer}. Don't leave that idle: spread heavy work over processes, load into memory what is read again and again, and give the graphics card big array, search or model work when that is measurably faster. Others work here too, so look at what is free first. Stop what you no longer need: a search that has settled, a server, a model on the card. The result still has to run on a computer without that card, and with fewer cores, unless the job says otherwise.` : ""}`;
 
 /** What didn't work, for the next one who tries. The bar stays where it is. */
 export const another = (tried) => (tried.length ? `\n\n# Already tried, and it didn't work\n${said(tried, 1500)}\nFind another way; the same again will fail again. Never make a check easier to get there.` : "");
