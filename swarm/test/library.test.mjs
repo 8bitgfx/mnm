@@ -1,14 +1,15 @@
 // The library: entries with a full text and links, who may open them, and suggestions that know what somebody has read.
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import * as E from "../mnm/entries.mjs";
 import { KIT } from "../mnm/kit.mjs";
-import { entry, find, offer, overview, read } from "../mnm/library.mjs";
+import { doneBefore, entry, find, offer, overview, read, tripped } from "../mnm/library.mjs";
 import * as N from "../mnm/notes.mjs";
 import { begins, keyOf, opened, reading, suggested } from "../mnm/reading.mjs";
+import * as R from "../mnm/reputation.mjs";
 import { share, FOLDER } from "../mnm/share.mjs";
 import { index, rank, suggest } from "../mnm/shelf.mjs";
 import { phrase } from "../mnm/words.mjs";
@@ -48,7 +49,7 @@ test("view projection brings up the right entry and the right files, not again o
     assert.deepEqual(await say("Translate the marketing page to French"), []);
     const got = await say("Now I work out the view projection for the second lens");
     assert.deepEqual(got.map((x) => x.key).sort(), ["docs/CAMERA.md", id, "src/camera.js"].sort());
-    assert.match(got.find((x) => x.key === id).title, /^Is a cached view projection faster\? \(an experiment, works, unchecked\)$/);
+    assert.match(got.find((x) => x.key === id).title, /^Is a cached view projection faster\? 41 ms against 12 ms \(an experiment, works, unchecked\)$/);
     assert.match(got.find((x) => x.key === "docs/CAMERA.md").title, /^docs\/CAMERA\.md "How the camera sees the world"$/);
     assert.deepEqual(await say("The view projection again"), [], "they were told already");
     const other = joins(dir, "look up", "plan", [id]);
@@ -150,7 +151,7 @@ test("a helper command ends with what may matter, also for what the AI only wrot
     db.close();
     const env = { T3CODE_HOME: path.join(home, "t3"), T3CODE_THREAD_ID: "t1" };
     const out = await kit(dir, [...me, "find", "parse", "csv"], env);
-    assert.match(out, new RegExp(`^Nothing like that here\\.[\\s\\S]*\\nMay matter, or not: Is a cached view projection faster\\? \\(an experiment, works, unchecked\\)\\. Open: kit library read ${id}`));
+    assert.match(out, new RegExp(`^Nothing like that here\\.[\\s\\S]*\\nMay matter, or not: Is a cached view projection faster\\? 41 ms against 12 ms \\(an experiment, works, unchecked\\)\\. Open: kit library read ${id}`));
     assert.doesNotMatch(out, /CAMERA|Warning/);
     assert.match(await kit(dir, [...me, "library", "read", id], env), /5 repeats/);
     assert.doesNotMatch(await kit(dir, [...me, "find", "parse", "csv"], env), new RegExp(id));
@@ -180,4 +181,68 @@ test("the repository gets the line and how it ended, never the full text, a priv
 test("how an experiment ended goes by what it found and how much it weighs", () => {
   const ends = [["for", "solid"], ["for"], ["for", "thin"], ["less", "solid"], ["against", "solid"], ["unclear", "solid"]].map(([result, weight]) => E.endOf({ result, weight }));
   assert.deepEqual(ends, ["works", "works", "thin", "less", "failed", "open"]);
+});
+
+test("was this done before: the closest tries with number and verdict, failures as well as wins, and nothing when nothing is close", async () => {
+  const dir = repo(FILES), ruler = { command: "node bench.mjs", better: "lower" };
+  await withHome(run(dir), async () => {
+    const best = { valid: true, score: 41.2 }, at = (score) => ({ valid: true, score, spread: 0.5, samples: [score] });
+    const won = N.write(dir, { ...E.attempt({ idea: "Cache the view projection for each lens", ruler, best, score: at(12), won: true, head: "abc123", files: ["src/camera.js"] }), run: "r0" });
+    const lost = N.write(dir, { ...E.attempt({ idea: "Work out the view projection in a shader", ruler, best, score: at(58) }), run: "r0" });
+    const refused = N.write(dir, { ...E.attempt({ idea: "Skip the view projection for far lenses", ruler, best, score: null, problem: "It changed the ruler itself: bench.mjs" }), run: "r0" });
+    const got = await doneBefore(dir, "Keep the view projection of a lens in a cache");
+    assert.equal(got[0].id, won);
+    assert.deepEqual(got.map((x) => x.id).sort(), [won, lost, refused].sort());
+    assert.deepEqual([got[0].end, got[0].test.before, got[0].test.after, got[0].test.commit], ["works", 41.2, 12, "abc123"]);
+    assert.match(got[0].line, /^Cache the view projection for each lens Scored 12, the best was 41\.2 \(lower is better, spread 0\.5\)\. \(an experiment, works\)/);
+    assert.match(got.find((x) => x.id === lost).line, /Scored 58.*failed/); assert.match(got.find((x) => x.id === refused).line, /Not counted: It changed the ruler/);
+    assert.deepEqual(await doneBefore(dir, "Translate the marketing page to French"), []);
+    assert.deepEqual(await doneBefore(dir, "view projection cache", { as: "judge" }), [], "not for those who judge");
+    const me = joins(dir, "1-core add 0", "build");
+    assert.match(await kit(dir, ["--me", me.me, "before", "cache", "the", "view", "projection"]), new RegExp(`^${won}  Cache the view`));
+    assert.match(await kit(dir, ["--me", joins(dir, "referee", "judge").me, "before", "cache", "the", "view", "projection"]), /^Nothing like that was tried/);
+  });
+});
+
+test("a try that ended the other way says so, and an entry whose file or package changed is marked and ranks lower", async () => {
+  const dir = repo({ ...FILES, "node_modules/slerp/package.json": { name: "slerp", version: "2.0.0" } });
+  await withHome(run(dir), async () => {
+    const idea = { kind: "experiment", text: "Cache the view projection for each lens", by: "the ruler", proven: true };
+    N.write(dir, { ...idea, end: "works", why: "12 ms against 41 ms", run: "r1" }); N.write(dir, { ...idea, end: "failed", why: "stale after a resize", run: "r2" });
+    const [n] = N.own(dir);
+    assert.equal(n.seen, 2); assert.match(n.contra, /^works in run r1: 12 ms against 41 ms$/);
+    assert.match((await doneBefore(dir, "Cache the view projection"))[0].line, /failed, seen 2 times\) CONTRADICTED: works in run r1/);
+    const twin = (text, blobs) => N.write(dir, { kind: "finding", text, files: ["src/mixer.js"], by: "a builder", run: "r3", proven: true, end: "works" }, blobs);
+    const now = execFileSync("git", ["rev-parse", "HEAD:src/mixer.js"], { cwd: dir, encoding: "utf8" }).trim();
+    const old = twin("Mixing quaternion channels needs a lock", { "src/mixer.js": "0".repeat(40) }), good = twin("Mixing quaternion channels needs a queue behind it", { "src/mixer.js": now });
+    const got = await doneBefore(dir, "Mixing quaternion channels needs what");
+    assert.deepEqual(got.map((x) => x.id), [good, old]); assert.match(got[1].line, /BUT re-check \(src\/mixer\.js changed since\)/); assert.doesNotMatch(got[0].line, /re-check/);
+    const pkg = N.write(dir, { kind: "gotcha", text: "slerp 1.4.0 turns the head backwards", by: "a builder", run: "r3" }), note = N.own(dir).find((x) => x.id === pkg);
+    assert.equal(N.stale(dir, note), "slerp was 1.4.0, is 2.0.0 now");
+    assert.equal(N.stale(dir, { pkgs: { slerp: "2.0" } }), "");
+  });
+});
+
+test("an entry that was contradicted twice and never confirmed isn't told any more, but can still be found; confirming it helps", () => {
+  const at = new Date().toISOString(), says = (good, bad) => ({ at, proven: true, says: [...Array(good).fill({ at, sure: true }), ...Array(bad).fill({ at, against: true })] });
+  assert.equal(R.outcome(says(1, 0)).toFixed(3), "0.333"); assert.equal(R.outcome(says(10, 0)).toFixed(3), "0.833"); assert.equal(R.outcome(says(0, 1)).toFixed(3), "-0.429"); // the source's own numbers
+  assert.deepEqual([R.gated(says(0, 1)), R.gated(says(0, 2)), R.gated(says(2, 2))], [false, true, false]);
+  assert.ok(R.score(says(3, 0), 0.8) > R.score(says(1, 1), 0.8)); assert.ok(R.score(says(1, 0), 0.8) > R.score(says(1, 0), 0.8, { doubt: true }));
+  assert.ok(R.score(says(1, 0), 0.8) > R.score({ ...says(1, 0), at: "2020-01-01T00:00:00Z" }, 0.8));
+});
+
+test("a test that other jobs broke is known to the next one, with what fixed it", async () => {
+  const dir = repo(FILES);
+  await withHome(run(dir), async () => {
+    const bust = (label, failing, r = RUN) => N.write(dir, { ...E.rejected({ label, said: "changed the mixer", failed: "test", problem: "### test failed\n…", failing, changed: ["src/mixer.js"], head: "abc" }), run: r });
+    bust("Mixer", ["sound fades"]);
+    assert.match(N.own(dir)[0].text, /^Mixer: broke "sound fades"$/);
+    assert.deepEqual(tripped(dir, RUN, { label: "Stage" }), [], "one job's own trouble is no news");
+    assert.match(tripped(dir, RUN, { label: "Stage", failing: ["sound fades"] })[0], /^Test "sound fades" also failed for "Mixer"$/);
+    assert.deepEqual(tripped(dir, RUN, { label: "Mixer", failing: ["sound fades"] }), [], "not its own words back");
+    bust("Radio", ["sound fades"]); bust("Lamp", ["light fades"], "another-run");
+    await new Promise((r) => setTimeout(r, 5));
+    N.write(dir, { ...E.work({ label: "Radio", said: "Waits for the mixer to end", head: "def", changed: ["src/radio.js"], brief: "" }), run: RUN });
+    assert.deepEqual(tripped(dir, RUN, { label: "Stage" }), ['Test "sound fades" also failed for "Mixer", "Radio". Passed after: Radio: Waits for the mixer to end (src/radio.js)']);
+  });
 });

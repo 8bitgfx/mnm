@@ -25,6 +25,33 @@ export const experiment = (test, value, about) => ({
   full: text(test.ask, list("Steps", test.steps), test.against && `What would speak against it: ${test.against}`, test.careful && `Careful: ${test.careful}`, `Found: ${value.found}`, `It tested this answer: ${about}`),
 });
 
+/** The cause in one line, out of what a failed check printed: the tests that fail, or its first line that says something. */
+const causeOf = ({ problem = "", failing = [] }) => (failing.length ? `broke ${failing.slice(0, 3).map((t) => `"${short(t, 110)}"`).join(", ")}${failing.length > 3 ? ` and ${failing.length - 3} more` : ""}`
+  : short(problem.split("\n").map((l) => l.trim()).find((l) => l && !/^#|^These are new since|^Failing because of|^In the files of this work|^> /.test(l)) ?? problem, 250));
+/** A try of a job that the checks turned down, with what it changed and what broke. It stays on this computer, like finished work. */
+export const rejected = ({ label, said, failed, problem, failing = [], changed = [], head }) => ({
+  kind: "experiment", text: `${label}: ${causeOf({ problem, failing })}`, why: short(`Tried: ${said}`, 290), end: "failed", by: "the checks", proven: true, here: true, files: changed,
+  test: { check: failed || "merge", failing: failing.slice(0, 10), commit: head }, full: text(`${label}\n\nTried: ${said}`, list("Files", changed), `Turned down by: ${failed || "the merge"}${head ? `. Commit ${head}` : ""}`, clip(problem, 6000)),
+});
+/** What nobody could do. */
+export const deadend = ({ label, problem, failing, by, files }) => ({
+  kind: "deadend", text: `${label}: ${causeOf({ problem, failing })}`, why: `tried by ${by.join(" and ")}`, files, by: "the checks", proven: true, full: `${label}\n\n${problem}`, end: "failed",
+});
+/**
+ * One attempt to beat a score, whatever came of it: what won, what lost and what the ruler refused weigh the same for the next one.
+ * idea: what was tried. ruler: { command, better }. best: the score before it, score: its own ({ valid, score, spread, samples } of measure.mjs, or null when it was
+ * never measured, then `problem` says why). won: it is the best now. near: it came close.
+ */
+export const attempt = ({ idea, angle, ruler, best, score: s, won = false, near = false, problem = "", head, files = [] }) => {
+  const at = (x) => (x?.valid ? String(Number(x.score.toPrecision(6))) : "nothing valid"), measured = !!s?.valid, spread = measured ? s.spread ?? 0 : null;
+  const number = measured ? `Scored ${at(s)}, the best was ${at(best)} (${ruler.better} is better${spread ? `, spread ${Number(spread.toPrecision(3))}` : ""}).` : `Not counted: ${short(s?.note || problem, 220)}`;
+  return {
+    kind: "experiment", text: idea || angle, why: number, end: won ? "works" : near ? "less" : "failed", by: "the ruler", proven: true, files,
+    test: { command: ruler.command, better: ruler.better, before: best?.valid ? best.score : null, after: measured ? s.score : null, spread, commit: head },
+    full: text(idea || angle, angle && `The angle it took: ${angle}`, number, `Measured with: ${ruler.command}`, s?.samples?.length && `Every reading: ${s.samples.join(", ")}`, list("Files", files), head && `Commit ${head}`, problem && clip(problem, 4000)),
+  };
+};
+
 export const work = ({ label, said, head, checks = [], changed = [], seconds, brief }) => ({
   kind: "work", text: `${label}: ${said}`, end: "works", by: "a builder", proven: true, files: changed,
   full: text(said, `Asked for\n${clip(brief, 4000)}`, list("Files", changed), `Passed ${checks.map((c) => c.name).join(", ") || "no checks"}${took(seconds)}. Commit ${head}.`),
@@ -39,9 +66,9 @@ export const result = ({ how, goal, out, end }) => ({
 });
 
 /** Each claim of an answer that somebody put to the test: what holds and what doesn't is worth more to the next one than the answer. */
-export const findings = ({ goal, claims }) => claims.filter((c) => ["checked", "wrong"].includes(c.state)).slice(0, 12).map((c) => ({
-  kind: "finding", text: c.text, why: short(c.how, 290), end: c.state === "wrong" ? "failed" : "works", by: "the council, tested by another AI",
-  full: text(c.text, `${c.mark}: ${c.how}`, c.but && `But: ${c.but}`, `Found while answering: ${short(goal, 400)}`),
+export const findings = ({ goal, claims }) => claims.filter((c) => ["checked", "wrong"].includes(c.state) || c.check).slice(0, 12).map((c) => ({
+  kind: "finding", text: c.text, why: short(c.how, 290), end: { wrong: "failed", checked: "works" }[c.state] ?? "thin", by: c.state === "unsure" ? "the council" : "the council, tested by another AI", ...(c.check && { test: { command: c.check } }),
+  full: text(c.text, `${c.mark}: ${c.how}`, c.but && `But: ${c.but}`, c.check && `Test it again: ${c.check}`, `Found while answering: ${short(goal, 400)}`),
 }));
 
 /** The council's answer, with every claim, how it was tested and what was not chosen. */

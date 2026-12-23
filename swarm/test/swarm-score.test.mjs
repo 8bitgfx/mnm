@@ -28,7 +28,9 @@ test("a goal with a number: attempts compete, code picks the winner, cheating th
   assert.match(second, /Best so far: 40/); assert.match(second, /Not valid: over 100\. Idea: idea try 1\.2/);
   assert.match(events.find((e) => e.job === "try 2.1" && e.state === "failed").text, /changed the ruler itself: ruler\.mjs/);
   assert.deepEqual(out.unproven, []);
-  assert.equal(notesOf(dir).filter((x) => x.kind === "deadend").length, 0, "answers that never counted teach nothing");
+  const kept = Object.fromEntries(notesOf(dir).filter((x) => x.kind === "experiment").map((x) => [x.text, x]));
+  assert.deepEqual([kept["idea try 1.1"].end, kept["idea try 1.2"].end, kept["idea try 2.1"]], ["works", "failed", undefined], "a refused answer is kept with its cause, one that touched the ruler says nothing");
+  assert.match(kept["idea try 1.2"].why, /over 100/);
 });
 
 test("one call brings new ideas only when attempts stop paying, and one that was tried already never reaches a worker", async () => {
@@ -93,7 +95,7 @@ test("the score stage stops when nothing gets better, says what that does not sh
   const same = await swarm({ ...contest, try: ({ name, dir }) => { answer(dir, 4); return { worktree: dir, summary: `idea ${name}` }; } });
   assert.deepEqual(same.out.score, { before: 5, after: 5, tries: 4 });
   assert.match(same.out.unproven.join(), /target 60 was not reached.*doesn't show it is impossible/);
-  assert.match(notesOf(same.dir).find((x) => x.kind === "deadend").text, /idea try .*scored 4, the best was 5/);
+  const lost = notesOf(same.dir).find((x) => x.kind === "experiment"); assert.match(lost.why, /Scored 4, the best was 5/); assert.equal(lost.test.before, 5);
   const off = await swarm(contest, {}, { config: { improve: false } });
   assert.equal(off.out.score, undefined); assert.ok(!off.names.some((x) => x.startsWith("try")));
 });
@@ -123,7 +125,7 @@ test("nearMiss and archiveCandidates deduplicate, sort best-first, and cap at li
   assert.deepEqual(archived.map((c) => [c.idea, c.score]), [["Beta", 38], ["alpha", 35], ["Gamma", 25], ["Delta", 20], ["Epsilon", 15]]);
 });
 
-test("judgeRound archives runner-ups and near-misses as experiments, keeps worse tries as deadend, and passes archive + notes to Explainer", async () => {
+test("judgeRound archives runner-ups and near-misses and worse tries as experiments with their numbers, and passes archive + notes to Explainer", async () => {
   const tries = {
     "1.1": (dir) => answer(dir, 40), // winner
     "1.2": (dir) => answer(dir, 39), // near miss (within 5% of 40)
@@ -145,10 +147,10 @@ test("judgeRound archives runner-ups and near-misses as experiments, keeps worse
   const notes = notesOf(dir);
   const exps = notes.filter((x) => x.kind === "experiment" && x.end === "less");
   assert.equal(exps.length, 2);
-  assert.match(exps[0].text, /near miss: scored 39/);
-  const dead = notes.filter((x) => x.kind === "deadend");
+  assert.match(exps[0].why, /Scored 39/);
+  const dead = notes.filter((x) => x.kind === "experiment" && x.end === "failed");
   assert.equal(dead.length, 1);
-  assert.match(dead[0].text, /scored 3, the best was 40/);
+  assert.match(dead[0].why, /Scored 3, the best was 40/);
 
   assert.ok(out.notes.some((n) => n.includes("Near-miss candidates kept (2)")));
   const brief = t3.seen.find((s) => s.name === "explain").brief;

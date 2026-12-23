@@ -35,14 +35,14 @@ export const kit = (file, tools, run, me, shelf, builds) => `
 
 # Helpers: node "${file}" --run ${run}${me ? ` --me ${me}` : ""} <command>
 - find <words>: functions and types that already do something like that
-${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n" : ""}- map <file or folder>: what is where, at a tenth of the length: before you open a long file. card <file>: what it is for, if somebody summed it up. tests: the test files that reach your changes
+${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n- before <words>: was this tried here, how did it end, with its number. Before you try an idea\n" : ""}- map <file or folder>: what is where, at a tenth of the length: before you open a long file. card <file>: what it is for, if somebody summed it up. tests: the test files that reach your changes
 - run [--about "<words>"] [--quick] -- <command>: checks, installs, anything that prints much. Queues for the processor, prints what failed or fits the words, keeps the rest. --quick: ends within 2 minutes, hardly queues
 - long [--for <minutes>] -- <command>: over a minute. One answer, at the end; give the call 10 minutes. long <id>: wait on
 - docs <package> <question>: the API of the version installed here
 ${builds ? "" : "- cite <title, DOI or arXiv id>: does the paper exist, was it retracted. For every paper you name; read yourself what it proves\n"}${tools.map((t) => `- ${t.use}\n`).join("")}${me ? `- mnm "<what happened>" --did "<what you did>" --expected "<what should have happened>", or --wish "<a better way>": MnM itself broke, or a rule, step or role of it made the work worse or slower. ${FREE} Nothing of this project in it. Then go on with your part, no check skipped.
 ` : ""}Huge log or data: a script prints the answer. Missing tool: npx or uvx, nothing system-wide, never a faked check.`;
 /** Titles of what earlier work left about this job. Nothing at all when there is nothing. */
-export const shelf = (titles) => (titles.length ? `\n\n# In the library about this (titles only: open one with library read if it helps, or ignore them)\n${list(titles.map((t) => (t.title.startsWith(t.key) ? t.title : `${t.key}: ${t.title}`)))}` : "");
+export const shelf = (titles) => (titles.length ? `\n\n# In the library about this (from earlier work, to check, not to follow. library read <id> has the rest)\n${list(titles.map((t) => (t.title.startsWith(t.key) ? t.title : `${t.key}: ${t.title}`)))}` : "");
 /** For everyone but the Questioner. The user keeps the say over money; nobody saves it for them unasked. */
 export const BEST = "\n\nQuality first: never smaller or weaker to save money, tokens or quota; code watches the limits. A budget counts only when the goal or the user names one. Spending the user's money needs their yes.";
 /** The commands that decide whether work passes. Without them each builder guesses, and fails once to find out. */
@@ -657,7 +657,7 @@ export const ANGLES = [
   "Find the strongest known method for this kind of problem and use it properly.",
 ];
 const rulerOf = (m, best) => `\`${m.command}\` prints the score; ${m.better} is better. Best so far: ${best}.${Number.isFinite(m.target) ? ` Target: ${m.target}.` : ""}`;
-export const attempt = ({ goal, contract, ruler, best, table, angle, on, start, now, minutes }) => `Beat a score. Others try at the same time, and code picks the winner.
+export const attempt = ({ goal, contract, ruler, best, table, earlier = [], angle, on, start, now, minutes }) => `Beat a score. Others try at the same time, and code picks the winner.
 
 # Goal
 ${goal}
@@ -670,7 +670,7 @@ Don't change ${ruler.files.join(", ")} or anything in ${EVIL}. Reading them is f
 ${angle}${on ? `\nMost to gain: case ${on}.` : ""}${start ? `\nYour copy is ${start.name}${start.on.length ? `, the best on ${start.on.join(", ")}` : ""}, not the best overall (branch ${now}). Keep what makes it good there, fix the rest.` : ""}
 
 # Tried before
-${said(table.map((t) => t.text))}
+${said(table.map((t) => t.text))}${earlier.length ? `\nIn earlier runs:\n${list(earlier)}` : ""}
 
 # Contract
 ${contract}

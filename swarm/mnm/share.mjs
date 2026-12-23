@@ -6,7 +6,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { readText } from "./files.mjs";
-import { aboutMnm, bookFile, ENDS, flat, history, idOf, KINDS, own } from "./notes.mjs";
+import { bookFile } from "./book.mjs";
+import { aboutMnm, ENDS, flat, history, idOf, KINDS, offFile, own } from "./notes.mjs";
 import { scrub } from "./scrub.mjs";
 import { git } from "./shell.mjs";
 
@@ -111,21 +112,22 @@ export function together(root) {
   const wrong = (k) => { const d = k?.disputes.filter((x) => x.at > k.at).at(-1); return d && `${d.why ?? "no reason given"} (${d.by}, shared in the repo)`; };
   const ours = mine.flatMap((n) => {
     const id = idThere(root, n), k = there.get(id);
-    seen.add(id);
+    for (const x of [n, ...(n.also ?? [])]) seen.add(idThere(root, { ...n, text: x.text }));
     return k && gone(k, n.at) ? [] : [{ ...n, disputed: n.disputed ?? wrong(k) }];
   });
   const theirs = [...there].filter(([id, k]) => !seen.has(id) && !gone(k) && !(forgets.get(id)?.at >= k.at)).map(([id, k]) => {
     const here = disputes.filter((d) => d.id === id).at(-1);
-    return { ...k.row, by: `${k.row.by}, shared in the repo`, shared: true, proven: false, runs: [k.row.run], seen: 1, disputed: here ? `${here.why} (${here.by})` : wrong(k) };
+    return { ...k.row, by: `${k.row.by}, shared in the repo`, shared: true, proven: false, runs: [k.row.run], seen: 1, says: [{ at: k.at }], disputed: here ? `${here.why} (${here.by})` : wrong(k) };
   });
   return [...ours, ...theirs].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
 
 // ---- sharing: on until the user turns it off for this project, on this computer
 
-const offFile = (root) => path.join(path.dirname(bookFile(root)), "keep-notes-here");
+/** Off for the main folder is off for all its checkouts; off in another checkout is only off there. */
+const offFiles = (root) => [...new Set([offFile(root), path.join(path.dirname(bookFile(root)), "keep-notes-here")])];
 const ignored = (root) => { try { execFileSync("git", ["check-ignore", "-q", `${FOLDER}/2026-01-01-x.txt`], { cwd: root, stdio: "ignore", windowsHide: true }); return true; } catch { return false; } };
-export const isOn = (root) => !fs.existsSync(offFile(root)) && folder(root) !== "theirs" && !ignored(root);
+export const isOn = (root) => !offFiles(root).some((f) => fs.existsSync(f)) && folder(root) !== "theirs" && !ignored(root);
 /** Said once for each project, when its first notes go in. */
 export const FIRST = `What MnM learns about this project is now kept in ${FOLDER}, and everyone who can open the repo can read it. Settings > Every run > Share notes in this repo turns that off.`;
 /** `there`: how many notes the repository has, whoever shared them. */
@@ -140,7 +142,7 @@ export async function setSharing(root, on) {
   const fail = (message) => { throw Object.assign(new Error(message), { status: 409 }); };
   if (folder(root) === "theirs") fail(`This project already has something else named ${FOLDER}, so MnM leaves it alone and can't share notes here.`);
   if (ignored(root)) fail(`Git ignores ${FOLDER}/ in this project. Take it out of .gitignore to share notes.`);
-  fs.rmSync(offFile(root), { force: true });
+  for (const f of offFiles(root)) fs.rmSync(f, { force: true });
   share(root);
   return sharing(root);
 }

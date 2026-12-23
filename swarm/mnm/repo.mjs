@@ -201,7 +201,7 @@ export async function inspect(root, worktree, base, message, opts) {
   }
   const bust = g.results.filter((r) => !r.ok && !r.known);
   const checks = g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.cached && { cached: true }) }));
-  return { ...c, ok: g.ok, checks, failed: bust[0]?.name ?? "", problem: bust.map((r) => `### ${r.name} failed\n${r.log}`).join("\n\n") };
+  return { ...c, ok: g.ok, checks, failed: bust[0]?.name ?? "", failing: [...new Set(bust.flatMap((r) => r.failing ?? []))].slice(0, 20), problem: bust.map((r) => `### ${r.name} failed\n${r.log}`).join("\n\n") };
 }
 
 /** The branch of a run when there is work on it that the project doesn't have, else "". */

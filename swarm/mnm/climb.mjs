@@ -1,9 +1,11 @@
 // Beating a score: attempts compete, code measures them, picks the winner and decides whether another one is worth its tokens. Part of the workflow, like decide.mjs:
 // it runs inside mnm-swarm.ts, which passes in its helpers, and uses the globals that T3 sets.
 import * as B from "./briefs.mjs";
+import { attempt } from "./entries.mjs";
 import { paretoFronts, selectCandidate } from "./frontier.mjs";
 import { alike } from "./improve.mjs";
 import { KNOBS, knobsIn, lanesNow, seeded, tuneKnobs } from "./knobs.mjs";
+import { doneBefore } from "./library.mjs";
 import { archiveCandidates, beats, gate, heldOut, holds, nearMiss, reached, show } from "./measure.mjs";
 import { ParadigmTracker, Yield } from "./paradigm.mjs";
 import { clip, count } from "./plan.mjs";
@@ -123,14 +125,16 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
       if (on) aimed[on] = (aimed[on] ?? 0) + 1;
       jobs.push({ name: `try ${n}.${i + 1}`, who: crew[i], idea, on, start, angle: idea ? `Make this idea work, and measure early whether it can: ${idea}${taken[idea] ? `\nTried once already: ${taken[idea]}` : ""}` : B.ANGLES[i % B.ANGLES.length] });
     }
-    const turns = yield* Effect.all(jobs.map(({ name, who, angle, on, start }) => Effect.gen(function* () {
+    const turns = yield* Effect.all(jobs.map(({ name, who, angle, idea, on, start }) => Effect.gen(function* () {
       const label = `Attempt ${name.slice(4)}`;
-      yield* code(`start ${name}`, async () => {
+      const earlier = yield* code(`start ${name}`, async () => {
         if (start) await R.pin(root, start.at, start.head);
         log({ type: "job", job: name, lane: "council", label, model: who.id, difficulty: next.difficulty, state: "working", text: angle, why: who.why, plain: `Trying to beat ${show(best)}.` });
-        await welcome(name, { who: label, as: "build", had: [] });
+        const past = await doneBefore(root, idea || goal, { as: "build", cwd: main.dir, skip: [from] }).catch(() => []);
+        await welcome(name, { who: label, as: "build", had: past.map((x) => x.id) });
+        return past.map((x) => x.line);
       });
-      const brief = B.attempt({ goal, contract, ruler: m, best: show(best), table, angle, on, start, minutes: next.minutes, now: main.branch }) + standing("work", name, "Worker");
+      const brief = B.attempt({ goal, contract, ruler: m, best: show(best), table, earlier, angle, on, start, minutes: next.minutes, now: main.branch }) + standing("work", name, "Worker");
       return yield* turnOf(name, who, {
         project: home, model: who.model, title: label, returns: Shape.Work, timeout: `${next.minutes} minutes`, brief, workspace: copyOf(start ? start.at : main.branch),
       }, {
@@ -143,13 +147,13 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
     for (const [i, job] of jobs.entries()) { // one at a time, so that timings stay fair
       const turn = turns[i], v = turn.value;
       rows.push(yield* code(`measure ${job.name}`, async () => {
-        const row = (problem, more) => ({ name: job.name, id: turn.m.id, angle: job.angle, said: v?.summary ?? "", thread: turn.thread?.threadId, text: `Not counted: ${clip(problem, 200)}`, ...more });
-        if (turn.outcome !== "done" || v.blocked) return row(turn.reason ?? v?.blocked);
+        const row = (problem, more) => ({ name: job.name, id: turn.m.id, angle: job.angle, said: v?.summary ?? "", thread: turn.thread?.threadId, text: `Not counted: ${clip(problem, 200)}`, problem, ...more });
+        if (turn.outcome !== "done" || v.blocked) return row(turn.reason ?? v?.blocked, { untried: true });
         const opts = rules();
         try {
           const c = await R.collect(root, v.worktree, main.branch, job.name, opts.mine);
           const touched = c.changed.filter((f) => m.files.includes(f) || f.startsWith(R.EVIL + "/"));
-          if (touched.length) return row(`It changed the ruler itself: ${touched.join(", ")}`);
+          if (touched.length) return row(`It changed the ruler itself: ${touched.join(", ")}`, { untried: true });
           const broken = await staticCheck(c.dir, c.changed);
           if (broken) return row(`It doesn't even parse: ${broken}`);
           const r = await R.inspect(root, v.worktree, main.branch, job.name, opts);
@@ -173,11 +177,10 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
           type: "job", job: x.name, lane: "council", label: `Attempt ${x.name.slice(4)}`, model: x.id, difficulty: next.difficulty,
           state: won ? "done" : "failed", text: `${x.text}. ${x.said}`, thread: x.thread, plain: won ? `New best: ${show(fresh)}.` : x.text,
         });
-        if (!(s?.valid || s?.lost) || !x.said) continue;
-        const full = `${x.said}\n\nIt ${x.text.replace(/^[SW]/, (c) => c.toLowerCase())}. Before it, the best was ${show(best)}.\nThe angle it took: ${x.angle}\nMeasured with: ${m.command} (${m.better} is better)`;
-        const close = !won && nearMiss(m, best, s, before), got = s.lost ? s.note : `scored ${show(s)}, the best was ${show(best)}`;
+        if (x.untried || !x.said) continue; // out of time or quota, or the ruler was touched: that says nothing about the idea
+        const close = !won && nearMiss(m, best, s, before);
         if (close) near.push({ name: x.name, model: x.id, angle: x.angle, idea: x.said, score: s.score, spread: s.spread, ...(s.note && { note: s.note }) });
-        jot({ kind: won || close ? "experiment" : "deadend", text: `${x.said} (${close ? "near miss: " : ""}${got})`, files: [], by: "the ruler", proven: true, model: x.id, end: won ? "works" : "less", full, from: [from] });
+        jot({ ...attempt({ idea: x.said, angle: x.angle, ruler: m, best, score: s, won, near: close, problem: x.problem || (s?.lost ? s.note : "") || (won ? "" : x.text), head: x.head }), model: x.id, from: [from] });
       }
       return { best: fresh, winner: merged ? win.name : "", archive: archiveCandidates(m, archive, near, 5), ...(merged && { head: await R.headOf(main.dir) }) };
     });
