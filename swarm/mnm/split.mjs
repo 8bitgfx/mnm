@@ -37,15 +37,18 @@ export async function sideBySide(dir, cmd, only, { hear, most = lanes(), timeout
   if (!files || files.size < 2) return null;
   const todo = [...files].sort((a, b) => b[1] - a[1]), total = todo.reduce((n, [, k]) => n + k, 0), done = [];
   let ran = 0;
+  const took = [];
   await Promise.all(Array.from({ length: Math.min(most, todo.length) }, async () => {
     while (todo.length) {
       const [file, tests] = todo.shift(), capped = capCommand(`${only(file)} -p no:cacheprovider`, dir);
+      const t0 = Date.now();
       done.push(await sh(capped.cmd, dir, { timeout, most: longest, env: capped.env }));
+      took.push({ file, seconds: Math.round((Date.now() - t0) / 1000) });
       hear?.(`[${Math.floor(((ran += tests) / total) * 100)}%]`);
     }
   }));
   const codes = done.map((r) => r.code), odd = codes.find((c) => ![0, 1, 5].includes(c)); // 5: every test of that file was left out
   const code = odd !== undefined ? odd : codes.includes(1) ? 1 : codes.every((c) => c === 5) ? 5 : 0, late = done.some((r) => r.late);
   // What failed comes last, where whoever reads the end of it looks.
-  return { ok: code === 0 && !late, code, ...(late && { late }), split: true, out: done.sort((a, b) => Number(!a.ok) - Number(!b.ok)).map((r) => r.out).join("\n") };
+  return { ok: code === 0 && !late, code, ...(late && { late }), split: true, took: took.sort((a, b) => b.seconds - a.seconds).slice(0, 5), out: done.sort((a, b) => Number(!a.ok) - Number(!b.ok)).map((r) => r.out).join("\n") };
 }

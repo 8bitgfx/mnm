@@ -594,7 +594,8 @@ ${way}
 const copy = (summary = "what now works, in one sentence of at most 25 words for someone who doesn't code") => `You are in your own copy of the project. Work only there. Don't commit, push, switch branches or touch other folders.
 Return worktree: the output of \`git rev-parse --show-toplevel\`, and summary: ${summary}. If something makes the job impossible, say what in blocked instead of faking it. If nothing had to be changed, because it was there already or the problem isn't real, say in already how you checked that, and don't invent a change.
 If a note from earlier work turned out to be false, return it in wrong: note (its n_ id) and proof.
-Return learned only if you hit a trap in this project that will still be there next month and would cost the next person time: one exact sentence. Nothing about MnM, its checks or this job. Usually leave it out.`;
+Return learned only if you hit a trap in this project that will still be there next month and would cost the next person time: one exact sentence. Nothing about MnM, its checks or this job. Usually leave it out.
+Return skill only if you worked out how to do something here that later workers will need again: title (what it does, under 15 words) and steps (the exact commands, script or settings, and how to see that it worked). It has to have worked. No keys, no personal details. Usually leave it out too.`;
 
 export const news = (posts) => (posts.length ? `\n\n# Messages from people building other parts\n${said(posts, POST)}\nAct only on what concerns your files.` : "");
 
@@ -653,6 +654,13 @@ ${copy("the idea and why it works or failed, in one sentence someone can learn f
 
 export const failed = (problem) => `\n\n# A first attempt failed. Avoid this:\n${problem}`;
 
+/** For everybody who builds. In one long run workers spent 85% of their time waiting for their own experiments, unaware that there was a limit, and a third of the tries ended without the files. */
+export const timeBox = (minutes) => `\n\n# Your time\nAbout ${minutes} minutes, and waiting for your own commands is most of it.
+- In the first third: every file the job names, simple and working, in your copy. What lies only in a temp folder is lost.
+- Then improve, one change at a time, and keep what works.
+- An experiment is the shortest run that settles the question: few cases, short limits, several side by side. The full one comes once, at the end.
+- Stop when the job is done as asked. Better than asked is no part of it.`;
+
 /** What didn't work, for the next one who tries. The bar stays where it is. */
 export const another = (tried) => (tried.length ? `\n\n# Already tried, and it didn't work\n${said(tried, 1500)}\nFind another way; the same again will fail again. Never make a check easier to get there.` : "");
 
@@ -684,7 +692,7 @@ export const retry = (problem) => `The automatic checks rejected that. Fix the c
 ${problem}`;
 
 /** The Checker stays with a build to its end: hidden tests before there is any code, then rulings on what fails, then the review. One head, so nobody reads it all again from the start. */
-export const breaker = ({ goal, contract, acceptance, checks }) => `You are the Checker. You stay with this work to its end and build none of it. First you write its hidden tests, while other agents build it. Later you rule on what fails, and look for mistakes in the finished work. Now the tests: try to break it. You can't see their code; test what was promised.
+export const breaker = ({ goal, contract, acceptance, checks, slow = [] }) => `You are the Checker. You stay with this work to its end and build none of it. First you write its hidden tests, while other agents build it. Later you rule on what fails, and look for mistakes in the finished work. Now the tests: try to break it. You can't see their code; test what was promised.
 
 # Goal
 ${goal}
@@ -707,16 +715,23 @@ Be harsh:
 - what never varies in the examples and tests that are there already (size, order, units, a part that is never empty): name it, and add a case that varies it. One case is made at random, with a fixed seed
 - results computed a second, independent way, so hard-coded answers fail
 
+Be sure: a result that differs from run to run (a score, a search, a speed) is never compared from one run each. Run both sides three times by turns, compare the middle ones, and allow the spread you saw. A test that fails by luck sends people to repair good work for hours.
+
 Be fair: every test must follow from the goal, contract or list above. Each test file starts with a comment that quotes the words it holds the work to, copied exactly: \`Promise: "..."\`. Code looks that quote up in the texts above and throws out a file whose quote isn't there. Quote the words that demand what you test, not some near them. A test for something nobody promised is a bug in your work: most hidden tests that failed so far were wrong themselves, and each cost everybody a round. No network, no sleeps over a second, no exact timings.
 
 Sharp, not many: for each promise the two or three tests that a lazy or careless version would most likely fail. One small helper file is enough.
-Quick: they run again after every repair, and everybody waits. All together a few minutes at most: small inputs, the shortest limits the promises allow, one full-size case where size matters, and a slow result made once and used by every test in that file. Files run side by side, so no two may share a port, a folder or a fixed name.
+Quick: they run again after every repair, and everybody waits. All together a few minutes at most: small inputs, the shortest limits the promises allow, one full-size case where size matters, and a slow result made once and used by every test in that file.${slow.length ? ` Slowest here last time, so do better: ${slow.map((s) => `${s.file} ${s.seconds} s`).join(", ")}.` : ""} Files run side by side, so no two may share a port, a folder or a fixed name.
 Read only what you need to call the feature the way the contract says, not the whole project.
 The feature doesn't exist yet, so the tests should fail now only because of that. Check that they parse and fail for that reason, and then you are done. Never build the feature yourself, also not as a draft to try the tests on: others are building it right now, and you look at every test that fails. Where you doubt a number, work out that one number.
 
 Also return command: the shell command, run from the project root, that runs all of ${EVIL} and nothing else, with no switch that picks tests. It must work on Windows and Linux.
 
 ${copy()}`;
+
+/** For the Checker while others repair: their own tests take everybody's time. */
+export const quicken = ({ minutes, slow, branch, whole = [] }) => `Others repair what you found. Meanwhile, make your hidden tests quicker: all of them took ${minutes} minutes, and they run again after every repair.${slow.length ? ` The slowest: ${slow.map((s) => `${s.file} ${s.seconds} s`).join(", ")}.` : ""}
+Run \`git checkout -qf --detach ${branch}\` in your copy, then change only files under ${EVIL}/. Share slow results within a file, take smaller inputs and shorter limits where the promise allows it, split a slow file in two so that both run side by side${whole.length ? ` (but not ${whole.join(", ")})` : ""}.
+Every test keeps its name, its file's promise and what it holds the work to: code compares the names and counts the assertions, and throws the change out when one is missing. Nothing to gain? Say so in blocked. Return the same fields as when you wrote them.`;
 
 export const breakerRetry = (problem) => `Those tests can't be used yet: ${problem}
 Fix them in the same copy, then return the same fields again.`;
@@ -738,7 +753,7 @@ ${log}
 That output is from this very work, so don't run the suite again. Read the failing tests under ${EVIL}/ and the code, and run a single test only where reading leaves it open.${known && !again ? " Tests of your own count no more than somebody else's: for each, find the promise it quotes and ask whether that really demands this. A strong test of something nobody promised is wrong." : ""} ${LOOK}
 
 ${again ? "Return wrongTests, broken and where by the same rules as before, for these failures." : `Return:
-- wrongTests: hidden tests that demand something the contract and list never promised, or that are broken themselves. What the user decided later wins over the contract. When you can't name the promise a test checks, and the project's own tests or docs ask for the opposite, the hidden test is wrong. For each: file, test (its name exactly as the failures print it) and reason. Leave test out only when nothing in the file can be kept: then the whole file is dropped. A wrong test can never pass, so nothing gets finished while it is there. A correct but inconvenient test stays.
+- wrongTests: hidden tests that demand something the contract and list never promised, or that are broken themselves. What the user decided later wins over the contract. A test that compares one run of each side, where results vary from run to run, is wrong too: luck decides it. When you can't name the promise a test checks, and the project's own tests or docs ask for the opposite, the hidden test is wrong. For each: file, test (its name exactly as the failures print it) and reason. Leave test out only when nothing in the file can be kept: then the whole file is dropped. A wrong test can never pass, so nothing gets finished while it is there. A correct but inconvenient test stays.
 - broken: only what is really wrong in the work, one line for each separate cause: which failure, which promise it breaks, and where it comes from if you saw that. Not how to repair it: the fixer works that out. Never a wrong test: the fixer would change good work to please it. Empty if only tests were wrong.
 - where: for each number in broken, the files or folders its repair will touch. What shares none is repaired at the same time.`}${RULED(dropped)}${DOUBTS(doubts)}${rethought ? `\n\n# What came to light when the Questioner talked with you\n${rethought}\nDoes it change who is wrong, or where it comes from? Say so in broken.` : ""}`;
 

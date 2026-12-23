@@ -28,14 +28,16 @@ test("a waiting panel goes in when the user pauses in T3 Code, not while they ty
     assert.equal(now(), "old", "a browser tab on the server is somebody else's window");
   } finally { await tab.close(); }
 
+  let last = Date.now(), gap = 0; // a busy computer can make a pause of its own, and then the panel is right to go in
   const win = await page(true);
   t.after(() => win.close());
   for (const end = Date.now() + 6500; Date.now() < end; ) {
     await win.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a" });
     await win.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a" });
+    gap = Math.max(gap, Date.now() - last); last = Date.now();
     await win.wait(300);
   }
-  assert.equal(now(), "old", "the user is typing");
+  if (Math.max(gap, Date.now() - last) < 4000) assert.equal(now(), "old", "the user is typing");
   await win.until("the new panel", async () => now() === "new", 15000);
   assert.equal(fs.existsSync(path.join(process.env.MNM_HOME, "t3-next")), false);
   assert.deepEqual(win.errors, []);

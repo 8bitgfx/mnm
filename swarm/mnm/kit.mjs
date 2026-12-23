@@ -38,6 +38,7 @@ kit docs <package> <question>  how the installed version of a library works
 kit ${S.USAGE}
                            the five best models for a job, by what it needs, with their numbers
 kit cite <paper>           does it exist, and was it retracted (title, DOI or arXiv id)
+kit tune <minutes|lanes> <number> --why "<what you measured>"   how long workers get here, and how many test files run side by side. kit tune alone: what is set
 kit mnm "<what happened>"   notes a problem with MnM itself: [--did "<...>"] [--expected "<...>"] [--wish]`;
 
 const QUICK = Math.max(1, Number(process.env.MNM_QUICK_MS) || 120000); // the most a --quick command may take
@@ -173,6 +174,14 @@ const COMMANDS = {
     console.log(await S.shortlist({ ...S.parse(words), config: { ...config, weigh: sized?.text?.weigh } }));
   },
   cite: async (words) => console.log(await cite(words.join(" "))),
+
+  async tune(words) {
+    const T = await import("./tune.mjs"), dir = await project();
+    if (!words.length) { const t = T.tuned(dir); return console.log(`minutes ${t.minutes}, lanes ${t.lanes}${t.why.map((c) => `\n${c.at.slice(0, 10)} ${c.by}: ${T.inWords(c)}`).join("")}`); }
+    const at = words.indexOf("--why"), c = T.tune(dir, words[0], words[1], at > 0 ? words.slice(at + 1).join(" ") : "", "an agent");
+    if (c && run) note(run, { type: "tuned", knob: c.knob, from: c.from, to: c.to, by: c.by, plain: T.inWords(c) });
+    console.log(c ? T.inWords(c) : "It is set to that already.");
+  },
 
   async mnm(words) {
     const I = await import("./improve.mjs"), start = run && jsonLines(readText(runFile(run))).find((e) => e.type === "start");

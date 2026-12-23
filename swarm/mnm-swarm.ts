@@ -20,6 +20,7 @@ import { archiveCandidates, beats, nearMiss, reached, score, show } from "./mnm/
 import { survivors } from "./mnm/mutate.mjs";
 import * as N from "./mnm/notes.mjs";
 import * as P from "./mnm/persist.mjs";
+import { inWords, learn as learnTuning, slowOnes, tuned } from "./mnm/tune.mjs";
 import { groups, onlyUnfinished } from "./mnm/unfinished.mjs";
 import { clip, contractOf, count, place, runName, short, slug, together } from "./mnm/plan.mjs";
 import { awake } from "./mnm/local.mjs";
@@ -153,6 +154,8 @@ const swarm = Effect.fn(function* (payload, run) {
 
   // ===== Shared by the stages: picking a model, asking an agent, asking the user, giving out a job =====
 
+  /** Inside a step: changes how this project is worked on when the run so far shows that it has to, from the next job or gate on. */
+  const retune = () => { try { for (const c of learnTuning(root, id, look(id).events)) log({ type: "tuned", knob: c.knob, from: c.from, to: c.to, by: c.by, plain: inWords(c) }); } catch {} };
   const jot = (n, blobs) => N.write(root, { run: id, ...n }, blobs);
   /** Where this run's entries in the library come from: what was asked, and once there is one, the plan. */
   const asked = N.idOf("goal", N.flat(goal, 400));
@@ -510,6 +513,7 @@ const swarm = Effect.fn(function* (payload, run) {
     /** Keeps what a finished job learned for later runs. `book` is what it was shown. */
     const learn = async (said, book, model) => {
       if (said.tell) tell?.(said.tell);
+      if (said.skill?.title && said.skill.steps) jot({ kind: "skill", text: said.skill.title, full: `${said.skill.title}\n\n${said.skill.steps}`, end: "works", files, by: `a builder (${model})`, model, from: [planned], here: true }, await R.blobs(target.dir));
       // Repeating a note you were shown is an echo, not a second witness.
       if (said.learned && !book.includes(N.flat(said.learned, 400))) {
         jot({ kind: "gotcha", text: said.learned, files, by: `a builder (${model})`, model, from: [planned] }, await R.blobs(target.dir));
@@ -558,27 +562,27 @@ const swarm = Effect.fn(function* (payload, run) {
       const why = round ? `The first try failed, so a stronger model took over. ${m.why}` : m.why;
       let event = { type: "job", job: name, lane, label, model: m.id, difficulty: level, why, ...(m.speed && { speed: m.speed }) };
       // Messages are read here, inside a step, so a replay sees the same ones.
-      const { t0, news, heard, book, near, cmds, titles, cards, preloaded } = yield* code(`clock ${name} ${round}`, async () => {
+      const { t0, news, heard, book, near, cmds, titles, cards, preloaded, minutes } = yield* code(`clock ${name} ${round}`, async () => {
         log({ ...event, step: `${name} ${round}`, state: "working", text: "", plain: `Working on: ${label}.` });
         const known = N.recalled(root, { as: "build", text: label, files, blobs: await R.blobs(target.dir), size: 900 }), book = known.map((x) => x.line).join("\n");
         const near = await similar(target.dir, `${label} ${brief.split("\n\n# ")[0]}`).catch(() => []);
         recalled(label, book, near);
         const titles = await welcome(`${name} ${round}`, { who: label, as: "build", had: known.map((x) => x.id), text: `${label}. ${brief.split("\n\n# ")[0]}`, files, skip: near.map((l) => l.split(":")[0]) });
         return {
-          t0: Date.now(), news: board(id, lane), heard: told(id, label), book, near, cmds: detect(target.dir).checks, titles,
+          t0: Date.now(), minutes: tuned(root).minutes, news: board(id, lane), heard: told(id, label), book, near, cmds: detect(target.dir).checks, titles,
           cards: cardsFor(root, await R.blobs(target.dir), brief.split("\n\n# ")[0], files),
           preloaded: round === 0 ? loadTargets(target.dir, files) : [],
         };
       });
       const before = round && problem ? (base ? B.begun(problem) : B.failed(problem)) : "", start_ = base || target.branch;
       // Whoever takes over after a failure gets the whole contract: what was left out may have been what was missing.
-      const full = (round ? wide : brief) + B.targetFiles(preloaded) + B.gate(cmds) + B.exists(near) + standing("work", `${name} ${round}`, "Worker") + cards + B.notebook(book) + B.shelf(titles) + B.news(news) + B.told(heard) + before;
+      const full = (round ? wide : brief) + B.targetFiles(preloaded) + B.gate(cmds) + B.exists(near) + standing("work", `${name} ${round}`, "Worker") + cards + B.notebook(book) + B.shelf(titles) + B.news(news) + B.told(heard) + before + B.timeBox(minutes);
       const see = (anew) => ({
         role: usedRole, label, anew, from: start_, pick: { difficulty: level, need: route.need, weigh: needs, ...(route.effort && { effort: route.effort }) },
         mark: (by, step, thread, plain) => log({ ...event, model: by.id, step, thread, state: "working", text: "", plain: `${label}: ${plain}` }),
       });
       let turn = yield* turnOf(`${name} ${round}`, m, {
-        project: home, model: m.model, title: label, returns: Shape.Work, timeout: "45 minutes", brief: full, workspace: copyOf(start_),
+        project: home, model: m.model, title: label, returns: Shape.Work, timeout: `${minutes} minutes`, brief: full, workspace: copyOf(start_),
       }, see(full));
       turn = yield* handedOver(`${name} ${round}`, turn, Shape.Work, see(full));
       let failed = "";
@@ -593,20 +597,21 @@ const swarm = Effect.fn(function* (payload, run) {
           const stopped = !r.ok && turn.outcome === "done" && onlyUnfinished(turn.value.blocked, turn.late), goOn = stopped && !more;
           const over = r.ok || (r.dead && !goOn) || (last && !goOn); // good work that only has to be joined gets one more turn
           const seconds = Math.round((Date.now() - t0) / 1000);
-          // Running out of quota or being cut off says nothing about how good the model is.
+          // Running out of quota or time, or being cut off, says nothing about how good the model is.
           const cut = turn.outcome !== "done" && !!P.cause({ reason: turn.reason });
           const kept = over && stopped ? await R.keepBegun(root, turn.value.worktree, target.branch, id, `${slug(name).slice(0, 28)}-${keyOf(id, name)}`, start.trees).catch(() => "") : "";
           const waits = early && !stopped && turn.outcome === "done" && !!turn.value.blocked;
-          if (over && !cut && !r.conflict && !waits) recordJob({ model: m.id, role: "worker", difficulty: level, ok: r.ok, seconds });
+          if (over && !cut && !r.conflict && !waits && !stopped) recordJob({ model: m.id, role: "worker", difficulty: level, ok: r.ok, seconds });
           if (r.ok) await learn(turn.value, book, m.id);
           if (r.ok && r.head) jot({ ...E.work({ label, said: turn.value.summary, head: r.head, checks: r.checks, changed: r.changed, seconds, brief: brief.split("\n\n# ")[0] }), model: m.id, from: [planned, ...from] });
           log({
             ...event, ...(r.failed && { check: r.failed }), ...(r.checks && { checks: r.checks }), state: r.ok ? "done" : over ? "failed" : "retrying",
-            text: r.ok ? (r.head ? turn.value.summary : `Nothing to change: ${clip(turn.value.already)}`) : clip(r.problem, 1500), seconds, thread: turn.thread?.threadId,
+            ...(turn.late && { late: true }), text: r.ok ? (r.head ? turn.value.summary : `Nothing to change: ${clip(turn.value.already)}`) : clip(r.problem, 1500), seconds, thread: turn.thread?.threadId,
             ...(!r.ok && !over && { step: `${name} ${round} again${n ? ` ${n + 1}` : ""}` }),
             plain: r.ok ? turn.value.summary
               : over ? `${label}: this try did not work out.` : goOn ? `${label}: not finished yet, so it gets more time.` : `${label}: the checks found a problem, so it is being fixed.`,
           });
+          retune();
           return {
             ok: r.ok, dead: over, waits, failed: r.failed ?? "", problem: r.problem ?? "", ...(goOn && { goOn }), ...(kept && { kept }), ...(r.idle && { idle: r.idle }),
             beside: files.length && r.ok ? (r.changed ?? []).filter((f) => !isTest(f) && !files.some((x) => f === x || f.startsWith(x.replace(/[\\/]?\**$/, "/")))) : [],
@@ -622,7 +627,7 @@ const swarm = Effect.fn(function* (payload, run) {
         if (seen.dead) break;
         if (seen.goOn) more++;
         const next = `${name} ${round} again${n ? ` ${n + 1}` : ""}`, how = see(full + B.failed(problem));
-        turn = yield* turnOf(next, m, { thread: turn.thread, brief: seen.goOn ? B.moreTime(turn.value.blocked) : B.retry(problem), returns: Shape.Work, timeout: seen.goOn ? "45 minutes" : "30 minutes" }, how);
+        turn = yield* turnOf(next, m, { thread: turn.thread, brief: seen.goOn ? B.moreTime(turn.value.blocked) : B.retry(problem), returns: Shape.Work, timeout: seen.goOn ? `${minutes} minutes` : "30 minutes" }, how);
         turn = yield* handedOver(next, turn, Shape.Work, how);
       }
     }
@@ -924,7 +929,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const m = yield* pick("breaker", "reviewer", { ...how, who });
     // What was said since the plan was made wins over the plan, also for the tests.
     const heard = yield* code("told breaker", async () => { await welcome("breaker", { who, as: "judge", had: start.had.judge }); return told(id, who, true); });
-    const brief = B.breaker({ goal, contract, acceptance, checks: start.checks }) + standing("judge", "breaker", who) + (yield* code("project breaker", async () => cardsFor(root, await R.blobs(main.dir), contract))) + B.notebook(start.book.judge) + B.told(heard);
+    const brief = B.breaker({ goal, contract, acceptance, checks: start.checks, slow: yield* code("slow tests", async () => tuned(root).slow) }) + standing("judge", "breaker", who) + (yield* code("project breaker", async () => cardsFor(root, await R.blobs(main.dir), contract))) + B.notebook(start.book.judge) + B.told(heard);
     const see = alone("reviewer", who, how, { from });
     let r = yield* turnOf("breaker", m, {
       project: home, model: m.model, title: who, returns: Shape.Evil, timeout: "45 minutes", brief, workspace: copyOf(from),
@@ -1045,7 +1050,8 @@ const swarm = Effect.fn(function* (payload, run) {
 
   // ===== 5. Check: the project's checks plus the hidden tests. The Checker decides whether the code or a test is wrong =====
 
-  const extra = evil.ok ? [{ name: "harsh tests", cmd: evil.command }] : [];
+  let hiddenNow = evil; // the hidden tests as they are now: their author may make them quicker
+  const extra = () => (evil.ok ? [{ name: "harsh tests", cmd: hiddenNow.command }] : []);
   /** The gate before this one, for what it already proved about the same work. */
   let lastGate = null;
   /**
@@ -1055,12 +1061,12 @@ const swarm = Effect.fn(function* (payload, run) {
   const gate = Effect.fn(function* (name, again) {
     const prev = lastGate;
     const g = yield* code(`gate ${name}`, async () => {
-      const left = evil.ok ? await R.plantEvil(main.dir, evil.head, dropped.filter((d) => !d.test).map((d) => d.file)) : 0;
+      const left = evil.ok ? await R.plantEvil(main.dir, hiddenNow.head, dropped.filter((d) => !d.test).map((d) => d.file)) : 0;
       const changed = await R.changedFiles(main.dir, start.base), head = await R.headOf(main.dir);
       const wrong = oddTests(), old = again?.raw?.map((r) => apartFrom(r, wrong));
       const same = !old && prev?.head && await R.onlyEvilSince(main.dir, prev.head).catch(() => false);
       const kept = same ? prev.raw.filter((r) => (r.ok || r.known) && r.cmd).map((r) => ({ ...r, reused: true })) : [];
-      const fresh = old ? null : await runChecks(main.dir, { known, changed, expect: start.checks, extra: left ? extra : [], real: true, last: Object.fromEntries((prev?.raw ?? []).filter((r) => !r.ok && !r.known && r.failing).map((r) => [r.name, r.failing])), wrong, passed: kept.map((r) => r.cmd), tell: (checks) => log({
+      const fresh = old ? null : await runChecks(main.dir, { known, changed, expect: start.checks, extra: left ? extra() : [], real: true, side: tuned(root).lanes, last: Object.fromEntries((prev?.raw ?? []).filter((r) => !r.ok && !r.known && r.failing).map((r) => [r.name, r.failing])), wrong, passed: kept.map((r) => r.cmd), tell: (checks) => log({
         type: "checks", name, checks, plain: `Testing the finished work: ${checks.filter((c) => c.state === "ok" || c.state === "bad").length} of ${count(checks.length, "check")} done.`,
       }) });
       const results = old ?? [...kept, ...fresh.results];
@@ -1068,10 +1074,13 @@ const swarm = Effect.fn(function* (payload, run) {
       const bad = g.results.filter((r) => !r.ok && !r.known).map((r) => r.name).join(", ");
       log({
         type: "gate", name, ok: g.ok,
-        results: g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.reused && { reused: true }), ...(r.flaky && { flaky: r.flaky.slice(0, 10) }), ...(r.cmd && { cmd: r.cmd }), ...(r.skipped && { skipped: r.skipped }), ...(r.counts && { counts: r.counts }), ...(r.excused && { excused: r.excused.slice(0, 10) }), ...(r.failing && { failing: r.failing.slice(0, 10) }) })),
+        results: g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.reused && { reused: true }), ...(r.flaky && { flaky: r.flaky.slice(0, 10) }), ...(r.cmd && { cmd: r.cmd }), ...(r.seconds && { seconds: r.seconds }), ...(r.split && { split: true }), ...(r.slow && { slow: r.slow }), ...(r.skipped && { skipped: r.skipped }), ...(r.counts && { counts: r.counts }), ...(r.excused && { excused: r.excused.slice(0, 10) }), ...(r.failing && { failing: r.failing.slice(0, 10) }) })),
         ...(g.ok ? {} : { problem: clip(failures(g), 2000) }),
         plain: g.ok ? "All automatic checks passed." : `Not passing yet: ${bad}.`,
       });
+      const long = g.results.find((r) => r.name === "harsh tests" && r.seconds);
+      if (long) try { slowOnes(root, long.seconds > 180 ? (long.slow ?? []).map((s) => ({ file: s.file, seconds: s.seconds })) : []); } catch {}
+      retune();
       return {
         ok: g.ok, problem: failures(g), same: sameAs(g), left, covered: left ? R.promises(main.dir) : [], head,
         tested: g.results.some((r) => r.ok && (r.name === "test" || r.name === "harsh tests")),
@@ -1081,6 +1090,24 @@ const swarm = Effect.fn(function* (payload, run) {
     });
     lastGate = g;
     return g;
+  });
+  const QUICK_ENOUGH = Number(process.env.MNM_QUICK_ENOUGH ?? 300); // seconds
+  let quickened = false;
+  /** Slow hidden tests run again after every repair. So once in a run their author makes them quicker, while others repair. No test may go missing. */
+  const quicker = Effect.fn(function* (long) {
+    quickened = true;
+    const brief = B.quicken({ minutes: Math.round(long.seconds / 60), slow: long.slow ?? [], branch: main.branch, whole: dropped.filter((d) => d.test).map((d) => d.file) });
+    const r = yield* checks("quicken", brief, Shape.Evil, { timeout: "20 minutes", say: (v) => v.summary });
+    if (!r.value || r.value.blocked) return;
+    const got = yield* code("take quicker tests", async () => {
+      const c = await R.collect(root, r.value.worktree, main.branch, "Make the hidden tests quicker", start.trees).catch(() => null);
+      if (!c?.changed.length || !c.changed.every((f) => f.startsWith(`${R.EVIL}/`))) return null;
+      const gone = await R.lostTests(root, hiddenNow.head, c.head), odd = unpromised(c.dir, [goal, contract, ...acceptance, ...answers]).filter((f) => !dropped.some((d) => d.file === f));
+      const ok = !gone.length && !odd.length;
+      log({ type: "said", who: "Checker", role: "council", model: r.m.id, ok, text: ok ? r.value.summary : `Not taken: ${gone.length ? `missing now: ${gone.join(", ")}` : `no promise quoted in ${odd.join(", ")}`}`, plain: ok ? "The hidden tests were made quicker, and none is missing." : "Quicker hidden tests were not taken, because something was missing in them." });
+      return ok ? { head: c.head, command: r.value.command } : null;
+    });
+    if (got) hiddenNow = { ...evil, ...got };
   });
   /**
    * Runs the checks and, while they fail, has the Checker rule and a fixer find another way, knowing what was tried. When that goes in circles the
@@ -1103,11 +1130,12 @@ const swarm = Effect.fn(function* (payload, run) {
       const { broken } = j.value;
       // What shares no file is repaired at the same time, each by somebody of their own.
       const parts = groups(broken, j.value.where, config.workers), many = parts.length > 1;
-      const fixes = yield* all(parts.map((part, i) => job(`repair ${name}${n}${many ? ` ${i + 1}` : ""}`, {
+      const long = g.raw.find((r) => r.name === "harsh tests" && r.seconds >= QUICK_ENOUGH);
+      const [fixes] = yield* Effect.all([all(parts.map((part, i) => job(`repair ${name}${n}${many ? ` ${i + 1}` : ""}`, {
         label: many ? `Fix failing checks, ${i + 1} of ${parts.length}` : "Fix failing checks", difficulty: "medium", target: main,
         brief: B.fixer({ goal, contract, rest: broken.filter((x) => !part.includes(x)), what: `${part.map((x) => `- ${x}`).join("\n")}${rethought ? `\n\n# What came to light about the repairs so far\n${rethought}` : ""}\n\n# What the checks printed\n${g.problem}` }) + B.another(tried),
         checks: { skip: ["test"] }, // they fail for now, and the next gate runs them in a minute
-      })));
+      }))), parts.length && long && !quickened ? quicker(long) : Effect.void], { concurrency: 2 });
       for (const f of fixes) if (f.already) doubts.push(clip(f.already, 800));
       const before = g;
       g = yield* gate(`${name}${n}`, !fixes.length && wrong.length && wrong.every((w) => w.test) ? before : null);
@@ -1154,7 +1182,7 @@ const swarm = Effect.fn(function* (payload, run) {
       let r, s = null;
       if (turn.outcome !== "done" || v.blocked) r = { ok: false, problem: turn.reason ?? v?.blocked };
       else {
-        const rules = { known, expect: start.checks, mine: start.trees, extra: g.left ? extra : [], wrong: oddTests() };
+        const rules = { known, expect: start.checks, mine: start.trees, extra: g.left ? extra() : [], wrong: oddTests() };
         r = await R.inspect(root, v.worktree, main.branch, t.name, rules).catch((e) => ({ ok: false, problem: e.message }));
       }
       const touched = (r.changed ?? []).filter((f) => ruler.files.includes(f) || f.startsWith(R.EVIL + "/"));
@@ -1253,7 +1281,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const shaky = () => [...new Set((g.raw ?? []).flatMap((r) => r.flaky ?? []))];
   const watchList = async () => {
     const edited = await changedChecks(main.dir, start.base).catch(() => []);
-    const weak = g.ok && g.tested ? await survivors(main.dir, start.base, g.left ? extra : []).catch(() => []) : [];
+    const weak = g.ok && g.tested ? await survivors(main.dir, start.base, g.left ? extra() : []).catch(() => []) : [];
     const uncovered = g.covered.length ? acceptance.filter((_, i) => !g.covered.includes(i + 1)) : [];
     return [
       ...overruled,
@@ -1397,9 +1425,11 @@ const onEnd = (payload, end) => io(async () => {
   forget(end.id);
   const id = runName(end.id), summary = end.reason ?? end.outcome;
   if (end.outcome === "completed") return wake(payload.wake, id);
+  // Hours of work can be on the branch of a run that was stopped. Whoever goes on needs to know where it is.
+  const built = await R.builtSoFar(payload.project, id).catch(() => "");
   const stopped = {
-    branch: "", ok: false, outcome: end.outcome, summary, size: "", checks: [], unfinished: [], droppedTests: [], openFindings: [], notes: [], unproven: [],
-    plain: `Stopped before it was finished. ${summary}`,
+    branch: built, ok: false, outcome: end.outcome, summary, size: "", checks: [], unfinished: [], droppedTests: [], openFindings: [], notes: [], unproven: [],
+    plain: `Stopped before it was finished. ${summary}${built ? ` What was built so far is on the branch ${built}.` : ""}`,
   };
   await finalReport(id, stopped);
   note(id, { type: "end", ...stopped });

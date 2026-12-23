@@ -9,7 +9,7 @@ import { exactly, filesOf, near as reaching, where } from "./narrow.mjs";
 import { git, sh } from "./shell.mjs";
 import { just, runsAll, without } from "./hidden.mjs";
 import { inTurn } from "./slots.mjs";
-import { sideBySide } from "./split.mjs";
+import { lanes, sideBySide } from "./split.mjs";
 import { squeeze } from "./squeeze.mjs";
 import { venvOf } from "./venv.mjs";
 import { use } from "./tools.mjs";
@@ -313,7 +313,7 @@ export function apartFromOld(r, old) {
  * `skip` names checks that aren't worth their time now. `wrong` lists hidden tests that were ruled wrong. `passed` lists
  * commands that passed on these very files a moment ago: they aren't run again, and leave no result.
  * `near` runs only the tests that reach `changed`, for a part of the work: the finished work gets them all. `last` says which tests
- * failed the time before, { check: names }: those go alone first, and while they still fail the rest can wait.
+ * failed the time before (`side`: how many test files may run side by side at most), { check: names }: those go alone first, and while they still fail the rest can wait.
  * A test that fails among the others and passes alone right after is the computer's fault or the test's, not this work's. It is
  * named in `flaky` instead of sending somebody to repair what isn't broken.
  * The checks run side by side, as they don't depend on each other: a gate takes as long as its slowest check, not their
@@ -321,7 +321,7 @@ export function apartFromOld(r, old) {
  * this computer only a few checks and installs run at once (slots.mjs), each with its test runner capped (cap.mjs), so several
  * jobs don't pin the CPU together.
  */
-export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, most = 45 * 60000, tell, skip = [], wrong = [], passed = [], near = false, last = {} } = {}) {
+export async function runChecks(dir, { extra = [], known = {}, expect = [], only = false, first = "", real = false, changed = null, timeout, most = 45 * 60000, tell, skip = [], wrong = [], passed = [], near = false, last = {}, side = Infinity } = {}) {
   const { checks: all, setup } = detect(dir), checks = only ? [] : all.filter((c) => !skip.includes(c.name));
   const broke = await installed(dir, setup, timeout);
   if (broke) return { ok: false, results: [broke] };
@@ -344,7 +344,7 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
       const capped = capCommand(cmd, dir);
       return inTurn(async () => {
         if (states[i].state === "wait") now(i, { state: "now" });
-        const split = only && await sideBySide(dir, cmd, only, { timeout, longest: most, hear });
+        const split = only && await sideBySide(dir, cmd, only, { timeout, longest: most, hear, most: Math.min(side, lanes()) });
         if (split) return split;
         return sh(capped.cmd, dir, { timeout, most, hear, env: capped.env });
       }, { wait: () => now(i, { state: "wait" }) });
@@ -353,6 +353,7 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     const these = async (names) => (own ? exactly(dir, c.cmd, names) ?? where(dir, c.cmd, names)
       : (/\bpytest /.test(c.cmd) && exactly(dir, "python -m pytest -q", names)) || just(c.cmd, (await filesOf(dir, names))?.filter((f) => f.startsWith(`${EVIL}/`))));
     const alone = async (names) => { const few = names?.length ? await these(names).catch(() => null) : null; return few && run(few); };
+    const t0 = Date.now();
     let r = cached ? { ok: true, out: "" } : null, part = Boolean(some), flaky = [], moved = false;
     if (!r && (own || harsh)) {
       // What was ruled wrong meanwhile says nothing any more: if only that still fails, everything has to run.
@@ -367,8 +368,9 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     r ??= await run(cmd, each);
     if (c.whole && r.code === 5) r = await run(c.whole); // pytest found no other tests
     if (!r.ok && /No module named ruff\b/.test(r.out)) { const ours = await use("ruff", ["check", "."], dir); if (!ours.missing) r = ours; } // not installed here, and MnM has it
+    const seconds = Math.round((Date.now() - t0) / 1000), { split, took } = r;
     if (!r.ok || (!past.hit && !moved)) past.keep(r.ok); // without the hidden tests it is no proof about these files
-    if ((own || r.split) && !r.ok) { // hidden tests only when they ran side by side: then the fault may be ours
+    if ((own || harsh) && !r.ok) {
       const named = failing(r.out, dir), fresh = named.filter((n) => !known[c.name]?.includes(n));
       const again = fresh.length && !cut(r, named) && !(c.name in known && !known[c.name]) ? await alone(fresh) : null;
       const still = again && (again.ok ? [] : failing(again.out, dir));
@@ -381,7 +383,7 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     }
     const tests = /^(test|harsh tests)$/.test(c.name), missed = r.ok && tests ? skipped(r.out) : 0, counts = tests && !cached && !part && !flaky.length ? tally(r.out) : null;
     const said = r.ok ? { known: false, failing: null, log: "", ...(missed && { skipped: missed }) } : blame(c.name, r.out, dir, known, !expect.includes(c.name) && changed);
-    const result = apartFrom({ name: c.name, cmd, ok: r.ok, ...(cached && { cached }), ...(flaky.length && { flaky }), ...said, ...(counts && { counts }), ...(!r.ok && (tests ? cut(r, said.failing) : r.late || ![1, 2].includes(r.code)) && { cut: true }) }, wrong);
+    const result = apartFrom({ name: c.name, cmd, ok: r.ok, ...(cached && { cached }), ...(!cached && !part && { seconds }), ...(split && { split, slow: took }), ...(flaky.length && { flaky }), ...said, ...(counts && { counts }), ...(!r.ok && (tests ? cut(r, said.failing) : r.late || ![1, 2].includes(r.code)) && { cut: true }) }, wrong);
     done[i] = result;
     now(i, { state: result.ok || result.known ? "ok" : "bad" });
     return result.ok || result.known;

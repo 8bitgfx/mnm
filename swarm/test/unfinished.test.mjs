@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import { readRecord } from "../mnm/scores.mjs";
 import { groups, onlyUnfinished } from "../mnm/unfinished.mjs";
 import { git, script, sized, swarm, task, write } from "./fake-swarm.mjs";
 
@@ -39,6 +40,7 @@ test("when more time wasn't enough either, the next one starts from the files th
     "1-core add 1": ({ dir }) => { assert.ok(fs.existsSync(`${dir}/src/half.js`), "it started over"); write(dir, "src/add.js", add); return { worktree: dir, summary: "add works" }; },
   });
   assert.equal(out.ok, true, JSON.stringify(out)); assert.match(show("src/half.js"), /half/);
+  assert.ok(Object.values(readRecord()).every((r) => r.n === r.passed), "running out of time was held against the model");
   assert.match(t3.seen.find((s) => s.name === "1-core add 1").brief, /Begun already[\s\S]*Don't start over/);
 });
 

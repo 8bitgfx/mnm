@@ -22,6 +22,7 @@ import { spawnDetached } from "./mnm/service.mjs";
 import { t3, t3Async } from "./mnm/t3.mjs";
 import { answer, people, tell } from "./mnm/talk.mjs";
 import { place } from "./mnm/versions.mjs";
+import { inWords, tuned, untune } from "./mnm/tune.mjs";
 import { seen } from "./mnm/wake.mjs";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
@@ -31,7 +32,7 @@ const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>]
  | ask "<question>" | build "<goal>" [--straight] [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate,report] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
  | continue <run> "<what's new>" [--notes <file>] [--wake] [--wait]\
  | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | answer <run> "<what the user said>" | stop <run>\
- | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | bench [<folder>] [--last <n>] [--json] | improve [list|note|show|fix|send|drop|off|ask] | ui [--port <n>] [--background]`;
+ | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | tune [<folder>] [--reset] | bench [<folder>] [--last <n>] [--json] | improve [list|note|show|fix|send|drop|off|ask] | ui [--port <n>] [--background]`;
 
 /** Returns what takes it back. */
 async function install() {
@@ -239,6 +240,14 @@ function rules(args) {
   if (!standing(root).length) console.log(`No rules yet. Add one with: ${MNM} rules [<folder>] --add "<rule>"`);
 }
 
+/** What MnM changed about itself for a project, and back to normal with --reset. */
+function tuning(args) {
+  const reset = args.includes("--reset"), root = rootOf(args.find((a) => a !== "--reset"));
+  if (reset) { untune(root); return console.log("BACK TO NORMAL. MnM learns again from the next runs."); }
+  const t = tuned(root);
+  console.log(`A worker's turn: ${t.minutes} minutes. Test files side by side: at most ${t.lanes}.${t.slow.length ? `\nSlowest tests: ${t.slow.map((s) => `${s.file} ${s.seconds} s`).join(", ")}` : ""}${t.why.map((c) => `\n- ${c.at.slice(0, 10)} ${inWords(c)}`).join("")}`);
+}
+
 /** What earlier runs noted about a project. */
 async function notes(args) {
   const id = take(args, "--forget"), open = take(args, "--open"), turn = take(args, "--share"), root = rootOf(args[0]);
@@ -337,7 +346,7 @@ const COMMANDS = {
     if (args.includes("--background")) try { (await import("./setup.mjs")).catchUp(); } catch {}
   },
   improve: async (args) => (await import("./improve.mjs")).improve(args, { save: (await import("./server.mjs")).saveConfig }),
-  uninstall, tools, models, check, notes, rules, bench, wait, tell: say, answer: reply, stop: halt,
+  uninstall, tools, models, check, notes, rules, tune: tuning, bench, wait, tell: say, answer: reply, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"), continue: goOnWith,
   status: (args) => (args.length ? show(F.status)(args) : console.log(F.overview())), result: (args) => { const full = args.includes("--full"); return show(async (run) => { const text = F.result(run, full) + await used(run, full); seen(run); return text; })(args.filter((a) => a !== "--full")); },
 };

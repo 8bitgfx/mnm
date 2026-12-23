@@ -100,7 +100,7 @@ export const Simple = S.Struct({
 // ---- Builders ----
 
 export const Work = S.Struct({
-  worktree: Text, summary: Text, already: maybe(Text), tell: maybe(Text), learned: maybe(Text),
+  worktree: Text, summary: Text, already: maybe(Text), tell: maybe(Text), learned: maybe(Text), skill: maybe(S.Struct({ title: Text, steps: Text })),
   wrong: maybe(list(S.Struct({ note: Text, proof: Text }))), blocked: maybe(Text),
 });
 

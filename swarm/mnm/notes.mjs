@@ -33,7 +33,7 @@ const now = () => new Date().toISOString();
 export const KINDS = {
   goal: "what the user wanted", decision: "decided", deadend: "tried, did not work", gotcha: "watch out", result: "how a run ended", open: "left open",
   plan: "a plan", experiment: "an experiment", work: "work that was done", source: "found by a helper", mistake: "a mistake a review found",
-  finding: "found out", topic: "what is known about a subject",
+  skill: "how to do something here", finding: "found out", topic: "what is known about a subject",
   rule: "the user's rule", // see rules.mjs; every agent gets these in full, so recall leaves them out
 };
 
@@ -123,8 +123,8 @@ const words = (s) => new Set([...(String(s).toLowerCase().match(/[\p{L}\p{N}_]{4
  * builders noted about it: that would be a way to talk them round.
  */
 const SEES = {
-  plan: ["goal", "decision", "deadend", "gotcha", "result", "finding", "experiment"],
-  build: ["decision", "deadend", "gotcha"],
+  plan: ["goal", "decision", "deadend", "gotcha", "skill", "result", "finding", "experiment"],
+  build: ["decision", "deadend", "gotcha", "skill"],
   judge: ["goal", "decision"],
 };
 /** What the library has for them on top of that. Nothing for those who judge: only what the user said. */

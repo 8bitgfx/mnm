@@ -178,6 +178,7 @@ export function readRecord() {
   const since = new Date(Date.now() - 14 * DAY).toISOString();
   for (const j of jsonLines(last.join("\n"))) {
     if (j.at < since) continue;
+    if (!j.ok && j.seconds >= 2680 && j.at < "2026-12-24") continue; // until then running out of time was written down as doing badly
     const r = (out[`${j.model}|${j.difficulty}`] ??= { n: 0, passed: 0, seconds: [] });
     r.n++;
     if (j.ok) r.passed++;

@@ -166,6 +166,21 @@ export async function inspect(root, worktree, base, message, opts) {
   return { ...c, ok: g.ok, checks, failed: bust[0]?.name ?? "", problem: bust.map((r) => `### ${r.name} failed\n${r.log}`).join("\n\n") };
 }
 
+/** The branch of a run when there is work on it that the project doesn't have, else "". */
+export async function builtSoFar(root, run) {
+  const at = `mnm/${run}/main`;
+  return (await git(root, "log", "--oneline", "-1", at, "--not", "HEAD")) ? at : "";
+}
+
+/** What the hidden tests at commit `before` had that is gone at `after`: names of tests, and assertions by number. By what is written in the files, for every language. */
+export async function lostTests(root, before, after) {
+  const read = async (at) => (await Promise.all(lines(await git(root, "ls-tree", "-r", "--name-only", at, "--", EVIL)).map((f) => git(root, "show", `${at}:${f}`)))).join("\n");
+  const names = (text) => [...text.matchAll(/^\s*(?:async\s+)?def (test\w*)|\b(?:test|it)(?:\.\w+)?\(\s*(["'`])(.+?)\2|^func (Test\w+)|^\s*fn (\w+)/gm)].map((m) => m[1] ?? m[3] ?? m[4] ?? m[5]);
+  const asserts = (text) => text.match(/\bassert|\bexpect\s*\(|\braises\s*\(|\bt\.(?:Error|Fatal)/g)?.length ?? 0;
+  const [old, now] = [await read(before), await read(after)], left = names(now), fewer = asserts(old) - asserts(now);
+  return [...names(old).filter((n) => { const i = left.indexOf(n); if (i >= 0) left.splice(i, 1); return i < 0; }), ...(fewer > 0 ? [`${fewer} assertions`] : [])];
+}
+
 /** Keeps what somebody had when their time was up on a branch of its own, so that the next one goes on from there. Its name, or "" when there is nothing to keep. */
 export async function keepBegun(root, worktree, base, run, name, mine) {
   const c = await collect(root, worktree, base, `Unfinished: ${name}`, mine);
