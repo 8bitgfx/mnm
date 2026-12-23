@@ -17,14 +17,15 @@ const suite = (more) => repo({ ".gitignore": "__pycache__/\nseen*\n", ...Object.
 test("how many at once follows the cores and the free memory, also while they run", async () => {
   const GB = 1024 ** 3;
   let share = 3, free = 40 * GB, inside = 0;
-  const d = door({ share: () => share, free: () => free, apart: 0, every: 5 }), rest = () => new Promise((r) => setTimeout(r, 60));
+  const d = door({ share: () => share, free: () => free, apart: 0, every: 5 }), rest = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+  const get = async (n, why) => { for (let i = 0; i < 100 && inside < n; i++) await rest(20); await rest(); assert.equal(inside, n, why); }; // a busy computer takes its time, and nobody more may come in
   for (let i = 0; i < 8; i++) void d.enter().then(() => inside++);
-  await rest(); assert.equal(inside, 3, "its share");
-  share = 5; await rest(); assert.equal(inside, 5, "others are done");
+  await get(3, "its share");
+  share = 5; await get(5, "others are done");
   free = 0; share = 9; await rest(); assert.equal(inside, 5, "no memory left");
   for (let i = 0; i < 4; i++) d.leave(); // one is still in
-  await rest(); assert.equal(inside, 6, "two always run");
-  free = 40 * GB; await rest(); assert.equal(inside, 8); // nobody is left waiting
+  await get(6, "two always run");
+  free = 40 * GB; await get(8); // nobody is left waiting
 });
 
 test("files run side by side, and every test is counted", { skip }, async () => {

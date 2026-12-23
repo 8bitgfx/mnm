@@ -50,6 +50,17 @@ test("every checkout of a repository has one book, and old ones are added once, 
   });
 });
 
+test("the book of a checkout that is gone is found by another name of its folder too", async () => {
+  const main = repo({ "a.js": "1" }), lost = add(main), link = path.join(tempDir("mnm-link-"), "short");
+  fs.symlinkSync(path.dirname(lost), link, "junction");
+  await withHome({ "runs/lost.jsonl": run(path.join(link, path.basename(lost))) }, async () => {
+    put(lost, [row("Only the lost checkout knew", 1)]);
+    git(main, "branch", "mnm/lost/main");
+    fs.rmSync(lost, { recursive: true, force: true });
+    assert.deepEqual(texts(main), ["Only the lost checkout knew"]);
+  });
+});
+
 test("clones are one project when the remote and the first commit are the same, a fork or another project never is", async () => {
   const first = repo({ "a.js": "1" }), clone = (url, from = first) => { const at = path.join(tempDir("mnm-cl-"), "shop"); git(from, "clone", "-q", from, at); git(at, "remote", "set-url", "origin", url); return at; };
   const a = clone("https://github.com/me/shop.git"), b = clone("git@github.com:me/shop"), fork = clone("https://github.com/you/shop.git"), other = clone("https://github.com/me/shop.git", repo({ "b.js": "2" })), local = clone(first);

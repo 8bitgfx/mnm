@@ -9,8 +9,11 @@ import { jsonLines, readJson, readText } from "../basics/files.mjs";
 import { projects } from "../run/runs.mjs";
 
 const hash = (s, n) => crypto.createHash("sha256").update(s).digest("hex").slice(0, n);
-/** One folder can have several names: a link, or a short one on Windows (RUNNER~1). */
-const real = (dir) => { const at = path.resolve(dir); try { return fs.realpathSync.native(at); } catch { return at; } };
+/** One folder can have several names: a link, or a short one on Windows (RUNNER~1). A folder that is gone still gets the name it had, by the parent that is there. */
+const real = (dir) => {
+  const at = path.resolve(dir), up = path.dirname(at);
+  try { return fs.realpathSync.native(at); } catch { return up === at ? at : path.join(real(up), path.basename(at)); }
+};
 const nameOf = (at) => { const p = at.replace(/\\/g, "/"); return `${path.basename(p).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30)}-${hash(p.toLowerCase(), 8)}`; };
 const books = () => path.join(home(), "projects");
 const size = (file) => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;

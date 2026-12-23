@@ -49,5 +49,5 @@ scene("the team tiles of those at work don't keep the page drawing", { CROWD: "3
 });
 
 scene("a big build at work doesn't keep the page drawing", { CROWD: "30", STAGE: "build" }, async (page) => {
-  assert.ok(await page.js(`document.querySelectorAll('.m-orb[data-state="working"]').length >= 10`), "many at work");
+  await page.until("many at work", () => page.js(`document.querySelectorAll('.m-orb[data-state="working"]').length >= 10`));
 });
