@@ -4,6 +4,7 @@
 import os from "node:os";
 import path from "node:path";
 import { named } from "./around.mjs";
+import { bareFiles } from "./bare.mjs";
 import { roleOf } from "./roles.mjs";
 
 export const SETTINGS = ".claude/settings.local.json", PROMPT = ".claude/agents/mnm.md";
@@ -31,9 +32,14 @@ ${tools.includes("Read") ? "- Calls that don't depend on each other go in one me
 `;
 
 /** Files for the start of `who`'s copy: { path: content }. `text`: the job, because a tool or skill of the user's comes along only when the job names it, or when they switched it on for MnM. */
-export function claude(items, { who, text = "", home = os.homedir() }) {
-  const role = TOOLS[who] ? who : roleOf(who), tools = [...TOOLS[role]], asked = new Set(tools.length ? named(items.filter((x) => x.mode === "demand").map((x) => x.name), text) : []);
-  const has = (x) => tools.length && x.name !== "mnm-swarm" && (x.mode === "on" || asked.has(x.name)); // nobody in a run starts a run
+export function outfit(items, { who, driver = "claudeAgent", text = "", ...opts }) {
+  const asked = new Set(named(items.filter((x) => x.mode === "demand").map((x) => x.name), text)), picked = items.map((x) => ({ ...x, mode: x.mode === "on" || asked.has(x.name) ? "on" : "off" }));
+  return driver === "claudeAgent" ? claude(picked, who, text, opts) : bareFiles(picked, driver, opts);
+}
+
+function claude(items, who, text, { userHome = os.homedir() }) {
+  const role = TOOLS[who] ? who : roleOf(who), tools = [...TOOLS[role]];
+  const has = (x) => tools.length && x.name !== "mnm-swarm" && x.mode === "on"; // nobody in a run starts a run
   const of = (kind, yes) => items.filter((x) => x.kind === kind && !!has(x) === yes && x.name !== "t3-code").map((x) => x.name);
   if (role === "Worker" && ONLINE.test(text)) tools.push(...WEB);
   if (/\.ipynb\b|\bnotebooks?\b/i.test(text) && tools.includes("Edit")) tools.push("NotebookEdit");
@@ -43,7 +49,7 @@ export function claude(items, { who, text = "", home = os.homedir() }) {
   if (skills.length || plugins.length) tools.push("Skill");
   const settings = {
     agent: "mnm", disableAllHooks: true, autoMemoryEnabled: false, disableBundledSkills: true, disableClaudeAiConnectors: true, syncClaudeAiSkills: false, syncClaudeAiPlugins: false,
-    claudeMdExcludes: ["CLAUDE.md", "rules/**"].map((f) => path.join(home, ".claude", f).replace(/\\/g, "/")),
+    claudeMdExcludes: ["CLAUDE.md", "rules/**"].map((f) => path.join(userHome, ".claude", f).replace(/\\/g, "/")),
     deniedMcpServers: of("mcp", false).map((serverName) => ({ serverName })),
     enabledPlugins: Object.fromEntries(of("plugin", false).map((n) => [n, false])),
     skillOverrides: Object.fromEntries(of("skill", false).map((n) => [n, "off"])),

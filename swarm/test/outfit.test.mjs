@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { claude, PROMPT, SETTINGS } from "../mnm/outfit.mjs";
+import { outfit, PROMPT, SETTINGS } from "../mnm/outfit.mjs";
 import { collect, dressed, undressed } from "../mnm/repo.mjs";
 import { git, project, tmp, write } from "./fake-swarm.mjs";
 
 const ITEMS = [["mcp", "t3-code", "on"], ["mcp", "fastsh", "on"], ["mcp", "meshy", "demand"], ["mcp", "roblox-studio", "off"], ["plugin", "drip@x", "off"], ["skill", "mnm-swarm", "on"], ["skill", "apple-design", "off"]]
   .map(([kind, name, mode]) => ({ kind, name, mode }));
-const of = (who, text) => { const f = claude(ITEMS, { who, text, home: "/home/u" }); return { settings: JSON.parse(f[SETTINGS]), tools: /^tools: (.*)$/m.exec(f[PROMPT])[1].split(", "), prompt: f[PROMPT] }; };
+const of = (who, text) => { const f = outfit(ITEMS, { who, text, userHome: "/home/u" }); return { settings: JSON.parse(f[SETTINGS]), tools: /^tools: (.*)$/m.exec(f[PROMPT])[1].split(", "), prompt: f[PROMPT] }; };
 
 test("each part gets its own prompt and tools, and the user's setup stays out", () => {
   const w = of("Build the parser", "Write src/parse.js");

@@ -74,7 +74,7 @@ const codeOf = (run) => (name, f) => step(name, { returns: Schema.Any }, io(() =
 /** Every agent works in a copy of its own, made from this branch. */
 const copyOf = (branch) => ({ type: "worktree", baseRef: branch, startFromOrigin: false });
 /** What an answer comes down to, for the log. The fields are for the team; the Explainer writes for people. */
-const headline = (v) => { const t = v.answer ?? v.summary ?? v.idea ?? v.cause ?? v.found; return typeof t === "string" && t ? clip(t, 200) : undefined; };
+const headline = (v) => { const t = v.decision ?? v.answer ?? v.summary ?? v.idea ?? v.cause ?? v.found ?? v.verdict; return typeof t === "string" && t ? clip(t, 200) : undefined; };
 const all = (effects) => Effect.all(effects, { concurrency: "unbounded" });
 /** They get every message to the team, so that a wish nobody followed is noticed. */
 const JUDGES = ["Checker"];
