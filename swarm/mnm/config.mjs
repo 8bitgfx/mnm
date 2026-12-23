@@ -38,7 +38,6 @@ export const DEFAULTS = {
   freeModels: true, // models whose id ends in "-free"; turn off for private code
   workers: 3, // workers running at once, per part. A part with 1 to 3 jobs still takes one wave, and 4 parts have 12 copies at work instead of 16. Fewer when quota is short: globalCap in schedule.mjs
   askTimeout: "10 minutes", // planning goes on meanwhile; an unanswered question becomes "You decide"
-  plain: true, // ask agents for an everyday-words sentence about what they did
   simple: true, // results and chat answers in everyday words; the details stay one tap away
   showAndTell: true, // write a visual Markdown + JSON report after a run and after long steps
   // Each of these buys safety with time and quota. A small job skips some of them anyway.

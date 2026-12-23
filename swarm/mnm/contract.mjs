@@ -31,7 +31,11 @@ const has = (text, word) => new RegExp(`(^|[^\\w$])${word.replace(/[.*+?^${}()|[
 export function forJob(contract, { files = [], instructions = "" }, near = []) {
   const all = sections(contract), whole = { text: contract, rest: [] };
   if (contract.length < LONG || all.length < 4) return whole;
-  const mine = [...files, ...near].map((f) => path.posix.basename(f.replace(/\\/g, "/"))).filter((f) => f.includes("."));
+  // By its last name, unless several parts are about files of that name (eight times solve.py): then with the folder it is in.
+  const mine = [...files, ...near].map((f) => f.replace(/\\/g, "/").replace(/^\.?\//, "")).filter((f) => path.posix.basename(f).includes(".")).map((f) => {
+    const last = path.posix.basename(f), two = f.split("/").slice(-2).join("/"), hits = (name) => all.filter((s) => has(s.text, name)).length;
+    return two !== last && hits(last) > 2 && hits(two) ? two : last;
+  });
   const names = [...new Set([...instructions.matchAll(NAME)].map((m) => m[1]))].filter((n) => all.filter((s) => has(s.text, n)).length <= 2);
   const asked = new Set([...instructions.matchAll(/(?:§|\b(?:sections?|parts?|contract)\s+§?)(\d+)/gi)].map((m) => m[1]));
   const keep = all.map((s) => !s.title || !FILE.test(s.title) && !/^\d+[.)]/.test(s.title) || mine.some((f) => has(s.text, f)) || names.some((n) => has(s.text, n)) || asked.has(/^(?:§|part |section )?(\d+)\b/i.exec(s.title)?.[1]));

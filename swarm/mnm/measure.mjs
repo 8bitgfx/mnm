@@ -1,15 +1,37 @@
 // A score that code measures, for goals like "find the best" or "beat this number". No AI decides who won.
+import { bayesianEarlyStop } from "./earlystop.mjs";
 import { parseJson } from "./files.mjs";
+import { improvesOrEqual } from "./frontier.mjs";
 import { sh } from "./shell.mjs";
 
-/** The last line of the output that is JSON: { "valid": true, "score": 1.23, "note"?: "..." } */
+const MOST = 900000; // ms for one reading
+
+const numbers = (o) => (o && typeof o === "object" && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).filter(([, v]) => Number.isFinite(v))) : null);
+/**
+ * The last line of the output that is JSON: { "valid": true, "score": 1.23, "note"?: "...", "cases"?: { name: score }, "gaps"?: { name: how much better it could get, 0 to 1 } }
+ */
 function reading(out) {
   for (const l of out.trim().split("\n").reverse()) {
     const v = parseJson(l);
     if (!v || typeof v !== "object" || !("valid" in v)) continue;
-    return { valid: v.valid === true && Number.isFinite(v.score), score: Number(v.score), note: String(v.note ?? "").slice(0, 300) };
+    const cases = numbers(v.cases), gaps = numbers(v.gaps);
+    return { valid: v.valid === true && Number.isFinite(v.score), score: Number(v.score), note: String(v.note ?? "").slice(0, 300), ...(cases && { cases }), ...(gaps && { gaps }) };
   }
   return null;
+}
+const invalid = (note, more) => ({ valid: false, score: null, spread: 0, samples: [], note, ...more });
+
+/** One reading. `cases`: only these, which the ruler gets as MNM_CASES. Null: everything it has when nobody says. */
+export async function read(dir, m, cases = null, timeout = MOST) {
+  const r = await sh(m.command, dir, { timeout, ...(cases && { env: { MNM_CASES: cases.join(",") } }) }), v = reading(r.out);
+  if (!v) return invalid(r.late ? "It took far too long" : `The ruler printed no score: ${r.out.trim().slice(-300)}`);
+  return v.valid && r.ok ? v : invalid(v.note || "The ruler says this answer is not valid");
+}
+
+/** What comes before everything: the smallest case, then the first third. None for a ruler that names no cases. */
+export function stagesOf({ cases = [] }) {
+  if (cases.length < 2) return [];
+  return [cases.slice(0, 1), ...(cases.length > 3 ? [cases.slice(0, Math.max(2, Math.ceil(cases.length / 3)))] : [])];
 }
 
 /**
@@ -30,22 +52,47 @@ export function uncertainty(samples) {
   return { n, mean, std, se, margin, low: mean - margin, high: mean + margin };
 }
 
+const middle = (s) => (s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2);
 /**
- * Runs the ruler several times, one after the other, because two at once would spoil timings.
- * An answer must be valid every time. `spread` is how much the score moves by itself.
+ * Measures an answer in stages, each dearer than the one before: the smallest case, a few, everything, and everything again only when it may win.
+ * `best`: what it has to beat. `spread` is how much the score moves by itself. One after the other, because two at once would spoil timings.
+ * `lost`: it is valid, but no better on the first few cases, so nobody measured the rest.
  */
-export async function score(dir, m, { times = 3, timeout = 900000 } = {}) {
-  const none = (note) => ({ valid: false, score: null, spread: 0, samples: [], note });
-  const seen = [];
-  for (let i = 0; i < times; i++) {
-    const r = await sh(m.command, dir, { timeout }), v = reading(r.out);
-    if (!v) return none(`The ruler printed no score: ${r.out.trim().slice(-300)}`);
-    if (!v.valid || !r.ok) return none(v.note || "The ruler says this answer is not valid");
-    seen.push(v);
+export async function gate(dir, m, best = null, { times = 3, cases = null } = {}) {
+  const known = best?.valid ? best : null, sign = m.better === "lower" ? -1 : 1;
+  const patience = known?.seconds ? Math.min(MOST, Math.max(60000, known.seconds * 10000)) : MOST;
+  for (const some of cases ? [] : stagesOf(m)) {
+    const r = await read(dir, m, some, patience);
+    if (!r.valid) return invalid(r.note, { stage: some.join(", ") });
+    if (some.length < 2 || !known?.cases || !some.every((c) => c in known.cases && c in (r.cases ?? {}))) continue;
+    if (!improvesOrEqual(some.map((c) => known.cases[c] * sign), some.map((c) => r.cases[c] * sign), known.spread)) {
+      return invalid(`Worse than the best on ${some.map((c) => `${c} (${r.cases[c]}, best ${known.cases[c]})`).join(", ")}, so the rest was not measured`, { lost: true, stage: some.join(", "), cases: r.cases });
+    }
   }
-  const s = seen.map((v) => v.score).sort((a, b) => a - b);
-  return { valid: true, score: s[s.length >> 1], spread: s.at(-1) - s[0], samples: s, note: seen[0].note };
+  const seen = [], t0 = Date.now();
+  while (seen.length < times) {
+    const v = await read(dir, m, cases ?? (m.held?.length && m.cases?.length ? m.cases : null)); // never the held-out ones by mistake
+    if (!v.valid) return v;
+    seen.push(v);
+    // A score that never moves needs one reading to lose.
+    if (known?.samples?.length > 1 && !known.spread && (v.score - known.score) * sign <= 0) break;
+    const { stop, prediction } = bayesianEarlyStop(seen.map((x) => x.score * sign), known ? known.score * sign : -Infinity);
+    if (stop && (prediction === "fails" || (known ? beats(m, known, summed(seen)) : seen.every((x) => x.score === v.score)))) break;
+  }
+  return { ...summed(seen), seconds: (Date.now() - t0) / 1000 / seen.length };
 }
+function summed(seen) {
+  const samples = seen.map((v) => v.score).sort((a, b) => a - b), { note, cases, gaps } = seen.find((v) => v.score === samples[samples.length >> 1]);
+  return { valid: true, score: middle(samples), spread: samples.at(-1) - samples[0], samples, note, ...(cases && { cases }), ...(gaps && { gaps }) };
+}
+
+/** The score on the cases no worker is told about, or null when this ruler can't measure them. */
+export async function heldOut(dir, m, best = null) {
+  const s = await gate(dir, m, best, { cases: m.held });
+  return s.valid && !m.held.every((c) => c in (s.cases ?? {})) ? null : s;
+}
+/** Better on the shown cases and not on the held-out ones: fitted to what it saw, so it doesn't win. */
+export const holds = (m, best, x) => !best.held || (x.held ? beats(m, best.held, x.held) : false);
 
 /** A score as people read it. */
 export const show = (s) => (s.valid ? String(Number(s.score.toPrecision(6))) : "no valid answer");
@@ -69,26 +116,6 @@ export function beats(m, a, b) {
   return true;
 }
 export const reached = (m, a) => a.valid && Number.isFinite(m.target) && (m.better === "lower" ? a.score <= m.target : a.score >= m.target);
-
-/**
- * Returns the non-dominated Pareto frontier for multi-objective optimization.
- * `objectives`: [{ key, better: "higher" | "lower" }]. Candidates missing a finite objective value are dropped.
- */
-export function paretoFront(candidates, objectives) {
-  if (!Array.isArray(candidates) || !Array.isArray(objectives) || !objectives.length) return [];
-  const valid = candidates.filter((c) => c && objectives.every((o) => Number.isFinite(c[o.key])));
-  const dominates = (a, b) => {
-    let strictlyBetter = false;
-    for (const o of objectives) {
-      const sign = o.better === "lower" ? -1 : 1;
-      const diff = (a[o.key] - b[o.key]) * sign;
-      if (diff < 0) return false;
-      if (diff > 0) strictlyBetter = true;
-    }
-    return strictlyBetter;
-  };
-  return valid.filter((c, i) => !valid.some((other, j) => i !== j && dominates(other, c)));
-}
 
 /** True when a valid candidate beat best/before, or fell within spread or relative tolerance of best. */
 export function nearMiss(ruler, best, candidate, before = null, tolerance = 0.05) {

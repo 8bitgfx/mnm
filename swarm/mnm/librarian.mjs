@@ -16,7 +16,7 @@ const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 /** `pick(name)` returns a model or null. `dir`: the project as it was when the run began. */
 export const librarian = (o) => Effect.all([files(o), subjects(o)], { concurrency: 2 });
 
-const files = ({ run, goal, root, dir, project, workspace, code, pick }) => Effect.gen(function* () {
+const files = ({ run, goal, root, dir, project, workspace, code, pick, hire }) => Effect.gen(function* () {
   const asked = yield* code("files for the library", async () => {
     const threads = jsonLines(readText(runFile(run))).filter((e) => e.thread && ["thread", "said"].includes(e.type)).map((e) => e.thread);
     try { return await wanted(root, dir, await blobs(dir), [...new Set(threads)]); } catch { return []; }
@@ -26,7 +26,7 @@ const files = ({ run, goal, root, dir, project, workspace, code, pick }) => Effe
   if (!m) return;
   const page = yield* code("page before", async () => pageOf(root));
   const brief = B.ours(B.librarian({ files: asked.map((a) => a.file), page, goal }) + part("Librarian"));
-  const r = yield* T3.agent.try("librarian", { project, model: m.model, title: "Librarian", brief, returns: Shape.Cards, timeout: "6 minutes", workspace });
+  const r = yield* hire("librarian", { project, model: m.model, title: "Librarian", brief, returns: Shape.Cards, timeout: "6 minutes", workspace });
   yield* code("file cards", async () => {
     let n = 0;
     try { if (r.outcome === "done") n = keep(root, dir, await blobs(dir), asked, r.value); } catch {} // a full disk is no reason to fail a run
@@ -34,7 +34,7 @@ const files = ({ run, goal, root, dir, project, workspace, code, pick }) => Effe
   });
 });
 
-const subjects = ({ run, root, project, workspace, code, pick }) => Effect.gen(function* () {
+const subjects = ({ run, root, project, workspace, code, pick, hire }) => Effect.gen(function* () {
   const { asked, pages, ids } = yield* code("notes to sort", async () => {
     try { const asked = unsorted(root); return { asked, ...numbered(root, asked) }; } catch { return { asked: [] }; }
   });
@@ -42,7 +42,7 @@ const subjects = ({ run, root, project, workspace, code, pick }) => Effect.gen(f
   const m = yield* pick("pick librarian for notes");
   if (!m) return;
   const brief = B.ours(B.sorting({ notes: asked, pages }) + part("Librarian"));
-  const r = yield* T3.agent.try("librarian sorts", { project, model: m.model, title: "Librarian", brief, returns: Shape.Topics, timeout: "8 minutes", workspace });
+  const r = yield* hire("librarian sorts", { project, model: m.model, title: "Librarian", brief, returns: Shape.Topics, timeout: "8 minutes", workspace });
   yield* code("subjects", async () => {
     let n = 0;
     try { if (r.outcome === "done") n = keepTopics(root, asked, ids, r.value.topics); } catch {}

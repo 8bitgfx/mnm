@@ -214,7 +214,7 @@ test("what a Helper found is downloaded only when the user says yes, and builder
   assert.match(brief("settle"), /Use good .*npm i good@1\.0\.0/); assert.doesNotMatch(brief("settle"), /Use other/);
   assert.match(brief("1-core add 0"), /Already in the project[\s\S]*src\/sum\.js:2 export function sumList/);
   assert.match(brief("1-core add 0"), /kit\.mjs"[\s\S]*- run -- <command>/);
-  assert.match(brief("1-core add 0"), /exactly as they run after you\n[^#]*- test: npm run test\n/, "or each builder guesses, and fails once to find out");
+  assert.match(brief("1-core add 0"), /Checks that run after you\n[^#]*- test: npm run test\n/, "or each builder guesses, and fails once to find out");
 });
 
 test("the Dispatcher sizes a job from what code counted, with nothing to open and no tools to start work of his own", async () => {

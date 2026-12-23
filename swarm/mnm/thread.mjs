@@ -34,12 +34,3 @@ export const wrote = (thread) => from(thread, [], (db) => {
     ? [...p.matchAll(/"(?:fileName|filePath|file_path|path)"\s*:\s*"([^"]+)"/g)].slice(0, 1)
     : [...(t ?? "").matchAll(/(?:\bcat\b[^|;&\n]*?>>?|\btee\b|\b(?:Set-Content|Out-File)\b(?:\s+-(?:Literal)?(?:File)?Path)?)\s*["']?([^\s"'<>|;&]+)/gi)]).map((m) => m[1].replace(/\\+/g, "/")));
 });
-
-/** { fastsh, shell }: counts of fastsh MCP tool calls vs plain shell commands in this thread. */
-export const shellUse = (thread) => from(thread, { fastsh: 0, shell: 0 }, (db) => {
-  const row = db.prepare(`SELECT
-    SUM(CASE WHEN type = 'dynamic_tool' AND lower(coalesce(json_extract(payload_json, '$.toolName'), '')) LIKE '%fastsh%' THEN 1 ELSE 0 END) AS fastsh,
-    SUM(CASE WHEN type = 'command_execution' THEN 1 ELSE 0 END) AS shell
-    ${ITEMS} AND type IN ('command_execution', 'dynamic_tool')`).get(thread);
-  return { fastsh: Number(row?.fastsh) || 0, shell: Number(row?.shell) || 0 };
-});

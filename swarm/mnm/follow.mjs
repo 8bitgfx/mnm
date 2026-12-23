@@ -1,6 +1,8 @@
 // Following a run from outside, for another agent or a person in a terminal: what is going on, and what came out.
 import fs from "node:fs";
+import path from "node:path";
 import { jsonLines, readText } from "./files.mjs";
+import { projectOf } from "./library.mjs";
 import { flat } from "./notes.mjs";
 import { formatLead, withLead } from "./outcome.mjs";
 import { short } from "./plan.mjs";
@@ -21,6 +23,8 @@ const runs = () => {
   return files.map((f) => ({ id: f.slice(0, -6), at: fs.statSync(runFile(f.slice(0, -6))).mtimeMs })).sort((a, b) => b.at - a.at);
 };
 
+/** The newest run of a project, or "". */
+export const latest = (root) => runs().slice(0, 50).find(({ id }) => { const p = projectOf(id); return p && path.resolve(p) === path.resolve(root); })?.id ?? "";
 /** The full id from its beginning or the whole. Without one: the newest run. */
 export function findRun(id) {
   const hit = id ? runs().filter((r) => r.id.startsWith(id)) : runs().slice(0, 1);

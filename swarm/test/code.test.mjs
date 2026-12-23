@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 import { after, test } from "node:test";
 import { added, doubles, reach, search, symbols, twins } from "../mnm/code.mjs";
 import { git, put, repo, tmp } from "./repos.mjs";
@@ -55,4 +57,9 @@ test("arrow functions over several lines and conftest fixtures are seen", async 
   assert.equal(symbols("a.ts", "export const makePlan = (\n  a: string,\n  b: number,\n) => {\n  return a + b;\n};\n")[0]?.name, "makePlan");
   const d = repo({ "lib.py": "x = 1", "tests/conftest.py": "import lib", "tests/test_a.py": "def test_a(db): pass", "other/test_b.py": "" });
   assert.deepEqual((await reach(d, ["lib.py"])).filter((f) => f.includes("test_")), ["tests/test_a.py"]);
+});
+
+test("kit map finds a file by its name from where you are, and from the top of the project", () => {
+  const kit = path.resolve(import.meta.dirname, "../mnm/kit.mjs"), dir = path.resolve(import.meta.dirname, "..");
+  for (const file of ["mnm/contract.mjs", "swarm/mnm/contract.mjs"]) assert.match(execFileSync(process.execPath, [kit, "map", file], { cwd: dir, encoding: "utf8" }), /\d+ .*forJob/, file);
 });

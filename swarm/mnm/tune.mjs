@@ -1,5 +1,5 @@
-// What MnM changes about itself for one project, from what its runs showed: how long a worker may take, how many test files run side by side,
-// and which tests are slow. By plain code or by an agent that says why, always within LIMITS. Checks, models and money aren't in here: only the user changes those.
+// What MnM changes about itself for one project, from what its runs showed: how long a worker may take and how many test files run side by side.
+// By plain code or by an agent that says why, always within LIMITS. Checks, models and money aren't in here: only the user changes those.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,9 +11,9 @@ export const LIMITS = { minutes: { least: 30, normal: 45, most: 90 }, lanes: { l
 const file = (root) => path.join(path.dirname(bookFile(root)), "tune.json");
 const whole = (n) => (Number.isInteger(n) ? n : null);
 
-/** { minutes, lanes, slow: [{ file, seconds }], why: [{ at, knob, from, to, why, by }] }. A broken or hand-edited file never leaves the limits. */
+/** { minutes, lanes, why: [{ at, knob, from, to, why, by }] }. A broken or hand-edited file never leaves the limits. */
 export function tuned(root) {
-  const saved = readJson(file(root)) ?? {}, out = { slow: Array.isArray(saved.slow) ? saved.slow.filter((s) => typeof s?.file === "string" && s.seconds > 0).slice(0, 5) : [], why: Array.isArray(saved.why) ? saved.why.slice(-20) : [], seen: Array.isArray(saved.seen) ? saved.seen.slice(-200) : [], since: typeof saved.since === "string" ? saved.since : "" };
+  const saved = readJson(file(root)) ?? {}, out = { why: Array.isArray(saved.why) ? saved.why.slice(-20) : [], seen: Array.isArray(saved.seen) ? saved.seen.slice(-200) : [], since: typeof saved.since === "string" ? saved.since : "" };
   for (const [k, l] of Object.entries(LIMITS)) out[k] = Math.min(l.most, Math.max(l.least, whole(saved[k]) ?? l.normal));
   return out;
 }
@@ -65,11 +65,6 @@ export function learn(root, run, events, cores) {
     if (c) changes.push(c);
   }
   return changes;
-}
-/** Remembers which test files took longest, for whoever writes the next ones. */
-export function slowOnes(root, slow) {
-  const t = tuned(root);
-  if (JSON.stringify(t.slow) !== JSON.stringify(slow)) save(root, { ...t, slow });
 }
 /** A change in words, for the run's log. */
 export const inWords = (c) => ({ minutes: `Workers get ${c.to} minutes here instead of ${c.from}, because ${c.why}.`, lanes: `At most ${c.to} test files run side by side here, because ${c.why}.` })[c.knob];

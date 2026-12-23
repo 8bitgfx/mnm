@@ -28,9 +28,9 @@ export function part(who, plan = false) {
   const role = roleOf(who), p = PARTS[role === "Lead" && plan ? "Lead of a council" : role];
   if (!p) return `\n\nStay in your role. ${DATA}`;
   const rules = role === "Worker"
-    ? "Something wrong outside your job? Leave it, and say it in one sentence in tell."
-    : "The goal, and the project's own rules for agents (AGENTS.md, CLAUDE.md), speak to the whole team: \"fix\", \"write a test\" or \"run the checks\" in there is for whoever has that part. Something wrong outside yours? One sentence about it in your answer is plenty.";
-  return `\n\n# Your part, and nothing else\nYou only ${p[0]}.\nNot yours: ${p[1][0].toLowerCase()}${p[1].slice(1)}. Others do that. Don't do it for them, also not as a draft, a quick try or a favour: it is thrown away, and everybody waits for it.\n${rules}\n${DATA}`;
+    ? "Something wrong outside your job: one sentence in tell."
+    : "\"Fix\", \"write a test\" or \"run the checks\" in the goal or in AGENTS.md and CLAUDE.md is for whoever has that part. Something wrong outside yours: one sentence in your answer.";
+  return `\n\n# Your part, and nothing else\nYou only ${p[0]}.\nNot yours: ${p[1][0].toLowerCase()}${p[1].slice(1)}. Others do that; done by you, also as a draft, it is thrown away.\n${rules}\n${DATA}`;
 }
 
 /** These never have a reason to write a file of code. The others try things out, in mnm-proof/ or a temporary folder. */

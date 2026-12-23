@@ -1,5 +1,5 @@
 // How everybody who writes code is told to write it: Ponytail by Dietrich Gebert, https://github.com/DietrichGebert/ponytail, at c018488.
-// ponytail.md is the original, word for word. Don't shorten or reword it: it was measured as it is. To update, copy the new one over it.
+// ponytail.md is the original. Code leaves out only what is for a person at a keyboard, never a rule for the code. To update, copy the new one over it.
 //
 // MIT License. Copyright (c) 2026 DietrichGebert
 // Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the
@@ -13,7 +13,9 @@
 import fs from "node:fs";
 
 /** As a program that loads skills hands it over: without the lines on top that are for that program. */
-const SKILL = fs.readFileSync(new URL("./ponytail.md", import.meta.url), "utf8").replace(/\r/g, "").replace(/^---\n[^]*?\n---\n+/, "").trim();
+const SKILL = fs.readFileSync(new URL("./ponytail.md", import.meta.url), "utf8").replace(/\r/g, "").replace(/^---\n[^]*?\n---\n+/, "")
+  // Not for an AI in a team: how a person switches it on and off, its levels, and how to end a chat reply.
+  .replace(/ End your reply with one or two lines:[^\n]*/, "").replace(/\nActive for the whole session[^\n]*\n/, "").replace(/\n## Levels\n[^]*$/, "").trim();
 export const LEAN = `${SKILL}
 
-(Ponytail ends here, at level full. What was asked for is the job and the whole contract. You answer with the fields below instead of a reply.)`;
+(What was asked for is the job and the whole contract.)`;

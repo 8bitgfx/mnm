@@ -90,7 +90,7 @@ test("what a builder believed about MnM's own checks ends with that version of M
     assert.match(told(p), /any test skip/); assert.match(told(p), /crashes/);
     installed("b".repeat(40));
     assert.doesNotMatch(told(p), /any test skip/); assert.match(told(p), /crashes/);
-    fs.mkdirSync(path.join(p, "swarm/mnm"), { recursive: true }); fs.writeFileSync(path.join(p, "swarm/mnm/notes.mjs"), "");
+    const own = path.join(p, "swarm/mnm/notes.mjs"); fs.mkdirSync(path.dirname(own), { recursive: true }); fs.writeFileSync(own, "");
     assert.match(told(p), /any test skip/, "in MnM's own project that is knowledge about the project");
   } finally { fs.rmSync(path.join(dir, "app"), { recursive: true }); }
 });

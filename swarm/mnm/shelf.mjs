@@ -5,7 +5,8 @@ import path from "node:path";
 import { langOf, listed } from "./code.mjs";
 import { parseJson } from "./files.mjs";
 import { isTest } from "./gates.mjs";
-import { bookFile, flat, fullText } from "./notes.mjs";
+import { ownFile } from "./book.mjs";
+import { flat, fullText } from "./notes.mjs";
 import { phrase, termsOf, WORD } from "./words.mjs";
 
 // ---- what goes in
@@ -51,11 +52,12 @@ function fileBag(dir, file) {
   const heads = DOC.test(file) ? [...text.matchAll(/^#{1,4}\s+(.+)$/gm)].slice(0, 60).map((m) => m[1]) : [...text.matchAll(NAMES)].slice(0, 120).map((m) => m[1]);
   return { title, by: bag({ names: [file.split("/").slice(-2).join(" / ").replace(/\.\w+$/, ""), title], heads, body: text, prose: DOC.test(file) }) };
 }
-const noteBag = (root, n) => ({ title: "", by: bag({ names: [n.text], heads: [n.why ?? "", ...(n.files ?? [])], body: fullText(root, n), prose: true }) });
+const noteBag = (root, n) => ({ title: "", by: bag({ names: [n.text], heads: [n.why ?? "", ...(n.files ?? [])], body: [fullText(root, n), ...(n.also ?? []).map((x) => x.text)].join("\n"), prose: true }) });
 
 // ---- the index: for each text its terms as numbers, in one flat file, so that reading and searching it takes milliseconds
 
-const VERSION = 1, indexFile = (root) => path.join(path.dirname(bookFile(root)), "words.bin");
+const VERSION = 1, indexFile = (root) => ownFile(root, "words.bin"); // the files differ from checkout to checkout
+const OLD = 14 * 86400000; // the index of a checkout nobody used since
 const EMPTY = () => ({ at: 0, docs: [], terms: new Uint32Array(0), tf: new Uint8Array(0) });
 
 function load(root) {
@@ -76,6 +78,7 @@ function save(root, x) {
     fs.mkdirSync(path.dirname(at), { recursive: true });
     fs.writeFileSync(tmp, Buffer.concat([size, head, Buffer.from(x.terms.buffer, x.terms.byteOffset, x.terms.byteLength), Buffer.from(x.tf.buffer, x.tf.byteOffset, x.tf.byteLength)]));
     fs.renameSync(tmp, at);
+    for (const f of fs.readdirSync(path.dirname(at))) if (/^words-\w+\.bin$/.test(f) && Date.now() - fs.statSync(path.join(path.dirname(at), f)).mtimeMs > OLD) fs.rmSync(path.join(path.dirname(at), f), { force: true });
   } catch { fs.rmSync(tmp, { force: true }); } // somebody else is reading or writing it, and theirs is as good
 }
 

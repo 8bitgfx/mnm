@@ -9,13 +9,13 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { home, userRules } from "./config.mjs";
-import { jsonLines, readJson, readText } from "./files.mjs";
+import { filesIn, jsonLines, readJson, readText } from "./files.mjs";
 import { flat } from "./notes.mjs";
 import { projects, runsDir } from "./runs.mjs";
 import { scrub } from "./scrub.mjs";
 import { git } from "./shell.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+const OWN = fileURLToPath(new URL("../", import.meta.url)), MNM_FILES = filesIn(path.join(OWN, "mnm"));
 const MNM = /[/:]8bitgfx\/mnm(?:-singularity)?(?:\.git)?\/?$/i;
 
 // ---- words
@@ -80,7 +80,7 @@ const words = (text) => pieces(text.replace(/(?<=\p{L})['’](?=\p{L})/gu, "")).
 
 /** What MnM itself says: its text, and the words in it. `more` adds the rest of a checkout, for judging a change to it. */
 export function vocabulary(more = "") {
-  const top = path.join(HERE, ".."), own = ["cli.mjs", "server.mjs", "setup.mjs", "update.mjs", "improve.mjs", "mnm-swarm.ts", "SKILL.md", ...fs.readdirSync(HERE).map((f) => `${path.basename(HERE)}/${f}`)].map((f) => readText(path.join(top, f))).join("\n");
+  const own = ["cli.mjs", "server.mjs", "setup.mjs", "update.mjs", "improve.mjs", "mnm-swarm.ts", "SKILL.md", ...MNM_FILES.map((f) => `mnm/${f}`)].map((f) => readText(path.join(OWN, f))).join("\n");
   return { text: `${own}\n${more}`, words: new Set([...words(own), ...words(more), ...words(EVERYDAY)].map(stem)) };
 }
 /** Everything MnM said in this commit, whatever the folder holds by now. Built and generated files left out. */
@@ -151,7 +151,7 @@ export async function known(project, { all = true } = {}) {
   }
   // A project called "notes" can't make the word "notes" a secret. "notes backend" still is one.
   const telling = (xs, least) => new Set([...xs].map((x) => [joined(x), pieces(x)]).filter(([j, p]) => j.length >= least && !/^\d+$/.test(j) && !(p.length === 1 && common(j)) && !SAME_EVERYWHERE.test(j)).map(([j]) => j));
-  const own = new Set(["cli", "server", "setup", "update", "improve", "mnm-swarm", "panel", "SKILL", ...fs.readdirSync(HERE).map((f) => f.replace(/\.\w+$/, ""))].flatMap((f) => [joined(f), joined(`${f}.mjs`), joined(`${f}.ts`), joined(`${f}.md`)]));
+  const own = new Set(["cli", "server", "setup", "update", "improve", "mnm-swarm", "panel", "SKILL", ...MNM_FILES.map((f) => path.basename(f).replace(/\.\w+$/, ""))].flatMap((f) => [joined(f), joined(`${f}.mjs`), joined(`${f}.ts`), joined(`${f}.md`)]));
   k.names = telling([...k.names].filter((n) => !/^(t3|mnm|\.mnm|\.t3|worktrees|projects|users|home)$/i.test(n)), 3);
   k.files = new Set([...k.files].filter((f) => f.length >= 4 && !own.has(f) && !SAME_EVERYWHERE.test(f) && !common(f)));
   return k;
@@ -247,7 +247,7 @@ export async function check(text, k, { cut = [], v = vocabulary() } = {}) {
 const HANDS_OFF = [
   /^\./, /\/\./, /^hooks\//, /^mnm-notes\//, /(^|\/)guard/, /(^|\/)(update|setup|versions|frontend|((chat|mcp)_)?server|vault|scrub|privacy|share|improve|evolve)(\.|$)/,
   /(^|\/)test_?(guard|update|setup|((chat|mcp)_)?server|vault|scrub|privacy|share|improve|evolve|installer)/,
-  /(^|\/)package(-lock)?\.json$/, /^bin\//, /^(AGENTS|CLAUDE|LICENSE)/, /question|socrat/i, /^swarm\/mnm\/(briefs|config)\.mjs$/,
+  /(^|\/)package(-lock)?\.json$/, /^bin\//, /^(AGENTS|CLAUDE|LICENSE)/, /question|socrat/i, /^swarm\/mnm\/([\w-]+\/)?(briefs?(-\w+)?|config)\.mjs$/,
   /^swarm\/panel/, // its built file can't be read by anybody, so a change there is for the maintainer to build
 ];
 const BRIEFS = "swarm/mnm/briefs.mjs";

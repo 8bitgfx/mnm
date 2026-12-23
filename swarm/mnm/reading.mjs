@@ -21,6 +21,8 @@ export const keyOf = (run, name) => crypto.createHash("sha256").update(`${run} $
 
 /** Code says who starts work, what it may see (`as`, see maySee in notes.mjs) and what it has in its brief. */
 export const begins = (root, { run, me, who, as, had = [] }) => add(root, { op: "reader", run, me, who, as, had });
+/** They were told all of it, so there is nothing left to open. */
+export const told = (root, { run, me, thread }, ids) => ids.length && add(root, { op: "told", run, me, thread, ids });
 /** `thread`: one AI can take over from another under the same name, and hasn't read what that one read. */
 export const suggested = (root, { run, me, thread }, ids, shelf = false) => ids.length && add(root, { op: "suggested", run, me, thread, ids, ...(shelf && { shelf }) });
 export const opened = (root, { run, me, thread }, id) => add(root, { op: "opened", run, me, thread, ids: [id] });
@@ -38,7 +40,9 @@ export function reading(root, { run, me, thread } = {}) {
     const mine = !!me && r.run === run && r.me === me, same = mine && (r.thread ?? null) === (thread ?? null);
     if (r.op === "reader" && mine) { as = r.as; who = r.who; for (const id of r.had) seen.add(id); }
     for (const id of r.ids ?? []) {
-      if (same) { seen.add(id); left = r.op === "opened" ? 0 : left + 1; }
+      if (same) seen.add(id);
+      if (r.op === "told") continue;
+      if (same) { left = r.op === "opened" ? 0 : left + 1; }
       if (r.op === "opened") { ignored.delete(id); opens.set(id, (opens.get(id) ?? 0) + 1); } else if (r.op === "suggested") {
         // Everybody in a run gets much the same shelf, so that counts once for each run.
         if (r.shelf) { if (shelved.has(`${r.run} ${id}`)) continue; shelved.add(`${r.run} ${id}`); }

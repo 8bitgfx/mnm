@@ -31,7 +31,7 @@ test("a build leaves its plan, finds, work and mistakes with how they ended, lin
   assert.ok(!events.some((e) => e.type === "library"));
 
   const { t3 } = await swarm({ ...sized("large"), lead: lead("Subtract negative numbers", "Subtracts.") }, {}, { dir, payload: { goal: "Make add work for negative numbers with fractions" } }), brief = briefs(t3), next = overview(dir)[0].run;
-  assert.match(brief("lead"), /# In the library about this \(titles only[^\n]*\n(- n_[^\n]*\n?){1,4}/);
+  assert.match(brief("lead"), /# In the library about this \(from earlier work[^\n]*\n(- n_[^\n]*\n?){1,5}/);
   assert.match(brief("lead"), new RegExp(`- ${plan.id}: Adds negative numbers with one function\\. \\(a plan, `));
   assert.doesNotMatch(brief("lead").split("# In the library")[1], /with fractions/, "its own goal is no news");
   assert.match(brief("lead"), /- library find <words>, library read <id>/);
@@ -69,4 +69,22 @@ test("the panel gets the list without the full texts, one entry in full, and nev
     assert.match((await get(`${at}&id=${id}`)).json.full, /43 ms/);
     assert.equal((await get(`${at}&id=n_0000000000`)).status, 404);
   } finally { await new Promise((ok) => { server.close(ok); server.closeAllConnections(); }); }
+});
+
+test("a try that the checks turned down stays with its cause, and whoever breaks the same test hears of it", async () => {
+  const dir = project(), sum = "adds numbers";
+  write(dir, "test/sum.test.js", `import test from 'node:test'; import { existsSync } from 'node:fs'; test('${sum}', () => { if (existsSync('src/bad1.js') || existsSync('src/bad2.js')) throw 1; });\n`);
+  git(dir, "add", "-A"); git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "test");
+  const { questions: _, ...small } = script()({ name: "lead" }), tasks = [task("add", { title: "Adding" }), task("sub", { title: "Taking away", files: ["src/sub.js"], needs: ["add"] })];
+  const work = (n, file) => ({ name, dir }) => {
+    if (/again/.test(name)) git(dir, "rm", "-qf", "--ignore-unmatch", `src/bad${n}.js`); else write(dir, `src/bad${n}.js`, "export const x = 1;\n");
+    write(dir, file, "export const add = (a, b) => a + b;\n");
+    return { worktree: dir, summary: /again/.test(name) ? `took bad${n} out` : `put bad${n} in` };
+  };
+  const { out, t3 } = await swarm({ ...sized("small"), lead: () => ({ ...small, lanes: [{ ...small.lanes[0], tasks }] }), "1-core": (c) => (/ add /.test(c.name) ? work(1, "src/add.js") : work(2, "src/sub.js"))(c) }, {}, { dir }), brief = briefs(t3);
+  assert.equal(out.ok, true, JSON.stringify(out));
+  const turned = N.own(dir).filter((n) => n.test?.check === "test");
+  assert.deepEqual(turned.map((n) => [n.text, n.end, n.test.failing]), [[`Adding: broke "${sum}"`, "failed", [sum]], [`Taking away: broke "${sum}"`, "failed", [sum]]]);
+  assert.match(brief("1-core sub 0 again"), /What other jobs found about these tests:\n- Test "adds numbers" also failed for "Adding"\. Passed after: Adding: took bad1 out/);
+  assert.doesNotMatch(brief("reviewer"), /What other jobs found|bad1 out/);
 });

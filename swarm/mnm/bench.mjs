@@ -172,34 +172,6 @@ export function summarizeRun(id, events) {
   };
 }
 
-/**
- * Calibrates the Bayesian prior strength (`PRIOR_JOBS`) against historical scoreboard outcomes using sequential log-loss.
- * Returns `{ bestPrior, results: [{ prior, logLoss, brier }] }`.
- */
-export function calibratePrior(rows, candidates = [1, 2, 3, 5, 8, 12, 16, 20]) {
-  const valid = (Array.isArray(rows) ? rows : []).filter((r) => r?.model && r?.difficulty && typeof r.ok === "boolean");
-  const clampP = (p) => Math.min(0.999, Math.max(0.001, p));
-  const results = candidates.map((prior) => {
-    const counts = new Map();
-    let ll = 0, brier = 0, n = 0;
-    for (const r of valid) {
-      const key = `${r.model}|${r.difficulty}`;
-      const st = counts.get(key) ?? { passed: 0, n: 0 };
-      const p = clampP((0.5 * prior + st.passed) / (prior + st.n));
-      const y = r.ok ? 1 : 0;
-      ll += -(y * Math.log(p) + (1 - y) * Math.log(1 - p));
-      brier += (p - y) ** 2;
-      n++;
-      st.n++;
-      if (r.ok) st.passed++;
-      counts.set(key, st);
-    }
-    return { prior, logLoss: n ? round1((ll / n) * 1000) / 1000 : null, brier: n ? round1((brier / n) * 1000) / 1000 : null };
-  });
-  const best = results.filter((r) => r.logLoss !== null).sort((a, b) => a.logLoss - b.logLoss)[0] ?? null;
-  return { samples: valid.length, bestPrior: best?.prior ?? null, results };
-}
-
 /** The newest `limit` runs that started, of one project when `project` is its folder. */
 function readRuns(runsDir, limit, project) {
   if (!fs.existsSync(runsDir)) return [];
@@ -373,46 +345,6 @@ export async function tokensByRole(ids, spend, { runsDir = path.join(home(), "ru
     }
   }
   return runs ? { runs, missing, roles: [...by.values()].sort((a, b) => b.tokens - a.tokens) } : null;
-}
-
-/**
- * Computes empirical pairwise error correlation across models that attempted the same task (`runId + label`).
- * High `sharedFailRate` means two models fail on the same tasks even across different families.
- */
-export function errorCorrelation(runEventsList) {
-  const byTask = new Map();
-  for (const { id, events } of runEventsList ?? []) {
-    for (const e of events ?? []) {
-      if (e?.type !== "job" || attempt(e) || !e.model || (e.state !== "done" && e.state !== "failed")) continue;
-      const taskKey = `${id}:${e.job || e.label}`;
-      const outcomes = byTask.get(taskKey) ?? new Map();
-      outcomes.set(e.model, e.state === "done");
-      byTask.set(taskKey, outcomes);
-    }
-  }
-  const pairs = new Map();
-  for (const outcomes of byTask.values()) {
-    const entries = [...outcomes.entries()].sort(([a], [b]) => a.localeCompare(b));
-    for (let i = 0; i < entries.length; i++) {
-      for (let j = i + 1; j < entries.length; j++) {
-        const [a, okA] = entries[i], [b, okB] = entries[j];
-        const k = `${a}|||${b}`;
-        const p = pairs.get(k) ?? { a, b, overlap: 0, bothFailed: 0, eitherFailed: 0 };
-        p.overlap++;
-        if (!okA && !okB) p.bothFailed++;
-        if (!okA || !okB) p.eitherFailed++;
-        pairs.set(k, p);
-      }
-    }
-  }
-  return [...pairs.values()].map((p) => ({
-    a: p.a,
-    b: p.b,
-    overlap: p.overlap,
-    bothFailed: p.bothFailed,
-    eitherFailed: p.eitherFailed,
-    sharedFailRate: p.eitherFailed > 0 ? round1((100 * p.bothFailed) / p.eitherFailed) : 0,
-  })).sort((a, b) => b.overlap - a.overlap || b.sharedFailRate - a.sharedFailRate);
 }
 
 const STEPS = {

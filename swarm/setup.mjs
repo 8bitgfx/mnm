@@ -19,7 +19,7 @@ import { getTools } from "./mnm/tools.mjs";
 import { clear } from "./mnm/versions.mjs";
 import * as U from "./update.mjs";
 
-const SRC = path.dirname(fileURLToPath(import.meta.url));
+const SRC = fileURLToPath(new URL("./", import.meta.url));
 const REPO = "https://github.com/pingdotgg/t3code";
 const OLDEST = [0, 1, 16]; // the first T3 Code with View > Use Custom Frontend
 const LAYOUT = "apps/web/src/components/AppSidebarLayout.tsx";
@@ -149,11 +149,10 @@ export function build({ version, t3code, into, exec }) {
   const pnpm = readJson(path.join(t3code, "package.json"))?.packageManager?.split("+")[0] ?? "pnpm";
   run(`npx -y ${pnpm} install --frozen-lockfile --ignore-scripts --filter "@t3tools/web..."`, t3code);
   const work = at("t3-panel"); // a copy, because npx may clean up the folder this runs from. Its node_modules are kept
-  for (const f of ["src", "t3"]) fs.rmSync(path.join(work, f), { recursive: true, force: true });
+  for (const f of ["src", "t3", "mnm"]) fs.rmSync(path.join(work, f), { recursive: true, force: true });
   for (const f of ["src", "t3", "package.json", "package-lock.json"]) fs.cpSync(path.join(panel, f), path.join(work, f), { recursive: true });
   // What the panel shares with the swarm comes along beside it.
-  fs.mkdirSync(path.join(work, "mnm"), { recursive: true });
-  for (const f of shared(path.join(panel, "src"))) fs.copyFileSync(path.join(panel, "../mnm", f), path.join(work, "mnm", f));
+  for (const f of shared(path.join(panel, "src"))) fs.cpSync(path.join(panel, "../mnm", f), path.join(work, "mnm", f));
   run("npm ci --ignore-scripts --no-audit --no-fund", work);
   fs.rmSync(into, { recursive: true, force: true });
   run(`node "${path.join(work, "t3/build.mjs")}" "${t3code}" "${into}"`);

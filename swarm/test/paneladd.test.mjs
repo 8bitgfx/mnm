@@ -13,8 +13,7 @@ const swarm = fileURLToPath(new URL("..", import.meta.url));
 test("the panel goes into T3 Code from setup's copy of it, with what it shares beside it", () => {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-add-")), work = path.join(top, "t3-panel"), t3code = path.join(top, "t3code");
   for (const f of ["src", "t3"]) fs.cpSync(path.join(swarm, "panel", f), path.join(work, f), { recursive: true });
-  fs.mkdirSync(path.join(work, "mnm"));
-  for (const f of shared(path.join(work, "src"))) fs.copyFileSync(path.join(swarm, "mnm", f), path.join(work, "mnm", f));
+  for (const f of shared(path.join(work, "src"))) fs.cpSync(path.join(swarm, "mnm", f), path.join(work, "mnm", f));
   const layout = path.join(t3code, "apps/web/src/components/AppSidebarLayout.tsx");
   fs.mkdirSync(path.dirname(layout), { recursive: true });
   fs.writeFileSync(layout, 'import { appAtomRegistry } from "x";\nexport const A = () => (\n  <>\n    {children}\n    <BackgroundThreadAnnouncer />\n  </>\n);\n');

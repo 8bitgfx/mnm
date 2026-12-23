@@ -3,6 +3,7 @@ import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { home } from "./config.mjs";
 import { openLog } from "./logged.mjs";
 
@@ -12,7 +13,7 @@ const cmdQuote = (s) => `"${String(s).replace(/"/g, '""')}"`;
 
 /** The Windows command line that runs a script, with what it says and its startup errors in `log`. */
 export function winCommand(node, args, log) {
-  return [node, ...(log ? [path.join(import.meta.dirname, "logged.mjs"), log] : []), ...args].map(cmdQuote).join(" ");
+  return [node, ...(log ? [fileURLToPath(new URL("./logged.mjs", import.meta.url)), log] : []), ...args].map(cmdQuote).join(" ");
 }
 
 /**
@@ -67,7 +68,7 @@ export const serviceInstalled = (opts) => fs.existsSync(startupPath(opts));
 /** The launchd plist (macOS) or XDG autostart desktop file (Linux). */
 export function renderService({ platform, node, app, port = 47821, log = path.join(home(), "server.log") }) {
   if (platform === "darwin") {
-    const args = [node, path.join(app, "swarm", "server.mjs"), "--port", String(port)];
+    const args = [node, path.join(app, "swarm/server.mjs"), "--port", String(port)];
     return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">

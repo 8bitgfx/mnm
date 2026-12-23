@@ -43,22 +43,6 @@ export function flips(diff) {
   return out;
 }
 
-/** Summarizes mutation testing effectiveness: kill rate, killed/survived counts, and surviving line descriptions. */
-export function mutationReport(alive, total) {
-  const survived = alive.length, tested = Math.max(survived, Number(total) || 0), killed = Math.max(0, tested - survived);
-  const score = tested > 0 ? Math.round((killed / tested) * 1000) / 10 : null;
-  return { killed, survived, total: tested, score, survivors: alive };
-}
-
-/** Runs mutation testing and returns `{ killed, survived, total, score, survivors }`. */
-export async function scoreMutations(dir, base, extra = [], { tries = 16, budget = 45000 } = {}) {
-  const cmds = [...detect(dir).checks.filter((c) => c.name === "test"), ...extra].map((c) => c.cmd);
-  const all = flips(await git(dir, "diff", "-U0", `${base}..HEAD`));
-  if (!cmds.length || !all.length) return mutationReport([], 0);
-  const res = await inTurn(() => tryAll(dir, cmds, all, tries, budget, true));
-  return mutationReport(res.alive, res.tested);
-}
-
 /** Lines no test notices, at most 8. Gives up on slow tests: this is a hint for the reviewers, not a gate. */
 export async function survivors(dir, base, extra = [], { tries = 16, budget = 45000 } = {}) {
   const cmds = [...detect(dir).checks.filter((c) => c.name === "test"), ...extra].map((c) => c.cmd);
@@ -67,7 +51,7 @@ export async function survivors(dir, base, extra = [], { tries = 16, budget = 45
   return inTurn(() => tryAll(dir, cmds, all, tries, budget)); // one turn for all of it: the clock below must not count waiting
 }
 
-async function tryAll(dir, cmds, all, tries, budget, withCounts = false) {
+async function tryAll(dir, cmds, all, tries, budget) {
   await git(dir, "checkout", "-q", "--", "."); // in case an earlier try was cut off halfway
   const t0 = Date.now();
   const passes = async (timeout) => {
@@ -77,7 +61,7 @@ async function tryAll(dir, cmds, all, tries, budget, withCounts = false) {
     }
     return true;
   };
-  if (!(await passes(budget / 4))) return withCounts ? { alive: [], tested: 0 } : [];
+  if (!(await passes(budget / 4))) return [];
   // Python and others reuse a compiled file when size and second look the same, so every write gets a time of its own.
   let clock = 0;
   const put = (p, text) => {
@@ -86,16 +70,14 @@ async function tryAll(dir, cmds, all, tries, budget, withCounts = false) {
     fs.utimesSync(p, clock, clock);
   };
   const once = Date.now() - t0, every = Math.max(1, all.length / tries), alive = [];
-  let tested = 0;
   for (let i = 0; i < all.length && alive.length < 8 && Date.now() - t0 + once < budget; i += every) {
     const f = all[Math.floor(i)], p = path.join(dir, f.file);
     const src = fs.readFileSync(p, "utf8"), lines = src.split("\n"), line = lines[f.n - 1];
     lines[f.n - 1] = line.slice(0, f.at) + f.to + line.slice(f.at + f.from.length);
-    tested++;
     try {
       put(p, lines.join("\n"));
       if (await passes(Math.max(5000, once * 4))) alive.push(`${f.file}:${f.n} (${f.from.trim()} to ${f.to.trim()}) ${line.trim().slice(0, 100)}`);
     } finally { put(p, src); }
   }
-  return withCounts ? { alive, tested } : alive;
+  return alive;
 }

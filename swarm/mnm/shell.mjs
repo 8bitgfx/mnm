@@ -8,15 +8,16 @@ import { venvEnv } from "./venv.mjs";
  * print nothing, and `most` is the end in any case: a slow test run that still gets somewhere isn't a hanging one.
  * In a Python project `python` is its own environment's (venv.mjs).
  * Throws only when the run it belongs to was stopped, which ends the command too (halt.mjs).
- * `hear` gets what it printed so far, each time there is more.
+ * `hear` gets what it printed so far, each time there is more. `began` gets its process id.
  */
-export function sh(command, cwd, { timeout = 600000, most, env, hear } = {}) {
+export function sh(command, cwd, { timeout = 600000, most, env, hear, began } = {}) {
   // Inherited by a nested "node --test", this makes it skip every test and still report success.
   const { NODE_TEST_CONTEXT, ...inherited } = process.env;
   return new Promise((done, no) => {
     goingOn();
     const p = spawn(command, { cwd, shell: true, windowsHide: true, detached: process.platform !== "win32",
       env: { ...inherited, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1", ...venvEnv(cwd, inherited), ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    if (p.pid) began?.(p.pid);
     let out = "", late = 0, over = false, gone = false, halted = null, t, grace;
     const t0 = Date.now();
     const add = (b) => { out += b; if (out.length > 400000) out = out.slice(-200000); if (most && !late && !gone) arm(); hear?.(out); };
@@ -46,7 +47,9 @@ export function sh(command, cwd, { timeout = 600000, most, env, hear } = {}) {
 
 /** After a commit git tidies up in the background, which deletes a copy that T3 is still creating for an agent. Not for ours. */
 const QUIET = ["-c", "maintenance.auto=false"];
+/** `cwd`: a folder, or { cwd, input } for a command that reads its input. */
 export function git(cwd, ...args) {
-  return new Promise((ok, no) => execFile("git", [...QUIET, ...args], { cwd, windowsHide: true, maxBuffer: 1 << 26 }, (e, stdout, stderr) =>
-    e ? no(new Error(`git ${args[0]}: ${(stderr || stdout || e.message).trim().slice(0, 600)}`)) : ok(stdout.replace(/\s+$/, ""))));
+  const { input = "", ...at } = typeof cwd === "string" ? { cwd } : cwd;
+  return new Promise((ok, no) => execFile("git", [...QUIET, ...args], { ...at, windowsHide: true, maxBuffer: 1 << 26 }, (e, stdout, stderr) =>
+    e ? no(new Error(`git ${args[0]}: ${(stderr || stdout || e.message).trim().slice(0, 600)}`)) : ok(stdout.replace(/\s+$/, ""))).stdin.on("error", () => {}).end(input));
 }

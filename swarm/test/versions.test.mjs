@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { filesIn } from "../mnm/files.mjs";
 import { clear, place } from "../mnm/versions.mjs";
 import { folder } from "./helpers.mjs";
 
@@ -70,6 +71,7 @@ test("the real workflow is installed this way, and its helper command runs from 
   assert.match(own, /^mnm-[0-9a-f]{12}$/);
   assert.doesNotMatch(text, /["'`]\.\/mnm\//, "nothing points at a folder that isn't there");
   for (const [, f] of text.matchAll(/from "\.\/([^"]+)"/g)) assert.ok(fs.existsSync(path.join(dir, f)), f);
-  assert.ok(fs.existsSync(path.join(dir, own, "vault.py")));
-  assert.equal(spawnSync(process.execPath, [path.join(dir, own, "kit.mjs"), "--help"], { encoding: "utf8", env }).error, undefined);
+  const at = (name) => path.join(dir, own, filesIn(path.join(dir, own)).find((f) => path.basename(f) === name) ?? "?");
+  assert.ok(fs.existsSync(at("vault.py")));
+  assert.equal(spawnSync(process.execPath, [at("kit.mjs"), "--help"], { encoding: "utf8", env }).error, undefined);
 });
