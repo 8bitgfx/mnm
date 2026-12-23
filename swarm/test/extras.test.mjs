@@ -8,9 +8,9 @@ import { checkExtras, ensureFastsh, ensureWorkmaxxing, parseSha256Sums, register
 import { WORKMAXXING, WORKMAXXING_QUESTION } from "../mnm/workmaxxing.mjs";
 
 test("WORKMAXXING contains the concise direct-engineering rules without bloating context", () => {
-  assert.match(WORKMAXXING, /Start with the answer/);
+  assert.match(WORKMAXXING, /Only AIs and code read you/);
   assert.match(WORKMAXXING, /Never weaken security or leak secrets/);
-  assert.ok(WORKMAXXING.length < 600, `expected compact prompt, got ${WORKMAXXING.length} chars`);
+  assert.ok(WORKMAXXING.length < 700, `expected compact prompt, got ${WORKMAXXING.length} chars`);
 });
 
 test("WORKMAXXING_QUESTION keeps directness without telling the Questioner to act", () => {

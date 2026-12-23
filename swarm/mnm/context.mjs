@@ -1,5 +1,5 @@
 // Discovers MCP servers, plugins, skills, and optional built-in tools; picks off / on-demand / on from real MnM usage (with user overrides).
-// Writes per-worktree .claude/settings.local.json so agents skip automatic loading without touching global user settings.
+// outfit.mjs makes from it what an AI of a run starts with.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,11 +11,6 @@ import { runsDir } from "./runs.mjs";
 export const LOCKED = new Set(["t3-code", "mnm-swarm"]);
 /** Enabled by default inside MnM swarm runs, though still user-configurable. */
 export const CORE = new Set(["fastsh"]);
-/** Built-in Claude Code tools that plain swarm workers do not need auto-loaded. */
-export const OPTIONAL_TOOLS = ["ScheduleWakeup", "Workflow", "ReportFindings"];
-/** Built-in Claude Code artifact tool flag (~9k tokens in interactive sessions). */
-export const ARTIFACTS = "claude-artifacts";
-export const ARTIFACTS_OFF = "CLAUDE_CODE_DISABLE_ARTIFACT";
 
 const SKIP_SKILLS = new Set([".trash", "synced"]);
 
@@ -34,7 +29,7 @@ function readTomlSections(text, prefix) {
   return out;
 }
 
-/** Discovers installed MCP servers, Claude plugins, user skills, and optional built-in tools (names only, never secrets). */
+/** Discovers installed MCP servers, Claude plugins, user skills, (names only, never secrets). */
 export function discover({ userHome = os.homedir(), t3 = t3Home() } = {}) {
   const mcps = new Set();
   const addKeys = (obj) => {
@@ -70,8 +65,6 @@ export function discover({ userHome = os.homedir(), t3 = t3Home() } = {}) {
   return [
     ...[...mcps].sort().map((name) => ({ name, kind: "mcp" })),
     ...plugins.sort().map((name) => ({ name, kind: "plugin" })),
-    ...OPTIONAL_TOOLS.map((name) => ({ name, kind: "tool" })),
-    { name: ARTIFACTS, kind: "tool" },
     ...[...skills].sort().map((name) => ({ name, kind: "skill" })),
   ];
 }
@@ -197,62 +190,4 @@ export async function contextView(config, opts = {}) {
       off: items.filter((x) => x.mode === "off").length,
     },
   };
-}
-
-/**
- * Computes the per-worktree `.claude/settings.local.json` object:
- * - "off": completely unavailable (`deniedMcpServers`, `enabledPlugins: false`, `permissions.deny` incl. `Skill(name)`, `CLAUDE_CODE_DISABLE_ARTIFACT=1`).
- * - "demand": kept out of automatic loading (`skillOverrides: "user-invocable-only"` for skills; MCPs/plugins/tools omitted from deny lists so agents can load them on request).
- * - "on" (and LOCKED): normal loading.
- */
-export function claudeLocalSettings(resolved) {
-  const deniedMcpServers = [];
-  const enabledPlugins = {};
-  const deny = [];
-  const skillOverrides = {};
-  const env = {};
-  for (const item of resolved) {
-    if (item.locked || item.mode === "on") continue;
-    if (item.mode === "demand") {
-      if (item.kind === "skill") skillOverrides[item.name] = "user-invocable-only";
-      continue;
-    }
-    // item.mode === "off"
-    if (item.kind === "mcp") {
-      deniedMcpServers.push({ serverName: item.name });
-    } else if (item.kind === "plugin") {
-      enabledPlugins[item.name] = false;
-    } else if (item.kind === "skill") {
-      skillOverrides[item.name] = "user-invocable-only";
-      deny.push(`Skill(${item.name})`);
-    } else if (item.name === ARTIFACTS) {
-      env[ARTIFACTS_OFF] = "1";
-    } else if (item.kind === "tool") {
-      deny.push(item.name);
-    }
-  }
-  return {
-    ...(deniedMcpServers.length && { deniedMcpServers }),
-    ...(Object.keys(enabledPlugins).length && { enabledPlugins }),
-    ...(deny.length && { permissions: { deny } }),
-    ...(Object.keys(skillOverrides).length && { skillOverrides }),
-    ...(Object.keys(env).length && { env }),
-  };
-}
-
-/** Writes `<worktree>/.claude/settings.local.json` atomically for a disposable swarm worktree. Never throws. */
-export async function applyWorktreeContext(dir, config, opts = {}) {
-  try {
-    const view = await contextView(config, opts);
-    const local = claudeLocalSettings(view.items);
-    if (!Object.keys(local).length) return null;
-    const file = path.join(dir, ".claude", "settings.local.json");
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(local, null, 2) + "\n");
-    fs.renameSync(tmp, file);
-    return file;
-  } catch {
-    return null;
-  }
 }

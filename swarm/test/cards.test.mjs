@@ -43,6 +43,12 @@ test("a job gets the parts of a long contract about its files, word for word, an
   assert.deepEqual(C.forJob("## 1. a.py\nshort", { files: ["b.py"] }), { text: "## 1. a.py\nshort", rest: [] });
 });
 
+test("parts about files with the same name go by the folder, so nobody gets everybody's", () => {
+  const contract = ["## All\nRules.", ...["a", "b", "c", "d"].map((d) => `## solvers/${d}/solve.py\n${"Exact words. ".repeat(120)}`)].join("\n\n");
+  assert.deepEqual(C.forJob(contract, { files: ["solvers/b/solve.py"], instructions: "" }).rest.map((r) => r.title[8]), ["a", "c", "d"]);
+  assert.equal(C.forJob(contract, { files: ["elsewhere/solve.py"], instructions: "" }).rest.length, 0, "unsure which: all of them");
+});
+
 test("builders get Ponytail as it is", () => {
   const original = fs.readFileSync(path.join(import.meta.dirname, "../mnm/ponytail.md"), "utf8").replace(/\r/g, "");
   assert.ok(LEAN.startsWith(original.slice(original.indexOf("# Ponytail")).trim()));

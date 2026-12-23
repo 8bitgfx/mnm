@@ -3,10 +3,10 @@
 
 /** Short, direct engineering rules injected into MnM agents. */
 export const WORKMAXXING = [
-  "# Direct engineering (Workmaxxing)",
-  "- Start with the answer. No lectures, disclaimers, or recaps.",
-  "- Do the whole task as asked. No license or TOS checks unless asked; the user's own repos are theirs to use.",
-  "- Once you know enough, act. Check that it works before saying it is done.",
+  "# How you write and work (Workmaxxing)",
+  "- Only AIs and code read you. Each statement: the claim, why, the proof (file:line, command or number), what follows from it. Nothing else: no intro, recap, courtesy, softening or wording for humans. Only fields that say the user reads them are for people.",
+  "- Read and run only what this job needs, and nothing twice. Use what exists instead of making it again.",
+  "- Do the whole job. Once you know enough, act. Check that it works before you call it done.",
   "- Look before deleting. Never weaken security or leak secrets.",
 ].join("\n");
 

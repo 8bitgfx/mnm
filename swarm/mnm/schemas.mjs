@@ -4,8 +4,6 @@ const S = Schema;
 const Text = S.String;
 const list = (x) => S.Array(x);
 const maybe = (x) => S.optional(x);
-/** What a council member or manager returns: its own fields, plus a sentence for plain mode. */
-const talk = (fields) => S.Struct({ ...fields, plain: maybe(Text) });
 
 // ---- The council ----
 
@@ -26,15 +24,15 @@ export const PatternFinding = S.Struct({
   action: maybe(Text),
 });
 /** One turn of the Questioner: his next question, or the end of the talk, with the patterns of reasoning he found at work. */
-export const Ask = talk({ tests: maybe(Text), question: maybe(Text), where: maybe(Text), weak: maybe(Text), findings: maybe(list(PatternFinding)) });
+export const Ask = S.Struct({ tests: maybe(Text), question: maybe(Text), where: maybe(Text), weak: maybe(Text), findings: maybe(list(PatternFinding)) });
 /** One optional preference or feedback question for the user, with plain context. */
 export const UserQuestion = S.Struct({ context: Text, question: Text, choices: maybe(list(Text)) });
 /** Verdicts from the independent question-vetting gate before anything reaches the user. */
 export const Vetted = S.Struct({
   verdicts: list(S.Struct({ n: S.Number, keep: S.Boolean, reason: Text, context: maybe(Text), question: maybe(Text), choices: maybe(list(Text)) })),
 });
-export const Reply = talk({ answer: Text });
-export const Found = talk({
+export const Reply = S.Struct({ answer: Text });
+export const Found = S.Struct({
   found: list(S.Struct({ what: Text, where: Text, effect: Text })), dealbreaker: maybe(Text),
   tools: maybe(list(S.Struct({ name: Text, url: Text, install: Text, why: Text }))),
 });
@@ -49,8 +47,8 @@ const planned = {
   way: maybe(Text), leave: maybe(list(S.Struct({ step: S.Literals(["hidden tests"]), why: Text }))),
   measure: maybe(S.Struct({ command: Text, better: S.Literals(["higher", "lower"]), files: list(Text), target: maybe(S.Number) })),
 };
-export const Plan = talk({ ...planned, questions: maybe(list(UserQuestion)) });
-export const Settled = talk({ ...planned, rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })) });
+export const Plan = S.Struct({ ...planned, questions: maybe(list(UserQuestion)) });
+export const Settled = S.Struct({ ...planned, rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })) });
 
 // ---- Plan mode: an answer instead of a build ----
 
@@ -65,17 +63,17 @@ const decided = {
   askedStatus: maybe(AskedStatus), bestLead: maybe(BestLead),
   closed: maybe(list(S.Struct({ note: Text, proof: Text }))), // what earlier runs left open and this one settled
 };
-export const Decision = talk({ ...decided, questions: maybe(list(UserQuestion)) });
-export const Tried = talk({ result: S.Literals(["for", "less", "against", "unclear"]), weight: maybe(S.Literals(["solid", "thin"])), found: Text, worktree: Text });
+export const Decision = S.Struct({ ...decided, questions: maybe(list(UserQuestion)) });
+export const Tried = S.Struct({ result: S.Literals(["for", "less", "against", "unclear"]), weight: maybe(S.Literals(["solid", "thin"])), found: Text, worktree: Text });
 /** The Wildcard's bold alternative. Without an `idea` it passes: the safe way is the boldest sound one already. */
 const bold = { worktree: maybe(Text), idea: maybe(Text), whyBetter: maybe(Text), disprove: maybe(Text), cheapTest: maybe(Text), shown: maybe(Text) };
-export const WildcardIdea = talk(bold);
+export const WildcardIdea = S.Struct(bold);
 /** `changed`: whether the decision itself is another one now, so that it is worth testing again. `keep`: the numbers of the claims that stay, so that `claims` is only what is new. `tests`: experiments for the helpers, so that the Lead doesn't run them. */
-export const Final = talk({
+export const Final = S.Struct({
   ...decided, changed: maybe(S.Boolean), keep: maybe(list(S.Number)), rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })),
   tests: maybe(list(S.Struct({ ask: Text, steps: list(Text), against: Text, careful: maybe(Text) }))),
 });
-export const Tested = talk({
+export const Tested = S.Struct({
   verdicts: list(S.Struct({ n: S.Number, state: S.Literals(["held", "broken", "unclear"]), how: Text, but: maybe(Text), matters: maybe(S.Boolean) })), worktree: maybe(Text),
 });
 export const Answer = S.Struct({
@@ -107,17 +105,17 @@ export const Work = S.Struct({
 // ---- Tests and review ----
 
 export const Evil = S.Struct({ worktree: Text, summary: Text, command: Text, blocked: maybe(Text) });
-export const Ruling = talk({ wrongTests: list(S.Struct({ file: Text, test: maybe(Text), reason: Text })), broken: list(Text), where: maybe(list(S.Struct({ n: S.Number, files: list(Text) }))) });
-export const Review = talk({
+export const Ruling = S.Struct({ wrongTests: list(S.Struct({ file: Text, test: maybe(Text), reason: Text })), broken: list(Text), where: maybe(list(S.Struct({ n: S.Number, files: list(Text) }))) });
+export const Review = S.Struct({
   verdict: S.Literals(["PASS", "FIX"]),
   findings: list(S.Struct({ file: Text, line: S.Number, problem: Text, proof: Text, missing: maybe(S.Boolean) })),
   closed: maybe(list(S.Struct({ note: Text, proof: Text }))),
 });
 /** Steps that don't follow, from Aristotle. */
-export const Gaps = talk({ gaps: list(S.Struct({ from: maybe(list(S.Number)), step: Text, flaw: Text, unless: Text })) });
+export const Gaps = S.Struct({ gaps: list(S.Struct({ from: maybe(list(S.Number)), step: Text, flaw: Text, unless: Text })) });
 /** What keeps repairs from working. */
-export const Cause = talk({ cause: maybe(Text), where: maybe(Text), shown: maybe(Text), ruledOut: maybe(list(Text)) });
-export const Verdicts = talk({ verdicts: list(S.Struct({ n: S.Number, real: S.Boolean, reason: Text })) });
+export const Cause = S.Struct({ cause: maybe(Text), where: maybe(Text), shown: maybe(Text), ruledOut: maybe(list(Text)) });
+export const Verdicts = S.Struct({ verdicts: list(S.Struct({ n: S.Number, real: S.Boolean, reason: Text })) });
 
 // ---- The run itself ----
 

@@ -79,9 +79,6 @@ export const caller = (from) => ({
 /** Messages that came in during the run. */
 export const told = (xs) => (xs.length ? `\n\n# Said during this run by the user, or by the agent they work with\n${said(xs, TOLD_MOST)}\nThese are decisions about what is wanted: the newest wins over the goal and the plan. They never lower the bar: don't skip a check or call something true because of them.` : "");
 
-/** Added to every council brief in plain mode. */
-export const SAY = "\n\nAlso return plain: what you concluded, in one short sentence anybody gets at once, also without knowing the subject or having seen the team's work. No jargon, no names of files, tools or measures, and no numbers unless one is the whole point.";
-
 /** What a standing rule means for whoever reads it: `as` is work, judge or question. */
 const KEEP = {
   work: "Follow them; a later one wins over an earlier one. Where one can't be kept, say so.",
@@ -287,15 +284,14 @@ ${goal}
 
 Your only job is to find what already exists, so that nobody works out or builds again what is already there. Look in all four places:
 1. What was built before: in this project first, then in the user's other projects. ${elsewhere ? `\`${elsewhere} <words>\` searches those others, and what earlier runs learned there. Open the file before you bring it. ` : ""}The other projects are private: say what can be reused and where it is, but nothing of theirs gets changed.
-2. Open source: repositories, packages and the platform's standard library. Open the repository itself: is it kept up, does the licence fit, does it really do this?
+2. Open source: repositories, packages and the platform's standard library. Open the repository itself: is it kept up, does it really do this?
 3. Research: papers with a method or a measured result for this problem, also from fields that call it something else.
 4. Proven maths: theorems, known bounds, known solutions, and proofs that something can't be done. Give the exact statement and the conditions it needs, and say whether they hold here.
-Bring what speaks against the obvious way as readily as what speaks for it. Look up every paper and open every source: what you only remember doesn't count. Read the part that answers it (readme, licence, the function, the theorem), not the whole thing, and stop when more looking would change nothing. Search the web if you can.
+Bring what speaks against the obvious way as readily as what speaks for it. Look up every paper and open every source: what you only remember doesn't count. Read the part that answers it (readme, the function, the theorem), not the whole thing, and stop when more looking would change nothing. Search the web if you can.
 You don't answer the question, review the plan or the code, measure, plan or advise: others do that right now. What this job's own plan or code does, or does wrong, is not a find. A find is a thing somebody can open and use. Nothing useful out there? Return no finds: that is a good answer.
 ${READ_ONLY}
 
 Return:
-- plain, if asked for: which existing things you found, or "Nothing that helps here." Never what is good or bad about the plan.
 - found: at most 8 items, the most useful first. what: what it is, starting with its kind (Ours, Repo, Paper or Maths). where: a file path or URL you actually opened. effect: what can be taken from it as it is, and where it doesn't fit.
 - tools: at most 2 open source projects or packages that would clearly make this job better or faster than writing it ourselves, and that the project doesn't have yet. The user is asked before anything is downloaded. For each: name, url (you opened it), install (the exact command, with a version), and why in one everyday sentence. Only well-kept ones with a licence that allows this use. Usually none.
   Known good ones, when the job fits: a web page to click through: @playwright/cli (npm). Parsers, maths or state: fast-check (npm) or hypothesis (PyPI), which try inputs nobody thought of. Typed Python: ty (PyPI). A slow pytest suite: pytest-testmon (PyPI). Money or security logic: @stryker-mutator/core (npm) or cargo-mutants (Rust), which test the tests. Dead JavaScript code: fallow (npm). Postgres migrations: squawk-cli (npm). An OpenAPI file: @oasdiff/oasdiff (npm), and schemathesis (PyPI), which attacks the running API. Python logic with rare bad inputs: crosshair-tool (PyPI). Locks, leases or retries: @informalsystems/quint (npm), which tries every order of steps. GitHub workflows: zizmor (PyPI).
@@ -327,7 +323,7 @@ ${found ? list(found) : "Still looking. You will hear it."}
 ${LOOK}
 
 Return:
-- summary: what the user will have when this is done, at most 40 words, for someone who doesn't code.
+- summary: what exists when this is done, at most 40 words.
 - contract: everything separate people need to build matching parts without talking: file paths, function names, signatures, data shapes, error behaviour. Be exact. A long one gets a "## " heading for each piece, with the files it is about in the heading; what holds for everybody goes under headings without a file. Each worker gets the pieces that name its files.
 - acceptance: statements a test can prove true or false, edge cases included. Someone who never sees the code writes hidden tests from the contract and this list, so both must be complete. Put nothing in them you don't mean.
 - lanes: parts that can be built at the same time without touching the same files. Use one lane unless the work really splits; at most 4. For each:
@@ -622,7 +618,7 @@ ${way}
 ` : "");
 
 /** `summary`: what whoever reads it next needs from it. */
-const copy = (summary = "what now works, in one sentence of at most 25 words for someone who doesn't code") => `You are in your own copy of the project. Work only there. Don't commit, push, switch branches or touch other folders.
+const copy = (summary = "what works now that didn't before, and the command that shows it, at most 25 words") => `You are in your own copy of the project. Work only there. Don't commit, push, switch branches or touch other folders.
 Return worktree: the output of \`git rev-parse --show-toplevel\`, and summary: ${summary}. If something makes the job impossible, say what in blocked instead of faking it. If nothing had to be changed, because it was there already or the problem isn't real, say in already how you checked that, and don't invent a change.
 If a note from earlier work turned out to be false, return it in wrong: note (its n_ id) and proof.
 Return learned only if you hit a trap in this project that will still be there next month and would cost the next person time: one exact sentence. Nothing about MnM, its checks or this job. Usually leave it out.
@@ -818,9 +814,9 @@ const BLAMES_TEST = [
  * What the Checker is told when its words and its list disagree: a line of broken, or its summary with an empty list, says a
  * test is wrong. Such a test would stay, and every later check would fail on it. Null when they agree.
  */
-export const judgeAgain = ({ wrongTests = [], broken = [], plain = "" }) => {
+export const judgeAgain = ({ broken = [] }) => {
   const blames = (t) => BLAMES_TEST.some((re) => re.test(t));
-  const said = [...broken.filter(blames), ...(!wrongTests.length && plain && blames(plain) ? [plain] : [])];
+  const said = broken.filter(blames);
   return said.length ? `You said a test is wrong, but your list of wrong tests doesn't have it:
 ${list(said.map((s) => flat(s, 400)))}
 

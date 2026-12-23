@@ -16,18 +16,19 @@ export function workOf(events) {
 }
 
 import { finalizeSimple, formatLead, needsLeadHeadline, outcomeOf, withLead } from "./outcome.mjs";
+import { undressed } from "./repo.mjs";
 
 export { finalizeSimple, formatLead, needsLeadHeadline, outcomeOf, withLead };
 
 /** `pick(tag, not)` returns a model or null. `report`: ask for what the Show & Tell report needs, too. `only`: the words are for that report alone. A result nobody could put in plain words is no reason to fail the run. */
-export const explain = ({ run, goal, project, outcome, code, pick, report = false, only = false }) => Effect.gen(function* () {
+export const explain = ({ run, goal, project, outcome, code, pick, hire, report = false, only = false }) => Effect.gen(function* () {
   const Shape = yield* Effect.promise(() => import("./schemas.mjs"));
   const tried = [];
   for (const tag of ["explain", "explain again"]) {
     const m = yield* pick(`pick ${tag}`, tried);
     if (!m) break;
     tried.push(m.id);
-    const r = yield* T3.agent.try(tag, { project, model: m.model, title: "Explainer", brief: B.ours(B.explain(goal, outcome, report)), returns: Shape.Simple, timeout: "5 minutes" });
+    const r = yield* hire(tag, { project, model: m.model, title: "Explainer", brief: B.ours(B.explain(goal, outcome, report)), returns: Shape.Simple, timeout: "5 minutes" });
     if (r.outcome !== "done") continue;
     const final = finalizeSimple(r.value, outcome);
     yield* code(`log ${tag}`, async () => note(run, { type: "simple", who: "Explainer", model: m.id, thread: r.thread?.threadId, ...final, ...(only && { only: "report" }), plain: final.answer }));
@@ -38,12 +39,13 @@ export const explain = ({ run, goal, project, outcome, code, pick, report = fals
 });
 
 /** For a run that ended before. */
-export const explainLater = ({ run, project, code, pick }) => Effect.gen(function* () {
+export const explainLater = ({ run, project, code, pick, hire }) => Effect.gen(function* () {
   const was = yield* code("look", async () => {
     const { start, end, events } = look(run), report = !!readReport(run, "report");
     return { goal: start?.goal ?? "", outcome: end ? outcomeOf(end, report && workOf(events)) : null, report };
   });
-  const said = was.outcome && (yield* explain({ run, project, code, pick, ...was }));
+  const said = was.outcome && (yield* explain({ run, project, code, pick, hire, ...was }));
+  yield* code("put away", () => undressed(project, run));
   if (said && was.report) yield* code("report again", () => finalReport(run));
   return { branch: "", ok: !!said, summary: said?.answer ?? "", size: "", checks: [], unfinished: [], droppedTests: [], openFindings: [], notes: [], unproven: [] };
 });

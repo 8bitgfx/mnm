@@ -12,7 +12,7 @@ import { version } from "./runs.mjs";
 import { together } from "./share.mjs";
 import { topics } from "./topics.mjs";
 
-const hash = (s, n = 10) => crypto.createHash("sha256").update(s).digest("hex").slice(0, n);
+export const hash = (s, n = 10) => crypto.createHash("sha256").update(s).digest("hex").slice(0, n);
 /** One line, no control characters, no tags that could close the fence around it. */
 export function flat(s, n) {
   const t = String(s ?? "").replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ")

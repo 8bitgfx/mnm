@@ -12,7 +12,6 @@ const GROUPS: ReadonlyArray<{ kind: ContextItem["kind"]; title: string }> = [
   { kind: "mcp", title: "MCP servers" },
   { kind: "plugin", title: "Plugins" },
   { kind: "skill", title: "Skills" },
-  { kind: "tool", title: "Built-in tools" },
 ];
 
 const MODES: ReadonlyArray<{ value: ContextMode; label: string }> = [
@@ -60,7 +59,7 @@ export function ContextTab({ overrides, onChange }: { overrides: Record<string, 
   return (
     <>
       <p className="m-note left">
-        <strong>Off</strong> blocks it completely. <strong>On demand</strong> keeps it out of every turn until requested. <strong>On</strong> loads it automatically. Required items stay on.
+        <strong>Off</strong> blocks it completely. <strong>On demand</strong> gives it only to an AI whose job names it. <strong>On</strong> gives it to every AI that uses tools. Required items stay on.
       </p>
       {GROUPS.map(({ kind, title }) => {
         const list = data.items.filter((x) => x.kind === kind);

@@ -2,8 +2,9 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
-import { home, loadConfig } from "./config.mjs";
-import { applyWorktreeContext } from "./context.mjs";
+import { home } from "./config.mjs";
+import { readText } from "./files.mjs";
+import { hash } from "./notes.mjs";
 import { FOLDER, folder, inCommit } from "./share.mjs";
 import { git } from "./shell.mjs";
 import { apartFromOld, ciFile, detect, dodges, runChecks, stillFailing } from "./gates.mjs";
@@ -65,10 +66,38 @@ export function branch(root, run, name, from) {
       // Pruning helps when git still lists a folder that is gone. Never do it up front: it also deletes
       // the copy of an agent that T3 is creating at this very moment.
       await add().catch(async () => { await git(root, "worktree", "prune"); await add(); });
-      await applyWorktreeContext(dir, loadConfig());
     }
     return { dir, branch: br };
   });
+}
+
+const OUTFIT = "MnM: what this AI starts with"; // the commit that `strip` takes out again
+/**
+ * A branch on top of `from` with files an AI needs from its first second on, because T3 Code makes the copy and starts the AI in it at once.
+ * A file the project has itself stays as it is. The commit names what the user has installed, so `collect` takes it out of the history too.
+ */
+export async function dressed(root, run, from, files) {
+  const at = await git(root, "rev-parse", `${from}^{commit}`), has = new Set(lines(await git(root, "ls-tree", "-r", "--name-only", at, "--", ...Object.keys(files))));
+  const put = Object.entries(files).filter(([f]) => !has.has(f)), br = `mnm/${run}/for-${hash(at + JSON.stringify(put), 12)}`, data = (t) => `data ${Buffer.byteLength(t)}\n${t}\n`;
+  // One git command, however many files. Whoever starts alike from the same commit shares the branch.
+  await git({ cwd: root, input: `commit refs/heads/${br}\ncommitter MnM <mnm@localhost> 0 +0000\n${data(OUTFIT)}from ${at}\n${put.map(([f, t]) => `M 100644 inline ${f}\n${data(t)}`).join("")}\n` }, "fast-import", "--quiet", "--force");
+  return br;
+}
+/** Takes the outfit off the staged files, and remembers it for the next time: the files stay on the disk, because the AI may go on. */
+async function undress(dir, from) {
+  const known = path.resolve(dir, await git(dir, "rev-parse", "--git-path", "mnm-outfit"));
+  const [commit = ""] = lines(await git(dir, "log", "--format=%H", "--fixed-strings", `--grep=${OUTFIT}`, `${from}..HEAD`));
+  if (commit) fs.writeFileSync(known, await git(dir, "diff", "--name-only", `${commit}^`, commit));
+  const files = lines(readText(known));
+  if (files.length) await git(dir, "rm", "-rqf", "--cached", "--ignore-unmatch", "--", ...files);
+  return commit;
+}
+/** One commit on the real start, with what the AI merged in as its other parents. */
+async function strip(dir, commit) {
+  const start = await git(dir, "rev-parse", `${commit}^`), merged = lines(await git(dir, "rev-list", "--merges", "--parents", `${commit}..HEAD`)).flatMap((l) => l.split(" ").slice(2));
+  const [tree, old, message] = await Promise.all([git(dir, "rev-parse", "HEAD^{tree}"), git(dir, "rev-parse", `${start}^{tree}`), git(dir, "log", "-1", "--format=%B")]);
+  const head = tree === old && !merged.length ? start : await git(dir, ...ME, "commit-tree", tree, ...[start, ...new Set(merged)].flatMap((p) => ["-p", p]), "-m", message);
+  await git(dir, "reset", "-q", "--soft", head);
 }
 
 /** A branch that stays where the run began, for whoever must not see the work. */
@@ -114,11 +143,13 @@ export async function collect(root, worktree, base, message, mine) {
   const from = await git(dir, "merge-base", "HEAD", base), notes = await inCommit(dir, from);
   await git(dir, "add", "-A", "--", ".");
   // Not with :(exclude): git refuses that when .gitignore names the folder too. At any depth: a tool run in a subfolder leaves one there.
-  await git(dir, "reset", "-q", "--", ":(glob)**/.mnm/**", ":(glob)**/.drip/**", ".claude/settings.local.json");
+  await git(dir, "reset", "-q", "--", ":(glob)**/.mnm/**", ":(glob)**/.drip/**");
+  const outfit = await undress(dir, from);
   // The shared notes are ours to write. Whatever an agent did there is put back.
   if (notes || folder(dir) === "ours") await git(dir, "rm", "-rqf", "--ignore-unmatch", "--", FOLDER);
   if (notes) await git(dir, "checkout", from, "--", FOLDER);
   await commitStaged(dir, message);
+  if (outfit) await strip(dir, outfit);
   const head = await git(dir, "rev-parse", "HEAD");
   return { dir, head, from, changed: lines(await git(dir, "diff", "--name-only", `${from}..${head}`)) };
 }
@@ -248,7 +279,11 @@ export function realFindings(dir, findings) {
   });
 }
 
+/** The outfits of a run whose AIs have all started. */
+export const undressed = async (root, run) => { for (const b of lines(await git(root, "for-each-ref", "--format=%(refname:short)", `refs/heads/mnm/${run}/for-*`).catch(() => ""))) await drop(root, b); };
+
 export async function close(root, run) {
+  await undressed(root, run);
   const dir = path.join(home(), "trees", run);
   if (!fs.existsSync(dir)) return;
   for (const d of fs.readdirSync(dir)) await git(root, "worktree", "remove", "--force", path.join(dir, d)).catch(() => {});

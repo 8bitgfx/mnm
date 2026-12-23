@@ -37,6 +37,7 @@ import { createScheduler, globalCap, prioritize, shortOfQuota } from "./mnm/sche
 import { detectLoop, snapshot } from "./mnm/thrash.mjs";
 import { forJob as cardsFor, forPlan } from "./mnm/cards.mjs";
 import { forJob } from "./mnm/contract.mjs";
+import { hiring } from "./mnm/hire.mjs";
 import { subjects } from "./mnm/topics.mjs";
 import { librarian } from "./mnm/librarian.mjs";
 import { part, strayed } from "./mnm/roles.mjs";
@@ -65,13 +66,15 @@ import { formatPoint, hasIdea, isFresh } from "./mnm/wildcard.mjs";
 import { unpromised } from "./mnm/promised.mjs";
 import { pushPoints } from "./mnm/pushes.mjs";
 
-const { workflow, agent, ask, sleep, step, title, stop } = T3;
+const { workflow, ask, sleep, step, title, stop } = T3;
 
 const io = (f) => Effect.tryPromise({ try: f, catch: (e) => new Error(String(e?.message ?? e)) });
 /** A journaled code step of one run. JSON in, JSON out. T3 starts a step again when it is cut off, and `once` sees to it that it is still done once. */
 const codeOf = (run) => (name, f) => step(name, { returns: Schema.Any }, io(() => once(run, name, async () => JSON.parse(JSON.stringify((await f()) ?? null)))));
 /** Every agent works in a copy of its own, made from this branch. */
 const copyOf = (branch) => ({ type: "worktree", baseRef: branch, startFromOrigin: false });
+/** What an answer comes down to, for the log. The fields are for the team; the Explainer writes for people. */
+const headline = (v) => { const t = v.answer ?? v.summary ?? v.idea ?? v.cause ?? v.found; return typeof t === "string" && t ? clip(t, 200) : undefined; };
 const all = (effects) => Effect.all(effects, { concurrency: "unbounded" });
 /** They get every message to the team, so that a wish nobody followed is noticed. */
 const JUDGES = ["Checker"];
@@ -106,7 +109,8 @@ const swarm = Effect.fn(function* (payload, run) {
   const code = codeOf(run.id);
   if (payload.explain) {
     yield* title("MnM: in plain words");
-    return yield* explainLater({ run: payload.explain, project: payload.project, code, pick: pickExplainer(loadConfig(), code) });
+    const config = loadConfig(), hire = hiring({ run: payload.explain, root: payload.project, config, code, text: "" });
+    return yield* explainLater({ run: payload.explain, project: payload.project, code, pick: pickExplainer(config, code), hire });
   }
   const { goal } = payload;
   const id = runName(run.id);
@@ -151,6 +155,7 @@ const swarm = Effect.fn(function* (payload, run) {
     };
   });
   const { root, main } = start, home = start.home ?? root; // `home` is the folder T3 Code knows; a run from before has none
+  const hire = hiring({ run: id, root, config: start.config, code, text: goal });
   let { config } = start; // the Dispatcher fills in a reasoning level that was left to MnM
   /** Straight to build: the user knows exactly what they want. No questions, no Dispatcher, Helper, debate or Librarian: the Lead plans, one strong worker builds, code checks, the Checker looks. */
   const straight = config.mode === "build" && !!config.straight;
@@ -221,7 +226,7 @@ const swarm = Effect.fn(function* (payload, run) {
    */
   const turnOf = Effect.fn(function* (name, m, options, { role, anew, mark, ...o }) {
     const { returns, timeout } = options, fresh = { project: home, title: o.label, workspace: copyOf(o.from ?? main.branch) };
-    let r = yield* agent.try(name, { ...options, brief: B.ours(options.brief) }), at = name;
+    let r = yield* hire(name, { ...options, brief: B.ours(options.brief) }), at = name;
     for (let n = 1; r.outcome !== "done" && n <= 4; n++) {
       const { why } = yield* code(`why ${name} ${n}`, async () => {
         const allowed = Duration.toMillis(Duration.fromInputUnsafe(timeout)), found = await P.whyStopped({ run: id, step: at, turn: r, model: m.id, allowed }, t3Async);
@@ -235,7 +240,7 @@ const swarm = Effect.fn(function* (payload, run) {
       const goesOn = next.id === m.id && r.thread?.threadId;
       yield* code(`mark ${at}`, async () => mark(next, at, goesOn ? r.thread.threadId : undefined,
         next.id !== m.id ? `${m.model.model} reached its limit, so ${next.model.model} takes over.` : "Goes on where it was cut off."));
-      r = yield* agent.try(at, goesOn ? { thread: r.thread, brief: B.ours(B.goOn(why)), returns, timeout } : { ...fresh, model: next.model, brief: B.ours(anew), returns, timeout });
+      r = yield* hire(at, goesOn ? { thread: r.thread, brief: B.ours(B.goOn(why)), returns, timeout } : { ...fresh, model: next.model, brief: B.ours(anew), returns, timeout });
       m = next;
     }
     return { ...r, m };
@@ -274,7 +279,7 @@ const swarm = Effect.fn(function* (payload, run) {
     });
     const first = o.after ? "" : o.bare ? part(label) + B.rules(start.rules, as) + (yield* code(`project ${name}`, async () => cardsFor(root, await R.blobs(main.dir), brief))) : o.need === "quick" ? part(label) + B.rules(start.rules, as) + B.background(start.notes ?? payload.notes, { most: B.QUICK_NOTES, file: payload.notesFile }) : standing(as, name, label) + (as === "work" ? yield* code(`project ${name}`, async () => forPlan(root, await R.blobs(main.dir), goal) + subjects(root)) : "") + B.notebook(start.book[o.book ?? "plan"]) + B.shelf(titles) + (judging || label.endsWith(" manager") ? "" : B.caller(payload.from) + B.background(start.notes ?? payload.notes, { file: payload.notesFile }));
     const limit = o.timeout ?? "30 minutes"; // a safety net. Nobody is told, because a limit invites them to fill it
-    const text = brief + first + B.told(heard) + (config.plain && !o.say && o.need !== "quick" ? B.SAY : "");
+    const text = brief + first + B.told(heard);
     const anew = o.after ? B.takeOver(o.after.anew, o.after.value, text) : text; // for a model that has to take over
     let r = yield* turnOf(name, m, {
       brief: text, returns, timeout: limit,
@@ -301,7 +306,7 @@ const swarm = Effect.fn(function* (payload, run) {
         type: "said", who: label, role: role === "worker" ? "worker" : "council", model: m.id, ok,
         text: ok ? r.value : r.reason, thread: r.thread?.threadId,
         ...(ok && o.quiet?.(r.value) && { quiet: true }), ...(others.length && { strayed: others.length }),
-        plain: ok ? o.say?.(r.value) ?? r.value.plain ?? `The ${label} is done.` : `The ${label} could not finish.`,
+        plain: ok ? o.say?.(r.value) ?? headline(r.value) ?? `The ${label} is done.` : `The ${label} could not finish.`,
       });
       if (ok) for (const n of o.keep?.(r.value) ?? []) jot({ ...n, model: m.id, from: [asked] });
     });
@@ -356,7 +361,7 @@ const swarm = Effect.fn(function* (payload, run) {
     let kept = raw;
     const m = sizer ? null : yield* pick("vet questions", "manager", { need: "quick", avoid, effort: "medium", optional: true, now: true });
     if (sizer || m) {
-      const r = yield* agent.try("vet questions", {
+      const r = yield* hire("vet questions", {
         ...(sizer ? { thread: sizer.thread } : { project: home, model: m.model, title: "Question check" }),
         brief: B.ours(B.vetUserQuestions({ goal, summary, questions: raw })),
         returns: Shape.Vetted, timeout: "5 minutes",
@@ -739,14 +744,14 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   /** Reads for everybody who comes later, next to the real work. Never holds anything up for long, and a small job has too little to read. */
-  const reading = librarian({ run: id, goal, root, dir: main.dir, project: home, workspace: copyOf(main.branch), code,
+  const reading = librarian({ run: id, goal, root, dir: main.dir, project: home, workspace: copyOf(main.branch), code, hire,
     pick: (name) => code(name, async () => choose(await ranked(config, "worker", "medium", [], [], undefined, "plain")) ?? null) });
   /** How it ended, so that anybody gets it. One call does for the outcome and the report. Null when the user doesn't want the outcome in plain words or no AI is free. */
   const simply = Effect.fn(function* (end) {
     const { simple, showAndTell: report } = config;
     if (!simple && !report) return null;
     const work = report && !end.answer ? yield* code("work done", async () => workOf(look(id).events)) : null;
-    const said = yield* explain({ run: id, goal, project: home, outcome: outcomeOf(end, work), code, pick: pickExplainer(config, code), report, only: !simple });
+    const said = yield* explain({ run: id, goal, project: home, outcome: outcomeOf(end, work), code, hire, pick: pickExplainer(config, code), report, only: !simple });
     return simple ? said : null;
   });
 
