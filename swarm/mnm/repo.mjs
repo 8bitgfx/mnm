@@ -102,7 +102,8 @@ async function strip(dir, commit) {
 
 /** A branch that stays where the run began, for whoever must not see the work. */
 export const startOf = (run) => `mnm/${run}/start`;
-export const mark = (root, run, at) => git(root, "branch", "-f", startOf(run), at).then(() => startOf(run));
+export const pin = (root, name, at) => git(root, "branch", "-f", name, at);
+export const mark = (root, run, at) => pin(root, startOf(run), at).then(() => startOf(run));
 
 const copies = async (root) => lines(await git(root, "worktree", "list", "--porcelain")).filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
 /** The project's main folder, also from one of its git worktrees: the one T3 Code has on its list. */
@@ -152,6 +153,12 @@ export async function collect(root, worktree, base, message, mine) {
   if (outfit) await strip(dir, outfit);
   const head = await git(dir, "rev-parse", "HEAD");
   return { dir, head, from, changed: lines(await git(dir, "diff", "--name-only", `${from}..${head}`)) };
+}
+
+/** Commits this one file. */
+export async function keep(dir, file, message) {
+  await git(dir, "add", "--", file);
+  await commitStaged(dir, message);
 }
 
 /** The files that changed since `base`. */
@@ -233,6 +240,12 @@ export function mergeInto(target, commit, message) {
     }
   });
 }
+
+/** Makes `target` exactly what `commit` is, on top of its own history. For work that was measured as a whole and may have begun at an earlier version, where a merge would mix the two. */
+export const become = (target, commit, message) => locked(target, async () => {
+  const at = await git(target, ...ME, "commit-tree", `${commit}^{tree}`, "-p", "HEAD", "-p", commit, "-m", message);
+  await git(target, "reset", "-q", "--hard", at);
+});
 
 /** Puts the hidden tests, exactly as their author wrote them, onto a branch. */
 export async function plantEvil(dir, commit, drop = []) {

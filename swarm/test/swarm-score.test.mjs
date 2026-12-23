@@ -1,5 +1,7 @@
 // Whole runs for a goal with a number: attempts that compete for the best score.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { archiveCandidates, nearMiss } from "../mnm/measure.mjs";
 import { all as notesOf } from "../mnm/notes.mjs";
@@ -29,16 +31,62 @@ test("a goal with a number: attempts compete, code picks the winner, cheating th
   assert.equal(notesOf(dir).filter((x) => x.kind === "deadend").length, 0, "answers that never counted teach nothing");
 });
 
-test("each round for a better score starts one attempt from a new idea, drawn from what the rounds before showed", async () => {
-  const { t3, names } = await swarm({
-    ...contest, ...sized("normal"), lead: contest.lead, try: ({ name, dir }) => { answer(dir, 4); return { worktree: dir, summary: `idea ${name}` }; },
-    wildcard: ({ name }) => (name === "wildcard round 2" ? { idea: "Count down from the limit", shown: "99 is accepted" } : {}),
+test("one call brings new ideas only when attempts stop paying, and one that was tried already never reaches a worker", async () => {
+  const { t3, names, out } = await swarm({
+    ...contest, ...sized("normal"), lead: contest.lead, try: ({ name, dir }) => { answer(dir, 4); return { worktree: dir, summary: `Greedy descent over sorted intervals, variant ${name}` }; },
+    ideas: ({ name }) => ({ ideas: name === "ideas 2" ? ["Greedy descent over sorted intervals, variant again", "Count down from the limit", "Solve it exactly with branch and bound"] : [] }),
   });
-  const brief = (n) => t3.seen.find((s) => s.name === n).brief;
-  assert.match(brief("wildcard round 2"), /score to beat is 5[^]*idea try 1\.1/);
-  assert.match(brief("try 2.2"), /Make this idea work[^]*Count down from the limit/);
-  assert.doesNotMatch(brief("try 2.1") + brief("try 2.3") + brief("try 1.2"), /Count down/);
-  assert.ok(!names.includes("wildcard round 1"));
+  const brief = (n) => t3.seen.find((s) => s.name === n).brief, tries = names.filter((x) => x.startsWith("try"));
+  assert.ok(!names.includes("ideas 1")); assert.equal(names.filter((x) => x.startsWith("ideas")).length, 1);
+  assert.match(brief("ideas 2"), /Best so far: 5[^]*Greedy descent/);
+  assert.match(brief("try 2.1"), /Make this idea work[^]*Count down from the limit/); assert.match(brief("try 2.2"), /branch and bound/);
+  assert.equal(tries.length, 6); assert.equal(out.score.tries, 6); // it was nine at most, and three every round
+  assert.match(out.notes.join(), /expected to bring too little/);
+  assert.ok(!names.some((x) => x.startsWith("judge score")), "nothing changed, so nothing is checked again");
+});
+
+test("no idea call while attempts pay, and only reworded old ideas end it before another attempt", async () => {
+  let n = 5;
+  const pays = await swarm({ ...contest, try: ({ name, dir }) => { answer(dir, name.endsWith(".1") ? (n += 5) : 1); return { worktree: dir, summary: `idea ${name}` }; } });
+  assert.deepEqual(pays.out.score, { before: 5, after: 15, tries: 4 }); assert.ok(!pays.names.some((x) => x.startsWith("ideas")));
+  const old = await swarm({ ...contest, try: ({ dir }) => { answer(dir, 4); return { worktree: dir, summary: "Greedy descent over sorted intervals" }; }, ideas: () => ({ ideas: ["Greedy descent over the sorted intervals"] }) });
+  assert.equal(old.out.score.tries, 2); assert.match(old.out.notes.join(), /every new idea was an earlier one/);
+});
+
+const CASES = `import fs from 'node:fs'; const a = JSON.parse(fs.readFileSync('answer.json', 'utf8')), names = (process.env.MNM_CASES ?? 'a,b').split(','); let k = 0; try { k = JSON.parse(fs.readFileSync('params.tune.json', 'utf8')).k.value; } catch {}
+const cases = Object.fromEntries(names.map((c) => [c, (a[c] ?? 0) + k])); console.log(JSON.stringify({ valid: true, score: names.reduce((n, c) => n + cases[c], 0), cases }));\n`;
+const cased = (more) => ({
+  lead: () => ({ ...script()({ name: "lead" }), measure: { command: "node ruler.mjs", better: "higher", files: ["ruler.mjs"], cases: ["a", "b"], ...more } }),
+  work: ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); write(dir, "ruler.mjs", CASES); write(dir, "answer.json", JSON.stringify({ a: 5, b: 5, kept7: 5 })); return { worktree: dir, summary: "ruler works" }; },
+});
+
+test("fitted to the cases it saw, an attempt doesn't win; the workers never hear of the others", async () => {
+  const put = { "1.1": { a: 90, b: 90, kept7: 1 }, "1.2": { a: 20, b: 5, kept7: 8 }, "2.1": { a: 1, b: 40, kept7: 5 }, "2.2": { a: 1, b: 1 } };
+  const { out, show, t3, events } = await swarm({ ...cased({ held: ["kept7"] }), try: ({ name, dir }) => { write(dir, "answer.json", JSON.stringify(put[name.slice(4)])); return { worktree: dir, summary: `idea ${name}` }; } }, {}, { replay: true });
+  assert.equal(JSON.parse(show("answer.json")).a, 20, JSON.stringify(out)); assert.equal(out.score.after, 25);
+  assert.match(events.find((e) => e.job === "try 1.1" && e.state === "failed").text, /only on the cases it could see/);
+  for (const s of t3.seen.filter((x) => /^(try|ideas)/.test(x.name))) assert.doesNotMatch(s.brief, /kept7/);
+  assert.match(out.notes.join(), /1 case that no attempt was told about: 5 at first, 8 now/);
+});
+
+test("a later attempt starts from the version that is best on a case, and its work becomes the result without a merge", async () => {
+  const put = { "1.1": { a: 50, b: 5 }, "1.2": { a: 5, b: 30 }, "2.1": { a: 1, b: 1 } }, had = {};
+  const { out, show, t3 } = await swarm({ ...cased(), try: ({ name, dir }) => {
+    had[name] = JSON.parse(fs.readFileSync(path.join(dir, "answer.json"), "utf8"));
+    write(dir, "answer.json", JSON.stringify(put[name.slice(4)] ?? { a: 50, b: had[name].b + 30 })); return { worktree: dir, summary: `idea ${name}` };
+  } }, {}, { replay: true });
+  assert.deepEqual(had["try 2.1"], { a: 50, b: 5 }); assert.deepEqual(had["try 2.2"], { a: 5, b: 30 });
+  assert.match(t3.seen.find((s) => s.name === "try 2.2").brief, /Your copy is try 1\.2, the best on b/);
+  assert.deepEqual(JSON.parse(show("answer.json")), { a: 50, b: 60 }); assert.equal(out.score.after, 110);
+});
+
+test("numbers a worker leaves are tuned by code, with no attempt spent on them", async () => {
+  const { out, show, names } = await swarm({ ...cased({ target: 40 }), try: ({ name, dir }) => {
+    if (name === "try 1.1") write(dir, "params.tune.json", JSON.stringify({ k: { value: 1, min: 0, max: 20 } })); else write(dir, "answer.json", "{}");
+    return { worktree: dir, summary: `idea ${name}` };
+  } });
+  assert.ok(JSON.parse(show("params.tune.json")).k.value >= 15, JSON.stringify(out.score)); assert.ok(out.score.after >= 40);
+  assert.equal(names.filter((x) => x.startsWith("try")).length, 2);
 });
 
 test("the score stage stops when nothing gets better, says what that does not show, and can be turned off", async () => {
