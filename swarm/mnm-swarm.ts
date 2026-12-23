@@ -13,10 +13,10 @@ import { isAuto, loadConfig, merge, userRules, withLevel } from "./mnm/config.mj
 import { decide } from "./mnm/decide.mjs";
 import * as E from "./mnm/entries.mjs";
 import { apartFrom, failures, detect, isTest, runChecks, sameAs } from "./mnm/gates.mjs";
+import { climb } from "./mnm/climb.mjs";
 import { changedChecks, hints, similar } from "./mnm/hints.mjs";
 import { KIT } from "./mnm/kit.mjs";
 import { offer } from "./mnm/library.mjs";
-import { archiveCandidates, beats, nearMiss, reached, score, show } from "./mnm/measure.mjs";
 import { survivors } from "./mnm/mutate.mjs";
 import * as N from "./mnm/notes.mjs";
 import * as P from "./mnm/persist.mjs";
@@ -471,7 +471,7 @@ const swarm = Effect.fn(function* (payload, run) {
     return { points: [p], worktree: w.value.worktree };
   });
   /**
-   * The Wildcard comes back when the team knows more than at the start, because that is where new ideas come from: after each round for a better score,
+   * The Wildcard comes back when the team knows more than at the start, because that is where new ideas come from: when attempts at a score stop paying (climb.mjs),
    * when repairs go in circles, when an answer was tested, and when the work is built. Code drops an idea that is an earlier one again, or that
    * nothing shows can work. The others are noted for later runs too. Returns the idea as a point, or null.
    */
@@ -490,6 +490,13 @@ const swarm = Effect.fn(function* (payload, run) {
       jot({ kind: "experiment", text: `${w.value.idea} (an idea, tried in small: ${clip(w.value.shown, 200)})`, files: [], by: "the Wildcard", proven: false, model: w.m.id, end: "thin", full: p.text });
     });
     return { ...p, idea: w.value.idea };
+  });
+  /** Its ideas when attempts at a score stop paying, in its own thread when it has one. Null without a Wildcard. */
+  const dream = Effect.fn(function* (name, brief, returns) {
+    if (config.wildcard === false) return null;
+    const w = yield* read(name, "wildcard", "Wildcard", brief, returns, { need: "wildcard", effort: modes.effort?.wildcard ?? "medium", timeout: "10 minutes", optional: true, now: true, once: true, after: dreamer ?? undefined });
+    if (w?.value && w.thread) dreamer = w;
+    return w?.value ?? null;
   });
   /** Somebody finds the cause before anybody repairs again. "" when there is only a guess. */
   const investigated = Effect.fn(function* (tag, what, tried, names) {
@@ -1197,106 +1204,13 @@ const swarm = Effect.fn(function* (payload, run) {
 
   // ===== 6. Beat the score, for a goal with a number: the ruler is built and tested, so several agents try. Code decides who won =====
 
-  /** Measures every attempt of a round, merges the winner, and says what each one got. */
-  const judgeRound = async (ruler, best, tries, before = null, archive = []) => {
-    const rows = [];
-    for (const { turn, ...t } of tries) { // one at a time, so that timings stay fair
-      const v = turn.value;
-      let r, s = null;
-      if (turn.outcome !== "done" || v.blocked) r = { ok: false, problem: turn.reason ?? v?.blocked };
-      else {
-        const rules = { known, expect: start.checks, mine: start.trees, extra: g.left ? extra() : [], wrong: oddTests() };
-        r = await R.inspect(root, v.worktree, main.branch, t.name, rules).catch((e) => ({ ok: false, problem: e.message }));
-      }
-      const touched = (r.changed ?? []).filter((f) => ruler.files.includes(f) || f.startsWith(R.EVIL + "/"));
-      if (touched.length) r = { ...r, ok: false, problem: `It changed the ruler itself: ${touched.join(", ")}` };
-      if (r.ok) s = await score(r.dir, ruler);
-      const text = !s ? `Not counted: ${clip(r.problem, 200)}` : s.valid ? `Scored ${show(s)}` : `Not valid: ${s.note}`;
-      rows.push({ ...t, head: r.head, score: s, idea: v?.summary ?? "", text, thread: turn.thread?.threadId });
-    }
-    const win = rows.filter((x) => x.score && beats(ruler, best, x.score)).reduce((a, b) => (!a || beats(ruler, a.score, b.score) ? b : a), null);
-    const merged = win && await R.mergeInto(main.dir, win.head, `Better score: ${show(win.score)}`);
-    // Measured again on the joined work, so a lucky reading can't stand.
-    const now = merged?.ok ? await score(main.dir, ruler) : best;
-    const near = [];
-    for (const x of rows) {
-      const won = merged?.ok && x === win;
-      log({
-        type: "job", job: x.name, lane: "council", label: `Attempt ${x.name.slice(4)}`, model: x.id, difficulty: "hard",
-        state: won ? "done" : "failed", text: `${x.text}. ${x.idea}`, thread: x.thread, plain: won ? `New best: ${show(now)}.` : x.text,
-      });
-      if (x.score?.valid && x.idea) {
-        const full = `${x.idea}\n\nIt ${x.text.replace(/^S/, "s")}. Before it, the best was ${show(best)}.\nThe angle it took: ${x.angle}\nMeasured with: ${ruler.command} (${ruler.better} is better)`;
-        if (!won && nearMiss(ruler, best, x.score, before)) {
-          near.push({ name: x.name, model: x.id, angle: x.angle, idea: x.idea, score: x.score.score, spread: x.score.spread, ...(x.score.note && { note: x.score.note }) });
-          jot({ kind: "experiment", text: `${x.idea} (near miss: scored ${show(x.score)}, the best was ${show(best)})`, files: [], by: "the ruler", proven: true, model: x.id, end: "less", full, from: [planned] });
-        } else {
-          jot({ kind: won ? "experiment" : "deadend", text: `${x.idea} (scored ${show(x.score)}, the best was ${show(best)})`, files: [], by: "the ruler", proven: true, model: x.id, end: won ? "works" : "less", full, from: [planned] });
-        }
-      }
-    }
-    return { best: now, won: !!merged?.ok, rows: rows.map((x) => `${x.text}. Idea: ${x.idea || x.angle}`), archive: archiveCandidates(ruler, archive, near, 5) };
-  };
-
-  /** Rounds of attempts, until the target is reached, two rounds bring nothing, or it is enough for a job of this size. */
-  const beatScore = Effect.fn(function* (ruler) {
-    const before = yield* code("score base", async () => {
-      const s = await score(main.dir, ruler);
-      log({ type: "phase", phase: "test", plain: `The score to beat: ${show(s)}.` });
-      return s;
-    });
-    let best = before, dry = 0, table = [], archive = [];
-    const [rounds, wide] = { small: [2, 2], normal: [3, 3], large: [5, 3] }[size];
-    for (let n = 1; n <= rounds && dry < 2 && !reached(ruler, best); n++) {
-      // A different model for each angle where there is one: the same model mostly has the same ideas.
-      const crew = [];
-      for (let i = 0; i < wide; i++) {
-        const other = yield* pick(`try ${n}.${i + 1}`, "manager", { difficulty: "hard", need: "worker/hard", exclude: crew.map((m) => m.id), optional: true, now: true });
-        crew.push(other ?? crew[i % Math.max(1, crew.length)] ?? (yield* pick(`try ${n}.${i + 1} any`, "manager", { difficulty: "hard", need: "worker/hard" })));
-      }
-      // What the rounds so far showed is what a new idea starts from. It takes the place of the angle that asks for one.
-      const way = n === 1 ? null : yield* inspired(`round ${n}`, `The score to beat is ${show(best)} (${ruler.better} is better). What was tried, and what it got:\n${table.map((t) => `- ${t}`).join("\n")}\n\nThe best work so far is on the branch ${main.branch}.`, "One attempt of the next round starts from it.");
-      const angles = B.ANGLES.slice(0, wide).map((angle, i) => (way && i === 1 ? `Make this idea work, and measure early whether it can:\n${way.text}` : angle));
-      const tries = yield* all(angles.map((angle, i) => Effect.gen(function* () {
-        const name = `try ${n}.${i + 1}`, label = `Attempt ${n}.${i + 1}`, who = crew[i];
-        yield* code(`start ${name}`, async () => {
-          log({
-            type: "job", job: name, lane: "council", label, model: who.id, difficulty: "hard", state: "working", text: angle, why: who.why,
-            plain: `Trying to beat ${show(best)}.`,
-          });
-          await welcome(name, { who: label, as: "build", had: [] });
-        });
-        const brief = B.attempt({ goal, contract, ruler, best: show(best), table, angle }) + standing("work", name, "Worker");
-        const turn = yield* turnOf(name, who, {
-          project: home, model: who.model, title: label, returns: Shape.Work, timeout: "45 minutes", brief, workspace: copyOf(main.branch),
-        }, {
-          role: "manager", label, anew: brief, pick: { difficulty: "hard", need: "worker/hard" },
-          mark: (by, step, thread, plain) => log({ type: "job", job: name, lane: "council", label, model: by.id, difficulty: "hard", step, thread, state: "working", text: angle, plain }),
-        });
-        return { name, id: turn.m.id, angle, turn };
-      })));
-      const round = yield* code(`score ${n}`, () => judgeRound(ruler, best, tries, before, archive));
-      table = [...table, ...round.rows];
-      best = round.best;
-      archive = round.archive ?? archive;
-      dry = round.won ? 0 : dry + 1;
-    }
-    if (table.length) {
-      g = yield* passing("score");
-      best = yield* code("score final", () => score(main.dir, ruler)); // a repair may have cost some of it
-    }
-    const tries = count(table.length, "attempt");
-    notes.push(`Score: ${show(before)} at first, ${show(best)} after ${tries}.`);
-    if (archive.length) notes.push(`Near-miss candidates kept (${archive.length}): ${archive.map((c) => `${c.idea} (${show({ valid: true, score: c.score })})`).join("; ")}.`);
-    if (!best.valid) unproven.push("No attempt gave an answer the ruler accepts.");
-    else if (!Number.isFinite(ruler.target)) unproven.push(`${show(best)} is the best of ${tries}, not proven to be the best possible.`);
-    else if (!reached(ruler, best)) unproven.push(`The target ${ruler.target} was not reached in ${tries}. That doesn't show it is impossible.`);
-    return { before: before.valid ? before.score : null, after: best.valid ? best.score : null, tries: table.length, ...(archive.length && { archive }) };
-  });
-
   const ruler = config.improve ? plan.measure : null;
+  let scored = null;
   if (ruler && !g.ok) unproven.push("Nobody tried to improve the score, because the checks don't pass yet.");
-  const scored = ruler && g.ok ? yield* beatScore(ruler) : null;
+  else if (ruler) {
+    const rules = () => ({ known, expect: start.checks, mine: start.trees, extra: g.left ? extra() : [], wrong: oddTests() });
+    ({ g, scored } = yield* climb(ruler, g, { goal, contract, size, id, root, main, home, code, log, jot, pick, turnOf, copyOf, standing, welcome, dream, rules, passing, notes, unproven, from: planned }));
+  }
 
   // ===== 7. Review: the Checker, who built none of it, looks for mistakes =====
 

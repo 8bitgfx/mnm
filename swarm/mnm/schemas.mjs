@@ -47,7 +47,7 @@ const planned = {
   summary: Text, contract: Text, acceptance: list(Text), already: maybe(Text),
   lanes: list(S.Struct({ id: Text, title: Text, goal: Text, tasks: list(Task) })),
   way: maybe(Text), leave: maybe(list(S.Struct({ step: S.Literals(["hidden tests"]), why: Text }))),
-  measure: maybe(S.Struct({ command: Text, better: S.Literals(["higher", "lower"]), files: list(Text), target: maybe(S.Number) })),
+  measure: maybe(S.Struct({ command: Text, better: S.Literals(["higher", "lower"]), files: list(Text), target: maybe(S.Number), cases: maybe(list(Text)), held: maybe(list(Text)) })),
 };
 export const Plan = talk({ ...planned, questions: maybe(list(UserQuestion)) });
 export const Settled = talk({ ...planned, rulings: list(S.Struct({ n: S.Number, stance: Stance, text: Text })) });
@@ -58,6 +58,8 @@ export const AskedStatus = S.Literals(["supported", "mixed", "failed"]);
 export const LeadStrength = S.Literals(["established", "suggestive", "thin"]);
 export const BestLead = S.Struct({ finding: Text, scope: Text, effect: Text, strength: LeadStrength, verifyNext: Text, failure: maybe(Text) });
 const NearMiss = S.Struct({ name: Text, model: Text, angle: Text, idea: Text, score: S.Number, spread: S.Number, note: maybe(Text) });
+/** New ideas for a better score, one line each. */
+export const Ideas = talk({ ideas: list(Text) });
 const Claim = S.Struct({ text: Text, how: Text, basis: maybe(S.Literals(["measured", "source", "argued"])), check: maybe(Text) });
 const decided = {
   decision: Text, why: Text, claims: list(Claim), rejected: list(S.Struct({ option: Text, why: Text })),

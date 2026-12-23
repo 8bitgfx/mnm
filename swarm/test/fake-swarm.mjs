@@ -76,7 +76,7 @@ export function script(over = {}) {
     check: () => ({ verdicts: [] }), stuck: () => ({}), confirm: () => ({ verdicts: [] }),
     judge: () => ({ wrongTests: [], broken: ["add is missing"] }),
     reviewer: () => ({ verdict: "PASS", findings: [] }),
-    wildcard: () => ({}), sherlock: () => ({}), aristotle: () => ({ gaps: [] }),
+    wildcard: () => ({}), ideas: () => ({ ideas: [] }), sherlock: () => ({}), aristotle: () => ({ gaps: [] }),
     work: ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: "add works" }; },
     librarian: () => ({ cards: [], page: "" }),
     ...over,

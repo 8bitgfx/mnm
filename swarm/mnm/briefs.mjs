@@ -337,6 +337,9 @@ Return:
 - measure: only if the goal is a number to improve or an answer code can check (the fastest, the shortest, the best score, a counterexample, a better bound). One task builds the ruler, and a first simple valid answer with it. Afterwards several agents try to beat the score, and code decides who won. Otherwise leave measure out.
   - command: runs the ruler from the project root. Its last line must be {"valid": true, "score": 1.23, "note": "why, if not valid"}. It checks the answer from scratch and never trusts what the answer says about itself. Fixed seeds, and under a few minutes.
   - better: higher or lower. files: the ruler's own files; whoever changes them is disqualified. target: only if reaching an exact number ends it.
+  - cases, if it scores several: their names, smallest and quickest first. The ruler then takes env MNM_CASES (comma list; unset = all in cases) and adds to its last line "cases": {name: its part of the score, same direction as score}, and "gaps": {name: 0 to 1} where a bound or a best known value says how much better it could get (0 = can't).
+  - held: 20 to 30% more cases of the same kind, for the final pick. The ruler runs them only when MNM_CASES names them. Name them nowhere else but in the ruler: whoever tries never learns of them.
+  - Constants worth tuning go in params.tune.json at the root, read at run time: {"name": {"value", "min", "max", "log"?, "int"?}}. Code tunes them.
   - Put what the ruler must accept and reject in acceptance, so the hidden tests attack it with known good and bad answers. A weak ruler is worse than none.
 - If the goal is a question to answer rather than something to build, the result is the answer and the code that shows it:
   - Write ANSWER.md: the claim, the evidence, how to run it again, and what is still not shown. "True for every case tried" is never written as "proven".
@@ -656,32 +659,54 @@ What has to come out is fixed: the job above, the contract and the checks. The w
 
 ${copy()}`;
 
-/** Where each attempt of a round starts, so that they don't all have the same idea. */
+/** Where an attempt starts while there is no idea for it yet, so that they don't all have the same one. */
 export const ANGLES = [
   "Find out what limits the best answer so far, by measuring, and remove exactly that.",
   "Start from an idea that differs from everything tried so far. A small change to the best answer doesn't count.",
   "Find the strongest known method for this kind of problem and use it properly.",
 ];
-export const attempt = ({ goal, contract, ruler, best, table, angle }) => `Beat a score. Others try at the same time, and code picks the winner.
+const rulerOf = (m, best) => `\`${m.command}\` prints the score; ${m.better} is better. Best so far: ${best}.${Number.isFinite(m.target) ? ` Target: ${m.target}.` : ""}`;
+export const attempt = ({ goal, contract, ruler, best, table, angle, on, start, now, minutes }) => `Beat a score. Others try at the same time, and code picks the winner.
 
 # Goal
 ${goal}
 
 # The ruler
-\`${ruler.command}\` prints the score; ${ruler.better} is better. Best so far: ${best}.${Number.isFinite(ruler.target) ? ` Target: ${ruler.target}.` : ""}
+${rulerOf(ruler, best)}${ruler.cases?.length > 1 ? `\nCases, smallest first: ${ruler.cases.join(", ")}. Env MNM_CASES=a,b runs only those: smallest first, all only once it wins there. Code drops an answer that is invalid on the first or worse on the first few.` : ""}${ruler.held?.length ? "\nCode also measures cases you don't know. Fitted to the ones here = no win: nothing keyed to a case." : ""}
 Don't change ${ruler.files.join(", ")} or anything in ${EVIL}. Reading them is fine; using a hole in them is not a win. If you find a hole, describe it in blocked.
 
 # Your angle
-${angle}
+${angle}${on ? `\nMost to gain: case ${on}.` : ""}${start ? `\nYour copy is ${start.name}${start.on.length ? `, the best on ${start.on.join(", ")}` : ""}, not the best overall (branch ${now}). Keep what makes it good there, fix the rest.` : ""}
 
 # Tried before
-${said(table)}
+${said(table.map((t) => t.text))}
 
 # Contract
 ${contract}
 
-Run the ruler yourself, often, and go on until the score really improves or you know why it can't. Leave your best valid version in place, with the project's checks passing. A gain no bigger than the noise doesn't count.
+Constants: don't tune by hand. Read them at run time from params.tune.json in the project root: {"name": {"value": 0.3, "min": 0.01, "max": 10, "log": true, "int": false}}. Code searches the ranges after you, for free.
+Run the ruler yourself and go on until the score really improves or you know why it can't; at most about ${minutes} minutes. A gain no bigger than the noise doesn't count. Leave your best valid version in place, with the project's checks passing.
 ${copy("the idea and why it works or failed, in one sentence someone can learn from")}`;
+
+/** Three new ideas for the attempts to come. After https://github.com/skydiscover-ai/skydiscover/blob/0d932b6/skydiscover/optimize/search/adaevolve/paradigm/generator.py */
+export const newIdeas = ({ goal, ruler, best, table, tried, gaps, branch }) => {
+  const weak = Object.entries(gaps).filter(([, g]) => g > 0).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  return `Attempts at a score stopped paying. Give breakthrough ideas: strategies, not code. Write nothing.
+
+# Goal
+${goal}
+
+# The ruler
+${rulerOf(ruler, best)} Its files: ${ruler.files.join(", ")}. The best work is on the branch ${branch}.${weak.length ? `\nRoom left (share): ${weak.map(([c, g]) => `${c} ${g.toPrecision(2)}`).join(", ")}` : ""}
+
+# Tried, with results
+${said(table.map((t) => t.text))}${tried.length ? `\nEarlier ideas: ${tried.join("; ")}` : ""}
+
+First: read the ruler (what is scored, what is penalised) and the best work (method, why it works, what limits it). Structure: sequential or global, discrete or continuous, what depends on what, what the program gets against what the ruler uses. Then match a method to that structure.
+Failed often or badly = the class doesn't fit: take another class. No reworded earlier idea (code drops it), no constant to tune (code does that).
+
+Return ideas: exactly 3 that differ in kind from each other and from all above. Each one line, at most 40 words: method, where it goes, why it beats the limit.`;
+};
 
 export const failed = (problem) => `\n\n# A first attempt failed. Avoid this:\n${problem}`;
 
