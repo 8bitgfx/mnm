@@ -61,5 +61,5 @@ test("arrow functions over several lines and conftest fixtures are seen", async 
 
 test("kit map finds a file by its name from where you are, and from the top of the project", () => {
   const kit = path.resolve(import.meta.dirname, "../mnm/kit.mjs"), dir = path.resolve(import.meta.dirname, "..");
-  for (const file of ["mnm/contract.mjs", "swarm/mnm/contract.mjs"]) assert.match(execFileSync(process.execPath, [kit, "map", file], { cwd: dir, encoding: "utf8" }), /\d+ .*forJob/, file);
+  for (const file of ["test/helpers.mjs", "swarm/test/helpers.mjs"]) assert.match(execFileSync(process.execPath, [kit, "map", file], { cwd: dir, encoding: "utf8" }), /\d+ .*\brepo\b/, file);
 });
