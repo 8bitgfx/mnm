@@ -315,7 +315,7 @@ let seen = null; // what the last look at GitHub said
 let installing = false;
 const sayNo = (message) => { throw Object.assign(new Error(message), { status: 409 }); };
 /** Only the installed copy updates itself. Started from a checkout, the server is somebody's work in progress. */
-const isInstalled = () => { try { return fs.realpathSync(path.dirname(fileURLToPath(import.meta.url))) === fs.realpathSync(at("app/swarm")); } catch { return false; } };
+const isInstalled = () => { try { return fs.realpathSync(fileURLToPath(new URL("./", import.meta.url))) === fs.realpathSync(at("app/swarm")); } catch { return false; } };
 
 /** `check`, and remembers the answer for the panel. Installs nothing. */
 export async function ask(options = {}) {

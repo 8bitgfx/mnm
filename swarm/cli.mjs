@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { NOTES_MOST, TOLD_MOST } from "./mnm/briefs.mjs";
 import { goOn } from "./mnm/carry.mjs";
 import { home, LEVELS, loadConfig, MNM, t3Home, withLevel } from "./mnm/config.mjs";
+import { filesIn } from "./mnm/files.mjs";
 import * as F from "./mnm/follow.mjs";
 import * as N from "./mnm/notes.mjs";
 import { awake } from "./mnm/local.mjs";
@@ -37,7 +38,7 @@ const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>]
 
 /** Returns what takes it back. */
 async function install() {
-  const helpers = Object.fromEntries(fs.readdirSync(path.join(SRC, "mnm")).map((f) => [f, path.join(SRC, "mnm", f)]));
+  const helpers = Object.fromEntries(filesIn(path.join(SRC, "mnm")).map((f) => [f, path.join(SRC, "mnm", f)]));
   const back = await place(DIR, { flow: path.join(SRC, "mnm-swarm.ts"), helpers }, t3Async);
   console.log(`MNM SWARM INSTALLED (${DIR})`);
   return back;
@@ -305,7 +306,7 @@ async function ui(args) {
   if (args.includes("--background")) {
     fs.mkdirSync(home(), { recursive: true });
     const file = path.join(home(), "server.log"); // says why, if it ever stops
-    spawnDetached(process.execPath, [path.join(SRC, "server.mjs"), "--port", String(port)], { cwd: home(), log: file });
+    spawnDetached(process.execPath, [fileURLToPath(new URL("./server.mjs", import.meta.url)), "--port", String(port)], { cwd: home(), log: file });
     for (let i = 0; i < 30; i++) {
       if (await healthy(port)) {
         console.log(`MNM SWARM PANEL SERVER STARTED (${url})`);

@@ -17,7 +17,7 @@ import { git, sh } from "./mnm/shell.mjs";
 import { t3Async } from "./mnm/t3.mjs";
 import { installed, lock, unlock } from "./update.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+const HERE = fileURLToPath(new URL("./", import.meta.url));
 const REPO = "8bitgfx/MNM-Singularity", MINUTE = 60000, DAY = 24 * 60 * MINUTE;
 const MARK = "<!-- made-by-mnm -->";
 const NO_GH = "Sending needs GitHub's own tool, signed in: install it from https://cli.github.com, then run gh auth login.";

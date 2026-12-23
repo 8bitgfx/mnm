@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { filesIn } from "../mnm/files.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const read = (f, root = ROOT) => fs.readFileSync(path.join(root, f), "utf8");
@@ -32,8 +33,8 @@ test("bump raises the version in every place or in none", () => {
 
 test("the map names every helper, and links in the docs work", () => {
   const map = read("docs/ARCHITECTURE.md");
-  for (const f of fs.readdirSync(path.join(ROOT, "swarm/mnm")).filter((f) => /\.(mjs|py)$/.test(f))) {
-    const stem = f.replace(/\.\w+$/, "");
+  for (const f of filesIn(path.join(ROOT, "swarm/mnm")).filter((f) => /\.(mjs|py)$/.test(f))) {
+    const stem = path.basename(f).replace(/\.\w+$/, "");
     assert.match(map, new RegExp(`\`${stem}(\`|\\.)`), `${f} is missing in docs/ARCHITECTURE.md`);
   }
   const docs = ["README.md", "AGENTS.md", ...fs.readdirSync(path.join(ROOT, "docs")).filter((f) => f.endsWith(".md")).map((f) => `docs/${f}`)];

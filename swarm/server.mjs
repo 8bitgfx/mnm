@@ -4,13 +4,13 @@ import fs from "node:fs";
 import http from "node:http";
 import { execFile } from "node:child_process";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { lacking } from "./mnm/able.mjs";
 import { goOn } from "./mnm/carry.mjs";
 import { benchmarksFor } from "./mnm/benchmarks.mjs";
 import { checkSettings, configFile, home, loadConfig, merge, SPEEDS } from "./mnm/config.mjs";
 import { contextView } from "./mnm/context.mjs";
-import { jsonLines } from "./mnm/files.mjs";
+import { filesIn, jsonLines } from "./mnm/files.mjs";
 import { firstRun } from "./mnm/firstrun.mjs";
 import { entry, overview } from "./mnm/library.mjs";
 import { paused, readModels, speedsOf, statuses, usageNote } from "./mnm/providers.mjs";
@@ -41,7 +41,8 @@ const SAFE_ARG = /^[A-Za-z0-9][\w.:-]{0,127}$/; // never starts with "-", so it 
 const MAX_BODY = 1024 * 1024;
 
 /** Changes when this code does, so an update can tell that the running server is an old one. */
-const HELPERS = fs.readdirSync(new URL("./mnm/", import.meta.url)).sort().map((f) => new URL(`./mnm/${f}`, import.meta.url));
+const MNM = fileURLToPath(new URL("./mnm/", import.meta.url));
+const HELPERS = filesIn(MNM).map((f) => path.join(MNM, f));
 const BUILD = [new URL(import.meta.url), new URL("./update.mjs", import.meta.url), new URL("./improve.mjs", import.meta.url), ...HELPERS]
   .reduce((h, f) => h.update(fs.readFileSync(f)), crypto.createHash("sha256")).digest("hex").slice(0, 12);
 

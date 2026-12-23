@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { bringAlong } from "./shared.mjs";
+import { bringAlong, shared } from "./shared.mjs";
 
 const web = path.join(process.argv[2] ?? "", "apps/web/src");
 const layout = path.join(web, "components/AppSidebarLayout.tsx");
@@ -14,8 +14,8 @@ fs.rmSync(to, { recursive: true, force: true });
 fs.cpSync(path.join(here, "../src"), to, { recursive: true, filter: (f) => !f.endsWith("main.tsx") });
 fs.copyFileSync(path.join(here, "T3Mount.tsx"), path.join(to, "T3Mount.tsx"));
 // The panel shares a few files with the swarm. In the repo they are in swarm/mnm; in setup's copy of the panel in its own mnm folder.
-const rules = [path.join(here, "../../mnm"), path.join(here, "../mnm")].find((d) => fs.existsSync(path.join(d, "outcome.mjs")));
-if (!rules) throw new Error("outcome.mjs is missing next to the panel");
+const needed = shared(to), rules = [path.join(here, "../../mnm"), path.join(here, "../mnm")].find((d) => needed.every((f) => fs.existsSync(path.join(d, f))));
+if (!rules) throw new Error(`${needed.join(", ")} should be next to the panel`);
 bringAlong(to, rules);
 // Where setup keeps MnM itself. Forward slashes and double quotes work in PowerShell, cmd, bash and zsh.
 const cli = path.join(process.env.MNM_HOME || path.join(os.homedir(), ".mnm"), "app/swarm/cli.mjs").replace(/\\/g, "/");

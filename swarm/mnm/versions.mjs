@@ -45,8 +45,7 @@ export async function place(dir, { flow, helpers }, t3) {
   fs.mkdirSync(dir, { recursive: true });
   // Helpers first: T3 Code loads the workflow as soon as it appears.
   if (!files.every(([name, data]) => { try { return data.equals(fs.readFileSync(path.join(at, name))); } catch { return false; } })) {
-    fs.mkdirSync(at, { recursive: true });
-    for (const [name, data] of files) fs.writeFileSync(path.join(at, name), data);
+    for (const [name, data] of files) { fs.mkdirSync(path.dirname(path.join(at, name)), { recursive: true }); fs.writeFileSync(path.join(at, name), data); }
   }
   if (helpersOf(before) === own) return () => {};
 
