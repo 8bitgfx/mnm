@@ -10,7 +10,7 @@ const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio
 process.env.GIT_CONFIG_GLOBAL = path.join(folder({ c: "[user]\n\tname = Zelda Quimby\n\temail = zelda@quimbyworks.com\n[core]\n\tautocrlf = false\n" }), "c");
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 const { sharing } = await import("../mnm/share.mjs");
-const L = await import("../mnm/improve.mjs"), I = await import("../improve.mjs"), { trouble } = await import("../mnm/briefs.mjs");
+const L = await import("../mnm/improve.mjs"), I = await import("../improve.mjs"), { kit: helpers } = await import("../mnm/briefs.mjs");
 
 const here = (...p) => path.join(process.env.MNM_HOME, ...p);
 const shop = folder({ "src/pricing_rules.py": "x = 1\n" });
@@ -251,7 +251,7 @@ test("only a person turns it on, starts a fix or sends from the command line; an
 
 test("an agent in a run notes it with the kit, as coming from the project of that run", () => withHome({ "runs/r1.jsonl": `${JSON.stringify({ type: "start", project: shop })}\n` }, async () => {
   const kit = path.resolve(import.meta.dirname, "../mnm/kit.mjs");
-  assert.match(trouble(kit, "r1"), /--run r1 mnm "/);
+  assert.match(helpers(kit, [], "r1", "me"), /--run r1 --me me <command>[^]*- mnm "/);
   const out = execFileSync(process.execPath, [kit, "--run", "r1", "mnm", CRASH, "--did", "kit find retry"], { cwd: mnm, encoding: "utf8", env: process.env });
   assert.match(out, /^NOTED/);
   assert.deepEqual(L.all().map((i) => [i.text, i.did, i.by, i.project]), [[CRASH, "kit find retry", "agent", shop]]);

@@ -182,7 +182,7 @@ test("experiments come after the objections, and only a result against the answe
   assert.deepEqual([out.ok, out.answer.decision], [true, "Use C."]);
   assert.match(of("try 1"), /^\[MnM swarm\][\s\S]*Use B\.[\s\S]*One\?[\s\S]*2\. Count the errors[\s\S]*More than 5 errors/);
   // Exact steps to follow: notes and general advice only pull a helper away from them.
-  assert.doesNotMatch(of("try 1"), /Notes from earlier work|Aim for the best result|# Helpers, for when/);
+  assert.doesNotMatch(of("try 1"), /Notes from earlier work|Quality first|# Helpers:/);
   assert.match(out.notes.join(), /backs the answer: It took 3 ms/); assert.match(out.unproven.join(), /settled nothing: Three\?/);
   assert.ok(fs.existsSync(path.join(out.answer.proof, "against.mjs")));
   assert.equal(events.find((e) => e.type === "said" && e.who === "Helper 1").role, "worker");

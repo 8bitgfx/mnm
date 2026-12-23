@@ -57,7 +57,7 @@ export const LeadStrength = S.Literals(["established", "suggestive", "thin"]);
 export const BestLead = S.Struct({ finding: Text, scope: Text, effect: Text, strength: LeadStrength, verifyNext: Text, failure: maybe(Text) });
 const NearMiss = S.Struct({ name: Text, model: Text, angle: Text, idea: Text, score: S.Number, spread: S.Number, note: maybe(Text) });
 /** New ideas for a better score, one line each. */
-export const Ideas = talk({ ideas: list(Text) });
+export const Ideas = S.Struct({ ideas: list(Text) });
 const Claim = S.Struct({ text: Text, how: Text, basis: maybe(S.Literals(["measured", "source", "argued"])), check: maybe(Text) });
 const decided = {
   decision: Text, why: Text, claims: list(Claim), rejected: list(S.Struct({ option: Text, why: Text })),
