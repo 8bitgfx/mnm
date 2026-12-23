@@ -21,6 +21,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `reply` | `who, model, text`. An AI's answer to that, or a sentence saying that none came |
 | `rule` | `id, text`. Something the user said is kept for every run of this project |
 | `tuned` | `knob` (`minutes`, `lanes`, `away`, `pushes`, `wildcard`, `easy jobs`, `medium jobs`), `from?, to, by, plain`. MnM or one of its agents changed how it works on this project |
+| `odd` | `text, plain`. A check took far longer than it does or fails without a change, or a job's leftover processes were ended |
 | `wait` | `state` (`waiting`, `over`, `gave up`), `until?` (ISO time), `why?` (`limit`: the run waits by itself, `paused`: T3 paused it), `who?`. The run stands still, or goes on again |
 | `resumed` | A paused run was set going again |
 | `question` | `id, wait` (T3 ask name), `title, context?` (where things stand, said before the question), `choices, state` (`open`, `answered`), `timeout` (how long it waits, such as "10 minutes"), `who?` (who asked, such as `Lead` or `Helper`), `choice?`, `unanswered?` (true: the time was up, so "You decide" isn't the user's choice). "In my own words" is answered with the words as `reason` |

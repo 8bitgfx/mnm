@@ -33,8 +33,8 @@ test("nobody gets past the limits, by hand neither", () => {
   const root = repo({ "a.js": "" });
   for (const [k, v, why] of [["minutes", 500, "x"], ["lanes", 0, "x"], ["checks", 1, "x"], ["constructor", 1, "x"], ["minutes", 60, " "]]) assert.throws(() => tune(root, k, v, why));
   tune(root, "minutes", 60, "measured");
-  fs.writeFileSync(path.join(path.dirname(bookFile(root)), "tune.json"), '{"minutes":9999,"lanes":"x","slow":7,"why":null}');
-  assert.deepEqual([tuned(root).minutes, tuned(root).lanes, tuned(root).slow, tuned(root).why], [90, 256, [], []]);
+  fs.writeFileSync(path.join(path.dirname(bookFile(root)), "tune.json"), '{"minutes":9999,"lanes":"x","why":null}');
+  assert.deepEqual([tuned(root).minutes, tuned(root).lanes, tuned(root).why], [90, 256, []]);
   untune(root); assert.equal(tuned(root).minutes, 45);
 });
 

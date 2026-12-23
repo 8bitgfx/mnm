@@ -25,7 +25,9 @@ import { clashes } from "./mnm/logic.mjs";
 import { culprit, solved } from "./mnm/sherlock.mjs";
 import { asOne, lookAs, recruit, weighAs } from "./mnm/specialists.mjs";
 import { fit } from "./mnm/fit.mjs";
-import { inWords, learn as learnTuning, slowOnes, tuned } from "./mnm/tune.mjs";
+import { add as observed, belied, costly, counted, slowTests } from "./mnm/observe.mjs";
+import { leftovers } from "./mnm/state.mjs";
+import { inWords, learn as learnTuning, tuned } from "./mnm/tune.mjs";
 import { groups, onlyUnfinished } from "./mnm/unfinished.mjs";
 import { clip, contractOf, count, place, runName, short, slug, together } from "./mnm/plan.mjs";
 import { awake } from "./mnm/local.mjs";
@@ -150,7 +152,7 @@ const swarm = Effect.fn(function* (payload, run) {
     for (const c of changes) log({ type: "tuned", by: "MnM", ...c });
     recalled("The council", book.plan);
     return {
-      ...repo, levels, notes: payload.notesFile ? readText(payload.notesFile) : payload.notes, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
+      ...repo, at: Date.now(), levels, notes: payload.notesFile ? readText(payload.notesFile) : payload.notes, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
       had: { plan: [...known.plan, ...left].map((x) => x.id), judge: known.judge.map((x) => x.id) }, tools: ready().map(({ use }) => ({ use })), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.root).map(spoken)])],
     };
   });
@@ -168,6 +170,11 @@ const swarm = Effect.fn(function* (payload, run) {
 
   /** Inside a step: changes how this project is worked on when the run so far shows that it has to, from the next job or gate on. */
   const retune = () => { try { for (const c of learnTuning(root, id, look(id).events)) log({ type: "tuned", knob: c.knob, from: c.from, to: c.to, by: c.by, plain: inWords(c) }); } catch {} };
+  /** Inside a step: something took far longer than it does, or a job left something running. For the log; the agent whose command it was is asked by `kit run` itself. */
+  const odd = (text) => log({ type: "odd", text, plain: "Something took longer than usual, or was left running." });
+  const mine = [root, home, ...start.trees];
+  /** Inside a step: ends what a job, or an earlier gate in `copy`, left running. The next one would find its port taken. */
+  const clean = async (o) => { try { const left = await leftovers(root, { run: id, keep: mine, ...o }); if (left.length) odd(`stopped ${left.length} process(es) left ${o.label ? `by ${o.label}` : "by a check"}: ${left.slice(0, 5).map((p) => clip(p.args, 120)).join("; ")}`); } catch {} };
   const jot = (n, blobs) => N.write(root, { run: id, ...n }, blobs);
   /** Where this run's entries in the library come from: what was asked, and once there is one, the plan. */
   const asked = N.idOf("goal", N.flat(goal, 400));
@@ -497,14 +504,22 @@ const swarm = Effect.fn(function* (payload, run) {
     return { ...p, idea: w.value.idea };
   });
   /** Somebody finds the cause before anybody repairs again. "" when there is only a guess. */
-  const investigated = Effect.fn(function* (tag, what, tried, names) {
+  const investigated = Effect.fn(function* (tag, what, tried, names, slow = false) {
     const clue = yield* code(`trace ${tag}`, () => culprit(root, main.dir, start.base, names).catch(() => ""));
-    const r = yield* read(`sherlock ${tag}`, "manager", "Helper", B.sherlock({ goal, what, tried, clue, branch: main.branch }), Shape.Cause, { need: "worker/hard", difficulty: "hard", bare: true, optional: true, now: true, about: "why the repairs don't help", timeout: "20 minutes", say: (v) => v.cause ?? "No cause was shown." });
+    const r = yield* read(`sherlock ${tag}`, "manager", "Helper", B.sherlock({ goal, what, tried, clue, branch: main.branch }), Shape.Cause, { need: "worker/hard", difficulty: "hard", bare: true, optional: true, now: true, about: slow ? "what makes a command slow" : "why the repairs don't help", timeout: "20 minutes", say: (v) => v.cause ?? "No cause was shown." });
     return yield* code(`cause ${tag}`, async () => {
       const found = solved(r?.value, main.dir);
-      if (found) log({ type: "debate", from: "Helper", to: "Checker", stance: "refine", about: "the cause", text: found, plain: `Why the repairs didn't help was found: ${short(r.value.cause, 200)}` });
+      if (found) log({ type: "debate", from: "Helper", to: "Checker", stance: "refine", about: "the cause", text: found, plain: `${slow ? "What makes a command slow" : "Why the repairs didn't help"} was found: ${short(r.value.cause, 200)}` });
       return found;
     });
+  });
+  /** Nobody explained why a command got slow, and it costs more than a look at it: `left` is how often it runs again. Once for each. The cause goes to whoever repairs, and into the notebook. */
+  const slowness = Effect.fn(function* (tag, left) {
+    const x = yield* code(`slow ${tag}`, async () => { const x = costly(root, id, left); if (x) observed(root, { op: "cause", id: x.id, why: "" }); return x; });
+    if (!x) return "";
+    const found = yield* investigated(`slow ${tag}`, x.text, [], [], true);
+    if (found) yield* code(`slow cause ${tag}`, async () => { observed(root, { op: "cause", id: x.id, why: short(found.split("\n")[0], 300) }); jot({ kind: "gotcha", text: `${x.text} ${found.split("\n")[0]}`, full: found, by: "a helper", proven: true, from: [planned] }); });
+    return found;
   });
   /**
    * Repairs go in circles: the Questioner asks why while a Helper looks for the cause. Only when no cause was shown the Wildcard looks for a way around it.
@@ -523,10 +538,10 @@ const swarm = Effect.fn(function* (payload, run) {
    */
   const job = Effect.fn(function* (name, { lane = "council", brief, wide = brief, target, difficulty, wanted, label, files = [], checks = {}, tell, from = [], early = false, weigh, begun = "" }) {
     /** Checks what the agent made and merges it when it is fine. `dead` means that asking the same agent again is no use. */
-    const accept = async (turn, first, known) => {
+    const accept = async (turn, first, known, me) => {
       if (turn.outcome !== "done") return { ok: false, problem: turn.reason, dead: true };
       if (turn.value.blocked) return { ok: false, problem: `Blocked: ${turn.value.blocked}`, dead: true };
-      const rules = { known, expect: start.checks, mine: start.trees, first, began: start.base, wrong: oddTests(), ...checks };
+      const rules = { known, expect: start.checks, mine: start.trees, first, began: start.base, wrong: oddTests(), by: { run: id, me }, odd, ...checks };
       const r = await R.inspect(root, turn.value.worktree, target.branch, label, rules).catch((e) => ({ ok: false, problem: e.message }));
       if (r.changed && !r.changed.length && turn.value.already) return { ok: true, checks: [], idle: turn.value.already }; // it was done already, and says how it knows
       if (!r.ok) return r;
@@ -619,11 +634,14 @@ const swarm = Effect.fn(function* (payload, run) {
         tried = [...tried, m.id];
         event = { ...event, model: m.id };
         const seen = yield* code(`check ${name} ${round}.${n}`, async () => {
-          const r = await accept(turn, failed, known);
+          const me = keyOf(id, `${name} ${round}`), r = await accept(turn, failed, known, me);
           const k = n - more, last = k === 2 || (k === 1 && !r.conflict);
           const stopped = !r.ok && turn.outcome === "done" && onlyUnfinished(turn.value.blocked, turn.late), goOn = stopped && !more;
           const over = r.ok || (r.dead && !goOn) || (last && !goOn); // good work that only has to be joined gets one more turn
-          const seconds = Math.round((Date.now() - t0) / 1000);
+          const seconds = Math.round((Date.now() - t0) / 1000), copy = r.dir;
+          // What it says about its own runs, held against what was recorded: it hears that when it goes on, else the Checker does.
+          const said = turn.outcome === "done" ? belied(root, { run: id, me }, turn.value.summary) : [];
+          const many = over ? await clean({ me, copy, since: t0, label }) : (await leftovers(root, { run: id, me, copy, since: t0, keep: mine, count: true }).then((ps) => counted(root, ps.length, { run: id, me })).catch(() => ""));
           // Running out of quota or time, or being cut off, says nothing about how good the model is.
           const cut = turn.outcome !== "done" && !!P.cause({ reason: turn.reason });
           const kept = over && stopped ? await R.keepBegun(root, turn.value.worktree, target.branch, id, `${slug(name).slice(0, 28)}-${keyOf(id, name)}`, start.trees).catch(() => "") : "";
@@ -640,13 +658,14 @@ const swarm = Effect.fn(function* (payload, run) {
           });
           retune();
           return {
-            ok: r.ok, dead: over, waits, failed: r.failed ?? "", problem: r.problem ?? "", ...(goOn && { goOn }), ...(kept && { kept }), ...(r.idle && { idle: r.idle }),
+            ok: r.ok, dead: over, waits, failed: r.failed ?? "", problem: [r.problem, ...(over ? [] : [...said, many])].filter(Boolean).join("\n"), ...(over && said.length && { said }), ...(goOn && { goOn }), ...(kept && { kept }), ...(r.idle && { idle: r.idle }),
             beside: files.length && r.ok ? (r.changed ?? []).filter((f) => !isTest(f) && !files.some((x) => f === x || f.startsWith(x.replace(/[\\/]?\**$/, "/")))) : [],
             fair: over && !r.ok && !r.conflict && turn.outcome === "done" && !turn.value.blocked,
           };
         });
         problem = seen.problem;
         failed = seen.failed;
+        if (seen.said) overruled.push(...seen.said.map((s) => `"${label}": ${s} Which holds?`));
         if (seen.fair) fair = [...fair, m.id];
         if (seen.ok) return { ok: true, label, problem: "", ...(seen.idle && { idle: seen.idle }), ...(seen.beside?.length && { beside: seen.beside }), ...(turn.value.already && { already: turn.value.already }), said: turn.value.already ?? turn.value.summary };
         if (seen.waits) return { ok: false, label, problem, early: true };
@@ -864,6 +883,7 @@ const swarm = Effect.fn(function* (payload, run) {
       const end = { ...out, idle: true, plain: ok ? `Nothing had to be built. ${simple?.answer ?? plan.summary}` : "Nothing was built, and the team doesn't agree that this is right. See below." };
       await finalReport(id, end);
       log({ type: "end", ...end });
+      await clean({ me: true, copy: main.dir, since: start.at });
       await R.close(root, id);
       await R.drop(root, main.branch);
       await R.drop(root, R.startOf(id));
@@ -957,7 +977,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const m = yield* pick("breaker", "reviewer", { ...how, who });
     // What was said since the plan was made wins over the plan, also for the tests.
     const heard = yield* code("told breaker", async () => { await welcome("breaker", { who, as: "judge", had: start.had.judge }); return told(id, who, true); });
-    const brief = B.breaker({ goal, contract, acceptance, checks: start.checks, slow: yield* code("slow tests", async () => tuned(root).slow) }) + lens("tests", `${goal}\n${contract}`) + lookAs({ text: `${goal}\n${contract}` }) + standing("judge", "breaker", who) + (yield* code("project breaker", async () => cardsFor(root, await R.blobs(main.dir), contract))) + B.notebook(start.book.judge) + B.told(heard);
+    const brief = B.breaker({ goal, contract, acceptance, checks: start.checks, slow: yield* code("slow tests", async () => slowTests(root)) }) + lens("tests", `${goal}\n${contract}`) + lookAs({ text: `${goal}\n${contract}` }) + standing("judge", "breaker", who) + (yield* code("project breaker", async () => cardsFor(root, await R.blobs(main.dir), contract))) + B.notebook(start.book.judge) + B.told(heard);
     const see = alone("reviewer", who, how, { from });
     let r = yield* turnOf("breaker", m, {
       project: home, model: m.model, title: who, returns: Shape.Evil, timeout: "45 minutes", brief, workspace: copyOf(from),
@@ -1089,12 +1109,13 @@ const swarm = Effect.fn(function* (payload, run) {
   const gate = Effect.fn(function* (name, again) {
     const prev = lastGate;
     const g = yield* code(`gate ${name}`, async () => {
+      if (!again) await clean({ copy: main.dir, since: start.at });
       const left = evil.ok ? await R.plantEvil(main.dir, hiddenNow.head, dropped.filter((d) => !d.test).map((d) => d.file)) : 0;
       const changed = await R.changedFiles(main.dir, start.base), head = await R.headOf(main.dir);
       const wrong = oddTests(), old = again?.raw?.map((r) => apartFrom(r, wrong));
       const same = !old && prev?.head && await R.onlyEvilSince(main.dir, prev.head).catch(() => false);
       const kept = same ? prev.raw.filter((r) => (r.ok || r.known) && r.cmd).map((r) => ({ ...r, reused: true })) : [];
-      const fresh = old ? null : await runChecks(main.dir, { known, changed, expect: start.checks, extra: left ? extra() : [], real: true, side: tuned(root).lanes, last: Object.fromEntries((prev?.raw ?? []).filter((r) => !r.ok && !r.known && r.failing).map((r) => [r.name, r.failing])), wrong, passed: kept.map((r) => r.cmd), tell: (checks) => log({
+      const fresh = old ? null : await runChecks(main.dir, { known, changed, expect: start.checks, extra: left ? extra() : [], real: true, side: tuned(root).lanes, by: { run: id }, odd, last: Object.fromEntries((prev?.raw ?? []).filter((r) => !r.ok && !r.known && r.failing).map((r) => [r.name, r.failing])), wrong, passed: kept.map((r) => r.cmd), tell: (checks) => log({
         type: "checks", name, checks, plain: `Testing the finished work: ${checks.filter((c) => c.state === "ok" || c.state === "bad").length} of ${count(checks.length, "check")} done.`,
       }) });
       const results = old ?? [...kept, ...fresh.results];
@@ -1106,8 +1127,6 @@ const swarm = Effect.fn(function* (payload, run) {
         ...(g.ok ? {} : { problem: clip(failures(g), 2000) }),
         plain: g.ok ? "All automatic checks passed." : `Not passing yet: ${bad}.`,
       });
-      const long = g.results.find((r) => r.name === "harsh tests" && r.seconds);
-      if (long) try { slowOnes(root, long.seconds > 180 ? (long.slow ?? []).map((s) => ({ file: s.file, seconds: s.seconds })) : []); } catch {}
       retune();
       return {
         ok: g.ok, problem: failures(g), same: sameAs(g), left, covered: left ? R.promises(main.dir) : [], head,
@@ -1159,11 +1178,12 @@ const swarm = Effect.fn(function* (payload, run) {
       // What shares no file is repaired at the same time, each by somebody of their own.
       const parts = groups(broken, j.value.where, config.workers), many = parts.length > 1;
       const long = g.raw.find((r) => r.name === "harsh tests" && r.seconds >= QUICK_ENOUGH);
-      const [fixes] = yield* Effect.all([all(parts.map((part, i) => job(`repair ${name}${n}${many ? ` ${i + 1}` : ""}`, {
+      const [fixes, , slow] = yield* Effect.all([all(parts.map((part, i) => job(`repair ${name}${n}${many ? ` ${i + 1}` : ""}`, {
         label: many ? `Fix failing checks, ${i + 1} of ${parts.length}` : "Fix failing checks", difficulty: "medium", target: main,
         brief: B.fixer({ goal, contract, rest: broken.filter((x) => !part.includes(x)), what: `${part.map((x) => `- ${x}`).join("\n")}${rethought ? `\n\n# What came to light about the repairs so far\n${rethought}` : ""}\n\n# What the checks printed\n${g.problem}` }) + B.another(tried),
         checks: { skip: ["test"] }, // they fail for now, and the next gate runs them in a minute
-      }))), parts.length && long && !quickened ? quicker(long) : Effect.void], { concurrency: 2 });
+      }))), parts.length && long && !quickened ? quicker(long) : Effect.void, slowness(`${name}${n}`, ROUNDS - n)], { concurrency: 3 });
+      if (slow) rethought = [rethought, slow].filter(Boolean).join("\n\n");
       for (const f of fixes) if (f.already) doubts.push(clip(f.already, 800));
       const before = g;
       g = yield* gate(`${name}${n}`, !fixes.length && wrong.length && wrong.every((w) => w.test) ? before : null);
@@ -1376,7 +1396,9 @@ const swarm = Effect.fn(function* (payload, run) {
     if (unhappy && !found.length) unproven.push(`The Checker was not satisfied but pointed at nothing that exists: ${clip(r.value.findings.map((f) => f.problem).join("; ") || "no reason given")}`);
     const closed = (r.value?.closed ?? []).filter((c) => c.proof && start.left.some((x) => x.id === c.note));
     if (closed.length) yield* code("close old items", async () => closed.forEach((c) => N.forget(root, c.note, c.proof)));
-    return yield* fixFindings(found);
+    // The same thing slow in three runs is worth a fix for good: its cause goes in with the rest that has to be repaired.
+    const slow = yield* slowness("review", 0), where = /^Where: (.+?):(\d+)/m.exec(slow);
+    return yield* fixFindings([...found, ...(where ? [{ file: where[1], line: Number(where[2]), problem: "makes a command of this project slow, in run after run", proof: slow }] : [])]);
   });
 
   if (!config.review) notes.push("Review is turned off in your settings, so no AI reviewed this work.");
@@ -1437,6 +1459,7 @@ const swarm = Effect.fn(function* (payload, run) {
     };
     await finalReport(id, endEvent);
     log({ type: "end", ...endEvent });
+    await clean({ me: true, copy: main.dir, since: start.at });
     await R.close(root, id);
     await R.drop(root, R.startOf(id));
     return out;
@@ -1465,7 +1488,7 @@ const onEnd = (payload, end) => io(async () => {
   const root = await R.rootOf(payload.project).catch(() => null);
   if (root) N.write(root, { kind: "result", text: `Stopped before it was finished: ${payload.goal}`, why: summary, by: "the checks", run: id, proven: true });
   // Background checks on Windows can hold main.dir open while git worktree remove retries; finish cleanup without blocking stop.
-  const cleanup = R.close(payload.project, id).then(() => R.drop(payload.project, R.startOf(id))).catch(() => {});
+  const cleanup = leftovers(payload.project, { run: id, me: true, keep: [root ?? payload.project] }).catch(() => {}).then(() => R.close(payload.project, id)).then(() => R.drop(payload.project, R.startOf(id))).catch(() => {});
   await Promise.race([cleanup, new Promise((r) => setTimeout(r, 500).unref())]);
 });
 

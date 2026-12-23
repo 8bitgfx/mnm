@@ -40,6 +40,7 @@ Instead of find retry request:
 ${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n" : ""}- card <file>: what is where in a long file, if somebody summed it up. map [folder]: what each file defines. tests: the test files that reach your changes
 - run -- <command>: for checks, package installs and anything else that prints a lot. Waits its turn and caps the test runner's workers, so the computer stays usable. Shows what failed, keeps the rest. Want one thing out of it? run --about "<words>" -- <command> shows only the lines that fit. Ends within 2 minutes? run --quick -- <command> hardly waits
 - long -- <command>: the same for what takes minutes. One call that answers when it is done, instead of many that look. Give it a 10 minute limit; if your calls can't last that long, long --for <minutes> -- <command>, and long <id> to wait on
+- state: what runs now and by whom, what fails or takes longer than it should, what each command normally takes. Each line has an id: state <id> stop|again|cause, expect <id> yes "<why>". Look there before you ask or try a command again
 - docs <package> <question>: how a library works in the version installed here. APIs change, so look instead of remembering
 - cite <title, DOI or arXiv id>: whether a paper exists and was retracted. Check every paper you name, and read for yourself what it proves
 ${tools.map((t) => `- ${t.use}`).join("\n")}
