@@ -710,6 +710,7 @@ Be harsh:
 Be fair: every test must follow from the goal, contract or list above. Each test file starts with a comment that quotes the words it holds the work to, copied exactly: \`Promise: "..."\`. Code looks that quote up in the texts above and throws out a file whose quote isn't there. Quote the words that demand what you test, not some near them. A test for something nobody promised is a bug in your work: most hidden tests that failed so far were wrong themselves, and each cost everybody a round. No network, no sleeps over a second, no exact timings.
 
 Sharp, not many: for each promise the two or three tests that a lazy or careless version would most likely fail. One small helper file is enough.
+Quick: they run again after every repair, and everybody waits. All together a few minutes at most: small inputs, the shortest limits the promises allow, one full-size case where size matters, and a slow result made once and used by every test in that file. Files run side by side, so no two may share a port, a folder or a fixed name.
 Read only what you need to call the feature the way the contract says, not the whole project.
 The feature doesn't exist yet, so the tests should fail now only because of that. Check that they parse and fail for that reason, and then you are done. Never build the feature yourself, also not as a draft to try the tests on: others are building it right now, and you look at every test that fails. Where you doubt a number, work out that one number.
 

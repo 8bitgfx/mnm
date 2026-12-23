@@ -9,6 +9,7 @@ import { exactly, filesOf, near as reaching, where } from "./narrow.mjs";
 import { git, sh } from "./shell.mjs";
 import { just, runsAll, without } from "./hidden.mjs";
 import { inTurn } from "./slots.mjs";
+import { sideBySide } from "./split.mjs";
 import { squeeze } from "./squeeze.mjs";
 import { venvOf } from "./venv.mjs";
 import { use } from "./tools.mjs";
@@ -338,10 +339,13 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     const some = own && near ? await reaching(dir, c.cmd, changed).catch(() => null) : null, cmd = some ?? c.cmd;
     const past = await proven(dir, cmd), cached = past.hit && !real;
     // Other jobs on this computer may be running their checks too: a test suite often fills every core by itself.
-    const run = (cmd) => {
+    // `only`: the same command for one test file, when its files may run side by side.
+    const run = (cmd, only) => {
       const capped = capCommand(cmd, dir);
-      return inTurn(() => {
+      return inTurn(async () => {
         if (states[i].state === "wait") now(i, { state: "now" });
+        const split = only && await sideBySide(dir, cmd, only, { timeout, longest: most, hear });
+        if (split) return split;
         return sh(capped.cmd, dir, { timeout, most, hear, env: capped.env });
       }, { wait: () => now(i, { state: "wait" }) });
     };
@@ -359,11 +363,12 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
       const own = await without(dir, c.aside, () => run(cmd));
       if (own && (own.ok ? tally(own.out)?.passed : failing(own.out, dir).length)) { r = own; moved = true; } // else it found no other tests, or nobody can tell
     }
-    r ??= await run(cmd);
+    const each = own && /^python -m pytest -q\b/.test(cmd) ? (f) => `python -m pytest -q ${f}` : harsh && /\bpytest /.test(cmd) ? (f) => just(cmd, [f]) : null;
+    r ??= await run(cmd, each);
     if (c.whole && r.code === 5) r = await run(c.whole); // pytest found no other tests
     if (!r.ok && /No module named ruff\b/.test(r.out)) { const ours = await use("ruff", ["check", "."], dir); if (!ours.missing) r = ours; } // not installed here, and MnM has it
     if (!r.ok || (!past.hit && !moved)) past.keep(r.ok); // without the hidden tests it is no proof about these files
-    if (own && !r.ok) {
+    if ((own || r.split) && !r.ok) { // hidden tests only when they ran side by side: then the fault may be ours
       const named = failing(r.out, dir), fresh = named.filter((n) => !known[c.name]?.includes(n));
       const again = fresh.length && !cut(r, named) && !(c.name in known && !known[c.name]) ? await alone(fresh) : null;
       const still = again && (again.ok ? [] : failing(again.out, dir));
