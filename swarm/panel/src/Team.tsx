@@ -53,8 +53,8 @@ function Card({ group, wide, used, now, onPick }: { group: Group; wide: number; 
   const shown = open || mates.length <= room ? mates : upFront(mates, room - 1);
   const rest = mates.filter((m) => !shown.includes(m));
   return (
-    <section className="m-crew" style={{ "--wide": wide } as CSSProperties} aria-label={title}>
-      <h3 className="m-one" title={title}>
+    <section className="m-crew" style={{ "--wide": wide, "--seats": builds(group) ? Math.min(wide, shown.length + (rest.length ? 1 : 0)) : wide } as CSSProperties} aria-label={title}>
+      <h3 title={title}>
         {title}
       </h3>
       <div>

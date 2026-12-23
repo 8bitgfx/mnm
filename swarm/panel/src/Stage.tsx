@@ -43,6 +43,11 @@ export function shorten(name: string, room: number): string {
   }
   return `${out || n.slice(0, room - 1)}…`;
 }
+/** The name under a seat. A part whose title is too long goes by its short name in the plan: "Deadlines" says more than "Hard…". */
+export function tagOf(name: string, key: string, room: number): string {
+  const short = /^part \d+-(.+)$/.exec(key)?.[1]?.replace(/-/g, " ");
+  return shorten(short && name.length > room ? short.charAt(0).toUpperCase() + short.slice(1) : name, room);
+}
 
 /**
  * Everybody sits round a round table: those with a role on its edge, each with their name under them and the people
@@ -96,7 +101,7 @@ export function Stage(props: {
     onBlur: () => setOver(null),
   });
   const room = Math.max(6, Math.floor(wide * 0.55));
-  const nameOf = (o: Orb) => shorten(o.name || modelName(o.model), room);
+  const nameOf = (o: Orb) => tagOf(o.name || modelName(o.model), o.key, room);
   // The table passes under the names and the rows, not through them.
   const cut = useId();
   const boxes = seated.filter(({ o }) => !o.boss && o.state !== "ghost").flatMap(({ o, p }) => {

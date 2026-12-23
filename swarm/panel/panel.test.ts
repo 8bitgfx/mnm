@@ -25,7 +25,7 @@ import { restIn } from "./src/host";
 import { about, allows, LEVELS, PARTS, picksNote, providersInfo, SHOWN, shownOf, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { doingNow } from "./src/Dial";
-import { shorten } from "./src/Stage";
+import { shorten, tagOf } from "./src/Stage";
 import { along, arrange, crewDrop, GAP, handOver, NAME_HIGH, onTable, SMALL, stretch, voice } from "./src/seats";
 import css from "./src/mnm.css?raw";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
@@ -1239,6 +1239,10 @@ describe("a new panel comes in by itself", () => {
 describe("the words on the stage", () => {
   it("shortens a long name at a word, and a long role to its usual name", () => {
     assert.deepEqual([shorten("Point Questioner at the stage", 14), shorten("Harsh test writer", 10), shorten("API manager", 10), shorten("Lead", 10)], ["Point…", "Tester", "API", "Lead"]);
+    const title = "Hard deadline safety for two solvers";
+    assert.deepEqual([tagOf(title, "part 3-deadlines", 12), tagOf("Core", "part 1-core-code", 12), tagOf("Lead", "Lead", 12)], ["Deadlines", "Core", "Lead"]);
+    const run = reduceEvents([{ at: "2026-12-23T10:00:00Z", type: "cards", who: "Librarian", model: "a:b", plain: "Summed up." }] as unknown as SwarmEvent[]);
+    assert.deepEqual(run.said.map((s) => [s.who, s.quiet]), [["Librarian", true]], "who only filled the library was there too");
   });
   it("names what goes on in the dial", () => {
     const s = (part: "plan" | "build" | "check", state: "todo" | "now" | "done" | "failed") => ({ part, label: "x", state });

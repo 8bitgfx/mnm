@@ -62,6 +62,13 @@ export interface SaidEvent extends Base {
   /** The question has its own card and line, so this isn't shown again. */
   readonly quiet?: boolean;
 }
+/** The Librarian summed up files or sorted notes, next to the work. */
+export interface CardsEvent extends Base {
+  readonly type: "cards";
+  readonly who?: string;
+  readonly model?: string;
+  readonly thread?: string;
+}
 /** An AI has started on something it will report with `said`. */
 export interface ThinkingEvent extends Base {
   readonly type: "thinking";
@@ -333,6 +340,7 @@ export type SwarmEvent =
   | StartEvent
   | PhaseEvent
   | SaidEvent
+  | CardsEvent
   | ThinkingEvent
   | DebateEvent
   | QuestionEvent

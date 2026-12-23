@@ -55,6 +55,7 @@ export function fallbackLabel(e: SwarmEvent): string {
       return `${e.label ?? e.job}: ${stateLabel(String(e.state))}`;
     case "gate":
       return `${e.name} ${e.ok ? "passed" : "failed"}`;
+    case "cards":
     case "checks":
     case "thread":
     case "saved":

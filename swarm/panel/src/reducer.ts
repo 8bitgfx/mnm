@@ -211,6 +211,9 @@ export function reduceEvent(s: RunState, e: SwarmEvent): RunState {
         thinking: s.thinking.filter((t) => t.who !== e.who),
         startedAt: s.startedAt ?? at,
       };
+    // The Librarian says nothing in the talk, but has been at work.
+    case "cards":
+      return e.who ? { ...base, said: [...s.said, { ...e, type: "said", who: e.who, ok: true, quiet: true }] } : base;
     case "thinking":
       return { ...base, thinking: [...s.thinking.filter((t) => t.who !== e.who), e] };
     case "wait":

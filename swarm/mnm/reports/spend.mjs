@@ -78,10 +78,10 @@ function ofTurn(turn, session) {
 }
 
 /** Who worked in which thread, in the words of the run's log. `steps`: the thread of each step, from T3 Code. */
-function owners(events, steps) {
+export function owners(events, steps) {
   const by = new Map();
   for (const e of events) {
-    const who = e.type === "job" ? e.label : ["said", "thinking", "simple"].includes(e.type) ? e.who : null, thread = e.thread ?? steps.get(e.step);
+    const who = e.type === "job" ? e.label : ["said", "thinking", "simple", "cards"].includes(e.type) ? e.who : null, thread = e.thread ?? steps.get(e.step);
     if (who && thread) by.set(thread, { who, model: e.model ?? by.get(thread)?.model ?? null });
   }
   return by;

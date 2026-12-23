@@ -14,7 +14,7 @@ const texts = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => t
 
 /** The fields without which an event means nothing. A type that isn't here is newer than this panel, and is left out. */
 const NEEDS: { readonly [T in SwarmEvent["type"]]: ReadonlyArray<string> } = {
-  start: [], phase: ["phase"], said: ["who"], thinking: ["who"], debate: ["from", "to"], question: ["id"], plan: [], job: ["job"], gate: ["name"],
+  start: [], phase: ["phase"], said: ["who"], cards: [], thinking: ["who"], debate: ["from", "to"], question: ["id"], plan: [], job: ["job"], gate: ["name"],
   checks: [], thread: ["step", "thread"], saved: [], recall: ["who"], steer: ["from", "to", "text"], reply: ["who", "text"], rule: ["text"],
   wait: ["state"], resumed: [], simple: [], report: ["file"], end: [],
 };
