@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { analyze, calibratePrior, formatReport, suggest, summarizeRun, tokensByRole } from "../mnm/bench.mjs";
+import { analyze, formatReport, suggest, summarizeRun, tokensByRole } from "../mnm/bench.mjs";
 
 test("summarizeRun computes phase durations, retry waste, gates, and wildcard/questioner outcomes", () => {
   const s = summarizeRun("r1", [
@@ -74,17 +74,6 @@ test("summarizeRun separates cancellations from real failures and classifies sta
   ]);
   assert.equal(stale.cancelled, false);
   assert.equal(stale.failureCause, "stale-unfinished");
-});
-
-test("calibratePrior scores candidate Bayesian prior strengths by sequential log-loss", () => {
-  const rows = [
-    ...Array.from({ length: 10 }, () => ({ model: "a:m1", difficulty: "hard", ok: true })),
-    ...Array.from({ length: 10 }, () => ({ model: "b:m2", difficulty: "hard", ok: false })),
-  ];
-  const cal = calibratePrior(rows, [1, 5, 20]);
-  assert.equal(cal.samples, 20);
-  assert.equal(cal.bestPrior, 1);
-  assert.ok(cal.results[0].logLoss < cal.results[2].logLoss);
 });
 
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 10, 0) + minute * 60000).toISOString();

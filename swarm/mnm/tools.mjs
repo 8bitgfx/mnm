@@ -11,7 +11,7 @@ import { sh } from "./shell.mjs";
 const TOOLS = [
   { name: "rg", npm: "@vscode/ripgrep@1.18.0", file: "rg", use: "rg <pattern>: fast text search that skips ignored files" },
   { name: "ast-grep", npm: "@ast-grep/cli@0.51.4", file: "ast-grep",
-    use: "ast-grep outline <file>: what is where in a code file, at a tenth of its length: look there before you open a long one. ast-grep run -p \"foo($A)\" -l ts [-r \"bar($A)\"]: finds code by its shape. With -r and -U it changes every place at once: much cheaper than editing many files by hand" },
+    use: "ast-grep run -p \"foo($A)\" -l ts [-r \"bar($A)\"]: finds code by its shape. With -r and -U it changes every place at once: much cheaper than editing many files by hand" },
   { name: "oxlint", npm: "oxlint@1.99.0", js: "oxlint/bin/oxlint", use: "oxlint <files>: finds real mistakes in JavaScript and TypeScript, no setup needed" },
   { name: "ruff", pip: "ruff==0.17.8", file: "ruff", use: "ruff check <files>: the same for Python" },
   { name: "jscpd", npm: "jscpd@5.4.4", js: "jscpd/run-jscpd.js",

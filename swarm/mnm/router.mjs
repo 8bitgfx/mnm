@@ -68,7 +68,7 @@ const AIM = {
   "worker/hard": "hard work, so strength counts most",
 };
 const TIE = { score: 0.96, quality: 0.05 }; // as good, and closer than this? That is noise, and then the cheaper one does it
-const PRIOR_JOBS = 5; // calibrate empirically via bench.mjs calibratePrior() instead of changing by hand
+const PRIOR_JOBS = 5;
 
 const glob = (p) => new RegExp("^" + p.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$", "i");
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];

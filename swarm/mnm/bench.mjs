@@ -172,34 +172,6 @@ export function summarizeRun(id, events) {
   };
 }
 
-/**
- * Calibrates the Bayesian prior strength (`PRIOR_JOBS`) against historical scoreboard outcomes using sequential log-loss.
- * Returns `{ bestPrior, results: [{ prior, logLoss, brier }] }`.
- */
-export function calibratePrior(rows, candidates = [1, 2, 3, 5, 8, 12, 16, 20]) {
-  const valid = (Array.isArray(rows) ? rows : []).filter((r) => r?.model && r?.difficulty && typeof r.ok === "boolean");
-  const clampP = (p) => Math.min(0.999, Math.max(0.001, p));
-  const results = candidates.map((prior) => {
-    const counts = new Map();
-    let ll = 0, brier = 0, n = 0;
-    for (const r of valid) {
-      const key = `${r.model}|${r.difficulty}`;
-      const st = counts.get(key) ?? { passed: 0, n: 0 };
-      const p = clampP((0.5 * prior + st.passed) / (prior + st.n));
-      const y = r.ok ? 1 : 0;
-      ll += -(y * Math.log(p) + (1 - y) * Math.log(1 - p));
-      brier += (p - y) ** 2;
-      n++;
-      st.n++;
-      if (r.ok) st.passed++;
-      counts.set(key, st);
-    }
-    return { prior, logLoss: n ? round1((ll / n) * 1000) / 1000 : null, brier: n ? round1((brier / n) * 1000) / 1000 : null };
-  });
-  const best = results.filter((r) => r.logLoss !== null).sort((a, b) => a.logLoss - b.logLoss)[0] ?? null;
-  return { samples: valid.length, bestPrior: best?.prior ?? null, results };
-}
-
 /** The newest `limit` runs that started, of one project when `project` is its folder. */
 function readRuns(runsDir, limit, project) {
   if (!fs.existsSync(runsDir)) return [];

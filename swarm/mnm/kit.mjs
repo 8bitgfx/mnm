@@ -29,7 +29,7 @@ kit library find <words>   plans, experiments, results and documents of this pro
 kit library read <id>      one of them in full, with what it came from and led to
 kit card <file>            what is where in a long file, in short
 kit contract [number]      the contract of this run, or one part of it
-kit map [folder]           what each file defines
+kit map [file or folder]   what is where in a file, or what each file defines
 kit same [base]            new functions that look like existing ones
 kit tests [base]           test files that reach what changed, nearest first
 kit check [base]           lint and only the tests that reach your change, as MnM checks it after you
@@ -111,8 +111,10 @@ const COMMANDS = {
   },
 
   async map([folder = ""]) {
-    const by = new Map(), under = folder.replace(/\\/g, "/").replace(/^\.\/?|\/$/g, "");
-    for (const s of await C.index(await root())) {
+    // From where it was typed when that exists there, or else from the top of the project.
+    const top = await root(), here = path.resolve(folder), from = folder && fs.existsSync(here) ? path.relative(top, here) : folder;
+    const by = new Map(), under = from.replace(/\\/g, "/").replace(/^\.\/?|\/$/g, "");
+    for (const s of await C.index(top)) {
       if (under && s.file !== under && !s.file.startsWith(`${under}/`)) continue;
       by.set(s.file, [...(by.get(s.file) ?? []), `  ${s.line} ${s.sig.slice(0, 110)}`]);
     }

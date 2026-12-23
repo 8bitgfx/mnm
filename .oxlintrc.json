@@ -1,11 +1,34 @@
 {
   "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
   "categories": { "correctness": "error" },
+  "env": {
+    "node": true,
+    "browser": true,
+    "es2024": true
+  },
+  "globals": {
+    "T3": "readonly",
+    "Effect": "readonly",
+    "Schema": "readonly",
+    "Option": "readonly",
+    "Duration": "readonly",
+    "Schedule": "readonly"
+  },
   "rules": {
-    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "ignoreRestSiblings": true }],
+    "no-undef": "error",
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "ignoreRestSiblings": true
+      }
+    ],
     "no-control-regex": "off",
     "unicorn/no-useless-spread": "off",
     "unicorn/prefer-string-starts-ends-with": "off"
   },
-  "ignorePatterns": ["**/node_modules/**", "swarm/panel.html"]
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "swarm/panel.html"
+  ]
 }

@@ -35,7 +35,7 @@ export const kit = (file, tools, run, me, shelf, builds) => `
 
 # Helpers: node "${file}" --run ${run}${me ? ` --me ${me}` : ""} <command>
 - find <words>: functions and types that already do something like that
-${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n" : ""}- card <file>: what is where in a long file. map [folder]: what each file defines. tests: the test files that reach your changes
+${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n" : ""}- map <file or folder>: what is where, at a tenth of the length: before you open a long file. card <file>: what it is for, if somebody summed it up. tests: the test files that reach your changes
 - run [--about "<words>"] [--quick] -- <command>: checks, installs, anything that prints much. Queues for the processor, prints what failed or fits the words, keeps the rest. --quick: ends within 2 minutes, hardly queues
 - long [--for <minutes>] -- <command>: over a minute. One answer, at the end; give the call 10 minutes. long <id>: wait on
 - docs <package> <question>: the API of the version installed here
