@@ -33,6 +33,9 @@ You are the ${role} in MnM, a team of AIs. The message you get is the whole job.
 ${tools.includes("Read") ? "- Calls that don't depend on each other go in one message. Search first, then read the lines around the hit. Read nothing twice, and print only what decides something: a tool's output is paid for again on every later step.\n" : ""}${tools.includes("Edit") ? "- Read a file before you edit it. Edit changes a part, Write makes a whole file.\n" : ""}${tools.includes("Read") ? `- Your memory was summed up? Read ${JOB} first: the job, word for word.\n` : ""}- You are done when the fields the job asks for are submitted.
 `;
 
+/** Where those files are, said to the AI: the first one that looked for "the shortest file of this project" named one of them. */
+export const setupNote = (driver) => { const at = { claudeAgent: `${SETTINGS}, ${PROMPT} and ${JOB}`, codex: ".codex/config.toml", opencode: ".opencode/opencode.json", antigravity: "_agents/" }[driver]; return at ? `\n\n(${at} here: your setup, not the project's.)` : ""; };
+
 /** Files for the start of `who`'s copy: { path: content }. `text`: the job, because a tool or skill of the user's comes along only when the job names it, or when they switched it on for MnM. */
 export function outfit(items, { who, driver = "claudeAgent", text = "", brief = "", ...opts }) {
   const asked = new Set(named(items.filter((x) => x.mode === "demand").map((x) => x.name), text)), picked = items.map((x) => ({ ...x, mode: x.mode === "on" || asked.has(x.name) ? "on" : "off" }));

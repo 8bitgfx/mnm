@@ -129,3 +129,22 @@ test("outcome keeps the full two-part sentence including next check when decisio
   assert.ok(text.length > 400, text);
   assert.ok(text.includes(`next check: ${bestLead.verifyNext}.`), text);
 });
+
+test("an agent of a run that is done is shut down, unless it works again or somebody wrote to it", async () => {
+  const { busy, rest, settle } = await import("../mnm/rest.mjs");
+  const server = await fakeServer(() => ({ _tag: "Success", value: { sequence: 1 } })), looked = [];
+  const t3 = (thread) => async (args) => { if (args[0] !== "thread") return cli([])(args); looked.push(args[2]); return JSON.stringify({ thread }); };
+  const soon = () => new Promise((ok) => setTimeout(ok, 400));
+  try {
+    rest("w1", { pause: 1, t3: t3({ latestRunId: "r7", activeRunId: null, settled: false }) });
+    await soon();
+    const { commandId, ...sent } = server.commands[0].request.payload;
+    assert.ok(commandId);
+    assert.deepEqual(sent, { type: "thread.settle", threadId: "w1", expectedLatestRunId: "r7" }, "T3 Code refuses it when another run came in between");
+    rest("w2", { pause: 50, t3: t3({ latestRunId: "r8", activeRunId: null }) }); busy("w2");
+    await soon();
+    assert.ok(!looked.includes("w2"), "it got more work meanwhile");
+    for (const t of [{ latestRunId: "r9", activeRunId: "r9" }, { latestRunId: "r9", settled: true }, {}]) assert.equal(await settle("w3", { t3: t3(t) }), false, JSON.stringify(t));
+    assert.equal(server.commands.length, 1);
+  } finally { server.close(); }
+});

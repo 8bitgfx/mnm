@@ -65,3 +65,10 @@ test("a settings file the project has itself is left alone", async () => {
   write(copy, "one.js", "1\n");
   assert.deepEqual((await collect(dir, copy, "HEAD", "one", [])).changed, ["one.js"]);
 });
+
+test("every file of a setup is in the note that says it isn't the project's", async () => {
+  const { setupNote } = await import("../mnm/outfit.mjs");
+  for (const driver of ["claudeAgent", "codex", "opencode"]) for (const f of Object.keys(outfit([], { who: "Lead", driver, text: "x", brief: "y" }))) assert.ok(setupNote(driver).includes(f), `${driver}: ${f}`);
+  assert.match(setupNote("antigravity"), /_agents\//);
+  assert.equal(setupNote("cursor"), "", "nothing is put there for a program MnM can't dress");
+});

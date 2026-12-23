@@ -34,7 +34,14 @@ function dispatch(url, command, timeout) {
 }
 
 /** Sends `text` to `thread` with T3's own `auto` delivery. Throws when it could not; `maybeSent` says if it may have gone anyway. */
-export async function sendNow(thread, text, { t3 = t3Async, origin, timeout = 20000 } = {}) {
+export const sendNow = (thread, text, options) => command({
+  type: "message.dispatch", threadId: thread, messageId: crypto.randomUUID(),
+  text, attachments: [], dispatchMode: { type: "start_immediately" }, deliveryIntent: "auto",
+  createdBy: "agent", creationSource: "web", // T3 Code writes "user" over the first: a message from a client is one
+}, options);
+
+/** Has T3 Code do one thing, with a session of its own that ends right after. */
+export async function command(what, { t3 = t3Async, origin, timeout = 20000 } = {}) {
   let issued;
   try { issued = JSON.parse(await t3(["auth", "session", "issue", "--scope", "orchestration:operate", "--ttl", "5m", "--label", "MnM", "--json"], { timeout: 30000 })); }
   catch (e) { throw failed(`No session: ${e.message}`); }
@@ -48,11 +55,7 @@ export async function sendNow(thread, text, { t3 = t3Async, origin, timeout = 20
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     url.searchParams.set("wsTicket", ticket);
     url.searchParams.set("orchestrationProtocol", String(PROTOCOL));
-    return await dispatch(url.href, {
-      type: "message.dispatch", commandId: crypto.randomUUID(), threadId: thread, messageId: crypto.randomUUID(),
-      text, attachments: [], dispatchMode: { type: "start_immediately" }, deliveryIntent: "auto",
-      createdBy: "agent", creationSource: "web", // T3 Code writes "user" over the first: a message from a client is one
-    }, timeout);
+    return await dispatch(url.href, { ...what, commandId: crypto.randomUUID() }, timeout);
   } catch (e) { throw e.maybeSent === undefined ? failed(e.message) : e; }
   finally { if (issued?.sessionId) await t3(["auth", "session", "revoke", issued.sessionId], { timeout: 30000 }).catch(() => {}); }
 }

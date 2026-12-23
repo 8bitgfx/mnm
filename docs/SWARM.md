@@ -386,7 +386,7 @@ Your own skills, hooks, plugins, agent files and personal instructions stay out 
 
 - **Claude** gets a system prompt for its role and only the tools that role uses. Web tools go only to who researches, or whose job names the web. The conversation is shortened at 130,000 tokens, and the job stays in `.claude/job.md`, so it isn't forgotten then.
 - **Codex, OpenCode and Antigravity** get as much of this as each can do from inside a folder. Codex reads such settings only for a project you told it to trust.
-- **MCP servers you added in T3 Code** are started by T3 Code itself, for every agent. MnM can't leave them out; turn off there what you don't use.
+- **MCP servers you added in T3 Code** are started by T3 Code itself, and a run can't tell it not to. Claude, Codex and OpenCode are told not to use them; Antigravity has no such setting. So that they don't pile up, MnM shuts each agent down, servers included, 20 seconds after it is done; T3 Code alone would keep it for half an hour. A message wakes it up again. Your own threads are never touched.
 
 These files are one extra commit below the AI's work. Code takes it away again before the work is joined, so nothing about your computer reaches your branch. If the setup fails, the AI starts without it and the run's log says so.
 
