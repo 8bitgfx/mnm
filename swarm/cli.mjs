@@ -34,7 +34,7 @@ const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>]
  | ask "<question>" | build "<goal>" [--straight] [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate,report] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
  | continue <run> "<what's new>" [--notes <file>] [--wake] [--wait]\
  | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | answer <run> "<what the user said>" | stop <run>\
- | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | tune [<folder>] [--reset] | bench [<folder>] [--last <n>] [--json] | improve [list|note|show|fix|send|drop|off|ask] | ui [--port <n>] [--background]`;
+ | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | tune [<folder>] [--reset] | state [<folder>] [<id>] | bench [<folder>] [--last <n>] [--json] | improve [list|note|show|fix|send|drop|off|ask] | ui [--port <n>] [--background]`;
 
 /** Returns what takes it back. */
 async function install() {
@@ -247,11 +247,18 @@ function tuning(args) {
   const reset = args.includes("--reset"), root = rootOf(args.find((a) => a !== "--reset"));
   if (reset) { untune(root); return console.log("BACK TO NORMAL. MnM learns again from the next runs."); }
   const t = tuned(root);
-  console.log(`A worker's turn: ${t.minutes} minutes. Test files side by side: ${t.lanes >= 256 ? "as many as the computer can take" : `at most ${t.lanes}`}.${t.slow.length ? `\nSlowest tests: ${t.slow.map((s) => `${s.file} ${s.seconds} s`).join(", ")}` : ""}${t.why.map((c) => `\n- ${c.at.slice(0, 10)} ${inWords(c)}`).join("")}`);
+  console.log(`A worker's turn: ${t.minutes} minutes. Test files side by side: ${t.lanes >= 256 ? "as many as the computer can take" : `at most ${t.lanes}`}.${t.why.map((c) => `\n- ${c.at.slice(0, 10)} ${inWords(c)}`).join("")}`);
   for (const [from, who] of [["user", "When you start a run"], ["agent", "When an agent starts one"]]) {
     const { changes } = fit(loadConfig(), { root, from });
     console.log(`\n${who}:${changes.length ? changes.map((c) => `\n- ${c.plain}`).join("") : " as in your settings."}`);
   }
+}
+
+/** What runs in a project, what is odd and what each command should take. The agents act on it with `kit state`. */
+async function state(args) {
+  const S = await import("./mnm/state.mjs"), id = args.find((a) => /^(?:p\d+|[0-9a-f]{6})$/.test(a) && !fs.existsSync(a)), root = rootOf(args.find((a) => a !== id && fs.existsSync(a)));
+  const at = F.latest(root);
+  console.log(await S.state(root, id ? [id] : [], { run: at, events: at ? F.look(at).events : [] }));
 }
 
 /** What earlier runs noted about a project. */
@@ -352,7 +359,7 @@ const COMMANDS = {
     if (args.includes("--background")) try { (await import("./setup.mjs")).catchUp(); } catch {}
   },
   improve: async (args) => (await import("./improve.mjs")).improve(args, { save: (await import("./server.mjs")).saveConfig }),
-  uninstall, tools, models, check, notes, rules, tune: tuning, bench, wait, tell: say, answer: reply, stop: halt,
+  uninstall, tools, models, check, notes, rules, state, tune: tuning, bench, wait, tell: say, answer: reply, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"), continue: goOnWith,
   status: (args) => (args.length ? show(F.status)(args) : console.log(F.overview())), result: (args) => { const full = args.includes("--full"); return show(async (run) => { const text = F.result(run, full) + await used(run, full); seen(run); return text; })(args.filter((a) => a !== "--full")); },
 };

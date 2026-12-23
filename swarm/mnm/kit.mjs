@@ -13,6 +13,7 @@ import { docs } from "./docs.mjs";
 import { elsewhere } from "./elsewhere.mjs";
 import { jsonLines, readText, sweep } from "./files.mjs";
 import * as L from "./library.mjs";
+import { expect, watch } from "./observe.mjs";
 import { reading } from "./reading.mjs";
 import { blobs } from "./repo.mjs";
 import { note, runFile } from "./runs.mjs";
@@ -36,6 +37,9 @@ kit tests [base]           test files that reach what changed, nearest first
 kit check [base]           lint and only the tests that reach your change, as MnM checks it after you
 kit run -- <command>       waits its turn, caps runner workers, and shows only what failed; the full output is kept. --about "<words>" before the --: shows the lines that fit instead. --quick before the --: for what ends within 2 minutes, which hardly waits and is stopped after that
 kit long -- <command>       the same for what takes minutes: it goes on by itself, and this answers when it is done. Not done after 9 minutes: kit long <id> waits on. Give the call 10 minutes, or say --for <minutes> first
+kit state [<id> [stop|again|cause|expect "<why>"]]
+                           what runs now, what is slower than it should be or fails, what each command normally takes. Act on a line by its id
+kit expect <id> yes|<seconds> "<why>"   that is how long it takes here, so nobody is asked again. kit expect: what was set; kit expect <id> drop
 kit log <id> [words]       that output again: the lines that fit these words best, or all of it
 kit docs <package> <question>  how the installed version of a library works
 kit ${S.USAGE}
@@ -144,7 +148,7 @@ const COMMANDS = {
   async check([base]) {
     const dir = await root(), dirty = await git(dir, "status", "--porcelain");
     const changed = `${await git(dir, "diff", "--name-only", base ?? (dirty ? "HEAD" : "HEAD~1"))}\n${await git(dir, "ls-files", "-o", "--exclude-standard")}`.split("\n").filter(Boolean);
-    const { runChecks } = await import("./gates.mjs"), { results, ok } = await runChecks(dir, { changed, near: true });
+    const { runChecks } = await import("./gates.mjs"), { results, ok } = await runChecks(dir, { changed, near: true, by: { run, me }, odd: (l) => console.log(l) });
     for (const r of results) console.log(`${r.ok ? "ok    " : "FAILED"} ${r.name}${r.cmd ? `: ${r.cmd}` : ""}${r.flaky ? `\n  Failed among the others and passed alone, so not your change: ${r.flaky.join("; ")}` : ""}${r.ok ? "" : `\n${r.log}`}`);
     process.exitCode = ok ? 0 : 1;
   },
@@ -156,11 +160,15 @@ const COMMANDS = {
     if (!command) throw new Error("Say what to run: kit run -- npm test");
     const capped = capCommand(command, process.cwd());
     const light = quick || !/[;&|]/.test(command) && command.match(/\S+\.(?:test|spec)\.\w+|\btest_\w+\.py|\w+_test\.py/g)?.length === 1; // one test file
-    const r = await inTurn(() => sh(capped.cmd, process.cwd(), { timeout: quick ? QUICK : 1800000, env: capped.env }), { light, wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
-    const json = r.out.length > 3500 ? outline(r.out) : null;
-    const id = keep(json ? JSON.stringify(JSON.parse(r.out), null, 1) : r.out); // one endless line can't be searched
+    const judge = !!me && reading(await project(), reader()).as === "judge"; // whoever builds doesn't get to see what the judges run
+    const r = await inTurn(() => watch({ dir: process.cwd(), cmd: command, by: { run, me }, hidden: judge, late: (l) => console.log(l) }, async (began) => {
+      const r = await sh(capped.cmd, process.cwd(), { timeout: quick ? QUICK : 1800000, env: capped.env, began }), json = r.out.length > 3500 ? outline(r.out) : null;
+      return { ...r, json, log: keep(json ? JSON.stringify(JSON.parse(r.out), null, 1) : r.out) }; // one endless line can't be searched
+    }), { light, wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
+    const { json, log: id } = r;
     const short = (about && r.out.length > 1500 ? seek(r.out, about.split(/\s+/)) : json) ?? (r.ok ? squeeze(r.out, 900) : squeeze(r.out));
     console.log(`${short.trim()}\n[exit ${r.code}${short.length < r.out.length ? `; full output: kit log ${id} <words>` : ""}]`);
+    for (const l of r.odd) console.log(l);
     if (quick && r.late) console.log("Too long for --quick, so it was stopped. Run it without --quick.");
     saved(command, r.out.length, short.length);
     await hint(about, r.ok ? "" : short);
@@ -189,14 +197,24 @@ const COMMANDS = {
       p.unref();
       console.log(`Started. If this call is cut off, it goes on: kit long ${id}`);
     }
+    const LATE = /^LATE: .*/m, told = LATE.test(readText(at("long"))); // once: whoever waits on after that knows
     const alive = () => { try { process.kill(Number(readText(at("pid"))), 0); return true; } catch (e) { return e.code === "EPERM"; } };
     for (const end = Date.now() + minutes * 60000; ;) {
       const text = readText(at("long")), code = /^\[exit (-?\d+)/m.exec(text)?.[1];
       if (code !== undefined || !alive()) { console.log(readText(at("long")).trim() || "It ended without a word."); process.exitCode = code === "0" ? 0 : 1; return; }
+      const late = !told && LATE.exec(text)?.[0];
+      if (late) return console.log(`${late}\nWait on: kit long ${id}`);
       if (Date.now() >= end) return console.log(`Still running after ${Math.round((Date.now() - fs.statSync(at("pid")).mtimeMs) / 60000)} min. Do other work, or wait on: kit long ${id}`);
       await new Promise((r) => setTimeout(r, Math.min(1000, minutes * 30000)));
     }
   },
+
+  async state(words) {
+    const S = await import("./state.mjs"), where = process.cwd();
+    const out = await S.state(where, words, { run, me, project: await project(), events: run ? jsonLines(readText(runFile(run))) : [], again: (c, at) => { process.chdir(at); return COMMANDS.run(["--", c]); } });
+    if (out) console.log(out);
+  },
+  expect: (words) => console.log(expect(process.cwd(), words, { run, me })),
 
   async log([id = "", ...words]) {
     if (!/^[a-z0-9]+$/.test(id)) throw new Error("kit log <id> [words]");

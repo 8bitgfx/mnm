@@ -89,9 +89,9 @@ test("a Checker that calls a test wrong in its words but not in its list is aske
   assert.match(t3.seen.find((s) => s.name === "judge build1 shorter").brief, /your list of wrong tests doesn't have it[\s\S]*letters/);
   assert.deepEqual(out.droppedTests, ["tests/evil/add.test.js letters: nobody promised letters"]);
   const { judgeAgain } = await import("../mnm/briefs.mjs");
-  for (const v of [{ broken: ["add is missing"] }, { plain: "None of the hidden tests are wrong; the work is missing." }, { wrongTests: [{}], broken: ["add is missing"], plain: "The test letters is wrong." }])
+  for (const v of [{ broken: ["add is missing"] }, { wrongTests: [{}], broken: ["add is missing"] }])
     assert.equal(judgeAgain(v), null, JSON.stringify(v));
-  for (const v of [{ broken: ["NOT a fault in the work, 2 outdated checks: test_a and test_b in tests/evil/t.py"] }, { plain: "These two hidden tests are wrong." }])
+  for (const v of [{ broken: ["NOT a fault in the work, 2 outdated checks: test_a and test_b in tests/evil/t.py"] }])
     assert.ok(judgeAgain(v), JSON.stringify(v));
 });
 

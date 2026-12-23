@@ -380,6 +380,19 @@ The rest is our own plain code in `swarm/mnm/`, for JavaScript, TypeScript, Pyth
 - **First come, first served.** Heavy checks of all jobs wait in one line. A single test file, or `kit run --quick` for what ends within 2 minutes, doesn't stand behind whole suites. A check needs a tenth of the memory free beyond what it takes to start beside another, but after 2 minutes in line 3 GB (or 8%) is enough: with Docker open the rest never comes free. `status` says how long the line is.
 - **Small jobs stay small.** The Checker tests the promises in the review, and nobody writes hidden tests. `"smallTests": true` in `swarm.json` brings those back.
 
+### What a command should take
+
+Plain code times every command that goes through `kit run` and every check, and learns what each one takes in this project. Nobody is told anything while that holds.
+
+- **One question, to the one whose command it is.** Over three times the best stable time, and at least 20 seconds over: `EXPECTED 8s, TOOK 74s (9x). Expected? kit expect <id> yes "<why>"`. A yes with a reason counts from then on, in later runs too. While a command still runs past its limit, that is said right away. No agent asks or watches; it costs 6 milliseconds for each command.
+- **Like with like.** The first run in a new copy is held against first runs, and more tests may take more time. What ran on an overloaded computer or on battery doesn't count. At least three runs have to be known. Three slow commands at once are reported as one shared cause.
+- **Slower bit by bit is slower too.** Only a reason raises an expectation. Without one, the best time stays the yardstick.
+- **One look at the cause.** What nobody explained, and costs over 5 minutes more in this run or came back in three runs, goes to a Helper once. The cause goes to the next repair and into the notebook. If it gets slow again after a fix, that is called a regression.
+- **Nothing is left running.** When a job or run ends, processes started in its own copy end too, such as a forgotten server. MnM ends only what it can prove began there: never Docker, T3 Code, an agent, or anything in your own folder.
+- **Said and recorded.** An agent that says the tests pass while its own last recorded run failed hears that, or the Checker does.
+
+`kit state`, or `mnm swarm state [<folder>]`, shows what runs and whose it is, what is odd or fails, and what each command takes. Each line has an id: `kit state <id>` tells more, and `stop`, `again`, `cause` or `expect "<why>"` after it acts. An agent stops only its own commands. Hidden tests are never named there.
+
 Try it: `node swarm/mnm/kit.mjs` in any project. `mnm swarm tools` downloads the tools again.
 
 **Looking things up** is a Helper's job: finding what already exists. It only goes out when the Dispatcher sees something worth looking up, and it never judges the plan. That means reading a lot, so it runs on a cheap model from your workers' list, or on a strong worker's when you allow no cheap one. It looks at what was built before in this project and in your other projects that MnM has worked on (`kit elsewhere`, read only, nothing leaves your computer), then at open source, research papers and proven maths. It doesn't plan, judge or test.

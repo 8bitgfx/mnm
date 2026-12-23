@@ -4,7 +4,7 @@ import path from "node:path";
 import { readText } from "./files.mjs";
 
 /** The folder this copy was made from, as git wrote it down in the copy, or null when it is no copy. */
-const origin = (dir) => /^gitdir: (.+?)[\\/]\.git[\\/]worktrees[\\/]/.exec(readText(path.join(dir, ".git")))?.[1] ?? null;
+export const origin = (dir) => /^gitdir: (.+?)[\\/]\.git[\\/]worktrees[\\/]/.exec(readText(path.join(dir, ".git")))?.[1] ?? null;
 
 /** Where the environment is: in the folder itself, or in the project it is a copy of. Null when there is none. */
 export function venvOf(dir) {

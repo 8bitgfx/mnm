@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { culprit, firstBroken, solved } from "../mnm/sherlock.mjs";
-import { git, sized, swarm, write } from "./fake-swarm.mjs";
+import { own } from "../mnm/notes.mjs";
+import { add, fold, named, rowsOf } from "../mnm/observe.mjs";
+import { git, project, sized, swarm, write } from "./fake-swarm.mjs";
 import { folder, repo } from "./helpers.mjs";
 
 test("the first broken state is found in a few tries, and nothing is claimed when it was always broken", async () => {
@@ -37,5 +39,23 @@ test("in a run the cause reaches the next repair, and the Wildcard isn't needed"
   assert.equal(names.filter((n) => n.startsWith("sherlock")).length, 1);
   assert.ok(!names.some((n) => n.startsWith("wildcard stuck")), names.join());
   assert.match(t3.seen.find((s) => s.name.startsWith("sherlock")).brief, /You repair nothing[^]*Repairs that didn't help/);
+  assert.equal(events.findLast((e) => e.type === "gate").ok, true);
+});
+
+test("what is slow in run after run gets one look and a fix for good, and a claim its own record denies goes to the Checker", async () => {
+  const dir = project(), id = named("npm run slow", dir).id, row = { op: "run", id, key: "npm run slow", ok: true, run: "old" }, me = {};
+  const { t3, names, events } = await swarm({
+    ...sized("normal"), sherlock: () => ({ cause: "It reads every file twice.", where: "src/a.js:1", shown: "node --cpu-prof showed two reads" }),
+    "1-core": ({ dir, brief }) => {
+      Object.assign(me, /--run (?<run>\S+) --me (?<me>\w+)/.exec(brief).groups);
+      add(dir, { op: "run", id: "abc123", key: "npm run build", ok: false, s: 3, ...me });
+      write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: "add works. The build passes." };
+    },
+  }, {}, { dir, replay: true, before: (run) => add(dir, { op: "base", id, key: row.key, warm: { s: 8 } }, { ...row, s: 90, odd: "slow", over: 82 }, ...["a", "b", run].map((r) => ({ op: "asked", id, run: r }))) });
+  assert.deepEqual(names.filter((n) => n.startsWith("sherlock")), ["sherlock slow review"]);
+  const said = (name) => t3.seen.find((s) => s.name.startsWith(name)).brief;
+  assert.match(said("sherlock"), /`npm run slow` should take 8 s and took 90 s, in 3 run/); assert.match(said("fix review"), /reads every file twice/);
+  assert.match(said("reviewer"), /SAID "The build passes\."\. RECORDED: the last run of npm run build failed/);
+  assert.match(fold(rowsOf(dir)).keys.get(id).cause.why, /reads every file twice/); assert.ok(own(dir).some((n) => /reads every file twice/.test(n.text)));
   assert.equal(events.findLast((e) => e.type === "gate").ok, true);
 });

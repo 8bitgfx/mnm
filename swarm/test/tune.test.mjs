@@ -33,8 +33,8 @@ test("nobody gets past the limits, by hand neither", () => {
   const root = repo({ "a.js": "" });
   for (const [k, v, why] of [["minutes", 500, "x"], ["lanes", 0, "x"], ["checks", 1, "x"], ["constructor", 1, "x"], ["minutes", 60, " "]]) assert.throws(() => tune(root, k, v, why));
   tune(root, "minutes", 60, "measured");
-  fs.writeFileSync(path.join(path.dirname(bookFile(root)), "tune.json"), '{"minutes":9999,"lanes":"x","slow":7,"why":null}');
-  assert.deepEqual([tuned(root).minutes, tuned(root).lanes, tuned(root).slow, tuned(root).why], [90, 256, [], []]);
+  fs.writeFileSync(path.join(path.dirname(bookFile(root)), "tune.json"), '{"minutes":9999,"lanes":"x","why":null}');
+  assert.deepEqual([tuned(root).minutes, tuned(root).lanes, tuned(root).why], [90, 256, []]);
   untune(root); assert.equal(tuned(root).minutes, 45);
 });
 
@@ -70,7 +70,7 @@ test("slow hidden tests are made quicker while others repair, the next gate uses
   const { out, names, events, t3, dir } = await slowRun((d) => { fs.rmSync(path.join(d, "tests/evil/add.test.js")); write(d, "tests/evil/quick.test.js", evilTest(body)); return { worktree: d, summary: "Quicker.", command }; });
   assert.equal(out.ok, true, JSON.stringify(out)); assert.equal(names.filter((n) => n.startsWith("quicken")).length, 1);
   assert.equal(events.findLast((e) => e.type === "gate").results.find((r) => r.name === "harsh tests").cmd, command);
-  assert.match(t3.seen.find((s) => s.name.startsWith("1-core")).brief, /About 45 minutes/);
+  assert.match(t3.seen.find((s) => s.name.startsWith("1-core")).brief, /45 min/);
   assert.deepEqual(own(dir).filter((n) => n.kind === "skill").map((n) => [n.text, n.here]), [["Add in one step", true]]);
 });
 
