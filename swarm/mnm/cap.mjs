@@ -3,13 +3,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseJson, readText } from "./files.mjs";
-import { most } from "./slots.mjs";
+import { sharing } from "./slots.mjs";
 
-/** Workers for one check: all checks that may run at once share half the cores, the rest stays for the user. MNM_RUNNER_WORKERS overrides it. */
-export function runnerWorkers({ cores = os.availableParallelism(), slots = most(), env = process.env } = {}) {
+/**
+ * Workers for one check: the checks at work now share nearly all cores, so one that is alone gets them all. They run below normal priority, which
+ * keeps the computer usable. Each worker needs memory too, half a gigabyte beyond the two that stay free. MNM_RUNNER_WORKERS overrides it.
+ */
+export function runnerWorkers({ cores = os.availableParallelism(), slots = sharing(), free = os.freemem(), env = process.env } = {}) {
   const own = Number(env.MNM_RUNNER_WORKERS);
   if (Number.isFinite(own) && own >= 1) return Math.floor(own);
-  return Math.max(1, Math.floor(Math.max(1, cores) / 2 / Math.max(1, slots)));
+  const byCpu = Math.floor((Math.max(1, cores) * 0.85) / Math.max(1, slots)), byMemory = Math.max(2, Math.floor((free / 1024 ** 3 - 2) * 2));
+  return Math.max(1, Math.min(byCpu, byMemory));
 }
 
 const whole = (n) => Math.max(1, Math.floor(n));

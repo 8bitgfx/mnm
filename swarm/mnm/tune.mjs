@@ -6,7 +6,7 @@ import { readJson } from "./files.mjs";
 import { bookFile } from "./notes.mjs";
 
 /** minutes: for one turn of a worker. lanes: test files side by side at most; what the computer can take still counts. */
-export const LIMITS = { minutes: { least: 30, normal: 45, most: 90 }, lanes: { least: 1, normal: 16, most: 16 } };
+export const LIMITS = { minutes: { least: 30, normal: 45, most: 90 }, lanes: { least: 1, normal: 32, most: 32 } };
 const file = (root) => path.join(path.dirname(bookFile(root)), "tune.json");
 const whole = (n) => (Number.isInteger(n) ? n : null);
 

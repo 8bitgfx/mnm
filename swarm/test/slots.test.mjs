@@ -53,13 +53,13 @@ test("one check may always run, however little is free", async () => {
   assert.equal(await inTurn(async () => "ran", { cooldown: 60000, mem: () => ({ free: poor.freeMem, total: poor.totalMem }), cores: 1, wait: () => assert.fail("it waited") }), "ran");
 });
 
-test("a second check waits until there is memory for it, with a quarter left free", async () => {
+test("a second check waits until there is memory for it, with a tenth left free", async () => {
   const at = (free) => canAdmit({ active: 1, limit: 4, freeMem: free * GB, totalMem: 32 * GB, cores: 16, sinceLaunch: Infinity }).reason;
-  assert.equal(at(14.3), "memory"); // 2 x 3.2 reserved + 8 free
-  assert.equal(at(14.5), "ok");
-  assert.deepEqual([budget({ totalMem: 32 * GB, cores: 16 }).minFree, budget({ totalMem: 128 * GB, cores: 16 }).mem], [8 * GB, 4 * GB]);
+  assert.equal(at(9.5), "memory"); // 2 x 3.2 reserved + 3.2 free
+  assert.equal(at(9.7), "ok");
+  assert.deepEqual([budget({ totalMem: 32 * GB, cores: 16 }).minFree, budget({ totalMem: 128 * GB, cores: 16 }).mem], [Math.round(3.2 * GB), 4 * GB]);
 
-  let free = 10, waited;
+  let free = 9, waited;
   const mem = () => ({ free: free * GB, total: 32 * GB }), first = held({ cooldown: 0, mem }), told = new Promise((r) => { waited = r; });
   await first.in;
   let ran = false;
@@ -73,10 +73,10 @@ test("a second check waits until there is memory for it, with a quarter left fre
   idle();
 });
 
-test("checks reserve CPU: two on 8 cores whatever the limit, one on 2 cores", () => {
+test("checks reserve CPU: three on 8 cores whatever the limit, one on 2 cores", () => {
   const at = (active, cores, more) => canAdmit({ active, limit: 4, freeMem: 60 * GB, totalMem: 64 * GB, cores, sinceLaunch: Infinity, ...more }).reason;
-  assert.deepEqual([at(1, 8), at(2, 8), at(1, 2), at(0, 2)], ["ok", "cpu", "cpu", "first"]);
-  assert.equal(at(2, 8, { headroom: false }), "ok");
+  assert.deepEqual([at(2, 8), at(3, 8), at(1, 2), at(0, 2)], ["ok", "cpu", "cpu", "first"]);
+  assert.equal(at(3, 8, { headroom: false }), "ok");
   assert.equal(at(4, 8, { headroom: false }), "slots");
 });
 

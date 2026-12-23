@@ -19,9 +19,10 @@ const KEYS = [
 ];
 const capped = (cmd, dir) => capCommand(cmd, dir, { workers: 3, env: {} }).cmd;
 
-test("all checks together get half the cores, and each at least one worker", () => {
-  for (const [cores, slots, n] of [[16, 2, 4], [12, 2, 3], [8, 1, 4], [4, 2, 1], [2, 2, 1], [1, 1, 1], [0, 0, 1], [32, 64, 1]]) assert.equal(runnerWorkers({ cores, slots, env: {} }), n, `${cores} cores, ${slots} slots`);
-  for (const [own, n] of [["6", 6], ["2.9", 2], ["0", 4], ["-3", 4], ["many", 4], ["", 4], ["Infinity", 4]]) assert.equal(runnerWorkers({ cores: 16, slots: 2, env: { MNM_RUNNER_WORKERS: own } }), n, `MNM_RUNNER_WORKERS=${own}`);
+test("the checks at work share nearly all cores as far as memory goes, and each gets at least one worker", () => {
+  for (const [cores, slots, n] of [[28, 1, 23], [16, 2, 6], [12, 2, 5], [8, 1, 6], [4, 2, 1], [2, 2, 1], [1, 1, 1], [0, 0, 1], [32, 64, 1]]) assert.equal(runnerWorkers({ cores, slots, free: 64 * 1024 ** 3, env: {} }), n, `${cores} cores, ${slots} slots`);
+  for (const [own, n] of [["6", 6], ["2.9", 2], ["0", 6], ["-3", 6], ["many", 6], ["", 6], ["Infinity", 6]]) assert.equal(runnerWorkers({ cores: 16, slots: 2, free: 64 * 1024 ** 3, env: { MNM_RUNNER_WORKERS: own } }), n, `MNM_RUNNER_WORKERS=${own}`);
+  for (const [free, n] of [[8, 12], [3, 2], [0, 2]]) assert.equal(runnerWorkers({ cores: 28, slots: 1, free: free * 1024 ** 3, env: {} }), n, `${free} GB free`);
 });
 
 test("the environment caps every runner, but keeps what the user set", () => {

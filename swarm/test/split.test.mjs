@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { runChecks, tally } from "../mnm/gates.mjs";
-import { lanes, sideBySide } from "../mnm/split.mjs";
+import { door, sideBySide } from "../mnm/split.mjs";
 import { folder, repo } from "./helpers.mjs";
 
 process.env.MNM_HOME = folder({});
@@ -14,9 +14,17 @@ const skip = (() => { try { execFileSync("python", ["-m", "pytest", "--version"]
 const slow = "import time\ndef test_a():\n    time.sleep(2)\ndef test_b():\n    pass\n", cmd = "python -m pytest -q", only = (f) => `${cmd} ${f}`;
 const suite = (more) => repo({ ".gitignore": "__pycache__/\nseen*\n", ...Object.fromEntries([1, 2, 3, 4].map((n) => [`tests/test_${n}.py`, slow])), ...more });
 
-test("how many at once follows the cores and the free memory", () => {
+test("how many at once follows the cores and the free memory, also while they run", async () => {
   const GB = 1024 ** 3;
-  assert.deepEqual([lanes(7, 40 * GB), lanes(7, 6 * GB), lanes(7, GB), lanes(1, 40 * GB)], [7, 4, 2, 1]);
+  let share = 3, free = 40 * GB, inside = 0;
+  const d = door({ share: () => share, free: () => free, apart: 0, every: 5 }), rest = () => new Promise((r) => setTimeout(r, 60));
+  for (let i = 0; i < 8; i++) void d.enter().then(() => inside++);
+  await rest(); assert.equal(inside, 3, "its share");
+  share = 5; await rest(); assert.equal(inside, 5, "others are done");
+  free = GB; share = 9; await rest(); assert.equal(inside, 5, "no memory left");
+  for (let i = 0; i < 4; i++) d.leave(); // one is still in
+  await rest(); assert.equal(inside, 6, "two always run");
+  free = 40 * GB; await rest(); assert.equal(inside, 8); // nobody is left waiting
 });
 
 test("files run side by side, and every test is counted", { skip }, async () => {

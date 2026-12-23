@@ -43,8 +43,8 @@ export function split(all, n) {
   return groups.map((g) => g.has);
 }
 
-/** How many pieces run at once: MNM_TEST_JOBS, or half the cores. They run below normal priority, so the computer stays usable. */
-export const jobs = (env = process.env, cores = os.availableParallelism()) => Math.max(1, Math.floor(Number(env.MNM_TEST_JOBS)) || Math.max(2, Math.floor(cores / 2)));
+/** How many pieces run at once: MNM_TEST_JOBS, or most of the cores. They run below normal priority, so the computer stays usable. */
+export const jobs = (env = process.env, cores = os.availableParallelism()) => Math.max(1, Math.floor(Number(env.MNM_TEST_JOBS)) || Math.max(2, Math.floor(cores * 0.8)));
 
 const here = import.meta.dirname;
 export const read = () => Object.fromEntries(fs.readdirSync(here).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => [f, fs.readFileSync(path.join(here, f), "utf8")]));

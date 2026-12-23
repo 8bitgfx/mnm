@@ -9,8 +9,21 @@ import { sh } from "./shell.mjs";
 const WHOLE = /(?:^|[\s"'=[,])(?:-n\b|--numprocesses|--dist\b|--cov\b|--cov-|--maxfail|--exitfirst|-x\b|--lf\b|--ff\b|--sw\b|--stepwise)/;
 const GB = 1024 ** 3;
 
-/** How many at once: as many as one check may start, with a gigabyte and a half of free memory for each, but always two. */
-export const lanes = (workers = runnerWorkers(), free = os.freemem()) => (workers < 2 ? 1 : Math.max(2, Math.min(workers, Math.floor(free / (1.5 * GB)))));
+/** How many at once: what one check may start when it is alone here (at most), and what it may have right now, beside others. */
+export const lanes = () => runnerWorkers({ slots: 1, free: Infinity });
+const fair = () => runnerWorkers({ free: Infinity });
+/**
+ * Says when the next file may start: no more than this check's share of the cores, which grows when others are done, and past two only while memory is left. How much a file needs shows when it runs, so they start a
+ * moment apart and free memory is looked at each time, which uses all of it without a guess that is wrong for most projects.
+ */
+export function door({ share = fair, free = os.freemem, keep = 2.5 * GB, apart = 200, every = 500 } = {}) {
+  let inside = 0, before = Promise.resolve();
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  return {
+    enter: () => (before = before.then(async () => { while (inside >= share() || (inside >= 2 && free() < keep)) await wait(every); if (inside++ >= 2) await wait(apart); })),
+    leave: () => { inside--; },
+  };
+}
 
 /** The test files `cmd` runs with how many tests each has, as pytest itself lists them. Null when that isn't sure. */
 async function filesIn(dir, cmd) {
@@ -37,12 +50,14 @@ export async function sideBySide(dir, cmd, only, { hear, most = lanes(), timeout
   if (!files || files.size < 2) return null;
   const todo = [...files].sort((a, b) => b[1] - a[1]), total = todo.reduce((n, [, k]) => n + k, 0), done = [];
   let ran = 0;
-  const took = [];
+  const took = [], gate = door();
   await Promise.all(Array.from({ length: Math.min(most, todo.length) }, async () => {
     while (todo.length) {
+      await gate.enter();
+      if (!todo.length) { gate.leave(); break; }
       const [file, tests] = todo.shift(), capped = capCommand(`${only(file)} -p no:cacheprovider`, dir);
       const t0 = Date.now();
-      done.push(await sh(capped.cmd, dir, { timeout, most: longest, env: capped.env }));
+      done.push(await sh(capped.cmd, dir, { timeout, most: longest, env: capped.env }).finally(gate.leave));
       took.push({ file, seconds: Math.round((Date.now() - t0) / 1000) });
       hear?.(`[${Math.floor(((ran += tests) / total) * 100)}%]`);
     }

@@ -5,21 +5,21 @@ import path from "node:path";
 import { home } from "./config.mjs";
 import { goingOn } from "./halt.mjs";
 
-export const MIN_FREE_RATIO = 0.25; // of the memory, which stays free
-export const MIN_CPU_HEADROOM = 0.2; // of the CPU, which no check reserves
-export const DEFAULT_CPU_PER_CHECK = 0.4;
+export const MIN_FREE_RATIO = 0.1; // of the memory, which stays free
+export const MIN_CPU_HEADROOM = 0.1; // of the CPU, which no check reserves
+export const DEFAULT_CPU_PER_CHECK = 0.3;
 export const MEM_PER_CHECK_RATIO = 0.1;
 export const MAX_MEM_PER_CHECK = 4 * 1024 ** 3;
 /**
- * Something always holds memory: Docker or a browser can keep more than three quarters of it all day. Then the headroom above never comes, and
+ * Something always holds memory: Docker or a browser can keep more than three quarters of it all day. Then the headroom above may never come, and
  * eleven workers stood behind one place for a quarter of an hour. So whoever has waited this long, or is `light`, only needs LEAST free.
  */
 export const PATIENCE_MS = 2 * 60000;
 export const LEAST_FREE_RATIO = 0.08, LEAST_FREE = 3 * 1024 ** 3;
 export const DEFAULT_COOLDOWN_MS = 3000; // between two starts, so that the first one's memory shows before the next is let in
 
-/** How many checks may run at once on this computer. A test suite often fills every core by itself. MNM_CHECKS overrides it. */
-export const most = () => Math.max(1, Math.floor(Number(process.env.MNM_CHECKS)) || 2);
+/** How many checks may run at once on this computer: two, three on a big one. A test suite often fills every core by itself. MNM_CHECKS overrides it. */
+export const most = (cores = os.availableParallelism()) => Math.max(1, Math.floor(Number(process.env.MNM_CHECKS)) || (cores >= 24 ? 3 : 2));
 
 /** Milliseconds between two starts. MNM_SLOT_COOLDOWN overrides it, and "0" means none. */
 export function cooldownMs() {
@@ -97,6 +97,8 @@ export function traffic(now = Date.now()) {
   const waiting = names(path.join(home(), "slots.queue")).filter((f) => alive(Number(f.split("-")[1]))).map((f) => minutes(Number(f.split("-")[0])));
   return { running, waiting: waiting.length, longest: Math.max(0, ...waiting) };
 }
+/** Among how many checks the computer is shared now, the one that asks included. Alone, it may have all of it. */
+export const sharing = () => { const { running, waiting } = traffic(); return Math.min(most(), Math.max(1, running.length + waiting)); };
 /** The same in one line, or "" when nobody waits. */
 export const trafficLine = ({ running, waiting, longest } = traffic()) => (waiting ? `${waiting} waiting for a turn on this computer, the first for ${longest} min; ${running.length} running (${running.map((m) => `${m} min`).join(", ") || "just ended"})` : "");
 

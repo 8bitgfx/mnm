@@ -655,11 +655,11 @@ ${copy("the idea and why it works or failed, in one sentence someone can learn f
 export const failed = (problem) => `\n\n# A first attempt failed. Avoid this:\n${problem}`;
 
 /** For everybody who builds. In one long run workers spent 85% of their time waiting for their own experiments, unaware that there was a limit, and a third of the tries ended without the files. */
-export const timeBox = (minutes) => `\n\n# Your time\nAbout ${minutes} minutes, and waiting for your own commands is most of it.
+export const timeBox = (minutes, computer = "") => `\n\n# Your time\nAbout ${minutes} minutes, and waiting for your own commands is most of it.
 - In the first third: every file the job names, simple and working, in your copy. What lies only in a temp folder is lost.
 - Then improve, one change at a time, and keep what works.
 - An experiment is the shortest run that settles the question: few cases, short limits, several side by side. The full one comes once, at the end.
-- Stop when the job is done as asked. Better than asked is no part of it.`;
+- Stop when the job is done as asked. Better than asked is no part of it.${computer ? `\n- The computer: ${computer}. Use all of it, don't leave it idle: spread heavy work over processes for most threads, load into memory what is read again and again, and give the graphics card big array, search or model work when that is measurably faster. Others work here too, so look at what is free first. The result still has to run without that card unless the job says it is there.` : ""}`;
 
 /** What didn't work, for the next one who tries. The bar stays where it is. */
 export const another = (tried) => (tried.length ? `\n\n# Already tried, and it didn't work\n${said(tried, 1500)}\nFind another way; the same again will fail again. Never make a check easier to get there.` : "");
