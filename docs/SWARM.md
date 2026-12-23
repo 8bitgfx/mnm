@@ -380,6 +380,16 @@ The rest is our own plain code in `swarm/mnm/`, for JavaScript, TypeScript, Pyth
 - **First come, first served.** Heavy checks of all jobs wait in one line. A single test file, or `kit run --quick` for what ends within 2 minutes, doesn't stand behind whole suites. A check needs a tenth of the memory free beyond what it takes to start beside another, but after 2 minutes in line 3 GB (or 8%) is enough: with Docker open the rest never comes free. `status` says how long the line is.
 - **Small jobs stay small.** The Checker tests the promises in the review, and nobody writes hidden tests. `"smallTests": true` in `swarm.json` brings those back.
 
+### What each AI is set up with
+
+Your own skills, hooks, plugins, agent files and personal instructions stay out of a run: they are written for you, and every AI would read them again on every step. Each AI starts in its own copy of the project with settings MnM wrote for its one job. The project's own `AGENTS.md` or `CLAUDE.md` counts as before.
+
+- **Claude** gets a system prompt for its role and only the tools that role uses. Web tools go only to who researches, or whose job names the web. The conversation is shortened at 130,000 tokens, and the job stays in `.claude/job.md`, so it isn't forgotten then.
+- **Codex, OpenCode and Antigravity** get as much of this as each can do from inside a folder. Codex reads such settings only for a project you told it to trust.
+- **MCP servers you added in T3 Code** are started by T3 Code itself, for every agent. MnM can't leave them out; turn off there what you don't use.
+
+These files are one extra commit below the AI's work. Code takes it away again before the work is joined, so nothing about your computer reaches your branch. If the setup fails, the AI starts without it and the run's log says so.
+
 ### What a command should take
 
 Plain code times every command that goes through `kit run` and every check, and learns what each one takes in this project. Nobody is told anything while that holds.
