@@ -166,6 +166,15 @@ export async function inspect(root, worktree, base, message, opts) {
   return { ...c, ok: g.ok, checks, failed: bust[0]?.name ?? "", problem: bust.map((r) => `### ${r.name} failed\n${r.log}`).join("\n\n") };
 }
 
+/** Keeps what somebody had when their time was up on a branch of its own, so that the next one goes on from there. Its name, or "" when there is nothing to keep. */
+export async function keepBegun(root, worktree, base, run, name, mine) {
+  const c = await collect(root, worktree, base, `Unfinished: ${name}`, mine);
+  if (!c.changed.length || c.changed.some((f) => f.startsWith(EVIL + "/"))) return "";
+  const at = `mnm/${run}/begun-${name}`;
+  await git(root, "branch", "-f", at, c.head);
+  return at;
+}
+
 export function mergeInto(target, commit, message) {
   return locked(target, async () => {
     try {

@@ -17,7 +17,7 @@ import { blobs } from "./repo.mjs";
 import { note, runFile } from "./runs.mjs";
 import { git, sh } from "./shell.mjs";
 import * as S from "./shortlist.mjs";
-import { inTurn } from "./slots.mjs";
+import { inTurn, trafficLine } from "./slots.mjs";
 import { matches, outline, seek, squeeze } from "./squeeze.mjs";
 import { ready, use } from "./tools.mjs";
 
@@ -32,7 +32,7 @@ kit map [folder]           what each file defines
 kit same [base]            new functions that look like existing ones
 kit tests [base]           test files that reach what changed, nearest first
 kit check [base]           lint and only the tests that reach your change, as MnM checks it after you
-kit run -- <command>       waits its turn, caps runner workers, and shows only what failed; the full output is kept. --about "<words>" before the --: shows the lines that fit instead
+kit run -- <command>       waits its turn, caps runner workers, and shows only what failed; the full output is kept. --about "<words>" before the --: shows the lines that fit instead. --quick before the --: for what ends within 2 minutes, which hardly waits and is stopped after that
 kit log <id> [words]       that output again: the lines that fit these words best, or all of it
 kit docs <package> <question>  how the installed version of a library works
 kit ${S.USAGE}
@@ -40,6 +40,7 @@ kit ${S.USAGE}
 kit cite <paper>           does it exist, and was it retracted (title, DOI or arXiv id)
 kit mnm "<what happened>"   notes a problem with MnM itself: [--did "<...>"] [--expected "<...>"] [--wish]`;
 
+const QUICK = Math.max(1, Number(process.env.MNM_QUICK_MS) || 120000); // the most a --quick command may take
 const outDir = () => path.join(home(), "out");
 const root = () => git(process.cwd(), "rev-parse", "--show-toplevel");
 const say = (xs, none) => console.log(xs.length ? xs.join("\n") : none);
@@ -138,16 +139,18 @@ const COMMANDS = {
   },
 
   async run(words) {
-    const about = words[0] === "--about" ? words.splice(0, 2)[1] ?? "" : "";
+    let about = "", quick = false;
+    for (;;) if (words[0] === "--about") about = words.splice(0, 2)[1] ?? ""; else if (words[0] === "--quick") quick = !!words.shift(); else break;
     const command = asTyped(words[0] === "--" ? words.slice(1) : words);
     if (!command) throw new Error("Say what to run: kit run -- npm test");
     const capped = capCommand(command, process.cwd());
-    const light = !/[;&|]/.test(command) && command.match(/\S+\.(?:test|spec)\.\w+|\btest_\w+\.py|\w+_test\.py/g)?.length === 1; // one test file
-    const r = await inTurn(() => sh(capped.cmd, process.cwd(), { timeout: 1800000, env: capped.env }), { light });
+    const light = quick || !/[;&|]/.test(command) && command.match(/\S+\.(?:test|spec)\.\w+|\btest_\w+\.py|\w+_test\.py/g)?.length === 1; // one test file
+    const r = await inTurn(() => sh(capped.cmd, process.cwd(), { timeout: quick ? QUICK : 1800000, env: capped.env }), { light, wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
     const json = r.out.length > 3500 ? outline(r.out) : null;
     const id = keep(json ? JSON.stringify(JSON.parse(r.out), null, 1) : r.out); // one endless line can't be searched
     const short = (about && r.out.length > 1500 ? seek(r.out, about.split(/\s+/)) : json) ?? (r.ok ? squeeze(r.out, 900) : squeeze(r.out));
     console.log(`${short.trim()}\n[exit ${r.code}${short.length < r.out.length ? `; full output: kit log ${id} <words>` : ""}]`);
+    if (quick && r.late) console.log("Too long for --quick, so it was stopped. Run it without --quick.");
     saved(command, r.out.length, short.length);
     await hint(about, r.ok ? "" : short);
     process.exitCode = r.ok ? 0 : 1;

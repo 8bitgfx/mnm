@@ -107,7 +107,7 @@ export const Work = S.Struct({
 // ---- Tests and review ----
 
 export const Evil = S.Struct({ worktree: Text, summary: Text, command: Text, blocked: maybe(Text) });
-export const Ruling = talk({ wrongTests: list(S.Struct({ file: Text, test: maybe(Text), reason: Text })), broken: list(Text) });
+export const Ruling = talk({ wrongTests: list(S.Struct({ file: Text, test: maybe(Text), reason: Text })), broken: list(Text), where: maybe(list(S.Struct({ n: S.Number, files: list(Text) }))) });
 export const Review = talk({
   verdict: S.Literals(["PASS", "FIX"]),
   findings: list(S.Struct({ file: Text, line: S.Number, problem: Text, proof: Text, missing: maybe(S.Boolean) })),

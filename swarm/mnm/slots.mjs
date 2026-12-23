@@ -10,6 +10,12 @@ export const MIN_CPU_HEADROOM = 0.2; // of the CPU, which no check reserves
 export const DEFAULT_CPU_PER_CHECK = 0.4;
 export const MEM_PER_CHECK_RATIO = 0.1;
 export const MAX_MEM_PER_CHECK = 4 * 1024 ** 3;
+/**
+ * Something always holds memory: Docker or a browser can keep more than three quarters of it all day. Then the headroom above never comes, and
+ * eleven workers stood behind one place for a quarter of an hour. So whoever has waited this long, or is `light`, only needs LEAST free.
+ */
+export const PATIENCE_MS = 2 * 60000;
+export const LEAST_FREE_RATIO = 0.08, LEAST_FREE = 3 * 1024 ** 3;
 export const DEFAULT_COOLDOWN_MS = 3000; // between two starts, so that the first one's memory shows before the next is let in
 
 /** How many checks may run at once on this computer. A test suite often fills every core by itself. MNM_CHECKS overrides it. */
@@ -38,7 +44,7 @@ export function budget({ totalMem = os.totalmem(), cores = os.availableParalleli
 /** May one more check start beside `active` others? By what is reserved, never by how busy the CPU is this instant. One may always run. */
 export function canAdmit({
   active = 0, limit = most(), freeMem = os.freemem(), totalMem = os.totalmem(), cores = os.availableParallelism(), sinceLaunch = Infinity,
-  cooldown = cooldownMs(), headroom = headroomOn(), cpuBudget, memBudget, minFreeRatio = MIN_FREE_RATIO, minCpuHeadroom = MIN_CPU_HEADROOM,
+  cooldown = cooldownMs(), headroom = headroomOn(), cpuBudget, memBudget, minFreeRatio = MIN_FREE_RATIO, minCpuHeadroom = MIN_CPU_HEADROOM, waited = 0, light = false,
 } = {}) {
   if (active <= 0) return { ok: true, reason: "first" };
   if (active >= limit) return { ok: false, reason: "slots" };
@@ -46,7 +52,8 @@ export function canAdmit({
   if (headroom) {
     const b = budget({ totalMem, cores }), floor = Math.round(Math.max(0, totalMem) * minFreeRatio);
     if ((active + 1) * (cpuBudget ?? b.cpu) > 1 - minCpuHeadroom + 1e-9) return { ok: false, reason: "cpu" };
-    if (totalMem > 0 && freeMem - (active + 1) * (memBudget ?? b.mem) < floor) return { ok: false, reason: "memory" };
+    const need = light || waited >= PATIENCE_MS ? Math.min(LEAST_FREE, totalMem * LEAST_FREE_RATIO) : floor + (active + 1) * (memBudget ?? b.mem);
+    if (totalMem > 0 && freeMem < need) return { ok: false, reason: "memory" };
   }
   return { ok: true, reason: "ok" };
 }
@@ -82,14 +89,25 @@ function queue(dir) {
     return false;
   });
 }
+/** What goes on at the places on this computer: for how many minutes each has run, and how many wait. For people and agents who wonder why nothing moves. */
+export function traffic(now = Date.now()) {
+  const dir = path.join(home(), "slots"), minutes = (t) => Math.max(0, Math.floor((now - t) / 60000));
+  const names = (d) => { try { return fs.readdirSync(d); } catch { return []; } };
+  const running = names(dir).filter((f) => /^\d+$/.test(f)).flatMap((f) => { try { return alive(Number(fs.readFileSync(path.join(dir, f), "utf8"))) ? [minutes(fs.statSync(path.join(dir, f)).mtimeMs)] : []; } catch { return []; } });
+  const waiting = names(path.join(home(), "slots.queue")).filter((f) => alive(Number(f.split("-")[1]))).map((f) => minutes(Number(f.split("-")[0])));
+  return { running, waiting: waiting.length, longest: Math.max(0, ...waiting) };
+}
+/** The same in one line, or "" when nobody waits. */
+export const trafficLine = ({ running, waiting, longest } = traffic()) => (waiting ? `${waiting} waiting for a turn on this computer, the first for ${longest} min; ${running.length} running (${running.map((m) => `${m} min`).join(", ") || "just ended"})` : "");
+
 let tickets = 0;
 
 /**
  * Runs `job` once there is room for it (canAdmit) and gives its place back after. `wait` is told once that it waits. Tests look
  * more often, with MNM_SLOT_WAIT. In slots/ is one file per check, named by number and holding only a pid: older versions of MnM
  * that still run read them too. So the time of the last start, for the cooldown, is beside it in slots.last, and who waits in slots.queue/.
- * Whoever came first goes first. `light`, such as one test file, doesn't stand in line behind whole suites: it reserves half as much and
- * may take one place more than the others.
+ * Whoever came first goes first. `light`, such as one test file, doesn't stand in line behind whole suites: it reserves half as much CPU,
+ * hardly any memory, and may take one place more than the others.
  */
 export async function inTurn(job, {
   wait, every = Math.max(1, Number(process.env.MNM_SLOT_WAIT) || 1000), cooldown = cooldownMs(), headroom = headroomOn(), limit = most(),
@@ -100,6 +118,7 @@ export async function inTurn(job, {
   if (light) { limit += 1; budgets = { cpuBudget: budget().cpu / 2, ...budgets }; }
   fs.mkdirSync(dir, { recursive: true });
   if (!light) { fs.mkdirSync(line, { recursive: true }); fs.writeFileSync(path.join(line, ticket), ""); }
+  const since = now();
   let at, told = false, refused = 0;
   try {
     while (!at) {
@@ -109,7 +128,7 @@ export async function inTurn(job, {
       const last = Math.max(readLast(lastFile), now === Date.now ? newest : 0);
       const { free: freeMem, total: totalMem } = mem();
       const { ok } = canAdmit({
-        ...budgets, active: used.size, limit, freeMem, totalMem, cores: typeof cores === "function" ? cores() : cores, cooldown, headroom,
+        ...budgets, active: used.size, limit, freeMem, totalMem, cores: typeof cores === "function" ? cores() : cores, cooldown, headroom, light, waited: time - since,
         sinceLaunch: last <= 0 || last > time + 5000 ? Infinity : Math.max(0, time - last), // a time in the future: the clock was set back
       });
       if (ok && (light || queue(line)[0] === ticket)) {

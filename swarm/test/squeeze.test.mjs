@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -64,7 +64,7 @@ test("kit run waits its turn, and caps the test runner it starts", async () => {
     assert.ok(!fs.existsSync(saw) && p.exitCode === null, `it didn't wait: ${out}`);
     fs.rmSync(path.join(slots, "0"));
     assert.equal(await ended, 0, out);
-    assert.match(out, /\[exit 0/); assert.doesNotMatch(out, /wait/);
+    assert.match(out, /\[exit 0/); assert.match(out, /1 waiting for a turn on this computer[^\n]*starts by itself/);
     assert.deepEqual(JSON.parse(fs.readFileSync(saw, "utf8")), [String(p.pid), ["--test-concurrency=3"], "3", "3"]);
     assert.deepEqual(fs.readdirSync(slots), [], "its place is given back");
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
@@ -77,4 +77,16 @@ test("kit help notes that kit run waits its turn and caps runner workers", () =>
   const line = out.split("\n").find((l) => l.startsWith("kit run "));
   assert.match(line ?? "", /wait.*turn/i);
   assert.match(line ?? "", /cap.*worker/i);
+});
+
+test("kit run --quick doesn't stand in line, and is stopped when it isn't quick", () => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "mnm-kit-"))), home = path.join(dir, "home"), kit = fileURLToPath(new URL("../mnm/kit.mjs", import.meta.url));
+  fs.mkdirSync(path.join(home, "slots"), { recursive: true });
+  fs.writeFileSync(path.join(home, "slots", "0"), String(process.pid)); // somebody else's long check
+  const run = (...words) => spawnSync(process.execPath, [kit, "run", "--quick", "--", "node", "-e", ...words], { cwd: dir, encoding: "utf8", timeout: 30000, env: { ...process.env, MNM_HOME: home, MNM_CHECKS: "1", MNM_SLOT_WAIT: "10", MNM_SLOT_COOLDOWN: "0", MNM_HEADROOM: "0", MNM_QUICK_MS: "3000" } });
+  try {
+    assert.match(run("console.log(6*7)").stdout, /42[\s\S]*\[exit 0/);
+    const long = run("setTimeout(()=>{},20000)");
+    assert.equal(long.status, 1); assert.match(long.stdout, /Too long for --quick/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });

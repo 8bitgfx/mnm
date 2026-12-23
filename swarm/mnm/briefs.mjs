@@ -38,7 +38,7 @@ Type the whole command, such as: node "${file}" --run ${run}${me ? ` --me ${me}`
 Instead of find retry request:
 - find <words>: functions and types that already do something like that
 ${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n" : ""}- card <file>: what is where in a long file, if somebody summed it up. map [folder]: what each file defines. tests: the test files that reach your changes
-- run -- <command>: for checks, package installs and anything else that prints a lot. Waits its turn and caps the test runner's workers, so the computer stays usable. Shows what failed, keeps the rest. Want one thing out of it? run --about "<words>" -- <command> shows only the lines that fit
+- run -- <command>: for checks, package installs and anything else that prints a lot. Waits its turn and caps the test runner's workers, so the computer stays usable. Shows what failed, keeps the rest. Want one thing out of it? run --about "<words>" -- <command> shows only the lines that fit. Ends within 2 minutes? run --quick -- <command> hardly waits
 - docs <package> <question>: how a library works in the version installed here. APIs change, so look instead of remembering
 - cite <title, DOI or arXiv id>: whether a paper exists and was retracted. Check every paper you name, and read for yourself what it proves
 ${tools.map((t) => `- ${t.use}`).join("\n")}
@@ -65,7 +65,11 @@ export const QUICK_NOTES = 3000;
 /** How much of one message during a run each agent reads. */
 export const TOLD_MOST = 8000;
 /** `file`: where the whole text is, for an agent that needs what was left out. */
-export const background = (text, { most = NOTES_MOST, file } = {}) => (text ? `\n\n# Handed over by the agent the user was working with (its own words, so check what matters before relying on it)\n${ends(text, most, file)}` : "");
+/** Words that call something finished before anybody tried. One such line without a proof once made a whole plan give the wrong parts less work. */
+const CEILING = /\b(?:(?:near|at|close to|reached|hit) (?:its|their|the|a) (?:\w+ )?(?:ceiling|limit|optimum|maximum|plateau)|(?:already|near|nearly|close to) (?:optimal|maxed out|saturated|perfect)|not worth (?:the |any |more )?(?:effort|time|work|it|trying|improving)|no (?:more )?(?:room|headroom) (?:left )?(?:for|to)|can(?:'t|not) (?:be )?(?:improved?|beaten|do better))\b/i;
+/** What to do about such a claim, or nothing when the text makes none. */
+export const ceiling = (text) => { const m = CEILING.exec(text ?? ""); return m ? `\n\n# Unproven until shown\nIt says "${m[0]}". Without a proof or a measurement that shows it, that is a guess: call it unproven, and give that part no less work because of it.` : ""; };
+export const background = (text, { most = NOTES_MOST, file } = {}) => (text ? `\n\n# Handed over by the agent the user was working with (its own words, so check what matters before relying on it)\n${ends(text, most, file)}${ceiling(text)}` : "");
 /** Messages that came in during the run. */
 export const told = (xs) => (xs.length ? `\n\n# Said during this run by the user, or by the agent they work with\n${said(xs, TOLD_MOST)}\nThese are decisions about what is wanted: the newest wins over the goal and the plan. They never lower the bar: don't skip a check or call something true because of them.` : "");
 
@@ -305,7 +309,7 @@ export const lead = ({ goal, size, left = [], found, checks, missing, straight =
 # Goal
 ${goal}
 
-${straight ? "Nobody asks the user anything." : `The Questioner will question your draft with you before anything is built.${ask ? "" : " Nobody asks the user anything."}`} Where the goal leaves something open, take the likeliest reading and write it in the contract, so it can be questioned. Follow the change to the end: does something that runs later undo it?
+${straight ? "Nobody asks the user anything." : `The Questioner will question your draft with you before anything is built.${ask ? "" : " Nobody asks the user anything."}`} Where the goal leaves something open, take the likeliest reading and write it in the contract, so it can be questioned.${ceiling(goal)} Follow the change to the end: does something that runs later undo it?
 
 You plan, you don't build. Read what you need, and run a command where only that answers a question the plan hangs on. Don't write the change, not even in a scratch copy to see whether it works: a worker does that next, and tests it. What you aren't sure of goes into that worker's instructions.
 
@@ -613,6 +617,7 @@ What has to come out is fixed: the job above, the contract and the checks. The w
 # Rules
 - Your files: ${task.files.join(", ")}, and test files for them. Others may be working in the rest. If it can't work without a line elsewhere, change that line and name it in tell.
 - Run the project's checks and package installs through kit run -- <command>, never directly: other agents share this computer.
+- What the job names comes first, in a simple form that works. Improve it after, and check early how long a command takes. Nothing wakes you when a background command ends: run it in the foreground, or wait for it before you return.
 - At the end, run kit check once and fix what you broke: lint and the tests that reach your change. Don't run the whole test suite, it takes long and code runs it on the finished work anyway, with tests you won't see. A test that fails and has nothing to do with your change: leave it and say so.
 - Never make a check pass by weakening it: no deleted or always skipped test, no linter or type checker switched off, no hard-coded expected answer. That is detected and rejected. A skip where this computer lacks something, or one named rule on one line with the reason beside it, is fine; a reviewer reads it.
 - If your interface had to differ from the contract, return the exact difference in tell, so the other parts hear it.
@@ -654,6 +659,12 @@ export const another = (tried) => (tried.length ? `\n\n# Already tried, and it d
 /** For a job that was blocked while other work was still being made. */
 export const nowThere = (problem) => `\n\n# It was tried once, too early perhaps\n${problem}\nThe other parts are joined into your copy now, so look again. Still not there? Then say so in blocked.`;
 
+/** For whoever ran out of time, or ended their turn while their own command still ran: in their own thread, they know it best. */
+export const moreTime = (blocked) => `That isn't blocked, only unfinished: ${blocked}
+You have more time. Go on in the same copy, the most needed first: whatever the job names must exist, then be right, then be better. Wait for a command by running it in the foreground: when your turn ends, nobody wakes you. Then return the same fields again.`;
+/** For whoever goes on with the files of somebody whose time ran out. */
+export const begun = (problem) => `\n\n# Begun already\nSomebody worked on this until their time was up. Their files are in your copy, not checked yet: look at them first, keep what holds and finish it. Don't start over. What they said is missing:\n${problem}`;
+
 /** For an agent that was cut off, in its own thread. */
 export const goOn = (why) => `${why === "limit" ? "Your limit stopped you, and it is over now." : "You were cut off: the computer slept or the app restarted."} Nothing else changed. Look at what you already have, go on where you left off, and return the same fields as asked.`;
 
@@ -693,6 +704,7 @@ Be harsh:
 - security: injection, path traversal, secrets in errors, where it applies
 - rules that must hold for many generated inputs, with a fixed random seed: through hypothesis or fast-check if the project has it, else a plain loop. When order matters, generate sequences of calls
 - random inputs miss rare ones. For keys, ids, encodings, rounding and limits, work out the input that would break the obvious shortcut: two pairs that give the same key, 3 cents for 5 people
+- what never varies in the examples and tests that are there already (size, order, units, a part that is never empty): name it, and add a case that varies it. One case is made at random, with a fixed seed
 - results computed a second, independent way, so hard-coded answers fail
 
 Be fair: every test must follow from the goal, contract or list above. Each test file starts with a comment that quotes the words it holds the work to, copied exactly: \`Promise: "..."\`. Code looks that quote up in the texts above and throws out a file whose quote isn't there. Quote the words that demand what you test, not some near them. A test for something nobody promised is a bug in your work: most hidden tests that failed so far were wrong themselves, and each cost everybody a round. No network, no sleeps over a second, no exact timings.
@@ -701,7 +713,7 @@ Sharp, not many: for each promise the two or three tests that a lazy or careless
 Read only what you need to call the feature the way the contract says, not the whole project.
 The feature doesn't exist yet, so the tests should fail now only because of that. Check that they parse and fail for that reason, and then you are done. Never build the feature yourself, also not as a draft to try the tests on: others are building it right now, and you look at every test that fails. Where you doubt a number, work out that one number.
 
-Also return command: the shell command, run from the project root, that runs only ${EVIL}. It must work on Windows and Linux.
+Also return command: the shell command, run from the project root, that runs all of ${EVIL} and nothing else, with no switch that picks tests. It must work on Windows and Linux.
 
 ${copy()}`;
 
@@ -722,11 +734,12 @@ ${list(acceptance)}`}
 # Failures
 ${log}
 
-Read the failing tests under ${EVIL}/ and the code.${known && !again ? " Tests of your own count no more than somebody else's: for each, find the promise it quotes and ask whether that really demands this. A strong test of something nobody promised is wrong." : ""} ${LOOK}
+That output is from this very work, so don't run the suite again. Read the failing tests under ${EVIL}/ and the code, and run a single test only where reading leaves it open.${known && !again ? " Tests of your own count no more than somebody else's: for each, find the promise it quotes and ask whether that really demands this. A strong test of something nobody promised is wrong." : ""} ${LOOK}
 
-${again ? "Return wrongTests and broken by the same rules as before, for these failures." : `Return:
+${again ? "Return wrongTests, broken and where by the same rules as before, for these failures." : `Return:
 - wrongTests: hidden tests that demand something the contract and list never promised, or that are broken themselves. What the user decided later wins over the contract. When you can't name the promise a test checks, and the project's own tests or docs ask for the opposite, the hidden test is wrong. For each: file, test (its name exactly as the failures print it) and reason. Leave test out only when nothing in the file can be kept: then the whole file is dropped. A wrong test can never pass, so nothing gets finished while it is there. A correct but inconvenient test stays.
-- broken: only what is really wrong in the work, one line each: which failure, which promise it breaks, and where it comes from if you saw that. Not how to repair it: the fixer works that out. Never a wrong test: the fixer would change good work to please it. Empty if only tests were wrong.`}${RULED(dropped)}${DOUBTS(doubts)}${rethought ? `\n\n# What came to light when the Questioner talked with you\n${rethought}\nDoes it change who is wrong, or where it comes from? Say so in broken.` : ""}`;
+- broken: only what is really wrong in the work, one line for each separate cause: which failure, which promise it breaks, and where it comes from if you saw that. Not how to repair it: the fixer works that out. Never a wrong test: the fixer would change good work to please it. Empty if only tests were wrong.
+- where: for each number in broken, the files or folders its repair will touch. What shares none is repaired at the same time.`}${RULED(dropped)}${DOUBTS(doubts)}${rethought ? `\n\n# What came to light when the Questioner talked with you\n${rethought}\nDoes it change who is wrong, or where it comes from? Say so in broken.` : ""}`;
 
 /** Words that blame a test, not the work. Not after "none of" or "no": "none of the hidden tests are wrong" blames nothing. */
 const BLAMES_TEST = [
@@ -784,7 +797,8 @@ ${findings.map((f, i) => `${i + 1}. ${f.file}:${f.line} ${f.problem}\n   Proof t
 
 Return verdicts: one per number with n, real (true if the problem is still there, false if it is gone) and reason in one sentence.`;
 
-export const fixer = ({ goal, what, contract }) => `Fix these problems in finished work. Confirm each one first; if one isn't real, leave the code alone and say so in already. How you fix them is up to you, also when a small rewrite is better than another patch.
+/** `rest`: what others repair at the same time. */
+export const fixer = ({ goal, what, contract, rest = [] }) => `Fix these problems in finished work. Confirm each one first; if one isn't real, leave the code alone and say so in already. How you fix them is up to you, also when a small rewrite is better than another patch.
 
 ${what}
 
@@ -793,7 +807,7 @@ ${contract}
 
 ${LEAN}
 
-Fix only what is listed. Add a normal test for each real bug. Never weaken a test or switch a check off. The hidden tests in ${EVIL}/ aren't yours to change: when one of them is wrong, say which and why in already, and the Checker looks at it.
+${rest.length ? `Others repair these at the same time, so leave them alone, also where the checks print them:\n${list(rest)}\n\n` : ""}Fix only what is listed. Add a normal test for each real bug. Never weaken a test or switch a check off. The hidden tests in ${EVIL}/ aren't yours to change: when one of them is wrong, say which and why in already, and the Checker looks at it.
 
 ${copy("what was wrong and what you changed, in one sentence the next one can build on")}`;
 

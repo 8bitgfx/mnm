@@ -5,8 +5,9 @@ import crypto from "node:crypto";
 import { capCommand } from "./cap.mjs";
 import { home } from "./config.mjs";
 import { parseJson, readText, sweep } from "./files.mjs";
-import { near as reaching, where } from "./narrow.mjs";
+import { exactly, filesOf, near as reaching, where } from "./narrow.mjs";
 import { git, sh } from "./shell.mjs";
+import { just, runsAll, without } from "./hidden.mjs";
 import { inTurn } from "./slots.mjs";
 import { squeeze } from "./squeeze.mjs";
 import { venvOf } from "./venv.mjs";
@@ -181,13 +182,16 @@ export function problems(out, dir = "") {
 
 // ---- Running the checks ----
 
+const EVIL = "tests/evil"; // where the hidden tests live
+
 /**
  * The project's own pytest would collect the hidden tests too, and they run by themselves right after. So it leaves them
- * out, but only when that other command surely runs the whole folder. Together they still run every test.
+ * out, but only when that other command surely runs the whole folder. Together they still run every test. Other runners have no
+ * switch for that which leaves the project's own settings alone, so there the folder is out of the way while they run (`aside`).
  */
-export function apart(checks, extra, folder = "tests/evil") {
-  const all = extra.some((c) => new RegExp(`^(python3? -m )?pytest( -q| -v| --tb=\\w+)* (\\./)?${folder}/?( -q| -v| --tb=\\w+)*$`).test(c.cmd.trim()));
-  return all ? checks.map((c) => (/^python -m pytest -q$/.test(c.cmd) ? { ...c, cmd: `${c.cmd} --ignore=${folder}`, whole: c.cmd } : c)) : checks;
+export function apart(checks, extra, dir = "", folder = EVIL) {
+  if (!extra.some((c) => runsAll(c.cmd, folder, dir))) return checks;
+  return checks.map((c) => (/^python -m pytest -q$/.test(c.cmd) ? { ...c, cmd: `${c.cmd} --ignore=${folder}`, whole: c.cmd } : c.name === "test" ? { ...c, aside: folder } : c));
 }
 
 /** How many tests were skipped, as the usual runners say at the end: "3 skipped", "skipped=3", "# skipped 3". */
@@ -322,7 +326,7 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
   if (broke) return { ok: false, results: [broke] };
   const gone = only ? [] : expect.filter((n) => !all.some((c) => c.name === n));
   const results = gone.map((name) => ({ name, ok: false, log: `The project had a "${name}" check before this work, and now it is gone. Bring it back.` }));
-  const queue = [...apart(checks, extra), ...extra].filter((c) => !passed.includes(c.cmd)).sort((a, b) => (b.name === first) - (a.name === first));
+  const queue = [...apart(checks, extra, dir), ...extra].filter((c) => !passed.includes(c.cmd)).sort((a, b) => (b.name === first) - (a.name === first));
   const states = queue.map((c) => ({ name: c.name, state: "wait" }));
   const now = (i, more) => { states[i] = { ...states[i], ...more }; tell?.(states.map((s) => ({ ...s }))); };
   const done = Array.from({ length: queue.length });
@@ -341,16 +345,24 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
         return sh(capped.cmd, dir, { timeout, most, hear, env: capped.env });
       }, { wait: () => now(i, { state: "wait" }) });
     };
-    const alone = async (names) => { const few = names?.length ? await where(dir, c.cmd, names).catch(() => null) : null; return few && run(few); };
-    let r = cached ? { ok: true, out: "" } : null, part = Boolean(some), flaky = [];
-    if (!r && own) {
-      const again = await alone(last[c.name]);
-      if (again && !again.ok && !cut(again, failing(again.out, dir)) && failing(again.out, dir).length) { r = again; part = true; }
+    const harsh = c.name === "harsh tests" && runsAll(c.cmd, EVIL, dir);
+    const these = async (names) => (own ? exactly(dir, c.cmd, names) ?? where(dir, c.cmd, names)
+      : (/\bpytest /.test(c.cmd) && exactly(dir, "python -m pytest -q", names)) || just(c.cmd, (await filesOf(dir, names))?.filter((f) => f.startsWith(`${EVIL}/`))));
+    const alone = async (names) => { const few = names?.length ? await these(names).catch(() => null) : null; return few && run(few); };
+    let r = cached ? { ok: true, out: "" } : null, part = Boolean(some), flaky = [], moved = false;
+    if (!r && (own || harsh)) {
+      // What was ruled wrong meanwhile says nothing any more: if only that still fails, everything has to run.
+      const again = await alone(last[c.name]?.filter((n) => !ruled(n, wrong))), still = again && !again.ok ? failing(again.out, dir) : [];
+      if (still.some((n) => !ruled(n, wrong)) && !cut(again, still)) { r = again; part = true; }
+    }
+    if (!r && c.aside && !some) {
+      const own = await without(dir, c.aside, () => run(cmd));
+      if (own && (own.ok ? tally(own.out)?.passed : failing(own.out, dir).length)) { r = own; moved = true; } // else it found no other tests, or nobody can tell
     }
     r ??= await run(cmd);
     if (c.whole && r.code === 5) r = await run(c.whole); // pytest found no other tests
     if (!r.ok && /No module named ruff\b/.test(r.out)) { const ours = await use("ruff", ["check", "."], dir); if (!ours.missing) r = ours; } // not installed here, and MnM has it
-    if (!r.ok || !past.hit) past.keep(r.ok);
+    if (!r.ok || (!past.hit && !moved)) past.keep(r.ok); // without the hidden tests it is no proof about these files
     if (own && !r.ok) {
       const named = failing(r.out, dir), fresh = named.filter((n) => !known[c.name]?.includes(n));
       const again = fresh.length && !cut(r, named) && !(c.name in known && !known[c.name]) ? await alone(fresh) : null;
@@ -372,7 +384,10 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
   const alone = queue.map((c, i) => (c.name === first || c.name === "build" ? i : -1)).filter((i) => i >= 0);
   let go = true;
   for (const i of alone) if (!(await one(i)) && queue[i].name === first) { go = false; break; } // if the last failure is still there, the rest can wait
-  if (go) await Promise.all(queue.map((_, i) => (alone.includes(i) ? null : one(i))));
+  // The folder of the hidden tests can only be out of the way once nobody else reads it.
+  const late = queue.map((c, i) => (c.aside && !alone.includes(i) ? i : -1)).filter((i) => i >= 0);
+  if (go) await Promise.all(queue.map((_, i) => (alone.includes(i) || late.includes(i) ? null : one(i))));
+  if (go) for (const i of late) await one(i);
   results.push(...done.filter(Boolean));
   return { ok: results.every((r) => r.ok || r.known), results };
 }

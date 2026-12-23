@@ -12,7 +12,7 @@ process.env.MNM_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-slots-"));
 process.env.MNM_CHECKS = "2";
 delete process.env.MNM_HEADROOM; // shard.mjs may switch these off for the other tests; here the real defaults count
 delete process.env.MNM_SLOT_COOLDOWN;
-const { budget, canAdmit, cooldownMs, headroomOn, inTurn, most } = await import("../mnm/slots.mjs");
+const { budget, canAdmit, cooldownMs, headroomOn, inTurn, most, PATIENCE_MS, traffic, trafficLine } = await import("../mnm/slots.mjs");
 
 const GB = 1024 ** 3, dir = path.join(process.env.MNM_HOME, "slots"), lastFile = path.join(process.env.MNM_HOME, "slots.last");
 const plenty = { mem: () => ({ free: 60 * GB, total: 64 * GB }), cores: 16, every: 5 };
@@ -158,5 +158,25 @@ test("whoever waits longest goes next, one test file doesn't stand in line, and 
   await first.end();
   await Promise.all(rest);
   assert.deepEqual([order, fs.readdirSync(line)], [[0, 1, 2], []]);
+  idle();
+});
+
+test("memory that is taken all day holds nobody up for ever, and small things not at all", async () => {
+  const at = (free, more) => canAdmit({ active: 1, limit: 2, freeMem: free * GB, totalMem: 34 * GB, cores: 28, sinceLaunch: Infinity, ...more }).ok;
+  assert.deepEqual([at(3.8), at(3.8, { waited: PATIENCE_MS - 1 }), at(3.8, { waited: PATIENCE_MS }), at(3.8, { light: true })], [false, false, true, true]);
+  assert.deepEqual([at(2, { waited: 10 * PATIENCE_MS }), at(2, { light: true })], [false, false], "never into the last of it");
+  assert.equal(at(60, { active: 2, waited: 10 * PATIENCE_MS }), false, "and never more at once than the limit");
+
+  let clock = 1_000_000, told;
+  const opts = { ...plenty, cooldown: 0, now: () => clock, mem: () => ({ free: 3.8 * GB, total: 34 * GB }) }, waits = new Promise((r) => { told = r; }), first = held(opts);
+  await first.in;
+  const second = inTurn(async () => "ran", { ...opts, wait: told });
+  await waits;
+  assert.match(trafficLine(), /^1 waiting for a turn on this computer, the first for 0 min; 1 running/);
+  assert.deepEqual(traffic(Date.now() + 5 * 60000), { running: [5], waiting: 1, longest: 5 });
+  clock += PATIENCE_MS;
+  assert.equal(await second, "ran"); // while the first still runs
+  await first.end();
+  assert.equal(trafficLine(), "");
   idle();
 });

@@ -20,6 +20,7 @@ import { archiveCandidates, beats, nearMiss, reached, score, show } from "./mnm/
 import { survivors } from "./mnm/mutate.mjs";
 import * as N from "./mnm/notes.mjs";
 import * as P from "./mnm/persist.mjs";
+import { groups, onlyUnfinished } from "./mnm/unfinished.mjs";
 import { clip, contractOf, count, place, runName, short, slug, together } from "./mnm/plan.mjs";
 import { awake } from "./mnm/local.mjs";
 import { pause, readModels } from "./mnm/providers.mjs";
@@ -234,7 +235,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const handedOver = Effect.fn(function* (name, turn, returns, see) {
     if (turn.outcome === "done" || !turn.thread?.threadId || !OUT_OF_TIME.test(turn.reason)) return turn;
     const rest = yield* turnOf(`${name} so far`, turn.m, { thread: turn.thread, brief: B.handOver, returns, timeout: "5 minutes" }, see);
-    return rest.outcome === "done" ? rest : turn;
+    return rest.outcome === "done" ? { ...rest, late: true } : turn;
   });
 
   /** How a lone agent's turn is handed over or taken over: it thinks aloud as `who`. */
@@ -492,8 +493,9 @@ const swarm = Effect.fn(function* (payload, run) {
   /**
    * One writing job: agent works in its own copy, code checks it, one retry, then a stronger model. `early`: other work is
    * still coming that it may be waiting for, so a blocked one comes back at once instead of going to a second model on the same files.
+   * Whoever only ran out of time goes on once in their own thread, and what they had by then is where the next one starts (`begun`, a branch).
    */
-  const job = Effect.fn(function* (name, { lane = "council", brief, wide = brief, target, difficulty, wanted, label, files = [], checks = {}, tell, from = [], early = false, weigh }) {
+  const job = Effect.fn(function* (name, { lane = "council", brief, wide = brief, target, difficulty, wanted, label, files = [], checks = {}, tell, from = [], early = false, weigh, begun = "" }) {
     /** Checks what the agent made and merges it when it is fine. `dead` means that asking the same agent again is no use. */
     const accept = async (turn, first, known) => {
       if (turn.outcome !== "done") return { ok: false, problem: turn.reason, dead: true };
@@ -535,7 +537,7 @@ const swarm = Effect.fn(function* (payload, run) {
       return out;
     };
 
-    let problem = "", tried = [], fair = [];
+    let problem = "", tried = [], fair = [], base = begun;
     for (const [round, level] of [difficulty, "hard"].entries()) {
       const route = routeWorker(level, files, round);
       // After a failure only what the job hangs on still counts: strength decides then, not price or speed.
@@ -568,30 +570,33 @@ const swarm = Effect.fn(function* (payload, run) {
           preloaded: round === 0 ? loadTargets(target.dir, files) : [],
         };
       });
-      const before = round && problem ? B.failed(problem) : "";
+      const before = round && problem ? (base ? B.begun(problem) : B.failed(problem)) : "", start_ = base || target.branch;
       // Whoever takes over after a failure gets the whole contract: what was left out may have been what was missing.
       const full = (round ? wide : brief) + B.targetFiles(preloaded) + B.gate(cmds) + B.exists(near) + standing("work", `${name} ${round}`, "Worker") + cards + B.notebook(book) + B.shelf(titles) + B.news(news) + B.told(heard) + before;
       const see = (anew) => ({
-        role: usedRole, label, anew, from: target.branch, pick: { difficulty: level, need: route.need, weigh: needs, ...(route.effort && { effort: route.effort }) },
+        role: usedRole, label, anew, from: start_, pick: { difficulty: level, need: route.need, weigh: needs, ...(route.effort && { effort: route.effort }) },
         mark: (by, step, thread, plain) => log({ ...event, model: by.id, step, thread, state: "working", text: "", plain: `${label}: ${plain}` }),
       });
       let turn = yield* turnOf(`${name} ${round}`, m, {
-        project: home, model: m.model, title: label, returns: Shape.Work, timeout: "45 minutes", brief: full, workspace: copyOf(target.branch),
+        project: home, model: m.model, title: label, returns: Shape.Work, timeout: "45 minutes", brief: full, workspace: copyOf(start_),
       }, see(full));
       turn = yield* handedOver(`${name} ${round}`, turn, Shape.Work, see(full));
       let failed = "";
       const known = yield* brokenBefore; // what was broken before this run is no builder's fault
-      for (let n = 0; n < 3; n++) {
+      for (let n = 0, more = 0; ; n++) { // `more`: the turn that only gave more time is no repair
         m = turn.m; // another model may have taken over
         tried = [...tried, m.id];
         event = { ...event, model: m.id };
         const seen = yield* code(`check ${name} ${round}.${n}`, async () => {
           const r = await accept(turn, failed, known);
-          const last = n === 2 || (n === 1 && !r.conflict), over = r.ok || r.dead || last; // good work that only has to be joined gets one more turn
+          const k = n - more, last = k === 2 || (k === 1 && !r.conflict);
+          const stopped = !r.ok && turn.outcome === "done" && onlyUnfinished(turn.value.blocked, turn.late), goOn = stopped && !more;
+          const over = r.ok || (r.dead && !goOn) || (last && !goOn); // good work that only has to be joined gets one more turn
           const seconds = Math.round((Date.now() - t0) / 1000);
           // Running out of quota or being cut off says nothing about how good the model is.
           const cut = turn.outcome !== "done" && !!P.cause({ reason: turn.reason });
-          const waits = early && turn.outcome === "done" && !!turn.value.blocked;
+          const kept = over && stopped ? await R.keepBegun(root, turn.value.worktree, target.branch, id, `${slug(name).slice(0, 28)}-${keyOf(id, name)}`, start.trees).catch(() => "") : "";
+          const waits = early && !stopped && turn.outcome === "done" && !!turn.value.blocked;
           if (over && !cut && !r.conflict && !waits) recordJob({ model: m.id, role: "worker", difficulty: level, ok: r.ok, seconds });
           if (r.ok) await learn(turn.value, book, m.id);
           if (r.ok && r.head) jot({ ...E.work({ label, said: turn.value.summary, head: r.head, checks: r.checks, changed: r.changed, seconds, brief: brief.split("\n\n# ")[0] }), model: m.id, from: [planned, ...from] });
@@ -600,10 +605,10 @@ const swarm = Effect.fn(function* (payload, run) {
             text: r.ok ? (r.head ? turn.value.summary : `Nothing to change: ${clip(turn.value.already)}`) : clip(r.problem, 1500), seconds, thread: turn.thread?.threadId,
             ...(!r.ok && !over && { step: `${name} ${round} again${n ? ` ${n + 1}` : ""}` }),
             plain: r.ok ? turn.value.summary
-              : over ? `${label}: this try did not work out.` : `${label}: the checks found a problem, so it is being fixed.`,
+              : over ? `${label}: this try did not work out.` : goOn ? `${label}: not finished yet, so it gets more time.` : `${label}: the checks found a problem, so it is being fixed.`,
           });
           return {
-            ok: r.ok, dead: over, waits, failed: r.failed ?? "", problem: r.problem ?? "", ...(r.idle && { idle: r.idle }),
+            ok: r.ok, dead: over, waits, failed: r.failed ?? "", problem: r.problem ?? "", ...(goOn && { goOn }), ...(kept && { kept }), ...(r.idle && { idle: r.idle }),
             beside: files.length && r.ok ? (r.changed ?? []).filter((f) => !isTest(f) && !files.some((x) => f === x || f.startsWith(x.replace(/[\\/]?\**$/, "/")))) : [],
             fair: over && !r.ok && !r.conflict && turn.outcome === "done" && !turn.value.blocked,
           };
@@ -613,8 +618,12 @@ const swarm = Effect.fn(function* (payload, run) {
         if (seen.fair) fair = [...fair, m.id];
         if (seen.ok) return { ok: true, label, problem: "", ...(seen.idle && { idle: seen.idle }), ...(seen.beside?.length && { beside: seen.beside }), ...(turn.value.already && { already: turn.value.already }), said: turn.value.already ?? turn.value.summary };
         if (seen.waits) return { ok: false, label, problem, early: true };
-        if (seen.dead || n === 2) break;
-        turn = yield* turnOf(`${name} ${round} again${n ? ` ${n + 1}` : ""}`, m, { thread: turn.thread, brief: B.retry(problem), returns: Shape.Work, timeout: "30 minutes" }, see(full + B.failed(problem)));
+        if (seen.kept) base = seen.kept;
+        if (seen.dead) break;
+        if (seen.goOn) more++;
+        const next = `${name} ${round} again${n ? ` ${n + 1}` : ""}`, how = see(full + B.failed(problem));
+        turn = yield* turnOf(next, m, { thread: turn.thread, brief: seen.goOn ? B.moreTime(turn.value.blocked) : B.retry(problem), returns: Shape.Work, timeout: seen.goOn ? "45 minutes" : "30 minutes" }, how);
+        turn = yield* handedOver(next, turn, Shape.Work, how);
       }
     }
     // A dead end only when nobody could do it: what one model fails, the next often solves.
@@ -624,7 +633,7 @@ const swarm = Effect.fn(function* (payload, run) {
         full: `${label}\n\n${problem}`, end: "failed", from: [planned, ...from],
       }, await R.blobs(target.dir)));
     }
-    return { ok: false, label, problem };
+    return { ok: false, label, problem, ...(base && { begun: base }) };
   });
 
   // ===== 1. Questions: the Questioner questions the job, and the Dispatcher sizes it. The council drafts the plan meanwhile =====
@@ -961,6 +970,7 @@ const swarm = Effect.fn(function* (payload, run) {
   yield* phase("build", `Building ${count(lanes.length, "part")}${hidden ? ", while the Checker writes hidden tests" : ""}.`, {});
   // ===== 4. Join: put the parts together. It doesn't wait for the hidden tests =====
 
+  let written = !hidden; // nobody is writing hidden tests any more
   /** Returns every part's results, and what is still missing after another try. */
   const assemble = Effect.gen(function* () {
     const built = yield* all(lanes.map((l) => Effect.gen(function* () {
@@ -980,26 +990,35 @@ const swarm = Effect.fn(function* (payload, run) {
 
     // What failed inside its part gets one more try on the joined work, by someone who knows what went wrong. Two who said
     // it is impossible are believed, one who may only have been early is not. The parts go side by side; inside one, a job may need the one before it.
-    const lost = built.flatMap((b, i) => b.results.filter((r) => !r.ok).map((r) => ({ ...r, l: lanes[i] }))).map((r, i) => ({ ...r, again: i < ROUNDS * 2 && (r.early || !r.problem.startsWith("Blocked:")) }));
+    const lost = built.flatMap((b, i) => b.results.filter((r) => !r.ok).map((r) => ({ ...r, l: lanes[i] }))).map((r, i) => ({ ...r, again: i < ROUNDS * 2 && (r.early || !!r.begun || !r.problem.startsWith("Blocked:")) }));
+    // Once the hidden tests are there, testing needn't wait for what failed: `owed`. Before that, or with nothing built, there is nothing to test meanwhile.
+    const testable = lost.length > 0 && (yield* code("ready to test", async () => written && built.some((b) => b.results.some((x) => x.ok))));
+    const later = (r) => testable && r.again && !r.early;
+    const { gaps: open, done: tried } = yield* finish(lost.filter((r) => !later(r)), main);
+    gaps.push(...open);
+    const done = [...built.flatMap((b) => b.results), ...tried];
+    return { gaps, owed: lost.filter(later), idle: done.filter((r) => r.idle), beside: done.filter((r) => r.beside) };
+  });
+  /** Another try for jobs that came to nothing, on `target`. The parts go side by side; inside one, a job may need the one before it. */
+  const finish = Effect.fn(function* (lost, target) {
     const tried = yield* Effect.all(lanes.map((l) => Effect.gen(function* () {
       const out = [];
       for (const r of lost.filter((x) => x.l === l)) {
         const task = split[l.id].find((t) => t.id === r.id);
         out.push(r.again ? yield* job(`${l.id} finish ${slug(r.id ?? "part")}`, {
-          lane: l.id, label: r.label, files: task?.files ?? [], difficulty: "hard", target: main,
-          brief: B.worker({ goal, contract: { text: contract, rest: [] }, way, task: task ?? { instructions: l.goal, files: ["what this part needs"] } }) + (r.early ? B.nowThere(clip(r.problem, 1500)) : B.another([clip(r.problem, 1500)])),
+          lane: l.id, label: r.label, files: task?.files ?? [], difficulty: "hard", target, begun: r.begun,
+          brief: B.worker({ goal, contract: { text: contract, rest: [] }, way, task: task ?? { instructions: l.goal, files: ["what this part needs"] } }) + (r.early ? B.nowThere(clip(r.problem, 1500)) : r.begun ? B.begun(clip(r.problem, 1500)) : B.another([clip(r.problem, 1500)])),
         }) : r);
       }
       return out;
     })), { concurrency: config.workers });
-    for (const r of tried.flat()) if (!r.ok) gaps.push(`${r.label}: ${clip(r.problem)}`);
-    const done = [...built.flatMap((b) => b.results), ...tried.flat()];
-    return { gaps, idle: done.filter((r) => r.idle), beside: done.filter((r) => r.beside) };
+    const done = tried.flat();
+    return { done, gaps: done.filter((r) => !r.ok).map((r) => `${r.label}: ${clip(r.problem)}${r.begun ? ` What there is of it is on the branch ${r.begun}.` : ""}`) };
   });
   // Not from the work itself: that grows meanwhile, and the hidden tests are written without it.
   const startRef = hidden ? yield* code("branch start", () => R.mark(root, id, start.base)) : null;
   const [evil, safe] = yield* Effect.all([
-    hidden ? breaking(startRef) : Effect.succeed({ ok: false, off: true }),
+    hidden ? breaking(startRef).pipe(Effect.tap(() => Effect.sync(() => { written = true; }))) : Effect.succeed({ ok: false, off: true }),
     assemble,
     size === "small" || straight ? Effect.void : reading,
   ], { concurrency: 3 });
@@ -1074,7 +1093,7 @@ const swarm = Effect.fn(function* (payload, run) {
     let stopReason = "", asked = false, rethought = "", ruled = false;
     for (let n = 1; !g.ok && n <= ROUNDS && !stopReason; n++) {
       const brief = B.judge({ goal, contract, acceptance, log: g.problem, branch: main.branch, dropped, doubts, rethought, known: !!checker?.thread, again: ruled });
-      const j = yield* checks(`judge ${name}${n}`, brief, Shape.Ruling, { redo: B.judgeAgain });
+      const j = yield* checks(`judge ${name}${n}`, brief, Shape.Ruling, { redo: B.judgeAgain, timeout: "20 minutes" });
       if (!j.value) break;
       ruled = true;
       const wrong = j.value.wrongTests.filter((w) => w.file.startsWith(R.EVIL + "/"));
@@ -1082,20 +1101,19 @@ const swarm = Effect.fn(function* (payload, run) {
       yield* code(`note judge ${name}${n}`, async () =>
         wrong.forEach((w) => jot({ kind: "decision", text: `Dropped the hidden test ${w.file}${w.test ? ` ${w.test}` : ""}`, why: w.reason, by: "the Checker" })));
       const { broken } = j.value;
-      let fix = null;
-      if (broken.length) {
-        fix = yield* job(`repair ${name}${n}`, {
-          label: "Fix failing checks", difficulty: "medium", target: main,
-          brief: B.fixer({ goal, contract, what: `${broken.map((x) => `- ${x}`).join("\n")}${rethought ? `\n\n# What came to light about the repairs so far\n${rethought}` : ""}\n\n# What the checks printed\n${g.problem}` }) + B.another(tried),
-          checks: { skip: ["test"] }, // they fail for now, and the next gate runs them in a minute
-        });
-      }
-      if (fix?.already) doubts.push(clip(fix.already, 800));
+      // What shares no file is repaired at the same time, each by somebody of their own.
+      const parts = groups(broken, j.value.where, config.workers), many = parts.length > 1;
+      const fixes = yield* all(parts.map((part, i) => job(`repair ${name}${n}${many ? ` ${i + 1}` : ""}`, {
+        label: many ? `Fix failing checks, ${i + 1} of ${parts.length}` : "Fix failing checks", difficulty: "medium", target: main,
+        brief: B.fixer({ goal, contract, rest: broken.filter((x) => !part.includes(x)), what: `${part.map((x) => `- ${x}`).join("\n")}${rethought ? `\n\n# What came to light about the repairs so far\n${rethought}` : ""}\n\n# What the checks printed\n${g.problem}` }) + B.another(tried),
+        checks: { skip: ["test"] }, // they fail for now, and the next gate runs them in a minute
+      })));
+      for (const f of fixes) if (f.already) doubts.push(clip(f.already, 800));
       const before = g;
-      g = yield* gate(`${name}${n}`, !fix && wrong.length && wrong.every((w) => w.test) ? before : null);
+      g = yield* gate(`${name}${n}`, !fixes.length && wrong.length && wrong.every((w) => w.test) ? before : null);
       history.push(snapshot(g));
       const sameFail = g.same === before.same;
-      if (fix) tried.push(`${clip(fix.ok ? fix.said : `Nothing usable came back: ${fix.problem}`, 500)} Afterwards ${sameFail ? "the same things failed" : "this failed"}: ${g.results.filter((r) => r.endsWith(": failed")).join(", ")}`);
+      if (fixes.length) tried.push(`${fixes.map((f) => clip(f.ok ? f.said : `Nothing usable came back: ${f.problem}`, 500)).join(" ")} Afterwards ${sameFail ? "the same things failed" : "this failed"}: ${g.results.filter((r) => r.endsWith(": failed")).join(", ")}`);
       const loop = !g.ok && detectLoop(history);
       if (loop && loop.stop) stopReason = loop.reason;
       if (!g.ok && !asked && n < ROUNDS && (stopReason || n === 2)) {
@@ -1109,7 +1127,22 @@ const swarm = Effect.fn(function* (payload, run) {
   });
   yield* title(`Testing: ${clip(plan.summary, 100)}`);
   yield* phase("test", "Running every check on the finished work.");
-  let g = yield* passing("build");
+  /**
+   * What failed in its part isn't waited for: it gets its next try while the rest is tested, on a branch of its own, because the work must not change
+   * under the checks. Then it joins, and the checks go again: what failed first, and all of them once that passes.
+   */
+  const early = !safe.owed.length ? null : yield* Effect.gen(function* () {
+    const side = yield* code("branch finish", () => R.branch(root, id, "finish", main.branch));
+    const [first, more] = yield* Effect.all([gate("build early"), finish(safe.owed, side)], { concurrency: 2 });
+    idle.push(...more.done.filter((r) => r.idle));
+    beside.push(...more.done.filter((r) => r.beside));
+    unfinished.push(...more.gaps);
+    if (!more.done.some((r) => r.ok && !r.idle)) return first;
+    const m = yield* code("join finish", () => R.mergeInto(main.dir, side.branch, "Merge: what was finished later"));
+    if (!m.ok) unfinished.push(`What was finished later could not be joined, and is on the branch ${side.branch}: ${clip(m.problem)}`);
+    return m.ok ? null : first;
+  });
+  let g = yield* passing("build", early);
 
   // ===== 6. Beat the score, for a goal with a number: the ruler is built and tested, so several agents try. Code decides who won =====
 

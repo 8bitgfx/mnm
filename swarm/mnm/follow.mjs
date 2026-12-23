@@ -7,6 +7,7 @@ import { short } from "./plan.mjs";
 import { runFile, runsDir } from "./runs.mjs";
 import { scrub } from "./scrub.mjs";
 import { readReport } from "./showtell.mjs";
+import { trafficLine } from "./slots.mjs";
 import { people } from "./talk.mjs";
 
 const list = (title, xs) => (xs?.length ? `\n${title}\n${xs.map((x) => `- ${x}`).join("\n")}\n` : "");
@@ -53,9 +54,10 @@ export function status(run) {
   if (end) return result(run);
   const busy = people(run).filter((p) => p.busy).map((p) => `${p.who} (${p.model})${Date.now() - Date.parse(p.since) >= 60000 ? `, ${Math.floor((Date.now() - Date.parse(p.since)) / 60000)} min` : ""}${p.about ? `: ${short(p.about, 120)}` : ""}`);
   const last = events.at(-1), checks = last?.type === "checks" ? last.checks.filter((c) => c.state === "now") : [];
-  const rep = readReport(run);
+  const rep = readReport(run), line = trafficLine();
   return `RUN ${run}: ${phase ?? "starting"}. ${short(start?.goal, 120)}\n${rep ? `Report so far: ${rep.path}\n` : ""}${list("At work", busy)}${
     list("Running now, by code and not by an AI (this can take many minutes; it isn't stuck)", checks.map((c) => `${c.name}${c.percent ? `, ${c.percent}%` : ""}`))}${
+    list("Heavy commands of all jobs", line ? [line] : [])}${
     list(`Waiting for the user. Ask them, then pass on what they say, unchanged: answer ${run} "<what they said>"`, open.map((q) => `${q.title} [${q.choices.join(" / ")}]`)) || "\nNo question is waiting for the user.\n"}${
     list("Latest, oldest first", events.filter((e) => e.plain && e.type !== "checks").slice(-6).map((e) => `${clock(e.at)} ${e.plain}`))}
 These are single AIs at work, not MnM's answer. Until the run ends the question is open, so don't tell the user yes or no.\n`;

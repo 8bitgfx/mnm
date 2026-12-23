@@ -1,5 +1,6 @@
 // Runs only some of a project's test files: those that reach a change, or those where something just failed. Null wherever
 // that can't be done surely, and then everything runs.
+import fs from "node:fs";
 import path from "node:path";
 import { langOf, reach, sources } from "./code.mjs";
 import { parseJson, readText } from "./files.mjs";
@@ -25,6 +26,15 @@ export function only(dir, cmd, files) {
   return /^(node --test|vitest run|jest)( --[\w-]+(=[\w./-]+)?)*$/.test(scripts.test.trim()) ? `${cmd}${rest}` : null;
 }
 
+/** pytest for exactly these failed tests, by the names it printed, or null. A whole file of slow tests can take as long as the suite. */
+export function exactly(dir, cmd, names) {
+  if (!/^python -m pytest -q\b/.test(cmd) || !names.length || names.length > MOST) return null;
+  // In quotes, and only with signs that mean nothing to a shell inside them.
+  if (!names.every((n) => /^[\w@+][\w@+./-]*\.py::[\w.:[\]=,+-]+$/.test(n) && fs.existsSync(path.join(dir, n.split("::")[0])))) return null;
+  const all = `${cmd} ${names.map((n) => `"${n}"`).join(" ")}`;
+  return all.length < 7000 ? all : null; // cmd.exe takes 8191
+}
+
 /** The check for the tests that reach these changed files, or null when all of them have to run. */
 export async function near(dir, cmd, changed) {
   if (!changed?.length || changed.some((f) => WIDE.test(f))) return null;
@@ -32,8 +42,8 @@ export async function near(dir, cmd, changed) {
   return only(dir, cmd, files);
 }
 
-/** The check for just the files with these failed tests, or null when one of them can't be found. */
-export async function where(dir, cmd, names) {
+/** The files with these failed tests, or null when one of them can't be found. */
+export async function filesOf(dir, names) {
   const tests = [...await sources(dir)].filter(([f]) => testFile(f) && langOf(f)), files = new Set();
   for (const name of names) {
     const place = name.split("::")[0], title = name.replace(/ \([\w.]+\)$/, ""); // pytest names the file, unittest adds the class
@@ -41,5 +51,11 @@ export async function where(dir, cmd, names) {
     if (!found.length || found.length > 3) return null;
     for (const [f] of found) files.add(f);
   }
-  return only(dir, cmd, [...files]);
+  return [...files];
+}
+
+/** The check for just the files with these failed tests, or null when one of them can't be found. */
+export async function where(dir, cmd, names) {
+  const files = await filesOf(dir, names);
+  return files && only(dir, cmd, files);
 }
