@@ -16,6 +16,7 @@ test("each part gets its own prompt and tools, and the user's setup stays out", 
   assert.deepEqual(w.tools, ["Read", "Glob", "Grep", "Bash", "Edit", "Write", "mcp__fastsh", "mcp__t3-code__t3_submit_output", "mcp__t3-code__t3_background_wait"]);
   assert.match(w.prompt, /You are the Worker in MnM/);
   assert.equal(w.settings.agent, "mnm"); assert.equal(w.settings.disableAllHooks, true); assert.equal(w.settings.autoMemoryEnabled, false);
+  assert.ok(outfit(ITEMS, { who: "Checker", brief: "The whole job" })[".claude/job.md"].includes("The whole job") && w.prompt.includes(".claude/job.md"), "a summed-up memory finds its job again");
   assert.deepEqual(w.settings.claudeMdExcludes, ["/home/u/.claude/CLAUDE.md", "/home/u/.claude/rules/**"].map((f) => f));
   assert.deepEqual(w.settings.deniedMcpServers.map((x) => x.serverName), ["meshy", "roblox-studio"]);
   assert.deepEqual(w.settings.enabledPlugins, { "drip@x": false });

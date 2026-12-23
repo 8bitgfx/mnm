@@ -16,7 +16,7 @@ export const hiring = ({ run, root, config, code, text, items = null }) => Effec
   if (o.thread) return yield* T3.agent.try(name, o);
   const from = o.workspace?.baseRef ?? "HEAD", worker = roleOf(o.title) === "Worker";
   const baseRef = yield* code(`outfit ${name}`, async () => {
-    try { return await dressed(root, run, from, outfit(await (items ??= contextView(config).then((v) => v.items)), { who: o.title, driver: driverOf(o.model?.instanceId ?? ""), text: worker ? o.brief.split("\n\n# ")[0] : text })); } catch (e) {
+    try { return await dressed(root, run, from, outfit(await (items ??= contextView(config).then((v) => v.items)), { who: o.title, driver: driverOf(o.model?.instanceId ?? ""), brief: o.brief, text: worker ? o.brief.split("\n\n# ")[0] : text })); } catch (e) {
       note(run, { type: "outfit", who: o.title, failed: true, plain: `${o.title} started with the user's own setup: ${String(e.message).slice(0, 200)}` });
       return from;
     }
