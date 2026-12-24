@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { archiveCandidates, nearMiss } from "../mnm/score/measure.mjs";
 import { all as notesOf } from "../mnm/memory/notes.mjs";
-import { script, sized, swarm, write } from "./fake-swarm.mjs";
+import { git, script, sized, swarm, write } from "./fake-swarm.mjs";
 
 const RULER = "import fs from 'node:fs'; const n = JSON.parse(fs.readFileSync('answer.json', 'utf8')).n; console.log(JSON.stringify(n > 100 ? { valid: false, score: n, note: 'over 100' } : { valid: true, score: n }));\n";
 const answer = (dir, n) => write(dir, "answer.json", JSON.stringify({ n }));
@@ -185,4 +185,23 @@ test("the ruler stays protected however the Lead spells its files: ./, a folder,
     assert.equal(show(at), RULER.trim());
     assert.match(events.find((e) => e.job === "try 1.1" && e.state === "failed").text, /changed the ruler itself/);
   }
+});
+
+test("the score told at the end is that of the delivered work, also after a later fix, and the best version stays", async () => {
+  let asked = 0;
+  const { out, show, dir } = await swarm({
+    ...contest,
+    work: (c) => {
+      if (!c.name.startsWith("fix review")) return contest.work(c);
+      answer(c.dir, 7); write(c.dir, "src/add.js", "export const add = (a, b) => a + b; // checked\n");
+      return { worktree: c.dir, summary: "fixed" };
+    },
+    reviewer: () => (asked++ ? { verdict: "PASS", findings: [] } : { verdict: "FIX", findings: [{ file: "src/add.js", line: 1, problem: "unclear", proof: "read it" }] }),
+    try: ({ name, dir }) => { answer(dir, name === "try 1.1" ? 40 : 4); return { worktree: dir, summary: `idea ${name}` }; },
+  });
+  assert.equal(JSON.parse(show("answer.json")).n, 7);
+  assert.equal(out.score.after, 7);
+  const best = git(dir, "branch", "--list", "mnm/*/best", "--format=%(refname:short)");
+  assert.equal(JSON.parse(git(dir, "show", `${best}:answer.json`)).n, 40);
+  assert.match(out.unproven.join(), /score is 7, but it was 40 before later fixes.*mnm\/run-\d+\/best/);
 });

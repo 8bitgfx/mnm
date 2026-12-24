@@ -206,6 +206,8 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
     });
   }
 
+  // The best score measured, and the commit that had it: a later fix can cost some of it.
+  const top = { m, head: yield* code("score top", () => R.headOf(main.dir)), score: best };
   let g = first;
   if (changed) {
     g = yield* passing("score");
@@ -219,5 +221,5 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
   if (!best.valid) unproven.push("No attempt gave an answer the ruler accepts.");
   else if (!Number.isFinite(m.target)) unproven.push(`${show(best)} is the best of ${tries}, not proven to be the best possible.`);
   else if (!reached(m, best)) unproven.push(`The target ${m.target} was not reached in ${tries}. That doesn't show it is impossible.`);
-  return { g, scored: { before: before.valid ? before.score : null, after: best.valid ? best.score : null, tries: table.length, ...(archive.length && { archive }) } };
+  return { g, top, scored: { before: before.valid ? before.score : null, after: best.valid ? best.score : null, tries: table.length, ...(archive.length && { archive }) } };
 });
