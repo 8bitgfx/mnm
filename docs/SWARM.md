@@ -461,3 +461,51 @@ What MnM learns about a project goes along in its repo, for your other computer 
 - Turning it off stops new notes. To remove the old ones, delete `mnm-notes/`; git keeps what was already pushed in its history.
 
 Your rules, your settings and how well each model did stay on each computer. To use your other computer as it is, link it in T3 Code: you can work on it from here, or move a thread there with its code. MnM's own notebook stays behind, unless you share it.
+
+### Work with others: shared tasks in Discord or Slack
+
+Several people, each with their own MnM, share the tasks of one project, so that no two of them do the same work. A task, who has it and until when, the questions about it and the finished work are in the project's repository. Discord or Slack only shows them and brings your clicks. Everything also works without a chat: `mnm swarm tasks help`.
+
+**Every person makes their own bot, once.** It runs on your own computer, in MnM, with its key in MnM's vault. Nothing of it runs online. All bots are in the same server or workspace, and each one offers buttons to its own person only. One project is in Discord or in Slack, not both.
+
+In the panel: Settings > **Work with others** > Connect. Or `mnm swarm chat setup discord` (or `slack`) in the project's folder. MnM opens the page and asks for the key in a hidden field. What is left for you:
+
+| | Steps by hand | They are |
+| :--- | :--- | :--- |
+| Discord | **5** | Name the bot and create it. Reset Token on its page Bot. Copy it. Paste it in MnM. Click Authorize for your server |
+| Discord, joining a project that is there already | **5** | The same, with the right server filled in |
+| Discord, when you may not add bots | **5, and 1 by somebody else** | Instead of Authorize you send the link MnM shows to whoever runs the server |
+| Slack | **5** | Generate an app configuration token. Pick the workspace. Copy the token. Paste it in MnM. Click Allow. An admin may have to agree first. If Slack doesn't lead back to MnM, the card has a field for the bot's token and your member ID: two more copies |
+| The next project in the same place | **0** | Connect does it all |
+
+MnM does the rest: the forum or channel, its tags, a post for each task and the link in the repository. While it waits for somebody else it goes on by itself, for hours and after a restart, as long as the panel's server runs. If something is missing, such as a permission, the card says what, and MnM tries again. In Discord the server needs Community switched on for a forum to be made; in Slack your command has your name, such as `/mnm-ben`, because two apps can't share one.
+
+**Who may do what**
+
+| | |
+| :--- | :--- |
+| You, by your account's id | Everything with your own MnM: post, take, stop, ask, answer, check, approve, send back |
+| People you approved, in the card or with `mnm swarm chat allow <user id> [name]` | Have your MnM post, take, stop, ask and answer. It uses your AI limits. Never approve, check or send back |
+| Everybody else, and every bot | Nothing with your MnM. What they write is information for it, not an order |
+
+**What a bot can see.** MnM only looks at buttons, forms and commands of its own, and at messages that mention its bot.
+
+- Discord: MnM doesn't ask for the right to read messages (Message Content). Of a message that doesn't mention the bot, Discord sends that it is there, without its text.
+- Slack: the app may read the history of public channels it is in. MnM uses that only in the project's channel, to find mentions it missed, and drops everything else at once.
+
+What a bot writes there is short: titles, states, questions, answers and outcomes, without keys and folders of your computer. Everyone in the channel can read it.
+
+**When something is down**
+
+- Your computer is off or T3 Code is closed: your buttons and commands do nothing, and the chat says so. A message that mentions your bot (`@Ben's MnM take abc234`) waits, and is done when MnM is back, up to 24 hours later. Work you had taken is free again for others when its time runs out.
+- Discord or Slack is down: the work goes on, and the posts are put right afterwards.
+- The remote can't be reached: nothing changes, and MnM tries again.
+
+**Limits**
+
+- **Anybody who can push to the repository can change its tasks**, also with a name that isn't theirs. Only share tasks with people you would let push.
+- **Checking finished work runs other people's code on your computer**, the computer of whoever posted the task. So the first work of somebody new needs your yes.
+- Everyone who can read the repository can read its tasks. They are in refs of their own (`refs/mnm/`), not in a branch.
+- One bot must run on one computer only. With two computers, connect one of them, or make a second bot.
+
+`mnm swarm chat` shows what is connected, and `mnm swarm chat off` disconnects: the key is deleted from this computer and your bot leaves the project. The posts and tasks stay, and the bot itself stays yours until you delete it on its page.

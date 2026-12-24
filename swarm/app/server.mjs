@@ -16,6 +16,9 @@ import { entry, overview } from "../mnm/memory/library.mjs";
 import { paused, readModels, speedsOf, statuses, usageNote } from "../mnm/models/providers.mjs";
 import { launch } from "../mnm/contact/launch.mjs";
 import { rootOf, startable } from "../mnm/run/repo.mjs";
+import { all as sharedTasks } from "../mnm/tasks/refs.mjs";
+import { waitingOn } from "../mnm/tasks/task.mjs";
+import { allow, deny } from "../mnm/chat/account.mjs";
 import { rank, thinking } from "../mnm/models/router.mjs";
 import { addRule, removeRule, rules, USER } from "../mnm/memory/rules.mjs";
 import { note as noteMnm } from "../mnm/improve/improve.mjs";
@@ -29,6 +32,7 @@ import { readReport } from "../mnm/reports/showtell.mjs";
 import { spend } from "../mnm/reports/spend.mjs";
 import { resume, watchRuns } from "../mnm/contact/watch.mjs";
 import { drop, send as sendReport, start as startFix, view, watchForImprovements } from "./improve.mjs";
+import * as chats from "./chat.mjs";
 import * as updates from "./update.mjs";
 import { news, reloadSeen, reopened, showPanel, waiting, watchForUpdates } from "./update.mjs";
 
@@ -43,7 +47,7 @@ const MAX_BODY = 1024 * 1024;
 /** Changes when this code does, so an update can tell that the running server is an old one. */
 const MNM = fileURLToPath(new URL("../mnm/", import.meta.url));
 const HELPERS = filesIn(MNM).map((f) => path.join(MNM, f));
-const BUILD = [new URL(import.meta.url), new URL("./update.mjs", import.meta.url), new URL("./improve.mjs", import.meta.url), ...HELPERS]
+const BUILD = [new URL(import.meta.url), new URL("./update.mjs", import.meta.url), new URL("./improve.mjs", import.meta.url), new URL("./chat.mjs", import.meta.url), ...HELPERS]
   .reduce((h, f) => h.update(fs.readFileSync(f)), crypto.createHash("sha256")).digest("hex").slice(0, 12);
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -290,7 +294,7 @@ const version = () => JSON.parse(fs.readFileSync(new URL("../../package.json", i
 const installedNow = (update) => ({ ...update.state(), version: version() });
 const isFolder = (p) => typeof p === "string" && p !== "" && fs.existsSync(p) && fs.statSync(p).isDirectory();
 
-export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4000, 10000, 20000], update = updates } = {}) {
+export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4000, 10000, 20000], update = updates, world } = {}) {
   const clients = new Set(), findThreads = threadFinder(t3, waits);
   let stop = null, left = null;
   const send = (res, status, data) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
@@ -427,6 +431,23 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     send(res, 200, view());
   }
 
+  /** Whatever stops a connection is said in a sentence that helps. None of them holds a key. */
+  const toUser = (e) => fail(e.status ?? (["Error", "TaskError"].includes(e.constructor.name) ? 409 : 500), e.message);
+  /** Connects a project to the user's own bot. `key`: its token, which goes into the vault and never comes back out. */
+  const connectChat = (keyed) => async (req, res) => {
+    const { chat, project, key, server, me } = await body(req);
+    if (!isFolder(project)) fail(400, "project must be an existing folder");
+    if (server != null && (typeof server !== "string" || server.length > 100)) fail(400, "server must be the id or name of a server");
+    if (keyed && (typeof key !== "string" || !/^[\x21-\x7e]{20,1000}$/.test(key.trim()))) fail(400, "That doesn't look like a key");
+    send(res, 200, await chats.connect({ chat, project, server, ...(keyed && { key: key.trim(), me }) }, world).catch(toUser));
+  };
+  async function chatPeople(req, res) {
+    const { id, user, name, allow: yes } = await body(req);
+    if (![id, user].every((x) => typeof x === "string" && x) || typeof yes !== "boolean") fail(400, "id and user must be ids, allow true or false");
+    if (yes) allow(id, { id: user, name }); else deny(id, user);
+    send(res, 200, await chats.overview());
+  }
+
   const ROUTES = {
     "GET /": page,
     // `?v=2` is a panel that puts a waiting one in place by itself when the user pauses; to an older one, `news` says to restart.
@@ -477,6 +498,22 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
       const { project, on } = await body(req);
       if (typeof on !== "boolean") fail(400, "on must be true or false");
       send(res, 200, await setSharing(await bookOf(project), on));
+    },
+    "GET /api/chat": async (req, res) => send(res, 200, await chats.overview(new URL(req.url, "http://127.0.0.1").searchParams.get("project"))),
+    "POST /api/chat/start": connectChat(false),
+    "POST /api/chat/key": connectChat(true),
+    // Slack sends the browser here after the user clicked Allow. The only GET that does something, so it needs the state of a setup that was started here.
+    "GET /api/chat/slack": (req, res) => chats.backPage(new URL(req.url, "http://127.0.0.1"), res, world),
+    "POST /api/chat/people": chatPeople,
+    "POST /api/chat/off": async (req, res) => {
+      const { id } = await body(req);
+      if (typeof id !== "string" || !id) fail(400, "id must be that of a bot, or discord or slack");
+      await chats.off(id);
+      send(res, 200, await chats.overview());
+    },
+    "GET /api/tasks": async (req, res) => {
+      const root = await bookOf(new URL(req.url, "http://127.0.0.1").searchParams.get("project")), rows = await sharedTasks(root).catch(toUser);
+      send(res, 200, { project: root, tasks: rows.map(({ task, since }) => ({ ...task, waitingOn: waitingOn(task, Date.now(), since) })) });
     },
     "POST /api/pick-folder": async (req, res) => {
       const { from } = await body(req);
@@ -603,5 +640,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   process.on("uncaughtException", (e) => console.error(`${new Date().toISOString()} mnm swarm uncaught: ${e?.stack ?? e}`));
   process.on("unhandledRejection", (e) => console.error(`${new Date().toISOString()} mnm swarm unhandled: ${e?.stack ?? e}`));
   const at = process.argv.indexOf("--port");
-  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then(() => { watchForUpdates(); watchRuns(); watchForImprovements(); }).catch((e) => { console.error(`${new Date().toISOString()} mnm swarm: ${e.message}`); process.exit(e.ours ? 0 : 1); });
+  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then((server) => { watchForUpdates(); watchRuns(); watchForImprovements(); server.on("close", chats.watchChats()); }).catch((e) => { console.error(`${new Date().toISOString()} mnm swarm: ${e.message}`); process.exit(e.ours ? 0 : 1); });
 }

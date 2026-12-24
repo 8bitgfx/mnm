@@ -506,6 +506,45 @@ export interface Sharing {
   readonly there: number;
 }
 
+/** One bot of the user, in one Discord server or Slack workspace. `state`: how its line is. */
+export interface ChatBot {
+  readonly id: string;
+  readonly chat: string;
+  readonly name: string;
+  readonly serverName: string;
+  readonly me: { readonly id: string; readonly name: string };
+  readonly people: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly state: "up" | "down" | "refused" | "off";
+  readonly why: string;
+  readonly projects: ReadonlyArray<{ readonly project: string; readonly url: string; readonly note: string }>;
+}
+/** A connection that isn't ready. `step`: server (nobody let the bot in yet), choose, install (Slack), room. */
+export interface ChatSetup {
+  readonly chat: string;
+  readonly name: string;
+  readonly project: string;
+  readonly step: string;
+  readonly url: string;
+  /** Slack: the page with the bot's token, for when it doesn't lead back to MnM. */
+  readonly byHand?: string;
+  readonly servers: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly error: string;
+}
+export interface ChatKind {
+  readonly chat: string;
+  readonly name: string;
+  readonly page: string;
+  readonly key: string;
+  readonly steps: ReadonlyArray<string>;
+}
+export interface Chats {
+  /** The bot that the project asked about is connected to. */
+  readonly here?: string | null;
+  readonly bots: ReadonlyArray<ChatBot>;
+  readonly setups: ReadonlyArray<ChatSetup>;
+  readonly chats: ReadonlyArray<ChatKind>;
+}
+
 export type ContextMode = "on" | "demand" | "off";
 
 /** One MCP server, plugin, skill, or optional built-in tool discovered for the Skills & MCPs tab. */

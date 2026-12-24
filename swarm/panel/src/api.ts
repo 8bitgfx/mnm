@@ -1,6 +1,6 @@
 import { tidyEntries } from "./shelf";
 import { tidySpend } from "./tidy";
-import type { ContextResponse, FirstRun, ModelsResponse, Reports, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
+import type { Chats, ContextResponse, FirstRun, ModelsResponse, Reports, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
 
 export const DEFAULT_BASE = "http://127.0.0.1:47821";
 
@@ -69,6 +69,13 @@ export const api = {
     call<Reports>(base, "/api/improve/drop", { method: "POST", ...json({ id }) }),
   sharing: (base: string, project: string) => call<Sharing>(base, `/api/share?project=${enc(project)}`),
   setSharing: (base: string, project: string, on: boolean) => call<Sharing>(base, "/api/share", { method: "PUT", ...json({ project, on }) }),
+  chats: (base: string, project: string | null) => call<Chats>(base, `/api/chat${project ? `?project=${enc(project)}` : ""}`),
+  /** Connects a project to the user's own bot. `need`: MnM has no bot of theirs yet, so it needs the key of one. */
+  connectChat: (base: string, chat: string, project: string, more: { key?: string; server?: string; me?: string } = {}) =>
+    call<{ need?: string; step?: string }>(base, more.key ? "/api/chat/key" : "/api/chat/start", { method: "POST", ...json({ chat, project, ...more }) }),
+  chatPerson: (base: string, id: string, user: string, name: string, allow: boolean) =>
+    call<Chats>(base, "/api/chat/people", { method: "POST", ...json({ id, user, name, allow }) }),
+  chatOff: (base: string, id: string) => call<Chats>(base, "/api/chat/off", { method: "POST", ...json({ id }) }),
   firstRun: (base: string) => call<FirstRun>(base, "/api/setup"),
   saveScoresKey: (base: string, key: string) =>
     call<{ works: boolean }>(base, "/api/setup/scores-key", { method: "POST", ...json({ key }) }),

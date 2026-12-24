@@ -103,6 +103,12 @@ export const SHARE_INFO: Info = {
   text: "Puts what MnM learned about this project in the folder mnm-notes, so it travels with your commits. Anyone who can read the repo can read it. Keys and your folders are left out.",
 };
 
+export const WORK_INFO: Info = {
+  text: "Share this project's tasks with others, so that no two MnMs do the same work. The tasks are in the repo. A bot of your own shows them in your Discord or Slack, and brings your clicks. Everybody makes their own bot, once. It runs on this computer, and only reads messages that mention it.",
+};
+/** How a bot's line is, in words. "Waiting" for whatever may come back by itself. */
+export const LINE: Record<string, string> = { up: "Connected", down: "Connecting…", refused: "Not connected", off: "Not running yet" };
+
 export const slug = (id: string) => id.slice(id.indexOf(":") + 1);
 /** "claude-opus-5-5+" is that version or a newer one, as in router.mjs. */
 const lineOf = (name: string) => {
