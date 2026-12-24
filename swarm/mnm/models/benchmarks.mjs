@@ -179,7 +179,8 @@ function dayOf(digits, now = new Date()) {
  * "DeepSeek V4.1 Flash 1214" has the scores. So what the plain name lacks comes from its builds, the newest first.
  */
 function findRow(rows, model) {
-  const k = norm(model);
+  const named = norm(model), lines = named && !rows[named] && !/\d/.test(named) ? Object.keys(rows).filter((r) => r.startsWith(named) && /^\d+$/.test(r.slice(named.length))).sort() : [];
+  const k = lines.at(-1) ?? named; // "claude-haiku" without a version is the newest one
   const builds = Object.keys(rows).filter((r) => r.startsWith(k) && /^\d{3,}$/.test(r.slice(k.length)))
     .sort((a, b) => dayOf(b.slice(k.length)).localeCompare(dayOf(a.slice(k.length))));
   const found = [...(rows[k] ? [k] : []), ...builds];
@@ -250,13 +251,13 @@ export function benchmarksFor(all, model, effort) {
 /**
  * The least thinking, of the levels in `have`, that keeps `share` of what this model scores at `wanted` and costs no more: { level, kept }.
  * Some models lose next to nothing on low, others a third, so this goes only by levels that were measured on this very model.
- * Null when none does. `bad(level)`: our own jobs say no.
+ * Null when none does. `bad(level, less)`: our own jobs say no. `less`: it was measured to spend less there, so it is done sooner.
  */
 export function enough(all, model, have, wanted, share, bad = () => false) {
   const m = findRow(all ?? {}, model)?.m ?? {}, cost = m.costTask ?? {};
   const by = ["intel", "eng"].filter((k) => m[k]?.[wanted] > 0);
   for (const level of LADDER.slice(0, Math.max(0, LADDER.indexOf(wanted)))) {
-    if (!by.length || !have.includes(level) || bad(level) || cost[level] > cost[wanted]) continue;
+    if (!by.length || !have.includes(level) || bad(level, cost[level] < cost[wanted]) || cost[level] > cost[wanted]) continue;
     const kept = Math.min(...by.map((k) => (m[k][level] ?? 0) / m[k][wanted]));
     if (kept >= share) return { level, kept };
   }

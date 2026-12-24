@@ -14,6 +14,7 @@ const CIRCLES = new Set(["Judge", "Checker"]);
 export const FEW = 5; // finished runs, under which nothing is concluded
 const SEEN = 8; // times a step must have run before it is called rarely useful
 const RARELY = 0.1;
+const DIFFER = 6; // cases in which a step disagreed with every other check, under which nothing is concluded: even all 6 one way is luck in 3 of 100
 
 const round1 = (n) => Math.round(n * 10) / 10;
 const sum = (xs) => xs.reduce((a, x) => a + x, 0);
@@ -84,10 +85,96 @@ function waited(events, endMs) {
   return { limit: covered(limit), user: covered([...answered, ...[...user.values()].map((from) => [from, endMs])]) };
 }
 
-/** How often each extra step ran in this run, and how often it changed something. */
-function stepsOf(events, mode) {
-  const out = {};
-  const add = (name, ran, changed) => { if (ran) out[name] = { ran, changed }; };
+/** Without what a replay wrote down again. The same words from the same mouth to the same ear are one event. */
+function onceEach(events) {
+  const seen = new Set();
+  return events.filter((e) => {
+    if (!["said", "debate"].includes(e?.type) || !e.text) return true;
+    const { at, thread, ...rest } = e, key = JSON.stringify(rest);
+    return !seen.has(key) && seen.add(key);
+  });
+}
+
+const fine = (r) => r.ok || r.known;
+/**
+ * What the hidden tests brought. A case goes from the first check in which they failed to the one in which they pass again, because a mistake that takes
+ * three repairs is one mistake. `caught`: whoever ruled blamed the work. `alone`: and nothing else failed in that check. `wrong`: nothing else failed, and only the tests were to blame.
+ */
+function hiddenCases(events) {
+  const cases = [];
+  let now = null, only = false, ruled = true;
+  for (const e of events) {
+    if (e?.type === "gate" && isBuildCheck(e)) {
+      const own = (e.results ?? []).filter((r) => r.name === "harsh tests");
+      if (!own.length) continue;
+      if (own.every(fine)) { now = null; continue; }
+      if (!now) cases.push(now = { caught: false, alone: false, blamed: false });
+      only = e.results.every((r) => r.name === "harsh tests" || fine(r));
+      ruled = false;
+    } else if (now && !ruled && e?.type === "said" && Array.isArray(e.text?.wrongTests)) {
+      ruled = true;
+      if (e.text.broken?.length) { now.caught = true; now.alone ||= only; }
+      else if (e.text.wrongTests.length && only) now.blamed = true;
+    }
+  }
+  return { caught: cases.filter((c) => c.caught).length, alone: cases.filter((c) => c.alone).length, wrong: cases.filter((c) => c.blamed && !c.caught).length };
+}
+
+/**
+ * What the review brought: repairs of its findings that were merged. `alone`: every check was green when the repair began, so nothing else had seen it.
+ * `wrong`: whoever had to repair it found nothing to change. A later round repairs the same findings, so the best round counts and not their sum.
+ */
+function reviewCases(events) {
+  const jobs = new Map();
+  let green = false;
+  for (const e of events) {
+    if (e?.type === "gate" && isBuildCheck(e)) green = !!e.ok;
+    if (e?.type !== "job" || !(/^fix review/.test(e.job ?? "") || e.label?.startsWith("Fix review findings"))) continue;
+    const name = e.job ?? e.label, j = jobs.get(name) ?? { round: Number(/^fix review (\d+)(?!\d| of)/.exec(name)?.[1] ?? 1), green };
+    if (e.state === "done" || e.state === "failed") Object.assign(j, { idle: /^Nothing to change:/.test(e.text ?? ""), ok: e.state === "done" });
+    jobs.set(name, j);
+  }
+  const all = [...jobs.values()], best = (f) => Math.max(0, ...[...new Set(all.map((j) => j.round))].map((n) => all.filter((j) => j.round === n && j.ok && !j.idle && f(j)).length));
+  return { caught: best(() => true), alone: best((j) => j.green), wrong: all.filter((j) => j.round === 1 && j.green && j.ok && j.idle).length };
+}
+
+/** Minutes of the hidden tests: writing them (from "thinking" to the last word before the next step) and running them. Null when the log has neither. */
+function hiddenMinutes(events) {
+  const from = events.findIndex((e) => e?.type === "thinking" && e.step === "breaker"), who = events[from]?.who;
+  const after = from < 0 ? [] : events.slice(from + 1), next = after.findIndex((e) => e?.type === "thinking" && e.who === who && !/^breaker/.test(e.step ?? ""));
+  const last = (next < 0 ? after : after.slice(0, next)).findLast((e) => e?.type === "said" && e.who === who && typeof e.text === "string");
+  const wrote = last ? (Date.parse(last.at) - Date.parse(events[from].at)) / 60000 || 0 : 0;
+  const ran = sum(events.filter((e) => e?.type === "gate").flatMap((g) => (g.results ?? []).filter((r) => r.name === "harsh tests" && !r.reused).map((r) => Number(r.seconds) || 0))) / 60;
+  return wrote + ran > 0 ? round1(wrote + ran) : null;
+}
+
+/**
+ * What became of the jobs in which code spoke up ("pulse"), by the kind of pulse: how often it fired, and how the jobs it was about ended after it.
+ * A pulse names the step, such as "1-core add 0", which is the job and its try. A step that is no job is over when that agent says something.
+ */
+function pulsesOf(events) {
+  const names = [...new Set(events.filter((e) => e?.type === "job" && e.job).map((e) => e.job))].sort((a, b) => b.length - a.length), out = {}, seen = new Set(), fates = new Map();
+  events.forEach((e, i) => {
+    const key = JSON.stringify([e?.kind, e?.minute, e?.who, e?.step]);
+    if (e?.type !== "pulse" || seen.has(key)) return;
+    seen.add(key);
+    const step = String(e.step ?? ""), job = names.find((n) => step === n || step.startsWith(`${n} `)), later = events.slice(i + 1);
+    const end = job ? later.findLast((x) => x?.type === "job" && x.job === job && ["done", "failed"].includes(x.state)) : later.find((x) => x?.type === "said" && x.who === e.who);
+    const kind = /^[\w -]{1,40}$/.test(e.kind ?? "") ? e.kind : "other", fate = !end ? "open" : (job ? end.state === "done" : end.ok !== false) ? "done" : "failed";
+    (out[kind] ??= { fired: 0, done: 0, failed: 0, open: 0 }).fired++;
+    fates.set(JSON.stringify([kind, job ?? step, job ? "" : e.who]), [kind, fate]);
+  });
+  for (const [kind, fate] of fates.values()) out[kind][fate]++;
+  return out;
+}
+
+/**
+ * How often each extra step ran in this run, and how often it changed something. For what the Lead rules on, that is only his yes. Where the log has proof:
+ * `caught`, `alone` and `wrong` (hiddenCases, reviewCases), and the `minutes` it took.
+ */
+function stepsOf(log, mode) {
+  const out = {}, events = onceEach(log);
+  const add = (name, ran, changed, more) => { if (ran) out[name] = { ran, changed, ...more }; };
   const of = (type) => events.filter((e) => e?.type === type);
   const all = of("debate").filter((d) => d.from === "Lead"), rulings = all.filter((d) => !d.push), kept = (who) => rulings.filter((d) => d.to === who && d.stance !== "dispute").length;
   const points = of("debate").filter((d) => d.from === "Questioner" && !CIRCLES.has(d.to) && !d.push).length;
@@ -102,16 +189,12 @@ function stepsOf(events, mode) {
   const checks = of("said").filter((e) => Array.isArray(e.text?.fixes));
   add("managerCheck", checks.length, checks.filter((e) => e.text.fixes.length).length);
   // A hidden test that fails proves nothing yet: most were wrong themselves. It caught something when whoever ruled on it blamed the work.
-  let failing = false, caught = false;
-  for (const e of events) {
-    if (e?.type === "gate") failing = (e.results ?? []).some((r) => r.name === "harsh tests" && !r.ok && !r.known);
-    if (e?.type === "said" && Array.isArray(e.text?.wrongTests) && failing && e.text.broken?.length) caught = true;
-  }
-  add("hiddenTests", of("gate").some((g) => (g.results ?? []).some((r) => r.name === "harsh tests")) ? 1 : 0, caught ? 1 : 0);
+  const hidden = hiddenCases(events), found = reviewCases(events), took = hiddenMinutes(events), read = tookOf(events, Date.parse(events.at(-1)?.at)).review;
+  add("hiddenTests", of("gate").some((g) => (g.results ?? []).some((r) => r.name === "harsh tests")) ? 1 : 0, hidden.caught ? 1 : 0, { ...hidden, ...(took !== null && { minutes: took }) });
   // How often the Questioner came back because repairs went in circles, and whether the checks passed after that.
   const back = events.findIndex((e) => e?.type === "debate" && e.from === "Questioner" && CIRCLES.has(e.to));
   add("rethink", back >= 0 ? 1 : 0, back >= 0 && events.slice(back).some((e) => e?.type === "gate" && e.ok) ? 1 : 0);
-  add("review", of("phase").some((e) => e.phase === "review") ? 1 : 0, of("job").some((e) => e.label?.startsWith("Fix review findings")) ? 1 : 0);
+  add("review", of("phase").some((e) => e.phase === "review") ? 1 : 0, found.caught ? 1 : 0, { ...found, ...(read && { minutes: read }) });
   return out;
 }
 
@@ -170,6 +253,7 @@ export function summarizeRun(id, events) {
     gates: { total: gates.length, failed: gates.filter((g) => !g.ok).length, repairMinutes: round1(repairMinutes) },
     waited: waited(events, endMs),
     steps: stepsOf(events, mode),
+    pulses: pulsesOf(events),
     wildcard: wildcardOf(events),
     questionerFindings: events.filter((e) => e?.type === "debate" && e.from === "Questioner").length,
   };
@@ -224,13 +308,13 @@ function ofMode(group) {
 
 /** What all the finished runs spent their time on, and what of it was for nothing. Minutes of side by side work overlap. */
 function totals(done) {
-  const phases = {}, steps = {}, models = {};
+  const phases = {}, steps = {}, models = {}, pulses = {};
+  /** Adds each number up under its own name. */
+  const count = (into, name, more) => { const s = (into[name] ??= {}); for (const [k, n] of Object.entries(more)) s[k] = round1((s[k] ?? 0) + n); };
   for (const r of done) {
     for (const [k, v] of Object.entries(r.phases)) phases[k] = round1((phases[k] ?? 0) + v);
-    for (const [k, v] of Object.entries(r.steps)) {
-      const s = (steps[k] ??= { ran: 0, changed: 0 });
-      s.ran += v.ran; s.changed += v.changed;
-    }
+    for (const [k, v] of Object.entries(r.steps)) count(steps, k, v);
+    for (const [k, v] of Object.entries(r.pulses)) count(pulses, k, v);
     for (const t of r.tries) {
       if (!t.model) continue;
       if (t.again) continue;
@@ -251,7 +335,7 @@ function totals(done) {
       limitMinutes: total((r) => r.waited.limit), limitRuns: done.filter((r) => r.waited.limit >= 1).length,
       userMinutes: total((r) => r.waited.user), userRuns: done.filter((r) => r.waited.user >= 1).length,
     },
-    steps,
+    steps, pulses,
     tries: Object.values(models),
   };
 }
@@ -351,11 +435,22 @@ export async function tokensByRole(ids, spend, { runsDir = path.join(home(), "ru
 }
 
 const STEPS = {
-  questioner: ["Questioner", "points changed the plan"], pushes: ["Questions that push", "answers changed the plan"], wildcard: ["Wildcard", "ideas used"], wildcardBack: ["Wildcard, coming back", "new ideas shown to work"], managerCheck: ["Managers' check", "checks asked for a fix"], rethink: ["Questioner, back when repairs went in circles", "times the checks passed after it"],
-  hiddenTests: ["Hidden tests", "runs where they caught a real mistake"], review: ["Final review", "runs where it found something to fix"],
+  questioner: ["Questioner", "points accepted", "yes"], pushes: ["Questions that push", "answers accepted", "yes"], wildcard: ["Wildcard", "ideas accepted", "yes"], wildcardBack: ["Wildcard, coming back", "new ideas shown to work"], managerCheck: ["Managers' check", "checks asked for a fix"], rethink: ["Questioner, back when repairs went in circles", "times the checks passed after it"],
+  hiddenTests: ["Hidden tests", "runs where they caught a real mistake"], review: ["Final review", "runs where a finding led to a merged repair"],
 };
+/** One step in plain words. Accepted is what the Lead said yes to, which is no proof. Caught alone is: the numbers say so, or that there are too few of them. */
+function stepLine(k, s) {
+  const [name, what, yes] = STEPS[k], line = `- ${name}: ${s.changed} of ${s.ran} ${what}`;
+  if (yes) return `${line}. The Lead said yes to them, which is no proof that they helped.`;
+  if (s.alone === undefined) return `${line}.`;
+  const differ = s.alone + s.wrong, { low, high } = wilsonBounds(s.alone, differ, 1.96);
+  const cost = !s.minutes ? "" : s.caught ? ` ${mins(s.minutes / s.caught)} for each of the ${many(s.caught, "real catch", "real catches")}.` : ` ${mins(s.minutes)} for no real catch.`;
+  return `${line}. Alone, with every other check green, it was right ${many(s.alone, "time")} and wrong ${many(s.wrong, "time")}.${cost} ${
+    differ < DIFFER ? `Only ${many(differ, "case")} in which it differed from the other checks: too few to conclude anything (${DIFFER} needed).`
+      : low > 0.5 ? "When it alone objects, it is mostly right." : high < 0.5 ? "When it alone objects, it is mostly wrong." : "When it alone objects, it can go either way."}`;
+}
 const mins = (m) => (m >= 120 ? `${round1(m / 60)} hours` : `${Math.round(m)} minutes`);
-const many = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const short = (n) => (n < 1000 ? String(n) : n < 999500 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
 
 /** The report in plain words: the answer first, then the detail. `tokens`: what tokensByRole found. */
@@ -375,7 +470,9 @@ export function formatReport(report, tokens = null) {
   if (waste.limitMinutes) lines.push(`- Waiting for a provider's limit: ${mins(waste.limitMinutes)}.`);
   if (waste.userMinutes) lines.push(`- Waiting for your answer: ${mins(waste.userMinutes)}.`);
   const steps = Object.entries(report.steps);
-  if (steps.length) lines.push("\nWhich steps changed something:", ...steps.map(([k, s]) => `- ${STEPS[k][0]}: ${s.changed} of ${s.ran} ${STEPS[k][1]}.`));
+  if (steps.length) lines.push("\nWhich steps changed something:", ...steps.map(([k, s]) => stepLine(k, s)));
+  const pulses = Object.entries(report.pulses);
+  if (pulses.length) lines.push("\nWhere code spoke up during a job, and how those jobs ended:", ...pulses.map(([k, p]) => `- ${k}: ${many(p.fired, "time")}, afterwards ${p.done} done, ${p.failed} failed, ${p.open} never ended.`));
   if (!report.few) {
     lines.push("\nWhat to change:");
     if (!report.suggestions.length) lines.push("Nothing: these runs don't show a setting that would clearly help.");

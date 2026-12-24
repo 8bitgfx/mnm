@@ -1,6 +1,6 @@
 import { tidyEntries } from "./shelf";
 import { tidySpend } from "./tidy";
-import type { ContextResponse, FirstRun, ModelsResponse, Report, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
+import type { ContextResponse, FirstRun, ModelsResponse, Reports, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
 
 export const DEFAULT_BASE = "http://127.0.0.1:47821";
 
@@ -58,15 +58,15 @@ export const api = {
   checkUpdate: (base: string) => call<UpdateState>(base, "/api/update/check", { method: "POST", ...json({}) }),
   showUpdate: (base: string) => call<{ shown: boolean }>(base, "/api/update/show", { method: "POST", ...json({}) }),
   updateNow: (base: string) => call<UpdateState>(base, "/api/update", { method: "POST", ...json({}) }),
-  reports: (base: string) => call<{ items: Report[] }>(base, "/api/improve"),
+  reports: (base: string) => call<Reports>(base, "/api/improve"),
   feedback: (base: string, text: string, wish: boolean, project: string | null) =>
-    call<{ items: Report[] }>(base, "/api/improve", { method: "POST", ...json({ text, wish, project }) }),
+    call<Reports>(base, "/api/improve", { method: "POST", ...json({ text, wish, project }) }),
   sendReport: (base: string, id: string, print: string) =>
-    call<{ items: Report[] }>(base, "/api/improve/send", { method: "POST", ...json({ id, print }) }),
+    call<Reports>(base, "/api/improve/send", { method: "POST", ...json({ id, print }) }),
   fixReport: (base: string, id: string) =>
-    call<{ items: Report[] }>(base, "/api/improve/fix", { method: "POST", ...json({ id }) }),
+    call<Reports>(base, "/api/improve/fix", { method: "POST", ...json({ id }) }),
   dropReport: (base: string, id: string) =>
-    call<{ items: Report[] }>(base, "/api/improve/drop", { method: "POST", ...json({ id }) }),
+    call<Reports>(base, "/api/improve/drop", { method: "POST", ...json({ id }) }),
   sharing: (base: string, project: string) => call<Sharing>(base, `/api/share?project=${enc(project)}`),
   setSharing: (base: string, project: string, on: boolean) => call<Sharing>(base, "/api/share", { method: "PUT", ...json({ project, on }) }),
   firstRun: (base: string) => call<FirstRun>(base, "/api/setup"),

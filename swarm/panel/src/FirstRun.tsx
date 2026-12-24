@@ -9,7 +9,7 @@ import { Group, Name } from "./Choices";
 import { Examples } from "./Examples";
 import { openProviders, useHost } from "./host";
 import { refreshFirstRun, refreshModels } from "./live";
-import { CONTRIBUTE_INFO, FREE_INFO, PARTS, providerOf, providersInfo, REVIEWERS_INFO, slug, type Info } from "./options";
+import { CONTRIBUTE, CONTRIBUTE_INFO, FREE_INFO, PARTS, PROBLEMS, providerOf, providersInfo, REVIEWERS_INFO, slug, type Info } from "./options";
 import { AnswerPicture, CheckPicture, MeetPicture, TeamPicture } from "./Pictures";
 import { type DeepPartial, mergeConfig, useSave } from "./save";
 import { SCOPES } from "./scope";
@@ -346,9 +346,9 @@ export function Tour({ first, models, config, onEnd }: { first: FirstRun; models
               </div>
               {config.contribute ? (
                 <>
-                  <Group name="For everyone" info={CONTRIBUTE_INFO} />
+                  <Group name={PROBLEMS} info={CONTRIBUTE_INFO} />
                   <div className="m-list">
-                    <Habit icon={<HeartHandshakeIcon className="lead" />} name="Share MnM reports" says="Agents note what goes wrong. Nothing is fixed or sent before you click" on={config.contribute !== "off"} onChange={(v) => tap({ contribute: v ? "ask" : "off" })} />
+                    <Habit icon={<HeartHandshakeIcon className="lead" />} name="Report them" says={CONTRIBUTE.find((c) => c.value === config.contribute)?.now ?? ""} on={config.contribute !== "off"} onChange={(v) => tap({ contribute: v ? "auto" : "off" })} />
                   </div>
                 </>
               ) : null}

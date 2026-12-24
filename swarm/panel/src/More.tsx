@@ -6,9 +6,18 @@ export interface MoreItem {
   readonly label: string;
   readonly icon: ReactNode;
   readonly onPick: () => void;
+  /** So many in there wait for the user. Nothing shows for 0. */
+  readonly count?: number;
   /** Stops or deletes something: set apart at the bottom, in red. */
   readonly danger?: boolean;
 }
+
+/** How many wait for the user. */
+export const Waiting = ({ n }: { n: number }) => (
+  <span className="m-count" aria-label={`${n} ${n === 1 ? "waits" : "wait"} for you`}>
+    {n}
+  </span>
+);
 
 /** The browser's own popover: on top of everything, closes on a click elsewhere or Escape. */
 export function More({ items }: { items: ReadonlyArray<MoreItem> }) {
@@ -59,6 +68,7 @@ export function More({ items }: { items: ReadonlyArray<MoreItem> }) {
           >
             {item.icon}
             {item.label}
+            {item.count ? <Waiting n={item.count} /> : null}
           </button>
         ))}
       </div>

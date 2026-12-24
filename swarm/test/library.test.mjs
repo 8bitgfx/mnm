@@ -246,3 +246,13 @@ test("a test that other jobs broke is known to the next one, with what fixed it"
     assert.deepEqual(tripped(dir, RUN, { label: "Stage" }), ['Test "sound fades" also failed for "Mixer", "Radio". Passed after: Radio: Waits for the mixer to end (src/radio.js)']);
   });
 });
+
+test("two notes in nearly the same words don't take both places, and a warning about files that are gone isn't offered", () => withHome({}, async () => {
+  const d = repo({ "a.js": "1\n" }), note = (kind, text, files = []) => N.write(d, { kind, text, files, by: "a builder", run: "r1" });
+  note("decision", "Invoices are rounded with bankers rounding in the ledger module");
+  note("decision", "Invoices are rounded with bankers rounding inside the ledger module now");
+  const gone = note("gotcha", "Ledger rounding of invoices must flush its buffer first", ["gone.js"]), there = note("gotcha", "Bankers rounding of invoices breaks on negative numbers", ["a.js"]);
+  const got = await offer(d, { run: "r2", me: "x", as: "build" }, { texts: ["bankers rounding of invoices in the ledger, flush the buffer, negative numbers"], n: 4, least: 0.01 });
+  assert.equal(got.filter((o) => /in(?:side)? the ledger module/.test(o.title)).length, 1);
+  assert.ok(got.some((o) => o.key === there) && !got.some((o) => o.key === gone));
+}));

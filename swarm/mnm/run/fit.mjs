@@ -22,11 +22,13 @@ function before(run, since = "") {
 }
 
 const TIME_UP = 2680; // seconds. Before a job said `late` itself, this was the limit
-/** [first tries, those that needed a stronger model or failed] at jobs of this difficulty. Running out of time says nothing about the model. */
+const ranOut = (e) => e.late || (e.state !== "done" && e.seconds >= TIME_UP);
+/** [first tries, those that needed a stronger model or failed] at jobs of this difficulty. One that went wrong after running out of time says nothing about how hard it was: router.mjs sees to who gets such jobs. */
 function weak(runs, level) {
-  const jobs = runs.flatMap((r) => [...Map.groupBy(r.events.filter((e) => e.type === "job" && e.difficulty && !e.late && !(e.state !== "done" && e.seconds >= TIME_UP)), (e) => e.job).values()]);
-  const ended = jobs.filter((j) => j[0].difficulty === level && ["done", "failed"].includes(j.at(-1).state));
-  return [ended.length, ended.filter((j) => j.at(-1).state === "failed" || j.at(-1).model !== j[0].model).length];
+  const jobs = runs.flatMap((r) => [...Map.groupBy(r.events.filter((e) => e.type === "job" && e.difficulty), (e) => e.job).values()]);
+  const bad = (j) => j.at(-1).state === "failed" || j.at(-1).model !== j[0].model;
+  const ended = jobs.filter((j) => j[0].difficulty === level && ["done", "failed"].includes(j.at(-1).state) && !(bad(j) && j.some(ranOut)));
+  return [ended.length, ended.filter(bad).length];
 }
 const answers = (runs) => {
   const asked = runs.flatMap((r) => r.events.filter((e) => e.type === "question" && e.state === "answered" && r.events.some((o) => o.state === "open" && o.id === e.id)));

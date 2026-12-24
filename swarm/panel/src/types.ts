@@ -8,13 +8,14 @@ interface Base {
   readonly plain?: string;
 }
 
-export type Contribute = "off" | "ask";
+export type Contribute = "off" | "ask" | "auto";
 /** Something noted about MnM itself. With `print` it is ready, and title, body and diff are exactly what would be sent. */
 export interface Report {
   readonly id: string;
   readonly state: string;
   readonly text: string;
   readonly url: string | null;
+  readonly sentAt?: string | null;
   readonly why: ReadonlyArray<string>;
   readonly stopped: boolean;
   readonly title?: string;
@@ -24,10 +25,23 @@ export interface Report {
   readonly seen?: number;
   /** What it cost so far, where MnM's own code measured it. */
   readonly minutes?: number;
+  /** The fix that didn't hold: it was meant to be gone, and a run that had the fix showed it again. */
+  readonly back?: { readonly run: string; readonly at: string; readonly commit: string } | null;
   /** The same problem in other words, shown as this one line. */
   readonly also?: ReadonlyArray<string>;
   readonly tried?: string | null;
   readonly fixable?: boolean;
+}
+
+/** All that was noted, and what MnM says about its own getting better. A server from before this only has `items`. */
+export interface Reports {
+  readonly items: ReadonlyArray<Report>;
+  /** Why nothing is sent by itself now, though it should be. */
+  readonly blocked?: string | null;
+  /** Earlier problems that were fixed, and whether they stayed away. */
+  readonly held?: ReadonlyArray<{ readonly key: string; readonly state: string; readonly text: string }>;
+  /** What MnM did about its own instructions, the newest first. */
+  readonly learned?: { readonly did: ReadonlyArray<{ readonly at: string; readonly text: string; readonly more: string }> };
 }
 
 /** plan: the council answers a question. build: the whole team makes something. */

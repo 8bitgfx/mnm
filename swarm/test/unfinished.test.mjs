@@ -4,7 +4,7 @@ import fs from "node:fs";
 import test from "node:test";
 import { readRecord } from "../mnm/models/scores.mjs";
 import { groups, onlyUnfinished } from "../mnm/run/unfinished.mjs";
-import { git, script, sized, swarm, task, write } from "./fake-swarm.mjs";
+import { git, project, script, sized, swarm, task, write } from "./fake-swarm.mjs";
 
 const add = "export const add = (a, b) => a + b;\n", late = (dir) => ({ worktree: dir, summary: "", blocked: "Time ran out during prototyping. The tests still have to be written." });
 
@@ -42,6 +42,35 @@ test("when more time wasn't enough either, the next one starts from the files th
   assert.equal(out.ok, true, JSON.stringify(out)); assert.match(show("src/half.js"), /half/);
   assert.ok(Object.values(readRecord()).every((r) => r.n === r.passed), "running out of time was held against the model");
   assert.match(t3.seen.find((s) => s.name === "1-core add 1").brief, /Begun already[\s\S]*Don't start over/);
+});
+
+test("a turn that ended because its time was over is written down as late, before the next model is picked, also when it goes on or repairs", async () => {
+  const over = () => { throw new Error("the agent's turn was stopped: it was not done after 45m"); }, dir = project(), seen = {};
+  const rows = () => (readRecord(git(dir, "rev-parse", "--show-toplevel")).turns ?? []).filter((t) => t.late && t.here).length;
+  const { out } = await swarm({
+    "1-core add 0": over, "1-core add 0 so far": over,
+    "1-core add 1": ({ dir }) => { seen.next = rows(); write(dir, "src/add.js", "export const add = () => 0;\n"); return { worktree: dir, summary: "add" }; },
+    "repair build1 0": over, "repair build1 0 so far": ({ dir }) => { write(dir, "src/add.js", add); write(dir, "test/add.test.js", "// why\n"); return { worktree: dir, summary: "", blocked: "The test isn't written" }; },
+    "repair build1 0 again": ({ dir }) => { seen.repair = rows(); return { worktree: dir, summary: "add works" }; },
+  }, {}, { replay: true, dir });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.deepEqual(seen, { next: 1, repair: 2 }); assert.equal(rows(), 2);
+});
+
+test("who ran out of time twice in this run doesn't get its next long job, and a second try after that thinks no harder than the first", async () => {
+  const run = async (difficulty, first) => {
+    const chain = ["a1", "a2", "a3"].map((t, i, all) => task(t, { difficulty, needs: i ? [all[i - 1]] : [] }));
+    const { t3, out } = await swarm({ lead: () => ({ summary: "Three.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes: [{ id: "core", title: "Core", goal: "g", tasks: chain }] }),
+      work: ({ dir, name }) => { if (/a[12] 0/.test(name)) first(); write(dir, "src/add.js", `export const add = (a, b) => a + b; // ${name}\n`); return { worktree: dir, summary: "done" }; } }, {}, { replay: true });
+    assert.equal(out.ok, true, JSON.stringify(out));
+    return (name) => { const { model, options } = t3.seen.find((s) => s.name === `1-core ${name}`).model; return { model, effort: options.find((o) => o.id === "effort").value }; };
+  };
+  const stopped = () => { throw new Error("the agent's turn was stopped: it was not done after 45m"); }, crash = () => { throw new Error("crashed"); };
+  const good = await run("hard", () => {}), late = await run("hard", stopped);
+  assert.deepEqual(["a1 0", "a2 0", "a3 0"].map((x) => good(x).model), Array(3).fill("claude-opus-5-5"));
+  assert.equal(late("a1 0").model, "claude-opus-5-5"); assert.equal(late("a2 0").model, "claude-opus-5-5", "once is an accident"); assert.notEqual(late("a3 0").model, "claude-opus-5-5");
+  const broke = await run("easy", crash), slow = await run("easy", stopped), levels = ["low", "medium", "high", "max"], at = (r, x) => levels.indexOf(r(x).effort);
+  assert.ok(at(broke, "a1 1") > at(broke, "a1 0"), "after a crash it thinks harder"); assert.ok(at(slow, "a1 1") <= at(slow, "a1 0"), `${slow("a1 0").effort}, then ${slow("a1 1").effort}`);
 });
 
 const two = { ...sized("normal"), lead: () => ({ summary: "Adds.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes: ["add", "other"].map((t) => ({ id: t, title: t, goal: t, tasks: [task(t)] })) }) };

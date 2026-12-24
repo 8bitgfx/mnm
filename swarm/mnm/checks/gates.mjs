@@ -1,5 +1,6 @@
 // The checks no agent can talk its way past: plain code, no AI.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { capCommand } from "./cap.mjs";
@@ -10,7 +11,7 @@ import { add, named as nameOf, watch } from "./observe.mjs";
 import { git, sh } from "../basics/shell.mjs";
 import { just, runsAll, without } from "./hidden.mjs";
 import { inTurn } from "../computer/slots.mjs";
-import { lanes, sideBySide } from "./split.mjs";
+import { lanes, perFile, sideBySide } from "./split.mjs";
 import { squeeze } from "../kit/squeeze.mjs";
 import { venvOf } from "./venv.mjs";
 import { use } from "../computer/tools.mjs";
@@ -256,21 +257,41 @@ const cut = (r, names) => {
 /** How far a test run is, as it says itself: pytest prints "[ 45%]". Null when it says nothing. */
 export const percentOf = (out) => { const m = [...out.slice(-4000).matchAll(/\[\s*(\d{1,3})%\]/g)].at(-1); return m ? Math.min(100, Number(m[1])) : null; };
 
+/** Variables that change what a test run does, such as leaving tests out. */
+const STEER = ["PYTEST_ADDOPTS", "NODE_OPTIONS", "NODE_PATH", "PYTHONPATH"];
+/** The git tree these files would have if they were committed now, without what MnM put there for its AI. The real index stays as it is. */
+async function asCommitted(dir) {
+  const { OUTFIT } = await import("../run/repo.mjs"), index = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mnm-tree-")), "index"), at = { cwd: dir, env: { ...process.env, GIT_INDEX_FILE: index } };
+  try {
+    fs.copyFileSync(path.resolve(dir, await git(dir, "rev-parse", "--git-path", "index")), index);
+    await git(at, "add", "-A");
+    const put = await git(dir, "log", "-1", "--format=%H", "--fixed-strings", `--grep=${OUTFIT}`), files = put ? (await git(dir, "diff", "--name-only", `${put}^`, put)).split("\n").filter(Boolean) : [];
+    if (files.length) await git(at, "rm", "-rqf", "--cached", "--ignore-unmatch", "--", ...files);
+    return await git(at, "write-tree");
+  } finally { fs.rmSync(path.dirname(index), { recursive: true, force: true }); }
+}
+/** Whether git ignores something here besides caches and what the key of a pass names already. */
+const hides = async (dir) => (await git(dir, "ls-files", "-o", "-i", "--exclude-standard", "--directory")).split("\n").some((f) => f && !/(^|\/)(node_modules|\.?venv|__pycache__|\.(pytest|ruff|mypy)_cache|\.env[^/]*)\/?$/.test(f));
+
 /**
  * A check that passed on exactly these files needs no second run: same git tree, same command, same Node, same
- * installed packages and .env files, nothing uncommitted. Passes are kept for a day. One failure on the same files
+ * installed packages and .env files. Passes are kept for a day. One failure on the same files
  * cancels them for good: a check that fails now and then must never turn into a pass that sticks.
+ * Uncommitted files count as if they were committed (`asCommitted`), so what an agent's `kit check` proved needs no second run after it. But such a pass
+ * is only kept when nothing changed meanwhile and git ignores no file here that the tests could have needed: another copy hasn't got that one.
  */
 async function proven(dir, cmd) {
-  const tree = await git(dir, "status", "--porcelain").then((s) => (s ? null : git(dir, "rev-parse", "HEAD^{tree}"))).catch(() => null);
+  const dirty = await git(dir, "status", "--porcelain").catch(() => null), treeNow = () => (dirty ? asCommitted(dir) : git(dir, "rev-parse", "HEAD^{tree}")).catch(() => null);
+  const tree = dirty === null ? null : await treeNow();
   if (!tree) return { hit: false, keep() {} };
   const envs = fs.readdirSync(dir).filter((f) => f.startsWith(".env")).sort();
-  const outside = ["node_modules/.package-lock.json", "node_modules/.modules.yaml", ...envs].map((f) => `${f}:${read(dir, f)}`).join("\n") + (venvOf(dir)?.top ?? "");
+  const outside = ["node_modules/.package-lock.json", "node_modules/.modules.yaml", ...envs].map((f) => `${f}:${read(dir, f)}`).join("\n") + (venvOf(dir)?.top ?? "") + STEER.filter((k) => process.env[k]).map((k) => `\n${k}=${process.env[k]}`).join("");
   const key = crypto.createHash("sha256").update(`${tree}|${cmd}|${process.version}|${process.platform}|${outside}`).digest("hex").slice(0, 32);
   const passes = path.join(home(), "passes"), at = path.join(passes, key);
   let hit = false;
   try { hit = Date.now() - fs.statSync(at).mtimeMs < DAY && !fs.existsSync(`${at}.failed`); } catch {}
-  return { hit, keep(ok) {
+  return { hit, async keep(ok) {
+    if (ok && dirty && (await treeNow() !== tree || await hides(dir))) return;
     fs.mkdirSync(passes, { recursive: true });
     sweep(passes, 2 * DAY);
     fs.writeFileSync(ok ? at : `${at}.failed`, cmd);
@@ -346,7 +367,7 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
       const capped = capCommand(cmd, dir);
       return inTurn(() => watch({ dir, cmd, by, late: odd, hidden: !own && extra.includes(c), size: (out) => { const n = /test/.test(c.name) && tally(out); return n ? n.passed + n.failed : 0; } }, async (began) => {
         if (states[i].state === "wait") now(i, { state: "now" });
-        const split = only && await sideBySide(dir, cmd, only, { timeout, longest: most, hear, most: Math.min(side, lanes()) });
+        const split = only && await sideBySide(dir, cmd, only, { timeout, longest: most, hear, most: Math.min(side, lanes()), again: !!perFile(cmd) });
         if (split) return split;
         return sh(capped.cmd, dir, { timeout, most, hear, began, env: capped.env });
       }), { wait: () => now(i, { state: "wait" }) });
@@ -363,16 +384,16 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
       if (still.some((n) => !ruled(n, wrong)) && !cut(again, still)) { r = again; part = true; }
     }
     if (!r && c.aside && !some) {
-      const own = await without(dir, c.aside, () => run(cmd));
+      const own = await without(dir, c.aside, () => run(cmd, perFile(cmd)));
       if (own && (own.ok ? tally(own.out)?.passed : failing(own.out, dir).length)) { r = own; moved = true; } // else it found no other tests, or nobody can tell
     }
-    const each = own && /^python -m pytest -q\b/.test(cmd) ? (f) => `python -m pytest -q ${f}` : harsh && /\bpytest /.test(cmd) ? (f) => just(cmd, [f]) : null;
+    const each = own && /^python -m pytest -q\b/.test(cmd) ? (f) => `python -m pytest -q ${f}` : harsh && /\bpytest /.test(cmd) ? (f) => just(cmd, [f]) : own ? perFile(cmd) : null;
     r ??= await run(cmd, each);
     const asks = r.odd ?? [];
     if (c.whole && r.code === 5) r = await run(c.whole); // pytest found no other tests
     if (!r.ok && /No module named ruff\b/.test(r.out)) { const ours = await use("ruff", ["check", "."], dir); if (!ours.missing) r = ours; } // not installed here, and MnM has it
     const seconds = Math.round((Date.now() - t0) / 1000), { split, took } = r;
-    if (!r.ok || (!past.hit && !moved)) past.keep(r.ok); // without the hidden tests it is no proof about these files
+    if (!r.ok || (!past.hit && !moved)) await past.keep(r.ok); // without the hidden tests it is no proof about these files
     if (harsh && !part) add(dir, { op: "hidden", s: seconds, slow: (took ?? []).map((x) => ({ file: x.file, seconds: x.seconds })) });
     if ((own || harsh) && !r.ok) {
       const named = failing(r.out, dir), fresh = named.filter((n) => !known[c.name]?.includes(n));
@@ -385,6 +406,7 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
         else if (flaky.length) r = again;
       }
     }
+    if (r.shy) flaky = [...r.shy, ...flaky];
     if (own && flaky.length) add(dir, { op: "flaky", id: nameOf(c.cmd, dir).id, names: flaky.slice(0, 5) });
     for (const line of asks) odd?.(line);
     const tests = /^(test|harsh tests)$/.test(c.name), missed = r.ok && tests ? skipped(r.out) : 0, counts = tests && !cached && !part && !flaky.length ? tally(r.out) : null;

@@ -313,3 +313,27 @@ test("a decision that stays as it was isn't tested a second time, unless somethi
   }, {}, plan)).names.includes("check again");
   assert.deepEqual([await run("held", false), await run("held", true), await run("broken", false)], [false, true, true]);
 });
+
+test("a claim whose test passes on a wrong value too loses its mark, whatever the Checker says", async () => {
+  const both = (text, check, fails) => ({ ...claim(text, check), fails });
+  const { out, t3, events } = await swarm({
+    lead: ({ dir }) => answer([both("A", "exit 0", "exit 0"), both("B", "exit 0", "exit 1"), claim("C", "exit 0")], { worktree: dir }), check: held("held", "held", "unclear"),
+  }, {}, plan);
+  assert.deepEqual(out.answer.claims.map((c) => [c.state, c.mark]), [["unsure", "not shown: its own test passes on a wrong value too"], ["checked", "held when tested"], ["unsure", "passed its own test, not confirmed by anyone else"]]);
+  assert.equal(out.answer.claims[0].check, undefined, "a test that shows nothing isn't offered to anyone to run again");
+  const gate = events.find((e) => e.type === "gate");
+  assert.equal(gate.ok, false); assert.match(gate.plain, /1 claim came with a test that passes on a wrong value/);
+  assert.match(t3.seen.find((s) => s.name === "lead").brief, /fails, the same script on a deliberately wrong value/);
+});
+
+test("what passed counts only for the same wrong value", async () => {
+  const { prove, weigh } = await import("../mnm/run/decide.mjs");
+  const root = project(), dir = `${root}-lead`, keep = `${root}-proof`;
+  git(root, "worktree", "add", "-q", "--detach", dir);
+  const d = (fails) => ({ ...answer([{ ...claim("A", "exit 0"), ...(fails && { fails }) }]), worktree: dir }), passed = new Map();
+  const rev = (await prove(root, d(), [], keep, passed)).rev;
+  passed.set(claimKey(d().claims[0], rev), "it passed before");
+  assert.deepEqual((await prove(root, d("exit 0"), [], keep, passed)).ran, [null], "the pass without a wrong value says nothing about this");
+  assert.deepEqual((await prove(root, d("exit 1"), [], keep, passed)).ran, [true]);
+  assert.equal(weigh(d("exit 0").claims, [null], [{ n: 1, state: "broken", how: "saw it" }], [true])[0].state, "wrong", "found false by somebody else stays false");
+});

@@ -7,12 +7,15 @@ import { Group, Segment, Toggle } from "./Choices";
 import { EveryRun } from "./EveryRun";
 import { useHost } from "./host";
 import { refreshFirstRun, refreshModels } from "./live";
+import { Waiting } from "./More";
+import { CONTRIBUTE, PROBLEMS } from "./options";
+import { waitingFor } from "./reports";
 import { SCOPES } from "./scope";
 import { Sheet } from "./Sheet";
 import { useInspectorData, useInspectorUi } from "./store";
 import { useMountEffect } from "./useMountEffect";
 
-export function Settings({ onClose, onSetup, onChooseProject }: { onClose: () => void; onSetup: () => void; onChooseProject: () => void }) {
+export function Settings({ onClose, onSetup, onProblems, onChooseProject }: { onClose: () => void; onSetup: () => void; onProblems: () => void; onChooseProject: () => void }) {
   const models = useInspectorData((s) => s.models);
   const config = useInspectorData((s) => s.config);
   const scope = useInspectorUi((s) => s.scope);
@@ -23,6 +26,7 @@ export function Settings({ onClose, onSetup, onChooseProject }: { onClose: () =>
   const version = useInspectorData((s) => s.version);
   const halfway = useInspectorUi((s) => s.tour === "later" && s.tourAt !== null);
   const known = useInspectorData((s) => s.firstRun !== null);
+  const waits = useInspectorData((s) => waitingFor(s.reports, s.config?.contribute ?? "off"));
   const { wake } = useHost();
   // What is left changes while you work.
   useMountEffect(() => {
@@ -54,7 +58,22 @@ export function Settings({ onClose, onSetup, onChooseProject }: { onClose: () =>
         models={models}
         config={config}
         onChooseProject={onChooseProject}
-        after={<Finish />}
+        after={
+          <>
+            <Finish />
+            <Group name="MnM itself" />
+            <div className="m-list">
+              <button type="button" className="m-row" onClick={onProblems}>
+                <span className="grow">
+                  {PROBLEMS}
+                  <small>{CONTRIBUTE.find((c) => c.value === (config.contribute ?? "off"))?.says}</small>
+                </span>
+                {waits ? <Waiting n={waits} /> : null}
+                <ChevronRightIcon className="chev" />
+              </button>
+            </div>
+          </>
+        }
         more={
           known ? (
             <button type="button" className="m-row" onClick={onSetup}>

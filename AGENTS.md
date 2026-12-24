@@ -22,7 +22,7 @@ The full panel is built in the background for about 10 minutes; the quick one wo
 - One claim, number or diff to check: `npx -y github:8bitgfx/MNM-Singularity swarm check "<claim>" <files>` (or `--diff`). About 20 seconds, no run, and it works without T3 Code.
 - Ask: `npx -y github:8bitgfx/MNM-Singularity swarm ask "<question>" --project <folder>`. Build: `swarm build "<goal>"`. Add `--notes <file>` with what you know; the team can't see your chat. In a T3 Code thread add `--wake`: the outcome then comes to that thread. Questions for the user are asked in the MnM panel. It spends the user's AI quota, so start one only when they ask.
 - While it runs: `swarm wait <run>` (in the background), `status`, `tell <run> [--to <name>] "<message>"`, `stop`. Setup installs the `mnm-swarm` skill, which explains this in full: [SKILL.md](swarm/SKILL.md).
-- Limits for one run: `--models a,b`, `--without c`, `--off questions,debate,pushes,wildcard,tests,score,review,free,report`, `--size small|normal|large`.
+- Limits for one run: `--models a,b`, `--without c`, `--off questions,debate,pushes,wildcard,tests,score,review,pulse,free,report`, `--size small|normal|large`.
 - What the user's own runs say (what worked, where the time went, what to change): `npx -y github:8bitgfx/MNM-Singularity swarm bench [<folder>]`.
 - What earlier runs learned about a project: `npx -y github:8bitgfx/MNM-Singularity swarm notes <folder>`.
 - The user's standing rules for a project: `npx -y github:8bitgfx/MNM-Singularity swarm rules <folder>`. Only the user changes them.
@@ -43,7 +43,7 @@ The full panel is built in the background for about 10 minutes; the quick one wo
 | the swarm or `bin/` | While you work `npm run test:near`: the tests that name what you changed, 10 to 25 s (first time: `npm ci` in `swarm/`). When done `npm run test:changed` once, in the background: all it can touch, at most about 80 s; what passed with the same files is skipped. After a fix only what failed: `npm run test:files -- --failed` |
 | `swarm/panel/` | `npm run build:panel`, and commit `swarm/panel.html` (first time: `npm ci --ignore-scripts` in `swarm/panel/`) |
 
-- Nothing to install at run time: `bin/mnm.mjs` is **Node 18+ built-ins only**, `swarm/` outside the panel **Node 22+ built-ins only**, and its one Python file, `swarm/mnm/basics/vault.py`, **Python 3.9+ standard library only**.
+- Nothing to install at run time: `bin/mnm.mjs` is **Node 18+ built-ins only**, `swarm/` outside the panel **Node 22+ built-ins only**, and its Python file `swarm/mnm/basics/vault.py` **Python 3.9+ standard library only** (`improve/evolve.py` runs only through `uvx`).
 - "You're smarter than the system I've built. Don't preserve it out of politeness." If a rule, a step or a role makes the work worse, slower or dearer, change it and show with a test or numbers that it is better. Only the Questioner's method stays.
 - One job per file, with a line on top saying what it is for. Look for an existing helper before writing one (`node swarm/mnm/kit/kit.mjs find <words>`).
 - A bug fix comes with a test that fails without it. A prompt change doesn't need a real AI run; tests use stand-ins.

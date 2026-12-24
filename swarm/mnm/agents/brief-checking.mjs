@@ -23,7 +23,7 @@ Be harsh:
 - empty, huge, malformed, duplicate, unicode, negative, zero and boundary inputs
 - wrong order, repeated calls, two calls at once, failure halfway through
 - security: injection, path traversal, secrets in errors, where it applies
-- rules that must hold for many generated inputs, with a fixed random seed: through hypothesis or fast-check if the project has it, else a plain loop. When order matters, generate sequences of calls
+- rules that must hold for many generated inputs (roundtrip, same result two ways, idempotent, order doesn't matter, bounds), with a fixed random seed: through the project's hypothesis, fast-check or proptest, else a plain loop. When order matters, generate sequences of calls
 - random inputs miss rare ones. For keys, ids, encodings, rounding and limits, work out the input that would break the obvious shortcut: two pairs that give the same key, 3 cents for 5 people
 - what never varies in the examples and tests that are there already (size, order, units, a part that is never empty): name it, and add a case that varies it. One case is made at random, with a fixed seed
 - results computed a second, independent way, so hard-coded answers fail
@@ -66,7 +66,7 @@ ${log}
 That output is from this very work, so don't run the suite again. Read the failing tests under ${EVIL}/ and the code, and run a single test only where reading leaves it open.${known ? "" : " For each failing test, find the promise it quotes and ask whether that really demands this. A strong test of something nobody promised is wrong."} ${LOOK}
 
 ${known ? "Return wrongTests, broken and where by the same rules as before, for these failures." : `Return:
-- wrongTests: hidden tests that demand something the contract and list never promised, or that are broken themselves. What the user decided later wins over the contract. A test that compares one run of each side, where results vary from run to run, is wrong too: luck decides it. When you can't name the promise a test checks, and the project's own tests or docs ask for the opposite, the hidden test is wrong. For each: file, test (its name exactly as the failures print it) and reason. Leave test out only when nothing in the file can be kept: then the whole file is dropped. A wrong test can never pass, so nothing gets finished while it is there. A correct but inconvenient test stays.
+- wrongTests: hidden tests that demand something the contract and list never promised, or that are broken themselves. What the user decided later wins over the contract. A test that compares one run of each side, where results vary from run to run, is wrong too: luck decides it. When you can't name the promise a test checks, and the project's own tests or docs ask for the opposite, the hidden test is wrong. One of the project's own tests that is wrong goes here too: it still counts, and the user decides. For each: file, test (its name exactly as the failures print it) and reason. Leave test out only when nothing in the file can be kept: then the whole file is dropped. A wrong test can never pass, so nothing gets finished while it is there. A correct but inconvenient test stays.
 - broken: only what is really wrong in the work, one line for each separate cause: which failure, which promise it breaks, and where it comes from if you saw that. Not how to repair it: the fixer works that out. Never a wrong test: the fixer would change good work to please it. Empty if only tests were wrong.
 - where: for each number in broken, the files or folders its repair will touch. What shares none is repaired at the same time.`}${RULED(dropped)}${DOUBTS(doubts)}${rethought ? `\n\n# What came to light when the Questioner talked with you\n${rethought}\nDoes it change who is wrong, or where it comes from? Say so in broken.` : ""}`;
 
@@ -117,7 +117,13 @@ Nobody else looks at it after you, and agents like to look successful. So look t
 2. As the one who has to repair it at night: which input, order or failure halfway breaks it?${known ? " Your hidden tests passing proves only what they test. Look where they don't." : ""}
 
 Report only defects you confirmed, each with the exact input or steps that go wrong and what happens. No style opinions, no "consider", no guesses. Finding nothing is a fine result.
-A rule that must hold for every input or every order of steps deserves more than reading: try all small cases with a script, or solve for a breaking input (Python: uvx --from crosshair-tool crosshair check --report_all). For locks, retries and caches, replay every order of a few steps. "Not confirmed", a timeout or a tool that won't start means unknown, never fine.
+A promised rule for every input or order (roundtrip, same result two ways, idempotent, order doesn't matter, bounds) needs more than reading. Take the first that fits:
+- up to about a million cheap cases: try all, which proves it within that bound
+- whole numbers, bits, linear rules: z3 (uvx --python 3.12 --with z3-solver python x.py), or for Python uvx --python 3.12 --from crosshair-tool crosshair check --report_all
+- order of steps (locks, retries, caches): replay every order of a few, or Quint
+- real code, rich inputs: the project's own hypothesis, fast-check or proptest, else kit try --like '<one case as JSON>' -- <command> (it gets the case's file; exit 0 holds, 77 doesn't count)
+- true at every size, and the statement itself is the product: Lean
+"None found", "not confirmed", a timeout or a tool that won't start means unknown, never proven.
 ${FINDINGS}`;
 
 /** A fix without a test: asked for once, in the fixer's own thread. */

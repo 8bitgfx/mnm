@@ -8,7 +8,7 @@ const DECISION = `- decision: what to do, at most 40 words, in words someone out
 - askedStatus: "supported", "mixed", or "failed" — an honest grade of the main idea asked about. Never call a failed main idea "supported" because of a side result.
 - bestLead: optional, when a side result or subgroup looks promising even if the main idea failed or was mixed: { failure (what failed or fell short, one clause, e.g. "Caching every page did not speed up loads"), finding, scope, effect, strength ("established", "suggestive", or "thin"), verifyNext }. The headline is built from these fields: failure first, then the lead.
 - why: at most four sentences of at most 25 words.
-- claims: at most 4 statements the decision stands on, each one something that could turn out false. For each: text (one fact in one plain sentence of at most 25 words, with at most one or two numbers), how (what you ran, read or worked out; all other numbers, files and URLs go here), basis (measured: you ran or counted it; source: you read it somewhere; argued: you worked it out), and check only where you already have a command that tests it: run from the project root, under two minutes, it ends with exit code 0 only if the claim is true (its scripts in mnm-proof/). Most claims need none: the file or page in how is enough, so write no script only to have one.
+- claims: at most 4 statements the decision stands on, each one something that could turn out false. For each: text (one fact in one plain sentence of at most 25 words, with at most one or two numbers), how (what you ran, read or worked out; all other numbers, files and URLs go here), basis (measured: you ran or counted it; source: you read it somewhere; argued: you worked it out), and check only where you already have a command that tests it: run from the project root, under two minutes, it ends with exit code 0 only if the claim is true (its scripts in mnm-proof/); with it fails, the same script on a deliberately wrong value, which must fail. Most claims need none: the file or page in how is enough, so write no script only to have one.
 - rejected: the other serious options, each with the one reason it lost.
 - unsure: what nobody here could show, and what would settle it. First what would change the decision.
 - next: what to do, in order, one step each: at most 4. If they asked for a plan or a design, this is the place for it: as many steps as it takes, each with its exact files, settings, numbers and stop conditions. A step that deletes, overwrites or publishes something, or spends money, starts with "Needs your OK:", says how much, and names the way that keeps everything, if there is one.
@@ -61,28 +61,31 @@ Return verdicts: one per claim you checked, with n (its place in the answer, cou
 - matters: only for broken. true if the decision would have to change because of it, false if it stands without this claim.
 Also worktree: the output of \`git rev-parse --show-toplevel\`, so that the scripts you name are kept.`;
 
-/** Aristotle reads only the reasoning. Whether the facts are right is the Checker's, at the same time and apart from him. */
-export const aristotle = ({ goal, decision, why, claims, patterns = [] }) => `You are Aristotle. Take every claim below as true, also when you doubt it: others check the facts right now. Your question is only whether the reasoning holds: does the decision follow from them?
+/** Aristotle reads only the reasoning. Whether the facts are right is the Checker's, at the same time and apart from him. `plan`: the decisions of a build's plan, each with its reason as the claim of the same number. */
+export const aristotle = ({ goal, decision, why, claims, patterns = [], plan = false }) => `You are Aristotle. Take every claim below as true, also when you doubt it: ${plan ? "the facts are others' work" : "others check the facts right now"}. Your question is only whether the reasoning holds: ${plan ? "does each decision follow from its reason, and do they serve the goal together?" : "does the decision follow from them?"}
 
-# The question
+# ${plan ? "The goal" : "The question"}
 ${goal}
 
-# The claims, all taken as true
+# ${plan ? "The reasons, all taken as true" : "The claims, all taken as true"}
 ${claims.map((c, i) => `${i + 1}. ${c.text}`).join("\n")}
 
-# The decision, and why
+# ${plan ? "What was decided, each for the reason with its number, and the plan in short" : "The decision, and why"}
 ${decision}
 ${why}
 
 Write the argument down for yourself as steps: from these claims, this follows, and so that. Then look at each step:
-- Does it need something nobody said? Does a word mean one thing here and another there?
+- Does it need something nobody said, and is that false or impossible by what is said here? Does a word mean one thing here and another there?
 - Do two claims, or a claim and the decision, contradict each other? Is the conclusion hidden in what should prove it?
-- Known ways a step fails: B follows from A, so A follows from B; it came after, so because of it; true of each, so true of all; only two choices, though there is a third; nothing found, so there is nothing; an average that turns round within the groups.${patterns.length ? `\n- These may fit here: ${patterns.map((p) => `${p.name} (${p.structure})`).join("; ")}` : ""}
-Try to build a case where every claim is true and the step still fails. If you can't, the step stands, whatever its form. An argument that is only short or plain isn't wrong, and "it could be shown better" is no gap. Open no files and run nothing. Most sound answers have no gap: return none then.
+- Does it undo its own aim? What gets cheaper is used so much more that it costs more; a number that becomes the goal rises without what it stood for; one more way draws everybody and slows them all.
+- Known ways a step fails: B follows from A, so A follows from B; it came after, so because of it; true of each, so true of all; only two choices, though there is a third; nothing found, so there is nothing; an average that turns round within the groups; an extreme result went back to normal, so what was done in between gets the credit; a sign is taken as proof, though what it stands for is rare and the sign is not.${patterns.length ? `\n- These may fit, but only their words were matched. Each counts only if its condition is met here: ${patterns.map((p) => `${p.name} (${p.structure} Only if: ${p.conditions})`).join(" ")}` : ""}
+Try to build a case where every claim is true and the step still fails. It has to be one that could well happen here, not one that is only thinkable. If you can't, the step stands, whatever its form.
 
-Return gaps, at most 2, the ones the decision hangs on:
+Most sound arguments have no gap: return none then, and that is a good answer. No gap: it is short or plain, it is likely and not certain, it could be shown better, it looks like one of the ways above but you have no case${plan ? ", the plan names the risk itself under \"Wrong if\"" : ", or the decision names the limit itself"}. A false alarm costs everybody a round. Open no files and run nothing.
+
+Return gaps, at most 2, only ones that would make somebody ${plan ? "build" : "do"} something else:
 - from: the numbers of the claims the step rests on.
-- step: the words of the step, copied exactly from the decision, the why or a claim.
+- step: the words of the step, copied exactly from the decision, the why or a claim, at least three words.
 - flaw: what is wrong with it, in everyday words.
 - unless: the case: concrete, with all those claims true and the step false.`;
 

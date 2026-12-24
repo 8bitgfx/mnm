@@ -11,11 +11,11 @@ export const line = (s, n = 300) => flat(clean(s), n);
 /** Code must keep its lines and brackets, so each line gets a mark instead. */
 export const quote = (s) => clean(s).trim().split("\n").map((l) => `| ${l.trimEnd()}`).join("\n");
 
-/** { body } when it answered, { missing } when it says there is no such thing, { fail } when we simply don't know. */
-export async function ask(url, { accept, text } = {}) {
+/** { body } when it answered, { missing } when it says there is no such thing, { fail } when we simply don't know. `post`: sent as JSON. */
+export async function ask(url, { accept, text, post } = {}) {
   for (let again = 0; ; again++) {
     try {
-      const r = await fetch(url, { headers: { "user-agent": "mnm", ...(accept && { accept }) }, signal: AbortSignal.timeout(15000) });
+      const r = await fetch(url, { headers: { "user-agent": "mnm", ...(accept && { accept }), ...(post && { "content-type": "application/json" }) }, ...(post && { method: "POST", body: JSON.stringify(post) }), signal: AbortSignal.timeout(15000) });
       if (r.status === 404 || r.status === 410) return { missing: true };
       const wait = Number(r.headers.get("retry-after") ?? 1);
       if ((r.status === 429 || r.status === 503) && !again && wait <= 3) {

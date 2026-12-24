@@ -238,7 +238,7 @@ test("the command: a wrong file or option costs nothing, and a claim gets a verd
     assert.match(mnm().stderr, /Say what to check/);
     const r = mnm("The limit is 10", "a.js");
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /^TRUE: It is 10\.\nRests on: export const limit = 10;\n\[decided by claude-sonnet-5-5; /);
+    assert.match(r.stdout, /^TRUE: It is 10\.\nRests on: export const limit = 10;\n\[decided by claude-sonnet; /);
     assert.equal(fs.readdirSync(path.join(home, "checks")).length, 1);
     fs.writeFileSync(path.join(root, "a.js"), "export const limit = 10; // new\n");
     const [d] = JSON.parse(mnm("The limit is 10", "--diff", "--json").stdout);

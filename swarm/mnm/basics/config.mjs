@@ -38,7 +38,7 @@ export const DEFAULTS = {
   freeModels: true, // models whose id ends in "-free"; turn off for private code
   workers: 3, // workers running at once, per part. A part with 1 to 3 jobs still takes one wave, and 4 parts have 12 copies at work instead of 16. Fewer when quota is short: globalCap in schedule.mjs
   askTimeout: "10 minutes", // planning goes on meanwhile; an unanswered question becomes "You decide"
-  simple: true, // results and chat answers in everyday words; the details stay one tap away
+  simple: true, // results and chat answers in everyday words; the details stay one tap away. "always": also when the outcome is plain already
   showAndTell: true, // write a visual Markdown + JSON report after a run and after long steps
   // Each of these buys safety with time and quota. A small job skips some of them anyway.
   council: { debate: true, effort: { quick: "medium", wildcard: "medium" } }, // quick: Questioner and the Helper who looks things up, who shouldn't keep the rest waiting
@@ -47,12 +47,13 @@ export const DEFAULTS = {
   harshTests: true, // hidden tests, written by the Checker before there is any code
   smallTests: false, // also for a small job, where otherwise the Checker tests in the review the promises
   improve: true, // when the goal is a number, let several agents try to beat the score
+  pulse: true, // a running agent that gets nowhere is told so, once
   review: true, // the Checker reads the finished work
   ask: true, // may ask the user questions; off means the team decides
   away: false, // nobody is there to answer: questions are asked and written down, but not waited for
   size: "auto", // or small, normal, large
   autoUpdate: true, // MnM installs new versions by itself, between runs
-  contribute: "ask", // improving MnM itself: off, or ask (nothing is fixed or sent before the user says so)
+  contribute: "auto", // improving MnM itself: off, ask (nothing is sent before the user says so), or auto (what passes the gate goes to MnM's private repo as an issue)
   only: [], // when not empty, the only models a run may use, for every role
 };
 
@@ -112,6 +113,7 @@ const ALLOWED = {
   council: { debate: bool },
   pushes: (v) => Array.isArray(v) && v.length <= MAX_PUSHES && v.every((q) => str(PUSH_LENGTH)(q) && q.trim()),
   wildcard: bool,
+  pulse: bool,
   harshTests: bool,
   smallTests: bool,
   improve: bool,
@@ -120,9 +122,9 @@ const ALLOWED = {
   away: bool,
   size: (v) => ["auto", "small", "normal", "large"].includes(v),
   autoUpdate: bool,
-  simple: bool,
+  simple: (v) => bool(v) || v === "always",
   showAndTell: bool,
-  contribute: (v) => ["off", "ask"].includes(v),
+  contribute: (v) => ["off", "ask", "auto"].includes(v),
   only: list,
 };
 
@@ -151,7 +153,6 @@ export function loadConfig(file = configFile()) {
   if (!fs.existsSync(file)) return DEFAULTS;
   try {
     const own = JSON.parse(fs.readFileSync(file, "utf8")), all = merge(DEFAULTS, own);
-    if (all.contribute === "auto") all.contribute = "ask"; // older versions could send by themselves
     return own?.roles?.reviewer ? all : { ...all, roles: { ...all.roles, reviewer: all.roles.council } };
   } catch (e) {
     throw new Error(`${file} is not valid JSON: ${e.message}`);

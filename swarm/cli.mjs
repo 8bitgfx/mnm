@@ -34,7 +34,7 @@ const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>]
  | ask "<question>" | build "<goal>" [--straight] [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate,report] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
  | continue <run> "<what's new>" [--notes <file>] [--wake] [--wait]\
  | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | answer <run> "<what the user said>" | stop <run>\
- | notes [<folder>] [--open <id>] [--forget <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | tune [<folder>] [--reset] | state [<folder>] [<id>] | bench [<folder>] [--last <n>] [--json] | improve [list|note|show|fix|send|drop|off|ask] | ui [--port <n>] [--background]`;
+ | notes [<folder>] [--open <id>] [--forget <id>] [--restore <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | tune [<folder>] [--reset] | state [<folder>] [<id>] | bench [<folder>] [--last <n>] [--json] | improve [list|note|show|fix|send|drop|off|ask|auto|undo|cases|evolve] | ui [--port <n>] [--background]`;
 
 /** Returns what takes it back. */
 async function install() {
@@ -75,7 +75,7 @@ async function models(args = []) {
 
 /** What --off can turn off, and the setting behind each. */
 const PARTS = {
-  questions: { ask: false }, debate: { council: { debate: false } }, pushes: { pushes: [] }, wildcard: { wildcard: false }, tests: { harshTests: false },
+  questions: { ask: false }, debate: { council: { debate: false } }, pushes: { pushes: [] }, wildcard: { wildcard: false }, pulse: { pulse: false }, tests: { harshTests: false },
   review: { review: false }, score: { improve: false }, free: { freeModels: false }, report: { showAndTell: false },
 };
 const ALIAS = { bold: "wildcard" };
@@ -262,7 +262,7 @@ async function state(args) {
 
 /** What earlier runs noted about a project. */
 async function notes(args) {
-  const id = take(args, "--forget"), open = take(args, "--open"), turn = take(args, "--share"), root = rootOf(args[0]);
+  const id = take(args, "--forget"), open = take(args, "--open"), back = take(args, "--restore"), turn = take(args, "--share"), root = rootOf(args[0]);
   if (turn) {
     if (!["on", "off"].includes(turn)) throw new Error("--share takes on or off");
     await setSharing(root, turn === "on");
@@ -276,6 +276,11 @@ async function notes(args) {
     if (!n) throw new Error(`No note ${open}`);
     return console.log([`${N.KINDS[n.kind]}${n.end ? `, ${N.ENDS[n.end]}` : ""}. ${[n.by, n.model, n.run, n.at.slice(0, 10)].filter(Boolean).join(", ")}`, N.fullText(root, n) || [n.text, n.why].filter(Boolean).join("\n\n"), n.from?.length && `Came from: ${n.from.join(", ")}`].filter(Boolean).join("\n\n"));
   }
+  if (back) {
+    if (!book.some((n) => n.id === back && n.replaced)) throw new Error(`No note ${back} that another one replaced`);
+    N.restore(root, back);
+    return console.log(`BACK AGAIN ${back}`);
+  }
   if (id) {
     if (!book.some((n) => n.id === id)) throw new Error(`No note ${id}`);
     if (standing(root).some((r) => r.id === id)) return rules([root, "--remove", id]);
@@ -283,7 +288,7 @@ async function notes(args) {
     share(root);
     return console.log(`FORGOTTEN ${id}`);
   }
-  for (const n of book) console.log(`${n.id}  ${N.KINDS[n.kind]}${n.end ? `, ${N.ENDS[n.end]}` : ""}${n.shared ? " (from the repo, unchecked)" : n.proven ? "" : " (unchecked)"}: ${n.text}${n.why ? ` Why: ${n.why}` : ""}`);
+  for (const n of book) console.log(`${n.id}  ${N.KINDS[n.kind]}${n.end ? `, ${N.ENDS[n.end]}` : ""}${n.shared ? " (from the repo, unchecked)" : n.proven ? "" : " (unchecked)"}: ${n.text}${n.why ? ` Why: ${n.why}` : ""}${n.replaced ? ` REPLACED by ${n.replaced.by}: ${n.replaced.why}` : ""}`);
   console.log(book.length ? `\n${N.bookFile(root)}` : "No notes yet. Runs write them.");
   if (sharing(root).on) console.log(`Shared in this repo, in ${FOLDER}/`);
 }

@@ -7,12 +7,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { bookFile, ownFile } from "./book.mjs";
 import { jsonLines, readText } from "../basics/files.mjs";
-import { above, locate } from "../kit/packages.mjs";
 import { gated, score as worth } from "./reputation.mjs";
 import { research } from "./research.mjs";
 import { version } from "../run/runs.mjs";
 import { together } from "./share.mjs";
 import { topics } from "./topics.mjs";
+import { installed, versionsIn } from "./depends.mjs";
 
 export const hash = (s, n = 10) => crypto.createHash("sha256").update(s).digest("hex").slice(0, n);
 /** One line, no control characters, no tags that could close the fence around it. */
@@ -79,16 +79,6 @@ export function write(root, n, blobs = {}) {
 /** There when the user keeps the notes of this checkout to themselves. */
 export const offFile = (root) => ownFile(root, "keep-notes-here");
 
-const installed = (root, name) => { try { return locate(above(root), name).version; } catch { return undefined; } };
-/** The packages a note names with their version ("highspy 1.15.1", "lodash@4.17.21"), and those of this project it only names, as they are installed now. */
-function versionsIn(root, text) {
-  const out = {};
-  for (const [, name, version] of text.matchAll(/(@?[a-z][\w./-]*\w)(?:\s*==?\s*|@|\s+v?)(\d+\.\d+(?:\.\d+)*)\b/gi)) if (installed(root, name)) out[name] = version; // else it is no package, or nothing to compare it with
-  let deps = {};
-  try { const p = JSON.parse(readText(path.join(root, "package.json"))); deps = { ...p.dependencies, ...p.devDependencies }; } catch {}
-  for (const name of Object.keys(deps)) if (!out[name] && new RegExp(`(?<![\\w@/-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/-])`).test(text)) { const v = installed(root, name); if (v) out[name] = v; }
-  return Object.fromEntries(Object.entries(out).slice(0, 6));
-}
 /** Why a note may no longer be true, or "": its files changed since (`blobs`: file -> git id now), or another version of its package is installed. */
 export function stale(root, n, blobs) {
   const file = blobs && n.files?.find((f) => n.blobs?.[f] && blobs[f] !== n.blobs[f]);
@@ -105,12 +95,32 @@ export const ended = (root, id, end) => append(root, { op: "end", id, end, at: n
 /** An agent found out that a note is wrong. It stays, marked, until someone settles it: the agent may be the one who is wrong. */
 export const dispute = (root, id, why, by) => append(root, { op: "dispute", id, why: flat(why, 200), by, at: now() });
 
+/** Another note took this one's place (settle.mjs decides whether it may). It stays in the library, marked, and is told to nobody by itself any more. */
+export const replace = (root, id, by, why, who) => append(root, { op: "replace", id, by, why: flat(why, 200), who, at: now() });
+/** Takes that back. */
+export const restore = (root, id) => append(root, { op: "restore", id, at: now() });
+/**
+ * These notes, with `replaced` ({ by, text, why }) on each whose place another one took. That lasts only as long as the other one stands: when it is
+ * taken back, disputed or contradicted, or when the old one is found again later, the old one counts as before.
+ */
+function overtaken(root, notes) {
+  const now = new Map();
+  for (const [id, m] of [...bookOf(root)?.marks ?? []].reverse()) {
+    const old = byId(notes, id), by = byId(notes, m.by);
+    if (!old || !by || by.disputed || by.contra || old.says?.some((s) => s.id && s.at > m.at)) continue;
+    let up = by; // two that replace each other: the later word counts
+    while (up && up !== old) up = byId(notes, now.get(up.id)?.by);
+    if (up !== old) now.set(old.id, { by: by.id, text: by.text, why: m.why });
+  }
+  return now.size ? notes.map((n) => (now.has(n.id) ? { ...n, replaced: now.get(n.id) } : n)) : notes;
+}
+
 /** What earlier runs left unfinished, newest first. Reviewers get to see these, so only our own: what others shared could talk them round. */
-export const open = (root) => own(root).filter((n) => n.kind === "open").reverse();
+export const open = (root) => overtaken(root, own(root)).filter((n) => n.kind === "open" && !n.replaced).reverse();
 
 /** Every note that still stands, oldest first: ours, those that others shared in the repository (`shared`), what an older MnM wrote in the project's .mnm/memory.jsonl, and the pages that sort it all. */
 export function all(root) {
-  const notes = [...together(root), ...research(root)], when = (n) => n.at ?? "";
+  const notes = overtaken(root, [...together(root), ...research(root)]), when = (n) => n.at ?? "";
   return [...notes, ...topics(root, notes)].sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0));
 }
 
@@ -125,12 +135,14 @@ function sameLesson(a, b) {
   if (both < 4 || few < (a.hard ? 0.75 : 0.5) || all < (a.hard ? 0.6 : 0.23) || a.denies !== b.denies || a.job !== b.job) return 0;
   return (a.hard ? within(a.figures, b.figures) && within(b.figures, a.figures) : within(a.figures, b.figures) || within(b.figures, a.figures)) ? all : 0;
 }
+/** Without what MnM's checks print each time. */
+export const bare = (text) => text.replace(/#+ \w+ failed\b.*?(?:started|this work):/, "");
 /** Finds the entry that already says this. */
 function twins() {
   const by = new Map(), having = new Map();
   return {
     of(n) {
-      const text = n.text.replace(/#+ \w+ failed\b.*?(?:started|this work):/, ""), hard = MEASURED.has(n.kind); // what MnM's checks print each time
+      const text = bare(n.text), hard = MEASURED.has(n.kind);
       const me = { hard, words: words(text), figures: figuresIn(text), denies: hard && denies(text), job: n.kind === "deadend" || n.test?.check ? n.text.split(": ")[0] : "" }, hits = new Map();
       for (const w of me.words) for (const id of having.get(`${n.kind} ${w}`) ?? []) hits.set(id, (hits.get(id) ?? 0) + 1);
       let twin = null, top = 0;
@@ -148,11 +160,17 @@ const read = new Map(); // one book is asked for many times in a step
  * Only those of this computer. A lesson that was learned again, also in other words, is one entry: `seen` how often, `also` the other wordings
  * with their ids, `says` what each time says about it (see reputation.mjs), `contra` when it ended the other way another time.
  */
-export function own(root) {
+export const own = (root) => (bookOf(root)?.notes ?? []).map((n) => ({ ...n }));
+/** The book as it was last read: its notes, and `marks`, the last word on which note took whose place. Null without a book. */
+function bookOf(root) {
   const file = bookFile(root), s = fs.statSync(file, { throwIfNoEntry: false }), stamp = s && `${s.size} ${s.mtimeMs}`;
-  if (!s) return [];
-  if (read.get(file)?.stamp !== stamp) read.set(file, { stamp, notes: fold(history(root)) });
-  return read.get(file).notes.map((n) => ({ ...n }));
+  if (!s) return null;
+  if (read.get(file)?.stamp !== stamp) {
+    const rows = history(root), marks = new Map();
+    for (const e of rows) { if (["restore", "replace"].includes(e.op)) marks.delete(e.id); if (e.op === "replace") marks.set(e.id, e); }
+    read.set(file, { stamp, notes: fold(rows), marks });
+  }
+  return read.get(file);
 }
 function fold(rows) {
   const book = new Map(), known = new Map(), like = twins();
@@ -190,7 +208,7 @@ export const byId = (notes, id) => notes.find((n) => n.id === id) ?? notes.find(
 const STOP = new Set(`about after also been before being could does each every from have into just made make more must only other should some
 such than that their them then there these they this those user users very want what when where which while will with work would your`.split(/\s/));
 /** One or many is the same word. Short names in capitals count too: "VAE" or "GPU" is often the one that says what it is about. */
-const words = (s) => new Set([...(String(s).toLowerCase().match(/[\p{L}\p{N}_]{4,}/gu) ?? []).filter((w) => !STOP.has(w)).map((w) => w.replace(/(?<=\p{L}{3}[^s\P{L}])s$/u, "")), ...(String(s).match(/\b(?=[A-Z\d]*[A-Z])[A-Z\d]{2,3}\b/g) ?? []).map((w) => w.toLowerCase())]);
+export const words = (s) => new Set([...(String(s).toLowerCase().match(/[\p{L}\p{N}_]{4,}/gu) ?? []).filter((w) => !STOP.has(w)).map((w) => w.replace(/(?<=\p{L}{3}[^s\P{L}])s$/u, "")), ...(String(s).match(/\b(?=[A-Z\d]*[A-Z])[A-Z\d]{2,3}\b/g) ?? []).map((w) => w.toLowerCase())]);
 
 /**
  * Who may know what. The Checker judges the work, so they never see what
@@ -222,7 +240,17 @@ export const stands = (n, root) => !EMPTY.test(n.text) && (!aboutMnm(n) || (n.mn
 const isAnswer = (n) => n.kind === "decision" && /^the council\b/.test(n.by ?? "");
 const isRuling = (n) => n.kind === "decision" && /^the Lead\b/.test(n.by ?? "");
 /** Two notes that say nearly the same. */
-const alike = (a, b) => { const few = Math.min(a.size, b.size); return few > 3 && [...a].filter((w) => b.has(w)).length / few >= 0.6; };
+export const alike = (a, b) => { const few = Math.min(a.size, b.size); return few > 3 && [...a].filter((w) => b.has(w)).length / few >= 0.6; };
+
+/** Names out of code in a text: time_limit, getRunTime, run(). */
+const codeNames = (s) => new Set((String(s).match(/\b[A-Za-z]\w*_\w+|\b[a-z]+(?:[A-Z][a-z\d]*)+|\b[A-Za-z]\w{2,}(?=\()/g) ?? []).map((w) => w.toLowerCase()));
+/** Are these about the same thing: nearly the same words, or two names out of code in common? */
+export function sameThing(a, b) {
+  const x = codeNames(a), y = codeNames(b);
+  return alike(words(a), words(b)) || [...x].filter((w) => y.has(w)).length > 1;
+}
+/** About the same thing, and only one of them can be right: they ended the other way, or one says "not" where the other doesn't. */
+export const clash = (a, b) => sameThing(a.text, b.text) && (turned(a.end, b.end) || denies(a.text) !== denies(b.text));
 
 const FOUND = new Set(["finding", "experiment", "deadend"]);
 
@@ -258,12 +286,14 @@ export function weakenedMap(root, activeNotes = all(root)) {
     else if (ev.id && ev.kind) forgotten.delete(ev.id);
   }
   const out = new Map();
-  const mark = (sourceId, why) => {
+  const mark = (sourceId, why, except) => {
     for (const dep of dependentsOf(activeNotes, sourceId)) {
-      if (!out.has(dep)) out.set(dep, why);
+      if (!out.has(dep) && !except?.has(dep)) out.set(dep, why);
     }
   };
   for (const n of activeNotes) if (n.disputed) mark(n.id, `upstream note ${n.id} was disputed`);
+  // What replaced it often came from it, and a page says so itself.
+  for (const n of activeNotes) if (n.replaced) mark(n.id, `it builds on ${n.id}, which ${n.replaced.by} replaced`, new Set([n.replaced.by, ...dependentsOf(activeNotes, n.replaced.by), ...activeNotes.filter((x) => x.kind === "topic").map((x) => x.id)]));
   for (const id of forgotten) if (!activeById.has(id)) mark(id, `upstream note ${id} was forgotten`);
   return out;
 }
@@ -274,7 +304,7 @@ export const recall = (root, o) => recalled(root, o).map((x) => x.line).join("\n
 export function recalled(root, { as, text = "", files = [], blobs = null, size, skipRun } = {}) {
   size ??= as === "plan" ? 3500 : 1800;
   const every = all(root), weakened = weakenedMap(root, every);
-  const book = every.filter((n) => maySee(n, as, true) && !(skipRun && (n.runs ?? [n.run]).every((r) => r === skipRun)) && stands(n, root) && !gated(n));
+  const book = every.filter((n) => maySee(n, as, true) && !(skipRun && (n.runs ?? [n.run]).every((r) => r === skipRun)) && stands(n, root) && !gated(n) && !n.replaced);
   if (!book.length) return [];
   const want = words(`${text} ${files.join(" ")}`), mine = new Set(files.map(norm));
   const dirs = new Set([...mine].map((f) => path.posix.dirname(f)).filter((d) => d !== "."));
@@ -317,7 +347,7 @@ export function recalled(root, { as, text = "", files = [], blobs = null, size, 
 }
 
 /** What speaks against a note, in words that follow it. "" when nothing does. */
-export const doubts = (n, doubt) => [n.contra && ` CONTRADICTED: ${n.contra}`, n.disputed ? ` BUT someone found this wrong: ${n.disputed}` : doubt && ` BUT re-check (${doubt})`].filter(Boolean).join("");
+export const doubts = (n, doubt) => [n.replaced && ` REPLACED by ${n.replaced.by}: ${flat(n.replaced.text, 160)}${n.replaced.why ? ` (${n.replaced.why})` : ""}`, n.contra && ` CONTRADICTED: ${n.contra}`, n.disputed ? ` BUT someone found this wrong: ${n.disputed}` : doubt && ` BUT re-check (${doubt})`].filter(Boolean).join("");
 
 /** With its id, to open it or say that it is wrong. A planner gets more notes and less of each. */
 function asLine(n, as, doubt) {

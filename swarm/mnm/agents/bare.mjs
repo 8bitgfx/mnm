@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { t3Home } from "../basics/config.mjs";
 import { readJson, readText } from "../basics/files.mjs";
+import { hookFile } from "../kit/hook.mjs";
 
 const under = (dir) => { try { return fs.readdirSync(dir).map((n) => path.join(dir, n)); } catch { return []; } };
 const values = (o) => Object.values(o ?? {});
@@ -85,10 +86,10 @@ function antigravity(on, userHome, t3) {
  * `{ "<path in the agent's folder>": "<content>" }` for one kind of program (`driver`, as T3 Code names it). Of `items` (see `resolveContext`) only
  * what is "on" stays: these programs can't load a thing on demand. The mnm-swarm skill is always off, because the agent is in the swarm already.
  */
-export function bareFiles(items, driver, { userHome = os.homedir(), t3 = t3Home() } = {}) {
+export function bareFiles(items, driver, { userHome = os.homedir(), t3 = t3Home(), brief = "" } = {}) {
   const on = { mcp: new Set(["t3-code"]), skill: new Set(), plugin: new Set() };
   for (const x of items) if (x.mode === "on" && x.name !== "mnm-swarm") on[x.kind]?.add(x.kind === "plugin" ? x.name.split("@")[0] : x.name);
   if (driver === "codex") return { ".codex/config.toml": codex(on, codexServers(userHome, t3)) };
   if (driver === "opencode") return { ".opencode/opencode.json": opencode(on) };
-  return driver === "antigravity" ? antigravity(on, userHome, t3) : {};
+  return driver === "antigravity" ? { ...antigravity(on, userHome, t3), ...hookFile(brief) } : {};
 }

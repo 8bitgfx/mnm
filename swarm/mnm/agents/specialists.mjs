@@ -1,5 +1,9 @@
-// Specialists, picked by code for each try of each job: from its files, its words and what just failed. Another failure brings another one, and when
+// Specialists: those the Dispatcher or the Lead named for this job, and otherwise picked by code for each try of each job: from its files, its words and what just failed. Another failure brings another one, and when
 // nothing points to a field nobody comes. It is the same worker or Checker with a specialist's eyes and a model picked for it, so it costs no turn.
+import { flat } from "../memory/notes.mjs";
+import { phrase, rootOf } from "../basics/words.mjs";
+import { METHODS } from "./patterns.mjs";
+
 /** files: paths that belong to the field. signs: words that do. eyes: what somebody from the field looks at that others forget. focus: see FOCUS. */
 const FIELDS = [
   { id: "concurrency", files: /queue|lock|worker|mutex|scheduler/i, signs: /\b(?:race condition|deadlock|concurren\w+|mutex|locks?|lease|parallel (?:writes?|requests?)|atomic\w*|two (?:calls|writers|processes) at once)\b/gi, focus: ["reasoning"], eyes: "Which two steps can happen in the other order, or at the same time? Hold no lock while waiting. What happens when one dies halfway?" },
@@ -13,16 +17,46 @@ const FIELDS = [
 ];
 
 const many = (text, r) => new Set(String(text ?? "").match(r)?.map((w) => w.toLowerCase())).size;
-/** The fields that fit, the best first. What just failed counts most, then the files, then the words. One word alone is chance. */
-const ranked = ({ files = [], text = "", problem = "" }) => FIELDS.map((f) => ({ f, n: 2 * many(problem, f.signs) + (files.some((x) => f.files.test(x)) ? 1 : 0) + many(text, f.signs) }))
-  .filter((x) => x.n >= 2).sort((a, b) => b.n - a.n).map((x) => x.f);
-
-/** Who should do this try, or null. `was`: who had the last one, which failed: they only come again when the failure itself is of their field. */
-export function recruit({ files, text, problem = "", was = "" }) {
-  return ranked({ files, text, problem }).find((f) => f.id !== was || many(problem, f.signs) >= 2) ?? null;
+/** What the Dispatcher says a job calls for, as far as code can use it: { experts, methods, risks, uses }. `have`: the names of what is here. The rest is dropped. */
+export function called(v, have = []) {
+  const say = (xs, n) => [...new Set((xs ?? []).map((x) => flat(x, n)).filter((x) => x && !/^(?:none|n\/a|-)\.?$/i.test(x)))].slice(0, 3), low = (s) => String(s).trim().toLowerCase();
+  const experts = (v?.experts ?? []).map((e) => ({ field: flat(e.field, 60), eyes: flat(e.eyes, 240) })).filter((e, i, all) => e.field && all.findIndex((x) => low(x.field) === low(e.field)) === i).slice(0, 3);
+  return { experts, methods: say(v?.methods, 40).map(low).filter((m) => METHODS.includes(m)), risks: say(v?.risks, 200), uses: have.filter((h) => (v?.uses ?? []).some((u) => low(u) === low(h))).slice(0, 5) };
 }
-/** For the Checker, who stays one person: at most two pairs of eyes more. */
-export const lookAs = (o) => { const xs = ranked(o).slice(0, 2); return xs.length ? `\n\nThis work touches ${xs.map((f) => f.id).join(" and ")}, so look with those eyes too:\n${xs.map((f) => `- ${f.eyes}`).join("\n")}` : ""; };
-export const asOne = (f) => (f ? `\n\n# Work as a specialist for ${f.id}\n${f.eyes}` : "");
+/** Words of a field's name that every field has. */
+const ANY = new Set("programming design engineering development system software web data test testing code computer science expert analysis language application app tool user".split(" ").map(rootOf));
+/** How much a text is about an expert's field: 2 for each word of its name, and 2 when it has three words of what they look at. */
+const about = (f, text) => {
+  if (!f.field || !text) return 0;
+  const has = new Set(phrase(text)), hits = (s) => new Set(phrase(s).filter((w) => !w.includes("+") && !ANY.has(w) && has.has(w))).size;
+  return 2 * hits(f.field) + (hits(f.eyes) >= 3 ? 2 : 0);
+};
+const asField = (e) => ({ id: e.field, field: e.field, eyes: e.eyes });
+/** Whom the Lead named for a task: one of the experts, a field from above, or somebody new ("field: what they check"). */
+function byName(name, experts) {
+  const n = flat(name, 300), [field, ...eyes] = n.split(":"), same = (x) => x.toLowerCase() === field.trim().toLowerCase();
+  return !field.trim() ? null : experts.find((e) => same(e.id)) ?? FIELDS.find((f) => same(f.id)) ?? asField({ field: flat(field, 60), eyes: eyes.join(":").trim() });
+}
+/** The fields that fit, the best first. What just failed counts most, then the files, then the words. One word alone is chance. */
+const scored = ({ files = [], text = "", problem = "" }) => FIELDS.map((f) => ({ f, n: 2 * many(problem, f.signs) + (files.some((x) => f.files.test(x)) ? 1 : 0) + many(text, f.signs) }))
+  .filter((x) => x.n >= 2).sort((a, b) => b.n - a.n);
+
+/**
+ * Who should do this try, or null. `named`: whom the Lead wants for the first one. `experts`: whom the Dispatcher named for the whole job. Before anything failed those go first; after
+ * that what failed decides. `was`: who had the last try, which failed: they only come again when the failure itself is of their field.
+ */
+export function recruit({ files = [], text = "", problem = "", was = "", experts = [], named = "" }) {
+  const own = experts.map(asField), lead = byName(named, own), first = (f) => (problem || !f.field ? 0 : 1);
+  if (lead && !problem) return lead;
+  const told = `${text} ${files.join(" ")}`, theirs = own.map((f) => ({ f, n: 2 * about(f, problem) + about(f, told) })).filter((x) => x.n >= 2);
+  return [...theirs, ...scored({ files, text, problem })].sort((a, b) => first(b.f) - first(a.f) || b.n - a.n).find(({ f }) => f.id !== was || (f.field ? about(f, problem) : many(problem, f.signs)) >= 2)?.f ?? null;
+}
+/** For the Checker, who stays one person: the eyes of the Dispatcher's experts, or else of two fields that fit, and what would hurt most. */
+export const lookAs = ({ experts = [], risks = [], ...o }) => {
+  const xs = [...experts.map(asField), ...scored(o).map((x) => x.f).slice(0, Math.max(0, 2 - experts.length))];
+  return (xs.length ? `\n\nThis work touches ${xs.map((f) => f.id).join(" and ")}, so look with those eyes too:\n${xs.map((f) => `- ${f.eyes || f.id}`).join("\n")}` : "")
+    + (risks.length ? `\n\nWorst if wrong here, so go for these first, each with the method that would show it (a rule over many inputs, an order of steps, a break halfway, a second way to the same result):\n${risks.map((r) => `- ${r}`).join("\n")}` : "");
+};
+export const asOne = (f) => (f ? `\n\n# Work as a specialist for ${f.id}${f.eyes ? `\n${f.eyes}` : ""}` : "");
 /** What the job hangs on, with the field added. What somebody chose for this job wins. */
-export const weighAs = (weigh, f) => (!f || weigh?.focus?.length ? weigh : { smart: 3, fast: 3, cheap: 3, ...weigh, focus: f.focus });
+export const weighAs = (weigh, f) => (!f?.focus || weigh?.focus?.length ? weigh : { smart: 3, fast: 3, cheap: 3, ...weigh, focus: f.focus });

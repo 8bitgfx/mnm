@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { parseAA } from "../mnm/models/benchmarks.mjs";
 import { DEFAULTS, LEVELS, merge, withLevel } from "../mnm/basics/config.mjs";
-import { choose, kindOf, menu, pickEffort, rank, reason, routeWorker, thinking } from "../mnm/models/router.mjs";
-import { model } from "./helpers.mjs";
+import { choose, kindOf, lateness, menu, pickEffort, rank, reason, routeWorker, thinking } from "../mnm/models/router.mjs";
+import { askDirect, usual } from "../mnm/models/direct.mjs";
+import { readRecord, recordJob } from "../mnm/models/scores.mjs";
+import { folder, model, withHome } from "./helpers.mjs";
 
 const go = (o) => rank({ config: DEFAULTS, aa: {}, record: {}, ...o });
 
@@ -339,4 +343,123 @@ test("whoever checks comes from another company than the Lead, also one short of
   assert.deepEqual(who([lead, low]), ["gemini-4-neon"]);
   assert.deepEqual(who([lead, model("g:gemini-4-neon", 2)]), ["claude-opus-5-5"], "nothing left there");
   assert.deepEqual(who([lead]), ["claude-opus-5-5"]);
+});
+
+// ---- Models that run out of time ----
+
+/** Two that are about as good, the first a little better, and one that is much worse. */
+const PAIR = bench({
+  "claude-opus-5-5": { intel: { high: 62 }, eng: { high: 62 }, costTask: { high: 3 }, tps: { high: 80 } },
+  "gemini-4-neon": { intel: { high: 60 }, eng: { high: 60 }, costTask: { high: 3 }, tps: { high: 80 } },
+  "gemini-4-hydrogen": { intel: { high: 20 }, eng: { high: 20 }, costTask: { high: 3 }, tps: { high: 80 } },
+});
+const OPUS = model("c:claude-opus-5-5", 80), NEON = model("g:gemini-4-neon", 80), WEAK = model("g:gemini-4-hydrogen", 80);
+/** The record after these turns of one model, oldest first: "late" or "ok", each `days` ago. Written and read as a run does it. */
+const after = (turns, { days = 0, of = "c:claude-opus-5-5", project, ask = project, ...more } = {}) => withHome({}, () => {
+  turns.forEach((t, i) => recordJob({ at: new Date(Date.now() - days * 86400000 - (turns.length - i) * 1000).toISOString(), model: of, role: "worker", difficulty: "hard", ok: t === "ok", seconds: t === "ok" ? 900 : 2720, ...(t === "late" && { late: true }), ...(project && { project }), ...more }));
+  return readRecord(ask);
+});
+const EVEN = merge(DEFAULTS, { roles: { manager: ["*"] } }); // no order of the user's between them
+const hard = (record, o = {}) => go({ config: EVEN, role: "manager", need: "worker/hard", difficulty: "hard", aa: PAIR, models: [OPUS, NEON], record, ...o });
+const names = (rows) => rows.map((r) => r.model);
+
+test("two turns out of time put a model below one that is about as good, one doesn't, and its quality stays the same", async () => {
+  const clean = hard({}), one = hard(await after(["late"])), two = hard(await after(["late", "late"]));
+  assert.deepEqual(names(clean), ["claude-opus-5-5", "gemini-4-neon"]);
+  assert.deepEqual(names(one), names(clean));
+  assert.deepEqual(names(two), ["gemini-4-neon", "claude-opus-5-5"]);
+  assert.deepEqual([two[1].parts.quality, two[1].score, two[1].own], [clean[0].parts.quality, clean[0].score, null]);
+  assert.equal(choose(two, OPUS.id).id, NEON.id, "the planner chose before the first job came back");
+  assert.match(menu(two), /claude-opus-5-5: .*ran out of time in 2 of 2 long jobs$/m);
+  assert.match(two[1].why, /ran out of time in 2 of 2 long jobs/);
+  assert.match(reason(two), /claude-opus-5-5 ran out of time in 2 of 2/);
+  // Two of six is an accident, and a hard job says nothing about an easier one.
+  assert.deepEqual(names(hard(await after(["late", "late", "ok", "ok", "ok", "ok"]))), names(clean));
+  assert.equal(lateness(await after(["late", "late"]), "claude-opus-5-5", "medium", "medium"), null);
+  assert.equal(lateness(await after(["late", "late"], { difficulty: "easy" }), "claude-opus-5-5", "easy", "low"), null, "easy jobs are short");
+});
+
+test("a model that runs out of time keeps the job when it is the only good one, or the user picked it", async () => {
+  const record = await after(["late", "late", "late"]);
+  assert.deepEqual(names(hard(record, { models: [OPUS, WEAK] })), ["claude-opus-5-5", "gemini-4-hydrogen"]);
+  assert.equal(choose(hard(record, { models: [OPUS, WEAK] }), OPUS.id).honoured, true);
+  assert.deepEqual(names(hard(record, { config: { ...EVEN, only: ["claude-opus-5-5"] } })), ["claude-opus-5-5"]);
+  const both = { ...record, turns: [...record.turns, ...(await after(["late", "late"], { of: NEON.id })).turns] };
+  assert.deepEqual(names(hard(both)), ["claude-opus-5-5", "gemini-4-neon"], "nobody is in time, so the better one");
+});
+
+test("running out of time fades: with days, and sooner with turns that are in time again", async () => {
+  const slow = async (...a) => !!lateness(await after(...a), "claude-opus-5-5", "hard", "high")?.slow;
+  assert.equal(await slow(["late", "late"], { days: 4 }), true);
+  assert.equal(await slow(["late", "late"], { days: 6 }), false);
+  assert.equal(await slow(["late", "late", "late", "late"], { days: 6 }), true, "more of it lasts longer");
+  assert.equal(await slow(["late", "late", "late", "late"], { days: 13 }), false);
+  assert.equal(await slow(["late", "late", "late", "ok", "ok", "ok"]), false, "three each, and the new ones weigh more");
+  assert.equal(await slow(["ok", "ok", "ok", "late", "late", "late"]), true);
+});
+
+test("this project counts alone once it has two turns, before that all of them do", async () => {
+  const at = async (ask) => { const l = lateness(await after(["late", "late"], { project: "/a", ask }), "claude-opus-5-5", "hard", "high"); return [l.here, l.slow]; };
+  assert.deepEqual(await at("/a"), [true, true]);
+  assert.deepEqual(await at("/b"), [false, true]);
+  // Two here, and then eight in time elsewhere: only over all projects that is an accident.
+  const mixed = (ask) => withHome({}, () => {
+    for (const [i, project] of ["/a", "/a", ...Array(8).fill("/b")].entries()) recordJob({ at: new Date(Date.now() - 60000 + i * 1000).toISOString(), model: OPUS.id, difficulty: "hard", ok: project !== "/a", seconds: 900, project, ...(project === "/a" && { late: true }) });
+    return readRecord(ask);
+  });
+  assert.match(menu(hard(await mixed("/a"))), /ran out of time in 2 of 2 long jobs here/);
+  assert.deepEqual([await mixed("/a"), await mixed()].map((r) => lateness(r, OPUS.model, "hard", "high").slow), [true, false]);
+});
+
+test("a late turn is no failed job, one whose work was fine all the same is a passed one, and older records are read as what they were", (t) => withHome({}, () => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-24T12:00:00Z") });
+  recordJob({ model: OPUS.id, difficulty: "hard", ok: false, seconds: 2720, late: true });
+  assert.deepEqual(Object.keys(readRecord()), ["turns"]);
+  assert.equal(fs.existsSync(path.join(process.env.MNM_HOME, "scoreboard.jsonl")), false, "whoever counts failures there doesn't see it");
+  recordJob({ model: OPUS.id, difficulty: "hard", ok: true, seconds: 2720, late: true });
+  const { turns, ...rest } = readRecord();
+  assert.deepEqual([rest[`${OPUS.id}|hard`].n, rest[`${OPUS.id}|hard`].passed, turns.map((x) => x.late)], [1, 1, [true, true]]);
+  recordJob({ at: "2026-12-23T12:00:00.000Z", model: NEON.id, difficulty: "hard", ok: false, seconds: 2720 });
+  assert.deepEqual([readRecord()[`${NEON.id}|hard`], readRecord().turns.filter((x) => x.late).length], [undefined, 3]);
+}));
+
+test("a model out of time first thinks less, where that is known to be faster and good enough, and the user's level holds", async () => {
+  const at = (low, cost) => bench({ "claude-opus-5-5": { intel: { low, high: 60 }, eng: { low, high: 60 }, costTask: { low: cost, high: 3 }, tps: { high: 80 } }, "gemini-4-neon": { intel: { high: 60 }, eng: { high: 60 }, costTask: { high: 3 }, tps: { high: 80 } } });
+  const record = await after(["late", "late"], { effort: "high" }), opus = (o) => hard(record, o).find((r) => r.model === "claude-opus-5-5");
+  assert.equal(hard({}, { aa: at(50, 1) }).find((r) => r.model === "claude-opus-5-5").effort, "high");
+  const eased = opus({ aa: at(50, 1) });
+  assert.deepEqual([eased.effort, eased.yields, eased.late], ["low", undefined, null]);
+  assert.match(eased.why, /low reasoning, because it ran out of time in 2 of 2 long jobs on high/);
+  assert.deepEqual([opus({ aa: at(40, 1) }).effort, opus({ aa: at(40, 1) }).yields], ["high", true], "not good enough there");
+  assert.equal(opus({ aa: at(50, 3) }).effort, "high", "not known to be faster");
+  assert.equal(opus({ aa: at(50, 1), config: merge(EVEN, { effort: LEVELS.high }) }).effort, "high");
+  const still = hard(await after(["late", "late"], { effort: "low" }), { aa: at(50, 1) }).find((r) => r.model === "claude-opus-5-5");
+  assert.deepEqual([still.effort, still.yields], ["high", true], "late on low is late on high");
+});
+
+test("a second try after one that ran out of time never thinks harder than that one", () => {
+  const second = (late, effort, config = EVEN) => { const { role, need, full } = routeWorker("hard", ["a.js"], 1, late, effort); return hard({}, { role, need, full, config })[0].effort; };
+  assert.equal(second(false, "low"), "high");
+  for (const effort of ["low", "medium", "high"]) assert.equal(second(true, effort), effort);
+  assert.equal(second(true, "medium", merge(EVEN, { effort: LEVELS.high })), "medium");
+  assert.equal(routeWorker("hard", [], 1, true).full, false);
+});
+
+test("without T3 Code Claude's own aliases stand for the newest models, and pass every list that takes newer ones", async () => {
+  // A stand-in for the program: it answers with what it was started with.
+  const dir = folder({ "p.cjs": 'console.log(JSON.stringify({ result: process.argv.slice(2).join(" ") }))', "claude.cmd": `@"${process.execPath}" "%~dp0p.cjs" %*\r\n` });
+  fs.writeFileSync(path.join(dir, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${dir}/p.cjs" "$@"\n`, { mode: 0o755 });
+  const key = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH"), old = process.env[key];
+  process.env[key] = dir + path.delimiter + old;
+  let models;
+  try {
+    models = usual();
+    assert.match((await askDirect(models[0], "x")).text, /--model haiku/);
+  } finally { process.env[key] = old; }
+  assert.deepEqual(models.map((m) => m.alias), ["haiku", "sonnet"]);
+  assert.ok(!models.some((m) => /\d/.test(m.id)));
+  const aa = bench({ "claude-haiku-4-5-20251001": { intel: { "": 20 } }, "claude-haiku-5-5": { intel: { "": 45 } }, "claude-sonnet-5-5": { intel: { "": 55 } } });
+  const rows = go({ role: "worker", need: "quick", models, aa });
+  assert.equal(rows.length, 2);
+  assert.equal(rows.find((r) => r.alias === "haiku").aa.quality, 45);
 });

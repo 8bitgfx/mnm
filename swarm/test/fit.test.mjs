@@ -39,6 +39,10 @@ test("jobs that mostly needed a stronger model start with it, and running out of
   const weak = [["small", "failed"], ["big", "done"]], late = [["small", "failed", { late: true }]], old = [["small", "failed", { seconds: 2716 }]], other = folder({}), here = folder({});
   log("t", { project: other }, [...Array(6).keys()].flatMap((i) => job(`l${i}`, "easy", i % 2 ? late[0] : old[0])));
   assert.deepEqual(knobs({ root: other }), []);
+  // As a run writes it: whoever started and ran out of time stands in the log too, and another model finished the job.
+  const taken = folder({});
+  log("w", { project: taken }, [...Array(6).keys()].flatMap((i) => job(`w${i}`, "easy", ["small", "working"], late[0], ["big", "working"], ["big", "done"])));
+  assert.deepEqual(knobs({ root: taken }), []);
   log("j", { project: here }, [...Array(6).keys()].flatMap((i) => job(`j${i}`, "easy", ...(i < 3 ? weak : [["small", "done"]]))));
   assert.deepEqual(fit(DEFAULTS, { root: here }).levels, { easy: "medium" });
   assert.deepEqual(fit(DEFAULTS, { root: folder({}) }).levels, { easy: "medium" }, "a new project learns from the others");

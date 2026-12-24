@@ -2,7 +2,7 @@
 
 /**
  * Why only the user can answer: what they like, what matters more to them, what they think of a result, or a yes that
- * only they may give (a download, their money). Anything else is the team's to answer.
+ * only they may give (their money, an account, a licence; a plain download is decided in approver.mjs). Anything else is the team's to answer.
  */
 export const ONLY_USER = ["preference", "priority", "feedback", "permission"];
 

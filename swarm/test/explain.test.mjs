@@ -9,6 +9,7 @@ import { jsonLines, readText } from "../mnm/basics/files.mjs";
 import { finalizeSimple, needsLeadHeadline, outcomeOf, withLead } from "../mnm/reports/outcome.mjs";
 import { runFile } from "../mnm/run/runs.mjs";
 import { outcome as wakeOutcome } from "../mnm/contact/wake.mjs";
+import { isPlain } from "../mnm/reports/explain.mjs";
 import { startServer } from "../app/server.mjs";
 import { localFetch, swarm } from "./fake-swarm.mjs";
 
@@ -28,7 +29,7 @@ test("the Explainer gets the outcome and how far it was checked, and the plain v
 });
 
 test("a build says it too, and when no AI can, the run still ends well", async () => {
-  const ok = await swarm({ explain: () => simple }, answers, { config: { simple: true } });
+  const ok = await swarm({ explain: () => simple }, answers, { config: { simple: "always" } });
   assert.equal(ok.out.ok, true, JSON.stringify(ok.out)); assert.match(ok.events.at(-1).plain, /Save your money/);
   const no = await swarm({ lead, check, explain: () => { throw new Error("gone"); } }, answers, { config: { mode: "plan", simple: true } });
   assert.equal(no.out.ok, true);
@@ -47,6 +48,26 @@ test("a run that ended before can be explained from the panel, into its own log"
   // What the server sent to T3 Code is what the workflow then gets.
   const later = await swarm({ explain: () => simple }, {}, { dir: first.dir, payload: input }).catch((e) => e);
   assert.deepEqual(of(run).map((e) => e.answer), [simple.answer], String(later));
+});
+
+test("an outcome that is plain already gets no Explainer, and can still be explained when somebody asks", async () => {
+  const first = await swarm({ explain: () => simple }, answers, { config: { simple: true, showAndTell: true }, replay: true }), run = first.events.find((e) => e.type === "start").runId;
+  assert.equal(first.out.ok, true, JSON.stringify(first.out));
+  assert.ok(!first.names.some((n) => n.startsWith("explain")), first.names.join());
+  assert.match(first.events.at(-1).plain, /Adds numbers/);
+  assert.ok(first.events.some((e) => e.type === "report" && e.final), "the report needs no AI");
+  await swarm({ explain: () => simple }, {}, { dir: first.dir, payload: { project: first.dir, goal: "g", explain: run } }).catch((e) => e);
+  assert.deepEqual(of(run).map((e) => e.answer), [simple.answer]);
+  assert.match(result(run), /IN PLAIN WORDS/);
+});
+
+test("plain means short, without words of the trade, and nothing went wrong", () => {
+  const said = (summary, more) => isPlain({ ok: true, summary, ...more });
+  for (const s of ["Adds numbers.", "Settings shows five levels under \"Quality and cost\". Each says how much it costs, e.g. 3 dollars.", "The page opens at once, also on a phone. Nothing else changed."]) assert.equal(said(s), true, s);
+  for (const s of ["", "Fix add.js.", "Uses `a + b`.", "See src/app for it.", "Calls runLater twice.", "Sets time_limit.", "Start it with --fast.", "Waits for free CPU.", "Loads 1.8 times faster.", `It ${"really ".repeat(30)}works.`, "It works well now. ".repeat(20)]) assert.equal(said(s), false, s);
+  for (const more of [{ ok: false }, { unfinished: ["a part"] }, { openFindings: ["a bug"] }, { askedStatus: "mixed" }, { score: { before: 1, after: 2, tries: 1 } }]) assert.equal(said("Adds numbers.", more), false, JSON.stringify(more));
+  const answer = { decision: "Keep the old one.", why: "It is cheaper and does the same." };
+  assert.deepEqual([isPlain({ ok: true, answer }), isPlain({ ok: true, answer: { ...answer, why: "p95 fell to 40.5 ms." } })], [true, false]);
 });
 
 test("workOf takes the last plan's parts and up to 20 finished or failed jobs with clipped text, and outcomeOf skips it in plan mode", async () => {

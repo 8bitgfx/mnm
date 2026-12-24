@@ -74,6 +74,13 @@ export async function refreshFirstRun(): Promise<void> {
   if (base() === from) data().setFirstRun(first);
 }
 
+/** The problems with MnM itself. */
+export async function refreshReports(): Promise<void> {
+  const from = base();
+  const reports = await api.reports(from);
+  if (base() === from) data().setReports(reports);
+}
+
 /** Starts the stream. Returns a stop function. */
 export function startLive(): () => void {
   let source: EventSource | null = null;

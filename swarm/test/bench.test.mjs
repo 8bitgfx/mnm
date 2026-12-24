@@ -126,7 +126,7 @@ test("summarizeRun counts waiting once, and what each step changed", () => {
   ]);
   assert.deepEqual(s.waited, { limit: 10, user: 3 });
   assert.deepEqual(s.steps.managerCheck, { ran: 1, changed: 0 });
-  assert.deepEqual(s.steps.hiddenTests, { ran: 1, changed: 1 });
+  assert.deepEqual(s.steps.hiddenTests, { ran: 1, changed: 1, caught: 1, alone: 1, wrong: 0 });
   assert.deepEqual(s.steps.pushes, { ran: 2, changed: 1 });
   assert.deepEqual(s.steps.questioner, { ran: 1, changed: 1 });
   assert.equal(s.failureCause, "gate-failed");
@@ -200,4 +200,64 @@ test("mnm swarm bench reads the user's own runs", () => {
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+const gate = (minute, results) => ({ at: at(minute), type: "gate", name: "build", ok: Object.values(results).every(Boolean), results: Object.entries(results).map(([name, ok]) => ({ name, ok, seconds: 60 })) });
+const rules = (minute, broken, wrongTests = []) => ({ at: at(minute), type: "said", who: "Judge", ok: true, text: { wrongTests, broken } });
+const proof = (events, step) => { const { caught, alone, wrong } = run(events).steps[step]; return [caught, alone, wrong]; };
+const HIDDEN = "harsh tests", TEST = [{ file: "x", reason: "nobody promised it" }];
+
+test("hidden tests get credit alone only when nothing else failed and the work was to blame", () => {
+  const hidden = (...events) => proof(events, "hiddenTests");
+  assert.deepEqual(hidden(gate(1, { lint: true, [HIDDEN]: false }), rules(2, ["the sum"]), gate(3, { lint: true, [HIDDEN]: true })), [1, 1, 0]);
+  assert.deepEqual(hidden(gate(1, { lint: false, [HIDDEN]: false }), rules(2, ["the sum"]), gate(3, { lint: true, [HIDDEN]: true })), [1, 0, 0], "lint failed too");
+  assert.deepEqual(hidden(gate(1, { lint: true, [HIDDEN]: false }), rules(2, [], TEST), gate(3, { lint: true, [HIDDEN]: true })), [0, 0, 1], "the tests were wrong");
+  assert.deepEqual(hidden(gate(1, { lint: true, [HIDDEN]: false }), rules(2, []), gate(3, { lint: true, [HIDDEN]: true })), [0, 0, 0], "nobody was blamed");
+  assert.deepEqual(hidden(gate(1, { [HIDDEN]: false }), rules(2, ["the sum"]), rules(2, ["the sum"]), gate(3, { [HIDDEN]: false }), rules(4, ["still the sum"]), gate(5, { [HIDDEN]: true }), gate(6, { [HIDDEN]: false }), rules(7, ["the product"])), [2, 2, 0], "one mistake counts once until it is gone, also after a replay");
+  const known = gate(1, { test: false, [HIDDEN]: false }); known.results[0].known = true;
+  assert.deepEqual(hidden(known, rules(2, ["the sum"])), [1, 1, 0], "what failed before the run caught nothing");
+});
+
+test("the review gets credit alone for a merged repair after the checks were green, once however many rounds it took", () => {
+  const fix = (job, state, text = "") => ({ type: "job", job, label: "Fix review findings", state, text, seconds: 60 }), phase = { at: at(0), type: "phase", phase: "review" };
+  const review = (ok, ...jobs) => proof([phase, gate(1, { test: ok }), ...jobs], "review");
+  assert.deepEqual(review(true, fix("fix review", "working"), fix("fix review", "done")), [1, 1, 0]);
+  assert.deepEqual(review(false, fix("fix review", "done")), [1, 0, 0], "a check was red as well");
+  assert.deepEqual(review(true, fix("fix review", "failed")), [0, 0, 0], "nothing was merged");
+  assert.deepEqual(review(true, fix("fix review", "done", "Nothing to change: it adds right")), [0, 0, 1], "it wasn't real");
+  assert.deepEqual(review(true, fix("fix review 1 of 2", "done"), fix("fix review 2 of 2", "done"), fix("fix review 2", "done")), [2, 2, 0]);
+  assert.deepEqual(review(true, fix("fix review", "done"), gate(5, { test: false }), fix("fix review 2", "done")), [1, 1, 0]);
+});
+
+test("what an agent said twice because of a replay counts once", () => {
+  const push = { type: "debate", from: "Lead", to: "Questioner", stance: "agree", push: true, text: "Yes, simpler." };
+  assert.deepEqual(run([{ ...push, at: at(1) }, { ...push, at: at(2) }, { ...push, at: at(3), text: "And faster." }]).steps.pushes, { ran: 2, changed: 2 });
+});
+
+test("a pulse is counted by kind, with how its job ended after it", () => {
+  const pulse = (kind, minute, step, who = "a") => ({ type: "pulse", kind, minute, who, step }), job = (name, state) => ({ type: "job", job: name, state, seconds: 60 });
+  assert.deepEqual(run([
+    job("1-core add", "failed"), pulse("silent", 10, "1-core add 1"), pulse("silent", 10, "1-core add 1"), pulse("silent", 20, "1-core add 1"), pulse("loop", 5, "1-core add more 0"), pulse("silent", 5, "2-web page 0"),
+    pulse("silent", 9, "judge build1", "Judge"), job("1-core add", "done"), job("1-core add more", "failed"), job("2-web page", "working"), { ...rules(9, []), ok: false, text: "crashed" },
+  ]).pulses, { silent: { fired: 4, done: 1, failed: 1, open: 1 }, loop: { fired: 1, done: 0, failed: 1, open: 0 } });
+});
+
+test("the report says accepted for a yes, gives the cost of a catch, and concludes nothing from under 6 cases that differ", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-bench-")), runsDir = path.join(dir, "runs");
+  fs.mkdirSync(runsDir);
+  const write = (n) => fs.writeFileSync(path.join(runsDir, `r${n}.jsonl`), [
+    { at: at(0), type: "start", mode: "build" }, { at: at(0), type: "thinking", who: "Checker", step: "breaker" }, { at: at(9), type: "said", who: "Checker", ok: true, text: "Tests are there" },
+    { at: at(9), type: "debate", from: "Questioner", text: "Why?" }, { at: at(9), type: "debate", from: "Lead", to: "Questioner", stance: "agree", text: "Right" }, { type: "pulse", kind: "silent", minute: 3, who: "x", step: "x" },
+    gate(10, { lint: true, [HIDDEN]: false }), rules(11, ["the sum"]), { at: at(12), type: "end", ok: true },
+  ].map((x) => JSON.stringify(x)).join("\n"));
+  const say = () => formatReport(analyze({ runsDir, scoreboardFile: path.join(dir, "none") }));
+  try {
+    for (let n = 0; n < 5; n++) write(n);
+    assert.match(say(), /Questioner: 5 of 5 points accepted\. .*no proof/);
+    assert.match(say(), /right 5 times and wrong 0 times\. 10 minutes for each of the 5 real catches\. Only 5 cases .*too few to conclude/);
+    assert.match(say(), /- silent: 5 times, afterwards 0 done, 0 failed, 5 never ended/);
+    write(5);
+    assert.match(say(), /right 6 times.*mostly right/);
+    assert.doesNotMatch(say(), /too few to conclude/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

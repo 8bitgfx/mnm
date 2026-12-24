@@ -18,7 +18,7 @@ const PROGRAMS = {
   claudeAgent: {
     exe: "claude",
     args: (m) => ["-p", "--output-format", "json", "--no-session-persistence", "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
-      "--system-prompt", SYSTEM, "--model", m.model, ...(m.effort ? ["--effort", m.effort] : [])],
+      "--system-prompt", SYSTEM, "--model", m.alias ?? m.model, ...(m.effort ? ["--effort", m.effort] : [])],
     read(out) {
       const r = parseJson(out), u = r?.usage ?? {};
       if (!r) return null;
@@ -67,9 +67,9 @@ export function onPath(name, env = process.env) {
 /** Whether this model can be asked directly. A second account of a provider can't: only T3 Code knows where its login is. */
 export const askable = (m, env) => Object.hasOwn(PROGRAMS, m.instanceId) && /^[\w.:/@[\]-]+$/.test(m.model) && !!onPath(PROGRAMS[m.instanceId].exe, env);
 
-/** Those that can be asked when T3 Code isn't here to say what the user has. */
-export const usual = () => (onPath("claude") ? [["claude-haiku-5-5", 100], ["claude-sonnet-5-5", 100]] : []).map(([model]) => ({
-  id: `claudeAgent:${model}`, instanceId: "claudeAgent", provider: "Claude", model, name: model, family: "anthropic", effortId: "effort", efforts: ["low", "medium", "high"], quota: null, free: false,
+/** Those that can be asked when T3 Code isn't here to say what the user has. `alias` is Claude Code's own word for the newest of that line, so no version here gets old. */
+export const usual = () => (onPath("claude") ? ["haiku", "sonnet"] : []).map((alias) => [alias, `claude-${alias}`]).map(([alias, model]) => ({
+  id: `claudeAgent:${model}`, instanceId: "claudeAgent", provider: "Claude", model, alias, name: model, family: "anthropic", effortId: "effort", efforts: ["low", "medium", "high"], quota: null, free: false,
 }));
 
 /**

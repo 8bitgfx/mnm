@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { evilTest, script, sized, swarm, tmp, write } from "./fake-swarm.mjs";
+import { evilTest, git, project, script, sized, swarm, task, tmp, write } from "./fake-swarm.mjs";
 
 test("a worker that hard-codes the answer passes its own checks but not the harsh tests", async () => {
   const { out, show } = await swarm({
@@ -100,7 +100,42 @@ test("problems in files of their own are fixed side by side, and one that fails 
   });
   assert.ok(names.includes("fix review 1 of 2 0") && names.includes("fix review 2 of 2 0"), names.join());
   assert.match(show("src/add.js"), /Number/);
-  assert.match(out.openFindings.join(), /says nothing/);
+  assert.match(out.openFindings.join(), /says nothing[^]*nobody knows what it should say/, "the user hears what was tried");
+  assert.ok(!names.some((x) => x.startsWith("fix review 2 0")), "two who couldn't are enough");
+});
+
+test("a finding nobody can solve gets two rounds, also when the one next to it was solved, and the user hears what was tried", async () => {
+  const { out, show, names } = await swarm({
+    ...sized("large"), ...both, reviewer: () => ({ verdict: "FIX", findings: two("src/add.js", "src/say.js") }),
+    fix: ({ dir, name, brief }) => {
+      const say = /1\. src\/say/.test(brief);
+      write(dir, say ? "src/say.js" : "src/add.js", say ? `export const say = 1; // ${name}\n` : "export const add = (a, b) => Number(a) + Number(b);\n"); write(dir, `test/${say ? "say" : "add"}.test.js`, `// ${name}\n`);
+      return { worktree: dir, summary: say ? "gave it another number" : "adds right" };
+    },
+    confirm: ({ brief }) => ({ verdicts: /adds wrong/.test(brief) ? [{ n: 1, real: false, reason: "gone" }, { n: 2, real: true, reason: "silent" }] : [{ n: 1, real: true, reason: "silent" }] }),
+  });
+  assert.deepEqual(names.filter((x) => x.startsWith("confirm")), ["confirm", "confirm 2"], names.join());
+  assert.match(show("src/add.js"), /Number/);
+  assert.deepEqual([out.ok, out.openFindings.length], [false, 1]); assert.match(out.openFindings[0], /says nothing[^]*Tried[^]*gave it another number/);
+});
+
+test("a project's own test that the Judge finds wrong isn't excused, but nobody goes on repairing for it, and the user decides", async () => {
+  const own = "import test from 'node:test'; import fs from 'node:fs'; test('never both', () => { if (['add', 'other'].every((f) => fs.existsSync(`src/${f}.js`))) throw new Error('both'); });\n";
+  const odd = { file: "test/both.test.js", test: "never both", reason: "the goal asks for both files" }, hidden = { file: "tests/evil/odd.test.js", reason: "nobody promised letters" };
+  const run = (wrongTests, more = {}) => {
+    const dir = project(); write(dir, odd.file, own); git(dir, "add", "-A"); git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "own");
+    return swarm({
+      ...sized("normal"), lead: () => ({ summary: "Adds.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes: ["add", "other"].map((t) => ({ id: t, title: t, goal: t, tasks: [task(t)] })) }),
+      "2-other": ({ dir }) => { write(dir, "src/other.js", "export const other = 2;\n"); return { worktree: dir, summary: "other" }; }, judge: () => ({ wrongTests, broken: [] }), ...more,
+    }, {}, { dir });
+  };
+  const look = ({ out, events, names }, gates) => {
+    assert.deepEqual(events.filter((e) => e.type === "gate").map((e) => e.name), gates); assert.equal(names.filter((x) => x.startsWith("judge")).length, 1);
+    assert.equal(out.ok, false); assert.match(out.openFindings.join(), /test\/both\.test\.js never both[^]*the goal asks for both files/); assert.ok(!out.droppedTests.join().includes("both"));
+  };
+  look(await run([odd]), ["build"]);
+  // A hidden test falls away in the same ruling: the checks go once more, and nobody has to rule again on what is left.
+  look(await run([hidden, odd], { breaker: ({ dir }) => { write(dir, hidden.file, evilTest("test('odd', () => assert.equal(add('a', 1), 7));")); return { worktree: dir, summary: "t", command: "node --test tests/evil/*.test.js" }; } }), ["build", "build1"]);
 });
 
 test("a fix without a test is asked for one once, so that the bug can't come back unseen", async () => {

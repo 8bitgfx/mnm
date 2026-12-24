@@ -102,18 +102,35 @@ ${ends(String(what), 4000)}
 # Repairs that didn't help
 ${said(tried, 600)}${clue ? `\n\n# What code found out\n${clue}` : ""}
 
-1. See it fail yourself, with the smallest command that shows it.
-2. Write down what could cause it, also that the test, the data or this computer is wrong. What do the failed repairs rule out already?
-3. For the likeliest, do the one experiment that comes out differently if it is false: print a value, undo one change, feed one input. Go on until one is left.
-4. Follow it back to where it starts, not to where it shows.
-Fifteen minutes is plenty. Return:
+${[
+  ...(tried.length ? ["Before you read any code: write the ONE sentence that all failed repairs took for granted. Then make an observation that would come out differently if it were false."] : []),
+  "See it fail yourself, with the smallest command that shows it. Look at how the failures are distributed, not only how many there are: always or now and then, which inputs, alone or only together, from which moment on.",
+  "Write down what could cause it, also that the test, the data or this computer is wrong. What do the failed repairs rule out already?",
+  "For the likeliest, do the one experiment that comes out differently if it is false: print a value, undo one change, feed one input. Go on until one is left.",
+  "Follow it back to where it starts, not to where it shows.",
+].map((s, i) => `${i + 1}. ${s}`).join("\n")}
+Ten minutes, then you are stopped: no experiment longer than two. No cause by then? Hand over what you ruled out and what to try next: that helps too. Return:${tried.length ? `
+- premise: that one sentence.
+- holds: "true" or "false", then what you ran and what it showed. No observation: leave both out.` : ""}
 - cause: in one or two sentences, only if an experiment showed it. Leave it out if you don't know: a guess sends everybody the wrong way.
 - where: file:line where it starts.
 - shown: the command you ran, and what it printed that proves it.
-- ruledOut: what you showed not to be the cause.`;
+- ruledOut: what an experiment showed not to be the cause, each with what showed it.
+- next: without a cause, the one experiment that would decide it.`;
+/** Their time ran out in the middle of it. */
+export const sherlockLate = "Your time is up. Start nothing new and wait for nothing. Return cause, where and shown only if an experiment showed it already. If not, leave them out and return what you did show: premise and holds, ruledOut, and in next the one experiment that would decide it.";
+
+/** For the Checker, when something was said after their hidden tests were written. */
+export const testsHear = (news) => `Before your hidden tests run: this was said after you wrote them, and it wins over the goal and the contract.
+${list(news)}
+
+Go through your tests under ${EVIL}/ in your copy. Drop or change what demands something that no longer holds, and nothing else: no test gets easier for any other reason. Something new was promised? Add a test for it, that quotes these words after "Promise:". Still write only there, and don't look at the work. Return the same fields as when you wrote them. All of them still hold? Say so in blocked.`;
 
 /** What didn't work, for the next one who tries. The bar stays where it is. */
 export const another = (tried) => (tried.length ? `\n\n# Already tried, and it didn't work\n${said(tried, 1500)}\nFind another way; the same again will fail again. Never make a check easier to get there.` : "");
+
+/** What the Lead changed while this job was running. */
+export const changedMeanwhile = (xs) => (xs.length ? `\n\n# Changed by the Lead since this job began (wins over what you were told)\n${list(xs)}` : "");
 
 /** For a job that was blocked while other work was still being made. */
 export const nowThere = (problem) => `\n\n# It was tried once, too early perhaps\n${problem}\nThe other parts are joined into your copy now, so look again. Still not there? Then say so in blocked.`;

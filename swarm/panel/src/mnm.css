@@ -360,6 +360,7 @@ header > .m-done { background: none; color: var(--m-accent) !important; font-wei
 @media (hover: hover) and (pointer: fine) { .m-menu button:hover { background: var(--m-fill); } }
 .m-menu button:focus-visible { background: var(--m-fill); outline: none; }
 .m-menu svg { width: 16px; height: 16px; color: var(--m-dim); }
+.m-count { display: grid; place-items: center; flex: none; min-width: 22px; height: 22px; margin-left: auto; padding: 0 6px; border-radius: 999px; background: var(--m-accent); color: var(--m-on-accent); font-size: 13px; font-weight: 650; }
 .m-menu [data-danger] { margin-top: 4px; color: var(--m-fail) !important; box-shadow: 0 -1px 0 var(--m-line); border-radius: 0 0 var(--m-r-in) var(--m-r-in); }
 .m-menu [data-danger] svg { color: var(--m-fail); }
 /* AIs to tap on and off for a run */
@@ -381,7 +382,12 @@ header > .m-done { background: none; color: var(--m-accent) !important; font-wei
 .m-report { display: grid; gap: 10px; padding: 10px 16px 14px; font-size: 15px; }
 .m-report p { margin: 0 !important; }
 .m-report pre { max-height: 320px; margin: 0; padding: 8px 10px; overflow: auto; border-radius: var(--m-r-in); background: var(--m-fill); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.m-report-do { display: flex; justify-content: flex-end; gap: 8px; }
+.m-report-do { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.m-report .m-yes { background: var(--m-accent); color: var(--m-on-accent) !important; }
+.m-row > .m-pill { flex: none; padding: 7px 13px; border-radius: 999px; background: var(--m-accent); color: var(--m-on-accent); font-size: 14px; font-weight: 600; }
+.m-row[aria-expanded="true"] > .m-pill { background: var(--m-fill); color: var(--m-text); }
+.m-now { margin: 4px 16px 0 !important; font-size: 17px; font-weight: 550; line-height: 1.4; text-wrap: pretty; }
+.m-now + .m-err { margin-inline: 16px !important; }
 .m-fold .m-row { padding-left: 28px; }
 .m-fold .m-row::before { content: ""; position: absolute; top: 0; right: 0; left: 28px; height: 1px; background: var(--m-line); }
 .m-step { display: flex; align-items: center; border-radius: var(--m-r-in); background: var(--m-fill); }

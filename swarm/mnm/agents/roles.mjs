@@ -15,7 +15,7 @@ const PARTS = {
   Helper: ["do the one thing you were given: look up what already exists, or run one experiment", "Judging the plan, the answer or the code, improving it, other experiments and fixing what you come across"],
   Checker: ["check work you had no part in: write its hidden tests, and find what is false or not as promised", "Ruling on a test that fails (the Judge), repairing the work, doing the work again, redesigning and suggesting other ways"],
   Judge: ["rule, for each thing that fails, on whether the test or the work is wrong", "Writing tests, reviewing the rest of the work (the Checker), repairing it (workers) and saying how to repair it"],
-  Librarian: ["write down what is in the files or notes you were given", "Judging them, planning, fixing and answering the goal"],
+  Librarian: ["write down what is in the files or notes you were given, and which note another one overtook", "Judging them by anything else than what is there, planning, fixing and answering the goal"],
   Worker: ["do the one job above, all of it", "Other jobs of the plan, mistakes you come across elsewhere, and tidying up what your job doesn't touch"],
 };
 const ROLES = [...Object.keys(PARTS).filter((r) => r !== "Lead of a council"), "Explainer"];

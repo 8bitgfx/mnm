@@ -5,6 +5,8 @@ import { home } from "../basics/config.mjs";
 import { jsonLines, readText } from "../basics/files.mjs";
 import { roleOf } from "../agents/roles.mjs";
 import { runFile, tookOf } from "../run/runs.mjs";
+import { collect } from "./cases.mjs";
+import { hadFixes, reopen } from "./held.mjs";
 import { all, note } from "./improve.mjs";
 
 /** Minutes under which a loss is normal life and no problem of MnM. */
@@ -14,16 +16,34 @@ const mins = (ms) => Math.round(ms / 60000);
 /** What a job was for, without the user's words: its label can hold them, its name in the run doesn't have to. */
 const kindOf = (job) => (/^fix review/.test(job) ? "a repair of what the review found" : /^repair /.test(job) ? "a repair of failed checks" : /^untangle /.test(job) ? "joining a part" : "a job of the plan");
 
+/** A try at a job that ended. Attempts at a score are a contest, so losing is no loss there. */
+const tried = (e) => e.type === "job" && ["done", "failed"].includes(e.state) && !/^try /.test(e.job ?? "");
+const isGate = (e) => e.type === "gate" && !String(e.name ?? "").startsWith("claims ");
+
+/** Could this run have shown the problem `key`? A run without a repair says nothing about repairs. */
+export function could(key, events) {
+  const any = (f) => events.some(f), [, how, what] = /^(lost|silent|strayed) (.+)$/.exec(key) ?? [];
+  if (how === "lost") return any((e) => tried(e) && kindOf(e.job) === what);
+  if (how) return any((e) => e.type === "said" && e.who && roleOf(e.who) === what);
+  if (key === "tests without a promise") return any((e) => e.type === "thinking" && e.who === "Checker" && e.step === "breaker") && any((e) => e.type === "said" && e.who === "Checker" && e.ok);
+  if (key === "repairs in circles") return any(isGate);
+  if (key === "review longer than building") return ["build", "review"].every((p) => any((e) => e.type === "phase" && e.phase === p));
+  return key === "run broke off" && any((e) => e.type === "end" && !["cancelled", "stopped"].includes(e.outcome));
+}
+
+/** Is this project a copy in which MnM repairs itself? */
+export const ofMnm = (project) => !!project && path.resolve(project).startsWith(path.join(home(), "improve") + path.sep);
+
 /** [{ key, text, did, expected, minutes }] out of the events of one run. `key` names the problem, so that the next run that has it counts on top. */
 export function noticed(events) {
   const start = events.find((e) => e.type === "start"), end = events.findLast((e) => e.type === "end"), out = [];
   if (!start || !end) return out;
   const at = (e) => Date.parse(e.at), add = (key, minutes, text, did, expected) => out.push({ key, minutes: Math.round(minutes), text, did, expected });
 
-  // Work that took long and of which nothing was kept. Attempts at a score are a contest, so losing is no loss there.
+  // Work that took long and of which nothing was kept.
   const jobs = new Map();
   for (const e of events) {
-    if (e.type !== "job" || !["done", "failed"].includes(e.state) || /^try /.test(e.job ?? "")) continue;
+    if (!tried(e)) continue;
     const j = jobs.get(e.job) ?? { seconds: 0, tries: 0 };
     jobs.set(e.job, { seconds: j.seconds + (e.seconds ?? 0), tries: j.tries + 1, ok: e.state === "done" });
   }
@@ -36,7 +56,7 @@ export function noticed(events) {
   if (back >= 0) add("tests without a promise", tests[back + 1] ? (at(tests[back + 1]) - at(tests[back])) / 60000 : 0, "The hidden tests were sent back because they quote no promise", "The Checker wrote them and handed them in", "The Checker sees which files quote no promise before it hands them in");
 
   // Repair after repair on the joined work.
-  const gates = events.filter((e) => e.type === "gate" && !String(e.name ?? "").startsWith("claims ")), bad = gates.filter((g) => !g.ok);
+  const gates = events.filter(isGate), bad = gates.filter((g) => !g.ok);
   const spent = gates.reduce((n, g, i) => n + (!g.ok && gates[i + 1] ? at(gates[i + 1]) - at(g) : 0), 0);
   if (bad.length >= 3 && mins(spent) >= WORTH) add("repairs in circles", spent / 60000, "Repairs of the joined work went in circles", `The checks failed ${bad.length} times, and the repairs between them took ${mins(spent)} minutes`, "The cause is found before the second repair");
 
@@ -58,11 +78,15 @@ export function noticed(events) {
   return out;
 }
 
-/** Notes all that for a run that ended. Once for each run, also when a replay asks again. Never in the way: what fails here fails quietly. */
+/** Notes all that for a run that ended, and which fixes it had: what one of those was to prevent is open again. Once for each run, also when a replay asks again. Never in the way: what fails here fails quietly. */
 export async function tell(run) {
+  try { await collect([run]); } catch {}
   try {
     const events = jsonLines(readText(runFile(run))), project = events.find((e) => e.type === "start")?.project ?? null;
-    if (project && path.resolve(project).startsWith(path.join(home(), "improve") + path.sep)) return; // MnM repairing itself
-    for (const n of noticed(events)) if (!all().some((i) => i.key === n.key && i.run === run)) await note({ ...n, kind: "problem", by: "code", run, project });
+    if (ofMnm(project)) return;
+    const found = noticed(events);
+    hadFixes(run);
+    for (const n of found) if (!all().some((i) => i.key === n.key && i.run === run)) await note({ ...n, kind: "problem", by: "code", run, project });
+    reopen(run, found.map((n) => n.key));
   } catch {}
 }

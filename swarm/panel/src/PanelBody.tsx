@@ -1,4 +1,4 @@
-import { HistoryIcon, ListChecksIcon, MessageCircleIcon, PanelRightCloseIcon, SettingsIcon, SquareIcon } from "lucide-react";
+import { BugIcon, HistoryIcon, ListChecksIcon, MessageCircleIcon, PanelRightCloseIcon, SettingsIcon, SquareIcon } from "lucide-react";
 import { useState } from "react";
 
 import { colorOf } from "./brands";
@@ -12,6 +12,7 @@ import { Details } from "./Details";
 import { Guard } from "./Guard";
 import { History } from "./History";
 import { useHost } from "./host";
+import { Problems } from "./Improve";
 import { Jobs } from "./Jobs";
 import { same, useJobs } from "./joblist";
 import { Library, LibraryDoor, type Shown } from "./Library";
@@ -34,12 +35,14 @@ import { Stop } from "./Stop";
 import { Examples } from "./Examples";
 import { heading, jobName } from "./name";
 import { Tour } from "./FirstRun";
+import { PROBLEMS } from "./options";
+import { waitingFor } from "./reports";
 import { isIntro, showTour } from "./tour";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { Copy, Long, Ring } from "./ui";
 import { UpdateNews } from "./Version";
 
-type Open = "chat" | "details" | "settings" | "history" | "issues" | "project" | "stop" | Orb | { readonly crew: string } | { readonly reportOf: string } | null;
+type Open = "chat" | "details" | "settings" | "history" | "issues" | "problems" | "project" | "stop" | Orb | { readonly crew: string } | { readonly reportOf: string } | null;
 
 const WAKE = "npx -y github:8bitgfx/MNM-Singularity swarm ui --background";
 
@@ -79,6 +82,7 @@ function Body() {
   const base = useInspectorUi((s) => s.baseUrl);
   const config = useInspectorData((s) => s.config);
   const first = useInspectorData((s) => s.firstRun);
+  const waits = useInspectorData((s) => waitingFor(s.reports, s.config?.contribute ?? "off"));
   const tour = useInspectorUi((s) => s.tour);
   const at = useInspectorUi((s) => s.tourAt);
   const [asked, setAsked] = useState(false);
@@ -158,6 +162,7 @@ function Body() {
           items={[
             { label: "History", icon: <HistoryIcon />, onPick: () => setSheet("history") },
             ...(run.startedAt ? [{ label: "Details", icon: <ListChecksIcon />, onPick: () => setSheet("details") }] : []),
+            { label: PROBLEMS, icon: <BugIcon />, onPick: () => setSheet("problems"), count: waits },
             { label: "Settings", icon: <SettingsIcon />, onPick: () => setSheet("settings") },
             ...(isRunning(run) && runId && !down ? [{ label: "Stop", icon: <SquareIcon fill="currentColor" />, onPick: () => setSheet("stop"), danger: true }] : []),
           ]}
@@ -231,10 +236,11 @@ function Body() {
       {sheet === "history" ? <History onClose={close} /> : null}
       {sheet === "chat" ? <Chat run={run} runId={runId} events={events} onClose={close} /> : null}
       {sheet === "stop" && runId && isRunning(run) ? <Stop runId={runId} goal={run.goal} onClose={close} /> : null}
-      {sheet === "settings" ? <Settings onClose={close} onSetup={setUp} onChooseProject={() => {
+      {sheet === "settings" ? <Settings onClose={close} onSetup={setUp} onProblems={() => setSheet("problems")} onChooseProject={() => {
         setBack(sheet);
         setSheet("project");
       }} /> : null}
+      {sheet === "problems" ? <Problems onClose={close} /> : null}
       {sheet === "issues" ? (
         <Sheet title={issuesOf(run).length ? "Problems" : "Not checked"} onClose={close}>
           <div className="m-list">

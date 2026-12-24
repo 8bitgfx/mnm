@@ -1,10 +1,11 @@
-// Looks after runs from outside: sets one going again that T3 Code paused and gave up on. The panel's server runs this.
+// Looks after runs from outside: sets one going again that T3 Code paused and gave up on, and has pulse.mjs look at who gets nowhere. The panel's server runs this.
 // It never starts anything new, and leaves alone whatever the user stopped. What to do is decided in persist.mjs.
 import fs from "node:fs";
 import { jsonLines, readText } from "../basics/files.mjs";
 import { all as improvements } from "../improve/improve.mjs";
 import { clock, decideRun, resetAfter, sayOver, sayWaiting } from "../run/persist.mjs";
 import { runName } from "../run/plan.mjs";
+import { beat } from "../run/pulse.mjs";
 import { note, runFile, runsDir } from "../run/runs.mjs";
 import { t3Async } from "../basics/t3.mjs";
 import { stuck } from "./wake.mjs";
@@ -54,12 +55,12 @@ export async function look(t3 = t3Async, now = Date.now()) {
 }
 
 /** Looks every minute. One look at a time, and one that fails is simply followed by the next. */
-export function watchRuns(t3 = t3Async, every = 60000) {
+export function watchRuns(t3 = t3Async, every = 60000, pulse = beat) {
   let busy = false;
   const timer = setInterval(async () => {
     if (busy) return;
     busy = true;
-    try { await look(t3); } catch {} finally { busy = false; }
+    try { await look(t3).catch(() => {}); await pulse({ t3 }); } catch {} finally { busy = false; }
   }, every);
   timer.unref();
   return () => clearInterval(timer);

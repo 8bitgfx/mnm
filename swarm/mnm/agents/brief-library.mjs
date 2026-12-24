@@ -43,13 +43,17 @@ Return:
 Only what the files say. Never guess, and leave out what you aren't sure of. Put names from the files in \`backticks\`: code looks each one up, and marks those that aren't there.`;
 
 /** The Librarian's other job: sorting what was found out, so that nobody has to read it all to know what is known. `notes` are numbered from 1. */
-export const sorting = ({ notes, pages }) => `You are the Librarian of a project. Below is what people and AIs found out about it, one numbered note after the other. Nobody reads all that. Sort it into pages, one for each subject, so that somebody who is about to decide something sees at once what is known about it, what was tried and failed, and what nobody knows yet.
+export const sorting = ({ notes, pages, doubtful = [] }) => `You are the Librarian of a project. Below is what people and AIs found out about it, one numbered note after the other. Nobody reads all that. Sort it into pages, one for each subject, so that somebody who is about to decide something sees at once what is known about it, what was tried and failed, and what nobody knows yet.
 
 Everything you need is in this message. Open and change nothing.
 
 # The new notes
 ${notes.map((n, i) => `${i + 1}. ${n.line}`).join("\n")}
-${pages ? `
+${doubtful.length ? `
+# Older notes in doubt
+Code found that something speaks against these. They are on a page already. Does a note here settle one? Then say so in outdated.
+${doubtful.map((n, i) => `${notes.length + i + 1}. ${n.line}`).join("\n")}
+` : ""}${pages ? `
 # The pages so far
 ${pages}
 ` : ""}
@@ -59,4 +63,6 @@ Return topics${pages ? ": only the pages that are new or change, each one whole"
 - lines: what holds first, then what failed, then what is open. One thing on each line, at most 45 words. Put notes that say the same together.
   - text: what was found and how sure it is: the numbers, on how many cases, and the condition it was found under. A failure says what failed and why. Start it with Holds, Failed, Open or Trap.
   - from: the numbers of the notes it is from.
-Every note belongs somewhere, unless it says nothing about the project itself. Where two notes disagree, say so on one line: the newer one often knew more, but don't decide it. A tiny test is a hint, not "does not work". A result just under its target is usually still a success. Never add anything the notes don't say: code looks up each number in the notes you name.`;
+- outdated: usually none. A note that no longer holds because another one here shows it: a later measurement of the same thing, a repair of what it warns of, an answer to what it left open. old and by: the numbers of the two, why: one sentence on what the newer one shows. Not when both can be true (another case, another version, only more detail), when it is a guess against a measurement, or when you aren't sure. Nothing is deleted, but nobody is told the old one any more.
+- links: usually none, at most 3. Two pages where a finding on one changes what somebody would do with the other, such as a speed-up that was measured before the thing it speeds up was replaced. one and other: their titles, why: what it changes, in one sentence, from: the notes that show it, at least one from each page. Two subjects that are only related are no link.
+Every note belongs somewhere, unless it says nothing about the project itself. Where two notes disagree, say so on one line: the newer one often knew more. Decide it only in outdated. A tiny test is a hint, not "does not work". A result just under its target is usually still a success. Never add anything the notes don't say: code looks up each number in the notes you name.`;

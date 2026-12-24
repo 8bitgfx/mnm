@@ -56,8 +56,8 @@ export function sayOver(run, plain = "Going on.") {
   if (last?.state === "waiting") note(run, { type: "wait", state: "over", plain });
 }
 
-/** What the run was doing when `step` began, in ms. */
-const began = (run, step) => Date.parse(jsonLines(readText(runFile(run))).findLast((e) => (e.step ?? e.job) === step)?.at ?? "");
+/** When `step` began, in ms. The pulse names the step it speaks to, which begins nothing. */
+const began = (run, step) => Date.parse(jsonLines(readText(runFile(run))).findLast((e) => e.type !== "pulse" && (e.step ?? e.job) === step)?.at ?? "");
 
 /** `cause` for a real turn. Asks T3 for the thread's error, because the workflow is only told that it failed. */
 export async function whyStopped({ run, step, turn, model, allowed }, t3) {

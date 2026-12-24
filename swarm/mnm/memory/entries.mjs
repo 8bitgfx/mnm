@@ -1,7 +1,10 @@
-// What a run writes in the library, made by code out of what the run already knows. No AI is asked for any of it. Pure.
+// What a run writes in the library, made by code out of what the run already knows. No AI is asked for any of it. Pure, except that `sources` looks up what the projects are called.
 // Each returns a note for `write` in notes.mjs: one line to find it by, and a full text with the numbers.
+import path from "node:path";
+import { scrub } from "../basics/scrub.mjs";
 import { formatLead } from "../reports/outcome.mjs";
 import { clip, place, short } from "../run/plan.mjs";
+import { projects } from "../run/runs.mjs";
 
 const list = (title, xs) => (xs?.length ? `${title}\n${xs.map((x) => `- ${x}`).join("\n")}` : "");
 const text = (...parts) => parts.filter(Boolean).join("\n\n");
@@ -15,9 +18,16 @@ const choice = (c) => `${c.what}, not ${c.over}: ${c.why} Wrong if: ${c.wrongIf}
 /** Why the plan is as it is: each decision with what was passed over, and what would show that it was wrong. */
 export const choices = ({ chose = [] }) => chose.slice(0, 4).map((c) => ({ kind: "decision", text: `${c.what}, not ${c.over}`, why: short(`${c.why} Wrong if: ${c.wrongIf}`, 290), by: "the Lead", full: choice(c) }));
 
+/** Does this text lead to a folder of this computer or to another project, also when it has a link to the web as well? */
+function names(text, projects) {
+  const bare = text.replace(/\bhttps?:\/\/\S+/g, " "), literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return scrub(bare) !== bare || /\b(?:another|other) projects?\b/i.test(bare)
+    // A plain word such as "shop" is only a project where it is written as a folder.
+    || projects.some((p) => new RegExp(/[^a-z]/.test(p) && p.length > 4 ? `(?<![\\w-])${literal(p)}(?![\\w-])` : `(?<![\\w-])${literal(p)}[\\\\/]`, "i").test(bare));
+}
 /** What a helper found when looking for existing work. A place on this computer is somebody's private project, so it stays here. */
-export const sources = (value, goal) => (value.found ?? []).slice(0, 10).map((f) => ({
-  kind: "source", text: f.what, why: short(`${f.where}. ${f.effect ?? ""}`, 290), end: undefined, by: "a helper", here: !/^https?:\/\//.test(f.where ?? ""),
+export const sources = (value, goal, folders = [...new Set(projects().map((p) => path.basename(p.project)))]) => (value.found ?? []).slice(0, 10).map((f) => ({
+  kind: "source", text: f.what, why: short(`${f.where}. ${f.effect ?? ""}`, 290), end: undefined, by: "a helper", here: !/^https?:\/\//.test(f.where ?? "") || names(`${f.what} ${f.where} ${f.effect ?? ""}`, folders),
   full: text(f.what, `Where: ${f.where}`, f.effect, `Found for: ${short(goal, 300)}`),
 }));
 

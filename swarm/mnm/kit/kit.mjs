@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { capCommand } from "../checks/cap.mjs";
+import { capCommand, runnerWorkers } from "../checks/cap.mjs";
 import { card } from "../memory/cards.mjs";
 import { cite } from "./cite.mjs";
 import * as C from "./code.mjs";
@@ -37,7 +37,11 @@ kit same [base]            new functions that look like existing ones
 kit tests [base]           test files that reach what changed, nearest first
 kit check [base]           lint and only the tests that reach your change, as MnM checks it after you
 kit run -- <command>       waits its turn, caps runner workers, and shows only what failed; the full output is kept. --about "<words>" before the --: shows the lines that fit instead. --quick before the --: for what ends within 2 minutes, which hardly waits and is stopped after that
-kit long -- <command>       the same for what takes minutes: it goes on by itself, and this answers when it is done. Not done after 9 minutes: kit long <id> waits on. Give the call 10 minutes, or say --for <minutes> first
+kit long -- <command>       the same for what takes minutes: it goes on by itself, and this answers when it is done. Not done after 9 minutes: kit long <id> waits on. Give the call 10 minutes, or say --for <minutes> first. --wake first: answers at once, and a message comes when it is done
+kit each <cases> -- <command with CASE in it>
+                           one command for many cases side by side: words, 1..20, '*.json', --list <file>. A line for each as it ends, failures in full last. --cores <n>: what one case needs. --alone: one by one, for timing. --stop-after <n> failures, --for <minutes>
+kit try --like '<one case as JSON, or a file with it>' [--seed 1] [--cases 500] [--for <seconds>] -- <command>
+                           looks for a case that breaks a rule, and makes it small. The command gets a file with one case as its last word: exit 0 holds, 77 doesn't count, else broken. Ends with 0 none found (no proof), 1 found, 2 unknown
 kit state [<id> [stop|again|cause|expect "<why>"]]
                            what runs now, what is slower than it should be or fails, what each command normally takes. Act on a line by its id
 kit expect <id> yes|<seconds> "<why>"   that is how long it takes here, so nobody is asked again. kit expect: what was set; kit expect <id> drop
@@ -157,7 +161,7 @@ const COMMANDS = {
     const dir = await root(), dirty = await git(dir, "status", "--porcelain");
     const changed = `${await git(dir, "diff", "--name-only", base ?? (dirty ? "HEAD" : "HEAD~1"))}\n${await git(dir, "ls-files", "-o", "--exclude-standard")}`.split("\n").filter(Boolean);
     const { runChecks } = await import("../checks/gates.mjs"), { results, ok } = await runChecks(dir, { changed, near: true, by: { run, me }, odd: (l) => console.log(l) });
-    for (const r of results) console.log(`${r.ok ? "ok    " : "FAILED"} ${r.name}${r.cmd ? `: ${r.cmd}` : ""}${r.flaky ? `\n  Failed among the others and passed alone, so not your change: ${r.flaky.join("; ")}` : ""}${r.ok ? "" : `\n${r.log}`}`);
+    for (const r of results) console.log(`${r.ok ? "ok    " : "FAILED"} ${r.name}${r.cmd ? `: ${r.cmd}` : ""}${r.cached ? " (passed before on exactly these files; to run it again: kit run)" : ""}${r.flaky ? `\n  Failed among the others and passed alone, so not your change: ${r.flaky.join("; ")}` : ""}${r.ok ? "" : `\n${r.log}`}`);
     process.exitCode = ok ? 0 : 1;
   },
 
@@ -170,7 +174,8 @@ const COMMANDS = {
     const light = quick || !/[;&|]/.test(command) && command.match(/\S+\.(?:test|spec)\.\w+|\btest_\w+\.py|\w+_test\.py/g)?.length === 1; // one test file
     const judge = !!me && reading(await project(), reader()).as === "judge"; // whoever builds doesn't get to see what the judges run
     const r = await inTurn(() => watch({ dir: process.cwd(), cmd: command, by: { run, me }, hidden: judge, late: (l) => console.log(l) }, async (began) => {
-      const r = await sh(capped.cmd, process.cwd(), { timeout: quick ? QUICK : 1800000, env: capped.env, began }), json = r.out.length > 3500 ? outline(r.out) : null;
+      const { quick: sooner, wordsOf } = quick ? {} : await import("../checks/quick.mjs"); // the same tests side by side, where that is sure
+      const r = await sooner?.(process.cwd(), wordsOf(words[0] === "--" ? words.slice(1) : words), { began }).catch(() => null) ?? await sh(capped.cmd, process.cwd(), { timeout: quick ? QUICK : 1800000, env: capped.env, began }), json = r.out.length > 3500 ? outline(r.out) : null;
       return { ...r, json, log: keep(json ? JSON.stringify(JSON.parse(r.out), null, 1) : r.out) }; // one endless line can't be searched
     }), { light, wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
     const { json, log: id } = r;
@@ -188,21 +193,24 @@ const COMMANDS = {
    * that, and up to half of what its workers did was looking whether something was done. The command goes on when the call that waits is cut off.
    */
   async long(words) {
-    let minutes = 9;
-    if (words[0] === "--for") minutes = Math.min(60, Math.max(0.01, Number(words.splice(0, 2)[1]) || 9));
+    let minutes = 9, wake = false;
+    for (;;) if (words[0] === "--for") minutes = Math.min(60, Math.max(0.01, Number(words.splice(0, 2)[1]) || 9)); else if (words[0] === "--wake") wake = !!words.shift(); else break;
     let [id = ""] = words;
     const at = (what) => path.join(outDir(), `${id}.${what}`);
     if (!/^l[a-z0-9]+$/.test(id) || !fs.existsSync(at("long"))) {
-      const command = asTyped(words[0] === "--" ? words.slice(1) : words);
+      const each = words[0] === "each", command = each ? "each" : asTyped(words[0] === "--" ? words.slice(1) : words);
+      const turn = wake ? (await (await import("../memory/thread.mjs")).turnsNow()).find((t) => t.thread === reader().thread && t.takes) : null; // a message is only for the turn that asked
       if (!command || /^l[a-z0-9]+$/.test(command)) throw new Error("Say what to run: kit long -- python bench.py. Or which one to wait for: kit long <id>");
       fs.mkdirSync(outDir(), { recursive: true });
       sweep(outDir(), 86400000);
       id = `l${Date.now().toString(36)}${process.pid.toString(36)}`;
       const out = fs.openSync(at("long"), "w");
-      const p = spawn(process.execPath, [KIT, ...(run ? ["--run", run] : []), ...(me ? ["--me", me] : []), "run", "--", command], { detached: true, windowsHide: true, stdio: ["ignore", out, out] });
+      const p = spawn(process.execPath, [KIT, ...(run ? ["--run", run] : []), ...(me ? ["--me", me] : []), ...(each ? words : ["run", "--", command])], { detached: true, windowsHide: true, stdio: ["ignore", out, out], env: { ...process.env, ...(turn && { MNM_WAKE: JSON.stringify({ thread: turn.thread, turn: turn.turn, id }) }) } });
       fs.closeSync(out);
       fs.writeFileSync(at("pid"), String(p.pid));
       p.unref();
+      if (turn) return console.log(`Started. Go on with other work: a message comes when it is done. The result: kit long ${id}`);
+      if (wake) return console.log(`Started, but no message can reach you here. Go on with other work, then: kit long ${id}`);
       console.log(`Started. If this call is cut off, it goes on: kit long ${id}`);
     }
     const LATE = /^LATE: .*/m, told = LATE.test(readText(at("long"))); // once: whoever waits on after that knows
@@ -215,6 +223,32 @@ const COMMANDS = {
       if (Date.now() >= end) return console.log(`Still running after ${Math.round((Date.now() - fs.statSync(at("pid")).mtimeMs) / 60000)} min. Do other work, or wait on: kit long ${id}`);
       await new Promise((r) => setTimeout(r, Math.min(1000, minutes * 30000)));
     }
+  },
+
+  async each(words) {
+    const E = await import("./each.mjs"), o = E.parse(words);
+    const { ok, text } = await inTurn(() => E.each(o, { line: asTyped, say: (l) => console.log(l), keep, squeeze }), { ...(o.alone && { limit: 1 }), wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
+    console.log(text);
+    process.exitCode = ok ? 0 : 1;
+  },
+
+  /** What hook.mjs and shell.sh make of a test command an agent typed: the same tests, the same exit code, sooner where that is sure. Else exactly what was typed. */
+  async typed(words) {
+    if (words[0] === "--") words = words.slice(1);
+    const { quick } = await import("../checks/quick.mjs"), r = await quick(process.cwd(), words).catch(() => null);
+    if (r) { (r.unittest ? process.stderr : process.stdout).write(`${r.out}\n`); process.exitCode = r.code; return; } // unittest writes there too
+    const go = (exe, args, shell) => new Promise((done) => spawn(exe, args, { stdio: "inherit", shell, windowsHide: true }).on("error", () => done(null)).on("close", (code) => done(code ?? 1)));
+    process.exitCode = await go(words[0], words.slice(1), false) ?? await go(asTyped(words), [], true) ?? 127;
+  },
+
+  /** Unlike elsewhere, 1 means a case was found, so whatever goes wrong here ends with 2. */
+  async try(words) {
+    try {
+      const T = await import("../checks/try.mjs"), { command, ...o } = T.parse(words), { cmd, env } = capCommand(asTyped(command), process.cwd(), { workers: 1 }); // the cases are what runs side by side
+      const { code, text } = await inTurn(() => T.attempt({ ...o, cmd, env, dir: process.cwd(), lanes: runnerWorkers(), quote: quoted, keep: outDir() }), { wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
+      console.log(text);
+      process.exitCode = code;
+    } catch (e) { console.log(`UNKNOWN: ${e.message}`); process.exitCode = 2; }
   },
 
   async state(words) {
@@ -270,7 +304,19 @@ async function tool(name, args) {
 /** Whose words say what the AI is after. `run` and the downloaded tools do it themselves, and the others are no searches. */
 const ASKS = new Set(["find", "elsewhere", "docs", "cite", "log"]);
 
+/** The end of a command that `kit long --wake` started, told to whoever goes on with other work. Only while the turn that asked still runs: later it would start them on work that is over. */
+async function woken({ thread, turn, id }) {
+  const out = readText(path.join(outDir(), `${id}.long`)).trim(), [{ sendNow }, { runsStill }] = await Promise.all([import("../contact/steer.mjs"), import("../memory/thread.mjs")]);
+  await sendNow(thread, `From MnM, not from the user: your command ${id} has ended${process.exitCode ? ", and it FAILED" : ""}.\n${out.length > 1500 ? `(the end of it; all: kit long ${id})\n${out.slice(-1500)}` : out}`, { turn, still: () => runsStill(turn) });
+}
+
 async function main(args) {
+  const { MNM_WAKE: wake } = process.env;
+  delete process.env.MNM_WAKE; // for this command, not for those it starts
+  try { await dispatch(args); } catch (e) { if (!wake) throw e; console.log(`${e.message}\n[exit 1]`); process.exitCode = 1; } finally { if (wake) await woken(JSON.parse(wake)).catch(() => {}); }
+}
+
+async function dispatch(args) {
   if (args[0] === "--run") {
     const id = args.splice(0, 2)[1] ?? "";
     if (/^[a-z0-9-]{1,64}$/.test(id) && fs.existsSync(runFile(id))) run = id;

@@ -109,6 +109,8 @@ export function createScheduler({ perLane, global }) {
       runFree++;
       drain();
     },
+    /** Something a waiting job needs got ready without a worker becoming free. */
+    wake: drain,
     stats: () => ({ runFree, waiting: waiting.length }),
   };
 }

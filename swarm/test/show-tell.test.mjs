@@ -24,7 +24,7 @@ const asking = { ...sized("small"), lead, check };
 /** The Lead finds nothing to build, and the Reviewer agrees. */
 const idle = { lead: () => ({ summary: "It adds already.", contract: "", acceptance: [], lanes: [], already: "add is there" }), check: () => ({ verdicts: [{ n: 1, real: true, reason: "I looked" }] }) };
 
-/** One run whose name is known while it goes on, with both settings said out loud. */
+/** One run whose name is known while it goes on, with both settings said out loud. "always": also when the outcome is plain already. */
 async function play(agents, simple, showAndTell, o = {}) {
   let run = "";
   const r = await swarm(agents, answers, { ...o, config: { mode: "build", simple, showAndTell, ...o.config }, before: (id) => { run = id; o.before?.(id); } });
@@ -67,7 +67,7 @@ test("the first picture of a build with one part says what changed and why, and 
 });
 
 test("an answer gets a report of what was decided", async () => {
-  const { t3, events, report } = await play({ ...asking, explain: () => said }, true, true, { config: { mode: "plan" } });
+  const { t3, events, report } = await play({ ...asking, explain: () => said }, "always", true, { config: { mode: "plan" } });
   endsWell(events);
   assert.equal(report.report.verdict, "Answered, and it held when tested");
   assert.equal(report.report.blocks.find((b) => b.kind !== "text").title, "What was decided, and why");
@@ -75,18 +75,18 @@ test("an answer gets a report of what was decided", async () => {
 });
 
 test("with only the report on, its words stay in the report", async () => {
-  const { t3, run, of, events, report } = await play({ ...idle, explain: () => said }, false, true);
+  const { t3, run, of, events, report } = await play({ ...idle, lead: () => ({ ...idle.lead(), summary: "`add` is there already." }), explain: () => said }, false, true);
   endsWell(events);
   assert.equal(t3.seen.filter((s) => s.name.startsWith("explain")).length, 1);
   assert.equal(of("simple")[0].only, "report");
-  assert.equal(of("end")[0].plain, "Nothing had to be built. It adds already.");
+  assert.equal(of("end")[0].plain, "Nothing had to be built. `add` is there already.");
   assert.equal(report.report.verdict, "Nothing had to be built");
   assert.match(report.markdown, /Adding works now\./);
   assert.ok(result(run).includes(LINK) && !result(run).includes("IN PLAIN WORDS") && !result(run).includes(said.answer));
 });
 
 test("with the report off nothing about it is asked, written or said", async () => {
-  const words = await play({ ...asking, explain: () => said }, true, false, { config: { mode: "plan" } });
+  const words = await play({ ...asking, explain: () => said }, "always", false, { config: { mode: "plan" } });
   assert.doesNotMatch(words.t3.seen.find((s) => s.name === "explain").brief, /- changes:/);
   assert.match(result(words.run), /IN PLAIN WORDS/);
   const none = await play(idle, false, false);
@@ -135,7 +135,7 @@ test("long steps and the parts of a build get a report of their own, also when T
 
 test("a part of a build is only reported when it took long, and never when it is the only one", async (t) => {
   longStep(t, "0");
-  const one = await play({ explain: () => said }, true, true);
+  const one = await play({ explain: () => said }, "always", true);
   assert.ok(one.of("report").length > 1 && !one.of("report").some((e) => e.step?.startsWith("part ")));
 });
 

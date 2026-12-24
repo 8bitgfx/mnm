@@ -127,7 +127,9 @@ export function together(root) {
 /** Off for the main folder is off for all its checkouts; off in another checkout is only off there. */
 const offFiles = (root) => [...new Set([offFile(root), path.join(path.dirname(bookFile(root)), "keep-notes-here")])];
 const ignored = (root) => { try { execFileSync("git", ["check-ignore", "-q", `${FOLDER}/2026-01-01-x.txt`], { cwd: root, stdio: "ignore", windowsHide: true }); return true; } catch { return false; } };
-export const isOn = (root) => !offFiles(root).some((f) => fs.existsSync(f)) && folder(root) !== "theirs" && !ignored(root);
+/** Did the user turn it off? Then nothing leaves for their other projects either. */
+export const keptHere = (root) => offFiles(root).some((f) => fs.existsSync(f));
+export const isOn = (root) => !keptHere(root) && folder(root) !== "theirs" && !ignored(root);
 /** Said once for each project, when its first notes go in. */
 export const FIRST = `What MnM learns about this project is now kept in ${FOLDER}, and everyone who can open the repo can read it. Settings > Every run > Share notes in this repo turns that off.`;
 /** `there`: how many notes the repository has, whoever shared them. */

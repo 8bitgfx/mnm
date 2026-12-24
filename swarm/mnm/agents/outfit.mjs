@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { named } from "../computer/around.mjs";
 import { bareFiles } from "./bare.mjs";
+import { shellEnv } from "../kit/hook.mjs";
 import { roleOf } from "./roles.mjs";
 
 export const SETTINGS = ".claude/settings.local.json", PROMPT = ".claude/agents/mnm.md", JOB = ".claude/job.md";
@@ -16,7 +17,7 @@ const HAND_IN = "mcp__t3-code__t3_submit_output", WAIT = "mcp__t3-code__t3_backg
 /** Builders look things up in the installed packages (kit docs). The web is for a job that says so. */
 const ONLINE = /https?:|\bpapers?\b|\barxiv\b|\bliterature\b|\bstate of the art\b|\bresearch\b|\bpublished\b|\bweb ?site\b|\bonline\b/i;
 const TOOLS = {
-  Explainer: [], "Question check": [], Dispatcher: LOOK, Librarian: LOOK, Aristotle: LOOK,
+  Explainer: [], "Question check": [], Approver: [], Dispatcher: LOOK, Librarian: LOOK, Aristotle: LOOK,
   Questioner: [...LOOK, ...WEB], Lead: [...LOOK, ...WRITE, ...WEB], Wildcard: [...LOOK, ...WRITE, ...WEB], Helper: [...LOOK, ...WRITE, ...WEB], Checker: [...LOOK, ...WRITE, ...WEB],
   Worker: [...LOOK, ...WRITE],
 };
@@ -39,7 +40,7 @@ export const setupNote = (driver) => { const at = { claudeAgent: `${SETTINGS}, $
 /** Files for the start of `who`'s copy: { path: content }. `text`: the job, because a tool or skill of the user's comes along only when the job names it, or when they switched it on for MnM. */
 export function outfit(items, { who, driver = "claudeAgent", text = "", brief = "", ...opts }) {
   const asked = new Set(named(items.filter((x) => x.mode === "demand").map((x) => x.name), text)), picked = items.map((x) => ({ ...x, mode: x.mode === "on" || asked.has(x.name) ? "on" : "off" }));
-  return driver === "claudeAgent" ? claude(picked, who, text, brief, opts) : bareFiles(picked, driver, opts);
+  return driver === "claudeAgent" ? claude(picked, who, text, brief, opts) : bareFiles(picked, driver, { ...opts, brief });
 }
 
 function claude(items, who, text, brief, { userHome = os.homedir() }) {
@@ -58,7 +59,7 @@ function claude(items, who, text, brief, { userHome = os.homedir() }) {
     deniedMcpServers: of("mcp", false).map((serverName) => ({ serverName })),
     enabledPlugins: Object.fromEntries(of("plugin", false).map((n) => [n, false])),
     skillOverrides: Object.fromEntries(of("skill", false).map((n) => [n, "off"])),
-    env: { CLAUDE_CODE_ENABLE_CFC: "0" },
+    env: { CLAUDE_CODE_ENABLE_CFC: "0", ...(tools.includes("Bash") && shellEnv(brief)) },
   };
   return { [SETTINGS]: `${JSON.stringify(settings, null, 2)}\n`, [PROMPT]: prompt(role, tools), ...(brief && tools.includes("Read") && { [JOB]: brief }) };
 }

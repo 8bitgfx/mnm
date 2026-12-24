@@ -1,6 +1,7 @@
 // Before a build: the Dispatcher, the Helper who looks things up, and the Lead's plan.
 import { FOCUS } from "../models/benchmarks.mjs";
 import { USER_PREFS } from "./brief-questioner.mjs";
+import { METHODS } from "./patterns.mjs";
 import { LOOK, PLAIN, PUSHING, READ_ONLY, ceiling, finds, list, raised, said } from "./brief-shared.mjs";
 
 // ---- The Dispatcher, the Helper who looks things up, and the Lead ----
@@ -21,8 +22,20 @@ Return:
 - weigh: what the AIs for this job should be picked for. smart, fast and cheap, each 1 to 5; 3 is normal, and all 3 is right for most jobs. focus: at most 3 of ${Object.keys(FOCUS).join(", ")}, only what the work really hangs on. Code ranks the models by it.
 - why: one sentence on why that size: how much there is to do, not what is wrong or how to fix it.
 - reasoning: how hard the team should think. low: routine and easy to check. medium: ordinary work. high: tricky logic, many odd cases, or costly to get wrong. max: research, proofs or new algorithms, where one wrong step ruins the rest. ${plan ? "How much hangs on it is no reason for more: thinking harder mostly means waiting longer. max is only for a proof or a new algorithm. When unsure, pick the lower." : "Size says nothing about this: a small job can need max. When unsure, pick the higher."}
+Only when the job itself calls for it, else leave out. For a small job that is all of these:
+- experts: at most 3 fields whose people would do this better, in a few words ("integer programming", "browser layout"), each with eyes: the one thing they check that others forget, in one sentence.
+- methods: at most 3 of ${METHODS.join(", ")}: where the shape of the problem asks for that way of thinking.
+- risks: at most 3 things that would hurt most if they came out wrong.
+- uses: names from "To use here" that this work needs.
 
 ${PLAIN}`;
+
+/** What the Dispatcher said the job calls for, for the Lead (`tasks`: whether they give out jobs) or for the Helper who looks things up. "" when it is nothing special. */
+export const callsFor = ({ experts, risks, uses }, tasks = false) => {
+  const xs = [experts.length && `Experts: ${experts.map((e) => `${e.field} (${e.eyes})`).join("; ")}${tasks ? ". A task for one of them names the field in expert." : ""}`, risks.length && `Worst if wrong: ${risks.join("; ")}`, uses.length && `Here to use: ${uses.join(", ")}`].filter(Boolean);
+  return xs.length ? `\n\n# What this job calls for (the Dispatcher's guess, from the goal alone)\n${list(xs)}` : "";
+};
+export const lookAsThey = ({ experts }) => (experts.length ? `\n\nLook as people from these fields would, by their words and in their sources too: ${experts.map((e) => `${e.field} (${e.eyes})`).join("; ")}.` : "");
 
 /** For the helper who looks up what already exists. */
 export const lookUp = (goal, plan, elsewhere) => `You are a Helper. ${plan ? "A council of AIs has to settle this" : "Someone is about to have a team of agents build this"}:
@@ -40,8 +53,8 @@ ${READ_ONLY}
 
 Return:
 - found: at most 8 items, the most useful first. what: what it is, starting with its kind (Ours, Repo, Paper or Maths). where: a file path or URL you actually opened. effect: what can be taken from it as it is, and where it doesn't fit.
-- tools: at most 2 open source projects or packages that would clearly make this job better or faster than writing it ourselves, and that the project doesn't have yet. The user is asked before anything is downloaded. For each: name, url (you opened it), install (the exact command, with a version), and why in one everyday sentence. Only well-kept ones with a licence that allows this use. Usually none.
-  Known good ones, when the job fits: a web page to click through: @playwright/cli (npm). Parsers, maths or state: fast-check (npm) or hypothesis (PyPI), which try inputs nobody thought of. Typed Python: ty (PyPI). A slow pytest suite: pytest-testmon (PyPI). Money or security logic: @stryker-mutator/core (npm) or cargo-mutants (Rust), which test the tests. Dead JavaScript code: fallow (npm). Postgres migrations: squawk-cli (npm). An OpenAPI file: @oasdiff/oasdiff (npm), and schemathesis (PyPI), which attacks the running API. Python logic with rare bad inputs: crosshair-tool (PyPI). Locks, leases or retries: @informalsystems/quint (npm), which tries every order of steps. GitHub workflows: zizmor (PyPI).
+- tools: at most 2 open source projects or packages that would clearly make this job better or faster than writing it ourselves, and that the project doesn't have yet. Code and another AI check each one before it may be used, and MnM writes the command itself. For each: name; url (its page on the registry or its repository; you opened it); registry (npm, pypi, crates, or other); package (its exact name there); version (one exact version, out for at least a week); as (run: a program to start, dev: for tests and tools, dependency: the product itself needs it); and why in one everyday sentence: what it does that the project can't. Only well-kept ones with a licence that allows this use, and that need no account, key or payment. Usually none.
+  Known good ones, when the job fits: a web page to click through: @playwright/cli (npm). Parsers, maths or state: fast-check (npm), hypothesis (PyPI) or proptest (Rust), which try inputs nobody thought of. Limits on whole numbers or bits: z3-solver (PyPI). Typed Python: ty (PyPI). A slow pytest suite: pytest-testmon (PyPI). Money or security logic: @stryker-mutator/core (npm) or cargo-mutants (Rust), which test the tests. Dead JavaScript code: fallow (npm). Postgres migrations: squawk-cli (npm). An OpenAPI file: @oasdiff/oasdiff (npm), and schemathesis (PyPI), which attacks the running API. Python logic with rare bad inputs: crosshair-tool (PyPI). Locks, leases or retries: @informalsystems/quint (npm), which tries every order of steps. GitHub workflows: zizmor (PyPI).
 - dealbreaker: only if you have proof that the goal can't work (a theorem, or a result that others repeated), or that the project already does it. One plain sentence that someone who saw none of this work gets, with the source. Otherwise leave it out.`;
 
 const SIZES = {
@@ -87,7 +100,7 @@ Return:
   - Put what the ruler must accept and reject in acceptance, so the hidden tests attack it with known good and bad answers. A weak ruler is worse than none.
 - If the goal is a question to answer rather than something to build, the result is the answer and the code that shows it:
   - Write ANSWER.md: the claim, the evidence, how to run it again, and what is still not shown. "True for every case tried" is never written as "proven".
-  - Reach the answer in two ways that share no code or assumption, in separate lanes, with a test that both agree. Ask for a proof or an exact check where one is possible, and for a search for counterexamples where it isn't.
+  - Reach the answer in two ways that share no code or assumption, in separate lanes, with a test that both agree. Ask for the strongest that fits: every case tried (up to about a million), z3 (whole numbers, bits), every order of steps (or Quint), Lean (true at every size), else a search for counterexamples.
 - way: only if this job is done better or faster in another way than "split it, write it, test it": how this team should work, in at most five sentences. Nothing here has to be done the usual way. A script that generates or converts everything instead of fifty edits by hand, a measurement before anyone builds, one worker who does it all because the parts hang together, the hardest question first. If the notes name a way that worked before, take it or a better one. Everybody who builds reads it.
 - leave: "hidden tests", with why, if they would prove nothing on this job. They prove nothing where nothing runs, like a text or a setting. That they take time is no reason. The project's checks and the review always happen.
 - If tests or lint are missing, one task sets them up with the project's usual tools, as scripts the automatic checks can find ("test" and "lint" in package.json, or pytest and ruff in pyproject.toml). Keep new dependencies few. CI is added automatically.${!straight && ask ? `\n${USER_PREFS}` : ""}
@@ -124,7 +137,23 @@ const TASK_RULES = `- id (lowercase, a-z 0-9 -), title (under 40 characters, in 
 - needs: ids of tasks in this lane that must finish first. Every entry makes someone wait, so avoid them for code: the contract already fixes the interfaces. But a task that uses what another one produces by running (results, data, a write-up of them) can't start without it: put both in one lane and name it here.
 - difficulty: easy (tiny and self-contained: 1-2 explicit files with exact steps clear; runs on a fast, cheap worker), medium (ordinary work, >2 files, or anything needing judgment; runs on a frontier model) or hard (races, tricky algorithms, cross-cutting contracts, or a format that can't change later; runs on a frontier model that thinks longer). Long or important isn't hard.
 - model: a worker id from the menu for that difficulty. Take the code's pick unless you have a reason.
-- weigh: only when a task needs something its difficulty doesn't say: smart, fast and cheap from 1 to 5 (3 is normal), and focus: at most 3 of ${Object.keys(FOCUS).join(", ")}. Code then ranks the models for that task by it.`;
+- weigh: only when a task needs something its difficulty doesn't say: smart, fast and cheap from 1 to 5 (3 is normal), and focus: at most 3 of ${Object.keys(FOCUS).join(", ")}. Code then ranks the models for that task by it.
+- expert: only when the task needs the eyes of one field: its name, or "field: what they check that others forget".`;
+
+/** The Lead looks at the plan again while it is built. `jobs`: as jobsNow (run/adapt.mjs) lists them. `most`: new jobs. */
+export const changePlan = ({ what, jobs, lane, most }) => `The plan is being built, and this came up:
+${what}
+
+# The jobs now
+${list(jobs.map((x) => `${x.ref} (${x.state}): ${x.t.title}. Files: ${x.t.files.join(", ")}`))}
+
+Does the plan have to change for that? Mostly not: a failed job gets another try by a strong worker who knows what went wrong, and everybody hears what the user says. Change it only if the plan or the contract is wrong, or if work is missing or pointless now. Otherwise return no field at all.
+You still build nothing. ${LOOK} Never make it easier than the user asked for. Return only what changes:
+- why: one plain sentence for the user.
+- drop: id and why. Also a failed job that your new ones replace.
+- change: id and its new instructions, whole; files and difficulty if they change. A finished or failed job is then done anew.
+- add: at most ${most} jobs, each as in the plan: id, title, instructions, files, needs, difficulty, expert. They run at once, in the part ${lane}, on what is finished there. Finished work that no longer fits needs one too.
+- contract: exactly what changes in it. Everybody still working gets this, and it wins over the old one.`;
 
 /** `ask`: the command that lists the best models for a job of its own kind. */
 export const workerMenus = (m, ask) => `

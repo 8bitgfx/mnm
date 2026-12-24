@@ -7,6 +7,7 @@ import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
 import { note } from "../mnm/run/runs.mjs";
+import { sendNow } from "../mnm/contact/steer.mjs";
 import { outcome, wake } from "../mnm/contact/wake.mjs";
 import { tmp } from "./fake-swarm.mjs";
 
@@ -72,6 +73,19 @@ test("the end of a run steers the agent's turn that is running, the way the user
     assert.ok(calls[0].includes("orchestration:operate"));
     await wake("a1-b2", "w-steer", cli(calls));
     assert.equal(server.commands.length, 1, "once");
+  } finally { server.close(); }
+});
+
+test("a message for one turn goes into that turn or nowhere: it never waits in the queue, and isn't sent once the turn is over", async () => {
+  const server = await fakeServer(() => ({ _tag: "Success", value: {} })), calls = [];
+  try {
+    await sendNow("a1-b2", "hi", { t3: cli(calls), turn: "run:1", still: () => true });
+    const c = server.commands[0].request.payload;
+    assert.deepEqual(c.dispatchMode, { type: "steer_active", targetRunId: "run:1" });
+    assert.equal(c.deliveryIntent, undefined, "auto would queue it");
+    await assert.rejects(sendNow("a1-b2", "hi", { t3: cli(calls), turn: "run:1", still: async () => false }), (e) => e.maybeSent === false);
+    assert.equal(server.commands.length, 1);
+    assert.deepEqual(calls.at(-1), ["auth", "session", "revoke", "s1"]);
   } finally { server.close(); }
 });
 
@@ -146,5 +160,39 @@ test("an agent of a run that is done is shut down, unless it works again or some
     assert.ok(!looked.includes("w2"), "it got more work meanwhile");
     for (const t of [{ latestRunId: "r9", activeRunId: "r9" }, { latestRunId: "r9", settled: true }, {}]) assert.equal(await settle("w3", { t3: t3(t) }), false, JSON.stringify(t));
     assert.equal(server.commands.length, 1);
+  } finally { server.close(); }
+});
+
+const sql = await import("node:sqlite").catch(() => null);
+test("kit long --wake answers at once, and its end reaches only the turn that asked", { skip: !sql }, async () => {
+  const server = await fakeServer(() => ({ _tag: "Success", value: { sequence: 1 } })), home = process.env.T3CODE_HOME, P = "orchestration_v2_projection_", dir = path.join(home, "work");
+  const db = (f) => { const d = new sql.DatabaseSync(path.join(home, "userdata/statev2.sqlite")); try { return f(d); } finally { d.close(); } }, until = async (f) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 100)); return f(); };
+  fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, "slow.mjs"), "setTimeout(() => { console.log('best 42'); process.exit(3); }, 1500);");
+  fs.writeFileSync(path.join(home, "t3.mjs"), 'console.log(JSON.stringify({ sessionId: "s1", token: "tok" }));');
+  db((d) => d.exec(`CREATE TABLE workflow_runs (run_id, workflow, status, ended_at); CREATE TABLE workflow_steps (run_id, name, kind, status, thread_id, turn_id, ended_at);
+    CREATE TABLE ${P}runs (run_id, status, provider_thread_id, payload_json); CREATE TABLE ${P}threads (thread_id, title, payload_json);
+    CREATE TABLE ${P}provider_threads (provider_thread_id, provider_session_id); CREATE TABLE ${P}provider_sessions (provider_session_id, payload_json);
+    CREATE TABLE ${P}turn_items (run_id, ordinal INTEGER, type, status, payload_json);
+    INSERT INTO workflow_runs VALUES ('r', 'mnm-swarm', 'running', NULL); INSERT INTO workflow_steps VALUES ('r', 's', 'agent', 'running', 'th', 'tu', NULL);
+    INSERT INTO ${P}runs VALUES ('tu', 'running', 'p', '{"startedAt":"2026-12-20T12:00:00Z"}'); INSERT INTO ${P}threads VALUES ('th', 'x', '{}');
+    INSERT INTO ${P}provider_threads VALUES ('p', 'ps'); INSERT INTO ${P}provider_sessions VALUES ('ps', '{"capabilities":{"turns":{"supportsActiveSteering":true}}}');`));
+  const { KIT } = await import("../mnm/kit/kit.mjs"), { spawn } = await import("node:child_process");
+  const kit = (thread, ...a) => new Promise((done) => {
+    const t = Date.now(), p = spawn(process.execPath, [KIT, "long", ...a], { cwd: dir, env: { ...process.env, MNM_HOME: path.join(home, "mnm"), MNM_T3: path.join(home, "t3.mjs"), T3CODE_THREAD_ID: thread, MNM_CHECKS: "9", MNM_HEADROOM: "0", MNM_SLOT_COOLDOWN: "0" } });
+    let out = ""; p.stdout.on("data", (b) => { out += b; }).on("end", () => done({ out, ms: Date.now() - t }));
+  });
+  try {
+    const first = await kit("th", "--wake", "--", "node", "slow.mjs");
+    assert.match(first.out, /Go on with other work: a message comes/); assert.ok(first.ms < 1500, `${first.ms} ms`);
+    assert.ok(await until(() => server.commands.length), "the message came");
+    const { payload } = server.commands[0].request;
+    assert.equal(payload.threadId, "th"); assert.deepEqual(payload.dispatchMode, { type: "steer_active", targetRunId: "tu" });
+    assert.match(payload.text, /has ended, and it FAILED\.\nbest 42\n\[exit 3/);
+    assert.match((await kit("nobody", "--wake", "--", "node", "slow.mjs")).out, /no message can reach you here[^]*kit long l\w+/);
+    const late = await kit("th", "--wake", "--", "node", "slow.mjs"), id = /kit long (\w+)/.exec(late.out)[1];
+    db((d) => d.exec(`UPDATE ${P}runs SET status = 'completed'`));
+    assert.match((await kit("th", id)).out, /best 42/);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(server.commands.length, 1, "nobody is started again after their turn");
   } finally { server.close(); }
 });

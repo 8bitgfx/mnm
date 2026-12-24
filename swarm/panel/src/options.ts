@@ -89,17 +89,15 @@ export const FASTER_INFO = "The same AI, answering sooner for more money. Off un
 export const FREE_INFO: Info = { text: "Models that cost nothing. Their makers may train on what you send, so switch this off for private code." };
 export const UPDATE_INFO: Info = { text: "A new version that passes its tests installs itself between jobs. If it fails, yours stays." };
 
-/** May the user be asked about problems in MnM itself. */
-export const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute }> = [
-  { name: "Off", value: "off" },
-  { name: "Ask me", value: "ask" },
+/** The screen about problems in MnM itself: its name, and for each choice what it does and what happens `now`. The first-run screen uses the same words. */
+export const PROBLEMS = "Problems with MnM";
+export const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute; says: string; now: string }> = [
+  { name: "Auto", value: "auto", says: "MnM reports problems by itself", now: "MnM tells its makers what goes wrong, by itself. You don't have to do anything." },
+  { name: "Ask", value: "ask", says: "You read each one and choose", now: "MnM notes what goes wrong. Nothing is sent before you say so." },
+  { name: "Off", value: "off", says: "Nothing leaves this computer", now: "Nothing is sent. What goes wrong is only noted here, on this computer." },
 ];
 export const CONTRIBUTE_INFO: Info = {
-  text: "Agents note what goes wrong in MnM itself. Nothing is fixed or sent by itself: you click. What you send goes to MnM's private GitHub repo, under your name: a few sentences, the MnM and Node versions, your kind of computer and, for a fix, the change. A check keeps your projects out. Needs gh, signed in.",
-  choices: [
-    ["Off", "Only noted here. No fixing and no sending."],
-    ["Ask me", "You pick what gets fixed, and read everything before it is sent."],
-  ],
+  text: "A report is a few sentences about MnM, its version and your kind of computer. It goes to MnM's private page on GitHub, under your GitHub name. A check looks for names and files of your projects first, and whatever it isn't sure of waits for you. A change to MnM itself is never sent without your yes.",
 };
 export const SHARE_INFO: Info = {
   text: "Puts what MnM learned about this project in the folder mnm-notes, so it travels with your commits. Anyone who can read the repo can read it. Keys and your folders are left out.",

@@ -39,7 +39,9 @@ export function exactly(dir, cmd, names) {
 export async function near(dir, cmd, changed) {
   if (!changed?.length || changed.some((f) => WIDE.test(f))) return null;
   const files = (await reach(dir, changed)).filter((f) => testFile(f) && !f.startsWith("tests/evil/"));
-  return only(dir, cmd, files);
+  // unittest takes one file at a time. The first that fails ends it, which is enough for a no.
+  const each = files.length > 1 && files.length <= MOST ? files.map((f) => only(dir, cmd, [f])) : [];
+  return only(dir, cmd, files) ?? (/^python -m unittest /.test(cmd) && each.length && each.every(Boolean) ? each.join(" && ") : null);
 }
 
 /** The files with these failed tests, or null when one of them can't be found. */

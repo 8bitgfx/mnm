@@ -22,6 +22,7 @@ const WEIGHTS = {
  * How much of its score a model has to keep to think less than the level says. Judging keeps nearly all of it. Work that the checks
  * catch may lose a little more: what fails goes to another model, at the full level.
  */
+const KEEP_LATE = 0.8; // for a model that runs out of time at its level: work that is a little worse beats work that isn't there
 const KEEP = { council: 0.95, wildcard: 0.9, tests: 0.9, "worker/hard": 0.9 }, KEEP_REST = 0.85;
 /** How many models an AI gets to choose from. */
 export const TOP = 5;
@@ -73,6 +74,7 @@ const AIM = {
   "worker/hard": "hard work, so strength counts most",
 };
 const TIE = { score: 0.96, quality: 0.05 }; // as good, and closer than this? That is noise, and then the cheaper one does it
+const NEAR = { score: 0.7, quality: 0.1 }; // as good or nearly, so it takes the place of a model that runs out of time. It may cost more: 45 minutes for nothing are dearer
 const PRIOR_JOBS = 5;
 
 /** "claude-opus-5-5" as { line: "claude-opus-#", version: [5, 5] }, so that a newer one of the same line is known as such. */
@@ -82,6 +84,7 @@ function newer(pattern) {
   const least = lineOf(pattern.slice(0, -1));
   return { test(name) {
     const { line, version } = lineOf(name);
+    if (`${line}-#` === least.line) return true; // an alias without a version is the newest one
     if (line !== least.line) return false;
     const at = least.version.findIndex((v, i) => v !== (version[i] ?? 0));
     return at < 0 || (version[at] ?? 0) > least.version[at];
@@ -98,11 +101,12 @@ const needOf = (role, difficulty) => (role === "worker" ? `worker/${difficulty}`
  * Picks which role tier should execute a build task. How hard it thinks follows from `need` and the model (rank).
  * - Tiny, well-scoped `easy` tasks (1-2 explicit files) go to cheap/fast workers.
  * - Everything else goes directly to frontier/manager models.
- * - A second try thinks at the full level (`full`).
+ * - A second try thinks at the full level (`full`). Not after one that ran out of time (`late`): more thinking takes longer still,
+ *   so then it is no higher than that try's level (`effort`).
  */
-export function routeWorker(difficulty = "medium", files = [], round = 0) {
+export function routeWorker(difficulty = "medium", files = [], round = 0, late = false, effort = null) {
   const count = Array.isArray(files) ? files.filter((f) => typeof f === "string" && f.trim()).length : 0;
-  if (round > 0) return { role: "manager", need: "worker/hard", full: true, tiny: false };
+  if (round > 0) return { role: "manager", need: "worker/hard", full: !late || (effort ? { atMost: effort } : false), tiny: false };
   if (difficulty === "easy" && count > 0 && count <= 2) {
     return { role: "worker", need: "worker/easy", full: false, tiny: true };
   }
@@ -151,6 +155,23 @@ function ownRecord(record, model, kind) {
   return { own: own.n ? own : null, count: { n: own.n + borrowed.n * weight, passed: own.passed + borrowed.passed * weight } };
 }
 
+/**
+ * How often a model ran out of time at long jobs like this one, at this level: { late, n, here, slow }, or null when it never did. Whoever is late at an
+ * easier job or with less thinking is late here too, and whoever is in time at a harder one or with more is in time here. This project
+ * counts alone once it has two such turns. `slow`: twice or more, and in half of them. Newer turns weigh more there and all of them fade, so a model comes back.
+ */
+export function lateness(record, model, kind, effort) {
+  const steps = ["easy", "medium", "hard"], at = steps.indexOf(kind);
+  if (at < 1) return null; // an easy job is a short one
+  const fits = (t, d) => (t.late ? d <= 0 : d >= 0);
+  const all = (record.turns ?? []).filter((t) => t.model === model && steps.includes(t.difficulty) && fits(t, steps.indexOf(t.difficulty) - at) && (!t.effort || !effort || fits(t, LADDER.indexOf(t.effort) - LADDER.indexOf(effort))));
+  const own = all.filter((t) => t.here), here = own.length >= 2, turns = here ? own : all, late = turns.filter((t) => t.late);
+  if (!late.length) return null;
+  const share = weighted(turns.map((t, i) => [0.85 ** i, t.late ? 1 : 0]));
+  return { late: late.length, n: turns.length, here, slow: late.length >= 2 && share >= 0.5 && late.reduce((s, t) => s + t.fresh, 0) >= 1 };
+}
+const lateText = (l) => `ran out of time in ${l.late} of ${l.n} long jobs${l.here ? " here" : ""}`;
+
 /** Reviewers have a list of models of their own, but think and spend like the rest of the council, and so does the Wildcard; the Explainer like the workers. */
 export const kindOf = (role) => ({ reviewer: "council", wildcard: "council", explainer: "worker" })[role] ?? role;
 
@@ -164,7 +185,7 @@ export function thinking(config, role, effort) {
 /**
  * Every model this role may use now, best first. Each carries the numbers behind its rank.
  * `aa` is the merged benchmark data from loadBenchmarks(). `need` picks which benchmarks count (see NEEDS in
- * benchmarks.mjs), `other` is a model family that may not have this job while any other can, and `weigh` what this one job needs (weighOf), or else the whole run. `full`: no less thinking than the level says, for a second try. `need` defaults to the role, and "quick", "search", "tests" and "plain" are for the Dispatcher, the Scout, the harsh test writer and the Explainer.
+ * benchmarks.mjs), `other` is a model family that may not have this job while any other can, and `weigh` what this one job needs (weighOf), or else the whole run. `full`: no less thinking than the level says, for a second try; { atMost } instead: no more than that, after one that ran out of time. `need` defaults to the role, and "quick", "search", "tests" and "plain" are for the Dispatcher, the Scout, the harsh test writer and the Explainer.
  */
 export function rank({ role, difficulty = "medium", need, models, config, aa = {}, record = {}, avoidFamilies = [], exclude = [], busy = [], weigh, other, full }) {
   const asks = weighOf(weigh) ?? weighOf(config.weigh), focus = asks?.focus ?? [];
@@ -175,7 +196,7 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   need ??= asked === "wildcard" ? asked : needOf(role, difficulty);
   const w = weightsFor(need, asks), measures = measuresFor(need, focus), share = SHARE[need];
   const { effort, adapts = [] } = withLevel(config, "high"); // nobody has picked a level yet
-  const level = building(need), adapt = !full && adapts.includes(level || role === "worker" ? `worker/${level ?? difficulty}` : role), wanted = level ? effort.worker[level] : role === "worker" ? effort.worker[difficulty] : effort[role];
+  const level = building(need), adapt = full !== true && adapts.includes(level || role === "worker" ? `worker/${level ?? difficulty}` : role), wanted = level ? effort.worker[level] : role === "worker" ? effort.worker[difficulty] : effort[role];
   // Passing building jobs says nothing about judging work. Whoever judges is measured by how often a second reviewer agreed.
   const book = level ?? (need === "council" ? "review" : null);
   const usual = median(Object.entries(record).filter(([k]) => k.endsWith(`|${level}`)).flatMap(([, r]) => r.seconds)); // how long such a job takes anybody
@@ -205,11 +226,21 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
   for (const r of rows) {
     // A free model that lacks the level thinks longer instead of shorter: that costs nothing, and a job that comes back does.
     r.effort = r.free ? pickEffort(r.efforts, wanted, 0, true) : pickEffort(r.efforts, wanted, r.quota && r.quota.left < floor * 2 ? 1 : 0);
+    if (full?.atMost && LADDER.indexOf(r.effort) > LADDER.indexOf(full.atMost)) r.effort = pickEffort(r.efforts, full.atMost);
     Object.assign(r, book ? ownRecord(record, r.model, book) : { own: null, count: { n: 0, passed: 0 } });
     // As good with less thinking? Then that. Not where our own jobs mostly failed that way.
-    const less = adapt ? enough(aa, r.model, r.efforts, r.effort, KEEP[need] ?? KEEP_REST, (l) => { const was = r.own?.levels[l]; return was?.n >= 3 && was.passed * 2 < was.n; }) : null;
+    const failed = (l) => { const was = r.own?.levels[l]; return was?.n >= 3 && was.passed * 2 < was.n; }, late = (l) => lateness(record, r.model, level, l);
+    const less = adapt ? enough(aa, r.model, r.efforts, r.effort, KEEP[need] ?? KEEP_REST, failed) : null;
     r.eased = less && `${less.level} reasoning keeps ${Math.round(less.kept * 100)}% of its ${r.effort} score`;
     if (less) r.effort = less.level;
+    r.late = late(r.effort);
+    // Out of time at this level? Less thinking first, where that is known to be faster and good enough. Another model only when it isn't (below).
+    const sooner = adapt && r.late?.slow ? enough(aa, r.model, r.efforts, r.effort, KEEP_LATE, (l, cheaper) => !cheaper || failed(l) || late(l)?.slow) : null;
+    if (sooner) {
+      r.eased = `${sooner.level} reasoning, because it ${lateText(r.late)} on ${r.effort}`;
+      r.effort = sooner.level;
+      r.late = late(r.effort);
+    }
     r.role = role;
     r.need = need;
     // Whoever builds is a worker to the user, also when a manager's model does it. A faster mode eats a limit sooner, so not when little is left.
@@ -268,6 +299,15 @@ export function rank({ role, difficulty = "medium", need, models, config, aa = {
     const best = rows.filter((r) => r.score >= rows[0].score * TIE.score && r.parts.quality >= rows[0].parts.quality - TIE.quality).reduce((a, r) => (usd(r) < usd(a) ? r : a));
     rows.unshift(...rows.splice(rows.indexOf(best), 1));
   }
+  // Whoever keeps running out of time goes below the best that is about as good and doesn't. Nobody like that? Then it keeps its place.
+  for (const s of rows.filter((r) => r.late?.slow).reverse()) {
+    const other = rows.find((r) => !r.late?.slow && r.score >= s.score * NEAR.score && r.parts.quality >= s.parts.quality - NEAR.quality);
+    if (!other) continue;
+    s.yields = true;
+    if (rows.indexOf(other) < rows.indexOf(s)) continue;
+    rows.splice(rows.indexOf(s), 1);
+    rows.splice(rows.indexOf(other) + 1, 0, s);
+  }
   // The same model on two providers is one choice: the better-placed provider.
   return rows.filter((r, i) => rows.findIndex((x) => x.model === r.model) === i);
 }
@@ -288,6 +328,7 @@ function why(r, ev, avoid) {
   else if (r.usd != null) f.push(`${p.cheap >= 0.7 ? "cheap" : p.cheap <= 0.3 ? "costly" : "mid-priced"} at about $${r.usd.toFixed(2)} a task`);
   if (r.own?.n) f.push(`passed ${r.own.passed} of ${r.own.n} of our jobs`);
   else if (p.explore > 0) f.push("explored to gather local evidence");
+  if (r.late) f.push(lateText(r.late));
   if (r.quota) f.push(p.pace < 0.8 ? `${Math.round(r.quota.left)}% quota left, behind pace, so used less` : `${Math.round(r.quota.left)}% quota left`);
   if (avoid) f.push("same maker as the other side, ranked down");
   if (r.eased) f.push(r.eased);
@@ -318,6 +359,7 @@ export function reason(rows) {
   if (r.parts.speed - stronger.parts.speed >= 0.1) because.push("faster");
   if (r.free || r.local) { if (!stronger.free && !stronger.local && stronger.parts.left < 85) because.push(`spends none of your limits (${stronger.model} has ${pct(stronger)} left)`); }
   else if (r.parts.left - stronger.parts.left >= 15) because.push(`on an account with more quota left (${pct(r)} against ${pct(stronger)})`);
+  if (stronger.yields) because.push(`${stronger.model} ${lateText(stronger.late)}`);
   if (stronger.avoided && !r.avoided) because.push("from another company than the Lead");
   if (stronger.parts.spread < r.parts.spread) because.push(`${stronger.model} is already busy in this run`);
   if (stronger.parts.pace < r.parts.pace) because.push(`${stronger.model} is using its limit too fast`);
@@ -335,17 +377,18 @@ export function menu(rows, n = TOP) {
       r.eased,
       r.faster && `${r.faster.speed} mode`,
       r.quota ? `${Math.round(r.quota.left)}% quota left` : "quota unknown",
-      r.own ? `passed ${r.own.passed} of ${r.own.n} of our jobs` : "untried here"];
+      r.own ? `passed ${r.own.passed} of ${r.own.n} of our jobs` : r.late ? null : "untried here",
+      r.late && lateText(r.late)];
     return `- ${r.id}: ${f.filter(Boolean).join(", ")}`;
   }).join("\n");
 }
 
 /**
  * Use the AI's choice if it is on the shortlist, otherwise the code's. With few models everybody is on it, and the planner
- * chose before the first job came back. So one that is clearly worse by now isn't taken.
+ * chose before the first job came back. So one that is clearly worse by now isn't taken, nor one that keeps running out of time while another is about as good.
  */
 export function choose(rows, wanted, n = TOP) {
-  const r = rows.slice(0, n).find((x) => x.id === wanted && x.score >= rows[0].score * 0.75) ?? rows[0];
+  const r = rows.slice(0, n).find((x) => x.id === wanted && !x.yields && x.score >= rows[0].score * 0.75) ?? rows[0];
   if (!r) return null;
   const options = [...(r.effortId && r.effort ? [{ id: r.effortId, value: r.effort }] : []), ...(r.faster ? [r.faster.option] : r.normal ? [r.normal] : [])];
   return { id: r.id, family: r.family, effort: r.effort, ...(r.faster && { speed: r.faster.speed }), honoured: r.id === wanted, model: { instanceId: r.instanceId, model: r.model, ...(options.length && { options }) } };

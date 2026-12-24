@@ -25,11 +25,12 @@ const FIX = { "swarm/mnm/basics/words.mjs": "export const one = 2;\n", "swarm/te
 function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.readFileSync(path.join(dir, "swarm/mnm/basics/words.mjs"), "utf8").includes("2"), ...more } = {}) {
   const w = { started: [], pushed: [], posted: [], asked: [], listed: [], tested: [] };
   return Object.assign(w, {
-    from: mnm, pause: 0, async test(dir, files) { w.tested.push(files.length); return tests(dir); },
+    from: mnm, pause: 0, async learn() {}, async test(dir, files) { w.tested.push(files.length); return tests(dir); },
     async gh(args, input) {
       const at = args[3], body = input && JSON.parse(input);
       w.asked.push(args.join(" "));
       if (at === "user") return JSON.stringify({ login, id: 7 });
+      if (at === "repos/8bitgfx/MNM-Singularity") return JSON.stringify({ private: w.open !== true });
       if (at.startsWith("repos/8bitgfx/MNM-Singularity/issues?")) return JSON.stringify(there);
       if (at.endsWith("/forks")) return JSON.stringify({ fork: true, full_name: `${login}/mnm-1`, owner: { login }, parent: { full_name: "8bitgfx/MNM-Singularity" } });
       w.posted.push({ at, ...body });
@@ -73,8 +74,8 @@ test("a note is kept with the names already out, the same thing twice is one ite
 /** Until the fix is over and looked at: the click, the run's end, and the look in the background. */
 async function fixed(w) { await I.start(L.all()[0].id, w); w.end(); await I.round(w); await I.round(w); }
 
-test("by itself nothing is started, tested, asked of GitHub or sent, also with settings of an older version", async () => {
-  for (const mode of ["ask", "auto"]) await on(mode, async () => {
+test("on ask nothing is started, tested, asked of GitHub or sent by itself", async () => {
+  for (const mode of ["ask"]) await on(mode, async () => {
     await say(CRASH);
     await L.note({ kind: "wish", text: WISH, by: "user" });
     const w = world();
@@ -242,8 +243,8 @@ test("only a person turns it on, starts a fix or sends from the command line; an
   const saved = [], save = (c) => saved.push(c), { log } = console;
   console.log = () => {};
   try {
-    for (const what of ["ask", "fix", "send"]) await assert.rejects(I.improve([what, "x"], { save }), /Only the user/);
-    for (const what of ["auto", "now"]) await assert.rejects(I.improve([what], { save }), /improve note/);
+    for (const what of ["auto", "ask", "fix", "send"]) await assert.rejects(I.improve([what, "x"], { save }), /Only the user/);
+    for (const what of ["always", "now"]) await assert.rejects(I.improve([what], { save }), /improve note/);
     await I.improve(["off"], { save });
   } finally { console.log = log; }
   assert.deepEqual(saved, [{ contribute: "off" }]);
@@ -272,3 +273,62 @@ test("a note that sounds like a rethink stays a note of its own", () => withHome
   await L.note({ kind: "wish", text: "MnM rethinks how it works", by: "user" });
   assert.deepEqual(L.all().map((i) => i.kind), ["rethink", "wish"]);
 }));
+
+/** The next look, as if an hour had gone by. */
+const later = async (w) => { fs.rmSync(here("improve-look.json"), { force: true }); await I.round(w); };
+
+test("on auto, which is what counts when nobody chose, a report goes out as an issue by itself, the dearest first and at most 5 a day", () => withHome({}, async () => {
+  const cost = [3, 90, 0, 40, 0, 12, 7], names = ["The panel flickers", "Planning took an hour", "Two reviews contradict each other", "A merge was lost", "Nobody answers in the chat", "Tests are repeated", "Search finds nothing"];
+  for (const [i, n] of names.entries()) L.set(`p${i}`, { kind: "problem", text: n, by: "code", key: n, at: "2026-12-25T10:00:00Z", state: "new", seen: i === 2 ? 4 : 1, minutes: cost[i] });
+  const w = world();
+  await I.round(w);
+  assert.deepEqual(w.posted.map((p) => p.title.replace(/^\[from MnM\] /, "")), [1, 3, 5, 6, 0].map((i) => names[i]));
+  assert.ok(w.posted.every((p) => p.at === "repos/8bitgfx/MNM-Singularity/issues"));
+  await later(w);
+  assert.equal(w.posted.length, 5, "the rest waits for tomorrow");
+  for (const i of L.all().filter((x) => x.auto)) L.set(i.id, { sentAt: new Date(Date.now() - 25 * 3600000).toISOString() });
+  await later(w);
+  assert.deepEqual([w.posted.length, w.started, w.pushed], [7, [], []]);
+  assert.match(I.view().items.find((i) => i.state === "sent").url, /github/);
+}));
+
+test("on auto what the gate isn't sure of waits for the user, what it stops stays, and what is there already isn't sent", () => on("auto", async () => {
+  await say("The panel stopped for Globotron", { kind: "wish" });
+  await say("kit map failed on pricing_rules.py");
+  await L.note({ kind: "wish", text: WISH, by: "user" });
+  const w = world({ there: [{ title: "Sort history by project please", body: null, html_url: "https://github.com/x/5" }] });
+  await I.round(w);
+  assert.deepEqual([w.posted, states()], [[], ["ready", "ready", "known"]]);
+  const odd = I.view().items.find((i) => /Globotron/.test(i.text));
+  await I.send(odd.id, odd.print, w);
+  assert.equal(w.posted.length, 1, "with a yes it goes");
+}));
+
+test("on auto nothing goes to a repo that isn't private, or without an account that may see it, and the list says why", () => on("auto", async () => {
+  await say(CRASH);
+  const { gh } = world();
+  for (const [why, how] of [[/isn't private/, { open: true }], [/can't see/, { gh: async (a, i) => { if (a[3] === "repos/8bitgfx/MNM-Singularity") throw new Error("404"); return gh(a, i); } }], [/cli\.github\.com/, { gh: async () => { throw new Error("ENOENT"); } }]]) {
+    const w = world(how);
+    await later(w);
+    assert.deepEqual([w.posted, states()], [[], ["ready"]]);
+    assert.match(I.view().blocked, why);
+  }
+  const w = world();
+  assert.equal(await I.round(w), "Nothing to do.", "tried again in an hour, not at once");
+  await later(w);
+  assert.deepEqual([w.posted.length, I.view().blocked], [1, null]);
+}));
+
+test("in no mode a fix starts or its pull request opens by itself", async () => {
+  for (const mode of ["auto", "ask"]) await on(mode, async () => {
+    L.set("f", { kind: "problem", text: CRASH, by: "code", at: "2026-12-25T10:00:00Z", state: "ready", seen: 9, minutes: 500, why: [] });
+    const w = world();
+    await I.start("f", w); w.end();
+    for (let n = 0; n < 3; n++) await later(w);
+    assert.deepEqual([w.started.length, w.pushed, w.posted, states()], [1, [], [], ["ready"]], mode);
+    const [item] = I.view().items;
+    assert.match(item.diff, /one = 2/);
+    await I.send(item.id, item.print, w);
+    assert.equal(w.posted[0].at, "repos/8bitgfx/MNM-Singularity/pulls");
+  });
+});

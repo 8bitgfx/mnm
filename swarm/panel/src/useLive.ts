@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 import { useAutoShow } from "./autoshow";
 import { keepComputers } from "./computer";
-import { loadActiveRun, refreshFirstRun, refreshModels, startLive } from "./live";
+import { loadActiveRun, refreshFirstRun, refreshModels, refreshReports, startLive } from "./live";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { useMountEffect } from "./useMountEffect";
 
@@ -30,4 +30,9 @@ export function useLive() {
   useEffect(() => {
     if (up && !looked) void refreshFirstRun().catch(() => {});
   }, [up, looked]);
+  const ended = useInspectorData((s) => s.run.endedAt);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a run that ends may have noted something, and the menu counts what waits for the user
+  useEffect(() => {
+    if (up) void refreshReports().catch(() => {});
+  }, [up, ended]);
 }

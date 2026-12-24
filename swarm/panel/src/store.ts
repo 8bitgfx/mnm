@@ -6,7 +6,7 @@ import { reduceEvent, reduceEvents, emptyRun, type RunState } from "./reducer";
 import { scopeOf, type Scope } from "./scope";
 import { tidy } from "./tidy";
 import { leave, type StepId, type Tour } from "./tour";
-import type { FirstRun, ModelsResponse, RunSummary, SwarmConfig, SwarmEvent } from "./types";
+import type { FirstRun, ModelsResponse, Reports, RunSummary, SwarmConfig, SwarmEvent } from "./types";
 
 export const PANEL_MIN_WIDTH = 340;
 export const PANEL_MAX_WIDTH = 560;
@@ -169,6 +169,9 @@ interface DataState {
   models: ModelsResponse | null;
   config: SwarmConfig | null;
   firstRun: FirstRun | null;
+  /** The problems with MnM itself, for their screen and the number beside its name. */
+  reports: Reports | null;
+  setReports: (r: Reports) => void;
   /** A job that ended just now, in front of the user: the confetti plays once for it, then this is null again. */
   party: { readonly run: string; readonly n: number } | null;
   setParty: (party: DataState["party"]) => void;
@@ -209,6 +212,7 @@ const NOTHING = {
   models: null,
   config: null,
   firstRun: null,
+  reports: null,
   party: null,
 } satisfies Partial<DataState>;
 
@@ -224,6 +228,7 @@ export const useInspectorData = create<DataState>()((set, get) => ({
     return kept;
   },
   setFirstRun: (firstRun) => set({ firstRun }),
+  setReports: (reports) => set({ reports }),
   setParty: (party) => set({ party }),
   setServer: (server) => set(server === "up" ? { server, waking: false } : { server }),
   setWaking: (waking) => set({ waking }),

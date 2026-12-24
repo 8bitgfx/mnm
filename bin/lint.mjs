@@ -1,4 +1,4 @@
-// `npm run lint`: looks for real mistakes in all the code, in a few seconds. Oxlint for JavaScript and TypeScript, Ruff for the one Python file (swarm/mnm/basics/vault.py), at fixed versions.
+// `npm run lint`: looks for real mistakes in all the code, in a few seconds. Oxlint for JavaScript and TypeScript, Ruff for the two Python files (basics/vault.py and improve/evolve.py in swarm/mnm), at fixed versions.
 // Nothing is installed: npx and uvx fetch them once. `npm run lint -- --fix` repairs what it can.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";

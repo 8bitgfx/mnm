@@ -71,7 +71,7 @@ export function branch(root, run, name, from) {
   });
 }
 
-const OUTFIT = "MnM: what this AI starts with"; // the commit that `strip` takes out again
+export const OUTFIT = "MnM: what this AI starts with"; // the commit that `strip` takes out again
 /**
  * A branch on top of `from` with files an AI needs from its first second on, because T3 Code makes the copy and starts the AI in it at once.
  * A file the project has itself stays as it is. The commit names what the user has installed, so `collect` takes it out of the history too.

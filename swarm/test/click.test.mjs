@@ -122,20 +122,25 @@ click("in Settings every outcome is in sight", {}, async (m, page) => {
   await page.says("Only the jobs started from the chat on screen.");
   assert.equal(await page.js(`JSON.parse(localStorage["mnm.swarm-inspector.v2"]).state.scope`), "chat");
   await page.click("Everywhere", { only: "[role=radio]" });
-  await page.click("Improve MnM", { only: "summary" });
   await page.click("Steps", { only: "summary" });
   await page.sees("Asks you only what the team can't decide");
   await page.type("A new rule", "z".repeat(300));
   await page.click("Add this rule");
   await page.sees("A rule can be 240 characters long");
+  await page.click("Problems with MnM", { only: ".m-row" });
+  await page.sees("You don't have to do anything");
+  await page.click("Ask", { only: "[role=radio]" });
+  await page.says("Nothing is sent before you say so.");
   const idea = "Sort the history by project please";
   for (let i = 0; i < 2; i++) { // removed, and then meant after all
     await page.type("Tell us about MnM", idea);
     await page.click("Note");
-    await page.sees("Nothing is fixed or sent before you say so");
+    await page.sees("It is on the list below");
     await page.click(idea, { only: ".m-row" });
     if (!i) await page.click("Remove", { only: ".m-report button" });
   }
+  await page.click("Done"); await page.click("More"); await page.click("Settings");
+  await page.click("Steps", { only: "summary" });
   await m.stop();
   await page.click("Ask questions", { only: "[role=switch]" });
   await page.sees("That change wasn't saved");
@@ -305,7 +310,7 @@ click("Report shows the pictures of a job that ended, and a job without a report
   await page.until("the Report button", () => page.has("Report"));
   await page.click("Report");
   const picture = `document.querySelector('.m-sheet section[aria-label="What was decided, and why"]')?.innerText`;
-  assert.match(await page.until("the picture of the answer", () => page.js(picture)), /Fast\.\s+Decided\s+Use A\./);
+  assert.match(await page.until("the picture of the answer", () => page.js(picture)), /A is fast\s+Decided\s+Use A\./);
   assert.equal(await page.has("Copy the report"), true);
   assert.equal(await page.has("Copy where it is"), true);
   await page.key("Escape");

@@ -10,7 +10,9 @@ const maybe = (x) => S.optional(x);
 const Stance = S.Literals(["agree", "dispute", "refine"]);
 /** What a model for some work should be like: 1 to 5 each, 3 is normal. weighOf in router.mjs makes it safe. */
 const Weigh = S.Struct({ smart: maybe(S.Number), fast: maybe(S.Number), cheap: maybe(S.Number), focus: maybe(list(Text)) });
-export const Dispatch = S.Struct({ weigh: maybe(Weigh), size: S.Literals(["small", "normal", "large"]), why: Text, search: maybe(S.Boolean), reasoning: S.Literals(["low", "medium", "high", "max"]) });
+export const Dispatch = S.Struct({ weigh: maybe(Weigh), size: S.Literals(["small", "normal", "large"]), why: Text, search: maybe(S.Boolean), reasoning: S.Literals(["low", "medium", "high", "max"]),
+  experts: maybe(list(S.Struct({ field: Text, eyes: Text }))), methods: maybe(list(Text)), risks: maybe(list(Text)), uses: maybe(list(Text)), // what `called` in specialists.mjs makes safe
+});
 /** One turn of the Questioner: his next question and what it puts to the test, or the end of the talk. He asks, so there is no field for an analysis. */
 export const Ask = S.Struct({ tests: maybe(Text), question: maybe(Text), about: maybe(S.Literals(["goal", "idea", "evidence", "fit", "detail"])), where: maybe(Text), weak: maybe(Text) });
 /** One optional preference or feedback question for the user, with plain context. */
@@ -22,12 +24,21 @@ export const Vetted = S.Struct({
 export const Reply = S.Struct({ answer: Text });
 export const Found = S.Struct({
   found: list(S.Struct({ what: Text, where: Text, effect: Text })), dealbreaker: maybe(Text),
-  tools: maybe(list(S.Struct({ name: Text, url: Text, install: Text, why: Text }))),
+  tools: maybe(list(S.Struct({ name: Text, url: Text, why: Text, registry: S.Literals(["npm", "pypi", "crates", "other"]), package: Text, version: Text, as: S.Literals(["dependency", "dev", "run"]) }))),
 });
+/** The answer of whoever decides on a request for permission; approver.mjs says what each is and turns down one that says too little. */
+export const Approval = S.Struct({ what: Text, adds: Text, worst: Text, needs: list(Text), fact: S.Number, reason: Text, verdict: S.Literals(["allow", "deny", "ask_user"]) });
 
+const Level = S.Literals(["easy", "medium", "hard"]);
 const Task = S.Struct({
   id: Text, title: Text, instructions: Text, files: list(Text), needs: list(Text),
-  difficulty: S.Literals(["easy", "medium", "hard"]), model: Text, weigh: maybe(Weigh),
+  difficulty: Level, model: Text, weigh: maybe(Weigh), expert: maybe(Text),
+});
+/** What the Lead changes while the plan is built. Nothing at all is the usual answer. */
+export const Change = S.Struct({
+  why: maybe(Text), drop: maybe(list(S.Struct({ id: Text, why: Text }))), contract: maybe(Text),
+  change: maybe(list(S.Struct({ id: Text, instructions: Text, files: maybe(list(Text)), difficulty: maybe(Level) }))),
+  add: maybe(list(S.Struct({ id: Text, title: Text, instructions: Text, files: list(Text), needs: maybe(list(Text)), difficulty: Level, expert: maybe(Text) }))),
 });
 const planned = {
   summary: Text, contract: Text, acceptance: list(Text), already: maybe(Text),
@@ -46,7 +57,7 @@ export const BestLead = S.Struct({ finding: Text, scope: Text, effect: Text, str
 const NearMiss = S.Struct({ name: Text, model: Text, angle: Text, idea: Text, score: S.Number, spread: S.Number, note: maybe(Text) });
 /** New ideas for a better score, one line each. */
 export const Ideas = S.Struct({ ideas: list(Text) });
-const Claim = S.Struct({ text: Text, how: Text, basis: maybe(S.Literals(["measured", "source", "argued"])), check: maybe(Text) });
+const Claim = S.Struct({ text: Text, how: Text, basis: maybe(S.Literals(["measured", "source", "argued"])), check: maybe(Text), fails: maybe(Text) });
 const decided = {
   decision: Text, why: Text, claims: list(Claim), rejected: list(S.Struct({ option: Text, why: Text })),
   unsure: list(Text), next: list(Text), worktree: Text,
@@ -75,8 +86,11 @@ export const Answer = S.Struct({
 /** What the Librarian found in the files. */
 export const Cards = S.Struct({ cards: list(S.Struct({ file: Text, what: Text, parts: list(S.Struct({ name: Text, does: Text })), careful: maybe(Text) })), page: Text });
 
-/** What is known, sorted by the Librarian. `from` are numbers of notes. */
-export const Topics = S.Struct({ topics: list(S.Struct({ title: Text, short: Text, lines: list(S.Struct({ text: Text, from: list(S.Number) })) })) });
+/** What is known, sorted by the Librarian. `from`, `old` and `by` are numbers of notes. `outdated`: `by` took the place of `old`. `links`: two pages where one changes what the other means. */
+export const Topics = S.Struct({
+  topics: list(S.Struct({ title: Text, short: Text, lines: list(S.Struct({ text: Text, from: list(S.Number) })) })),
+  outdated: maybe(list(S.Struct({ old: S.Number, by: S.Number, why: Text }))), links: maybe(list(S.Struct({ one: Text, other: Text, why: Text, from: list(S.Number) }))),
+});
 
 /** The outcome in plain words, from the Explainer. */
 export const Simple = S.Struct({
@@ -104,7 +118,8 @@ export const Review = S.Struct({
 /** Steps that don't follow, from Aristotle. */
 export const Gaps = S.Struct({ gaps: list(S.Struct({ from: maybe(list(S.Number)), step: Text, flaw: Text, unless: Text })) });
 /** What keeps repairs from working. */
-export const Cause = S.Struct({ cause: maybe(Text), where: maybe(Text), shown: maybe(Text), ruledOut: maybe(list(Text)) });
+/** `premise`: what every failed repair took for granted. `holds`: "true" or "false", then what was run and what it showed. `next`: the experiment that would decide it. */
+export const Cause = S.Struct({ cause: maybe(Text), where: maybe(Text), shown: maybe(Text), ruledOut: maybe(list(Text)), premise: maybe(Text), holds: maybe(Text), next: maybe(Text) });
 export const Verdicts = S.Struct({ verdicts: list(S.Struct({ n: S.Number, real: S.Boolean, reason: Text })) });
 
 // ---- The run itself ----

@@ -22,7 +22,7 @@ test("the local model writes the plain words when it is on, others do when it is
   const all = folder({}); fs.cpSync(caches, all, { recursive: true });
   write(all, "opencode.json", JSON.stringify({ instanceId: "opencode", driver: "opencode", enabled: true, status: "ready", models: [{ slug: "llamacpp/deepseek-mini", name: "Mini" }] }));
   process.env.MNM_T3_CACHES = all;
-  const said = { answer: "It adds numbers.", why: [], sure: "Tested." }, run = (more) => swarm({ explain: () => said }, { "Round?": "You decide" }, { config: { simple: true, freeModels: true, ...more } });
+  const said = { answer: "It adds numbers.", why: [], sure: "Tested." }, run = (more) => swarm({ explain: () => said }, { "Round?": "You decide" }, { config: { simple: "always", freeModels: true, ...more } });
   const by = (t3, name) => t3.seen.filter((s) => s.name.startsWith("explain") === name).map((s) => s.model?.model);
   const on = await run();
   assert.deepEqual(by(on.t3, true), ["llamacpp/deepseek-mini"]);

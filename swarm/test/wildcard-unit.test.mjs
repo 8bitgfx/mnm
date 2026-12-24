@@ -12,6 +12,7 @@ test("the prompt is short and says what makes a bold idea worth a try", () => {
   assert.ok(Buffer.byteLength(text) < 3600, `${Buffer.byteLength(text)} bytes`);
   assert.equal(WILDCARD_PROMPT, text.trim());
   for (const must of ["`idea`", "`whyBetter`", "`disprove`", "`cheapTest`", "Never disagree just to be different", "don't argue"]) assert.ok(WILDCARD_PROMPT.includes(must), must);
+  for (const must of ["right problem", "is left out", "another field", "buy time", "leave it to the Lead"]) assert.ok(WILDCARD_PROMPT.includes(must), `${must}: the approach, not its details`);
 });
 
 test("an idea is text, and what it leaves out doesn't show", () => {

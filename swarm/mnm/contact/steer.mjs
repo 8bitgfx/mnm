@@ -33,15 +33,16 @@ function dispatch(url, command, timeout) {
   });
 }
 
-/** Sends `text` to `thread` with T3's own `auto` delivery. Throws when it could not; `maybeSent` says if it may have gone anyway. */
-export const sendNow = (thread, text, options) => command({
-  type: "message.dispatch", threadId: thread, messageId: crypto.randomUUID(),
-  text, attachments: [], dispatchMode: { type: "start_immediately" }, deliveryIntent: "auto",
+/** Sends `text` to `thread` with T3's own `auto` delivery. Throws when it could not; `maybeSent` says if it may have gone anyway.
+ * With `turn` it is only for that turn while it runs: `auto` would queue it, and a queued message starts an agent on work that others already took over. */
+export const sendNow = (thread, text, { turn, ...options } = {}) => command({
+  type: "message.dispatch", threadId: thread, messageId: crypto.randomUUID(), text, attachments: [],
+  ...(turn ? { dispatchMode: { type: "steer_active", targetRunId: turn } } : { dispatchMode: { type: "start_immediately" }, deliveryIntent: "auto" }),
   createdBy: "agent", creationSource: "web", // T3 Code writes "user" over the first: a message from a client is one
 }, options);
 
-/** Has T3 Code do one thing, with a session of its own that ends right after. */
-export async function command(what, { t3 = t3Async, origin, timeout = 20000 } = {}) {
+/** Has T3 Code do one thing, with a session of its own that ends right after. `still`: asked at the last moment whether it is still wanted, because a session takes seconds. */
+export async function command(what, { t3 = t3Async, origin, timeout = 20000, still } = {}) {
   let issued;
   try { issued = JSON.parse(await t3(["auth", "session", "issue", "--scope", "orchestration:operate", "--ttl", "5m", "--label", "MnM", "--json"], { timeout: 30000 })); }
   catch (e) { throw failed(`No session: ${e.message}`); }
@@ -55,6 +56,7 @@ export async function command(what, { t3 = t3Async, origin, timeout = 20000 } = 
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     url.searchParams.set("wsTicket", ticket);
     url.searchParams.set("orchestrationProtocol", String(PROTOCOL));
+    if (still && !(await still())) throw failed("It is too late for that.");
     return await dispatch(url.href, { ...what, commandId: crypto.randomUUID() }, timeout);
   } catch (e) { throw e.maybeSent === undefined ? failed(e.message) : e; }
   finally { if (issued?.sessionId) await t3(["auth", "session", "revoke", issued.sessionId], { timeout: 30000 }).catch(() => {}); }

@@ -31,6 +31,8 @@ function copyOf(dir) {
   for (let at = path.resolve(dir); ; at = path.dirname(at)) { if (fs.existsSync(path.join(at, ".git"))) return at; if (at === path.dirname(at)) return path.resolve(dir); }
 }
 const isThere = (dir, file) => fs.existsSync(path.join(dir, file));
+/** A warning about files that are all gone warns of nothing any more; a brief leaves it out too (`recalled`). It can still be found. */
+const isGone = (dir, n) => n.kind === "gotcha" && n.files?.length > 0 && !n.files.some((f) => isThere(dir, f));
 
 /** The project a run works on. Its log can be long, and this is in one of the first lines. */
 export function projectOf(run) {
@@ -57,7 +59,7 @@ const DONE = new Set(["experiment", "deadend", "work", "finding", "result"]), CL
  * the number and the verdict. For whoever proposes an idea or starts a try. `as`: what they may see, `cwd`: the copy to compare files with.
  */
 export async function doneBefore(root, text, { files = [], as = "plan", cwd = root, n = 3, skip = [] } = {}) {
-  const notes = shelf(root, as), by = new Map(notes.filter((x) => DONE.has(x.kind) && !skip.includes(x.id)).map((x) => [x.id, x]));
+  const notes = shelf(root, as), by = new Map(notes.filter((x) => DONE.has(x.kind) && !x.replaced && !skip.includes(x.id)).map((x) => [x.id, x]));
   if (!by.size || !String(text).trim()) return [];
   const x = await index(root, notes, { most: 1500 });
   const near = rank(x, text, { files }).filter((r) => by.has(r.key) && r.sure >= CLOSE).slice(0, n * 4);
@@ -94,19 +96,20 @@ export async function offer(root, reader, { texts, files = [], cwd = root, n = 2
   const notes = shelf(root, as), by = new Map(notes.map((x) => [x.id, x])), dir = copyOf(cwd), record = await lately(reader.thread);
   const MONTH = new Date(Date.now() - 30 * 86400000).toISOString();
   const x = await index(root, notes, look ? { most: 3000 } : { again: Infinity });
-  const ok = (key) => (isNote(key) ? by.has(key) : true), out = [];
+  const ok = (key) => (isNote(key) ? by.has(key) && !by.get(key).replaced : true), out = [];
   for (const id of skip) seen.add(id);
   for (const text of [...texts, record.said]) {
     if (out.length >= n || !text) continue;
-    const names = out.map((o) => by.get(o.key)?.text), near = suggest({ text, files, reader: { seen, ignored: left } }, { index: x, ignored, ok, n: (n + 2) * 2, least });
+    const names = out.flatMap((o) => by.get(o.key)?.text ?? []), near = suggest({ text, files, reader: { seen, ignored: left } }, { index: x, ignored, ok, n: (n + 2) * 2, least });
     const doubt = await doubtsIn(root, notes, near.flatMap((r) => by.get(r.key) ?? []), dir);
     // A file has no record: neither good nor bad, and a month old.
     const rows = near.map((r) => ({ key: r.key, title: r.title, n: by.get(r.key) ?? { at: MONTH }, fit: r.score, doubt: by.has(r.key) && doubt(by.get(r.key)) }));
     for (const r of best(rows, n + 2)) {
-      // A plan and how it ended have the same name: one of them leads to the other.
-      if (out.length >= n || names.includes(by.get(r.key)?.text) || (!isNote(r.key) && (!isThere(dir, r.key) || record.opened.includes(r.key)))) continue;
+      const note = by.get(r.key);
+      // A plan and how it ended have the same name: one of them leads to the other. The same in nearly the same words would only take the place of something else.
+      if (out.length >= n || (note && (isGone(dir, note) || names.some((t) => t === note.text || N.alike(N.words(t), N.words(note.text))))) || (!isNote(r.key) && (!isThere(dir, r.key) || record.opened.includes(r.key)))) continue;
       seen.add(r.key);
-      names.push(by.get(r.key)?.text ?? r.key);
+      if (note) names.push(note.text);
       out.push({ key: r.key, title: title(r, by, r.doubt) });
     }
   }
@@ -171,7 +174,7 @@ export function overview(root, most = 600) {
   const here = notes.slice(-most), ids = new Set(here.map((n) => n.id));
   return here.reverse().map((n) => ({
     id: n.id, kind: n.kind, end: n.end ?? null, text: n.text, why: n.why ?? "", by: n.by ?? "", model: n.model ?? null, run: n.run ?? null, at: n.at, files: n.files ?? [],
-    proven: !!n.proven, shared: !!n.shared, disputed: n.disputed ?? n.contra ?? null, from: (n.from ?? []).filter((x) => ids.has(x)),
+    proven: !!n.proven, shared: !!n.shared, disputed: n.disputed ?? n.contra ?? (n.replaced ? `replaced by "${n.replaced.text}"${n.replaced.why ? `: ${n.replaced.why}` : ""}` : null), from: (n.from ?? []).filter((x) => ids.has(x)),
   }));
 }
 /** One of them in full. Null when it is gone. */

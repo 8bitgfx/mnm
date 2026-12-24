@@ -1,6 +1,6 @@
-// Improving MnM: what agents and the user noted (mnm/improve/improve.mjs) becomes one short list in the panel. Nothing starts and nothing is
-// sent by itself: a fix takes the user's click, and so does each report or change that goes to MnM's GitHub page, through their
-// own `gh` and past the gate in mnm/improve/privacy.mjs. `node improve.mjs` only checks new notes and finishes a fix that was asked for.
+// Improving MnM: what agents and the user noted (mnm/improve/improve.mjs) becomes one short list in the panel. With `contribute` on "auto" a note that passes the
+// gate (mnm/improve/privacy.mjs) goes to MnM's private repo as an issue by itself, through the user's own `gh`. With "ask" each one takes their click. A fix
+// and its pull request always do. `node improve.mjs` is the look in the background: it checks new notes, sends, finishes a fix that was asked for, and learns.
 import { execFile, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -8,17 +8,20 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { home, loadConfig, MNM } from "../mnm/basics/config.mjs";
 import { jsonLines, readJson, readText } from "../mnm/basics/files.mjs";
-import { all, alike, find, groups, note, noted, parse, set } from "../mnm/improve/improve.mjs";
+import { held } from "../mnm/improve/held.mjs";
+import { all, alike, find, fixes, groups, note, noted, parse, set } from "../mnm/improve/improve.mjs";
 import { launch } from "../mnm/contact/launch.mjs";
 import { setSharing } from "../mnm/memory/share.mjs";
 import { check, checkDiff, isTest, known } from "../mnm/improve/privacy.mjs";
 import { runFile } from "../mnm/run/runs.mjs";
 import { git, sh } from "../mnm/basics/shell.mjs";
 import { t3Async } from "../mnm/basics/t3.mjs";
+import { learn, learned, toLearn, undo } from "./better-brief.mjs";
 import { installed, lock, unlock } from "./update.mjs";
 
 const HERE = fileURLToPath(new URL("../", import.meta.url));
-const REPO = "8bitgfx/MNM-Singularity", MINUTE = 60000, DAY = 24 * 60 * MINUTE;
+const REPO = "8bitgfx/MNM-Singularity", MINUTE = 60000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+const PER_DAY = 5; // issues sent by themselves
 const MARK = "<!-- made-by-mnm -->";
 const NO_GH = "Sending needs GitHub's own tool, signed in: install it from https://cli.github.com, then run gh auth login.";
 
@@ -38,7 +41,7 @@ const call = (exe, args, { input, ...o } = {}) => new Promise((ok, no) => {
 const bare = () => Object.fromEntries(Object.keys(process.env).filter((k) => /key|token|secret|passw|credential/i.test(k)).map((k) => [k, undefined]));
 const WORLD = {
   gh: (args, input) => call("gh", args, { input, env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } }),
-  t3: t3Async, from: `https://github.com/${REPO}.git`, pause: 3000,
+  t3: t3Async, learn, from: `https://github.com/${REPO}.git`, pause: 3000,
   push: (dir, fork, what) => git(dir, "-c", "core.hooksPath=.no-hooks", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
     "push", "--quiet", `https://github.com/${fork}.git`, what),
   /** MnM's tests in a checkout, away from the user's own MnM: only `files` when they can run by themselves, else all of them. */
@@ -77,6 +80,7 @@ export function report(i) {
     i.fix?.changed?.length && `**Look here first:** it also changes tests that were there before, in ${i.fix.changed.join(", ")}.`,
     fix && "**Not tested:** other systems, a real run with AIs, the panel.",
     !fix && i.kind === "problem" && `**Not tested:** there is no fix${i.tried ? ". One try did not work" : ", and nobody has tried to repeat it"}.`,
+    i.back && `**Not new:** ${i.back.commit} was meant to fix this, and it came back in a run that had that fix.`,
     about(),
   ];
   return { title, body: lines.filter(Boolean).join("\n\n") };
@@ -230,15 +234,16 @@ async function openPull(i, who, { title, body }, w) {
   return api(w, `repos/${REPO}/pulls`, { title, body, head: `${who.login}:${branch}`, base: "main", maintainer_can_modify: true });
 }
 
-/** `yes`: the print of what the user saw when they agreed. Nothing is sent without it. */
-async function deliver(id, yes, w) {
+/** `yes`: the print of what the user saw when they agreed. Nothing is sent without it. `auto`: nobody looked, so nothing may be unsure either, and only an issue goes out. */
+async function deliver(id, yes, w, { auto = false } = {}) {
   const i = whole(id);
   if (mode() === "off") throw new Error("Sending is off. Nothing leaves this computer.");
   if (i.state !== "ready") throw new Error(`This report is not ready to be sent (${STATE[i.state]}).`);
   if (!yes || yes !== printOf(i)) throw new Error("It changed, or you haven't seen it yet. Look at it again first.");
   const { stop, unsure } = await gate(i);
-  if (stop.length) {
-    set(i.id, { why: [...stop, ...unsure], stopped: true });
+  if (auto && (i.fix || mode() !== "auto")) throw new Error("This one waits for the user.");
+  if (stop.length || (auto && unsure.length)) {
+    set(i.id, { why: [...stop, ...unsure], stopped: stop.length > 0 });
     throw new Error(`Not sent: ${[...stop, ...unsure].join("; ")}`);
   }
   const who = await me(w), there = await listed(w), what = report(i), ours = (x) => String(x.body).includes(MARK);
@@ -249,7 +254,7 @@ async function deliver(id, yes, w) {
     return { url: String(twin.html_url), known: true };
   }
   const { html_url: url } = i.fix?.tree ? await openPull(i, who, what, w) : await api(w, `repos/${REPO}/issues`, what);
-  set(i.id, { state: "sent", url, sentAt: new Date().toISOString() });
+  set(i.id, { state: "sent", url, sentAt: new Date().toISOString(), ...(auto && { auto }) });
   for (const x of i.rest) set(x.id, { state: "known", url });
   gone(folder(i.id));
   return { url, known: false };
@@ -261,6 +266,34 @@ async function alone(job) {
 }
 export const send = (id, yes, world = {}) => alone(() => deliver(id, yes, { ...WORLD, ...world }));
 
+/** What "auto" sends by itself, the dearest and then the most seen first. Not what the gate isn't sure of, and not a finished fix: that is a pull request. */
+const toSend = () => {
+  if (mode() !== "auto" || all().filter((i) => i.auto && Date.now() - Date.parse(i.sentAt) < DAY).length >= PER_DAY) return [];
+  const sum = (g, k) => g.reduce((n, i) => n + (i[k] ?? 0), 0);
+  return groups(all()).filter(([i]) => i.state === "ready" && !i.fix && !i.why?.length).sort((a, b) => sum(b, "minutes") - sum(a, "minutes") || sum(b, "seen") - sum(a, "seen")).map(([i]) => i);
+};
+const lookFile = () => path.join(home(), "improve-look.json");
+/** Sends them. What stands in the way is written down for the user, and tried again in an hour. */
+async function sendThem(w) {
+  let blocked = null;
+  try {
+    if (toSend().length) {
+      await me(w);
+      const there = await api(w, `repos/${REPO}`).catch(() => null);
+      if (!there) blocked = "Your GitHub account can't see MnM's private repo, so nothing is sent by itself.";
+      else if (there.private !== true) blocked = "MnM's repo isn't private, so nothing is sent by itself.";
+    }
+    // One that can't go says why on itself, and the next one gets its turn. Looked up anew each time: sending one settles the others that say the same.
+    for (const done = new Set(); !blocked;) {
+      const i = toSend().find((x) => !done.has(x.id));
+      if (!i) break;
+      done.add(i.id);
+      try { await deliver(i.id, printOf(whole(i.id)), w, { auto: true }); } catch (e) { if (!find(i.id).why?.length) blocked = e.message; }
+    }
+  } catch (e) { blocked = e.message; }
+  fs.writeFileSync(lookFile(), JSON.stringify({ at: Date.now(), blocked }));
+}
+
 /** The user doesn't want to hear of it again, in any of its wordings. */
 export function drop(id) {
   const i = whole(id);
@@ -270,21 +303,24 @@ export function drop(id) {
   gone(folder(i.id));
 }
 
-// ---- in the background. No AI, no tests and no GitHub, apart from the check of a fix that the user asked for.
+// ---- in the background
 
-const waiting = () => mode() !== "off" && all().some((i) => i.state === "fixing" || (i.state === "new" && i.kind !== "rethink"));
+const checking = () => all().some((i) => i.state === "fixing" || (i.state === "new" && i.kind !== "rethink"));
+const waiting = () => mode() !== "off" && (checking() || (!(Date.now() - readJson(lookFile())?.at < HOUR) && (toSend().length > 0 || toLearn())));
 
 export async function round(world = {}) {
   const w = { ...WORLD, ...world };
   if (!waiting()) return "Nothing to do.";
-  return alone(async () => {
+  await alone(async () => {
     for (const i of all().filter((x) => x.state === "fixing")) await finish(i, w);
     for (const i of all().filter((x) => x.state === "new" && x.kind !== "rethink")) {
       const { stop, unsure } = await gate(i);
       set(i.id, { state: "ready", why: [...stop, ...unsure], stopped: stop.length > 0 });
     }
-    return "Done.";
+    await sendThem(w);
   });
+  await w.learn(); // takes long, so an update may come in meanwhile
+  return "Done.";
 }
 
 /** For the server: a look every few minutes, in a process of its own, and only when there is something to do. */
@@ -308,14 +344,17 @@ export function watchForImprovements() {
 const STATE = { new: "on the list", fixing: "being fixed", ready: "waits for your yes", sent: "sent", known: "on GitHub already", dropped: "turned down" };
 
 /** For the panel: one line per problem, however often and in however many wordings it was noted. The user's own come first, then what was
- *  seen most. `title`, `body` and `diff` are exactly what would be sent. What is sent or turned down, or fixed since, needs nobody. */
+ *  seen most. `title`, `body` and `diff` are exactly what would be sent. What is sent or turned down, or fixed since, needs nobody.
+ *  `blocked`: why nothing is sent by itself now. `learned`: what MnM did about its own instructions (better-brief.mjs).
+ *  `back`: the fix that didn't hold and the run that showed it. `held`: how each fix that code can check is doing (held.mjs). */
 export function view() {
   const rank = (i) => (i.state === "fixing" ? 0 : i.fix ? 1 : ["sent", "known"].includes(i.state) ? 4 : i.by === "user" ? 2 : 3);
   const open = groups(all()).map(([i, ...rest]) => ({ ...i, seen: rest.reduce((n, x) => n + x.seen, i.seen), minutes: [i, ...rest].reduce((n, x) => n + (x.minutes ?? 0), 0), rest }));
   const over = all().filter((i) => ["sent", "known"].includes(i.state) && i.kind !== "rethink").slice(-5).map((i) => ({ ...i, rest: [] }));
   const items = [...open, ...over].sort((a, b) => rank(a) - rank(b) || (b.minutes ?? 0) - (a.minutes ?? 0) || b.seen - a.seen || b.at.localeCompare(a.at));
-  return { items: items.map((i) => ({
-    id: i.id, kind: i.kind, state: i.state, by: i.by, at: i.at, seen: i.seen, minutes: i.minutes ?? 0, text: i.text, also: i.rest.map((x) => x.text), url: i.url ?? null, why: i.why ?? [], stopped: !!i.stopped, tried: i.tried ?? null,
+  const backOf = (i) => { const f = i.back && fixes().find((x) => x.key === i.key && x.at === i.back.at); return f ? { run: i.back.run, at: f.at, commit: f.commit, text: f.text } : null; };
+  return { held: held(), learned: learned(), blocked: mode() === "auto" && toSend().length ? readJson(lookFile())?.blocked ?? null : null, items: items.map((i) => ({
+    id: i.id, kind: i.kind, state: i.state, by: i.by, at: i.at, seen: i.seen, minutes: i.minutes ?? 0, text: i.text, also: i.rest.map((x) => x.text), url: i.url ?? null, sentAt: i.sentAt ?? null, why: i.why ?? [], stopped: !!i.stopped, tried: i.tried ?? null, back: backOf(i),
     fixable: i.kind === "problem" && ["new", "ready"].includes(i.state) && !i.fix && !i.stopped,
     ...(i.state === "ready" && { ...report(i), print: printOf(i), diff: i.fix?.tree ? readText(path.join(folder(i.id), "change.diff")) : null }),
   })) };
@@ -327,6 +366,8 @@ function show(i) {
   return `${v.title}\n\n${v.body}\n${v.diff ? `\n${v.diff}\n` : ""}${v.why.length ? `\nCAREFUL: ${v.why.join("; ")}\n` : ""}`;
 }
 const person = () => !!(process.stdin.isTTY && process.stdout.isTTY);
+/** What happens by itself in each mode, in one sentence. */
+const NOW = { auto: "MnM sends what goes wrong to its private repo by itself. A change to its code only goes with your yes.", ask: "Nothing is fixed or sent before you say so.", off: "Off. Nothing is sent." };
 const PLACE = `github.com/${REPO}, MnM's private repo, under your own GitHub name.`;
 
 async function ask(i) {
@@ -350,6 +391,13 @@ async function askFix(i) {
   return `STARTED ${run}. To stop it: ${MNM} stop ${run}`;
 }
 
+async function sure(plan) {
+  const { createInterface } = await import("node:readline/promises");
+  const rl = createInterface({ input: process.stdin, output: process.stdout }), said = await rl.question(`${plan}\nType "yes" to start: `);
+  rl.close();
+  return said.trim().toLowerCase() === "yes";
+}
+
 /** mnm swarm improve ... `save` writes a setting. */
 export async function improve([what = "list", ...args], { save }) {
   const commands = {
@@ -358,20 +406,24 @@ export async function improve([what = "list", ...args], { save }) {
       return noted(await note({ ...n, project, by: person() ? "user" : n.by }));
     },
     list() {
-      const lines = view().items.map((i) => `${i.id}  ${STATE[i.state]}${i.seen > 1 ? `, seen ${i.seen} times` : ""}${i.minutes ? `, cost ${i.minutes} minutes` : ""}: ${i.text}${i.url ? ` ${i.url}` : ""}`);
-      return [...(lines.length ? lines : ["Nothing noted yet."]), "", mode() === "off" ? "Sending is off." : "Nothing is fixed or sent before you say so."].join("\n");
+      const { items, held, learned: { using, did }, blocked } = view(), lines = items.map((i) => `${i.id}  ${STATE[i.state]}${i.seen > 1 ? `, seen ${i.seen} times` : ""}${i.minutes ? `, cost ${i.minutes} minutes` : ""}: ${i.text}${i.url ? ` ${i.url}` : ""}${i.back ? `\n    CAME BACK in run ${i.back.run}, although fixed on ${i.back.at.slice(0, 10)} (${i.back.commit}): ${i.back.text}` : ""}`);
+      return [...(lines.length ? lines : ["Nothing noted yet."]), "", "Did the fixes hold? Counted are runs that could show the problem:", ...held.map((f) => `- ${f.key} (${f.commit}): ${f.says}`), ...(did.length ? ["", "MnM's own instructions:", ...did.map((d) => `- ${d.at.slice(0, 10)} ${d.text} ${d.more}`)] : []), ...(using.length ? [`To take them back: ${MNM} improve undo`] : []), "", NOW[mode()], ...(blocked ? [blocked] : []), mode() === "off" ? "" : `To switch it off: ${MNM} improve off`].join("\n");
     },
     show: () => show(find(args[0])),
     drop() { drop(args[0]); return "TURNED DOWN. It won't come back."; },
     off() { save({ contribute: "off" }); return "OFF. Nothing leaves this computer. Notes are still kept here."; },
-    ask() { save({ contribute: "ask" }); return `ON. Nothing starts or is sent by itself. With your yes a report goes to ${PLACE}`; },
+    ask() { save({ contribute: "ask" }); return `ASK. Nothing is sent by itself. With your yes a report goes to ${PLACE}`; },
+    auto() { save({ contribute: "auto" }); return `AUTO. What passes the privacy check goes as a report to ${PLACE} The rest waits for you, and so does every change to MnM's code.`; },
+    undo() { const back = undo(); return back.length ? `BACK. The ${back.join(", ")} has MnM's own instructions again.` : "There is nothing to take back."; },
     fix: () => askFix(find(args[0])),
+    cases: async () => (await import("../mnm/improve/cases.mjs")).tellCases(),
+    evolve: async () => (await import("../mnm/improve/evolve.mjs")).command(args, { yes: person() ? sure : null }),
     send: () => ask(find(args[0])),
   };
   if (!Object.hasOwn(commands, what)) {
-    throw new Error(`${MNM} improve note "<what happened>" [--did "<...>"] [--expected "<...>"] [--wish] [--user] | list | show <id> | fix <id> | send <id> | drop <id> | off | ask`);
+    throw new Error(`${MNM} improve note "<what happened>" [--did "<...>"] [--expected "<...>"] [--wish] [--user] | list | show <id> | fix <id> | send <id> | drop <id> | off | ask | auto | undo | cases | evolve <role> [--calls <n>] [--model <name>] [--yes]`);
   }
-  if (["ask", "fix", "send"].includes(what) && !person()) throw new Error("Only the user can do that: in the MnM panel in T3 Code under Settings, or by typing it in a terminal of their own.");
+  if (["auto", "ask", "fix", "send"].includes(what) && !person()) throw new Error("Only the user can do that: in the MnM panel in T3 Code under Settings, or by typing it in a terminal of their own.");
   console.log(await commands[what]());
 }
 

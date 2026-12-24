@@ -1,5 +1,6 @@
 // The Explainer: says how a run ended in everyday words. A cheap model of its own, because whoever did the work can't see the jargon any more.
-// Part of the workflow: it uses the globals that T3 sets. It runs at the end of a run, or alone for one that ended before.
+// Part of the workflow: it uses the globals that T3 sets. It runs at the end of a run whose outcome isn't plain already,
+// or alone for one that ended before, when somebody asks.
 import * as B from "../agents/briefs.mjs";
 import { look } from "../contact/follow.mjs";
 import { note } from "../run/runs.mjs";
@@ -17,6 +18,22 @@ export function workOf(events) {
 
 import { finalizeSimple, formatLead, needsLeadHeadline, outcomeOf, withLead } from "./outcome.mjs";
 import { undressed } from "../run/repo.mjs";
+
+const WORDS = 60, SENTENCE = 25; // of the whole text, and of one sentence
+/**
+ * What only somebody from the trade reads easily: code in backticks, a name of a file or a path, a name out of code, an option, an abbreviation other than the few
+ * everybody knows, a figure with decimals.
+ */
+const TRADE = [/`/, /\b[\w-]{2,}\.(?!com\b)[a-z][a-z\d]{0,5}\b/i, /\b(?!and\/or\b)\w+[\\/]\w|(?:^|\s)[~.]?[\\/]\w/, /\b[a-z]+[A-Z]\w*|\w_\w|\w\(\)/, /(?:^|\s)--?[a-z]/, /\b(?!(?:AI|OK|PC|TV|PDF|USB|US|UK|EU)s?\b)[A-Z][A-Z\d]+s?\b/, /\d[.,]\d/];
+/**
+ * Is this outcome plain already, so that the Explainer would only say it again? Short, in short sentences, without words of the trade, nothing went wrong
+ * and no score came out, which the summary doesn't tell. `end`: how the run ended.
+ */
+export function isPlain(end) {
+  const a = end.answer, text = a ? `${a.decision} ${a.why}` : end.summary ?? "", count = (s) => s.split(/\s+/).filter(Boolean).length;
+  if (!text.trim() || !end.ok || end.score || ["failed", "mixed"].includes(a?.askedStatus ?? end.askedStatus) || end.unfinished?.length || end.openFindings?.length) return false;
+  return count(text) <= WORDS && text.split(/[.!?:;]+(?:\s|$)/).every((s) => count(s) <= SENTENCE) && !TRADE.some((r) => r.test(text));
+}
 
 export { finalizeSimple, formatLead, needsLeadHeadline, outcomeOf, withLead };
 

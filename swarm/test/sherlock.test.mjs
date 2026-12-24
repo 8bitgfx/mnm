@@ -1,7 +1,7 @@
 // Sherlock: when repairs go in circles somebody finds the cause, and a guess never passes for one.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { culprit, firstBroken, solved } from "../mnm/run/sherlock.mjs";
+import { culprit, firstBroken, learned, solved } from "../mnm/run/sherlock.mjs";
 import { own } from "../mnm/memory/notes.mjs";
 import { add, fold, named, rowsOf } from "../mnm/checks/observe.mjs";
 import { git, project, sized, swarm, write } from "./fake-swarm.mjs";
@@ -28,6 +28,28 @@ test("a cause needs a place that exists and something that was run", () => {
   assert.match(solved(x, dir), /^The cause, found by experiment: It adds text\./);
   for (const bad of [{ cause: "" }, { where: "src/nope.js:3" }, { where: "../../x" }, { where: "" }, { shown: "I think" }]) assert.equal(solved({ ...x, ...bad }, dir), "", JSON.stringify(bad));
   assert.equal(solved(undefined, dir), "");
+});
+
+test("what all repairs took for granted needs an observation, and what was ruled out isn't lost with the cause", () => {
+  const x = { premise: "The text is the problem.", holds: "False: node -e printed 5 for every text" };
+  assert.match(learned(x), /^All tries so far took for granted: The text is the problem\.\nIt is false, shown by: node -e printed 5/);
+  for (const bad of [{ holds: undefined }, { holds: "false" }, { holds: "It seems wrong to me, probably" }, { premise: " " }]) assert.equal(learned({ ...x, ...bad }), "", JSON.stringify(bad));
+  const out = { ruledOut: ["the cache: off, and it still fails"], next: "run it with one worker" };
+  assert.match(learned(out), /^Ruled out by experiment: the cache: off, and it still fails\n.*next: run it with one worker/);
+  assert.equal(learned(out, "a cause"), "", "there it says so already"); assert.equal(learned({ next: "try something" }), "", "a plan shows nothing"); assert.equal(learned(undefined), "");
+});
+
+test("a Helper whose time runs out hands over what it showed: it reaches the next repair, but it is no cause, so the Wildcard still comes", async () => {
+  const { t3, names } = await swarm({
+    ...sized("normal"), "1-core": ({ dir }) => { write(dir, "src/add.js", "export const add = () => 5;\n"); return { worktree: dir, summary: "add" }; }, wildcard: () => ({}),
+    repair: ({ dir, name, brief }) => { write(dir, "src/add.js", /came to light/.test(brief) ? "export const add = (a, b) => a + b;\n" : `export const add = () => 5; // ${name}\n`); write(dir, "test/add.test.js", `// ${name}\n`); return { worktree: dir, summary: "tried" }; },
+    sherlock: ({ name }) => { if (!/so far/.test(name)) throw new Error("the agent's turn was stopped: it was not done after 10m"); return { cause: "The text, I think.", premise: "The text decides what is added.", holds: "false: node -e printed 5 without any text", ruledOut: ["the import: it loads"] }; },
+  });
+  const brief = (p) => t3.seen.find((s) => p.test(s.name))?.brief ?? "";
+  assert.match(brief(/^sherlock/), /took for granted[^]*come out differently[^]*Ten minutes/); assert.match(brief(/^sherlock.*so far/), /time is up[^]*only if an experiment showed it[^]*ruledOut/);
+  assert.ok(names.some((n) => n.startsWith("wildcard stuck")), names.join());
+  const next = t3.seen.filter((s) => s.name.startsWith("repair")).at(-1).brief;
+  assert.match(next, /All tries so far took for granted: The text decides what is added\.\nIt is false, shown by: node -e printed 5[^]*Ruled out by experiment: the import: it loads/); assert.doesNotMatch(next, /The text, I think/);
 });
 
 test("in a run the cause reaches the next repair, and the Wildcard isn't needed", async () => {

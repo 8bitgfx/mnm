@@ -27,6 +27,17 @@ export async function culprit(root, dir, base, names) {
   const [subject, files] = [await git(dir, "log", "-1", "--format=%s", at), await git(dir, "diff", "--name-only", `${at}^1`, at)];
   return `Code ran ${own.join(", ")} on earlier states: they passed until ${at.slice(0, 10)} ("${subject}"), which changed ${files.split("\n").slice(0, 10).join(", ")}.`;
 }
+/**
+ * What experiments showed besides the cause: whether what all repairs took for granted is so, and without a cause what is ruled out and what would
+ * decide it next. "" when nothing was shown: a premise without an observation is a guess too. `cause`: what `solved` made of it, which says itself what is ruled out.
+ */
+export function learned(x, cause = "") {
+  const [, is, seen = ""] = /^\W*(true|false)\b[\s,:;.-]*([^]*)$/i.exec(x?.holds ?? "") ?? [], out = [], ruled = (x?.ruledOut ?? []).filter((t) => t.trim());
+  if (x?.premise?.trim() && seen.trim().length >= 12) out.push(`All tries so far took for granted: ${x.premise.trim()}\nIt is ${is.toLowerCase()}, shown by: ${seen.trim()}`);
+  if (!cause && ruled.length) out.push(`Ruled out by experiment: ${ruled.join("; ")}`);
+  if (!cause && out.length && x.next?.trim()) out.push(`Not found yet. What would decide it next: ${x.next.trim()}`);
+  return out.join("\n");
+}
 /** What was found, in words for the next ruling and repair, or "" when it is only a guess. */
 export function solved(x, dir) {
   if (!x?.cause?.trim() || (x.shown ?? "").trim().length < 12) return "";

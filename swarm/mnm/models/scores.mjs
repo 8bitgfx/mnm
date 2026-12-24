@@ -13,6 +13,8 @@ const READING = 2;
 const old = (s, now) => now - s.at >= DAY || s.v !== READING;
 const benchFile = () => path.join(home(), "benchmarks.json");
 const recordFile = () => path.join(home(), "scoreboard.jsonl");
+/** Turns that ended because their time was over. A file of its own: whoever counts passed and failed jobs must not take them for failures. */
+const lateFile = () => path.join(home(), "late.jsonl");
 
 const HF = "https://datasets-server.huggingface.co/filter?dataset=lmarena-ai%2Fleaderboard-dataset&split=latest";
 const ARENA = [["text", "coding"], ["text", "instruction_following"], ["text", "hard_prompts"], ["webdev", "overall"], ["agent", "overall"]];
@@ -177,18 +179,25 @@ export function credits() {
 
 // ---- Our own record: one line for each job a model did ----
 
+/** `late`: its time was over. That says how fast a model is, not how good, so it only counts as a job when the work was fine all the same. `project`: its folder. */
 export function recordJob(job) {
+  const line = JSON.stringify({ at: new Date().toISOString(), ...job }) + "\n";
   fs.mkdirSync(home(), { recursive: true });
-  fs.appendFileSync(recordFile(), JSON.stringify({ at: new Date().toISOString(), ...job }) + "\n");
+  if (job.late) fs.appendFileSync(lateFile(), line);
+  if (!job.late || job.ok) fs.appendFileSync(recordFile(), line);
 }
+const TIME_UP = 2680; // seconds. A job that took longer in all isn't one that was done in time
+const HALF = 5; // days after which a turn counts half
 
-/** The jobs of the last two weeks, counted. A model that did badly isn't asked again, so only time gives it another chance: { "model id|difficulty": { n, passed, seconds, levels } }, with `levels` the same count for each reasoning level that was written down. */
-export function readRecord() {
-  const out = {}, last = readText(recordFile()).split("\n").filter(Boolean).slice(-2000);
-  const since = new Date(Date.now() - 14 * DAY).toISOString();
-  for (const j of jsonLines(last.join("\n"))) {
-    if (j.at < since) continue;
-    if (!j.ok && j.seconds >= 2680 && j.at < "2026-12-24") continue; // until then running out of time was written down as doing badly
+/** The jobs of the last two weeks, counted. A model that did badly isn't asked again, so only time gives it another chance: { "model id|difficulty": { n, passed, seconds, levels } }, with `levels` the same count for each reasoning level that was written down.
+ * Once anybody ran out of time there is also `turns`, newest first: who did or didn't, for lateness() in router.mjs. `here`: it was in `project`. */
+export function readRecord(project) {
+  const lines = (f) => jsonLines(readText(f).split("\n").filter(Boolean).slice(-2000).join("\n")).filter((j) => j.at >= since);
+  const out = {}, since = new Date(Date.now() - 14 * DAY).toISOString(), turns = lines(lateFile()).map((j) => ({ ...j, late: true }));
+  for (const j of lines(recordFile())) {
+    const old = !j.ok && j.seconds >= TIME_UP && j.at < "2026-12-24"; // until then running out of time was written down as doing badly
+    if (old || !(j.late || j.seconds >= TIME_UP)) turns.push({ ...j, late: old });
+    if (old) continue;
     const r = (out[`${j.model}|${j.difficulty}`] ??= { n: 0, passed: 0, seconds: [] });
     r.n++;
     if (j.ok) r.passed++;
@@ -197,6 +206,11 @@ export function readRecord() {
     const l = ((r.levels ??= {})[j.effort] ??= { n: 0, passed: 0 });
     l.n++;
     if (j.ok) l.passed++;
+  }
+  if (turns.some((t) => t.late)) {
+    out.turns = turns.sort((a, b) => b.at.localeCompare(a.at)).map((t) => ({
+      model: t.model.slice(t.model.indexOf(":") + 1), difficulty: t.difficulty, effort: t.effort ?? null, late: t.late, here: !!project && t.project === project, fresh: 0.5 ** ((Date.now() - Date.parse(t.at)) / DAY / HALF),
+    }));
   }
   return out;
 }

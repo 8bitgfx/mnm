@@ -6,12 +6,14 @@ import * as B from "../agents/briefs.mjs";
 import { home, isAuto } from "../basics/config.mjs";
 import * as E from "../memory/entries.mjs";
 import { claimKey, evidenceRev, recall } from "../checks/evidence.mjs";
+import { lessons } from "../kit/elsewhere.mjs";
 import { KIT } from "../kit/kit.mjs";
 import { badSteps, clashes } from "../checks/logic.mjs";
 import * as N from "../memory/notes.mjs";
 import { needsLeadHeadline, withLead } from "../reports/outcome.mjs";
-import { lens, retrievePatterns } from "../agents/patterns.mjs";
+import { lens } from "../agents/patterns.mjs";
 import { clip, count, short } from "./plan.mjs";
+import { reasoning } from "./reasoned.mjs";
 import * as R from "./repo.mjs";
 import * as Shape from "../agents/schemas.mjs";
 import { FIRST, FOLDER, folder, share } from "../memory/share.mjs";
@@ -26,30 +28,34 @@ export { claimKey, evidenceRev, recall };
 /** Where the scripts that back an answer are kept, so that anyone can run them again. */
 const proofDir = (run) => path.join(home(), "proofs", run);
 
-const same = (c, rev = "") => claimKey(c, rev);
-/** Runs the claims' own checks in the copy of whoever wrote them. Per claim: true, false, or null without a check. `passed`: what an earlier round ran already on the same content revision/check, with its output. */
+/** A claim as evidence.mjs sees it: `fails` is part of its check, so what was found out counts only while both stay the same. */
+const whole = (c) => (c.check && c.fails ? { ...c, check: `${c.check}\n${c.fails}` } : c);
+const same = (c, rev = "") => claimKey(whole(c), rev);
+/** Runs the claims' own checks in the copy of whoever wrote them. Per claim: true, false, or null without a check. A claim's `fails` is that check on a wrong value: when it passes too, the check shows nothing, so that is null as well, and `blind` says so. `passed`: what an earlier round ran already on the same content revision/check, with its output. */
 export async function prove(root, decision, mine, keep, passed = new Map()) {
-  const none = { ran: decision.claims.map(() => null), problem: "", rev: "" };
+  const none = { ran: decision.claims.map(() => null), blind: [], problem: "", rev: "" };
   if (!decision.claims.some((c) => c.check)) {
     let dir;
     try { dir = await R.ownCopy(root, decision.worktree, mine); } catch { return none; }
-    const rev = await evidenceRev(dir, decision.claims);
+    const rev = await evidenceRev(dir, decision.claims.map(whole));
     return { ...none, rev };
   }
   let dir;
   try { dir = await R.ownCopy(root, decision.worktree, mine); } catch (e) { return { ...none, problem: e.message }; }
-  const rev = await evidenceRev(dir, decision.claims), ran = [], said = [];
+  const rev = await evidenceRev(dir, decision.claims.map(whole)), ran = [], said = [], blind = [];
   // One at a time, so that timings stay fair.
   for (const c of decision.claims) {
     const key = same(c, rev);
     if (c.check && passed.has(key)) { ran.push(true); said.push(passed.get(key)); continue; }
     const r = c.check ? await sh(c.check, dir, { timeout: 180000 }) : null;
-    ran.push(r ? r.ok : null);
+    const wrong = r?.ok && c.fails ? await sh(c.fails, dir, { timeout: 180000 }) : null;
+    if (wrong?.ok) blind[ran.length] = true;
+    ran.push(r && !wrong?.ok ? r.ok : null);
     said.push(r ? squeeze(r.out, 600).trim() : "");
   }
   const from = path.join(dir, "mnm-proof");
   if (fs.existsSync(from)) fs.cpSync(from, keep, { recursive: true, force: true });
-  return { ran, said, rev, problem: "", proof: fs.existsSync(from) ? keep : undefined };
+  return { ran, said, blind, rev, problem: "", proof: fs.existsSync(from) ? keep : undefined };
 }
 /**
  * Keeps what the Checker and the helpers made, too: somebody will look for the scripts a verdict names. Only small files, because the rest is
@@ -74,10 +80,11 @@ export async function keepScripts(root, worktree, mine, keep) {
 
 const BASIS = { measured: "measured once, not confirmed by anyone else", source: "from a source, not confirmed by anyone else", argued: "only argued, not tested" };
 
-/** What is known about each claim. Its author's own check is not enough: somebody else has to agree that it holds. `mark` says it in words. */
-export function weigh(claims, ran, verdicts) {
+/** What is known about each claim. Its author's own check is not enough: somebody else has to agree that it holds. `mark` says it in words. `blind`: whose check passes on a wrong value too. Such a claim counts as unchecked, also when the Checker trusted that check. */
+export function weigh(claims, ran, verdicts, blind = []) {
   return claims.map((c, i) => {
     const v = verdicts.find((x) => x.n === i + 1);
+    if (blind[i] && v?.state !== "broken") return { text: c.text, state: "unsure", mark: "not shown: its own test passes on a wrong value too", how: `${c.how} But its test can't tell right from wrong: \`${c.fails}\` had to fail and passed.` };
     const state = ran[i] === false || v?.state === "broken" ? "wrong" : v?.state === "held" ? "checked" : "unsure";
     const how = ran[i] === false ? `Its own check failed: ${c.check}` : (v?.state === "unclear" ? `${c.how} The Checker could not settle it: ${v.how}` : v ? `${v.how}${v.state === "held" && v.but ? ` But: ${v.but}` : ""}` : c.how);
     const mark = { checked: "held when tested", wrong: "FALSE" }[state] ?? (ran[i] ? "passed its own test, not confirmed by anyone else" : BASIS[c.basis] ?? "not shown");
@@ -114,21 +121,22 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
   }));
   const answering = yield* Effect.cached(Effect.gen(function* () {
     if (auto) yield* sizing;
-    return yield* read("lead", "council", "Lead", B.advise({ goal, left: start.left.map((x) => `${x.text} [${x.id}]`), ask: config.ask }) + lens("plan", goal), Shape.Decision);
+    const known = yield* code("known before", () => lessons(root, { text: goal }).catch(() => ""));
+    return yield* read("lead", "council", "Lead", B.advise({ goal, left: start.left.map((x) => `${x.text} [${x.id}]`), ask: config.ask }) + lens("plan", goal) + known, Shape.Decision);
   }));
 
   const keep = proofDir(id), known = new Map(), passed = new Map(), theirs = new Set(); // where the Checker and the helpers worked
   const revOf = (name, d) => code(`rev ${name}`, async () => {
-    try { return await evidenceRev(await R.ownCopy(root, d.worktree, start.trees), d.claims); } catch { return ""; }
+    try { return await evidenceRev(await R.ownCopy(root, d.worktree, start.trees), d.claims.map(whole)); } catch { return ""; }
   });
   const test = Effect.fn(function* (name, d) {
     const p = yield* code(`prove ${name}`, async () => {
       log({ type: "draft", decision: d.decision, why: d.why, plain: "The Lead has an answer. It is being tested now." });
-      const p = await prove(root, d, start.trees, keep, passed), n = p.ran.filter((x) => x !== null).length;
-      if (n) {
+      const p = await prove(root, d, start.trees, keep, passed), n = p.ran.filter((x) => x !== null).length, blind = p.blind.filter(Boolean).length;
+      if (n || blind) {
         log({
-          type: "gate", name: `claims ${name}`, ok: !p.ran.includes(false), results: d.claims.flatMap((c, i) => (c.check ? [{ name: c.text, ok: p.ran[i], cmd: c.check, ...(p.said?.[i] && { said: p.said[i] }) }] : [])),
-          plain: p.ran.includes(false) ? "A claim failed its own test." : `${count(n, "claim")} passed ${n === 1 ? "its" : "their"} own test.`,
+          type: "gate", name: `claims ${name}`, ok: !blind && !p.ran.includes(false), results: d.claims.flatMap((c, i) => (p.blind[i] ? [{ name: `The test of "${c.text}" fails on a wrong value`, ok: false, cmd: c.fails }] : c.check ? [{ name: c.text, ok: p.ran[i], cmd: c.check, ...(p.said?.[i] && { said: p.said[i] }) }] : [])),
+          plain: p.ran.includes(false) ? "A claim failed its own test." : blind ? `${count(blind, "claim")} came with a test that passes on a wrong value too, so it shows nothing.` : `${count(n, "claim")} passed ${n === 1 ? "its" : "their"} own test.`,
         });
       }
       return p;
@@ -142,13 +150,13 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
    */
   const checkIt = Effect.fn(function* (name, lead, d, after, answers = [], rev = "") {
     const o = { book: "judge", other: lead.m.family, like: "manager" }, minutes = after ? 8 : 15;
-    const only = d.claims.flatMap((c, i) => (known.get(claimKey(c, rev))?.state === "held" ? [] : [i + 1]));
+    const only = d.claims.flatMap((c, i) => (known.get(same(c, rev))?.state === "held" ? [] : [i + 1]));
     if (after && d.claims.length && !only.length) return { ...after, value: { verdicts: [] }, cut: false };
     const r = yield* read(name, "reviewer", "Checker", B.disprove({ goal, answers, decision: without(d), only, fresh: !after }), Shape.Tested, { ...o, after, timeout: `${minutes} minutes`, late: B.timeUp });
     if (r.value?.worktree) theirs.add(r.value.worktree);
     return r;
   });
-  const judged = (d, rev = "") => weigh(d.claims, ran.ran, recall(known, d.claims, checker, rev));
+  const judged = (d, rev = "") => weigh(d.claims, ran.ran, recall(known, d.claims.map(whole), checker, rev), ran.blind);
   const against = []; // what experiments showed against the answer: [{ n, point }]
   /**
    * The experiments the Lead still needs once the objections are known, each by a helper of its own. Asked for any earlier, two of three changed nothing,
@@ -171,12 +179,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
   const reasoned = Effect.fn(function* (lead) {
     const { decision, why, claims } = lead.value;
     if (!modes.debate || claims.length < 2 || (yield* sizing).size === "small") return;
-    const patterns = retrievePatterns(`${decision}\n${why}\n${claims.map((c) => c.text).join("\n")}`, { limit: 3, maxPerDomain: 3, domains: ["logic", "statistics"] });
-    const r = yield* read("aristotle", "manager", "Aristotle", B.aristotle({ goal, decision, why, claims, patterns }), Shape.Gaps, {
-      need: "council", weigh: { focus: ["reasoning"] }, avoid: [lead.m.family], effort: "medium", bare: true, optional: true, now: true, once: true, timeout: "8 minutes",
-      say: (v) => (v.gaps.length ? v.gaps.map((g) => g.flaw).join(" ") : "The decision follows from the claims."),
-    });
-    gaps = r?.value?.gaps ?? [];
+    gaps = (yield* reasoning({ read, lead, returns: Shape.Gaps, goal, decision, why, claims }))?.value?.gaps ?? [];
   });
   const testing = Effect.gen(function* () {
     const lead = yield* answering;

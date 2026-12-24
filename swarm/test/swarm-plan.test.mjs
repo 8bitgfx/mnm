@@ -201,9 +201,9 @@ test("a Helper looks for existing work only when there is something to look up, 
   }
 });
 
-test("what a Helper found is downloaded only when the user says yes, and builders are told what already exists", async () => {
-  const tool = (name) => ({ name, url: `https://example.com/${name}`, install: `npm i ${name}@1.0.0`, why: "It saves days." });
-  const ask = (name) => `${name} would really help here. It saves days. Can we download and use it? https://example.com/${name}`;
+test("a tool that nobody could look up is downloaded only when the user says yes, and builders are told what already exists", async () => {
+  const tool = (name) => ({ name, url: `https://www.npmjs.com/package/${name}`, registry: "npm", package: name, version: "1.0.0", as: "dependency", why: "It saves days." });
+  const ask = (name) => `${name} 1.0.0 would really help here. It saves days. Can we download and use it? https://www.npmjs.com/package/${name}`;
   const over = { ...sized("normal"), look: () => ({ found: [], tools: [tool("good"), tool("other")] }), settle: () => { const p = script()({ name: "lead" }); p.lanes[0].tasks[0].instructions = "write the sum of two numbers"; return { ...p, rulings: [] }; } };
   const dir = project();
   write(dir, "src/sum.js", "// Adds a list of numbers\nexport function sumList(xs) {\n  return xs.reduce((a, b) => a + b, 0);\n}\n");
@@ -211,7 +211,7 @@ test("what a Helper found is downloaded only when the user says yes, and builder
   const { t3, events } = await swarm(over, { [ask("good")]: "Yes, use it", [ask("other")]: "No, do without" }, { dir });
   assert.equal(events.find((e) => e.type === "question" && e.wait === "tool 1").who, "Helper");
   const brief = (x) => t3.seen.find((s) => s.name === x).brief;
-  assert.match(brief("settle"), /Use good .*npm i good@1\.0\.0/); assert.doesNotMatch(brief("settle"), /Use other/);
+  assert.match(brief("settle"), /Use good .*The user allowed.*: npm install --save-exact --ignore-scripts good@1\.0\.0/); assert.match(brief("settle"), /Not allowed: other/); assert.doesNotMatch(brief("settle"), /Use other/);
   assert.match(brief("1-core add 0"), /Already in the project[\s\S]*src\/sum\.js:2 export function sumList/);
   assert.match(brief("1-core add 0"), /kit\.mjs"[\s\S]*- run .*-- <command>/);
   assert.match(brief("1-core add 0"), /Checks that run after you\n[^#]*- test: npm run test\n/, "or each builder guesses, and fails once to find out");

@@ -31,11 +31,13 @@ export const kit = (file, tools, run, me, shelf, builds) => `
 
 # Helpers: node "${file}" --run ${run}${me ? ` --me ${me}` : ""} <command>
 - find <words>: functions and types that already do something like that
-${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n- before <words>: was this tried here, how did it end, with its number. Before you try an idea\n" : ""}- map <file or folder>: what is where, at a tenth of the length: before you open a long file. card <file>: what it is for, if somebody summed it up. tests: the test files that reach your changes
-- run [--about "<words>"] [--quick] -- <command>: checks, installs, anything that prints much. Queues for the processor, prints what failed or fits the words, keeps the rest. --quick: ends within 2 minutes, hardly queues
-- long [--for <minutes>] -- <command>: over a minute. One answer, at the end; give the call 10 minutes. long <id>: wait on
-- state: what runs and whose, what fails or is slower than it should be. By its id: state <id> stop|again|cause, expect <id> yes "<why>". Before you wait or try again
+${shelf ? "- library find <words>, library read <id>: plans, experiments with their numbers, results and documents of this project\n- before <words>: was this tried here, how did it end, with its number. Before you try an idea\n" : ""}- map <file or folder>: what is where, before you open a long file. card <file>: what it is for. tests: those that reach your changes
+- run [--about "<words>"] [--quick] -- <command>: checks, installs, much output. Queues, shows what failed or fits the words. --quick: under 2 minutes, hardly queues
+- each <1..20 | names | '*.json'> -- <command with CASE>: side by side, instead of a loop. --alone: for timing
+- long [--wake] -- <command>: over a minute. Answers at the end; give the call 10 minutes. long <id>: wait on. --wake: work on, a message comes
+- state: what runs, fails or is too slow. By its id: state <id> stop|again|cause, expect <id> yes "<why>". Before you wait or try again
 - docs <package> <question>: the API of the version installed here
+- try --like '<case as JSON>' -- <command>: looks for an input that breaks a rule
 ${builds ? "" : "- cite <title, DOI or arXiv id>: does the paper exist, was it retracted. For every paper you name; read yourself what it proves\n"}${tools.map((t) => `- ${t.use}\n`).join("")}${me ? `- mnm "<what happened>" --did "<what you did>" --expected "<what should have happened>", or --wish "<a better way>": MnM itself broke, or a rule, step or role of it made the work worse or slower. ${FREE} Nothing of this project in it. Then go on with your part, no check skipped.
 ` : ""}Huge log or data: a script prints the answer. Missing tool: npx or uvx, nothing system-wide, never a faked check.`;
 /** Titles of what earlier work left about this job. Nothing at all when there is nothing. */

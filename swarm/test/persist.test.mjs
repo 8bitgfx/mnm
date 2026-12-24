@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, beforeEach, test } from "node:test";
-import { AGAIN, cause, clock, decideRun, freeAgain } from "../mnm/run/persist.mjs";
+import { AGAIN, cause, clock, decideRun, freeAgain, whyStopped } from "../mnm/run/persist.mjs";
 import { DEFAULTS } from "../mnm/basics/config.mjs";
 import { pause, paused, resetIn } from "../mnm/models/providers.mjs";
 import { look } from "../mnm/contact/watch.mjs";
@@ -31,6 +31,14 @@ test("why an agent stopped: a limit, a restart or a sleeping computer, never som
   assert.equal(cause({ reason: late, took: 31 * 60000, allowed: 30 * 60000 }), ""); // it was just slow
   assert.equal(cause({ reason: late, took: 5 * HOUR, allowed: 30 * 60000 }), "cut");
   assert.equal(cause({ reason: late, left: 0, took: 31 * 60000, allowed: 30 * 60000 }), "limit"); // it sat out its limit
+});
+
+test("how long a turn took counts from its start, not from a message the pulse sent it meanwhile", async () => {
+  const ago = (h, e) => JSON.stringify({ at: new Date(Date.now() - h * HOUR).toISOString(), step: "s", ...e });
+  fs.mkdirSync(path.join(home(), "runs"), { recursive: true });
+  fs.writeFileSync(path.join(home(), "runs", "slept.jsonl"), [ago(5, { type: "thinking" }), ago(0.1, { type: "pulse" })].join("\n") + "\n");
+  const x = await whyStopped({ run: "slept", step: "s", turn: { reason: "the agent's turn was stopped: it was not done after 30 minutes" }, model: "google:gemini-4-neon", allowed: 30 * 60000 }, async () => "{}");
+  assert.equal(x.why, "cut");
 });
 
 test("a provider's pause lasts until its limit really ends, when anybody knows", () => {

@@ -9,7 +9,6 @@ import { ContextTab } from "./ContextTab";
 import { Fold } from "./Fold";
 import { useHost } from "./host";
 import { about, allows, FREE_INFO, isOff, PARTS, picksNote, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SHOW_INFO, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
-import { Improve } from "./Improve";
 import { PUSHES } from "../../mnm/agents/pushes.mjs";
 import { Pushes } from "./Pushes";
 import { Rules } from "./Rules";
@@ -255,10 +254,6 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
             {more}
           </div>
         )}
-      </Fold>
-
-      <Fold name="Improve MnM">
-        {() => <Improve mode={config.contribute ?? "off"} onMode={(contribute) => save({ contribute })} />}
       </Fold>
       </div>
     </>

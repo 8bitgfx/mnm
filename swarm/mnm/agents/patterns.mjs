@@ -84,6 +84,9 @@ export function retrievePatterns(text, { limit = 6, maxPerDomain = 1, domains } 
   return out;
 }
 
+/** The short menu the Dispatcher picks from: ids of the catalog that somebody who plans, tests or rules can act on. */
+export const METHODS = ["amdahls-law", "bayes-update", "cap-tradeoff", "chestertons-fence", "combinatorial-explosion", "confounding-variable", "distribution-shift", "feedback-loop", "goodhart-system", "impossibility-bound", "leaky-abstraction", "local-minima", "murphys-law", "occams-razor", "pareto-principle", "simpsons-paradox", "value-of-information"];
+
 /** Ways of thinking for those who work, each only where the text shows that it fits: [who, when, what to do]. The Questioner has the whole catalog. */
 const LENSES = [
   ["judge look", /\b(?:flak\w*|intermittent\w*|sometimes|random\w*|nondeterminis\w*|likely|noise)\b/i, "Bayes: how often would you see this if the work were right? Something that also happens then proves little; repeat it before you believe it."],
@@ -93,8 +96,10 @@ const LENSES = [
   ["plan", /\b(?:remov\w+|delet\w+|refactor\w*|simplif\w+|clean ?up|rewrit\w+|legacy)\b/i, "Chesterton's fence: find out why something is there before the plan takes it away."],
   ["plan", /\b(?:score|metrics?|benchmarks?|leaderboard|accuracy)\b/i, "Goodhart: say how the number could rise without the goal getting closer, and make that impossible."],
 ];
-/** The one or two that fit, as an addition to a brief, or "". */
-export const lens = (who, text) => {
-  const xs = LENSES.filter(([w, when]) => w.split(" ").includes(who) && when.test(String(text ?? ""))).slice(0, 2);
-  return xs.length ? `\n\n# Think of this here\n${xs.map(([, , what]) => `- ${what}`).join("\n")}` : "";
+/** The few that fit, as an addition to a brief, or "". `methods`: ids the Dispatcher picked; those go first, and one that the words bring too is said once. */
+export const lens = (who, text, methods = []) => {
+  const picked = methods.map((id) => PATTERNS.find((p) => p.id === id)).filter(Boolean), word = (p) => p.name.split(/['\s]/)[0].replace(/^Bayesian$/, "Bayes");
+  const xs = LENSES.filter(([w, when, what]) => w.split(" ").includes(who) && when.test(String(text ?? "")) && !picked.some((p) => what.split(":")[0].includes(word(p)))).slice(0, picked.length ? 1 : 2);
+  const all = [...picked.map((p) => `${p.name}: ${p.structure} ${p.test}`), ...xs.map(([, , what]) => what)];
+  return all.length ? `\n\n# Think of this here\n${all.map((x) => `- ${x}`).join("\n")}` : "";
 };

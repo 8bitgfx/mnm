@@ -12,6 +12,7 @@ process.env.T3CODE_HOME = path.join(tmp, "t3"); // not the data of the person wh
 process.env.MNM_T3_CACHES = path.join(tmp, "caches");
 process.env.MNM_CHECKS ??= "64"; // stand-in runs are timed without the limit on checks across jobs
 process.env.MNM_PROCESSES ??= "off"; // no stand-in starts any, and each look takes half a second
+process.env.MNM_HARDWARE ??= "4 CPU threads"; // nobody looks for a graphics card in each run
 process.env.MNM_HEADROOM ??= "0"; // and without waiting for free CPU and memory
 process.env.MNM_SLOT_COOLDOWN ??= "0";
 process.env.MNM_T3 = path.join(import.meta.dirname, "fake-cli.mjs"); // so that no test ever reaches the real T3 Code
@@ -80,6 +81,7 @@ export function script(over = {}) {
     reviewer: () => ({ verdict: "PASS", findings: [] }),
     wildcard: () => ({}), ideas: () => ({ ideas: [] }), sherlock: () => ({}), aristotle: () => ({ gaps: [] }),
     work: ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); return { worktree: dir, summary: "add works" }; },
+    change: () => ({}),
     librarian: () => ({ cards: [], page: "" }),
     ...over,
     lead: (c) => { const r = leadFn(c); return r && typeof r.then === "function" ? r.then(attach) : attach(r); },

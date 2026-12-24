@@ -22,7 +22,7 @@ import { computerIn, keepComputers, placeOf as computerPlace, showJob } from "./
 import { allJobs, byDay, chains, find, onTab, tabsOf } from "./src/joblist";
 import { inScope, scopeOf, threadIn, type Scope } from "./src/scope";
 import { restIn } from "./src/host";
-import { about, allows, LEVELS, PARTS, picksNote, providersInfo, SHOWN, shownOf, switchModel, toggleModel } from "./src/options";
+import { about, allows, CONTRIBUTE, LEVELS, PARTS, picksNote, providersInfo, SHOWN, shownOf, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { doingNow } from "./src/Dial";
 import { shorten, tagOf } from "./src/Stage";
@@ -35,7 +35,7 @@ import { isNewEnd, newQuestion, outcomeOf, shouldNotify } from "./src/finish";
 import { burst } from "./src/Party";
 // @ts-expect-error plain JavaScript, without types
 import { crowd } from "./dev/crowd.mjs";
-import { canFix, canSend, sentText, stateOf } from "./src/reports";
+import { canFix, canSend, grouped, headOf, heldLine, NOTED, placeOf as groupOf, stateOf, waitingFor } from "./src/reports";
 import { resolveRunId, useInspectorData, useInspectorUi } from "./src/store";
 import { emptyRoles, isIntro, leave, placeOf, reviewersNow, reviewersPicked, showTour, stepsFor, suggest, usableModels } from "./src/tour";
 import { mates, teamOf, upFront, usedBy, widths } from "./src/mates";
@@ -587,10 +587,39 @@ describe("the panel says what really happens", () => {
 
   it("says what happens to a report with the choice that is on now", () => {
     const r: Report = { id: "r", state: "ready", text: "x", url: null, why: [], stopped: false, print: "p" };
-    assert.deepEqual([stateOf(r, "ask"), stateOf({ ...r, seen: 3 }, "ask"), stateOf({ ...r, minutes: 106 }, "ask"), stateOf({ ...r, diff: "+x" }, "ask"), stateOf(r, "off")], ["Waits for you", "Seen 3 times. Waits for you", "Cost 106 minutes. Waits for you", "Fixed. Read the change, then send it", "Only on this computer"]);
-    assert.deepEqual([canFix({ ...r, fixable: true }, "ask"), canFix({ ...r, fixable: true }, "off"), canFix(r, "ask")], [true, false, false]);
-    assert.deepEqual([canSend(r, "ask"), canSend(r, "off"), canSend({ ...r, stopped: true }, "ask")], [true, false, false]);
-    assert.match(sentText([{ ...r, state: "known" }], "r"), /nothing was sent/);
+    assert.equal(stateOf({ ...r, back: { run: "r1", at: "2026-12-24", commit: "abc" } }, "ask"), "Came back after a fix.");
+    assert.deepEqual([stateOf(r, "ask"), stateOf({ ...r, seen: 3 }, "ask"), stateOf({ ...r, minutes: 106 }, "auto"), stateOf(r, "off")], ["Ready to send", "Seen 3 times.", "Cost 106 minutes.", "Noted"]);
+    assert.match(stateOf({ ...r, diff: "+x" }, "auto"), /only goes with your yes/);
+    assert.match(stateOf({ ...r, why: ["odd"] }, "auto"), /something private/);
+    assert.match(stateOf({ ...r, state: "sent", sentAt: "2026-01-02T10:00:00Z" }, "auto"), /^Sent 2 Jan/);
+    assert.deepEqual([canFix({ ...r, fixable: true }, "ask"), canFix({ ...r, fixable: true }, "off"), canFix(r, "auto")], [true, false, false]);
+    assert.deepEqual([canSend(r, "ask"), canSend(r, "auto"), canSend(r, "off"), canSend({ ...r, stopped: true }, "ask")], [true, true, false, false]);
+  });
+
+  it("puts a problem where it belongs: only a fix and what may be private wait with Auto, all of them with Ask", () => {
+    const r: Report = { id: "r", state: "ready", text: "x", url: null, why: [], stopped: false, print: "p" }, fix = { ...r, diff: "+x" }, odd = { ...r, why: ["odd"] }, no = { ...r, stopped: true, why: ["a file"] }, sent = { ...r, state: "sent" };
+    assert.deepEqual([r, fix, odd, no, sent].map((x) => groupOf(x, "auto")), ["soon", "waits", "waits", "here", "sent"]);
+    assert.deepEqual([r, fix, odd, no, sent].map((x) => groupOf(x, "ask")), ["waits", "waits", "waits", "here", "sent"]);
+    assert.deepEqual([r, fix, odd, no, sent].map((x) => groupOf(x, "off")), ["here", "here", "here", "here", "sent"]);
+    assert.deepEqual(grouped([sent, no, fix], "auto").map((g) => g.name), ["Waits for you", "Sent", "Only on this computer"]);
+    assert.deepEqual([waitingFor({ items: [r, fix, odd] }, "auto"), waitingFor({ items: [r, fix] }, "off"), waitingFor(null, "ask")], [2, 0, 0]);
+  });
+
+  it("gives a problem a short headline without commands, files and ids", () => {
+    assert.equal(headOf("kit find crashed on a folder with very deep nesting"), "MnM's find command crashed on a folder with very deep nesting");
+    assert.equal(headOf("`swarm/mnm/kit/kit.mjs` failed in run 2026-12-15T09-00-00-login (4dae5bc). Then more."), "A file failed in a job");
+    assert.equal(headOf("The panel flickers. It does so while a job is running."), "The panel flickers");
+    assert.ok(headOf("word ".repeat(60)).length <= 91);
+    assert.equal(headOf("The facade broke 3 times"), "The facade broke 3 times");
+  });
+
+  it("says in the same words what Auto, Ask and Off do", () => {
+    assert.deepEqual(CONTRIBUTE.map((c) => c.name), ["Auto", "Ask", "Off"]);
+    assert.match(CONTRIBUTE[0]!.now, /by itself\. You don't have to do anything/);
+    assert.match(NOTED.auto, /sends it by itself/); assert.match(NOTED.ask, /before you say so/); assert.match(NOTED.off, /stays on this computer/);
+    assert.equal(heldLine([]), null);
+    assert.equal(heldLine([{ key: "a", state: "held", text: "" }, { key: "b", state: "came back", text: "" }]), "2 earlier problems were fixed, 1 stayed away since, 1 came back");
+    assert.match(heldLine([{ key: "a", state: "too early", text: "" }])!, /^1 earlier problem was fixed, too early/);
   });
 });
 

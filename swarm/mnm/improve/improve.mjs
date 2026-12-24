@@ -2,7 +2,7 @@
 // It only keeps the list, on this computer, and puts together what says the same. Fixing and sending is up to ../improve.mjs.
 import fs from "node:fs";
 import path from "node:path";
-import { home, MNM } from "../basics/config.mjs";
+import { home, loadConfig, MNM } from "../basics/config.mjs";
 import { jsonLines, readText } from "../basics/files.mjs";
 import { check, clean, known } from "./privacy.mjs";
 import { phrase, stems } from "../basics/words.mjs";
@@ -46,8 +46,17 @@ export function alike(a, b) {
   return both >= 3 ? both / (x.size + y.size - both) >= 0.5 : x.size > 0 && both === x.size && both === y.size;
 }
 
-/** What a later version took care of: [when, what]. Notes from before that which say the same need nobody. Noted again after it, they count. */
+/**
+ * What a later version took care of: [when, what, { key, commit }?]. Notes from before that which say the same need nobody. Noted again after it, they count.
+ * `key`: code can see this problem in a run's log (noticed.mjs), so held.mjs counts whether the fix held. Fixed once more: add a line, the latest counts.
+ */
 const FIXED = [
+  ["2026-12-24T12:44:50Z", "A repair of what the review found was thrown away whole, although it had solved one finding and only another was left.", { key: "lost a repair of what the review found", commit: "4dae5bc" }],
+  ["2026-12-24T12:44:50Z", "A repair of failed checks was thrown away whole, although it had solved a part of them and only the rest was left.", { key: "lost a repair of failed checks", commit: "4dae5bc" }],
+  ["2026-12-24T12:44:50Z", "The hidden tests were sent back because they quote no promise, which their author could not see before handing them in.", { key: "tests without a promise", commit: "4dae5bc" }],
+  ["2026-12-17T06:08:30Z", "The Lead could not say that a thing is there already, so a plan without anything to build failed.", { commit: "fa2f502" }],
+  ["2026-12-16T18:36:23Z", "A worker received a \"Nothing was changed\" rejection right after its commit was already merged into the branch. A second check rejects the empty diff of finished work.", { commit: "9c5f733" }],
+  ["2026-12-16T09:12:38Z", "A large question ended with no answer because the Lead was stopped after thirty minutes in one turn. All work was lost and nothing was saved, instead of handing over the draft and findings so far.", { commit: "3210e21" }],
   ["2026-12-23T18:10:00Z", "kit run makes all workers wait in one line behind a single long check, so a quick check stalls for 10 minutes in the queue behind long runs. Separate slots for short and long checks."],
   ["2026-12-23T18:10:00Z", "kit run held 11 workers behind 1 slot because free memory stayed under a quarter of total memory while Docker ran. The free RAM headroom serialized workers to 1 slot."],
   ["2026-12-20T18:00:00Z", "ask --help started a real run with --help as the question; stop and status said that no run starts with it."],
@@ -59,6 +68,9 @@ const FIXED = [
   ["2026-12-18T18:00:00Z", "The Judge said in its text that two hidden tests were wrong, but left its list of wrongTests empty, so they were never dropped and every later check failed on them."],
 ];
 
+/** The fixes that code can check, the latest for each problem: [{ key, at, commit, text }]. */
+export const fixes = () => [...FIXED.reduce((m, [at, text, { key, commit } = {}]) => (key && !(m.get(key)?.at >= at) ? m.set(key, { key, at, commit, text }) : m), new Map()).values()];
+
 /** How much alike texts are by their rare words, 0 to 1. Coarser than `alike`: good enough to show two notes as one, not to throw one away. */
 function likeness(texts) {
   const bags = texts.map((t) => new Set(phrase(t))), held = new Map();
@@ -68,11 +80,14 @@ function likeness(texts) {
 }
 const SAME = 0.15;
 
-/** The open notes, those about one problem together: [[the one that speaks for them, ...others]]. Without what was fixed since. */
+/** The open notes, those about one problem together: [[the one that speaks for them, ...others]]. Without what was fixed since. What code sees is open again
+ *  only when a run that had the fix shows it (`back`, held.mjs): a run of an older version may end long after. */
 export function groups(items) {
   const open = items.filter((i) => ["new", "fixing", "ready"].includes(i.state) && i.kind !== "rethink" && i.text);
   const like = likeness([...open.map((i) => [i.text, i.expected].filter(Boolean).join(". ")), ...FIXED.map(([, t]) => t)]);
-  const done = (i, n) => !i.fix && i.by !== "user" && FIXED.some(([at], f) => (i.last ?? i.at) < at && like(n, open.length + f) >= SAME);
+  const sure = fixes();
+  const done = (i, n) => { const f = i.key && sure.find((x) => x.key === i.key); return f ? !i.fix && i.back?.at !== f.at : old(i, n); };
+  const old = (i, n) => !i.fix && i.by !== "user" && FIXED.some(([at], f) => (i.last ?? i.at) < at && like(n, open.length + f) >= SAME);
   const left = open.map((i, n) => ({ i, n })).filter(({ i, n }) => !done(i, n)), out = [];
   while (left.length) {
     const g = [left.shift()];
@@ -111,8 +126,9 @@ export async function note(n) {
   return { id, again: false, odd };
 }
 
+const SENT = { auto: "What passes the privacy check goes to MnM's private repo by itself. The rest waits for the user.", ask: "It stays on this computer until the user sends it.", off: "It stays on this computer." };
 /** What whoever wrote it down gets to read. */
-export const noted = ({ id, again, odd }) => `NOTED ${id}${again ? " (it was on the list already)" : ""}. It stays on this computer until the user sends it.${
+export const noted = ({ id, again, odd }) => `NOTED ${id}${again ? " (it was on the list already)" : ""}. ${SENT[loadConfig().contribute] ?? SENT.ask}${
   odd.length ? `\nIt is hard to send like this: ${odd.join("; ")}. Say it once more in plain words about MnM only, and that version is kept.` : ""}`;
 
 /** Reads `"<what>" --did "<...>" --expected "<...>" --wish --user`. */

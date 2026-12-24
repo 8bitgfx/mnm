@@ -22,7 +22,32 @@ const TOOLS = [
     use: "secretlint <files>: passwords and keys left in files" },
 ];
 
+/** What MnM's own code imports. Agents don't start these, so they aren't in the list of tools. `sums`: what npm has to have downloaded, or it isn't used. */
+export const LIBRARIES = [
+  { name: "fast-check", sums: {
+    "fast-check@5.0.1": "sha512-QhqzI5HwDBlYie0+RelgFvb/M8vadSaq23nAGsVU8KDYrVAog+2xMJ7OOLLhQEsCR4hjQ+UMSNMXaBBnKjZ7fA==",
+    "pure-rand@8.4.2": "sha512-vvuOGgcuPJAirlHvuQw1TrOiw7ptaIXXmIbNuiNOY6lNGJJH49PQ1Kj4nd783nPdQhQdicgOjVI2yI/9BD6/Ng==",
+  } },
+];
+
 const dir = () => path.join(home(), "tools");
+/** Its folder, or "" while it isn't here in this version and with these sums. */
+export function library(name) {
+  const l = LIBRARIES.find((x) => x.name === name), at = path.join(dir(), "lib", name), lock = readJson(path.join(at, "package-lock.json"))?.packages ?? {};
+  const whole = Object.entries(l.sums).every(([spec, sum]) => { const [n, version] = spec.split("@"), p = lock[`node_modules/${n}`]; return p?.version === version && p.integrity === sum && fs.existsSync(path.join(at, "node_modules", n, "package.json")); });
+  return whole ? path.join(at, "node_modules", name) : "";
+}
+/** Downloads what isn't here yet. Returns the names of those that didn't come. */
+export async function getLibraries() {
+  for (const { name, sums } of LIBRARIES.filter((l) => !library(l.name))) {
+    const at = path.join(dir(), "lib", name);
+    fs.rmSync(at, { recursive: true, force: true, maxRetries: 3 });
+    fs.mkdirSync(at, { recursive: true });
+    fs.writeFileSync(path.join(at, "package.json"), '{ "private": true }\n');
+    await sh(`npm install --save-exact --ignore-scripts --no-audit --no-fund ${Object.keys(sums).join(" ")}`, at, { timeout: 600000 });
+  }
+  return LIBRARIES.map((l) => l.name).filter((n) => !library(n));
+}
 const listFile = () => path.join(dir(), "ready.json");
 /** [{ name, use, run: [program, ...first arguments] }] for the tools that ran here. */
 export const ready = () => readJson(listFile())?.tools ?? [];
@@ -64,6 +89,8 @@ export async function getTools() {
     for (const f of ["node_modules", "package-lock.json"]) fs.rmSync(path.join(dir(), f), { recursive: true, force: true, maxRetries: 3 });
     out = await download();
   }
+  out = { ...out, missing: [...out.missing.filter((n) => !LIBRARIES.some((l) => l.name === n)), ...await getLibraries()] };
+  fs.writeFileSync(listFile(), JSON.stringify(out, null, 2)); // the doctor reads it
   const extras = await ensureExtras().catch(() => null);
   return extras ? { ...out, extras } : out;
 }
@@ -71,7 +98,7 @@ export async function getTools() {
 async function download() {
   const print = TOOLS.map((t) => t.npm ?? t.pip).join(" ");
   const old = readJson(listFile());
-  if (old?.print === print && !old.missing.length) return old;
+  if (old?.print === print && TOOLS.every((t) => old.tools.some((x) => x.name === t.name))) return old;
   fs.mkdirSync(dir(), { recursive: true });
   if (!fs.existsSync(path.join(dir(), "package.json"))) fs.writeFileSync(path.join(dir(), "package.json"), '{ "private": true }\n');
   const opts = { timeout: 600000 }, py = path.join(dir(), "py");

@@ -4,6 +4,7 @@
 // CROWD=25 STAGE=build|late|over is a run with that many AIs. PORT=0 takes any free port.
 // REPORT=off|late: no Show & Tell report, or the final one only comes while the one so far is read.
 // VERSION: current (the default), newer, unknown or mixed is what Settings finds. REFUSE="text" refuses every new job with that text.
+// CONTRIBUTE=ask|off: what happens with problems in MnM itself (auto is the default). PROBLEMS=none: there are none. BLOCKED=1: GitHub isn't signed in.
 // MNM_WAITING=1: an update left a new panel waiting.
 import fs from "node:fs";
 import http from "node:http";
@@ -122,10 +123,24 @@ const fresh = !!process.env.FRESH, began = Date.now(), set = new Set();
 let scoresKey = false;
 const events = process.env.CROWD ? crowd(Number(process.env.CROWD), process.env.STAGE) : fresh ? [] : process.env.SCENE === "asking" ? [...planMode.slice(0, 5), { at: t(62), type: "thinking", who: "Lead", model: O, step: "answer 1" }] : process.env.SCENE === "deciding" ? planMode : process.env.SCENE === "decided" ? [...planMode, ...decided] : process.env.SCENE === "failed" ? [...planMode.slice(0, 5), { at: t(70), type: "end", ok: false, outcome: "failed", branch: "", summary: "No answer: Claude and Codex both stopped halfway, and nobody else may lead." }] : script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
 // The real defaults, with lists that fit the models above.
+const problem = (id, text, more = {}) => ({ id, state: "ready", text, url: null, why: [], stopped: false, title: `[from MnM] ${text}`, body: `**What happened:** ${text}\n\nMnM 0.3.21, win32, Node 22`, print: id, ...more });
+const problems = {
+  blocked: process.env.BLOCKED ? "Sending needs GitHub's own tool, signed in: install it from https://cli.github.com, then run gh auth login." : null,
+  items: process.env.PROBLEMS === "none" ? [] : [
+    problem("r1", "kit find crashed on a folder with very deep nesting", { diff: "+export const one = 2;" }),
+    problem("r2", "The panel stopped for Globotron while a job was running", { why: ['MnM doesn\'t know the word "globotron"'], seen: 2 }),
+    problem("r3", "A run lost all its work when one turn took too long. The Lead was stopped after thirty minutes, and nothing it had by then was kept.", { seen: 3, minutes: 106, also: ["A large question ended with no answer at all"], fixable: true }),
+    problem("r4", "Repairs of the joined work went in circles", { state: "sent", url: "https://github.com", sentAt: t(-90000) }),
+    problem("r5", "The Checker ended without an answer", { state: "known", url: "https://github.com" }),
+    problem("r6", "kit map failed on pricing_rules.py", { stopped: true, why: ["it names a file of a project"] }),
+  ],
+  held: [{ key: "a", state: "held", text: "A repair of failed checks was thrown away whole, although it had solved a part of them." }, { key: "b", state: "too early", text: "The hidden tests were sent back because they quote no promise." }],
+  learned: { using: ["judge"], did: [{ at: t(-200000), text: "The Judge works with better instructions.", more: "They got 2 of your earlier cases right that the old ones got wrong, and lost none. That was confirmed on cases kept apart for it. Only on this computer. If they do worse later, the old ones come back by themselves. Off brings them back now." }] },
+};
 let config = merge(DEFAULTS, {
   roles: { council: ["claude-opus-*", "gemini-*"], reviewer: ["claude-opus-*", "gemini-*"], manager: ["claude-sonnet-*", "gemini-*"], worker: ["*deepseek*", "*kimi*", "claude-sonnet-*", "gpt-*"] },
   providers: fresh ? {} : { codex: true },
-  ...(process.env.CONTRIBUTE && { contribute: "off" }),
+  ...(process.env.CONTRIBUTE && { contribute: process.env.CONTRIBUTE }),
 });
 // Show & Tell: a build has a report so far and, once done, the final one; a decided question has a final one. REPORT=off: none. REPORT=late: the final one comes 5 s after the page asks for a report.
 const DIR = `C:\\Users\\you\\.mnm\\runs\\${RUN}\\`;
@@ -221,7 +236,8 @@ http.createServer((req, res) => {
     }
     if (p === "/api/share") return json(req.method === "PUT" ? (sharing = { ...sharing, on: data.on }) : sharing);
     if (p === "/api/pick-folder") return json({ path: "C:\\code\\picked" });
-    // MNM_WAITING=1: a new panel waits, as after an update. It "goes in" once; the dock in T3 Code asks for that at a pause.
+    // CONTRIBUTE=ask|off: what happens with problems in MnM itself (auto is the default). PROBLEMS=none: there are none. BLOCKED=1: GitHub isn't signed in.
+// MNM_WAITING=1: a new panel waits, as after an update. It "goes in" once; the dock in T3 Code asks for that at a pause.
     if (p === "/api/health") return json({ ok: true, version: "fixture", news: process.env.MNM_NEWS ?? (waiting ? "MnM was updated. The new panel comes in by itself as soon as you pause, without a restart." : null), waiting });
     if (p === "/api/update/show") { const shown = waiting; waiting = false; console.log("update/show", shown); return json({ shown }); }
     if (p === "/api/runs" && req.method === "GET") return json(events.length ? [summary()] : []);
@@ -238,7 +254,11 @@ http.createServer((req, res) => {
     }
     if (p === `/api/runs/${RUN}/explain`) { setTimeout(() => push({ ...simple, at: new Date().toISOString() }), 2500); return json({ ok: true }, 202); }
     if (p === "/api/models" || p === "/api/models/refresh") return json({ ...models(), scoresAt: { aa: Date.now() } });
-    if (p.startsWith("/api/improve")) return json({ items: [{ id: "r1", state: "ready", text: "kit find crashed on a folder with very deep nesting", url: null, why: [], stopped: false, title: "[from MnM] kit find crashed", body: "**What happened:** kit find crashed on a folder with very deep nesting", diff: "+export const one = 2;", print: "x" }, { id: "r2", state: "ready", text: "A run lost all its work when one turn took too long", url: null, why: [], stopped: false, title: "[from MnM] A run lost all its work", body: "**What happened:** A run lost all its work when one turn took too long", print: "y", seen: 2, also: ["A large question ended with no answer at all"], fixable: true }] });
+    if (p.startsWith("/api/improve")) {
+      if (p.endsWith("/send") || p.endsWith("/drop")) problems.items = problems.items.flatMap((r) => (r.id !== data.id ? [r] : p.endsWith("/drop") ? [] : [{ ...r, state: "sent", sentAt: new Date().toISOString(), url: "https://github.com" }]));
+      if (p === "/api/improve" && req.method === "POST") problems.items = [{ id: `r${Date.now()}`, state: "new", text: data.text, url: null, why: [], stopped: false }, ...problems.items];
+      return json(problems);
+    }
     if (p === "/api/config" && req.method === "GET") return json(config);
     if (p === "/api/config") {
       for (const k of [...Object.keys(data), ...Object.keys(data.roles ?? {}).map((r) => `roles.${r}`)]) set.add(k);
