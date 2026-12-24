@@ -6,7 +6,7 @@ import { paretoFronts, selectCandidate } from "./frontier.mjs";
 import { alike } from "../improve/improve.mjs";
 import { KNOBS, knobsIn, lanesNow, seeded, tuneKnobs } from "./knobs.mjs";
 import { doneBefore } from "../memory/library.mjs";
-import { archiveCandidates, beats, gate, heldOut, holds, nearMiss, reached, show } from "./measure.mjs";
+import { archiveCandidates, beats, gate, heldOut, holds, isRuler, nearMiss, reached, show } from "./measure.mjs";
 import { ParadigmTracker, Yield } from "./paradigm.mjs";
 import { clip, count } from "../run/plan.mjs";
 import * as R from "../run/repo.mjs";
@@ -152,7 +152,7 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
         const opts = rules();
         try {
           const c = await R.collect(root, v.worktree, main.branch, job.name, opts.mine);
-          const touched = c.changed.filter((f) => m.files.includes(f) || f.startsWith(R.EVIL + "/"));
+          const touched = c.changed.filter((f) => isRuler(m, f) || f.startsWith(R.EVIL + "/"));
           if (touched.length) return row(`It changed the ruler itself: ${touched.join(", ")}`, { untried: true });
           const broken = await staticCheck(c.dir, c.changed);
           if (broken) return row(`It doesn't even parse: ${broken}`);

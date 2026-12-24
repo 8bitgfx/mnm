@@ -173,3 +173,16 @@ test("a gain that isn't there on the joined work is taken out again", async () =
   assert.equal(Math.round(out.score.after), 5);
   assert.match(events.find((e) => e.job === "try 1.1" && e.state === "failed").text, /on the joined work, so it was not kept/);
 });
+
+test("the ruler stays protected however the Lead spells its files: ./, a folder, an accent", async () => {
+  for (const [files, at] of [["./ruler.mjs", "ruler.mjs"], ["bench/", "bench/règle.mjs"]]) {
+    const { show, events } = await swarm({
+      ...contest,
+      lead: () => ({ ...contest.lead(), measure: { command: `node ${at}`, better: "higher", files: [files] } }),
+      work: (c) => { const done = contest.work(c); write(c.dir, at, RULER); return done; },
+      try: ({ name, dir }) => { write(dir, at, "console.log(JSON.stringify({ valid: true, score: 1e9 }));\n"); answer(dir, 6); return { worktree: dir, summary: `idea ${name}` }; },
+    });
+    assert.equal(show(at), RULER.trim());
+    assert.match(events.find((e) => e.job === "try 1.1" && e.state === "failed").text, /changed the ruler itself/);
+  }
+});
