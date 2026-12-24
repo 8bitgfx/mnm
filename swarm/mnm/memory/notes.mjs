@@ -143,7 +143,7 @@ function twins() {
   return {
     of(n) {
       const text = bare(n.text), hard = MEASURED.has(n.kind);
-      const me = { hard, words: words(text), figures: figuresIn(text), denies: hard && denies(text), job: n.kind === "deadend" || n.test?.check ? n.text.split(": ")[0] : "" }, hits = new Map();
+      const me = { hard, words: words(text), figures: figuresIn(text), denies: denies(text), job: n.kind === "deadend" || n.test?.check ? n.text.split(": ")[0] : "" }, hits = new Map();
       for (const w of me.words) for (const id of having.get(`${n.kind} ${w}`) ?? []) hits.set(id, (hits.get(id) ?? 0) + 1);
       let twin = null, top = 0;
       for (const [id, many] of hits) if (many > 3) { const fit = sameLesson(by.get(id), me); if (fit > top) { twin = id; top = fit; } }
