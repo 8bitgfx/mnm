@@ -166,7 +166,10 @@ function parseArgs(args) {
 }
 
 const cmd = process.argv[2];
-if (cmd === "update") process.exitCode = swarm(["update", ...process.argv.slice(3)]) ? 0 : 1;
+// Any other option still means setup, so that an old install command keeps working. These two ask for no change at all.
+if (cmd === "--version" || cmd === "-v") console.log(readJson(new URL("../package.json", import.meta.url)).version);
+else if (cmd === "--dry-run") { console.error(`Setup has no dry run, so nothing was changed. To set up: ${CLI}`); process.exitCode = 2; }
+else if (cmd === "update") process.exitCode = swarm(["update", ...process.argv.slice(3)]) ? 0 : 1;
 else if (cmd === "swarm") await import("../swarm/cli.mjs");
 else if (cmd === "uninstall" && !process.argv.slice(3).some((a) => ["-h", "--help"].includes(a))) cmdUninstall(parseArgs(process.argv.slice(3)));
 else if (cmd === "doctor") {
