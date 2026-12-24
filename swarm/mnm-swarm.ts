@@ -1492,7 +1492,10 @@ const swarm = Effect.fn(function* (payload, run) {
         checks(`confirm${tag}`, B.confirm({ findings: seen, branch: main.branch }), Shape.Verdicts, { timeout: "15 minutes" }),
       ], { concurrency: 2 });
       g = first.ok ? first : yield* passing(`final${tag}`, first);
-      if (!c.value) unproven.push("The Checker did not confirm that the problems are fixed.");
+      if (!c.value) {
+        unproven.push("The Checker did not confirm that the problems are fixed.");
+        break; // no word isn't "fixed": they all stay open, and nobody says what to fix again
+      }
       const still = (c.value?.verdicts ?? []).filter((v) => v.real && seen[v.n - 1]).map((v) => ({ ...seen[v.n - 1], proof: v.reason }));
       given.push(...still.filter((x) => hopeless.includes(place(x))));
       found = still.filter((x) => !hopeless.includes(place(x)));

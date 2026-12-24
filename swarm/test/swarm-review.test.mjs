@@ -197,3 +197,19 @@ test("in a large job the final review is a fresh reader's, not the one who wrote
     assert.equal(look.thread !== tests.thread, size === "large", size);
   }
 });
+
+test("a finding that nobody could confirm as fixed stays open", async () => {
+  let asked = 0;
+  const { out, names } = await swarm({
+    reviewer: () => (asked++ ? { verdict: "PASS", findings: [] } : { verdict: "FIX", findings: [{ file: "src/add.js", line: 1, problem: "adds wrongly", proof: "add(1, 1)" }] }),
+    work: ({ name, dir }) => {
+      write(dir, "src/add.js", `export const add = (a, b) => a + b;${name.startsWith("fix review") ? " // tried" : ""}\n`);
+      return { worktree: dir, summary: "add works" };
+    },
+    confirm: () => { throw new Error("the provider is down"); },
+  });
+  assert.equal(out.ok, false, JSON.stringify(out));
+  assert.equal(out.openFindings.length, 1);
+  assert.match(out.unproven.join(), /did not confirm that the problems are fixed/);
+  assert.deepEqual(names.filter((n) => /^(fix review 2|confirm)/.test(n)), ["confirm"], "nothing is known to be wrong still, so no second round of fixes");
+});
