@@ -2,7 +2,7 @@
 // Nothing it returns holds a goal, code or folder: only counts, times and model names.
 import fs from "node:fs";
 import path from "node:path";
-import { home } from "../basics/config.mjs";
+import { home, MNM } from "../basics/config.mjs";
 import { jsonLines, readText } from "../basics/files.mjs";
 import { wilsonBounds } from "../models/router.mjs";
 import { asleep, tookOf } from "../run/runs.mjs";
@@ -455,7 +455,7 @@ const short = (n) => (n < 1000 ? String(n) : n < 999500 ? `${Math.round(n / 1000
 
 /** The report in plain words: the answer first, then the detail. `tokens`: what tokensByRole found. */
 export function formatReport(report, tokens = null) {
-  if (!report.totalRuns) return "No runs to look at yet. Start one with: mnm swarm build \"<goal>\" or ask \"<question>\".";
+  if (!report.totalRuns) return `No runs to look at yet. Start one with: ${MNM} build "<goal>" or ${MNM} ask "<question>".`;
   const { waste, byMode } = report, stopped = report.finishedRuns - report.counted, going = report.totalRuns - report.finishedRuns;
   const lines = [
     `${report.worked} of ${many(report.counted, "run")} worked.${stopped ? ` ${stopped} more stopped by hand.` : ""}${going ? ` ${going} never ended or still going.` : ""}`,
