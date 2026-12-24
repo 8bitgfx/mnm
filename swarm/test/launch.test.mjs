@@ -101,6 +101,11 @@ test("--option=value is the option, not part of the question, and an unknown one
   for (const r of [free, size, odd]) { assert.equal(r.status, 1); assert.doesNotMatch(r.stdout, /STARTED/); }
 });
 
+test("models takes its options in both forms too", () => {
+  const r = cli("models", "--for=hard", "--smart=5", "--focus=coding");
+  assert.equal(r.status, 0, r.stderr);
+});
+
 test("wait takes the start of a run's id at once, as status and result do", () => {
   const id = "feedc0ffee12";
   for (const e of [{ type: "start", runId: "x", goal: "g" }, { type: "end", ok: true, result: "done" }]) note(id, e);
