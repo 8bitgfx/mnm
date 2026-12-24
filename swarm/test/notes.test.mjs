@@ -122,3 +122,10 @@ test("knowledge dependency graph flags transitive dependents when an upstream pr
   forget(p, rootId, "Removed bogus finding");
   assert.ok(weakenedMap(p).get(leafId).includes("forgotten"));
 });
+
+test("a warning that says the opposite is another one, not the first one seen again", () => {
+  const p = project(), say = (text, run) => write(p, { kind: "gotcha", text, files: ["a.ts"], by: "worker", run });
+  say("The export job needs the cache folder cleared before it starts", "r1");
+  say("The export job does not need the cache folder cleared before it starts", "r2");
+  assert.deepEqual(all(p).filter((n) => n.kind === "gotcha").map((n) => n.seen), [1, 1]);
+});

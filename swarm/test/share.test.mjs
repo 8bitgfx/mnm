@@ -210,3 +210,29 @@ test("the panel's switch", async (t) => {
   assert.equal((await get(path.join(dir, "nowhere"))).status, 400);
   assert.equal((await (await put({ project: dir, on: false })).json()).on, false);
 });
+
+test("a long notebook shared at once is read in full by a friend", async () => {
+  const { me, friend, as, commit, pull, push } = two();
+  await as(me, async (r) => {
+    put(r, { ".gitignore": `${FOLDER}/\n` }); // git ignores the folder, so the notes wait
+    for (let i = 0; i < 1800; i++) jot(r, `Module ${i} ${"needs its own fixture folder ".repeat(10)}`, { why: "the loader caches by folder name ".repeat(8), run: `r${i}` });
+    assert.equal(share(r), 0);
+    fs.rmSync(path.join(r, ".gitignore"));
+    share(r);
+    assert.equal(sharing(r).there, 1800);
+    assert.equal(share(r), 0, "nothing is written a second time");
+  });
+  commit(me); push(me); pull(friend);
+  as(friend, (r) => assert.equal(all(r).filter((x) => x.kind === "gotcha").length, 1800));
+});
+
+test("a lesson that turned out the other way reaches the friend with its new verdict", async () => {
+  const { me, friend, as, commit, pull, push } = two();
+  const text = "Caching the schema between requests halves the load time";
+  const found = (r, end, run) => write(r, { kind: "experiment", text, end, run, by: "a helper", proven: true });
+  as(me, (r) => { found(r, "failed", "r1"); share(r); });
+  await new Promise((go) => setTimeout(go, 5));
+  as(me, (r) => { found(r, "works", "r2"); assert.equal(share(r), 1); assert.equal(share(r), 0); });
+  commit(me); push(me); pull(friend);
+  as(friend, (r) => assert.equal(all(r).find((x) => x.text === text).end, "works"));
+});

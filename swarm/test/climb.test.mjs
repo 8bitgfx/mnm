@@ -41,6 +41,16 @@ test("a candidate dies at the cheapest stage, and only one that may win is measu
   assert.equal((await gate(winner, m, best)).samples.length, 2); assert.equal(ran(winner).length, 4);
 });
 
+test("tuning numbers never measures the held-out cases, also with a ruler that runs them when nobody names any", async () => {
+  const d = folder({}), kn = { step: { value: 1, min: 0, max: 9, int: true } };
+  fs.writeFileSync(path.join(d, KNOBS), JSON.stringify(kn));
+  fs.writeFileSync(path.join(d, "r.mjs"), `import fs from "node:fs"; const k = JSON.parse(fs.readFileSync("${KNOBS}")).step.value, names = (process.env.MNM_CASES ?? "a,b,h1").split(",");
+fs.appendFileSync("ran.txt", names + "\\n"); console.log(JSON.stringify({ valid: true, score: k, cases: Object.fromEntries(names.map((c) => [c, k])) }));`);
+  const t = await tuneKnobs(d, { ...m, cases: ["a", "b"] }, { ms: 20000 });
+  assert.equal(t.to.step, 9);
+  assert.deepEqual(ran(d).filter((x) => x.includes("h1")), []);
+});
+
 test("a ruler with only a command and a direction works, and one better on the shown cases alone doesn't hold", async () => {
   const plain = { command: "node r.mjs", better: "lower", files: [] }, d = folder({ a: 4, b: 2 });
   assert.equal((await gate(d, plain)).score, 3); assert.deepEqual([...new Set(ran(d))], ["all"]);
@@ -106,4 +116,16 @@ test("repeating stops as soon as it is clear, and code that doesn't parse is see
   const d = tempDir("mnm-static-");
   fs.writeFileSync(path.join(d, "ok.mjs"), "export const a = 1;\n"); fs.writeFileSync(path.join(d, "bad.mjs"), "const = 1;\n");
   assert.equal(await staticCheck(d, ["ok.mjs", "gone.mjs", "a.txt"]), ""); assert.match(await staticCheck(d, ["ok.mjs", "bad.mjs"]), /SyntaxError/);
+});
+
+test("held-out cases that can't get better only have to get no worse", () => {
+  const up = { command: "node r.mjs", better: "higher", files: [], held: ["h1", "h2"] };
+  const at = (score, gaps) => ({ valid: true, score, spread: 0, samples: [score], ...(gaps && { gaps }) }), full = { held: at(5, { h1: 0, h2: 0 }) };
+  assert.equal(holds(up, full, { held: at(5) }), true, "as good as they can be, and still so");
+  assert.equal(holds(up, full, { held: at(4) }), false);
+  assert.equal(holds(up, full, { held: { valid: false, score: null } }), false);
+  assert.equal(holds({ ...up, better: "lower" }, full, { held: at(6) }), false);
+  assert.equal(holds(up, { held: at(5, { h1: 0, h2: 0.4 }) }, { held: at(5) }), false, "one of them had room");
+  assert.equal(holds(up, { held: at(5, { h1: 0 }) }, { held: at(5) }), false, "nothing is known of the other");
+  assert.equal(holds(up, { held: at(5) }, { held: at(5) }), false);
 });

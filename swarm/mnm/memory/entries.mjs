@@ -54,10 +54,11 @@ export const deadend = ({ label, problem, failing, by, files }) => ({
  * One attempt to beat a score, whatever came of it: what won, what lost and what the ruler refused weigh the same for the next one.
  * idea: what was tried. ruler: { command, better }. best: the score before it, score: its own ({ valid, score, spread, samples } of measure.mjs, or null when it was
  * never measured, then `problem` says why). won: it is the best now. near: it came close.
+ * fitted: it scored higher on the cases it saw and no better on the others, so it counts as failed.
  */
-export const attempt = ({ idea, angle, ruler, best, score: s, won = false, near = false, problem = "", head, files = [] }) => {
+export const attempt = ({ idea, angle, ruler, best, score: s, won = false, near = false, fitted = false, problem = "", head, files = [] }) => {
   const at = (x) => (x?.valid ? String(Number(x.score.toPrecision(6))) : "nothing valid"), measured = !!s?.valid, spread = measured ? s.spread ?? 0 : null;
-  const number = measured ? `Scored ${at(s)}, the best was ${at(best)} (${ruler.better} is better${spread ? `, spread ${Number(spread.toPrecision(3))}` : ""}).` : `Not counted: ${short(s?.note || problem, 220)}`;
+  const number = measured ? `Scored ${at(s)}, the best was ${at(best)} (${ruler.better} is better${spread ? `, spread ${Number(spread.toPrecision(3))}` : ""}).${fitted ? " Better only on the cases it could see: on the others it was no better." : ""}` : `Not counted: ${short(s?.note || problem, 220)}`;
   return {
     kind: "experiment", text: idea || angle, why: number, end: won ? "works" : near ? "less" : "failed", by: "the ruler", proven: true, files,
     test: { command: ruler.command, better: ruler.better, before: best?.valid ? best.score : null, after: measured ? s.score : null, spread, commit: head },
