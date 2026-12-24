@@ -250,17 +250,14 @@ test("the command: a wrong file or option costs nothing, and a claim gets a verd
   });
 });
 
-test("--models that matches nothing says so, and doesn't send the user to sign in", () => withHome({}, async () => {
-  const bin = folder({ claude: "#!/bin/sh\n" });
-  fs.chmodSync(path.join(bin, "claude"), 0o755);
-  const before = { PATH: process.env.PATH, MNM_T3_CACHES: process.env.MNM_T3_CACHES };
-  process.env.PATH = bin;
-  process.env.MNM_T3_CACHES = folder({ "claudeAgent.json": { enabled: true, models: [{ slug: "claude-sonnet-5-5" }] } });
+test("--models that matches nothing says so, and doesn't send the user to sign in", () => withHome({}, () => withPath(program("claude", ""), async () => {
+  const had = process.env.MNM_T3_CACHES;
+  process.env.MNM_T3_CACHES = folder({ "claudeAgent.json": JSON.stringify({ enabled: true, models: [{ slug: "claude-sonnet-5-5" }] }) });
   try {
     await assert.rejects(crew({ ...DEFAULTS, only: ["sonet"] }), /none of your models matches "sonet".*claude-sonnet-5-5/);
     await assert.rejects(crew({ ...DEFAULTS, off: ["claude-*"] }), /switched off/);
-  } finally { for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
-}));
+  } finally { if (had === undefined) delete process.env.MNM_T3_CACHES; else process.env.MNM_T3_CACHES = had; }
+})));
 
 test("an empty claim is not sent to a model", () => withHome({}, async () => {
   for (const claim of ["", "  "]) await assert.rejects(run({ claims: [{ claim, paths: [] }], paths: [], root: folder({}), diff: null, notes: "", config: DEFAULTS }), /Say what to check/);
