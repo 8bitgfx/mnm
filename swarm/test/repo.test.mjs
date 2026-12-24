@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { git, repo, tmp } from "./repos.mjs";
 
 process.env.MNM_HOME = path.join(tmp, "home");
-const { branch, collect, inspect, mergeInto } = await import("../mnm/run/repo.mjs");
+const { blobs, branch, collect, inspect, mergeInto } = await import("../mnm/run/repo.mjs");
 const { git: ours } = await import("../mnm/basics/shell.mjs");
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -92,4 +92,11 @@ test("a test that only runs itself is caught, whatever the user's own git settin
     const r = await worked({ "a.test.js": "test.only('a', () => {});\n" }, config);
     assert.match(r.problem, /skips or isolates tests/, config.join("="));
   }
+});
+
+test("files with accents in their names keep their names, so a changed hidden test is still noticed", async () => {
+  const r = await worked({ "tests/evil/café.test.js": "1\n" });
+  assert.deepEqual(r.changed, ["tests/evil/café.test.js"]);
+  assert.match(r.problem, /hidden tests/);
+  assert.deepEqual(Object.keys(await blobs(repo({ "müller/é à.js": "1" }))), ["müller/é à.js"]);
 });
