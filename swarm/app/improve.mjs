@@ -230,9 +230,9 @@ async function openPull(i, who, { title, body }, w) {
     if (!ours) throw new Error("GitHub made no copy of MnM to send the change from");
     fork = f.full_name;
   }
-  // A new copy on GitHub takes a moment.
+  // A new copy on GitHub takes a moment. The + is for a second try, when the change got there but the pull request didn't: that commit has another time, and git refuses it without one. Nobody else writes to this branch before there is a pull request.
   for (let n = 0; ; n++) {
-    try { await w.push(dir, fork, `${commit}:refs/heads/${branch}`); break; } catch (e) { if (n >= 4) throw e; }
+    try { await w.push(dir, fork, `+${commit}:refs/heads/${branch}`); break; } catch (e) { if (n >= 4) throw e; }
     await new Promise((r) => setTimeout(r, w.pause));
   }
   return api(w, `repos/${REPO}/pulls`, { title, body, head: `${who.login}:${branch}`, base: "main", maintainer_can_modify: true });
