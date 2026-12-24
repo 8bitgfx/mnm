@@ -25,6 +25,8 @@ test("a provider that says its limit is reached is skipped for an hour", () => w
   const p = (instanceId) => ({ enabled: true, status: "ready", instanceId, models: [{ slug: "m" }] });
   const d = folder({ "a.json": p("a"), "b.json": p("b") });
   assert.ok(isLimit("429 Too Many Requests") && isLimit("You've hit your usage limit") && !isLimit("The tests failed on line 4290"));
+  for (const place of ["    at run (src/app.js:429:3)", "tests/test_a.py:429: AssertionError", "error on line 429"]) assert.ok(!isLimit(place), `${place}: a place in a file is no limit, and must not pause a provider`);
+  for (const said of ["API Error: 429", '{"status":429,"error":"slow down"}', "HTTP/1.1 429"]) assert.ok(isLimit(said), said);
   pause("a:m", { now: NOW });
   assert.deepEqual(readModels({ dir: d, now: NOW + 60000 }).map((m) => m.id), ["b:m"]);
   assert.equal(readModels({ dir: d, now: NOW + 3600001 }).length, 2);

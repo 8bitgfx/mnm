@@ -71,7 +71,7 @@ export function quotaFor(limits, model, now = Date.now()) {
 
 const LIMIT = [
   /\b(hit|reached) your (?:(?!context|output|input|tokens?\b|turns?\b|retry|window)[\w-]+ ){0,3}limit\b/i, // not one of a single answer, such as its context. Claude: "You've hit your weekly limit", "... your 5-hour limit", "... your Fable limit"
-  /usage[ _-]?limit|rate[ _-]?limit|too many requests|\b429\b/i,
+  /usage[ _-]?limit|rate[ _-]?limit|too many requests|(?<!\.\w{1,5}:|\bline )\b429\b(?!:\d)/i, // 429 as an answer of a server, not as a place in a file (app.js:429:3)
   /quota (exceeded|reached|exhausted)|exceeded your .*quota|insufficient (credits|balance|quota)|out of credits/i,
 ];
 export const isLimit = (reason) => LIMIT.some((re) => re.test(String(reason ?? "")));
