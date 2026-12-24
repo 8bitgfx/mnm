@@ -394,7 +394,7 @@ test("no error shows the bot's token or a click's", async () => {
 });
 
 test("a second answer, a late one, and places that are gone have their own words", async () => {
-  const { d, server, app, rest } = await world({ late: 30 }), { bot, events } = await online(d, app, server), { room } = await bot.makeRoom({ name: "p" }), ref = await bot.post(room, task());
+  const { d, server, app, rest } = await world({ late: 1000 }), { bot, events } = await online(d, app, server), { room } = await bot.makeRoom({ name: "p" }), ref = await bot.post(room, task());
   assert.equal(await d.press(d.messages(ref.thread)[0], "Stop"), null);
   await assert.rejects(bot.respond(events[0], { text: "late" }), (e) => code("gone")(e) && /too old/.test(e.message));
   const p = d.press(d.messages(ref.thread)[0], "Stop"); await until(() => events.length === 2);
