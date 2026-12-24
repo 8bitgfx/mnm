@@ -21,9 +21,10 @@ function reading(out) {
 }
 const invalid = (note, more) => ({ valid: false, score: null, spread: 0, samples: [], note, ...more });
 
-/** One reading. `cases`: only these, which the ruler gets as MNM_CASES. Null: everything it has when nobody says. */
+/** One reading. `cases`: only these, which the ruler gets as MNM_CASES. Null: all but the held-out ones, by name, so that they are never measured by mistake; a ruler without any runs what it has. */
 export async function read(dir, m, cases = null, timeout = MOST) {
-  const r = await sh(m.command, dir, { timeout, ...(cases && { env: { MNM_CASES: cases.join(",") } }) }), v = reading(r.out);
+  const some = cases ?? (m.held?.length && m.cases?.length ? m.cases : null);
+  const r = await sh(m.command, dir, { timeout, ...(some && { env: { MNM_CASES: some.join(",") } }) }), v = reading(r.out);
   if (!v) return invalid(r.late ? "It took far too long" : `The ruler printed no score: ${r.out.trim().slice(-300)}`);
   return v.valid && r.ok ? v : invalid(v.note || "The ruler says this answer is not valid");
 }
@@ -71,7 +72,7 @@ export async function gate(dir, m, best = null, { times = 3, cases = null } = {}
   }
   const seen = [], t0 = Date.now();
   while (seen.length < times) {
-    const v = await read(dir, m, cases ?? (m.held?.length && m.cases?.length ? m.cases : null)); // never the held-out ones by mistake
+    const v = await read(dir, m, cases);
     if (!v.valid) return v;
     seen.push(v);
     // A score that never moves needs one reading to lose.

@@ -41,6 +41,16 @@ test("a candidate dies at the cheapest stage, and only one that may win is measu
   assert.equal((await gate(winner, m, best)).samples.length, 2); assert.equal(ran(winner).length, 4);
 });
 
+test("tuning numbers never measures the held-out cases, also with a ruler that runs them when nobody names any", async () => {
+  const d = folder({}), kn = { step: { value: 1, min: 0, max: 9, int: true } };
+  fs.writeFileSync(path.join(d, KNOBS), JSON.stringify(kn));
+  fs.writeFileSync(path.join(d, "r.mjs"), `import fs from "node:fs"; const k = JSON.parse(fs.readFileSync("${KNOBS}")).step.value, names = (process.env.MNM_CASES ?? "a,b,h1").split(",");
+fs.appendFileSync("ran.txt", names + "\\n"); console.log(JSON.stringify({ valid: true, score: k, cases: Object.fromEntries(names.map((c) => [c, k])) }));`);
+  const t = await tuneKnobs(d, { ...m, cases: ["a", "b"] }, { ms: 20000 });
+  assert.equal(t.to.step, 9);
+  assert.deepEqual(ran(d).filter((x) => x.includes("h1")), []);
+});
+
 test("a ruler with only a command and a direction works, and one better on the shown cases alone doesn't hold", async () => {
   const plain = { command: "node r.mjs", better: "lower", files: [] }, d = folder({ a: 4, b: 2 });
   assert.equal((await gate(d, plain)).score, 3); assert.deepEqual([...new Set(ran(d))], ["all"]);
