@@ -7,6 +7,8 @@ import { test } from "node:test";
 import { fastGit } from "./fast-git.mjs";
 import { tempDir } from "./helpers.mjs";
 
+process.env.XDG_CONFIG_HOME = tempDir("mnm-fast-git-config-"); // the developer's own ~/.config/git/ignore would leave everything to the real git
+
 const tmp = fs.realpathSync.native(tempDir("mnm-fast-git-"));
 const ME = ["-c", "user.name=t", "-c", "user.email=t@t"];
 const realGit = (cwd, args, input) => { const r = spawnSync("git", args, { cwd, input, env: { ...process.env } }); return r.status === 0 ? { out: r.stdout } : { code: r.status, err: String(r.stderr) }; };

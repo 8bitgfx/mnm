@@ -193,14 +193,14 @@ function setting(r, section, key) {
   }
 }
 /** The user may have rules of his own for what git ignores. */
-const own = [path.join(process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), ".config"), "git/ignore")].some((f) => fs.existsSync(f));
+const own = () => [path.join(process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), ".config"), "git/ignore")].some((f) => fs.existsSync(f));
 /** Files git doesn't know yet. With rules for what to ignore, only git can say which. */
 function untracked(r, all) {
   const now = onDisk(r), more = now.filter((p) => !all.has(p));
   if (more.length) noRules(r, now);
   return more.sort(byBytes);
 }
-const noRules = (r, now = onDisk(r)) => { if (own || /excludesfile/i.test(globalConfig()) || now.some((p) => /(^|\/)\.gitignore$/.test(p)) || /^[^#\s]/m.test(text(path.join(r.common, "info/exclude")) ?? "")) real(); };
+const noRules = (r, now = onDisk(r)) => { if (own() || /excludesfile/i.test(globalConfig()) || now.some((p) => /(^|\/)\.gitignore$/.test(p)) || /^[^#\s]/m.test(text(path.join(r.common, "info/exclude")) ?? "")) real(); };
 
 function put(r, p, id) {
   const f = path.join(r.top, p), b = object(r, id).body;
