@@ -15,7 +15,6 @@ import { menu, rank, reason, thinking } from "./mnm/models/router.mjs";
 import { addRule, removeRule, rules as standing, USER } from "./mnm/memory/rules.mjs";
 import { inT3, launch } from "./mnm/contact/launch.mjs";
 import { startable } from "./mnm/run/repo.mjs";
-import { runFile } from "./mnm/run/runs.mjs";
 import { FOLDER, setSharing, share, sharing } from "./mnm/memory/share.mjs";
 import { benchmarksAt, credits, loadBenchmarks, readRecord } from "./mnm/models/scores.mjs";
 import * as shortlist from "./mnm/models/shortlist.mjs";
@@ -44,7 +43,8 @@ async function install() {
   return back;
 }
 
-async function uninstall() {
+async function uninstall(args) {
+  if (args.length) throw new Error(`uninstall takes no options, so nothing was removed. "${args[0]}" is one. To remove MnM: ${MNM} uninstall`);
   await (await import("./app/setup.mjs")).remove(DIR);
   console.log(`MNM SWARM REMOVED. Your settings and runs are still in ${home()}.\nIn T3 Code, switch off View > Use Custom Frontend to get its own window back.`);
 }
@@ -190,8 +190,9 @@ async function used(run, full) {
 async function wait(args) {
   const most = take(args, "--for"), minutes = most && Number(/^(\d+)m?$/.exec(most)?.[1]), [id] = args;
   if (most && !minutes) throw new Error("--for takes minutes, such as 90");
-  // A run that was just started may not have written anything yet.
-  for (let i = 0; i < 60 && id && !fs.existsSync(runFile(id)); i++) await new Promise((r) => setTimeout(r, 1000));
+  // A run that was just started may not have written anything yet. The start of an id names a run, as in status and result.
+  const there = () => { try { F.findRun(id); return true; } catch (e) { return e.message.startsWith("More than one"); } };
+  for (let i = 0; i < 60 && id && !there(); i++) await new Promise((r) => setTimeout(r, 1000));
   const { run, says } = await known(id);
   if (says) { process.exitCode = 1; return console.log(says); }
   const ok = await F.wait(run, console.log, 2000, minutes ? minutes * 60000 : Infinity);

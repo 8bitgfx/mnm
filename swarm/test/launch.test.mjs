@@ -100,3 +100,11 @@ test("--option=value is the option, not part of the question, and an unknown one
   assert.match(odd.stderr, /no option --sise=small. Nothing was started/);
   for (const r of [free, size, odd]) { assert.equal(r.status, 1); assert.doesNotMatch(r.stdout, /STARTED/); }
 });
+
+test("wait takes the start of a run's id at once, as status and result do", () => {
+  const id = "feedc0ffee12";
+  for (const e of [{ type: "start", runId: "x", goal: "g" }, { type: "end", ok: true, result: "done" }]) note(id, e);
+  const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, "../cli.mjs"), "wait", "feedc0"], { encoding: "utf8", env: process.env, timeout: 20000 });
+  assert.equal(r.status, 0, `${r.signal ?? ""}${r.stderr}`);
+  assert.match(r.stdout, new RegExp(id));
+});
