@@ -44,6 +44,9 @@ export const familyOf = (model) =>
 
 const token = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_");
 
+/** Percent left in one window. T3 Code's last look may be older than the window itself: once it has started over, it is full. */
+export const leftIn = (w, now = Date.now()) => (Date.parse(w.resetsAt) <= now ? 100 : 100 - w.usedPercent);
+
 /** The tightest quota window that applies to this model, or null when the provider reports none. */
 export function quotaFor(limits, model, now = Date.now()) {
   let worst = null;
@@ -57,7 +60,7 @@ export function quotaFor(limits, model, now = Date.now()) {
     // OpenCode budgets can cover only some of its providers.
     if (w.providerIds && !w.providerIds.includes(model.split("/")[0])) continue;
     const resetsAt = w.resetsAt ? Date.parse(w.resetsAt) : null;
-    const left = resetsAt && resetsAt <= now ? 100 : 100 - w.usedPercent;
+    const left = leftIn(w, now);
     // Percent of the window still to come, so "10% left, resets in an hour" isn't treated as a crisis.
     const ahead = resetsAt && w.windowDurationMins
       ? Math.min(100, Math.max(0, ((resetsAt - now) / (w.windowDurationMins * 60000)) * 100)) : null;

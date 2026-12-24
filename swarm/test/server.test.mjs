@@ -282,3 +282,17 @@ test("report route validates run id and file name and returns 404 when missing",
     fs.rmSync(runs, { recursive: true, force: true });
   }
 });
+
+test("a limit window that has started over is no longer shown as used up", async () => {
+  const caches = path.join(dir, "caches-reset");
+  fs.mkdirSync(caches);
+  const w = (id, usedPercent, hours) => ({ id, label: id, usedPercent, resetsAt: new Date(Date.now() + hours * 3600000).toISOString() });
+  fs.writeFileSync(path.join(caches, "c.json"), JSON.stringify({ enabled: true, status: "ready", instanceId: "c", models: [{ slug: "claude-opus-5-5" }],
+    usageLimits: { windows: [w("five_hour", 100, -1), w("seven_day", 30, 48)] } }));
+  const old = process.env.MNM_T3_CACHES;
+  process.env.MNM_T3_CACHES = caches;
+  try {
+    const { quota } = (await call("GET", "/api/models")).json.providers[0];
+    assert.deepEqual([quota.left, quota.label], [70, "seven_day"]);
+  } finally { if (old === undefined) delete process.env.MNM_T3_CACHES; else process.env.MNM_T3_CACHES = old; }
+});
