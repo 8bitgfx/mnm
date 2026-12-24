@@ -64,11 +64,15 @@ const cased = (more) => ({
 
 test("fitted to the cases it saw, an attempt doesn't win; the workers never hear of the others", async () => {
   const put = { "1.1": { a: 90, b: 90, kept7: 1 }, "1.2": { a: 20, b: 5, kept7: 8 }, "2.1": { a: 1, b: 40, kept7: 5 }, "2.2": { a: 1, b: 1 } };
-  const { out, show, t3, events } = await swarm({ ...cased({ held: ["kept7"] }), try: ({ name, dir }) => { write(dir, "answer.json", JSON.stringify(put[name.slice(4)])); return { worktree: dir, summary: `idea ${name}` }; } }, {}, { replay: true });
+  const { dir, out, show, t3, events } = await swarm({ ...cased({ held: ["kept7"] }), try: ({ name, dir }) => { write(dir, "answer.json", JSON.stringify(put[name.slice(4)])); return { worktree: dir, summary: `idea ${name}` }; } }, {}, { replay: true });
   assert.equal(JSON.parse(show("answer.json")).a, 20, JSON.stringify(out)); assert.equal(out.score.after, 25);
   assert.match(events.find((e) => e.job === "try 1.1" && e.state === "failed").text, /only on the cases it could see/);
   for (const s of t3.seen.filter((x) => /^(try|ideas)/.test(x.name))) assert.doesNotMatch(s.brief, /kept7/);
   assert.match(out.notes.join(), /1 case that no attempt was told about: 5 at first, 8 now/);
+  const lesson = notesOf(dir).find((x) => x.text === "idea try 1.1");
+  assert.equal(lesson.end, "failed", "later runs are not told that a fitted answer came close");
+  assert.match(lesson.why, /only on the cases it could see/);
+  assert.doesNotMatch(out.notes.join(), /idea try 1\.1/);
 });
 
 test("a later attempt starts from the version that is best on a case, and its work becomes the result without a merge", async () => {

@@ -178,9 +178,10 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
           state: won ? "done" : "failed", text: `${x.text}. ${x.said}`, thread: x.thread, plain: won ? `New best: ${show(fresh)}.` : x.text,
         });
         if (x.untried || !x.said) continue; // out of time or quota, or the ruler was touched: that says nothing about the idea
-        const close = !won && nearMiss(m, best, s, before);
+        const fitted = !!s?.valid && beats(m, best, s) && !holds(m, best, s); // higher only on the cases it saw: that is not close
+        const close = !won && !fitted && nearMiss(m, best, s, before);
         if (close) near.push({ name: x.name, model: x.id, angle: x.angle, idea: x.said, score: s.score, spread: s.spread, ...(s.note && { note: s.note }) });
-        jot({ ...attempt({ idea: x.said, angle: x.angle, ruler: m, best, score: s, won, near: close, problem: x.problem || (s?.lost ? s.note : "") || (won ? "" : x.text), head: x.head }), model: x.id, from: [from] });
+        jot({ ...attempt({ idea: x.said, angle: x.angle, ruler: m, best, score: s, won, near: close, fitted, problem: x.problem || (s?.lost ? s.note : "") || (won ? "" : x.text), head: x.head }), model: x.id, from: [from] });
       }
       return { best: fresh, winner: merged ? win.name : "", archive: archiveCandidates(m, archive, near, 5), ...(merged && { head: await R.headOf(main.dir) }) };
     });
