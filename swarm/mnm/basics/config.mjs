@@ -52,7 +52,8 @@ export const DEFAULTS = {
   ask: true, // may ask the user questions; off means the team decides
   away: false, // nobody is there to answer: questions are asked and written down, but not waited for
   together: true, // in a project shared with others (tasks/): takes free tasks, answers, checks and lets work in by itself. Off: only what a person presses or types
-  tasksPerDay: 3, // that MnM takes by itself in 24 hours
+  tasksAtOnce: 5, // shared tasks that MnM works on side by side by itself. quotaFloor holds here as for every run
+  tasksPerDay: null, // how many it takes by itself in 24 hours; null: as many as there are
   size: "auto", // or small, normal, large
   autoUpdate: true, // MnM installs new versions by itself, between runs
   contribute: "ask", // improving MnM itself: off, ask (nothing is sent before the user says so), or auto (what is only about MnM goes to its private repo as an issue). A new install starts with auto, see `sending`
@@ -123,7 +124,8 @@ const ALLOWED = {
   ask: bool,
   away: bool,
   together: bool,
-  tasksPerDay: (v) => Number.isInteger(v) && v >= 0 && v <= 50,
+  tasksAtOnce: (v) => Number.isInteger(v) && v >= 1 && v <= 50,
+  tasksPerDay: (v) => v === null || (Number.isInteger(v) && v >= 0 && v <= 1000),
   size: (v) => ["auto", "small", "normal", "large"].includes(v),
   autoUpdate: bool,
   simple: (v) => bool(v) || v === "always",

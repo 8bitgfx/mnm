@@ -107,7 +107,7 @@ export const WORK_INFO: Info = {
   text: "Share this project's tasks with others, so that no two MnMs do the same work. The tasks are in the repo. A bot of your own shows them in your Discord or Slack, and brings your clicks. Everybody makes their own bot, once. It runs on this computer, and only reads messages that mention it.",
 };
 export const TOGETHER_INFO: Info = {
-  text: "In a connected project your MnM takes up to 3 free tasks a day while enough of your AI limits is left, answers questions about your tasks, and checks what others hand in. Work that passes goes into the project, and can be taken out again. You are only asked when it can't decide.",
+  text: "In a connected project your MnM takes every free task it has room for, up to 5 at once, answers questions about your tasks, and checks what others hand in. Work that passes goes into the project, and can be taken out again. You are only asked when it can't decide.",
 };
 /** How a bot's line is, in words. "Waiting" for whatever may come back by itself. */
 export const LINE: Record<string, string> = { up: "Connected", down: "Connecting…", refused: "Not connected", off: "Not running yet" };

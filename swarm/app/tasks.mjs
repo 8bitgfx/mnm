@@ -176,7 +176,7 @@ export async function tasks(args, { byUser = () => false, t3 } = {}) {
       if (first) Auto.join(top, first === "on");
       const on = Auto.joined(Object.keys(chats().projects)).includes(path.resolve(top)), s = Auto.story();
       says(`${!c.together ? "OFF everywhere, in the settings: MnM only does what you press or type." : on ? "ON: MnM takes free tasks here, answers, checks and lets work in by itself." : `OFF for this project. On: ${MNM} tasks auto on`}
-Taken in the last 24 hours: ${s.took} of ${c.tasksPerDay}.${s.why ? ` Not taking more now: ${s.why}` : ""}${s.log.length ? `\n\nWHAT IT DID\n${s.log.slice(-15).map((e) => `  ${new Date(e.at).toLocaleString("sv-SE").slice(0, 16)} ${e.id} ${e.text}`).join("\n")}` : ""}`);
+Taken in the last 24 hours: ${s.took}${c.tasksPerDay === null ? "" : ` of ${c.tasksPerDay}`}. At once: up to ${c.tasksAtOnce}.${s.why ? ` Not taking more now: ${s.why}` : ""}${s.log.length ? `\n\nWHAT IT DID\n${s.log.slice(-15).map((e) => `  ${new Date(e.at).toLocaleString("sv-SE").slice(0, 16)} ${e.id} ${e.text}`).join("\n")}` : ""}`);
     },
     inbox: async () => says(inbox(await R.all(root), me, ack)),
   };

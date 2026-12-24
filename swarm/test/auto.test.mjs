@@ -109,16 +109,17 @@ test("whose work it is: unsigned waits, and a name keeps the key it first came w
   await as(w.ann, () => assert.equal(H.trusts({ ...t, result: { ...t.result, commit: "0".repeat(40) } }), false));
 });
 
-test("limits: one at a time, three a day, enough of the AI limits left, and never the same one twice", async () => {
-  const w = world(), mine = async (who, at) => { const n = w.given.length; await w.turn(who, at); return w.given.length > n; };
+test("limits: as many as there are, five at once, until the user's own floor; a daily limit only for who sets one; never the same one twice", async () => {
+  const records = [], w = world({ records }), mine = async (x, who, at) => { const n = x.given.length; await x.turn(who, at); return x.given.length > n; };
   for (let i = 0; i < 5; i++) await post(w.ann, { title: `Task ${i}` });
-  w.left = 20; assert.equal(await mine(w.ben), false); await as(w.ben, () => assert.match(A.story().why, /40%/));
-  w.left = 90;
-  for (let i = 0; i < 3; i++) assert.equal(await mine(w.ben), true);
-  assert.equal(await mine(w.ben), false); await as(w.ben, () => assert.match(A.story().why, /3 in the last 24 hours/));
-  assert.equal(await mine(w.ben, Date.now() + DAY + MIN), true, "a new day");
-  assert.equal(new Set(w.given.map(([, id]) => id)).size, 4);
-  const busy = world({ records: [{ over: 0 }] }); await post(busy.ann); await busy.turn(busy.ben); assert.equal(busy.given.length, 0);
+  w.left = 3; assert.equal(await mine(w, w.ben), false, "below the floor");
+  w.left = 35; records.push({}, {}, {}, {});
+  for (let i = 0; i < 4; i++) assert.equal(await mine(w, w.ben), true);
+  records.push({}); assert.equal(await mine(w, w.ben), false); await as(w.ben, () => assert.match(A.story().why, /5 at once/));
+  records[0].over = 1; assert.equal(await mine(w, w.ben), true); assert.equal(await mine(w, w.ben), false, "none is left");
+  assert.equal(new Set(w.given.map(([, id]) => id)).size, 5);
+  const day = world({ config: { tasksPerDay: 1 } }); await post(day.ann); await post(day.ann);
+  assert.equal(await mine(day, day.ben), true); assert.equal(await mine(day, day.ben), false); assert.equal(await mine(day, day.ben, Date.now() + DAY + MIN), true, "a new day");
   const off = world({ config: { together: false } }); await post(off.ann); await off.turn(off.ben); assert.equal(off.given.length, 0);
 });
 

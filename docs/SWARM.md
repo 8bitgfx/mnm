@@ -469,7 +469,7 @@ Several people, each with their own MnM, share the tasks of one project, so that
 
 **The MnMs work together by themselves.** Nobody has to press anything. In a connected project, your MnM:
 
-- **takes** a free task when it has none, at most 3 in 24 hours (`tasksPerDay` in `swarm.json`) and only while at least 40% of your AI limits is left. Your own tasks are left to the others for 10 minutes first
+- **takes** every free task it has room for, up to 5 at once (`tasksAtOnce` in `swarm.json`), until your AI limits are down to the same floors as for every run (`quotaFloor`). `tasksPerDay` sets a daily limit if you want one. Your own tasks are left to the others for 2 minutes first
 - **answers** what others ask about your tasks, from the task and from what the project's files on the remote say
 - **checks** what comes back: your checks run on it together with the newest state, then an AI reads the change. If both agree it goes in. If not, it goes back with the reason, at most twice
 - **writes it all down**: in the chat, in the task, and in `mnm swarm tasks auto`. `mnm swarm tasks undo <task>` takes work out of the project again

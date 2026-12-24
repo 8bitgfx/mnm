@@ -20,12 +20,9 @@ import { answer, free, line, over, say, sendBack, spec, TaskError, words } from 
 import * as worker from "./worker.mjs";
 
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
-/** Percent of a provider's limit that stays for the user's own work: below it nothing is taken. */
-export const SPARE = 40;
-const OWN = 10 * MIN; // the others get a task first, then who posted it does it
+const OWN = 2 * MIN; // the others get a task first, then who posted it does it
 const TAKES = 5; // so often taken without an end, and a person has to look at the task
 const BACKS = 2; // so often sent back
-const ANSWERS = 30; // a day
 const TRIES = 3, LATER = 10 * MIN;
 const CHUNK = 60000, CHUNKS = 6; // of a change, for one reading each
 
@@ -104,7 +101,6 @@ async function answers(o, root, rows, me) {
   for (const { task: t } of rows) for (const q of over(t) ? [] : t.asks) {
     const was = load().said, mine = was[`${t.id} ${q.id}`];
     if (q.answer || !isFor(t, q, me) || (mine && (mine.until === null || o.now < mine.until))) continue;
-    if (Object.values(was).filter((x) => x.at > o.now - DAY).length >= ANSWERS) return some;
     try { some = await reply(o, root, t, q) || some; } catch { /* tried again later, and the buttons are there */ }
   }
   return some;
@@ -114,10 +110,11 @@ async function answers(o, root, rows, me) {
 
 /** Why this computer takes nothing now, or "". */
 async function full(o) {
-  if (o.worker.records().some((r) => !r.over)) return "It works on one already.";
-  if (load().took.filter((x) => x > o.now - DAY).length >= o.config.tasksPerDay) return `It took ${o.config.tasksPerDay} in the last 24 hours, which is the limit.`;
-  const models = (await o.models()).filter((m) => (m.quota?.left ?? 100) >= SPARE), none = lacking({ config: merge(o.config, { mode: "build" }), models, all: models });
-  if (none) return `Less than ${SPARE}% of your AI limits is left, and the rest is for you. ${none}`;
+  const most = o.config.tasksAtOnce, going = o.worker.records().filter((r) => !r.over).length;
+  if (going >= most) return `It works on ${going} already, and ${most} at once is the limit.`;
+  if (o.config.tasksPerDay !== null && load().took.filter((x) => x > o.now - DAY).length >= o.config.tasksPerDay) return `It took ${o.config.tasksPerDay} in the last 24 hours, which is the limit.`;
+  const models = await o.models(), none = lacking({ config: merge(o.config, { mode: "build" }), models, all: models });
+  if (none) return none; // the user's own floors, as for every run
   try { await o.t3(["workflow", "list", "--json", "--limit", "1"]); } catch { return "T3 Code doesn't answer."; }
   return "";
 }
