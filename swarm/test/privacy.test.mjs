@@ -48,6 +48,12 @@ test("a plain report about MnM goes through as it is", async () => {
   }
 });
 
+test("a code or key of letters and digits in turns waits for the user, however short its letter runs", async () => {
+  for (const t of ["The server refused the password a9f3c2d8e1b7a4f6 twice", "The login failed with the code x7k9q2m4z8", "A worker printed 4f9a1c7e2b8d5a3f6e0c9b4d1a7f2e8c and stopped"]) assert.ok(held(await judge(t)), t);
+  const plain = await judge("The panel shows sha256 and win32 for python3 and utf8 on x86_64 after 0.3.21");
+  assert.ok(!plain.unsure.some((u) => /code or a key/.test(u)), plain.unsure.join());
+});
+
 test("names of people, companies, projects and repos are taken out, however they are written", async () => {
   for (const t of [
     "fjord-ledger", "Fjord Ledger", "fjord_ledger", "fjordLedger", "FJORD LEDGER", "f-j-o-r-d ledger", "ｆｊｏｒｄ-ledger", "fjo\u200brd-ledger", "fjord-core", "wombat-inc", "Wombat Traders", "@wombat",

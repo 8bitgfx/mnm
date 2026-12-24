@@ -221,6 +221,10 @@ const unknownWords = (text, v) => [...new Set(words(text.replace(MARK, " ")))].f
 const runsOf = (text, n) => { const ws = text.split(/\s+/).filter(Boolean); return ws.slice(0, Math.max(0, ws.length - n + 1)).map((_, i) => ws.slice(i, i + n).join(" ")); };
 const few = (xs) => xs.slice(0, 8).join(", ") + (xs.length > 8 ? ` and ${xs.length - 8} more` : "");
 
+/** Letters and digits in turns, as in a key, password or commit id. Its letter runs are mostly single, which the word list lets through. */
+const mixed = (text) => (text.match(/[A-Za-z\d]{8,}/g) ?? []).some((t) => (t.match(/(?<=\d)(?=[A-Za-z])|(?<=[A-Za-z])(?=\d)/g)?.length ?? 0) >= 3);
+const MIXED = "something that looks like a code or a key";
+
 /** For a text that went through clean(). `cut` is what clean() took out of it. */
 export async function check(text, k, { cut = [], v = vocabulary() } = {}) {
   const stop = [], unsure = [];
@@ -231,6 +235,7 @@ export async function check(text, k, { cut = [], v = vocabulary() } = {}) {
   const odd = unknownWords(text, v);
   if (odd.length) unsure.push(`words MnM doesn't use itself: ${few(odd)}`);
   if (/\d{5,}|(?:\d[\s().-]?){7,}/.test(text)) unsure.push("a long number");
+  if (mixed(text)) unsure.push(MIXED);
   // A semicolon between two parts of a sentence is fine. One at the end of a statement isn't.
   if (/[{}]|;(?! +[\p{L}"'])|=>|[^\s-]=|\s=\s|\w\(\w*\)/u.test(text)) unsure.push("it looks like code");
   const taken = cut.filter((c) => c !== "[folder]");
@@ -301,5 +306,6 @@ export async function checkDiff(dir, base, to, k) {
   const odd = unknownWords(all, v);
   if (odd.length) unsure.push(`words that are new to MnM: ${few(odd)}`);
   if (/\d{7,}/.test(all)) unsure.push("a long number");
+  if (mixed(all)) unsure.push(MIXED);
   return { stop, unsure, files };
 }

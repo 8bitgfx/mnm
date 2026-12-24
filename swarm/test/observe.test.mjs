@@ -136,6 +136,13 @@ test("only what surely started in the job's copy is its own: never the user's, a
   assert.deepEqual(own([P(30, 1, 3e6, `node "${f("server.js")}"`), P(31, 30, 3e6, "node worker.js"), P(32, 1, 3e6, `code "${dir}"`), P(33, 1, 3e6, `claude --add-dir "${f("x")}"`), P(34, 1, 3e6, `node server.js --root "${dir}"`.replace("server.js", '"/usr/lib/server.js"')), P(35, 1, 5e5, `node "${f("old.js")}"`), P(36, 1, 3e6, `node "${dir}-two/server.js"`)], o), [30, 31]);
 });
 
+test("a start that never ended doesn't make the next process with its number, and its children, its own", () => {
+  // A crash leaves no end line. The computer later gives the number to somebody else's shell, or server, days later.
+  const s = { pid: 10, at: 1e6, me: "a" }, own = (list) => owned(list, [s], { now: 9e8 }).map((p) => p.pid);
+  assert.deepEqual(own([P(10, 1, 5e8, "bash", 10), P(11, 10, 6e8, "node server.js", 10), P(12, 1, 6e8, "node watcher.js", 10)]), []);
+  assert.deepEqual(own([P(11, 10, 1.1e6, "node orphan.js", 10)]), [11], "what is left of the command itself");
+});
+
 test("process lists of Windows and ps are read alike", () => {
   assert.deepEqual(read('12 1 0 1700000000000 30 5 C:\\x\\node.exe a b\r\n'), [{ pid: 12, parent: 1, group: 0, at: 1700000000000, mb: 30, cpu: 5, args: "C:\\x\\node.exe a b" }]);
   assert.deepEqual(read("   12     1    12  1-00:00:10  2048   0:05.10 node a b\n", 1e9), [{ pid: 12, parent: 1, group: 12, at: 1e9 - 86410000, mb: 2, cpu: 5, args: "node a b" }]);

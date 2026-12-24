@@ -37,7 +37,7 @@ function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.read
       w.posted.push({ at, ...body });
       return JSON.stringify({ html_url: `https://github.com/8bitgfx/MNM-Singularity/${w.posted.length}` });
     },
-    async push(dir, fork, what) { w.pushed.push({ fork, what, commit: git(dir, "cat-file", "commit", what.split(":")[0]), files: git(dir, "diff", "--name-only", `${what.split(":")[0]}^`, what.split(":")[0]).split("\n") }); },
+    async push(dir, fork, spec) { const what = spec.replace("+", ""); w.pushed.push({ fork, what, commit: git(dir, "cat-file", "commit", what.split(":")[0]), files: git(dir, "diff", "--name-only", `${what.split(":")[0]}^`, what.split(":")[0]).split("\n") }); },
     async t3(args) {
       if (args[0] === "project") { const at = fs.realpathSync.native(args[2]); w.listed = [...w.listed.filter((p) => p !== at), ...(args[1] === "add" ? [at] : [])]; return ""; }
       if (args[1] === "cancel") { w.cancelled = args[2]; return ""; }
@@ -228,6 +228,23 @@ test("without gh, or when it can't be copied, a fix says so and spends nothing",
   const broken = world({ from: path.join(mnm, "nowhere") });
   await assert.rejects(I.start(id, broken));
   assert.deepEqual([w.started, broken.started, states(), fs.existsSync(here("improve", id))], [[], [], ["new"], false]);
+}));
+
+test("a change that got to GitHub without its pull request can be sent again", () => on("ask", async () => {
+  await say("kit find crashed on a folder with deep nesting");
+  const w = world(), there = path.join(folder({}), "there.git"), { gh } = w;
+  let down = true;
+  git(shop, "init", "-q", "--bare", there);
+  w.push = async (dir, fork, what) => { git(dir, "push", "-q", there, what); };
+  w.gh = async (args, input) => { if (down && args[3].endsWith("/pulls")) throw new Error("HTTP 502"); return gh(args, input); };
+  await I.start(L.all()[0].id, w); w.end(); await I.round(w);
+  const item = I.view().items.find((i) => i.diff);
+  await assert.rejects(I.send(item.id, item.print, w), /502/);
+  assert.deepEqual(states(), ["ready"]);
+  down = false;
+  await new Promise((r) => setTimeout(r, 1100)); // a commit's time is in whole seconds
+  await I.send(item.id, item.print, w);
+  assert.deepEqual([states(), w.posted.length], [["sent"], 1]);
 }));
 
 test("a copy on GitHub that isn't one of MnM is never pushed to", () => on("ask", async () => {

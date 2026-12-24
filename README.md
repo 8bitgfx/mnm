@@ -78,6 +78,8 @@ Done means the checks passed. Anything that could not be checked is listed.
 
 MnM has no server of its own. The panel runs on your computer. The AIs you pick see the work you give them, as they always do, and some free models may learn from it; you can switch free models off. What MnM learns about a project is kept in that project's repo, in `mnm-notes/`, so everyone who can open the repo can read it; a switch in Settings turns that off. The swarm downloads public model scores, and its agents can look up a paper or a public package by name.
 
+On a new install MnM also reports its own problems by itself: a note that is only about MnM goes to MnM's private repo as an issue, at most 5 a day, after a [check that takes out or holds back](docs/SWARM.md#improve-mnm) whatever could be about you or your project. The first screens show the switch, and Settings turns it off.
+
 </details>
 
 <details>
