@@ -406,7 +406,9 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
         flaky = fresh.filter((n) => !still.includes(n));
         // Passing alone excuses nothing yet: it may fail only after another test. So everything runs once more, in one go.
         const full = flaky.length ? await ((moved && await without(dir, c.aside, () => run(cmd))) || run(cmd)) : null, left = full && !full.ok ? failing(full.out, dir) : [];
-        if (full && !full.ok && (cut(full, left) || flaky.some((n) => left.includes(n)))) { flaky = []; r = full; }
+        // What fails now for the first time was never run alone, so nothing excuses it.
+        const other = left.some((n) => !named.includes(n) && !known[c.name]?.includes(n));
+        if (full && !full.ok && (cut(full, left) || other || flaky.some((n) => left.includes(n)))) { flaky = []; r = full; }
         else if (again.ok && flaky.length === named.length) r = { ...r, ok: true };
         else if (flaky.length && again.ok) r = { ...r, out: named.filter((n) => !flaky.includes(n)).map((n) => `\u2716 ${n}`).join("\n") }; // only what failed before this work is left
         else if (flaky.length) r = again;

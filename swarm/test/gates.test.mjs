@@ -243,3 +243,15 @@ test("a type checker that ends with 2, as tsc does, still has a number of errors
   assert.deepEqual([await go(1, 2), await go(3, 2), await go(5, 2)], [1, 3, 5]);
   assert.ok(Number.isNaN(await go(3, 134)), "after a crash nobody knows");
 });
+
+/** A runner that says, one call after the other, what `says` names: a failed test, or "" for a pass. */
+function scripted(name, says) {
+  const calls = path.join(tmp, name), at = calls.replace(/\\/g, "/"), run = `const fs = require("fs"); fs.appendFileSync("${at}", "x"); const s = ${JSON.stringify(says)}, f = s[Math.min(s.length, fs.readFileSync("${at}", "utf8").length) - 1]; console.log(f ? "\\u2716 " + f : "\\u2139 pass 1"); process.exit(f ? 1 : 0)`;
+  const d = repo({ "package.json": JSON.stringify({ scripts: { test: "node run.js", "test:files": "node run.js" } }), "run.js": run, "a.test.js": "// alpha adds, beta splits\n" });
+  return [d, () => (fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").length : 0)];
+}
+
+test("a test that fails only in the second full run is not excused along with the flaky one", async () => {
+  const [d] = scripted("second", ["alpha adds", "", "beta splits"]), [r] = (await runChecks(d)).results;
+  assert.deepEqual([r.ok, r.failing], [false, ["beta splits"]]);
+});
