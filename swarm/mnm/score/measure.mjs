@@ -91,8 +91,15 @@ export async function heldOut(dir, m, best = null) {
   const s = await gate(dir, m, best, { cases: m.held });
   return s.valid && !m.held.every((c) => c in (s.cases ?? {})) ? null : s;
 }
-/** Better on the shown cases and not on the held-out ones: fitted to what it saw, so it doesn't win. */
-export const holds = (m, best, x) => !best.held || (x.held ? beats(m, best.held, x.held) : false);
+/**
+ * Better on the shown cases and not on the held-out ones: fitted to what it saw, so it doesn't win. Where the ruler says that no held-out case
+ * can get better (`gaps`), not getting worse is enough.
+ */
+export function holds(m, best, x) {
+  if (!best.held || !x.held) return !best.held;
+  const full = best.held.valid && m.held?.every((c) => best.held.gaps?.[c] <= 0.001);
+  return full ? x.held.valid && !beats(m, x.held, best.held) : beats(m, best.held, x.held);
+}
 
 /** A score as people read it. */
 export const show = (s) => (s.valid ? String(Number(s.score.toPrecision(6))) : "no valid answer");

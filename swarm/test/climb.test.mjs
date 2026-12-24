@@ -107,3 +107,15 @@ test("repeating stops as soon as it is clear, and code that doesn't parse is see
   fs.writeFileSync(path.join(d, "ok.mjs"), "export const a = 1;\n"); fs.writeFileSync(path.join(d, "bad.mjs"), "const = 1;\n");
   assert.equal(await staticCheck(d, ["ok.mjs", "gone.mjs", "a.txt"]), ""); assert.match(await staticCheck(d, ["ok.mjs", "bad.mjs"]), /SyntaxError/);
 });
+
+test("held-out cases that can't get better only have to get no worse", () => {
+  const up = { command: "node r.mjs", better: "higher", files: [], held: ["h1", "h2"] };
+  const at = (score, gaps) => ({ valid: true, score, spread: 0, samples: [score], ...(gaps && { gaps }) }), full = { held: at(5, { h1: 0, h2: 0 }) };
+  assert.equal(holds(up, full, { held: at(5) }), true, "as good as they can be, and still so");
+  assert.equal(holds(up, full, { held: at(4) }), false);
+  assert.equal(holds(up, full, { held: { valid: false, score: null } }), false);
+  assert.equal(holds({ ...up, better: "lower" }, full, { held: at(6) }), false);
+  assert.equal(holds(up, { held: at(5, { h1: 0, h2: 0.4 }) }, { held: at(5) }), false, "one of them had room");
+  assert.equal(holds(up, { held: at(5, { h1: 0 }) }, { held: at(5) }), false, "nothing is known of the other");
+  assert.equal(holds(up, { held: at(5) }, { held: at(5) }), false);
+});
