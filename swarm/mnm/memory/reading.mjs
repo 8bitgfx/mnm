@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { jsonLines, readText } from "../basics/files.mjs";
+import { addLine, jsonLines, readText } from "../basics/files.mjs";
 import { bookFile } from "./notes.mjs";
 
 const file = (root) => path.join(path.dirname(bookFile(root)), "reading.jsonl");
@@ -13,7 +13,7 @@ function add(root, row) {
   const at = file(root);
   fs.mkdirSync(path.dirname(at), { recursive: true });
   if ((fs.statSync(at, { throwIfNoEntry: false })?.size ?? 0) > MOST) fs.writeFileSync(at, readText(at).split("\n").slice(-KEEP).join("\n"));
-  fs.appendFileSync(at, JSON.stringify({ at: new Date().toISOString(), ...row }) + "\n");
+  addLine(at, { at: new Date().toISOString(), ...row });
 }
 
 /** What an AI calls itself in a helper command. It says nothing about its role: that is looked up, so nobody can ask for more by another name. */

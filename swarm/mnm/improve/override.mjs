@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { home, loadConfig } from "../basics/config.mjs";
-import { jsonLines, readJson, readText } from "../basics/files.mjs";
+import { addLine, jsonLines, readJson, readText } from "../basics/files.mjs";
 import { fill, grade, ROLES, roleOf } from "./cases.mjs";
 import { lacks, reads, TRIES, verdict } from "./evolve.mjs";
 
@@ -14,7 +14,7 @@ export const hashOf = (text) => crypto.createHash("sha256").update(text).digest(
 
 /** What happened to the briefs here, oldest first: { at, what: "search" | "found nothing" | "new" | "back", role, text?, ... }. */
 export const log = () => jsonLines(readText(logFile()));
-export const jot = (what, role, more = {}) => { fs.mkdirSync(path.dirname(logFile()), { recursive: true }); fs.appendFileSync(logFile(), JSON.stringify({ at: new Date().toISOString(), what, role, ...more }) + "\n"); };
+export const jot = (what, role, more = {}) => { fs.mkdirSync(path.dirname(logFile()), { recursive: true }); addLine(logFile(), { at: new Date().toISOString(), what, role, ...more }); };
 
 /** The better brief of a role that counts now, or null: { old, text, before, at, looked, ... }. */
 export function better(id) {

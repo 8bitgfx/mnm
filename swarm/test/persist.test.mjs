@@ -189,3 +189,11 @@ test("the agent's chat hears of a stall once, and only when the run still stands
   await look(t3, NOW + 2 * STILL);
   assert.equal(sent.length, 1);
 });
+
+test("a line that a crash cut off does not take the next event with it", async () => {
+  const { board, note, runFile } = await import("../mnm/run/runs.mjs");
+  note("torn", { type: "start" });
+  fs.appendFileSync(runFile("torn"), '{"type":"deba'); // the computer went off mid-write
+  note("torn", { type: "debate", lanes: ["a"], from: "User", text: "Stop using X." });
+  assert.deepEqual(board("torn"), ["User: Stop using X."]);
+});

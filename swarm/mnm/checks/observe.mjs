@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { jsonLines, readText } from "../basics/files.mjs";
+import { addLine, jsonLines, readText } from "../basics/files.mjs";
 import { bookFile, flat, hash } from "../memory/notes.mjs";
 import { mood } from "../computer/presence.mjs";
 import { git } from "../basics/shell.mjs";
@@ -22,7 +22,7 @@ const file = (dir) => shared(dir, "expect.jsonl");
 export const rowsOf = (dir) => jsonLines(readText(file(dir)));
 /** Never worth failing a command over. */
 export function add(dir, ...rows) {
-  try { const f = file(dir); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.appendFileSync(f, rows.map((r) => `${JSON.stringify({ at: Date.now(), ...r })}\n`).join("")); if (fs.statSync(f).size > FULL) shorten(f); } catch {}
+  try { const f = file(dir); fs.mkdirSync(path.dirname(f), { recursive: true }); addLine(f, ...rows.map((r) => ({ at: Date.now(), ...r }))); if (fs.statSync(f).size > FULL) shorten(f); } catch {}
 }
 /** Old lines go, but never what was learned from them. */
 function shorten(f) {

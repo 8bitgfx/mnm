@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { arenaMetrics, mergeRows, parseAA, parseArena, parseOpenRouter, parseVectara } from "./benchmarks.mjs";
 import { home } from "../basics/config.mjs";
-import { jsonLines, readJson, readText } from "../basics/files.mjs";
+import { addLine, jsonLines, readJson, readText } from "../basics/files.mjs";
 
 const DAY = 86400000, HOUR = 3600000;
 /** Goes up when a source is read in another way: copies made the old way are then fetched again at once. */
@@ -181,10 +181,10 @@ export function credits() {
 
 /** `late`: its time was over. That says how fast a model is, not how good, so it only counts as a job when the work was fine all the same. `project`: its folder. */
 export function recordJob(job) {
-  const line = JSON.stringify({ at: new Date().toISOString(), ...job }) + "\n";
+  const line = { at: new Date().toISOString(), ...job };
   fs.mkdirSync(home(), { recursive: true });
-  if (job.late) fs.appendFileSync(lateFile(), line);
-  if (!job.late || job.ok) fs.appendFileSync(recordFile(), line);
+  if (job.late) addLine(lateFile(), line);
+  if (!job.late || job.ok) addLine(recordFile(), line);
 }
 const TIME_UP = 2680; // seconds. A job that took longer in all isn't one that was done in time
 const HALF = 5; // days after which a turn counts half

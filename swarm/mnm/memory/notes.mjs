@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { bookFile, ownFile } from "./book.mjs";
-import { jsonLines, readText } from "../basics/files.mjs";
+import { addLine, jsonLines, readText } from "../basics/files.mjs";
 import { gated, score as worth } from "./reputation.mjs";
 import { research } from "./research.mjs";
 import { version } from "../run/runs.mjs";
@@ -24,7 +24,7 @@ export function flat(s, n) {
 const norm = (f) => String(f).replace(/\\/g, "/").replace(/^\.\//, "");
 
 export { bookFile };
-const append = (root, entry) => fs.appendFileSync(bookFile(root), JSON.stringify(entry) + "\n");
+const append = (root, entry) => addLine(bookFile(root), entry);
 const now = () => new Date().toISOString();
 
 export const KINDS = {
