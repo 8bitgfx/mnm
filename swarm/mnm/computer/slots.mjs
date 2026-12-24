@@ -103,10 +103,13 @@ export const sharing = () => { const { running, waiting } = traffic(); return Ma
 /** The same in one line, or "" when nobody waits. */
 export const trafficLine = ({ running, waiting, longest } = traffic()) => (waiting ? `${waiting} waiting for a turn on this computer, the first for ${longest} min; ${running.length} running (${running.map((m) => `${m} min`).join(", ") || "just ended"})` : "");
 
+/** `place`: of the one that asks, 0 for a light one, which stands in no line. For whoever waits. */
+export const waitLine = (place, l = trafficLine()) => (l || place ? `${[l, place && `This one is number ${place} in line`].filter(Boolean).join(". ")}. It starts by itself.` : "");
+const TELL_MS = 3 * 60000;
 let tickets = 0;
 
 /**
- * Runs `job` once there is room for it (canAdmit) and gives its place back after. `wait` is told once that it waits. Tests look
+ * Runs `job` once there is room for it (canAdmit) and gives its place back after. `wait` is told that it waits, at once and then every few minutes (TELL_MS), with its place in the line. Tests look
  * more often, with MNM_SLOT_WAIT. In slots/ is one file per check, named by number and holding only a pid: older versions of MnM
  * that still run read them too. So the time of the last start, for the cooldown, is beside it in slots.last, and who waits in slots.queue/.
  * Whoever came first goes first. `light`, such as one test file, doesn't stand in line behind whole suites: it reserves half as much CPU,
@@ -123,7 +126,7 @@ export async function inTurn(job, {
   if (!light) { fs.mkdirSync(line, { recursive: true }); fs.writeFileSync(path.join(line, ticket), ""); }
   await lookForUser();
   const since = now();
-  let at, told = false, refused = 0;
+  let at, told = -Infinity, refused = 0;
   try {
     while (!at) {
       goingOn(); // a stopped run leaves the queue
@@ -149,7 +152,7 @@ export async function inTurn(job, {
           // Windows says this for a moment about a file that is just being deleted. If it stays, the folder can't be written.
           if (!["EPERM", "EACCES", "EBUSY"].includes(e.code) || ++refused > 20) throw e;
         }
-      } else if (!told) { told = true; wait?.(); }
+      } else if (time - told >= TELL_MS) { told = time; wait?.(light ? 0 : queue(line).indexOf(ticket) + 1); }
       await new Promise((r) => setTimeout(r, every));
     }
   } finally { if (!light) fs.rmSync(path.join(line, ticket), { force: true }); }

@@ -8,6 +8,7 @@ import { home, MNM } from "../mnm/basics/config.mjs";
 import { readJson } from "../mnm/basics/files.mjs";
 import * as A from "../mnm/chat/account.mjs";
 import * as bot from "../mnm/chat/bot.mjs";
+import { fitIn } from "../mnm/chat/fitin.mjs";
 import * as discord from "../mnm/chat/discord.mjs";
 import * as slack from "../mnm/chat/slack.mjs";
 import { homeOf } from "../mnm/run/repo.mjs";
@@ -39,7 +40,7 @@ export function openBrowser(url) {
 // ---- setting up
 
 /** What the tests replace: the browser, the two platforms, and how a chat is opened. */
-const WORLD = { browse: openBrowser, fetch: undefined, base: {}, openChat: A.openChat, port: 47821, now: Date.now };
+const WORLD = { browse: openBrowser, fetch: undefined, base: {}, openChat: A.openChat, fit: fitIn, github, port: 47821, now: Date.now };
 const rest = (w, token) => discord.api({ token, fetch: w.fetch, base: w.base.discord });
 const back = (w) => `http://127.0.0.1:${w.port}/api/chat/slack`;
 
@@ -71,14 +72,30 @@ async function tryKeys(w, e) {
   } catch (x) { if (x.code === "refused") return null; throw x; }
 }
 
+/** The address of a remote on GitHub as "owner/name", or "". */
+const onGithub = (url) => /github\.com[/:]([^/]+\/[^/#]+?)(?:\.git)?\/?$/i.exec(url)?.[1] ?? "";
+/** Of several remotes the only private one shares the tasks, when the others are surely public: the fewest people read it there. Gives [] when that is settled, or else the ones to choose from. */
+async function settleRemote(w, root) {
+  const all = await refs.remoteOf(root).then(() => [], (e) => (e.code === "remote" ? refs.remotes(root) : Promise.reject(e)));
+  if (all.length < 2) return [];
+  const open = await Promise.all(all.map(async (r) => { const repo = onGithub(r.url); return repo ? w.github("", { repo }).then((x) => x.private, () => null) : null; }));
+  if (open.filter((x) => x === true).length !== 1 || open.includes(null)) return all.map(({ name, url }) => ({ name, url }));
+  await refs.useRemote(root, all[open.indexOf(true)].name);
+  return [];
+}
+
 /**
  * Connects this project. A person makes a bot once: with one there already nothing is asked, or only that it is let into the server the project talks in.
  * `key`: the token, when this is the first time. `server`: which one, by id or name, when the bot is in several. `me`: only with a Slack bot's token by hand.
+ * `remote`: which remote shares the tasks. With `choose`, { need: "remote", remotes: [{ name, url }] } asks for it; otherwise that is an error that says how.
  * `move`: the person wants the tasks in this chat or server from now on, for everybody. Gives { need: "key" } when there is no bot yet or its key is dead, or else how far it is.
  */
-export async function connect({ chat, project, key, server, me, move: wants }, world = {}) {
+export async function connect({ chat, project, key, server, me, move: wants, remote, choose = false }, world = {}) {
   const w = { ...WORLD, ...world }, root = await homeOf(project).catch(() => refuse("This folder isn't a git project. Choose another one."));
   await going.get(known(chat)); // an earlier step ends first
+  if (remote) await refs.useRemote(root, remote);
+  const remotes = await settleRemote(w, root);
+  if (remotes.length && choose) return { need: "remote", remotes };
   const { room, move } = await roomOf(w, root, chat, server, wants), mine = A.entries().filter((e) => e.chat === chat), wanted = room?.server ?? server;
   const waits = A.load().setups[chat];
   if (key) {
@@ -194,7 +211,7 @@ async function step(chat, w, who) {
       const { root, server, move } = A.load().setups[chat], entry = A.entry(A.idOf(chat, server)) ?? refuse("The bot isn't connected any more. Connect it again.");
       // Only that very room is given up: if somebody moved the project meanwhile, theirs counts.
       const now = await refs.room(root), same = !!move && !!now && ["chat", "server", "room"].every((k) => now[k] === move[k]);
-      const made = await bot.ensureRoom(root, refs.me(), await w.openChat(entry), { refs, serverName: entry.serverName, move: same, ...(knewRoom(root, now) && { knew: now.room }) });
+      const made = await bot.ensureRoom(root, refs.me(), await w.openChat(entry), { refs, serverName: entry.serverName, move: same, ...(w.fit && { fit: (c) => w.fit(c, { root }) }), ...(knewRoom(root, now) && { knew: now.room }) });
       if (!ours()) return status(chat);
       A.connectProject(root, { chat, server, serverName: entry.serverName, ...made });
       A.endSetup(chat);
@@ -282,7 +299,7 @@ const LATER = 60000, SOON = 5000, LONG = 15 * 60000; // a line that was refused 
 /** Keeps the bots of chat.json running, goes on with unfinished setups, and looks after given work when there is no bot. Gives what stops it all. */
 /** Why only a person may put work into this branch, or "". The user may be allowed to go around the rules of GitHub; an MnM by itself never does that. */
 export async function guarded(root, branch, get = github) {
-  const repo = /github\.com[/:]([^/]+\/[^/#]+?)(?:\.git)?\/?$/i.exec(await git(root, "remote", "get-url", "--push", await refs.remoteOf(root)))?.[1];
+  const repo = onGithub(await git(root, "remote", "get-url", "--push", await refs.remoteOf(root)));
   if (!repo) return ""; // elsewhere the remote itself says no
   const at = encodeURIComponent(branch);
   try {
@@ -301,7 +318,7 @@ export function watchChats({ t3 = t3Async, every = 3000, startBot = bot.startBot
     const id = entry.id, chat = await w.openChat(entry);
     // The bot hears how its line is, and so does the panel.
     const heard = Object.create(chat, { connect: { value: (h) => chat.connect({ ...h, state: (state, why = "") => { if (running.has(id)) live.set(id, { state, why }); h.state?.(state, why); } }) } });
-    return startBot({ entry: () => A.entry(id) ?? entry, projects: () => A.projectsOf(entry), chat: heard, tasks, t3 });
+    return startBot({ entry: () => A.entry(id) ?? entry, projects: () => A.projectsOf(entry), chat: heard, tasks, t3, fit: w.fit && ((c, o) => w.fit(c, { ...o, t3 })) });
   }
   const due = (key, ms) => { if (now() - (tries.get(key) ?? 0) < ms) return false; tries.set(key, now()); return true; };
   async function look() {
@@ -359,8 +376,10 @@ async function askKey(question) {
 }
 
 /** How it is where the bots run: only that server knows what they say. */
+/** How the bots are, from the server that runs them. Null when it serves another MnM folder than this one, which has other bots. */
 async function fromServer() {
-  try { const r = await fetch(`http://127.0.0.1:${WORLD.port}/api/chat`, { signal: AbortSignal.timeout(5000) }), o = await r.json(); return r.ok && Array.isArray(o.bots) ? o : null; } catch { return null; }
+  const ours = A.entries().map((e) => e.id).sort().join();
+  try { const r = await fetch(`http://127.0.0.1:${WORLD.port}/api/chat`, { signal: AbortSignal.timeout(5000) }), o = await r.json(); return r.ok && Array.isArray(o.bots) && o.bots.map((b) => b.id).sort().join() === ours ? o : null; } catch { return null; }
 }
 /** Slack sends the browser back to the panel's server, so that one has to make the link. */
 async function viaServer(body) {

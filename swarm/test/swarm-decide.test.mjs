@@ -337,3 +337,10 @@ test("what passed counts only for the same wrong value", async () => {
   assert.deepEqual((await prove(root, d("exit 1"), [], keep, passed)).ran, [true]);
   assert.equal(weigh(d("exit 0").claims, [null], [{ n: 1, state: "broken", how: "saw it" }], [true])[0].state, "wrong", "found false by somebody else stays false");
 });
+
+test("what the user says while the Lead gives its last word still counts, and is asked about once", async () => {
+  let turns = 0;
+  const settle = ({ dir }) => { if (++turns === 1) note(process.env.MNM_TEST_RUN, { type: "steer", from: "The user", to: "Lead", text: "The four flaws are fixed already" }); return { ...answer([claim("A")], { worktree: dir }), rulings: [{ n: 1, stance: "agree", text: "yes" }] }; };
+  const { names, t3 } = await swarm({ ...sized("normal"), lead: ({ dir }) => answer([claim("A")], { worktree: dir }), "examine 1": () => ({ question: "Why?" }), "examine 2": () => ({ weak: "Nobody looked." }), settle, "settle late": settle, check: held("held") }, {}, { ...plan, before: (id) => { process.env.MNM_TEST_RUN = id; } });
+  assert.equal(names.filter((n) => n === "settle late").length, 1, names.join()); assert.match(t3.seen.find((s) => s.name === "settle late").brief, /four flaws are fixed already/);
+});

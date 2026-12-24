@@ -435,12 +435,13 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
   const toUser = (e) => fail(e.status ?? (["Error", "TaskError"].includes(e.constructor.name) ? 409 : 500), e.message);
   /** Connects a project to the user's own bot. `key`: its token, which goes into the vault and never comes back out. */
   const connectChat = (keyed) => async (req, res) => {
-    const { chat, project, key, server, me, move } = await body(req);
+    const { chat, project, key, server, me, move, remote } = await body(req);
+    if (remote != null && (typeof remote !== "string" || !remote || remote.length > 100)) fail(400, "remote must be the name of a remote");
     if (!isFolder(project)) fail(400, "project must be an existing folder");
     if (server != null && (typeof server !== "string" || server.length > 100)) fail(400, "server must be the id or name of a server");
     if (keyed && (typeof key !== "string" || !/^[\x21-\x7e]{20,1000}$/.test(key.trim()))) fail(400, "That doesn't look like a key");
-    const now = await chats.connect({ chat, project, server, move: move === true, ...(keyed && { key: key.trim(), me }) }, world).catch(toUser);
-    if (now.need) (world?.browse ?? chats.openBrowser)(chats.STEPS[chat].page); // here and not in the panel, where a browser would block it
+    const now = await chats.connect({ chat, project, server, remote, choose: true, move: move === true, ...(keyed && { key: key.trim(), me }) }, world).catch(toUser);
+    if (now.need === "key") (world?.browse ?? chats.openBrowser)(chats.STEPS[chat].page); // here and not in the panel, where a browser would block it
     send(res, 200, now);
   };
   async function chatPeople(req, res) {

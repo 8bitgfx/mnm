@@ -51,7 +51,7 @@ export function slackApp({ botToken, appToken, me = null, server = null, base, f
 
   return {
     chat: "slack", me, connect, whoami, get server() { return server; },
-    makeRoom: (room) => bot.makeRoom(server, room), roomThere: (room, o) => bot.roomThere(room, o), missed: (where) => bot.missed(where), find: (room, id) => bot.find(room, id), cards: (ref) => bot.cards(ref),
+    makeRoom: (room) => bot.makeRoom(server, room), layout: () => bot.layout(), roomThere: (room, o) => bot.roomThere(room, o), missed: (where) => bot.missed(where), find: (room, id) => bot.find(room, id), cards: (ref) => bot.cards(ref),
     post: (room, msg) => bot.post(room, clean(msg)), edit: (ref, msg) => bot.edit(ref, clean(msg)), say: (ref, msg, more) => bot.say(ref, clean(msg), more), remove: (ref) => bot.remove(ref),
     /** Slack has no tags. The state is in the first line of the post, which edit() sets. */
     tag: async () => {},

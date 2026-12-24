@@ -490,6 +490,10 @@ In the panel: Settings > **Work with others** > Connect. Or `mnm swarm chat setu
 | Slack | **5** | Generate an app configuration token. Pick the workspace. Copy the token. Paste it in MnM. Click Allow. An admin may have to agree first. If Slack doesn't lead back to MnM, the card has a field for the bot's token and your member ID: two more copies |
 | The next project in the same place | **0** | Connect does it all |
 
+**It fits in.** Before MnM makes its place, a small AI looks at the names of the groups and channels everybody can see, and picks a name, a group and tags that go with them, in the server's own style and language. Code checks its answer, and nothing that is there is changed. Without an AI, plain rules do it. MnM knows its forum and tags by their ids, which are kept in the repository: call, style and move them as you like. In Slack it is the channel's name and topic; Slack has no tags, and its sections are each person's own.
+
+**Several remotes?** When exactly one is private on GitHub and the others are public, the private one keeps the tasks. Otherwise the card asks which.
+
 MnM does the rest: the forum or channel, its tags, a post for each task and the link in the repository. While it waits for somebody else it goes on by itself, for hours and after a restart, as long as the panel's server runs. If something is missing, such as a permission, the card says what, and MnM tries again. In Discord a forum is made, with a post for each task. A server without Discord's Community setting may not have forums; there it is a normal channel with a thread for each task, and nobody has to change anything. In Slack your command has your name, such as `/mnm-ben-4f2a`, because two apps can't share one. A Slack app only works in the workspace its token was made for.
 
 **Who may do what**

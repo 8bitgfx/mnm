@@ -51,6 +51,13 @@ export function alike(a, b) {
  * `key`: code can see this problem in a run's log (noticed.mjs), so held.mjs counts whether the fix held. Fixed once more: add a line, the latest counts.
  */
 const FIXED = [
+  ["2026-12-24T18:00:00Z", "The final answer still listed flaws to fix, though the caller had passed on with tell that all of them were fixed and committed during the run."],
+  ["2026-12-24T18:00:00Z", "The message with the first answer arrived after the run had already ended with the opposite final answer.", { commit: "082876f" }],
+  ["2026-12-24T18:00:00Z", "The plain-words part still states a claim its own Referee marked FALSE. A user who only reads the plain words gets the false version."],
+  ["2026-12-24T18:00:00Z", "The outcome buried a good result: a side attempt improved most cases, and the summary still led with the original failed. Promising partial results must be the headline, with their evidence weighed.", { commit: "46aa76e" }],
+  ["2026-12-24T18:00:00Z", "kit run and kit check hung in the queue behind long runs with no output, timeout, queue position or status."],
+  ["2026-12-24T18:00:00Z", "Shared run mutex queued short commands behind multi-minute commands. kit should report queue position."],
+  ["2026-12-16T09:12:38Z", "Run ended as NOT FINISHED because the Lead's single turn passed 30 minutes, it was not done after 30m. All work was lost: result --full has no draft and no findings.", { commit: "3210e21" }],
   ["2026-12-24T12:44:50Z", "A repair of what the review found was thrown away whole, although it had solved one finding and only another was left.", { key: "lost a repair of what the review found", commit: "4dae5bc" }],
   ["2026-12-24T12:44:50Z", "A repair of failed checks was thrown away whole, although it had solved a part of them and only the rest was left.", { key: "lost a repair of failed checks", commit: "4dae5bc" }],
   ["2026-12-24T12:44:50Z", "The hidden tests were sent back because they quote no promise, which their author could not see before handing them in.", { key: "tests without a promise", commit: "4dae5bc" }],

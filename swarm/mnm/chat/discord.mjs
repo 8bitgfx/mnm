@@ -124,7 +124,15 @@ const MARK = /(?<![\w.-])mnm:[\w.-]+/;
 const NO_CHANNEL = 10003, NO_ACCESS = 50001, NO_PERMISSION = 50013, ARCHIVED = 50083, LOCKED = 160005, HAS_ONE = 160004, WRONG_TYPE = 50024;
 /** The smallest id a message of that time can have. */
 const idAt = (ms) => BigInt(Math.max(0, Math.floor(ms) - 1420070400000)) << 22n;
-const tagOf = (tags, state) => tags.find((t) => t.name.trim().toLowerCase() === WORDS[state]?.toLowerCase())?.id;
+/**
+ * The tag for each state: { open: "<id>"... }. By the ids that were written down when the forum was made, so people may name and style them as they like, or else by their
+ * names. When none fits, the first ones only a bot may set are ours, in the order they were made in.
+ */
+export function ourTags(tags, ids = {}) {
+  const states = Object.keys(WORDS), named = (s) => tags.find((t) => t.name.trim().toLowerCase() === WORDS[s].toLowerCase())?.id;
+  const found = states.map((s) => [s, tags.some((t) => t.id === ids?.[s]) ? ids[s] : named(s)]).filter(([, id]) => id), only = tags.filter((t) => t.moderated);
+  return Object.fromEntries(found.length || only.length < states.length ? found : states.map((s, i) => [s, only[i].id]));
+}
 /** Whether what Discord has says all that ours says. It adds fields of its own. */
 const covers = (theirs, ours) => (Array.isArray(ours) ? Array.isArray(theirs) && theirs.length === ours.length && ours.every((x, i) => covers(theirs[i], x))
   : ours && typeof ours === "object" ? !!theirs && Object.entries(ours).every(([k, v]) => covers(theirs[k], v)) : theirs === ours);
@@ -133,7 +141,7 @@ const covers = (theirs, ours) => (Array.isArray(ours) ? Array.isArray(theirs) &&
 export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base = API, most = 30000, pause = 500 } = {}) {
   token = String(token).trim();
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const lanes = new Map(), buckets = new Map(), until = new Map(), rooms = new Map(), places = new Map(), roles = new Map();
+  const lanes = new Map(), buckets = new Map(), until = new Map(), rooms = new Map(), known = new Map(), places = new Map(), roles = new Map();
   let everything = 0, dead = false, self;
 
   // Discord counts per kind of call and per channel or server: the first id of an address is that, the rest doesn't count.
@@ -226,7 +234,11 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
   /** What a room is, asked of Discord itself: a forum with its tags, or (`text`) a normal channel, where each task is a message with a thread. */
   const keepRoom = (c) => { const r = { text: c.type === TEXT, tags: c.available_tags ?? [], server: c.guild_id }; rooms.set(c.id, r); return r; };
   const roomOf = async (room, fresh) => (!fresh && rooms.get(room)) || keepRoom(await call("GET", `/channels/${id(room)}`));
-  const tagsOf = async (room, fresh) => (await roomOf(room, fresh)).tags;
+  const tagsOf = async (room, fresh) => ourTags((await roomOf(room, fresh)).tags, known.get(room));
+  /** The tags of a room, as the repository has them. */
+  const know = (room, ids) => { if (ids) known.set(room, ids); };
+  /** Those of a room that was made before the ids were written down. */
+  const idsOf = async (room) => ((await roomOf(room)).text ? null : tagsOf(room));
   const isFirst = (ref) => ref.message === ref.thread;
   /** The channel a message is in. */
   const holderOf = async (ref) => id(isFirst(ref) && (await roomOf(ref.room)).text ? ref.room : ref.thread);
@@ -236,25 +248,29 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
    * The forum of a project. Found again by the mnm:<marker> in its topic; without `marker` it is the one in `topic`, else made from the name. Tags that are missing are added, the
    * user's stay. One made by hand, with the same name, is taken when the bot can't make one. Forums are for Community servers and a few others; any other server gets a normal channel. `note`: what doesn't work as well as it could.
    */
-  async function makeRoom(server, { name, topic = "", marker }) {
+  async function makeRoom(server, { name, topic = "", marker, style }) {
     server = id(server); name = slug(name);
     const mark = marker ? `mnm:${marker}` : topic.match(MARK)?.[0] ?? `mnm:${name}`.slice(0, 80), signed = (text) => `${cut(text.replace(mark, "").trim(), 900)}\n${mark}`.trim();
-    const tag = (state) => ({ name: WORDS[state], moderated: true }); // moderated: nobody sets "Merged" by hand
-    const made = { name, topic: signed(topic) }, forums = (await call("GET", `/guilds/${server}/channels`)).filter((c) => c.type === FORUM || c.type === TEXT).sort((a, b) => b.type - a.type);
+    const tag = (state) => { const t = style?.tags?.[state]; return { name: t?.name || WORDS[state], moderated: true, ...(t?.emoji && { emoji_name: t.emoji }) }; }; // moderated: nobody sets "Merged" by hand
+    const made = { name: style?.name ?? name, topic: signed(topic), ...(style?.group && { parent_id: id(style.group) }) }, make = (more) => call("POST", `/guilds/${server}/channels`, { ...made, ...more }).catch((e) => { // the group may be gone or full by now
+      if (e.code !== "bad" || !made.parent_id || e.at === WRONG_TYPE) throw e;
+      delete made.parent_id;
+      return call("POST", `/guilds/${server}/channels`, { ...made, ...more });
+    }), forums = (await call("GET", `/guilds/${server}/channels`)).filter((c) => c.type === FORUM || c.type === TEXT).sort((a, b) => b.type - a.type);
     let c = forums.find((x) => x.topic?.match(MARK)?.[0] === mark), note;
     if (!c) {
-      try { c = await call("POST", `/guilds/${server}/channels`, { ...made, type: FORUM, available_tags: Object.keys(WORDS).map(tag) }); } catch (no) {
+      try { c = await make({ type: FORUM, available_tags: Object.keys(WORDS).map(tag) }); } catch (no) {
         let e = no;
         if (e.code !== "refused" && e.code !== "bad") throw e;
         c = forums.find((x) => slug(x.name) === name && !MARK.test(x.topic ?? ""));
         // Which words Discord has for "no forums here" isn't written anywhere. So a normal channel is just tried where forums aren't promised; without the permission that is refused as well.
-        if (!c && e.status !== 401 && (e.at === WRONG_TYPE || await noForums(server))) try { c = await call("POST", `/guilds/${server}/channels`, { ...made, type: TEXT }); } catch (x) { if (x.code !== "refused" && x.code !== "bad") throw x; e = x; }
+        if (!c && e.status !== 401 && (e.at === WRONG_TYPE || await noForums(server))) try { c = await make({ type: TEXT }); } catch (x) { if (x.code !== "refused" && x.code !== "bad") throw x; e = x; }
         if (!c && (e.status === 401 || e.at === NO_ACCESS)) throw e;
         if (!c && e.code === "refused") throw oops("refused", `MnM's bot may not make channels in this server. Give its role "Manage Channels", or make a forum channel named "${name}" yourself that the bot can see (a text channel where there are no forums). Then try again.`, { at: e.at });
         if (!c) throw oops("refused", `This server didn't let MnM make a channel. Make a forum channel named "${name}" yourself (a text channel where there are no forums). Then try again. (${e.message})`, { at: e.at });
       }
     }
-    const text = c.type === TEXT, tags = c.available_tags ?? [], missing = text ? [] : Object.keys(WORDS).filter((s) => !tagOf(tags, s)).slice(0, Math.max(0, 20 - tags.length));
+    const text = c.type === TEXT, tags = c.available_tags ?? [], have = ourTags(tags, known.get(c.id)), missing = text ? [] : Object.keys(WORDS).filter((s) => !have[s]).slice(0, Math.max(0, 20 - tags.length));
     const unsigned = c.topic?.match(MARK)?.[0] !== mark;
     if (missing.length || unsigned) {
       try { c = await call("PATCH", `/channels/${c.id}`, { ...(!text && { available_tags: [...tags, ...missing.map(tag)] }), ...(unsigned && { topic: signed(c.topic ?? "") }) }); } catch (e) {
@@ -264,10 +280,21 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
     }
     if (text) note = "This server has no forums, so tasks are threads in a normal channel.";
     keepRoom(c);
+    const ids = text ? null : ourTags(c.available_tags ?? [], have);
+    know(c.id, ids);
     const has = BigInt((await call("GET", `/channels/${c.id}/permissions/member/${(await myself()).id}`))?.permissions ?? 0);
     const lacks = Object.entries(PERMISSIONS).filter(([k, bit]) => k !== "Manage Channels" && (text || k !== "Create Public Threads") && !(has & bit) && !(has & 8n)).map(([k]) => `"${k}"`); // 8: administrator
     if (lacks.length) throw oops("refused", `MnM's bot may not do enough in #${c.name}. In that channel's settings, under Permissions, give the bot's role ${lacks.join(" and ")}. Then try again.`);
-    return { room: c.id, url: link(server, c.id), ...(note && { note }) };
+    return { room: c.id, url: link(server, c.id), ...(ids && { tags: ids }), ...(note && { note }) };
+  }
+  /** How the server is laid out: its groups that everybody can see and write in, with room for one more, and the channels everybody sees. No messages. */
+  async function layout(server) {
+    const all = (await call("GET", `/guilds/${id(server)}/channels`)).sort((a, b) => a.position - b.position), HIDDEN = 1n << 10n, SILENCED = 1n << 11n | 1n << 38n;
+    const denied = (c, bits) => (c.permission_overwrites ?? []).some((o) => o.id === server && BigInt(o.deny ?? 0) & bits), kinds = { 0: "text", 2: "voice", 5: "news", 13: "stage", 15: "forum", 16: "media" };
+    return {
+      groups: all.filter((c) => c.type === 4 && !denied(c, HIDDEN | SILENCED) && all.filter((x) => x.parent_id === c.id).length < 50).map((c) => ({ id: c.id, name: oneLine(c.name, 100) })),
+      channels: all.filter((c) => kinds[c.type] && !denied(c, HIDDEN)).map((c) => ({ name: oneLine(c.name, 100), kind: kinds[c.type], group: c.parent_id ?? null, topic: oneLine(c.topic, 100) })),
+    };
   }
 
   /** Whether the server isn't a Community, so that it probably has no forums. */
@@ -288,7 +315,7 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
       return start(room, m.id, msg.title); // ended before this, find() does it
     }
     const open = async (tags) => {
-      const tag = tagOf(tags, msg.state);
+      const tag = tags[msg.state];
       return call("POST", `/channels/${room}/threads`, { name: oneLine(msg.title, 100) || "Task", auto_archive_duration: WEEK, ...(tag && { applied_tags: [tag] }), message: { ...body(msg, { by }), flags: NO_PREVIEWS } });
     };
     let t;
@@ -304,7 +331,7 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
   async function mark(ref, state) {
     const room = id(ref.room), at = `/channels/${id(ref.thread)}`, t = await call("GET", at), away = !!t.thread_metadata?.archived;
     const wanted = (tags) => {
-      const ours = Object.keys(WORDS).map((s) => tagOf(tags, s)), now = tagOf(tags, state), old = t.applied_tags ?? [];
+      const ours = Object.values(tags), now = tags[state], old = t.applied_tags ?? [];
       const next = now ? [now, ...old.filter((x) => !ours.includes(x))].slice(0, 5) : old;
       return next.length === old.length && next.every((x) => old.includes(x)) ? null : next;
     };
@@ -430,7 +457,7 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
   const hidden = (event) => { const r = event?.raw; if (!/^\d{1,20}$/.test(r?.id) || !/^\d{1,20}$/.test(r?.app) || !/^[\w.=-]+$/.test(r?.token)) throw oops("gone", "That click can't be answered any more."); return r; };
   const answer = async (event, msg, kind) => { const nonce = `${kind}${event.id}`; await send(event.raw?.channel ?? event.thread, { ...body(msg, { title: true, nonce }), flags: NO_PREVIEWS, message_reference: { message_id: id(event.message), fail_if_not_exists: false }, nonce }, true); };
   return {
-    makeRoom, roomThere, post, edit, say, remove, tag, find, cards, missed, mention,
+    makeRoom, layout, know, idsOf, roomThere, post, edit, say, remove, tag, find, cards, missed, mention,
     /** The first answer to an event. A click has to have it within 3 seconds. A mention gets a normal reply in its thread, so "working on it" is nothing there. */
     async respond(event, reply) {
       if (event.kind === "mention") { if (reply?.form) throw oops("bad", "A form only opens from a button or a command."); return reply?.text ? answer(event, reply, "r") : undefined; }

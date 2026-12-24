@@ -190,6 +190,7 @@ const failureIn = (sentence, askedStatus, bestLead) => {
 export const outcomeOf = (end, work) => (end.answer ? {
   decision: end.answer.decision, why: end.answer.why,
   reasons: end.answer.claims.map((c) => ({ text: c.text, tested: c.mark ?? c.state })),
+  ...(end.openFindings?.length && { turnedOutFalse: end.openFindings }),
   rejected: end.answer.rejected, nobodyKnows: end.answer.unsure, next: end.answer.next, careful: end.unproven ?? [],
   notes: end.notes ?? [],
   ...(end.answer.askedStatus && { askedStatus: end.answer.askedStatus }),

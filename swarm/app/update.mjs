@@ -84,7 +84,7 @@ export function refused(status, headers) {
 }
 
 export const github = async (what, { key = token(), repo = REPO } = {}) => {
-  const res = await fetch(`https://api.github.com/repos/${repo}/${what}`, {
+  const res = await fetch(`https://api.github.com/repos/${repo}${what && `/${what}`}`, {
     headers: { "User-Agent": "mnm-updater", Accept: "application/vnd.github+json", ...(key && { Authorization: `Bearer ${key}` }) }, signal: AbortSignal.timeout(15000),
   }).catch(() => { throw new Error("GitHub can't be reached right now. Try again later."); });
   if (!res.ok) throw Object.assign(new Error(refused(res.status, res.headers)), { status: res.status });

@@ -57,18 +57,20 @@ export function setMe(name) {
 
 // ---- the remote
 
-const remotes = async (root) => (await git(root, "remote")).split(/\r?\n/).filter((r) => r && !r.startsWith("-"));
+const named = async (root) => (await git(root, "remote")).split(/\r?\n/).filter((r) => r && !r.startsWith("-"));
+/** [{ name, url }], without keys. */
+export const remotes = async (root) => Promise.all((await named(root)).map(async (name) => ({ name, url: line(scrub(await git(root, "config", "--get", `remote.${name}.url`).catch(() => "")), 120) })));
 /** Never guessed: of several, one may be public. */
 export async function remoteOf(root) {
-  const all = await remotes(root), set = await git(root, "config", "mnm.remote").catch(() => "");
+  const all = await named(root), set = await git(root, "config", "mnm.remote").catch(() => "");
   if (set && all.includes(set)) return set;
   if (all.length === 1 && !set) return all[0];
   if (!all.length) throw new TaskError("remote", "This project has no remote, so there is nobody to share tasks with. Add one first: git remote add origin <address>.");
-  const list = await Promise.all(all.map(async (r) => `${r} (${line(scrub(await git(root, "config", "--get", `remote.${r}.url`).catch(() => "")), 120)})`));
+  const list = (await remotes(root)).map((r) => `${r.name} (${r.url})`);
   throw new TaskError("remote", `${set ? `The remote "${line(set, 60)}" isn't there any more.` : "This project has several remotes."} Say which one shares the tasks, since everyone who can read it can read them: swarm tasks use <remote>. There is: ${list.join(", ")}.`);
 }
 export async function useRemote(root, name) {
-  const all = await remotes(root);
+  const all = await named(root);
   if (!all.includes(name)) throw new TaskError("remote", `There is no remote "${line(name, 60)}". There is: ${all.join(", ") || "none"}.`);
   await git(root, "config", "mnm.remote", name);
   for (const ref of linesOf(await run(root, ["for-each-ref", "--format=%(refname)", HERE]))) await run(root, ["update-ref", "-d", ref]); // what the other one said
@@ -254,13 +256,15 @@ export async function create(root, { base, onto, ...fields }) {
 const NAME = /^[A-Za-z0-9][\w.-]{0,63}$/, WHO = /^[a-f0-9]{12}$/, TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 const text = (v, re) => typeof v === "string" && re.test(v);
 const address = (v) => (text(v, /^https:\/\/([\w-]+\.)*(discord\.com|slack\.com)\/[\w./?=&%-]{1,300}$/) ? v : "");
+/** Which tag of the room stands for which state, by id, so that people may name them as they like. */
+const tagsIn = (v) => { const t = ["open", "taken", "handed", "merged", "stopped"].filter((s) => text(v?.[s], /^\d{1,20}$/)).map((s) => [s, v[s]]); return t.length ? { tags: Object.fromEntries(t) } : {}; };
 /** `bots`: whose MnM has a bot here, by id. `room` is null while somebody makes it (`making`). Null for what isn't one as we write them. */
 function asRoom(r) {
   if (r?.v !== 1 || !["discord", "slack"].includes(r.chat) || !text(r.server, NAME)) return null;
   const m = r.making, until = text(m?.until, TIME) ? Date.parse(m.until) : NaN, by = text(m?.by?.id, WHO) ? { id: m.by.id, name: line(m.by.name, 40) || "somebody" } : null;
   // Nobody needs more than some minutes. A time far away comes from a clock that is wrong, and must not keep the others waiting.
   const making = by && until < Date.now() + 10 * 60000 ? { by, until: m.until } : null, id = text(r.room, NAME) ? r.room : null;
-  return id || making ? { v: 1, chat: r.chat, server: r.server, serverName: line(r.serverName, 100), room: id, url: address(r.url), making, bots: Array.isArray(r.bots) ? [...new Set(r.bots.filter((x) => text(x, WHO)))].slice(-50) : [], at: text(r.at, TIME) ? r.at : null } : null;
+  return id || making ? { v: 1, chat: r.chat, server: r.server, serverName: line(r.serverName, 100), room: id, url: address(r.url), ...tagsIn(r.tags), making, bots: Array.isArray(r.bots) ? [...new Set(r.bots.filter((x) => text(x, WHO)))].slice(-50) : [], at: text(r.at, TIME) ? r.at : null } : null;
 }
 const roomAt = async (root, commit) => asRoom(parseJson(await textAt(root, ROOM, commit)));
 /** { v, chat, server, serverName, room, url, making: { by, until } | null, bots, at }, or null when the project has none. */

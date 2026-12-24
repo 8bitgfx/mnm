@@ -40,9 +40,10 @@ const elsewhere = (r) => `This project's tasks are in ${WHERE[r.chat]} already${
  * The project's room in the chat, made once whoever comes first: { room, url, note? }. Who makes it says so in the repository before, and the others wait for it. If that one
  * never comes back they go on themselves, and makeRoom finds what is there already by its marker. A room that was deleted is made anew in the same way.
  * `knew`: the room this computer was in before, if the caller knows it. Slack can't tell a deleted channel from a private one, so nobody else may call it gone.
+ * `fit(chat)`: how a new room looks, so that it goes with what is there (fitin.mjs).
  * `patience`: how long to wait for somebody else, in ms. `move`: the person said that the tasks go to this chat now, though they are in another.
  */
-export async function ensureRoom(root, me, chat, { refs, knew = readJson(fileOf(chat))?.rooms?.[root], serverName = "", name = path.basename(root), patience = 4 * MIN, every = 2000, move = false, now = Date.now } = {}) {
+export async function ensureRoom(root, me, chat, { refs, knew = readJson(fileOf(chat))?.rooms?.[root], serverName = "", name = path.basename(root), patience = 4 * MIN, every = 2000, move = false, now = Date.now, fit } = {}) {
   const end = now() + patience;
   for (let dead = null; ;) {
     let wait = null, was = null;
@@ -64,8 +65,8 @@ export async function ensureRoom(root, me, chat, { refs, knew = readJson(fileOf(
       await nap(every); continue;
     }
     try {
-      const marker = await refs.marker(root), made = await chat.makeRoom({ name: `mnm-${name}`, topic: `Tasks that everybody's MnM shares. MnM keeps this up to date from the repository.\nmnm:${marker}`, marker });
-      const r = await refs.changeRoom(root, (x) => (x?.room ? x : { ...x, v: 1, chat: chat.chat, server: chat.server, serverName, room: made.room, url: made.url ?? "", making: null }));
+      const marker = await refs.marker(root), style = await fit?.(chat).catch(() => null), made = await chat.makeRoom({ name: `mnm-${name}`, style, topic: `${style?.about || "Tasks that everybody's MnM shares. MnM keeps this up to date from the repository."}\nmnm:${marker}`, marker });
+      const r = await refs.changeRoom(root, (x) => (x?.room ? x : { ...x, v: 1, chat: chat.chat, server: chat.server, serverName, room: made.room, url: made.url ?? "", tags: made.tags, making: null }));
       return { room: r.room, url: r.url, ...(made.note && { note: made.note }) };
     } catch (e) {
       const before = was?.room ? was : null; // the next one needn't wait, and nothing is forgotten
@@ -82,7 +83,7 @@ const once = (worker, o) => { if (!ticking.has(worker)) ticking.set(worker, Prom
  * `entry`: this bot in chat.json, { me: its owner's account, people }. `projects`: { "<folder>": { chat, server, room } }. Either can be a function that gives it as it is
  * now, so that a new project or an approved person counts at once. `tasks`: { refs, handin, worker } from tasks/. `soon`: ms after a click until all is looked at again.
  */
-export async function startBot({ entry, projects, chat, tasks: { refs, handin, worker }, t3, every = 30000, soon: delay = 1000, now = Date.now }) {
+export async function startBot({ entry, projects, chat, tasks: { refs, handin, worker }, t3, fit, every = 30000, soon: delay = 1000, now = Date.now }) {
   const file = fileOf(chat);
   /**
    * What this bot must not forget. handled: ids of events. after: by room, the last message that was caught up with. tasks, by id: post (a first message of ours), foreign (one that isn't), shown;
@@ -90,7 +91,7 @@ export async function startBot({ entry, projects, chat, tasks: { refs, handin, w
    * rooms, by project: the one this bot was in. begun: orders that were started, so that one cut off by a crash isn't lost in silence.
    */
   const memory = { start: iso(now() - RECENT), handled: [], after: {}, begun: {}, rooms: {}, tasks: {}, ...readJson(file) }, cutOff = new Map(Object.entries(memory.begun));
-  const cache = new Map(), bots = new Map(), trouble = new Map(), stuck = new Map(), live = new Map(), doubt = new Set(), looked = new Map(), told = new Map(), checking = new Set(), caught = new Set(), again = [], doing = new Map();
+  const cache = new Map(), bots = new Map(), trouble = new Map(), stuck = new Map(), live = new Map(), doubt = new Set(), looked = new Map(), told = new Map(), checking = new Set(), caught = new Set(), noTags = new Set(), again = [], doing = new Map();
   const started = now();
   let up = false, closed = false, refused = "", rest = 0, kept = "", queue = Promise.resolve(), timer, early, close;
 
@@ -237,7 +238,13 @@ export async function startBot({ entry, projects, chat, tasks: { refs, handin, w
   async function present(root, who) {
     let r = await refs.room(root, { fetch: false });
     if (r?.room && r.chat === chat.chat && r.server === chat.server && r.bots && !r.bots.includes(who.id)) r = await refs.changeRoom(root, (x) => (!x || x.bots?.includes(who.id) ? x : { ...x, bots: [...(x.bots ?? []), who.id] }));
+    if (r?.room && !r.tags && chat.idsOf && r.chat === chat.chat && r.server === chat.server && !noTags.has(r.room)) {
+      noTags.add(r.room); // asked once
+      const tags = await chat.idsOf(r.room).catch(() => null);
+      if (tags && Object.keys(tags).length) r = await refs.changeRoom(root, (x) => (x?.room === r.room && !x.tags ? { ...x, tags } : x));
+    }
     bots.set(root, r?.bots ?? null);
+    chat.know?.(r?.room, r?.tags);
     return r;
   }
 
@@ -303,7 +310,7 @@ export async function startBot({ entry, projects, chat, tasks: { refs, handin, w
       if (doubt.has(root) || (chat.roomThere && now() - (looked.get(root) ?? 0) >= LOOK)) {
         const knew = memory.rooms[root] === p.room || now_(projects)[root]?.room === p.room ? p.room : null;
         try {
-          if (!await chat.roomThere(p.room, { knew: !!knew })) { const made = await ensureRoom(root, who, chat, { refs, knew, serverName: r?.serverName, patience: 0, now }); live.set(root, made.room); p = { ...p, room: made.room }; }
+          if (!await chat.roomThere(p.room, { knew: !!knew })) { const made = await ensureRoom(root, who, chat, { refs, knew, serverName: r?.serverName, patience: 0, now, ...(fit && { fit: (c) => fit(c, { root }) }) }); live.set(root, made.room); p = { ...p, room: made.room }; }
           doubt.delete(root); looked.set(root, now()); memory.rooms[root] = p.room;
         } catch (e) { hold(e, root, root); continue; }
       }

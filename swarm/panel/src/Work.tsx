@@ -26,7 +26,7 @@ export function Work({ config, onChooseProject }: { config: SwarmConfig; onChoos
 function Card({ config, project, onChooseProject }: { config: SwarmConfig; project: string | null; onChooseProject: () => void }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const [all, setAll] = useState<Chats | null>(null);
-  const [asks, setAsks] = useState<{ chat: string; project: string; place: string } | null>(null);
+  const [asks, setAsks] = useState<{ chat: string; project: string; place: string; remotes?: ReadonlyArray<{ name: string; url: string }> } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { save, failed } = useSave(config);
@@ -50,14 +50,15 @@ function Card({ config, project, onChooseProject }: { config: SwarmConfig; proje
     await look();
     setBusy(false);
   };
-  const connect = (chat: string, more?: { key?: string; server?: string; me?: string }, root = project) =>
+  const connect = (chat: string, more?: { key?: string; server?: string; me?: string; remote?: string }, root = project) =>
     attempt(async () => {
       if (!root) return onChooseProject();
-      const { need, place } = await api.connectChat(base, chat, root, more);
-      setAsks(need ? { chat, project: root, place: place ?? "" } : null);
+      const { need, place, remotes } = await api.connectChat(base, chat, root, more);
+      setAsks(need ? { chat, project: root, place: place ?? "", remotes } : null);
     });
   const asked = (chat: string) => {
     const kind = asks?.chat === chat ? all.chats.find((c) => c.chat === chat) : null;
+    if (asks?.remotes && kind) return <Remotes all={asks.remotes} busy={busy} onPick={(remote) => void connect(chat, { remote }, asks.project)} />;
     return asks && kind ? <Key kind={kind} place={asks.place} busy={busy} onKey={(key) => connect(chat, { key }, asks.project)} /> : null;
   };
   // Of a project that moved, the form is where the button was, and nowhere else.
@@ -166,6 +167,23 @@ function Bot({ bot, busy, waits, onMoved, onAgain, onOff }: { bot: ChatBot; busy
       <button type="button" className="m-done" disabled={busy} onClick={onOff}>
         Disconnect
       </button>
+    </div>
+  );
+}
+
+/** A project with several remotes: one of them shares the tasks. */
+function Remotes({ all, busy, onPick }: { all: ReadonlyArray<{ name: string; url: string }>; busy: boolean; onPick: (name: string) => void }) {
+  return (
+    <div className="m-row">
+      <span className="grow">
+        Where should the tasks be kept?
+        <small>Everyone who can read that repo can read them.</small>
+        {all.map((r) => (
+          <button key={r.name} type="button" className="m-done" disabled={busy} title={r.url} onClick={() => onPick(r.name)}>
+            {r.url.replace(/^https:\/\/(www\.)?|\.git$/g, "") || r.name}
+          </button>
+        ))}
+      </span>
     </div>
   );
 }

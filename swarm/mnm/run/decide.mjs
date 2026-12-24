@@ -230,7 +230,9 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
    * The Lead decides again. Its claims' own tests run again, but the Checker comes back only when the decision is another one now, or had to be: over 27
    * such second looks at a decision that mostly stayed the same, two found something. `n` names the round. False when the Lead gave no answer.
    */
+  let heard = 0; // of what the user said, how much there was when the Lead was last asked
   const again = Effect.fn(function* (n, asked, broken, more = {}) {
+    heard = yield* code(`heard${n}`, async () => told(id, "Lead").length);
     const s = yield* read(`settle${n}`, "council", "Lead", B.redecide({ points: asked, broken: broken.map((c) => `${c.text} (${c.how})`), changed: [], claims: d.claims, ...more }), Shape.Final, { after: lead });
     if (!s.value) return false;
     d = { ...s.value, claims: merge(d.claims, s.value) };
@@ -258,6 +260,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     if (!lead.value) return;
     d = lead.value; claims = judged(d, ran.rev ?? rev);
     const said = yield* code("wishes", async () => told(id, "Lead")), { changed } = askedUser, found = scout?.value?.found;
+    heard = said.length;
     const asked = [...askedUser.points, ...points, ...(yield* newDoubts(1))];
     const { size } = yield* sizing;
     asked.push(...yield* push(size));
@@ -273,7 +276,11 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     const more = [...against.sort((a, b) => a.n - b.n).map((x) => x.point), ...fell, ...(yield* newDoubts(2)), ...(way ? [way] : [])];
     if ((more.length || falseNow().length) && !(yield* again(" 2", more, falseNow())) && more.length) noReply(more);
   });
-  yield* Effect.all([settling, shelving], { concurrency: 2 });
+  yield* Effect.all([Effect.gen(function* () {
+    yield* settling;
+    // Said while the Lead was giving its last word, such as "that is fixed already": without this it would go unheard.
+    if (lead.value && (yield* code("said late", async () => told(id, "Lead").length)) > heard) yield* again(" late", [], falseNow());
+  }), shelving], { concurrency: 2 });
   if (!lead.value) return { failed: `No answer: ${lead.reason ?? "the Lead returned nothing"}` };
   const open = claims.filter((c) => c.state === "unsure");
   if (!checker.value) unproven.push(`${open.length < claims.length ? "The last version was not tested as a whole" : "Nobody could test the answer"}: ${clip(checker.reason, 120)}`);

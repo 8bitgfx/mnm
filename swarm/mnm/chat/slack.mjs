@@ -233,8 +233,8 @@ export function api({ token, owner, fetch, base, patience }) {
   const inside = (method, args) => call(method, args).catch(async (e) => { if (e.slack !== "not_in_channel") throw e; await enter(args.channel); return call(method, args); });
 
   /** The project's channel, found again by the mnm:<something> in its topic or description, or made. The topic given may have one, else it is made from the name. */
-  async function makeRoom(server, { name, topic = "" }) {
-    const { bot, url } = await whoami(), wanted = slug(name), mark = String(topic).match(MARK)?.[0].slice(0, 80) ?? `mnm:${wanted}`;
+  async function makeRoom(server, { name, topic = "", style }) {
+    const { bot, url } = await whoami(), wanted = slug(style?.name ?? name, slug(name)), mark = String(topic).match(MARK)?.[0].slice(0, 80) ?? `mnm:${slug(name)}`;
     const is = (v) => words(v?.value).match(MARK)?.[0] === mark, marked = (c) => is(c.topic) || is(c.purpose);
     const unfinished = (c) => c.creator === bot.id && c.name === wanted && !c.topic?.value && !c.purpose?.value; // ours, and the line broke right after it was made
     const look = () => pages("conversations.list", { types: "public_channel", exclude_archived: true }, (r) => r.channels.find((c) => marked(c) || unfinished(c)));
@@ -252,6 +252,13 @@ export function api({ token, owner, fetch, base, patience }) {
     if (!marked(c)) await call("conversations.setPurpose", { channel: c.id, purpose: `The tasks MnM shares here. It finds this channel again by this word: ${mark}` });
     if (!was || (is(c.topic) && was !== line)) await call("conversations.setTopic", { channel: c.id, topic: line }).catch(() => {});
     return { room: c.id, url: `${url}/archives/${c.id}` };
+  }
+
+  /** What the public channels are called. Slack's sections are each person's own, so there are no groups. */
+  async function layout() {
+    const channels = [];
+    await pages("conversations.list", { types: "public_channel", exclude_archived: true }, (r) => { channels.push(...r.channels.map((c) => ({ name: short(c.name, 100), kind: "text", group: null, topic: short(words(c.topic?.value), 100) }))); return channels.length >= 400; });
+    return { groups: [], channels };
   }
 
   const put = async (room, thread, msg, metadata) => {
@@ -277,7 +284,7 @@ export function api({ token, owner, fetch, base, patience }) {
 
   const answer = (event, reply) => { const c = replyBody(event, reply); return c?.hook ? call.hook(c.hook, c.body) : c && inside(c.method, c.args); };
   return {
-    whoami, makeRoom, missed,
+    whoami, makeRoom, layout, missed,
     /**
      * Whether the channel still exists; an archived one does. Throws when it can't tell: Slack says the same of a deleted channel and of a private one that this bot isn't in.
      * `knew`: this bot was in it before, so it is no channel that was private all along. Private with the bot in it: it may write there, only not look, and taking away a message that never was shows that.

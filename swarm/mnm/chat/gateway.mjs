@@ -83,7 +83,7 @@ export function discordBot({ token, server, me = null, base, gatewayUrl, fetch, 
 
   return {
     chat: "discord", server, me, connect,
-    makeRoom: (room) => rest.makeRoom(server, room), roomThere: rest.roomThere, post: (room, msg) => rest.post(room, msg, by), edit: (ref, msg) => rest.edit(ref, msg, by), say: (ref, msg, o) => rest.say(ref, msg, { ...o, ...by }),
+    makeRoom: (room) => rest.makeRoom(server, room), layout: () => rest.layout(server), know: rest.know, idsOf: rest.idsOf, roomThere: rest.roomThere, post: (room, msg) => rest.post(room, msg, by), edit: (ref, msg) => rest.edit(ref, msg, by), say: (ref, msg, o) => rest.say(ref, msg, { ...o, ...by }),
     remove: rest.remove, tag: rest.tag, find: (room, task) => rest.find(server, room, task), cards: rest.cards, missed: (what) => rest.missed(server, what),
     respond: rest.respond, finish: (event, msg) => rest.finish(event, msg),
     whoami: () => rest.whoami(), servers: async () => (await rest.whoami()).servers,

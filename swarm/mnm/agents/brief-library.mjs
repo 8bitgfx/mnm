@@ -15,6 +15,7 @@ Return:
 - why: 2 or 3 reasons, each one short sentence of at most 15 words.
 - sure: how sure this is, in at most 15 words. Say it when nobody double-checked it or a part turned out false. Never sound surer than the outcome is.
 - next: the one thing to do first, at most 20 words. Leave it out when there is nothing to do.
+- What turnedOutFalse lists is false, also where the decision, a reason or a note still says it. Never repeat it as true, not even in other words. Leave it out, or say that it turned out false.
 - askedStatus: optional, carry over from outcome when present ("supported", "mixed", or "failed").
 - bestLead: optional, carry over from outcome when present.${report ? `
 - name: what this job was about, at most 8 words, so that it can be told from other jobs.

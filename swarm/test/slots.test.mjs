@@ -12,7 +12,7 @@ process.env.MNM_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-slots-"));
 process.env.MNM_CHECKS = "2";
 delete process.env.MNM_HEADROOM; // shard.mjs may switch these off for the other tests; here the real defaults count
 delete process.env.MNM_SLOT_COOLDOWN;
-const { budget, canAdmit, cooldownMs, headroomOn, inTurn, most, PATIENCE_MS, traffic, trafficLine } = await import("../mnm/computer/slots.mjs");
+const { budget, canAdmit, cooldownMs, headroomOn, inTurn, most, PATIENCE_MS, traffic, trafficLine, waitLine } = await import("../mnm/computer/slots.mjs");
 
 const GB = 1024 ** 3, dir = path.join(process.env.MNM_HOME, "slots"), lastFile = path.join(process.env.MNM_HOME, "slots.last");
 const plenty = { mem: () => ({ free: 60 * GB, total: 64 * GB }), cores: 16, every: 5 };
@@ -173,7 +173,7 @@ test("memory that is taken all day holds nobody up for ever, and small things no
   const opts = { ...plenty, cooldown: 0, now: () => clock, mem: () => ({ free: 3.8 * GB, total: 34 * GB }) }, waits = new Promise((r) => { told = r; }), first = held(opts);
   await first.in;
   const second = inTurn(async () => "ran", { ...opts, wait: told });
-  await waits;
+  assert.equal(await waits, 1, "its place in the line"); assert.match(waitLine(1), /1 running .*This one is number 1 in line\. It starts by itself\.$/); assert.equal(waitLine(0, ""), "");
   assert.match(trafficLine(), /^1 waiting for a turn on this computer, the first for 0 min; 1 running/);
   assert.deepEqual(traffic(Date.now() + 5 * 60000), { running: [5], waiting: 1, longest: 5 });
   clock += PATIENCE_MS;

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { carried } from "../mnm/contact/carry.mjs";
+import { explain } from "../mnm/agents/brief-library.mjs";
 import { answer as entryAnswer } from "../mnm/memory/entries.mjs";
 import { result } from "../mnm/contact/follow.mjs";
 import { jsonLines, readText } from "../mnm/basics/files.mjs";
@@ -68,6 +69,12 @@ test("plain means short, without words of the trade, and nothing went wrong", ()
   for (const more of [{ ok: false }, { unfinished: ["a part"] }, { openFindings: ["a bug"] }, { askedStatus: "mixed" }, { score: { before: 1, after: 2, tries: 1 } }]) assert.equal(said("Adds numbers.", more), false, JSON.stringify(more));
   const answer = { decision: "Keep the old one.", why: "It is cheaper and does the same." };
   assert.deepEqual([isPlain({ ok: true, answer }), isPlain({ ok: true, answer: { ...answer, why: "p95 fell to 40.5 ms." } })], [true, false]);
+});
+
+test("the Explainer is told what turned out false, so that it isn't said again as true", () => {
+  const answer = { decision: "d", why: "w", claims: [], rejected: [], unsure: [], next: [] }, out = outcomeOf({ answer, unproven: [], openFindings: ["Only 1 of 38 (it is 8)"] });
+  assert.deepEqual(out.turnedOutFalse, ["Only 1 of 38 (it is 8)"]); assert.match(explain("g", out), /What turnedOutFalse lists is false/);
+  assert.ok(!("turnedOutFalse" in outcomeOf({ answer, unproven: [], openFindings: [] })));
 });
 
 test("workOf takes the last plan's parts and up to 20 finished or failed jobs with clipped text, and outcomeOf skips it in plan mode", async () => {

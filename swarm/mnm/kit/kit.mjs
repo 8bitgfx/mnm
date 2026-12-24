@@ -19,7 +19,7 @@ import { blobs } from "../run/repo.mjs";
 import { note, runFile } from "../run/runs.mjs";
 import { git, sh } from "../basics/shell.mjs";
 import * as S from "../models/shortlist.mjs";
-import { inTurn, trafficLine } from "../computer/slots.mjs";
+import { inTurn, waitLine } from "../computer/slots.mjs";
 import { matches, outline, seek, squeeze } from "./squeeze.mjs";
 import { ready, use } from "../computer/tools.mjs";
 
@@ -89,6 +89,7 @@ function saved(what, from, to) {
 }
 
 /** The words as one command again. What had spaces or signs in it was in quotes, and has to be again. */
+const inLine = (place) => { const l = waitLine(place); if (l) console.log(l); };
 const quoted = (w) => (process.platform === "win32" ? `"${w.replace(/(\\*)"/g, '$1$1\\"')}"` : `'${w.replaceAll("'", "'\\''")}'`);
 const asTyped = (words) => (words.length < 2 ? words.join("") : words.map((w) => (/^(?:[|;<>]|&&|\|\|)$/.test(w) || /^[^\s&|<>()^;*'"$`]+$/.test(w) ? w : quoted(w))).join(" "));
 
@@ -178,7 +179,7 @@ const COMMANDS = {
     const r = await inTurn(() => watch({ dir: process.cwd(), cmd: command, by: { run, me }, hidden: judge, late: (l) => console.log(l) }, async (began) => {
       const r = await sh(capped.cmd, process.cwd(), { timeout: quick ? QUICK : 1800000, env: capped.env, began }), json = r.out.length > 3500 ? outline(r.out) : null;
       return { ...r, json, log: keep(json ? JSON.stringify(JSON.parse(r.out), null, 1) : r.out) }; // one endless line can't be searched
-    }), { light, wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
+    }), { light, wait: inLine });
     const { json, log: id } = r;
     const short = (about && r.out.length > 1500 ? seek(r.out, about.split(/\s+/)) : json) ?? (r.ok ? squeeze(r.out, 900) : squeeze(r.out));
     console.log(`${short.trim()}\n[exit ${r.code}${short.length < r.out.length ? `; full output: kit log ${id} <words>` : ""}]`);
@@ -228,14 +229,14 @@ const COMMANDS = {
 
   async each(words) {
     const E = await import("./each.mjs"), o = E.parse(words);
-    const { ok, text } = await inTurn(() => E.each(o, { line: asTyped, say: (l) => console.log(l), keep, squeeze }), { ...(o.alone && { limit: 1 }), wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
+    const { ok, text } = await inTurn(() => E.each(o, { line: asTyped, say: (l) => console.log(l), keep, squeeze }), { ...(o.alone && { limit: 1 }), wait: inLine });
     console.log(text);
     process.exitCode = ok ? 0 : 1;
   },
 
   async race(words) {
     const R = await import("./race.mjs"), o = R.parse(words);
-    const { ok, text } = await inTurn(() => R.race(o, { line: asTyped, say: (l) => console.log(l), keep }), { wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
+    const { ok, text } = await inTurn(() => R.race(o, { line: asTyped, say: (l) => console.log(l), keep }), { wait: inLine });
     console.log(text);
     process.exitCode = ok ? 0 : 1;
   },
@@ -244,7 +245,7 @@ const COMMANDS = {
   async try(words) {
     try {
       const T = await import("../checks/try.mjs"), { command, ...o } = T.parse(words), { cmd, env } = capCommand(asTyped(command), process.cwd(), { workers: 1 }); // the cases are what runs side by side
-      const { code, text } = await inTurn(() => T.attempt({ ...o, cmd, env, dir: process.cwd(), lanes: runnerWorkers(), quote: quoted, keep: outDir() }), { wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
+      const { code, text } = await inTurn(() => T.attempt({ ...o, cmd, env, dir: process.cwd(), lanes: runnerWorkers(), quote: quoted, keep: outDir() }), { wait: inLine });
       console.log(text);
       process.exitCode = code;
     } catch (e) { console.log(`UNKNOWN: ${e.message}`); process.exitCode = 2; }

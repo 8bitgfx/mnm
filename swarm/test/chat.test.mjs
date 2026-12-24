@@ -21,7 +21,7 @@ beforeEach(() => {
   process.env.MNM_HOME = home = path.join(tmp, `home${++n}`);
   opened = [];
   const pause = { first: 2, most: 20, steady: 60000, patience: 2000 };
-  world = { browse: (url) => opened.push(url), base: { discord: d.base }, openChat: async (e) => discordBot({ token: A.secretOf(e).token, server: e.server, me: e.me, base: d.base, pause }) };
+  world = { fit: null, github: async () => { throw new Error("not in a test"); }, browse: (url) => opened.push(url), base: { discord: d.base }, openChat: async (e) => discordBot({ token: A.secretOf(e).token, server: e.server, me: e.me, base: d.base, pause }) };
 });
 const until = async (f, what) => { for (let i = 0; i < 400; i++) { const v = await f(); if (v) return v; await new Promise((ok) => setTimeout(ok, 10)); } throw new Error(`${what} never happened`); };
 const project = (from = repo({ "a.js": "1" })) => {
@@ -413,4 +413,23 @@ test("the command line: no key as an argument, and an agent can't approve anybod
   assert.match(mnm("allow", BEN, "Ben").stderr, /Only the user/);
   assert.match(mnm("setup", "slack", "--move").stderr, /Only the user moves/);
   assert.match(mnm("off").stdout, /Nothing was connected/);
+});
+
+test("several remotes: the only private one is taken, and otherwise the person picks one with a click", async () => {
+  const root = project(), a = app(), server = d.server();
+  d.join(a, server);
+  git(root, "remote", "add", "other", root);
+  const asks = await connect({ chat: "discord", project: root, key: a.token, choose: true }, world);
+  assert.equal(asks.need, "remote"); assert.deepEqual(asks.remotes.map((r) => r.name).sort(), ["origin", "other"]);
+  await assert.rejects(connect({ chat: "discord", project: root, key: a.token }, world), /tasks use/, "in a terminal it says how");
+  assert.equal((await connect({ chat: "discord", project: root, key: a.token, remote: "origin", choose: true }, world)).step, "done");
+  assert.equal(git(root, "config", "mnm.remote"), "origin");
+  // On GitHub it can see for itself. What it can't see counts as public.
+  const two = project(repo({ "c.js": "3" })), hides = {}, github = async (what, { repo: name }) => { if (hides[name] === undefined) throw new Error("404"); return { private: hides[name] }; };
+  git(two, "remote", "set-url", "origin", "https://github.com/o/open.git"); git(two, "remote", "add", "team", "git@github.com:o/team.git");
+  const go = () => connect({ chat: "discord", project: two, choose: true }, { ...world, github }).catch((e) => e);
+  hides["o/team"] = true; assert.equal((await go()).need, "remote", "the other one may be private too");
+  hides["o/open"] = false; hides["o/team"] = false; assert.equal((await go()).need, "remote");
+  hides["o/team"] = true; git(two, "config", "url.file:///nowhere/.insteadOf", "git@github.com:"); await go();
+  assert.equal(git(two, "config", "mnm.remote"), "team");
 });

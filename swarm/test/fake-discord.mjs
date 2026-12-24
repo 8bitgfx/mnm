@@ -88,6 +88,7 @@ export async function fakeDiscord({ heartbeat = 10000, late = 3000 } = {}) {
     "POST /guilds/:/channels": (app, b, s) => {
       need(app, s, "channels"); length("name", b.name, 1, 100); length("topic", b.topic ?? "", 0, 1024);
       if (b.type === 15 && !servers.get(s).community) { if (servers.get(s).says === "type") bad("type", "Value must be one of {0, 2, 4}."); throw new No(400, 50024, "Cannot execute action on this channel type"); }
+      if (b.parent_id && !(channels.get(b.parent_id)?.type === 4 && channels.get(b.parent_id).guild_id === s)) bad("parent_id", "Category does not exist");
       return seen(d.channel(s, { ...b, ...(b.type === 15 && { available_tags: checkTags(b.available_tags ?? []) }) }));
     },
     "GET /guilds/:/roles": (app, _, s) => { need(app, s); return [{ id: s, name: "@everyone", managed: false }, ...[...apps.values()].filter((a) => servers.get(s).bots.has(a.id)).map((a) => ({ id: a.role, name: a.name, managed: true, tags: { bot_id: a.bot.id } }))]; },
