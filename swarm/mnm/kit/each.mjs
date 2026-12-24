@@ -10,18 +10,11 @@ const SHOWN = 5; // failures shown in full. The rest is in the log
 /** `{}` or CASE stands for the case. PowerShell drops an unquoted {}. */
 const HOLE = /\{\}|\bCASE\b/g;
 
-/** The words before `--` as { jobs, cores, alone, stop, minutes, cases }, and the command after it. */
-export function parse(words, dir = process.cwd()) {
-  const at = words.indexOf("--"), command = at < 0 ? [] : words.slice(at + 1), o = { jobs: 0, cores: 1, alone: false, stop: 0, minutes: 30 }, given = [];
-  const NUMBERS = { "--jobs": "jobs", "--cores": "cores", "--stop-after": "stop", "--for": "minutes" };
-  for (let i = 0; i < Math.max(at, 0); i++) {
-    const w = words[i], key = Object.hasOwn(NUMBERS, w) ? NUMBERS[w] : null;
-    if (w === "--alone") o.alone = true;
-    else if (w === "--list") given.push(...fs.readFileSync(words[++i] ?? "", "utf8").split(/\r?\n/).filter(Boolean));
-    else if (key) { o[key] = Number(words[++i]); if (!(o[key] > 0)) throw new Error(`${w} needs a number.`); }
-    else if (w.startsWith("--")) throw new Error(`kit each doesn't know ${w}.`);
-    else given.push(w);
-  }
+/** The lines of a `--list` file. */
+export const listed = (file = "") => fs.readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean);
+
+/** Cases as they are typed: words, a range like 1..20 and files that fit '*.json'. Each once. */
+export function casesOf(given, dir) {
   const cases = given.flatMap((w) => {
     const range = /^(\d+)\.\.(\d+)$/.exec(w);
     if (range) return Array.from({ length: Math.max(0, Math.min(MOST + 1, range[2] - range[1] + 1)) }, (_, i) => String(Number(range[1]) + i));
@@ -30,15 +23,35 @@ export function parse(words, dir = process.cwd()) {
     if (!found.length) throw new Error(`No file fits ${w}.`);
     return found;
   });
-  if (!command.length || !cases.length) throw new Error('Say which cases and what to run: kit each 1..20 -- python bench.py --seed CASE');
   if (cases.length > MOST) throw new Error(`${cases.length} cases are more than ${MOST}.`);
-  return { ...o, cases: [...new Set(cases)], command };
+  return [...new Set(cases)];
+}
+
+/** The words before `--` as { jobs, cores, alone, stop, minutes, cases }, and the command after it. */
+export function parse(words, dir = process.cwd()) {
+  const at = words.indexOf("--"), command = at < 0 ? [] : words.slice(at + 1), o = { jobs: 0, cores: 1, alone: false, stop: 0, minutes: 30 }, given = [];
+  const NUMBERS = { "--jobs": "jobs", "--cores": "cores", "--stop-after": "stop", "--for": "minutes" };
+  for (let i = 0; i < Math.max(at, 0); i++) {
+    const w = words[i], key = Object.hasOwn(NUMBERS, w) ? NUMBERS[w] : null;
+    if (w === "--alone") o.alone = true;
+    else if (w === "--list") given.push(...listed(words[++i]));
+    else if (key) { o[key] = Number(words[++i]); if (!(o[key] > 0)) throw new Error(`${w} needs a number.`); }
+    else if (w.startsWith("--")) throw new Error(`kit each doesn't know ${w}.`);
+    else given.push(w);
+  }
+  const cases = casesOf(given, dir);
+  if (!command.length || !cases.length) throw new Error('Say which cases and what to run: kit each 1..20 -- python bench.py --seed CASE');
+  return { ...o, cases, command };
 }
 
 /** The command for one case, as words. Without a place for it the case comes last. */
 export const forCase = (command, c) => (command.some((w) => w.search(HOLE) >= 0) ? command.map((w) => w.replace(HOLE, () => c)) : [...command, c]);
 
-const last = (out) => (out.trimEnd().split("\n").findLast((l) => l.trim()) ?? "").trim().slice(0, 160);
+/** The last line that says something. */
+export const last = (out) => (out.trimEnd().split("\n").findLast((l) => l.trim()) ?? "").trim().slice(0, 160);
+
+/** What keeps number libraries to that many cores, unless the user has set it. */
+export const threads = (cores) => Object.fromEntries(["OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"].filter((k) => !process.env[k]).map((k) => [k, String(cores)]));
 
 /**
  * Runs them all. `line(words)`: the words as one shell command. `say` hears one line for each case as soon as it is done, `keep(text)` stores the full output and returns its id.
@@ -47,7 +60,7 @@ const last = (out) => (out.trimEnd().split("\n").findLast((l) => l.trim()) ?? ""
 export async function each({ cases, command, jobs, cores, alone, stop, minutes }, { dir = process.cwd(), line, say, keep, squeeze, workers = runnerWorkers }) {
   const till = Date.now() + minutes * 60000, todo = [...cases], bad = [], cut = [], all = [], began = Date.now();
   const share = () => (alone ? 1 : Math.max(1, Math.min(jobs || Infinity, Math.floor(workers() / cores)))), gate = door({ share, apart: 50 });
-  const own = Object.fromEntries(["OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"].filter((k) => !alone && !process.env[k]).map((k) => [k, String(cores)]));
+  const own = alone ? {} : threads(cores);
   const over = () => !todo.length || Date.now() >= till || (stop && bad.length >= stop);
   await Promise.all(Array.from({ length: Math.min(cases.length, alone ? 1 : jobs || 64) }, async () => {
     while (!over()) {

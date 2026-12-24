@@ -28,7 +28,7 @@ ${WAY(way)}${LEAN}
 - Fixed: the job, the contract, the checks. The way there is yours: take a quicker or better one than the job names.
 - Your files: ${task.files.join(", ")}, and test files for them. It can't work without a line elsewhere? Change that line and name it in tell.
 - First everything the job names, simple and working. Then better, one change at a time.
-- Checks and installs go through kit run -- <command>: others share this computer. Over a minute: kit long -- <command>. Never look in between: each look reads your whole memory again.
+- Checks and installs go through kit run -- <command>: others share this computer. Over a minute: kit long -- <command>. Many cases or seeds: kit each. Versions against each other: kit race. Never one by one. Never look in between: each look reads your whole memory again.
 - At the end kit check, once: lint and the tests that reach your change. Fix what you broke. Never the whole suite: code runs it after you, with tests you won't see. A failing test your change doesn't touch: leave it, say so.
 - A bug: first a normal test that fails because of it, then the fix.
 - A check made to pass by weakening it is detected and rejected: deleted or always skipped test, linter or types off, hard-coded expected answer. Fine: a skip for what this computer lacks, one named rule on one line with its reason.
@@ -62,6 +62,7 @@ ${said(table.map((t) => t.text))}${earlier.length ? `\nIn earlier runs:\n${list(
 ${contract}
 
 Constants: don't tune by hand. Read them at run time from params.tune.json in the project root: {"name": {"value": 0.3, "min": 0.01, "max": 10, "log": true, "int": false}}. Code searches the ranges after you, for free.
+Several ideas or settings to compare: kit race runs them at once and drops losers early (kit --help); one by one only what needs the whole computer.
 Run the ruler yourself and go on until the score really improves or you know why it can't; at most about ${minutes} minutes. A gain no bigger than the noise doesn't count. Leave your best valid version in place, with the project's checks passing.
 ${copy("the idea and why it works or failed, in one sentence someone can learn from")}`;
 

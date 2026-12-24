@@ -4,14 +4,14 @@ import * as B from "../agents/briefs.mjs";
 import { attempt } from "../memory/entries.mjs";
 import { paretoFronts, selectCandidate } from "./frontier.mjs";
 import { alike } from "../improve/improve.mjs";
-import { KNOBS, knobsIn, lanesNow, seeded, tuneKnobs } from "./knobs.mjs";
+import { company, KNOBS, knobsIn, lanesNow, seeded, tuneKnobs } from "./knobs.mjs";
 import { doneBefore } from "../memory/library.mjs";
 import { archiveCandidates, beats, gate, heldOut, holds, nearMiss, reached, show } from "./measure.mjs";
 import { ParadigmTracker, Yield } from "./paradigm.mjs";
 import { clip, count } from "../run/plan.mjs";
 import * as R from "../run/repo.mjs";
 import * as Shape from "../agents/schemas.mjs";
-import { staticCheck } from "./static.mjs";
+import { needsAlone, staticCheck } from "./static.mjs";
 
 /** The most attempts and the most side by side, for a job of this size. */
 const MOST = { small: [4, 2], normal: [9, 3], large: [15, 3] };
@@ -49,9 +49,9 @@ export function aim(gaps, misses) {
   return list.length > 1 && list[0][1] > SOLVED ? list[0][0] : null;
 }
 
-/** Inside a step: the stages, then its numbers tuned by code, then the cases nobody saw. `best`: what it has to beat. */
-export async function weighed(dir, m, best = null, { ms } = {}) {
-  let s = await gate(dir, m, best), tuned = "";
+/** Inside a step: the stages, then its numbers tuned by code, then the cases nobody saw. `best`: what it has to beat. `sure`: it passed the cheap stages. */
+export async function weighed(dir, m, best = null, { ms, sure } = {}) {
+  let s = await gate(dir, m, best, { sure }), tuned = "";
   if ((s.valid || s.lost) && knobsIn(dir)) {
     const steady = best?.valid ? best : s, seconds = steady.seconds ?? 1;
     const t = await tuneKnobs(dir, m, { ms: ms ?? Math.min(600000, Math.max(20000, seconds * 60000)), lanes: await lanesNow(!steady.spread), spread: steady.spread });
@@ -71,6 +71,9 @@ export async function weighed(dir, m, best = null, { ms } = {}) {
   return { s, tuned };
 }
 
+/** The score to beat for whoever is measured in company, which cost it `drag`. */
+const eased = (m, best, drag) => { const by = m.better === "lower" ? drag : -drag; return drag ? { ...best, score: best.score + by, samples: best.samples.map((x) => x + by) } : best; };
+
 /** `first`: the gate that ran before. Returns the score for the result, and the last gate. */
 export const climb = Effect.fn(function* (plan, first, { goal, contract, size, id, root, main, home, code, log, jot, pick, turnOf, copyOf, standing, welcome, dream, rules, passing, notes, unproven, from }) {
   const base = yield* code("score base", async () => {
@@ -81,13 +84,14 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
     if (before.valid && !cases.every((c) => c in (before.cases ?? {}))) m.cases = [];
     const { s: best, tuned } = await weighed(main.dir, m);
     if (best.valid && held.length && !best.held) m.held = [];
-    log({ type: "phase", phase: "test", plain: `The score to beat: ${show(best)}.${tuned ? ` ${tuned}.` : ""}` });
-    return { m, before, best, tuned, head: await R.headOf(main.dir) };
+    const beside = await company(main.dir, m, tuned ? [best] : [before, best], { wide: MOST[size][1] }).catch((e) => ({ n: 1, drag: 0, why: e.message }));
+    log({ type: "phase", phase: "test", plain: `The score to beat: ${show(best)}.${tuned ? ` ${tuned}.` : ""}${beside.n > 1 ? ` Measuring ${beside.n} at once doesn't change it, so attempts are measured side by side.` : beside.why ? ` Attempts are measured one at a time: ${clip(beside.why, 200)}.` : ""}` });
+    return { m, before, best, tuned, beside, head: await R.headOf(main.dir) };
   });
   const { m, before } = base, sign = m.better === "lower" ? -1 : 1, [most, wide] = MOST[size];
   if (plan.held?.length && !m.held.length) unproven.push("The ruler can't measure its held-out cases, so nothing shows that the score holds on cases nobody saw.");
 
-  let best = base.best, table = [], archive = [], changed = !!base.tuned, left = most, round = 0, paid = false, why = "";
+  let best = base.best, table = [], archive = [], changed = !!base.tuned, left = most, round = 0, paid = false, why = "", beside = base.beside.n;
   const versions = [{ name: "the first", head: base.head, score: best.score, cases: best.cases }], misses = {}, taken = {};
   const ideas = new ParadigmTracker({ windowSize: wide }), pays = new Yield(), random = seeded(1);
   const names = () => versions.map((v) => ({ ...v, cases: v.cases ?? {} }));
@@ -143,26 +147,63 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
       });
     })), { concurrency: "unbounded" });
 
-    const rows = [];
-    for (const [i, job] of jobs.entries()) { // one at a time, so that timings stay fair
-      const turn = turns[i], v = turn.value;
-      rows.push(yield* code(`measure ${job.name}`, async () => {
-        const row = (problem, more) => ({ name: job.name, id: turn.m.id, angle: job.angle, said: v?.summary ?? "", thread: turn.thread?.threadId, text: `Not counted: ${clip(problem, 200)}`, problem, ...more });
-        if (turn.outcome !== "done" || v.blocked) return row(turn.reason ?? v?.blocked, { untried: true });
-        const opts = rules();
-        try {
-          const c = await R.collect(root, v.worktree, main.branch, job.name, opts.mine);
-          const touched = c.changed.filter((f) => m.files.includes(f) || f.startsWith(R.EVIL + "/"));
-          if (touched.length) return row(`It changed the ruler itself: ${touched.join(", ")}`, { untried: true });
-          const broken = await staticCheck(c.dir, c.changed);
-          if (broken) return row(`It doesn't even parse: ${broken}`);
-          const r = await R.inspect(root, v.worktree, main.branch, job.name, opts);
-          if (!r.ok) return row(r.problem);
-          const { s, tuned } = await weighed(r.dir, m, best), won = beats(m, best, s) && holds(m, best, s);
-          const text = s.lost ? s.note : !s.valid ? `Not valid: ${s.note}` : `Scored ${show(s)}${!won && beats(m, best, s) ? ", but only on the cases it could see: on others it is no better, so it doesn't count" : ""}`;
-          return row("", { text: tuned ? `${text}. ${tuned}` : text, score: s, won, head: await R.headOf(r.dir) });
-        } catch (e) { return row(e.message); }
-      }));
+    const rowOf = (i, problem, more) => ({ name: jobs[i].name, id: turns[i].m.id, angle: jobs[i].angle, said: turns[i].value?.summary ?? "", thread: turns[i].thread?.threadId, text: `Not counted: ${clip(problem, 200)}`, problem, ...more });
+    /** Inside a step: { dir } when there is something to measure, or else its { row }. `alone`: nothing may run beside it, or it is tuned, which takes the cores itself. */
+    const ready = async (i) => {
+      const turn = turns[i], v = turn.value, { name } = jobs[i], row = (...a) => ({ row: rowOf(i, ...a) });
+      if (turn.outcome !== "done" || v.blocked) return row(turn.reason ?? v?.blocked, { untried: true });
+      const opts = rules();
+      try {
+        const c = await R.collect(root, v.worktree, main.branch, name, opts.mine);
+        const touched = c.changed.filter((f) => m.files.includes(f) || f.startsWith(R.EVIL + "/"));
+        if (touched.length) return row(`It changed the ruler itself: ${touched.join(", ")}`, { untried: true });
+        const broken = await staticCheck(c.dir, c.changed);
+        if (broken) return row(`It doesn't even parse: ${broken}`);
+        const r = await R.inspect(root, v.worktree, main.branch, name, opts);
+        return r.ok ? { dir: r.dir, alone: !!knobsIn(r.dir) || !!needsAlone(r.dir, r.changed, "", { wide: true }) } : row(r.problem);
+      } catch (e) { return row(e.message); }
+    };
+    /** Inside a step: measured with nothing beside it. Only this makes a winner. */
+    const weigh = async (i, dir, sure) => {
+      try {
+        const { s, tuned } = await weighed(dir, m, best, { sure }), won = beats(m, best, s) && holds(m, best, s);
+        const text = s.lost ? s.note : !s.valid ? `Not valid: ${s.note}` : `Scored ${show(s)}${!won && beats(m, best, s) ? ", but only on the cases it could see: on others it is no better, so it doesn't count" : ""}`;
+        return rowOf(i, "", { text: tuned ? `${text}. ${tuned}` : text, score: s, won, head: await R.headOf(dir) });
+      } catch (e) { return rowOf(i, e.message); }
+    };
+    /** Inside a step: measured beside others, which only says who is worth measuring alone. */
+    const bar = eased(m, best, base.beside.drag);
+    const glance = async (i, dir) => {
+      try {
+        const s = await gate(dir, m, bar, { times: best.spread ? 3 : 1 });
+        return rowOf(i, "", { text: s.lost ? s.note : !s.valid ? `Not valid: ${s.note}` : `Scored ${show(s)}`, score: s, won: false, up: beats(m, bar, s), head: await R.headOf(dir) });
+      } catch (e) { return rowOf(i, e.message); }
+    };
+
+    const rows = [], lanes = beside > 1 && jobs.length > 1 ? yield* code(`room ${n}`, async () => (Number(process.env.MNM_SCORE_LANES) >= 1 ? beside : Math.min(beside, await lanesNow(true)))) : 1;
+    if (lanes < 2) {
+      for (const [i, job] of jobs.entries()) rows.push(yield* code(`measure ${job.name}`, async () => { const r = await ready(i); return r.row ?? weigh(i, r.dir); })); // one at a time, so that timings stay fair
+    } else {
+      // Every check is over before the first reading starts, because a test suite is no fair company.
+      const at = yield* Effect.all(jobs.map((job, i) => code(`check ${job.name}`, () => ready(i))), { concurrency: "unbounded" });
+      const crowd = at.flatMap((x, i) => (x.dir && !x.alone ? [i] : [])), done = new Set();
+      const again = Effect.fn(function* (i) { done.add(i); rows[i] = yield* code(`again ${jobs[i].name}`, () => weigh(i, at[i].dir, !!rows[i]?.score?.valid)); });
+      at.forEach((x, i) => { if (x.row) { rows[i] = x.row; done.add(i); } });
+      if (crowd.length > 1) {
+        const got = yield* Effect.all(crowd.map((i) => code(`measure ${jobs[i].name}`, () => glance(i, at[i].dir))), { concurrency: lanes });
+        crowd.forEach((i, k) => { rows[i] = got[k]; });
+        // Alone again: what company may have broken, and then the best until one wins. With held-out cases all that look better, because only that tells who is fitted.
+        const broke = crowd.filter((i) => !rows[i].score?.valid && !rows[i].score?.lost), up = crowd.filter((i) => rows[i].up).sort((a, b) => (rows[b].score.score - rows[a].score.score) * sign);
+        for (const i of [...broke, ...up]) {
+          const was = rows[i].score;
+          yield* again(i);
+          const s = rows[i].score, moved = was?.valid ? !s?.valid || Math.abs(s.score - was.score) > Math.max(s.spread, was.spread, best.spread, base.beside.drag) : !!(s?.valid || s?.lost);
+          if (moved) { beside = 1; break; } // company does change scores here, so nothing it said counts, now or later
+          if (rows[i].won && !m.held.length) break;
+        }
+        if (beside > 1) for (const i of crowd) done.add(i);
+      }
+      for (const i of jobs.keys()) if (!done.has(i)) yield* again(i);
     }
 
     const now = yield* code(`score ${n}`, async () => {

@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readJson } from "../basics/files.mjs";
-import { read, stagesOf } from "./measure.mjs";
+import { middle, read, stagesOf } from "./measure.mjs";
+import { needsAlone } from "./static.mjs";
 import { coresNow, look } from "../computer/presence.mjs";
 
 export const KNOBS = "params.tune.json";
@@ -52,11 +53,50 @@ async function copies(dir, n) {
   return all;
 }
 
+/** The links go first, so that nothing follows them into the real packages. */
+async function clear(all) {
+  for (const d of all) { for (const l of LINKED) try { fs.unlinkSync(path.join(d, l)); } catch { try { fs.rmdirSync(path.join(d, l)); } catch {} } await fs.promises.rm(d, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); }
+}
+
 /** How many at once: half of the cores MnM may use now, and only for a score that doesn't move by itself, because company spoils timings. */
 export async function lanesNow(steady) {
   if (!steady) return 1;
   await look();
   return Math.max(1, Math.min(8, Math.floor(coresNow() / 2), Math.floor(os.freemem() / (2 * 1024 ** 3))));
+}
+
+/** A reading shorter than this many seconds is over before company would pay. */
+const QUICK = 0.5;
+/**
+ * May answers be measured side by side? Shown on one answer: `alone` are its gates with nobody beside it, and now it is read `n` times at once, each in a copy of its own.
+ * Yes, when neither the score nor any case is worse by more than it moves by itself; one that never moves may not change at all. { n, drag, why }: how many at once (1: no), what company
+ * cost the score, and why not. MNM_SCORE_LANES sets how many are tried, and 1 turns it off.
+ */
+export async function company(dir, m, alone, { wide = 3, measure = read } = {}) {
+  const no = (why) => ({ n: 1, drag: 0, why }), last = alone.at(-1), own = Number(process.env.MNM_SCORE_LANES);
+  if (!alone.every((x) => x.valid) || !(last.seconds >= QUICK)) return no("");
+  const n = Math.min(wide, own >= 1 ? Math.floor(own) : await lanesNow(true));
+  if (n < 2) return no("no room for more");
+  const shared = needsAlone(dir, m.files, m.command);
+  if (shared) return no(shared);
+  const extra = await copies(dir, n - 1).catch(() => []);
+  try {
+    if (extra.length < n - 1) return no("the folder is too large to copy");
+    const t0 = Date.now(), cases = m.held?.length && m.cases?.length ? m.cases : null;
+    const got = await Promise.all([dir, ...extra].map((d) => measure(d, m, cases, Math.max(5000, n * last.seconds * 1000))));
+    const bad = got.find((x) => !x.valid);
+    if (bad) return no(bad.note);
+    if (Date.now() - t0 > 0.8 * n * last.seconds * 1000) return no("it takes as long as one after the other");
+    const sign = m.better === "lower" ? -1 : 1, samples = alone.flatMap((x) => x.samples).sort((a, b) => a - b), steady = samples[0] === samples.at(-1);
+    const worse = (low, high, xs) => (steady && low === high ? xs.some((x) => x !== low) : !((middle(xs.toSorted((a, b) => a - b)) - (low + high) / 2) * sign >= low - high));
+    const scores = got.map((x) => x.score);
+    if (worse(samples[0], samples.at(-1), scores)) return no("the score changes");
+    for (const c of Object.keys(last.ranges ?? {})) {
+      const seen = alone.flatMap((x) => x.ranges?.[c] ?? []);
+      if (worse(Math.min(...seen), Math.max(...seen), got.map((x) => x.cases?.[c] ?? NaN))) return no("a case changes");
+    }
+    return { n, drag: Math.max(0, (middle(samples) - middle(scores.sort((a, b) => a - b))) * sign), why: "" };
+  } finally { await clear(extra); }
 }
 
 /**
@@ -114,8 +154,5 @@ export async function tuneKnobs(dir, m, { ms = 60000, lanes = 1, spread = 0, see
     if (best.at === start) { fs.writeFileSync(file, before); return null; }
     put(dir, knobs, best.at);
     return { runs, from: start, to: best.at, undo: () => fs.writeFileSync(file, before) };
-  } catch (e) { fs.writeFileSync(file, before); throw e; } finally {
-    // The links go first, so that nothing follows them into the real packages.
-    for (const d of extra) { for (const l of LINKED) try { fs.unlinkSync(path.join(d, l)); } catch { try { fs.rmdirSync(path.join(d, l)); } catch {} } await fs.promises.rm(d, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); }
-  }
+  } catch (e) { fs.writeFileSync(file, before); throw e; } finally { await clear(extra); }
 }

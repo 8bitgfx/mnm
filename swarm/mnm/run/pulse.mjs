@@ -18,6 +18,7 @@ const TELLING = 40; // characters of output under which "the same output" says n
 const SILENT = /No output from the command\.?$/; // Antigravity's words for a command that said nothing: three of those have nothing in common
 export const WAIT = { most: 8 * MIN, of: 10 * MIN, edits: 1, from: 13 * MIN }; // 82% of a long turn goes into its own commands. Before minute 13 many are nearly done
 export const POLL = { times: 10, within: 10 * MIN, same: 3 }; // each look makes the AI read its whole memory again
+export const SERIAL = { times: 3, each: 30000, total: 4 * MIN, within: 20 * MIN, alone: 3 * MIN }; // shorter ones are over before anybody could rearrange them
 export const IDLE = 1 / 3; // of its time box: by then its brief wants a first version of every file
 export const QUIET = 10 * MIN; // between two messages to one turn: time to act on the first, and as long as the windows above
 const NAP = 5 * MIN; // no look for so long: the computer slept, and nobody waited or idled meanwhile
@@ -43,6 +44,30 @@ function covered(items, a, b) {
   return sum;
 }
 
+/** A benchmark told to take one case at a time. */
+const ONE = /\s--?(?:jobs|workers|parallel|n[-_]jobs|num[-_]workers)[= ]1(?![\d.])/i;
+/**
+ * Long runs that differ only in a number (a seed, a case, a version), one after the other with nothing changed in between: they could have run at once. The same command again after an
+ * edit is a new try and has to wait. `kit each` and `kit race` are left alone: `--alone` there is a choice. In words for the agent, or "".
+ */
+function serial(items, now) {
+  const runs = items.filter((i) => i.type === "command_execution" && !/\bkit\b.*\b(?:each|race)\b/.test(i.input) && !peeks(i) && (i.to ?? now) > now - SERIAL.within).sort((a, b) => a.from - b.from);
+  const slow = runs.findLast((i) => !i.to && now - i.from >= SERIAL.alone && ONE.test(i.input));
+  if (slow) return `This runs one case at a time: ${clip(flat(slow.input), 200)}`;
+  const long = runs.filter((i) => (i.to ?? now) - i.from >= SERIAL.each), edits = items.filter((i) => i.type === "file_change" || writes(i.input)).map((i) => i.from);
+  for (const alike of count(long, (i) => bare(i.input)).values()) {
+    const chain = [];
+    for (const i of alike) {
+      const before = chain.at(-1);
+      if (before && ((before.to ?? now) > i.from || edits.some((e) => e > before.from && e < i.from))) chain.length = 0;
+      if (!chain.some((x) => flat(x.input) === flat(i.input))) chain.push(i);
+    }
+    const spent = chain.reduce((sum, i) => sum + (i.to ?? now) - i.from, 0);
+    if (chain.length >= SERIAL.times && spent >= SERIAL.total) return `You ran ${chain.length} similar commands one after the other, ${Math.round(spent / MIN)} minutes in all, such as: ${clip(flat(chain.at(-1).input), 160)}`;
+  }
+  return "";
+}
+
 /** The line of an output that says most: the last with an error in it, else the last one. A stack's last line names no cause. */
 const telling = (output) => { const ls = output.split("\n").map(flat).filter(Boolean); return ls.findLast((l) => /error|fail|expected|cannot|not found/i.test(l) && !/^at /.test(l)) ?? ls.at(-1); };
 
@@ -66,10 +91,12 @@ export async function signs({ items, since, builds, minutes, changed }, now = Da
   const lately = items.filter((i) => i.from > after), again = [...count(lately.filter((i) => !asks(i) && peeks(i)), (i) => bare(i.input)).values()].filter((x) => x.length >= POLL.same).flat();
   const looks = lately.filter(asks).length + again.length;
   if (looks >= POLL.times) out.push({ kind: "poll", plain: "keeps looking whether something is done", fact: `You looked ${looks} times in ${POLL.within / MIN} minutes whether something is done.`, ask: "Stop looking; use one `kit long -- <command>`, which answers when it is done." });
+  const one = serial(items, now);
+  if (one) out.push({ kind: "one by one", plain: "runs one after the other what could run at once", fact: one, ask: "Give the rest to `kit each` (many cases) or `kit race` (versions against each other): they run as many at once as this computer has room for. Only a run that needs the whole computer goes alone." });
   if (!builds) return out;
   const waited = covered(items.filter((i) => i.type !== "file_change"), now - WAIT.of, now);
   const edits = items.filter((i) => i.from > now - WAIT.of && (i.type === "file_change" || writes(i.input))).length;
-  if (now - since >= WAIT.from && waited >= WAIT.most && edits <= WAIT.edits) out.push({ kind: "wait", plain: "mostly waits for its own commands", fact: `${Math.floor(waited / MIN)} of your last ${WAIT.of / MIN} minutes went into your own commands and tools.`, ask: "Which decision needs the next run? Take the smallest one that settles it, with `kit each` for many similar runs and `kit long` for one, or hand in." });
+  if (now - since >= WAIT.from && waited >= WAIT.most && edits <= WAIT.edits) out.push({ kind: "wait", plain: "mostly waits for its own commands", fact: `${Math.floor(waited / MIN)} of your last ${WAIT.of / MIN} minutes went into your own commands and tools.`, ask: "Which decision needs the next run? Take the smallest one that settles it, with `kit race` to compare versions, `kit each` for many similar runs and `kit long` for one, or hand in." });
   if (now - since >= minutes * MIN * IDLE && !(await changed())) out.push({ kind: "idle hands", plain: "has changed no file yet", fact: `${Math.floor((now - since) / MIN)} of your ${minutes} minutes are gone and no file in your copy has changed.`, ask: "Write the first version of every file now, then improve. If nothing needs changing, hand that in." });
   return out;
 }
@@ -129,7 +156,7 @@ export async function beat({ t3, send = sendNow, now = Date.now(), seen = looked
       if (!s) continue;
       const key = `${t.turn} ${s.kind}`, how = { t3, send, now, seen };
       // Three times the same failure needs no second opinion.
-      if (s.kind === "loop" || seen.read.has(key)) { await tell({ t, run, who, s, r: seen.read.get(key) }, how); continue; }
+      if (["loop", "one by one"].includes(s.kind) || seen.read.has(key)) { await tell({ t, run, who, s, r: seen.read.get(key) }, how); continue; }
       if ((reads.get(run) ?? 0) >= READS) continue;
       reads.set(run, (reads.get(run) ?? 0) + 1);
       seen.reading.set(t.turn, (async () => {

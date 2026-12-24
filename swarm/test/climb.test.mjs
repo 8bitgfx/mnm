@@ -5,10 +5,10 @@ import path from "node:path";
 import { test } from "node:test";
 import { bayesianEarlyStop } from "../mnm/score/earlystop.mjs";
 import { paretoFronts, removeDominated, selectCandidate } from "../mnm/score/frontier.mjs";
-import { KNOBS, knobsIn, seeded, tuneKnobs } from "../mnm/score/knobs.mjs";
+import { company, KNOBS, knobsIn, seeded, tuneKnobs } from "../mnm/score/knobs.mjs";
 import { gate, heldOut, holds, stagesOf } from "../mnm/score/measure.mjs";
 import { ParadigmTracker, Yield } from "../mnm/score/paradigm.mjs";
-import { staticCheck } from "../mnm/score/static.mjs";
+import { needsAlone, staticCheck } from "../mnm/score/static.mjs";
 import { tempDir } from "./helpers.mjs";
 
 process.env.MNM_PRESENCE = "here";
@@ -66,6 +66,34 @@ test("numbers are tuned by code within their ranges, and nothing changes when no
   const flat = { better: "higher" }, same = fs.readFileSync(path.join(d, KNOBS), "utf8");
   assert.equal(await tuneKnobs(d, flat, { measure: async () => ({ valid: true, score: 1 }) }), null); assert.equal(fs.readFileSync(path.join(d, KNOBS), "utf8"), same);
   assert.equal(await tuneKnobs(tempDir("mnm-none-"), flat), null);
+});
+
+test("company is allowed only when neither the score nor a case gets worse by more than it moves by itself", async () => {
+  process.env.MNM_SCORE_LANES = "3";
+  try {
+    const d = folder({ a: 1, b: 1 }), rule = { command: "node r.mjs", better: "higher", files: ["r.mjs"], cases: ["a", "b"], held: ["h1"] }, asked = [];
+    const alone = (scores, a = scores) => ({ valid: true, score: scores[1] ?? scores[0], samples: scores, seconds: 1, ranges: { a: [Math.min(...a), Math.max(...a)] } });
+    const with3 = (base, scores, a = scores, more = {}) => { let i = 0; return company(d, { ...rule, ...more }, base, { measure: async (dir, _, cases) => { asked.push([dir, cases]); const k = i++; return Number.isFinite(scores[k]) ? { valid: true, score: scores[k], cases: { a: a[k] } } : { valid: false, note: "port in use" }; } }); };
+    const steady = [alone([5, 5])], moves = [alone([4, 5]), alone([5, 6])];
+    assert.deepEqual(await with3(steady, [5, 5, 5]), { n: 3, drag: 0, why: "" });
+    assert.equal(new Set(asked.map((x) => x[0])).size, 3, "each in a folder of its own"); assert.ok(asked.every((x) => x[1].join() === "a,b"), "never the held-out ones");
+    assert.ok(asked.slice(1).every((x) => !fs.existsSync(x[0])), "the copies are gone");
+    assert.equal((await with3(steady, [5, 5, 4])).n, 1); assert.equal((await with3(steady, [5, 5, 6])).n, 1, "one that never moves may not get better either");
+    assert.match((await with3(steady, [5, 5, 5], [5, 5, 3])).why, /a case changes/); assert.equal((await with3(steady, [5, NaN, 5])).why, "port in use");
+    assert.deepEqual(await with3(moves, [4, 4.5, 6]), { n: 3, drag: 0.5, why: "" }); assert.equal((await with3(moves, [2, 2, 5])).n, 1); assert.equal((await with3(moves, [5, 5, 5], [1, 1, 1])).n, 1);
+    assert.equal((await with3(moves, [9, 9, 9], [5, 5, 5], { better: "lower" })).n, 1);
+    asked.length = 0;
+    assert.equal((await with3([{ ...steady[0], seconds: 0.1 }], [5, 5, 5])).n, 1); fs.writeFileSync(path.join(d, "r.mjs"), "server.listen(8080)"); assert.match((await with3(steady, [5, 5, 5])).why, /r\.mjs uses a place or a port/);
+    process.env.MNM_SCORE_LANES = "1"; assert.equal((await with3(steady, [5, 5, 5])).n, 1); assert.equal(asked.length, 0, "no reading is spent where nothing can be won");
+  } finally { delete process.env.MNM_SCORE_LANES; }
+});
+
+test("files that name a shared place or use many cores are told from those that don't", () => {
+  const d = tempDir("mnm-shared-"), says = (text, o) => { fs.writeFileSync(path.join(d, "x"), text); return !!needsAlone(d, ["x", "gone"], "", o); };
+  for (const x of ['open("/tmp/out.txt", "w")', "fetch('http://localhost:3000/x')", 's.bind(("127.0.0.1", 9000))', "path.join(os.tmpdir(), 'out')", "PORT = 8080", 'open("C:\\\\out.txt")']) assert.equal(says(x), true, x);
+  for (const x of ["fs.mkdtempSync(path.join(os.tmpdir(), 'x'))", "server.listen(0)", "const report = 12", "import x from './tmp/x.mjs'", "https://example.com/a"]) assert.equal(says(x), false, x);
+  assert.equal(says("import multiprocessing"), false); assert.equal(says("import multiprocessing", { wide: true }), true);
+  assert.ok(needsAlone(d, [], "python r.py > /tmp/out"));
 });
 
 test("new ideas are due only when attempts stop paying, and each is used at most twice", () => {
