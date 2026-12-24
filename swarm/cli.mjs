@@ -95,6 +95,12 @@ function flag(args, name) {
 }
 /** Only a person types in a terminal of their own. */
 const byUser = () => !!process.stdout.isTTY;
+/** What was piped in, if anything: an app can leave us an input that is open but has nothing to read. */
+const piped = () => {
+  if (process.stdin.isTTY) return "";
+  try { return fs.readFileSync(0, "utf8").trim(); } catch (e) { if (e.code === "EAGAIN") return ""; throw e; }
+};
+
 const commas = (text) => text.split(",").map((x) => x.trim());
 
 /** `mode`: plan has the council answer a question, build has the team make something. */
@@ -116,7 +122,7 @@ async function start(args, mode) {
   const picked = Object.assign({}, mode && { mode }, ...off.map((x) => PARTS[x]), only && { only: commas(only) }, size && { size }, level && { effort: LEVELS[level] }, away && { away }, straight && { straight },
     without && { off: [...loadConfig().off, ...commas(without)] });
   const options = Object.keys(picked).length ? await (await import("./app/server.mjs")).runOptions(picked) : undefined;
-  const goal = args.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
+  const goal = args.join(" ").trim() || piped();
   if (!goal) throw new Error(`Say what you want: ${MNM} ask "<question>" | build "<goal>" [--project <folder>]`);
   await startable(project).catch((e) => { throw new Error(`Nothing was started. ${project}: ${e.message}${named ? "" : " Name it with --project <folder>."}`); });
   const { run, added } = await launch({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }), ...(wake && { wake }), ...(process.env.T3CODE_THREAD_ID && { thread: process.env.T3CODE_THREAD_ID }) });
@@ -164,7 +170,7 @@ async function goOnWith(args) {
   if (typo) throw new Error(`There is no option ${typo}. Nothing was started. See: ${MNM} --help`);
   const [id, ...words] = args;
   if (!id) throw new Error(`${MNM} continue <run> "<what's new>" [--notes <file>]`);
-  const from = F.findRun(id), what = words.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
+  const from = F.findRun(id), what = words.join(" ").trim() || piped();
   const { options, ...input } = goOn(from, { what, notes: more });
   const ok = await (await import("./app/server.mjs")).runOptions(options);
   const thread = process.env.T3CODE_THREAD_ID ?? input.thread;
@@ -204,7 +210,7 @@ async function wait(args) {
 
 async function say(args) {
   const to = take(args, "--to") ?? "all", always = flag(args, "--always"), [id, ...words] = args, run = F.findRun(id);
-  const text = words.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
+  const text = words.join(" ").trim() || piped();
   if (!text) throw new Error(`${MNM} tell ${run} [--to <name>] "<message>". In this run: ${["all", ...people(run).map((p) => p.who)].join(", ")}`);
   const long = tooLong("Your message", text, TOLD_MOST, ". Put the rest in a file in the project and name it in the message");
   const reply = await tell(run, { from: byUser() ? USER : "The user's agent", to, text, always });

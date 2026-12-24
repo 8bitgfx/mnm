@@ -113,3 +113,9 @@ test("wait takes the start of a run's id at once, as status and result do", () =
   assert.equal(r.status, 0, `${r.signal ?? ""}${r.stderr}`);
   assert.match(r.stdout, new RegExp(id));
 });
+
+test("an input that is open but empty is no question, and no crash", { skip: process.platform === "win32" && "needs a nonblocking pipe" }, () => {
+  const code = "import os,subprocess,sys; r,w=os.pipe(); os.set_blocking(r,False); p=subprocess.run(sys.argv[1:],stdin=r,capture_output=True,text=True); print(p.stderr)";
+  const r = spawnSync("python3", ["-c", code, process.execPath, path.resolve(import.meta.dirname, "../cli.mjs"), "ask", "--project", project()], { encoding: "utf8", env: process.env });
+  assert.match(r.stdout, /Say what you want/); assert.doesNotMatch(r.stdout, /EAGAIN/);
+});

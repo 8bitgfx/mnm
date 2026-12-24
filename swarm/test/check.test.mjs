@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -104,6 +105,8 @@ test("files that may hold a secret are left out, also behind a link, in a diff a
   assert.deepEqual(fs.readdirSync(to).sort(), ["lib.js", "src"]);
   await assert.rejects(gather(root, ["nope.js"]), /There is no/);
   await assert.rejects(gather(root, [], "--output=x"), /takes a commit/);
+  const loose = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-loose-"));
+  try { await assert.rejects(gather(loose, [], "HEAD"), /^Error: --diff needs a project in git/); } finally { fs.rmSync(loose, { recursive: true }); }
 });
 
 test("a change brings its new files along, and nothing of a submodule, an ignored file or a folder elsewhere", async (t) => {

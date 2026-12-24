@@ -76,3 +76,7 @@ test("a later 'too many requests' doesn't cut short a pause that is known to las
   pause("claude:claude-opus-5-5", { now: NOW + 3000, until: NOW + day, reason: "usage limit reached" }); // somebody says when
   assert.equal(paused(NOW + 4000).claude, NOW + day);
 }));
+
+test("without T3 Code it says what to do", () => {
+  assert.throws(() => readModels({ dir: "/nowhere/caches" }), /T3 Code isn't on this computer, or it was never opened: open it/);
+});

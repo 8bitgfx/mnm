@@ -39,6 +39,7 @@ export async function gather(root, paths = [], diff = null) {
   let change = "";
   if (diff) {
     if (diff.startsWith("-")) throw new Error(`--diff takes a commit or a branch, not ${diff}`);
+    await git(root, "rev-parse", "--git-dir").catch(() => { throw new Error(`--diff needs a project in git, and ${root} isn't. Name the files to look at instead`); });
     const changed = listed(await git(root, "diff", ...KEEP, "--name-only", "-z", diff, "--")), added = listed(await git(root, "ls-files", "-o", "--exclude-standard", "-z"));
     const all = [...changed, ...added.filter((n) => real(root, n))];
     const gone = (n) => { try { fs.lstatSync(path.join(root, n)); return false; } catch { return true; } };

@@ -152,7 +152,7 @@ export function usageNote(p, now = Date.now()) {
 
 /** Every model that can be used now. `local`: it runs on this computer, at that address. `used` adds those of providers at their limit, with when that ends as `until`. */
 export function readModels({ dir = cacheDir(), now = Date.now(), used = false } = {}) {
-  if (!fs.existsSync(dir)) throw new Error(`T3 Code's provider cache is missing: ${dir}`);
+  if (!fs.existsSync(dir)) throw new Error(`T3 Code isn't on this computer, or it was never opened: open it and sign in to an AI there. (Looked in ${dir})`);
   const out = [], off = paused(now), mine = localProviders();
   for (const p of statuses(dir)) {
     const { instanceId } = p;
