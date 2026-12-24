@@ -661,14 +661,15 @@ const swarm = Effect.fn(function* (payload, run) {
       expert = recruit({ files, text: `${label}\n${brief.split("\n\n# ")[0]}`, problem: problem || failure, was: round ? expert?.id : was, experts: calls.experts, named });
       const needs = weighAs(round && weigh ? { focus: weigh.focus } : weigh, expert);
       // Tiny, isolated easy tasks go to fast cheap workers; medium/hard/broad tasks go straight to frontier models.
-      let m = yield* pick(`${name} ${round}`, route.role, {
-        difficulty: level, wanted: round ? undefined : wanted, exclude: tried, optional: true, need: route.need, full: route.full, weigh: needs,
-      });
+      const how = { difficulty: level, wanted: round ? undefined : wanted, exclude: tried, optional: true, need: route.need, full: route.full, weigh: needs };
+      const worker = { difficulty: level, wanted, exclude: tried, optional: true, need: route.need, weigh: needs };
+      // A first try doesn't wait hours or days for a manager's model at its limit while a worker may do it now.
+      const either = route.role === "manager" && round === 0;
+      let m = either ? (yield* pick(`${name} ${round} now`, "manager", { ...how, now: true })) ?? (yield* pick(`${name} ${round} worker now`, "worker", { ...worker, now: true })) : null;
+      m ??= yield* pick(`${name} ${round}`, route.role, how);
       // Fall back to worker pool if no manager/frontier model is available in this setup (e.g. worker-only configs).
       if (!m && route.role === "manager" && round === 0) {
-        m = yield* pick(`${name} ${round} worker`, "worker", {
-          difficulty: level, wanted, exclude: tried, optional: true, need: route.need, weigh: needs,
-        });
+        m = yield* pick(`${name} ${round} worker`, "worker", worker);
       }
       if (!m) break;
       const usedRole = m.role === "manager" ? "manager" : "worker";

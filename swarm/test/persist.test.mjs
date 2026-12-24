@@ -129,6 +129,16 @@ test("with nobody left it waits for the limit to end, and then goes on in the sa
   assert.equal(t3.seen.find((s) => s.name === "lead go on 1").thread, "lead");
 });
 
+test("a job doesn't wait days for a manager's model while a worker may do it now", async () => {
+  // Claude and Google are down to 10% of their week: under what a manager needs (20), over what a worker needs (5).
+  const week = (used) => ({ usageLimits: { windows: [{ id: "seven_day", label: "Weekly", usedPercent: used, resetsAt: new Date(Date.now() + 96 * HOUR).toISOString(), windowDurationMins: 10080 }] } });
+  const all = (used) => { provider("claude", ["claude-opus-5-5", "claude-sonnet-5-5"], week(used)); provider("google", ["gemini-4-neon"], week(used)); };
+  const medium = { ...plan, lanes: [{ ...plan.lanes[0], tasks: [{ ...plan.lanes[0].tasks[0], difficulty: "medium" }] }] };
+  const { out, t3 } = await swarm({ lead: () => { all(90); return medium; } }, {}, { onSleep: () => all(0), config: { ask: false, council: { debate: false }, wildcard: false, harshTests: false } });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.deepEqual(t3.slept.filter((s) => / 1-core /.test(s.name)).map((s) => s.name), []);
+});
+
 test("cut off by a restart, a worker goes on in its own thread; stopped by the user, it does not", async () => {
   const cut = await swarm({ "1-core add 0": failing("the agent's turn was stopped: cancelled") });
   assert.equal(cut.out.ok, true, JSON.stringify(cut.out));

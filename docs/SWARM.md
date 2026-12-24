@@ -103,7 +103,7 @@ Only you can make or remove rules, never an agent or a file. A project holds 15 
 
 ## It keeps going
 
-- **A limit is reached.** Another AI you allow takes over, with everything the first one knew. When there is none, the run waits and says until when: "Waiting for Claude's limit, continues at 14:00". When nobody reports when a limit ends, it looks again after growing waits. A limit of one model, such as "You've hit your Fable limit", pauses only that model; its provider's others go on.
+- **A limit is reached.** Another AI you allow takes over, with everything the first one knew. When there is none, the run waits and says until when: "Waiting for Claude's limit, continues at 14:00". When nobody reports when a limit ends, it looks again after growing waits. A limit of one model, such as "You've hit your Fable limit", pauses only that model; its provider's others go on. A build job whose manager's model is short of quota starts on a worker's model instead of waiting, when one can take it.
 - **T3 Code restarts or the computer sleeps.** Whoever was cut off goes on in its own thread.
 - **T3 Code paused the run.** T3 Code tries again by itself first. After that MnM does, while T3 Code is open: after 10 minutes, 1 hour and 3 hours. If that doesn't help, the panel says why it stands still, with a **Try now** button.
 - **Somebody's time is up.** Whoever isn't finished after 45 minutes, or ended their turn while their own command still ran, goes on once in the same thread. If that isn't enough, the next one starts from the files that are there, not from zero.
