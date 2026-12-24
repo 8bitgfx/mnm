@@ -167,10 +167,17 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
 
     const now = yield* code(`score ${n}`, async () => {
       const win = rows.filter((x) => x.won).reduce((a, b) => (!a || beats(m, a.score, b.score) ? b : a), null);
+      const unmerged = win && await R.headOf(main.dir);
       const problem = win && await R.become(main.dir, win.head, `Better score: ${show(win.score)}`).then(() => "", (e) => e.message);
-      const merged = win && !problem;
+      let merged = win && !problem;
       // It is the very work that was measured. Only a score that moves by itself is measured again, so a lucky reading can't stand.
-      const fresh = !merged ? best : win.score.spread ? { ...await gate(main.dir, m), ...(win.score.held && { held: win.score.held }) } : win.score, near = [];
+      let fresh = !merged ? best : win.score.spread ? { ...await gate(main.dir, m), ...(win.score.held && { held: win.score.held }) } : win.score, near = [];
+      // A score that moves and wasn't there again leaves nothing: the better version before it stays the work.
+      if (merged && win.score.spread && !beats(m, best, fresh)) {
+        await R.backTo(main.dir, unmerged);
+        win.text = `Scored ${show(win.score)} in its own copy but ${show(fresh)} on the joined work, so it was not kept`;
+        win.score = fresh; fresh = best; merged = false;
+      }
       for (const x of rows) {
         const won = merged && x === win, s = x.score;
         log({

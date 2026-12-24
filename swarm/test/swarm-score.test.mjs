@@ -157,3 +157,19 @@ test("judgeRound archives runner-ups and near-misses and worse tries as experime
   assert.match(brief, /Near-miss candidates kept \(2\)/);
   assert.match(brief, /"archive":\[/);
 });
+
+test("a gain that isn't there on the joined work is taken out again", async () => {
+  // This ruler moves a little by itself, and counts a file that git ignores first, which only the attempt's own copy has.
+  const ruler = "import fs from 'node:fs'; const f = fs.existsSync('local.txt') ? 'local.txt' : 'answer.json'; console.log(JSON.stringify({ valid: true, score: JSON.parse(fs.readFileSync(f, 'utf8')).n + Math.random() / 1000 }));\n";
+  const { out, show, events } = await swarm({
+    ...contest,
+    work: (c) => { const done = contest.work(c); write(c.dir, ".gitignore", "local.txt\n"); write(c.dir, "ruler.mjs", ruler); return done; },
+    try: ({ name, dir }) => {
+      if (name === "try 1.1") { write(dir, "local.txt", '{"n":50}'); answer(dir, 2); } else answer(dir, 4);
+      return { worktree: dir, summary: `idea ${name}` };
+    },
+  });
+  assert.equal(JSON.parse(show("answer.json")).n, 5);
+  assert.equal(Math.round(out.score.after), 5);
+  assert.match(events.find((e) => e.job === "try 1.1" && e.state === "failed").text, /on the joined work, so it was not kept/);
+});
