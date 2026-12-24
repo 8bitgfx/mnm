@@ -270,7 +270,9 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
         if (!c) throw oops("refused", `This server didn't let MnM make a channel. Make a forum channel named "${name}" yourself (a text channel where there are no forums). Then try again. (${e.message})`, { at: e.at });
       }
     }
-    const text = c.type === TEXT, tags = c.available_tags ?? [], have = ourTags(tags, known.get(c.id)), missing = text ? [] : Object.keys(WORDS).filter((s) => !have[s]).slice(0, Math.max(0, 20 - tags.length));
+    const text = c.type === TEXT, tags = c.available_tags ?? [], named = (s) => tags.find((t) => t.name.toLowerCase() === tag(s).name.toLowerCase())?.id,
+      // A forum of ours may be there though its tags' ids were never written down: the program ended in between, or another one made it. Their names say which they are.
+      have = ourTags(tags, { ...Object.fromEntries(Object.keys(WORDS).map((s) => [s, named(s)]).filter(([, x]) => x)), ...known.get(c.id) }), missing = text ? [] : Object.keys(WORDS).filter((s) => !have[s]).slice(0, Math.max(0, 20 - tags.length));
     const unsigned = c.topic?.match(MARK)?.[0] !== mark;
     if (missing.length || unsigned) {
       try { c = await call("PATCH", `/channels/${c.id}`, { ...(!text && { available_tags: [...tags, ...missing.map(tag)] }), ...(unsigned && { topic: signed(c.topic ?? "") }) }); } catch (e) {

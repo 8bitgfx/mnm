@@ -60,6 +60,9 @@ test("without an AI, or with nonsense from it, plain rules do it", async () => {
 });
 
 test("a group that is gone or full by now is no reason to fail", async () => {
+  // Made by a program that ended before it wrote down the tags: found again with them, not made twice.
+  const again = d.server(), look = { name: "mnm-x", tags: { open: { name: "Offen" }, taken: { name: "Dran" } } }, one = await bot(again).makeRoom({ name: "mnm-x", marker: "xxx", style: look }), two = await bot(again).makeRoom({ name: "mnm-x", marker: "xxx", style: look });
+  assert.deepEqual(two.tags, one.tags); assert.equal(two.room, one.room);
   const server = d.server(), chat = bot(server), made = await chat.makeRoom({ name: "mnm-a", marker: "aaa", style: { name: "mnm-a", group: "123456789012345678" } });
   assert.deepEqual([d.channels.get(made.room).type, d.channels.get(made.room).parent_id ?? null], [15, null]);
 });
