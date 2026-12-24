@@ -1,6 +1,6 @@
 import { tidyEntries } from "./shelf";
 import { tidySpend } from "./tidy";
-import type { Chats, ContextResponse, FirstRun, ModelsResponse, Reports, Rule, RunOptions, RunSummary, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
+import type { Chats, ContextResponse, FirstRun, ModelsResponse, Reports, Rule, RunOptions, RunSummary, ShareRow, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
 
 export const DEFAULT_BASE = "http://127.0.0.1:47821";
 
@@ -76,6 +76,8 @@ export const api = {
   chatPerson: (base: string, id: string, user: string, name: string, allow: boolean) =>
     call<Chats>(base, "/api/chat/people", { method: "POST", ...json({ id, user, name, allow }) }),
   chatCancel: (base: string, chat: string) => call<Chats>(base, "/api/chat/cancel", { method: "POST", ...json({ chat }) }),
+  shares: (base: string) => call<ReadonlyArray<ShareRow>>(base, "/api/shares"),
+  setShare: (base: string, id: string, what: "yes" | "no" | "end") => call<ReadonlyArray<ShareRow>>(base, "/api/shares", { method: "POST", ...json({ id, do: what }) }),
   chatOff: (base: string, id: string) => call<Chats>(base, "/api/chat/off", { method: "POST", ...json({ id }) }),
   firstRun: (base: string) => call<FirstRun>(base, "/api/setup"),
   saveScoresKey: (base: string, key: string) =>

@@ -422,6 +422,7 @@ export async function chat([what, ...args], { byUser, serve, running }) {
   if (what !== "setup") throw new Error(`${MNM} chat [setup discord|slack [--project <folder>] [--server <id>] [--move] | allow <user id> [name] | deny <user id> | off [discord|slack]]`);
   const which = known(args.shift());
   if (args.length) throw new Error("Nothing was connected. A key never goes into the command, where others can see it: MnM asks for it."); // what it was isn't repeated here
+  if (!byUser && !A.load().projects[await homeOf(path.resolve(project)).catch(() => "")]) throw new Error("Only the user opens a project to others: in the MnM panel under Settings > Work with others > Connect, or in a terminal of their own");
   await serve();
   const own = !(await running());
   // Somebody has to be there when Slack sends the browser back.

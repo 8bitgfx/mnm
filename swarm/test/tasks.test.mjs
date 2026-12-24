@@ -207,7 +207,7 @@ test("the project's mark is the same however its address is written", async () =
 
 test("the command line: post, board, take, inbox, and approving is for a person", async () => {
   const p = people(["ann", "ben"]), lines = [], log = console.log;
-  const cli = (who, ...a) => as(who, async (r) => { lines.length = 0; console.log = (x) => lines.push(x); try { await tasks([...a, "--project", r]); } finally { console.log = log; } return lines.join("\n"); });
+  const cli = (who, ...a) => as(who, async (r) => { lines.length = 0; console.log = (x) => lines.push(x); try { await tasks([...a, "--project", r], { byUser: a[0] === "post" }); } finally { console.log = log; } return lines.join("\n"); });
   const id = /POSTED (\w+)/.exec(await cli(p.ann, "post", "Fix the door", "--files", "src/,a.js", "--check", "node a.js", "--deadline", "2d"))[1];
   assert.match(await cli(p.ann), new RegExp(`${id}  Fix the door\\n +now: free\\n +next: somebody takes it. Waiting on: whoever takes it. Wanted by`));
   assert.match(await cli(p.ben, "take", id, "--for", "30m", "--why", "I know doors"), /TAKEN[^]*in 30 min[^]*src\/, a.js[^]*--claim 1/);
@@ -234,7 +234,7 @@ test("the command line: a yes is for the commit that was shown, and a key for go
   const p = people(["ann", "ben"]), lines = [], log = console.log, code = process.exitCode;
   const cli = (who, person, ...a) => as(who, async (r) => { lines.length = 0; console.log = (x) => lines.push(x); try { await tasks([...a, "--project", r], { byUser: person }); } finally { console.log = log; process.exitCode = code; } return lines.join("\n"); });
   const { id } = await post(p.ann, { check: "node a.js" });
-  await take(p.ben, id); fs.writeFileSync(path.join(p.ben.root, "a.js"), "2\n"); git(p.ben.root, "commit", "-qam", "w"); await cli(p.ben, false, "done", id);
+  await take(p.ben, id); fs.writeFileSync(path.join(p.ben.root, "a.js"), "2\n"); git(p.ben.root, "commit", "-qam", "w"); await cli(p.ben, true, "done", id);
   const at = (await as(p.ann, (r) => R.read(r, id))).task.result.commit.slice(0, 16), key = /key: ([\w-]+)/.exec(await cli(p.ben, false, "name"))[1];
   await assert.rejects(cli(p.ann, false, "check", id, "--yes", at), /Only the user can agree/);
   assert.match(await cli(p.ann, true, "check", id), new RegExp(`code of commit ${at}[^]*this work alone: .* --yes ${at}`)); assert.doesNotMatch(await cli(p.ann, true, "check", id, "--yes"), /PASSED/);

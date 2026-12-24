@@ -27,6 +27,7 @@ import { Projects } from "./Projects";
 import { isRunning, openQuestions } from "./reducer";
 import { Settings } from "./Settings";
 import { Still } from "./Still";
+import { ShareAsk } from "./Shared";
 import { Sheet } from "./Sheet";
 import { Stage } from "./Stage";
 import { Working } from "./Working";
@@ -187,6 +188,7 @@ function Body() {
             ) : null}
           </section>
         ) : null}
+        {!down && !off ? <ShareAsk key={base} /> : null}
         {/* A question that waits comes first, above the stage. The keys move them without drawing them anew. */}
         {asking ? [<div key="news">{card}</div>, board] : [board, <div key="news">{card}</div>]}
         {running && run.startedAt ? <Working orbs={orbs} onPick={(o) => setSheet(o)} /> : null}

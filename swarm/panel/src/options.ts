@@ -104,7 +104,7 @@ export const SHARE_INFO: Info = {
 };
 
 export const WORK_INFO: Info = {
-  text: "Share this project's tasks with others, so that no two MnMs do the same work. The tasks are in the repo. A bot of your own shows them in your Discord or Slack, and brings your clicks. Everybody makes their own bot, once. It runs on this computer, and only reads messages that mention it.",
+  text: "Share this project's tasks with others, so that no two MnMs do the same work. Only what you share goes out: your other work here stays private. The tasks are in the repo. A bot of your own shows them in your Discord or Slack, and brings your clicks. Everybody makes their own bot, once. It runs on this computer, and only reads messages that mention it.",
 };
 export const TOGETHER_INFO: Info = {
   text: "In a connected project your MnM takes every free task it has room for, up to 5 at once, answers questions about your tasks, and checks what others hand in. Work that passes goes into the project, and can be taken out again. You are only asked when it can't decide.",

@@ -467,6 +467,23 @@ Your rules, your settings and how well each model did stay on each computer. To 
 
 Several people, each with their own MnM, share the tasks of one project, so that no two of them do the same work. A task, who has it and until when, the questions about it and the finished work are in the project's repository. Discord or Slack only shows them and brings your clicks. Everything also works without a chat: `mnm swarm tasks help`.
 
+**Nothing goes out unless you share it.** Connecting a project shares none of your work in it. You share in one of these ways:
+
+- **Tell your agent**: "share this with the others". It runs `mnm swarm tasks share "<goal>"`. MnM looks up what you typed in that chat, and an AI decides whether you really asked for it. An agent's own word never counts. When it isn't sure, a card in the panel asks you
+- **In Discord or Slack**: post a task
+- **In your terminal**: `mnm swarm tasks share "<goal>"`, or `tasks post "<title>"` for one task as it is
+
+**One yes is enough for a whole goal.** MnM cuts it into tasks that several people's MnMs can do at the same time, posts them, and posts the next ones when those are done, until the goal is reached. The AI that cuts it sees only the goal and what is on the remote. Stop it with **Stop sharing** in the settings, or `mnm swarm tasks unshare <id>`.
+
+**What never goes out:**
+
+- **Keys and passwords**: your own from MnM's vault, the environment and the project's `.env` files, and whatever looks like one. In a task they stop it, in an answer they are taken out, and finished work with one in it isn't pushed
+- **Names of files and branches only you have**, when an agent writes them: then you are asked first
+- **What your private runs found out, and your other projects**: a team that works on a shared task doesn't get to see either
+- **More than the task**: when an agent hands in work from your own folder, an AI reads it first and stops what doesn't belong
+
+Only you open a project to others, choose the remote and say yes. This guards against mistakes. A program that runs as you and means harm can still do what you can.
+
 **The MnMs work together by themselves.** Nobody has to press anything. In a connected project, your MnM:
 
 - **takes** every free task it has room for, up to 5 at once (`tasksAtOnce` in `swarm.json`), until your AI limits are down to the same floors as for every run (`quotaFloor`). `tasksPerDay` sets a daily limit if you want one. Your own tasks are left to the others for 2 minutes first

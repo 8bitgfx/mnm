@@ -28,6 +28,11 @@ const PRIVATE = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:[\w+/=\s:,.\\-]
 /** Only what can't be anything but a key. For code that an AI has to judge: there `token = next()` has to stay as it is. */
 export const dropKeys = (text) => [PRIVATE, ...KEYS].reduce((s, re) => s.replace(re, "[removed]"), String(text));
 
+/** Words that show that a key is made up, as in a test or a manual. */
+const MADE_UP = /example|fake|dummy|sample|placeholder|test|your|xxx|1234|abcd|secret/i;
+/** What can only be a real key in this text. Stricter than what is taken out of a chat: finished work must not fail over a class name or a made-up key. */
+export const keysIn = (text) => [...(String(text).match(PRIVATE) ?? []), ...KEYS.flatMap((re) => String(text).match(re) ?? []).filter((k) => /\d/.test(k) && /[a-z]/i.test(k) && new Set(k).size > 11 && !MADE_UP.test(k))];
+
 /** `root`: the project's folder, whose files are written relative to it. */
 export function scrub(text, root) {
   let out = String(text);

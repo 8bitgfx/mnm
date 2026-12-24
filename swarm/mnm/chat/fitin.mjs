@@ -5,7 +5,7 @@ import { reviewer } from "../agents/approver.mjs";
 import { loadConfig } from "../basics/config.mjs";
 import { t3Async } from "../basics/t3.mjs";
 import { askT3 } from "../models/ask.mjs";
-import { put, quoted } from "../tasks/auto.mjs";
+import { put, quoted } from "../tasks/asking.mjs";
 import { line } from "../tasks/task.mjs";
 
 const TAGS = { open: ["Open", "🟢"], taken: ["Taken", "🔨"], handed: ["Handed in", "📬"], merged: ["Merged", "✅"], stopped: ["Stopped", "⛔"] };

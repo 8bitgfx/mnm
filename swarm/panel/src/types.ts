@@ -551,6 +551,21 @@ export interface Chats {
   readonly chats: ReadonlyArray<ChatKind>;
 }
 
+/** Work that waits for the user's yes before others see it (`asked`), or a goal that is shared (`on`). */
+export interface ShareRow {
+  readonly id: string;
+  readonly project: string;
+  readonly kind: "goal" | "task";
+  readonly title: string;
+  readonly goal: string;
+  readonly files: ReadonlyArray<string>;
+  readonly check: string;
+  readonly state: "asked" | "on";
+  readonly why: string;
+  readonly at: string;
+  readonly parts: number;
+}
+
 export type ContextMode = "on" | "demand" | "off";
 
 /** One MCP server, plugin, skill, or optional built-in tool discovered for the Skills & MCPs tab. */

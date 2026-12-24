@@ -101,7 +101,7 @@ const COMMANDS = {
   },
 
   async elsewhere(words) {
-    say(await elsewhere(await root(), words.join(" ")), "Nothing like that in the other projects.");
+    say(await elsewhere(await project(), words.join(" ")), "Nothing like that in the other projects.");
   },
 
   async library([what, ...words]) {

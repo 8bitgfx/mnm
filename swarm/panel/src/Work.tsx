@@ -8,6 +8,7 @@ import { Fold } from "./Fold";
 import { folderName, useHost } from "./host";
 import { LINE, TOGETHER_INFO, WORK_INFO } from "./options";
 import { useSave } from "./save";
+import { SharedGoals } from "./Shared";
 import { useInspectorUi } from "./store";
 import type { ChatBot, ChatKind, Chats, ChatSetup, SwarmConfig } from "./types";
 import { intoView } from "./ui";
@@ -99,6 +100,7 @@ function Card({ config, project, onChooseProject }: { config: SwarmConfig; proje
                   {along ? null : asked(c.chat)}
                 </Fragment>
               ))}
+        <SharedGoals />
         {config.together === undefined ? null : <Toggle name="Work together by itself" info={TOGETHER_INFO} on={config.together} onChange={(together) => save({ together })} />}
       </div>
       {failed ? (

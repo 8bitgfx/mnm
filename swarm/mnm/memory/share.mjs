@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { readText } from "../basics/files.mjs";
-import { bookFile } from "./book.mjs";
+import { bookFile, forOthers } from "./book.mjs";
 import { aboutMnm, ENDS, flat, history, idOf, KINDS, offFile, own } from "./notes.mjs";
 import { scrub } from "../basics/scrub.mjs";
 import { git } from "../basics/shell.mjs";
@@ -131,7 +131,7 @@ const offFiles = (root) => [...new Set([offFile(root), path.join(path.dirname(bo
 const ignored = (root) => { try { execFileSync("git", ["check-ignore", "-q", `${FOLDER}/2026-01-01-x.txt`], { cwd: root, stdio: "ignore", windowsHide: true }); return true; } catch { return false; } };
 /** Did the user turn it off? Then nothing leaves for their other projects either. */
 export const keptHere = (root) => offFiles(root).some((f) => fs.existsSync(f));
-export const isOn = (root) => !keptHere(root) && folder(root) !== "theirs" && !ignored(root);
+export const isOn = (root) => !forOthers(root) && !keptHere(root) && folder(root) !== "theirs" && !ignored(root);
 /** Said once for each project, when its first notes go in. */
 export const FIRST = `What MnM learns about this project is now kept in ${FOLDER}, and everyone who can open the repo can read it. Settings > Every run > Share notes in this repo turns that off.`;
 /** `there`: how many notes the repository has, whoever shared them. */

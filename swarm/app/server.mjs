@@ -17,6 +17,7 @@ import { leftIn, paused, readModels, speedsOf, statuses, usageNote } from "../mn
 import { launch } from "../mnm/contact/launch.mjs";
 import { rootOf, startable } from "../mnm/run/repo.mjs";
 import { all as sharedTasks } from "../mnm/tasks/refs.mjs";
+import { decide, end as endShare, shares } from "../mnm/tasks/shares.mjs";
 import { waitingOn } from "../mnm/tasks/task.mjs";
 import { allow, deny } from "../mnm/chat/account.mjs";
 import { rank, thinking } from "../mnm/models/router.mjs";
@@ -432,6 +433,8 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
   }
 
   /** Whatever stops a connection is said in a sentence that helps. None of them holds a key. */
+  /** What waits for the user's yes, and what is shared now. */
+  const shareRows = () => shares().filter((s) => ["asked", "on"].includes(s.state)).map(({ id, root, kind, title, goal, files, check, state, why, at, parts }) => ({ id, project: root, kind, title, goal, files, check, state, why, at, parts: parts.length }));
   const toUser = (e) => fail(e.status ?? (["Error", "TaskError"].includes(e.constructor.name) ? 409 : 500), e.message);
   /** Connects a project to the user's own bot. `key`: its token, which goes into the vault and never comes back out. */
   const connectChat = (keyed) => async (req, res) => {
@@ -519,6 +522,13 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     "GET /api/tasks": async (req, res) => {
       const root = await bookOf(new URL(req.url, "http://127.0.0.1").searchParams.get("project")), rows = await sharedTasks(root).catch(toUser);
       send(res, 200, { project: root, tasks: rows.map(({ task, since }) => ({ ...task, waitingOn: waitingOn(task, Date.now(), since) })) });
+    },
+    "GET /api/shares": async (req, res) => send(res, 200, shareRows()),
+    "POST /api/shares": async (req, res) => {
+      const { id, do: what } = await body(req);
+      if (typeof id !== "string" || !["yes", "no", "end"].includes(what)) fail(400, "id must be a shared goal, do yes, no or end");
+      await (what === "end" ? endShare(id) : decide(id, what === "yes")).catch(toUser);
+      send(res, 200, shareRows());
     },
     "POST /api/pick-folder": async (req, res) => {
       const { from } = await body(req);

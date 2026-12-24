@@ -149,9 +149,13 @@ function gather(mine) {
   say(book, { print, looked: count() });
 }
 
+/** A copy in which MnM works on a task shared with others (tasks/worker.mjs). Its book is its own: what private runs found out must never get into work that others see. The other way is fine, so `gather` adds it to the project's later. */
+export const forOthers = (dir) => /^task-[a-z0-9]{6}-\d+$/.test(path.basename(path.resolve(dir))) && real(path.dirname(path.resolve(dir))) === real(path.join(home(), "trees"));
+
 const found = new Map();
 /** The folder with everything about the project this folder belongs to. */
 function bookOf(root) {
+  if (forOthers(root)) return path.join(books(), nameOf(real(root)));
   const at = real(root), key = `${home()}|${at}`, known = found.get(key);
   if (known) return known;
   const repo = repoOf(at);

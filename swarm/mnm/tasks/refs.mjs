@@ -9,6 +9,7 @@ import { parseJson, readJson } from "../basics/files.mjs";
 import { scrub } from "../basics/scrub.mjs";
 import { git } from "../basics/shell.mjs";
 import { away, fail, linesOf, must, run } from "./gitrun.mjs";
+import { hasKey, withoutKeys } from "./private.mjs";
 import { ID, isBranch, line, newId, parse, post, spec, TaskError } from "./task.mjs";
 
 const THERE = "refs/mnm/", HERE = "refs/mnm/theirs/"; // on the remote, and what this computer last saw of it
@@ -100,7 +101,7 @@ export async function heads(root, ...refs) {
 export const tipOf = async (root, ref) => linesOf(await run(root, ["rev-parse", "-q", "--verify", ref]))[0] ?? "";
 
 /** The branch that work goes into when nobody says so: the remote's main one, or else the one checked out here. */
-async function mainBranch(root) {
+export async function mainBranch(root) {
   const remote = await remoteOf(root), r = await run(root, ["ls-remote", "-q", "--symref", remote, "HEAD"], { net: true, timeout: 60000 });
   if (r.code !== 0) down(remote, r);
   return /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(r.out.toString("utf8"))?.[1] ?? linesOf(await run(root, ["symbolic-ref", "-q", "--short", "HEAD"]))[0] ?? "main";
@@ -223,7 +224,7 @@ function pack(task, id) {
 export function change(root, id, f) {
   return swap(root, spotOf(id), `MnM task ${id}`, async (old) => {
     const { task, since } = await taskAt(root, id, old), next = await f(task, since);
-    return next === task ? { value: task } : pack(next, id);
+    return next === task ? { value: task } : pack(await withoutKeys(root, next, task), id);
   });
 }
 
@@ -233,6 +234,7 @@ export const postedHere = (id) => readJson(own("posted", `${id}.json`));
 
 /** `base` is where `onto` is now on the remote, unless said otherwise. `onto`: the remote's main branch. */
 export async function create(root, { base, onto, ...fields }) {
+  if (await hasKey(root, JSON.stringify([fields.title, fields.goal, fields.check, fields.files]))) throw new TaskError("private", "There is a key or password in this task, and everyone who can read the project would see it. Take it out first.");
   onto ??= await mainBranch(root);
   if (!isBranch(onto)) throw new TaskError("bad", `"${line(String(onto), 80)}" is no branch name that can be used here.`);
   if (base) base = await must(root, ["rev-parse", "-q", "--verify", "--end-of-options", `${base}^{commit}`]);

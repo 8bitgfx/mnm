@@ -27,6 +27,11 @@ export const lately = (thread) => from(thread, { said: "", opened: "" }, (db) =>
   return { said: words.reverse().join("\n"), opened: used.map((r) => r.t ?? "").join("\n").replace(/\\+/g, "/") };
 });
 
+/** What the user typed in this chat themselves in the last day, the oldest first. T3 Code writes down who made each message: one from an agent, or that T3 Code passed on, isn't theirs. */
+export const userSaid = (thread, now = Date.now()) => from(thread, [], (db) => db.prepare(`SELECT substr(json_extract(payload_json, '$.text'), 1, 4000) AS t, json_extract(payload_json, '$.startedAt') AS at ${ITEMS}
+    AND type = 'user_message' AND json_extract(payload_json, '$.createdBy') = 'user' AND json_extract(payload_json, '$.creationSource') IN ('web', 'mobile') ORDER BY ordinal DESC LIMIT 12`).all(thread)
+  .filter((r) => r.t && now - Date.parse(r.at) < 86400000).map((r) => r.t).reverse());
+
 /** The files it wrote with its editing tools, or that a shell command sent text into. */
 export const wrote = (thread) => from(thread, [], (db) => {
   const rows = db.prepare(`SELECT type, substr(payload_json, 1, 4000) AS p, substr(json_extract(payload_json, '$.input'), 1, 4000) AS t ${ITEMS} AND type IN ('command_execution', 'file_change') LIMIT 2000`).all(thread);

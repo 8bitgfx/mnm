@@ -8,6 +8,7 @@ import { readText } from "../basics/files.mjs";
 import { git } from "../basics/shell.mjs";
 import { stems } from "../basics/words.mjs";
 import { check, clean, known, vocabulary } from "../improve/privacy.mjs";
+import { forOthers } from "../memory/book.mjs";
 import * as N from "../memory/notes.mjs";
 import { gated } from "../memory/reputation.mjs";
 import { FOLDER, keptHere } from "../memory/share.mjs";
@@ -17,8 +18,9 @@ import { projects } from "../run/runs.mjs";
 const MOST = 12; // projects, the latest first
 const LEARNED = new Set(["decision", "deadend", "gotcha", "result", "experiment"]);
 
-/** The folders of the other projects, each repository once. */
+/** The folders of the other projects, each repository once. None for work that others will see. */
 export function others(here) {
+  if (forOthers(here)) return [];
   const seen = new Set([N.bookFile(here)]), out = [], mine = path.resolve(home()) + path.sep;
   for (const dir of new Set(projects().map((p) => path.resolve(p.project)))) {
     if (out.length === MOST) break;

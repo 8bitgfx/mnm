@@ -8,6 +8,7 @@ import { parseJson, readJson, readText } from "../basics/files.mjs";
 import { scrub } from "../basics/scrub.mjs";
 import { exec, fail, linesOf, must, reason, run, within } from "./gitrun.mjs";
 import { asPosted, bring, change, heads, me, own, postedHere, read, remoteOf, save, tipOf } from "./refs.mjs";
+import { inWork } from "./private.mjs";
 import { codeOf, myKey, sign, signedBy } from "./sign.mjs";
 import { allows, hand, line, merged, TaskError, undone, workBranch, words } from "./task.mjs";
 
@@ -47,8 +48,11 @@ async function bigFiles(root, remote, work) {
   if (r.code !== 0) fail(r, `The big files (Git LFS) couldn't be sent to "${remote}", so nothing was handed in`, "refused");
 }
 
-/** Hands work in: pushes it to a branch of its own and says so in the task. `n`: the number of the claim it was done under. */
-export async function done(root, id, { commit = "HEAD", text = "", n } = {}) {
+/**
+ * Hands work in: pushes it to a branch of its own and says so in the task. `n`: the number of the claim it was done under. Nothing with a key in it is pushed.
+ * `look({ task, from, commit })`: has the last word before it goes out, and gives why not, or "".
+ */
+export async function done(root, id, { commit = "HEAD", text = "", n, look } = {}) {
   const who = me(), { task: t } = await read(root, id);
   const found = await run(root, ["rev-parse", "-q", "--verify", "--end-of-options", `${commit}^{commit}`]), at = linesOf(found)[0];
   if (found.code !== 0 || !at) throw new TaskError("bad", `There is no commit "${line(String(commit), 80)}" here.`);
@@ -61,6 +65,8 @@ export async function done(root, id, { commit = "HEAD", text = "", n } = {}) {
   if (t.start !== t.base && !(await changed(root, t.start, at)).length) throw new TaskError("bad", "This is the work that was sent back, without any change.");
   const outside = files.filter((f) => !allows(t, f));
   if (outside.length) throw new TaskError("files", `This task only allows changes in ${some(t.files)}. The work also changes ${some(outside)}. Take that out, or ask who posted the task.`);
+  const secret = await inWork(root, from, at), other = secret.length ? "" : await look?.({ task: t, from, commit: at });
+  if (secret.length || other) throw new TaskError("private", `Nothing was sent. ${secret.length ? `${some(secret)}. Take that out, and hand it in again.` : other}`);
   const work = await squashed(root, t, from, at), num = t.claim.n, proof = sign({ id, n: num, commit: work });
   save(madeFile(id), [...made(id), work].slice(-50));
   const branch = workBranch(id, num), old = (await heads(root, head(branch)))[head(branch)] ?? "";
