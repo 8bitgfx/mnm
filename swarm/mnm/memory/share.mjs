@@ -162,7 +162,9 @@ export function share(root, dir = root, name = crypto.randomBytes(4).toString("h
   for (const n of mine) {
     const id = idThere(root, n), k = there.get(id);
     standing.add(id);
-    if (k && !(gone(k) && n.at > k.forgotten)) continue;
+    // It is written once more when it was learned again since, and ended another way.
+    const anew = k && !gone(k) && n.end && n.end !== k.row.end && n.at > k.at;
+    if (k && !anew && !(gone(k) && n.at > k.forgotten)) continue;
     rows.push({ at: n.at, kind: n.kind, text: clean(root, n.text, 400), why: clean(root, n.why, 300), files: n.files.filter((f) => inside(f) && scrub(f, root) === f), by: clean(root, n.by, 80), run: n.run, end: n.end });
   }
   for (const [id, f] of forgets) {

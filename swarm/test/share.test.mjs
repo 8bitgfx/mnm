@@ -225,3 +225,14 @@ test("a long notebook shared at once is read in full by a friend", async () => {
   commit(me); push(me); pull(friend);
   as(friend, (r) => assert.equal(all(r).filter((x) => x.kind === "gotcha").length, 1800));
 });
+
+test("a lesson that turned out the other way reaches the friend with its new verdict", async () => {
+  const { me, friend, as, commit, pull, push } = two();
+  const text = "Caching the schema between requests halves the load time";
+  const found = (r, end, run) => write(r, { kind: "experiment", text, end, run, by: "a helper", proven: true });
+  as(me, (r) => { found(r, "failed", "r1"); share(r); });
+  await new Promise((go) => setTimeout(go, 5));
+  as(me, (r) => { found(r, "works", "r2"); assert.equal(share(r), 1); assert.equal(share(r), 0); });
+  commit(me); push(me); pull(friend);
+  as(friend, (r) => assert.equal(all(r).find((x) => x.text === text).end, "works"));
+});
