@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { home, loadConfig, MNM } from "../basics/config.mjs";
-import { jsonLines, readText } from "../basics/files.mjs";
+import { addLine, jsonLines, readText } from "../basics/files.mjs";
 import { check, clean, known } from "./privacy.mjs";
 import { phrase, stems } from "../basics/words.mjs";
 
@@ -20,7 +20,7 @@ export function all() {
   }
   return [...items.values()];
 }
-const add = (line) => { fs.mkdirSync(home(), { recursive: true }); fs.appendFileSync(file(), JSON.stringify(line) + "\n"); };
+const add = (line) => { fs.mkdirSync(home(), { recursive: true }); addLine(file(), line); };
 export const set = (id, change) => add({ id, ...change });
 export function find(id) {
   const hits = all().filter((i) => id && i.id.startsWith(id));

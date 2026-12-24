@@ -1,4 +1,5 @@
 // A score that code measures, for goals like "find the best" or "beat this number". No AI decides who won.
+import path from "node:path";
 import { bayesianEarlyStop } from "./earlystop.mjs";
 import { parseJson } from "../basics/files.mjs";
 import { improvesOrEqual } from "./frontier.mjs";
@@ -101,6 +102,12 @@ export function holds(m, best, x) {
   const full = best.held.valid && m.held?.every((c) => best.held.gaps?.[c] <= 0.001);
   return full ? x.held.valid && !beats(m, x.held, best.held) : beats(m, best.held, x.held);
 }
+
+/** Is this file one of the ruler's own? The Lead writes their names by hand: `./ruler.mjs`, a whole folder `bench/`. */
+export const isRuler = (m, file) => (m.files ?? []).some((f) => {
+  const own = path.posix.normalize(String(f).trim().replace(/\\/g, "/")).replace(/\/$/, "");
+  return file === own || file.startsWith(`${own}/`);
+});
 
 /** A score as people read it. */
 export const show = (s) => (s.valid ? String(Number(s.score.toPrecision(6))) : "no valid answer");

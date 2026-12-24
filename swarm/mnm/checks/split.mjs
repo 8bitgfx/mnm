@@ -7,7 +7,7 @@ import { look } from "../computer/presence.mjs";
 import { capCommand, runnerWorkers, spare } from "./cap.mjs";
 import { WIDE } from "./narrow.mjs";
 import { shared, topOf } from "./observe.mjs";
-import { jsonLines, readText } from "../basics/files.mjs";
+import { addLine, jsonLines, readText } from "../basics/files.mjs";
 import { git, sh } from "../basics/shell.mjs";
 
 /** Settings with which a part of the suite isn't judged like the whole: a coverage limit, an early stop, or a split of its own. */
@@ -40,7 +40,7 @@ export async function pactOf(dir, cmd) {
   return { id, suite, off: rows.some((r) => r.op === "off"), agreed: mine.some((r) => r.op === "agreed") };
 }
 function remember(dir, pact, op) {
-  try { const f = shared(dir, "split.jsonl"); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.appendFileSync(f, `${JSON.stringify({ op, id: pact.id, suite: pact.suite, at: Date.now() })}\n`); } catch {}
+  try { const f = shared(dir, "split.jsonl"); fs.mkdirSync(path.dirname(f), { recursive: true }); addLine(f, { op, id: pact.id, suite: pact.suite, at: Date.now() }); } catch {}
 }
 /** Compares both runs of the same tests and writes down what follows. Returns what has to be said, or "". */
 export async function settle(dir, pact, parts, whole) {

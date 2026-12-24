@@ -44,6 +44,9 @@ export const familyOf = (model) =>
 
 const token = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_");
 
+/** Percent left in one window. T3 Code's last look may be older than the window itself: once it has started over, it is full. */
+export const leftIn = (w, now = Date.now()) => (Date.parse(w.resetsAt) <= now ? 100 : 100 - w.usedPercent);
+
 /** The tightest quota window that applies to this model, or null when the provider reports none. */
 export function quotaFor(limits, model, now = Date.now()) {
   let worst = null;
@@ -57,7 +60,7 @@ export function quotaFor(limits, model, now = Date.now()) {
     // OpenCode budgets can cover only some of its providers.
     if (w.providerIds && !w.providerIds.includes(model.split("/")[0])) continue;
     const resetsAt = w.resetsAt ? Date.parse(w.resetsAt) : null;
-    const left = resetsAt && resetsAt <= now ? 100 : 100 - w.usedPercent;
+    const left = leftIn(w, now);
     // Percent of the window still to come, so "10% left, resets in an hour" isn't treated as a crisis.
     const ahead = resetsAt && w.windowDurationMins
       ? Math.min(100, Math.max(0, ((resetsAt - now) / (w.windowDurationMins * 60000)) * 100)) : null;
@@ -68,7 +71,7 @@ export function quotaFor(limits, model, now = Date.now()) {
 
 const LIMIT = [
   /\b(hit|reached) your (?:(?!context|output|input|tokens?\b|turns?\b|retry|window)[\w-]+ ){0,3}limit\b/i, // not one of a single answer, such as its context. Claude: "You've hit your weekly limit", "... your 5-hour limit", "... your Fable limit"
-  /usage[ _-]?limit|rate[ _-]?limit|too many requests|\b429\b/i,
+  /usage[ _-]?limit|rate[ _-]?limit|too many requests|(?<!\.\w{1,5}:|\bline )\b429\b(?!:\d)/i, // 429 as an answer of a server, not as a place in a file (app.js:429:3)
   /quota (exceeded|reached|exhausted)|exceeded your .*quota|insufficient (credits|balance|quota)|out of credits/i,
 ];
 export const isLimit = (reason) => LIMIT.some((re) => re.test(String(reason ?? "")));
@@ -131,7 +134,9 @@ export function pause(modelId, { now = Date.now(), until = null, reason = "" } =
   const at = modelId.indexOf(":"), kind = /\b(?:hit|reached) your (\w+) limit\b/i.exec(reason)?.[1].toLowerCase();
   const who = modelId.slice(0, at) + (kind && token(modelId.slice(at + 1)).split("_").includes(kind) ? `:${kind}` : "");
   fs.mkdirSync(home(), { recursive: true });
-  fs.writeFileSync(pauseFile(), JSON.stringify({ ...paused(now), [who]: until ?? resetOf(modelId) ?? guess }));
+  const off = paused(now), known = until ?? resetOf(modelId);
+  // Jobs side by side report one limit after another: a guess never shortens a pause already set.
+  fs.writeFileSync(pauseFile(), JSON.stringify({ ...off, [who]: known ?? Math.max(guess, off[who] ?? 0) }));
 }
 
 /** Why a provider shows no number, in plain words. */
@@ -147,7 +152,7 @@ export function usageNote(p, now = Date.now()) {
 
 /** Every model that can be used now. `local`: it runs on this computer, at that address. `used` adds those of providers at their limit, with when that ends as `until`. */
 export function readModels({ dir = cacheDir(), now = Date.now(), used = false } = {}) {
-  if (!fs.existsSync(dir)) throw new Error(`T3 Code's provider cache is missing: ${dir}`);
+  if (!fs.existsSync(dir)) throw new Error(`T3 Code isn't on this computer, or it was never opened: open it and sign in to an AI there. (Looked in ${dir})`);
   const out = [], off = paused(now), mine = localProviders();
   for (const p of statuses(dir)) {
     const { instanceId } = p;

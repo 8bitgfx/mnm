@@ -14,12 +14,12 @@ import { t3Async } from "../basics/t3.mjs";
 
 const isThread = (thread) => typeof thread === "string" && /^[\w:%.-]{1,600}$/.test(thread);
 
+const mark = (run, what) => path.join(home(), "told", `${run}.${what}`);
 /** True the first time only, also across processes and when T3 Code runs the end of a run again: a file that only one can make. */
 function first(run, what) {
   try {
-    const dir = path.join(home(), "told");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `${run}.${what}`), "", { flag: "wx" });
+    fs.mkdirSync(path.dirname(mark(run, what)), { recursive: true });
+    fs.writeFileSync(mark(run, what), "", { flag: "wx" });
     return true;
   } catch { return false; }
 }
@@ -30,7 +30,8 @@ const send = async (thread, run, what, text, t3, now) => {
   if (!isThread(thread) || !first(run, what)) return;
   const said = `From MnM, not from the user: ${text}`;
   if (now) try { return void await now(thread, said, { t3 }); } catch (e) { if (e.maybeSent) return; }
-  await t3(["thread", "send", thread, said]).catch(() => {});
+  // Not taken at all: then it isn't said yet, and whoever comes by next says it.
+  await t3(["thread", "send", thread, said]).catch(() => fs.rmSync(mark(run, what), { force: true }));
 };
 
 /** The agent of `thread` read the ending itself (`wait`, `result`), so the end message would only say it again. */

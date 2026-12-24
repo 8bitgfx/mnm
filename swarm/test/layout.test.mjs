@@ -74,3 +74,37 @@ test("uninstall takes away what the old research skill left, and nothing else", 
     assert.match(mnm("uninstall"), /Nothing of the old research skill is here/);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test("an argument mnm doesn't know removes and updates nothing", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-args-"));
+  const skill = path.join(home, ".claude/skills/mnm/SKILL.md"), installed = path.join(home, ".mnm/app/swarm/cli.mjs");
+  for (const f of [skill, installed]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, "old"); }
+  const mnm = (...args) => spawnSync(process.execPath, [path.join(ROOT, "bin/mnm.mjs"), ...args], {
+    encoding: "utf8", timeout: 30000, env: { ...process.env, HOME: home, USERPROFILE: home, MNM_HOME: path.join(home, ".mnm"), T3CODE_HOME: path.join(home, ".t3"), T3CODE_WORKFLOWS: "", MNM_SKIP_MCP_REGISTER: "1" },
+  });
+  try {
+    for (const args of [["uninstall", "--dryrun"], ["uninstall", "claude-code"], ["uninstall", "--agent"], ["swarm", "uninstall", "--dry-run"], ["swarm", "update", "--chek"], ["update", "--dry-run"]]) {
+      const r = mnm(...args);
+      assert.notEqual(r.status, 0, args.join(" "));
+      assert.match(r.stderr, /nothing was (removed|changed)/i, args.join(" "));
+      assert.ok(fs.existsSync(skill) && fs.existsSync(installed), args.join(" "));
+    }
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test("asking for the version, or for a dry run of setup, sets nothing up", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-ask-"));
+  const skill = path.join(home, ".claude/skills/mnm/SKILL.md");
+  fs.mkdirSync(path.dirname(skill), { recursive: true });
+  fs.writeFileSync(skill, "old"); // setup takes this away first thing
+  const mnm = (...args) => spawnSync(process.execPath, [path.join(ROOT, "bin/mnm.mjs"), ...args], {
+    encoding: "utf8", timeout: 30000, env: { HOME: home, USERPROFILE: home, MNM_HOME: path.join(home, ".mnm"), PATH: home, MNM_SKIP_MCP_REGISTER: "1" },
+  });
+  try {
+    for (const v of ["--version", "-v"]) assert.equal(mnm(v).stdout.trim(), JSON.parse(read("package.json")).version, v);
+    const dry = mnm("--dry-run");
+    assert.match(dry.stderr, /nothing was changed/);
+    assert.equal(dry.status, 2);
+    assert.ok(fs.existsSync(skill));
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

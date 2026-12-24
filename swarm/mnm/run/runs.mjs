@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { home } from "../basics/config.mjs";
-import { jsonLines, readJson, readText } from "../basics/files.mjs";
+import { addLine, jsonLines, readJson, readText } from "../basics/files.mjs";
 import { during } from "../computer/halt.mjs";
 
 export const runsDir = () => path.join(home(), "runs");
@@ -14,7 +14,7 @@ export const version = () => readJson(path.join(home(), "app/installed.json"))?.
 /** Adds one event. Every event gets the time. */
 export function note(run, event) {
   fs.mkdirSync(runsDir(), { recursive: true });
-  fs.appendFileSync(runFile(run), JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n");
+  addLine(runFile(run), { at: new Date().toISOString(), ...event });
 }
 
 /**

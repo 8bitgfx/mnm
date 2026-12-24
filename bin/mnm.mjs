@@ -123,9 +123,14 @@ function cleanUp(ids, dryRun, say) {
   return found;
 }
 
-function cmdUninstall(agentFlag, dryRun) {
-  if (agentFlag && agentFlag !== "all" && !HOSTS[agentFlag]) {
-    console.error(`Unknown --agent "${agentFlag}". Supported: ${Object.keys(HOSTS).join(", ")}, all`);
+function cmdUninstall({ agent: agentFlag, dryRun, odd }) {
+  // A mistyped --dry-run must not remove what was only to be listed.
+  if (odd.length) {
+    console.error(`uninstall doesn't know "${odd[0]}", so nothing was removed. It takes --agent <name|all> and --dry-run.`);
+    process.exit(2);
+  }
+  if (agentFlag !== null && agentFlag !== "all" && !HOSTS[agentFlag]) {
+    console.error(`Unknown --agent "${agentFlag}", so nothing was removed. Supported: ${Object.keys(HOSTS).join(", ")}, all`);
     process.exit(2);
   }
   const found = cleanUp(agentFlag && agentFlag !== "all" ? [agentFlag] : Object.keys(HOSTS), dryRun, console.log);
@@ -150,19 +155,23 @@ Commands:
 `;
 
 function parseArgs(args) {
-  const o = { agent: null, dryRun: false };
+  const o = { agent: null, dryRun: false, odd: [] };
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--agent") o.agent = args[++i];
+    if (args[i] === "--agent") o.agent = args[++i] ?? "";
     else if (args[i].startsWith("--agent=")) o.agent = args[i].slice(8);
     else if (args[i] === "--dry-run") o.dryRun = true;
+    else o.odd.push(args[i]);
   }
   return o;
 }
 
 const cmd = process.argv[2];
-if (cmd === "update") process.exitCode = swarm(["update", ...process.argv.slice(3)]) ? 0 : 1;
+// Any other option still means setup, so that an old install command keeps working. These two ask for no change at all.
+if (cmd === "--version" || cmd === "-v") console.log(readJson(new URL("../package.json", import.meta.url)).version);
+else if (cmd === "--dry-run") { console.error(`Setup has no dry run, so nothing was changed. To set up: ${CLI}`); process.exitCode = 2; }
+else if (cmd === "update") process.exitCode = swarm(["update", ...process.argv.slice(3)]) ? 0 : 1;
 else if (cmd === "swarm") await import("../swarm/cli.mjs");
-else if (cmd === "uninstall") { const o = parseArgs(process.argv.slice(3)); cmdUninstall(o.agent, o.dryRun); }
+else if (cmd === "uninstall" && !process.argv.slice(3).some((a) => ["-h", "--help"].includes(a))) cmdUninstall(parseArgs(process.argv.slice(3)));
 else if (cmd === "doctor") {
   const found = Object.keys(HOSTS).filter((id) => anything(leftOf(id))).map((id) => HOSTS[id].label);
   if (found.length) console.log(`[info] The old research skill is still in ${found.join(", ")}. To take it away: ${CLI} uninstall\n`);
@@ -178,7 +187,7 @@ else if (cmd === "doctor") {
     },
   });
 } else {
-  const unknown = cmd && !["help", "-h", "--help"].includes(cmd) ? cmd : null;
+  const unknown = cmd && !["help", "-h", "--help", "uninstall"].includes(cmd) ? cmd : null;
   if (unknown) { console.error(`Unknown command "${unknown}".\n`); process.exitCode = 2; }
   console.log(HELP);
 }

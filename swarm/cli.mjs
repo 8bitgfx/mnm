@@ -15,7 +15,6 @@ import { menu, rank, reason, thinking } from "./mnm/models/router.mjs";
 import { addRule, removeRule, rules as standing, USER } from "./mnm/memory/rules.mjs";
 import { inT3, launch } from "./mnm/contact/launch.mjs";
 import { startable } from "./mnm/run/repo.mjs";
-import { runFile } from "./mnm/run/runs.mjs";
 import { FOLDER, setSharing, share, sharing } from "./mnm/memory/share.mjs";
 import { benchmarksAt, credits, loadBenchmarks, readRecord } from "./mnm/models/scores.mjs";
 import * as shortlist from "./mnm/models/shortlist.mjs";
@@ -44,7 +43,8 @@ async function install() {
   return back;
 }
 
-async function uninstall() {
+async function uninstall(args) {
+  if (args.length) throw new Error(`uninstall takes no options, so nothing was removed. "${args[0]}" is one. To remove MnM: ${MNM} uninstall`);
   await (await import("./app/setup.mjs")).remove(DIR);
   console.log(`MNM SWARM REMOVED. Your settings and runs are still in ${home()}.\nIn T3 Code, switch off View > Use Custom Frontend to get its own window back.`);
 }
@@ -95,6 +95,12 @@ function flag(args, name) {
 }
 /** Only a person types in a terminal of their own. */
 const byUser = () => !!process.stdout.isTTY;
+/** What was piped in, if anything: an app can leave us an input that is open but has nothing to read. */
+const piped = () => {
+  if (process.stdin.isTTY) return "";
+  try { return fs.readFileSync(0, "utf8").trim(); } catch (e) { if (e.code === "EAGAIN") return ""; throw e; }
+};
+
 const commas = (text) => text.split(",").map((x) => x.trim());
 
 /** `mode`: plan has the council answer a question, build has the team make something. */
@@ -108,7 +114,7 @@ async function start(args, mode) {
   if (straight && mode === "plan") throw new Error("Nothing was started. --straight is for build: it goes straight to building what you describe exactly.");
   const wake = flag(args, "--wake") && process.env.T3CODE_THREAD_ID;
   if (wake === undefined) throw new Error("Nothing was started. --wake only works for an agent in a T3 Code thread. Use wait instead.");
-  const typo = args.find((a) => /^--?[a-z][\w-]*$/i.test(a));
+  const typo = args.find((a) => /^--?[a-z][\w-]*(=\S*)?$/i.test(a));
   if (typo) throw new Error(`There is no option ${typo}. Nothing was started. See: ${MNM} --help`);
   const odd = off.find((x) => !PARTS[x]);
   if (odd) throw new Error(`--off doesn't know "${odd}". It takes ${Object.keys(PARTS).join(", ")}`);
@@ -116,7 +122,7 @@ async function start(args, mode) {
   const picked = Object.assign({}, mode && { mode }, ...off.map((x) => PARTS[x]), only && { only: commas(only) }, size && { size }, level && { effort: LEVELS[level] }, away && { away }, straight && { straight },
     without && { off: [...loadConfig().off, ...commas(without)] });
   const options = Object.keys(picked).length ? await (await import("./app/server.mjs")).runOptions(picked) : undefined;
-  const goal = args.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
+  const goal = args.join(" ").trim() || piped();
   if (!goal) throw new Error(`Say what you want: ${MNM} ask "<question>" | build "<goal>" [--project <folder>]`);
   await startable(project).catch((e) => { throw new Error(`Nothing was started. ${project}: ${e.message}${named ? "" : " Name it with --project <folder>."}`); });
   const { run, added } = await launch({ project, goal, options, from: byUser() ? "user" : "agent", ...(notes && { notes }), ...(wake && { wake }), ...(process.env.T3CODE_THREAD_ID && { thread: process.env.T3CODE_THREAD_ID }) });
@@ -132,7 +138,7 @@ async function check(args) {
   // A commit or branch may follow, or else a file: one that is there is a file.
   const from = at < 0 ? null : next && !next.startsWith("-") && !fs.existsSync(path.resolve(root, next)) && spawnSync("git", ["rev-parse", "--verify", "--quiet", `${next}^{commit}`], { cwd: root, windowsHide: true }).status === 0 ? next : "HEAD";
   if (at >= 0) args.splice(at, from === next ? 2 : 1);
-  const typo = args.find((a) => /^--?[a-z][\w-]*$/i.test(a));
+  const typo = args.find((a) => /^--?[a-z][\w-]*(=\S*)?$/i.test(a));
   if (typo) throw new Error(`There is no option ${typo}. Nothing was checked. See: ${MNM} --help`);
   const config = loadConfig();
   process.exitCode = await C.run({ root, diff: from, json, notes: file ? fs.readFileSync(file, "utf8") : "",
@@ -160,11 +166,11 @@ async function goOnWith(args) {
   const waits = flag(args, "--wait"), file = take(args, "--notes"), more = file ? fs.readFileSync(file, "utf8") : "";
   const wake = flag(args, "--wake") && process.env.T3CODE_THREAD_ID;
   if (wake === undefined) throw new Error("Nothing was started. --wake only works for an agent in a T3 Code thread. Use wait instead.");
-  const typo = args.find((a) => /^--?[a-z][\w-]*$/i.test(a));
+  const typo = args.find((a) => /^--?[a-z][\w-]*(=\S*)?$/i.test(a));
   if (typo) throw new Error(`There is no option ${typo}. Nothing was started. See: ${MNM} --help`);
   const [id, ...words] = args;
   if (!id) throw new Error(`${MNM} continue <run> "<what's new>" [--notes <file>]`);
-  const from = F.findRun(id), what = words.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
+  const from = F.findRun(id), what = words.join(" ").trim() || piped();
   const { options, ...input } = goOn(from, { what, notes: more });
   const ok = await (await import("./app/server.mjs")).runOptions(options);
   const thread = process.env.T3CODE_THREAD_ID ?? input.thread;
@@ -190,8 +196,9 @@ async function used(run, full) {
 async function wait(args) {
   const most = take(args, "--for"), minutes = most && Number(/^(\d+)m?$/.exec(most)?.[1]), [id] = args;
   if (most && !minutes) throw new Error("--for takes minutes, such as 90");
-  // A run that was just started may not have written anything yet.
-  for (let i = 0; i < 60 && id && !fs.existsSync(runFile(id)); i++) await new Promise((r) => setTimeout(r, 1000));
+  // A run that was just started may not have written anything yet. The start of an id names a run, as in status and result.
+  const there = () => { try { F.findRun(id); return true; } catch (e) { return e.message.startsWith("More than one"); } };
+  for (let i = 0; i < 60 && id && !there(); i++) await new Promise((r) => setTimeout(r, 1000));
   const { run, says } = await known(id);
   if (says) { process.exitCode = 1; return console.log(says); }
   const ok = await F.wait(run, console.log, 2000, minutes ? minutes * 60000 : Infinity);
@@ -203,7 +210,7 @@ async function wait(args) {
 
 async function say(args) {
   const to = take(args, "--to") ?? "all", always = flag(args, "--always"), [id, ...words] = args, run = F.findRun(id);
-  const text = words.join(" ").trim() || (process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8").trim());
+  const text = words.join(" ").trim() || piped();
   if (!text) throw new Error(`${MNM} tell ${run} [--to <name>] "<message>". In this run: ${["all", ...people(run).map((p) => p.who)].join(", ")}`);
   const long = tooLong("Your message", text, TOLD_MOST, ". Put the rest in a file in the project and name it in the message");
   const reply = await tell(run, { from: byUser() ? USER : "The user's agent", to, text, always });
@@ -368,7 +375,11 @@ const COMMANDS = {
   status: (args) => (args.length ? show(F.status)(args) : console.log(F.overview())), result: (args) => { const full = args.includes("--full"); return show(async (run) => { const text = F.result(run, full) + await used(run, full); seen(run); return text; })(args.filter((a) => a !== "--full")); },
 };
 
-const [cmd = "", ...rest] = process.argv.slice(2).filter((a, i) => !(i === 0 && a === "swarm"));
+/** Options that take a value. `--name=value` means the same as `--name value`, and must not end up in the question. */
+const VALUED = /^(--(?:smart|fast|cheap|focus|notes|project|models|without|size|reasoning|off|to|for|diff|each|port|last|open|forget|share|add|remove|t3code|t3-version))=(.*)$/s;
+const [cmd = "", ...given] = process.argv.slice(2).filter((a, i) => !(i === 0 && a === "swarm"));
+// What `answer` and `improve` are handed is the user's own words.
+const rest = cmd === "answer" || cmd === "improve" ? given : given.flatMap((a) => VALUED.exec(a)?.slice(1) ?? [a]);
 try {
   if (rest.includes("--help") || rest.includes("-h")) console.log(HELP);
   else if (Object.hasOwn(COMMANDS, cmd)) await COMMANDS[cmd](rest);

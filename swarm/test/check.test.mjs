@@ -2,10 +2,12 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { check, claimsIn, quoted, say, verdictIn } from "../mnm/checks/check.mjs";
+import { check, claimsIn, crew, quoted, run, say, verdictIn } from "../mnm/checks/check.mjs";
+import { DEFAULTS } from "../mnm/basics/config.mjs";
 import { askable, askDirect, onPath } from "../mnm/models/direct.mjs";
 import { copy, gather, shown } from "../mnm/checks/material.mjs";
 import { paused } from "../mnm/models/providers.mjs";
@@ -103,6 +105,8 @@ test("files that may hold a secret are left out, also behind a link, in a diff a
   assert.deepEqual(fs.readdirSync(to).sort(), ["lib.js", "src"]);
   await assert.rejects(gather(root, ["nope.js"]), /There is no/);
   await assert.rejects(gather(root, [], "--output=x"), /takes a commit/);
+  const loose = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-loose-"));
+  try { await assert.rejects(gather(loose, [], "HEAD"), /^Error: --diff needs a project in git/); } finally { fs.rmSync(loose, { recursive: true }); }
 });
 
 test("a change brings its new files along, and nothing of a submodule, an ignored file or a folder elsewhere", async (t) => {
@@ -245,3 +249,16 @@ test("the command: a wrong file or option costs nothing, and a claim gets a verd
     assert.deepEqual([d.verdict, d.files], ["TRUE", ["a.js"]]);
   });
 });
+
+test("--models that matches nothing says so, and doesn't send the user to sign in", () => withHome({}, () => withPath(program("claude", ""), async () => {
+  const had = process.env.MNM_T3_CACHES;
+  process.env.MNM_T3_CACHES = folder({ "claudeAgent.json": JSON.stringify({ enabled: true, models: [{ slug: "claude-sonnet-5-5" }] }) });
+  try {
+    await assert.rejects(crew({ ...DEFAULTS, only: ["sonet"] }), /none of your models matches "sonet".*claude-sonnet-5-5/);
+    await assert.rejects(crew({ ...DEFAULTS, off: ["claude-*"] }), /switched off/);
+  } finally { if (had === undefined) delete process.env.MNM_T3_CACHES; else process.env.MNM_T3_CACHES = had; }
+})));
+
+test("an empty claim is not sent to a model", () => withHome({}, async () => {
+  for (const claim of ["", "  "]) await assert.rejects(run({ claims: [{ claim, paths: [] }], paths: [], root: folder({}), diff: null, notes: "", config: DEFAULTS }), /Say what to check/);
+}));

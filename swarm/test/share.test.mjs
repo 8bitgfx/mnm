@@ -195,6 +195,18 @@ test("ordinary notes survive the cleaning", () => {
   assert.equal(scrub(fine), fine);
 });
 
+test("a key is taken out also when its name goes on after 'secret' or 'password', and when it has spaces", () => {
+  for (const [text, key] of [
+    ["AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCY", "wJalrXUtnFEMI"],
+    ['SECRET_KEY="django-insecure-abc123"', "insecure-abc123"],
+    ["set DB_PASSWORD_PROD=hunter2hunter2 first", "hunter2"],
+    ["secret_access_key: abcdefgh1234", "abcdefgh1234"],
+    ['password="correct horse battery"', "horse"],
+    ["Authorization: Basic dXNlcjpwYXNzd29yZA==", "dXNlcjpwYXNz"],
+  ]) assert.ok(!scrub(text).includes(key), `${text} -> ${scrub(text)}`);
+  for (const fine of ["max_tokens=100 and token_count: 5", "The tokenizer: fast. Basic authorization works.", "SECRET_FILE=config/keys.json"]) assert.equal(scrub(fine), fine);
+});
+
 test("the panel's switch", async (t) => {
   const { me } = two(), dir = me.root;
   process.env.MNM_HOME = me.home;

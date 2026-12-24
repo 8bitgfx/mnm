@@ -10,7 +10,9 @@ const SECRETS = [
   /-----BEGIN [\s\S]*/g,
   ...KEYS,
   /\bbearer\s+[\w.~+/=-]{12,}/gi,
-  /\b[\w-]*(?:password|passwd|secret|token|api[_-]?key)["']?\s*[:=]\s*["']?[^\s"',;]+/gi,
+  // The name may go on, as in SECRET_KEY or PASSWORD_PROD, but not to say where or how much. A value in quotes may have spaces.
+  /\b[\w-]*(?:password|passwd|secret|token|api[_-]?key)(?:[_-](?!file|path|dir|url|name|count|limit|len)[A-Za-z0-9]+)*["']?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|["']?[^\s"',;]+)/gi,
+  /(?<=\bauthorization["']?\s*[:=]\s*["']?)basic\s+[\w+/=-]{8,}/gi,
   /(?<=:\/\/)[^\s/@]+@/g,
   /\b(?=\w*\d)(?=\w*[a-z])(?=\w*[A-Z])\w{32,}\b/g, // long and mixed: no word, no git id
 ];

@@ -247,6 +247,9 @@ export const become = (target, commit, message) => locked(target, async () => {
   await git(target, "reset", "-q", "--hard", at);
 });
 
+/** Takes `target` back to `commit`, which it had before. */
+export const backTo = (target, commit) => locked(target, () => git(target, "reset", "-q", "--hard", commit));
+
 /** Puts the hidden tests, exactly as their author wrote them, onto a branch. */
 export async function plantEvil(dir, commit, drop = []) {
   await git(dir, "rm", "-rqf", "--ignore-unmatch", EVIL);

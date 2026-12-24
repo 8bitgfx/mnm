@@ -15,6 +15,7 @@ import * as E from "./mnm/memory/entries.mjs";
 import { recurring } from "./mnm/memory/recurring.mjs";
 import { apartFrom, failures, detect, isTest, runChecks, sameAs } from "./mnm/checks/gates.mjs";
 import { climb } from "./mnm/score/climb.mjs";
+import { beats, gate as measured, isRuler, show } from "./mnm/score/measure.mjs";
 import { changedChecks, hints, similar } from "./mnm/checks/hints.mjs";
 import { lessons } from "./mnm/kit/elsewhere.mjs";
 import { KIT } from "./mnm/kit/kit.mjs";
@@ -661,14 +662,15 @@ const swarm = Effect.fn(function* (payload, run) {
       expert = recruit({ files, text: `${label}\n${brief.split("\n\n# ")[0]}`, problem: problem || failure, was: round ? expert?.id : was, experts: calls.experts, named });
       const needs = weighAs(round && weigh ? { focus: weigh.focus } : weigh, expert);
       // Tiny, isolated easy tasks go to fast cheap workers; medium/hard/broad tasks go straight to frontier models.
-      let m = yield* pick(`${name} ${round}`, route.role, {
-        difficulty: level, wanted: round ? undefined : wanted, exclude: tried, optional: true, need: route.need, full: route.full, weigh: needs,
-      });
+      const how = { difficulty: level, wanted: round ? undefined : wanted, exclude: tried, optional: true, need: route.need, full: route.full, weigh: needs };
+      const worker = { difficulty: level, wanted, exclude: tried, optional: true, need: route.need, weigh: needs };
+      // A first try doesn't wait hours or days for a manager's model at its limit while a worker may do it now.
+      const either = route.role === "manager" && round === 0;
+      let m = either ? (yield* pick(`${name} ${round} now`, "manager", { ...how, now: true })) ?? (yield* pick(`${name} ${round} worker now`, "worker", { ...worker, now: true })) : null;
+      m ??= yield* pick(`${name} ${round}`, route.role, how);
       // Fall back to worker pool if no manager/frontier model is available in this setup (e.g. worker-only configs).
       if (!m && route.role === "manager" && round === 0) {
-        m = yield* pick(`${name} ${round} worker`, "worker", {
-          difficulty: level, wanted, exclude: tried, optional: true, need: route.need, weigh: needs,
-        });
+        m = yield* pick(`${name} ${round} worker`, "worker", worker);
       }
       if (!m) break;
       const usedRole = m.role === "manager" ? "manager" : "worker";
@@ -1432,11 +1434,11 @@ const swarm = Effect.fn(function* (payload, run) {
   // ===== 6. Beat the score, for a goal with a number: the ruler is built and tested, so several agents try. Code decides who won =====
 
   const ruler = config.improve ? plan.measure : null;
-  let scored = null;
+  let scored = null, top = null;
   if (ruler && !g.ok) unproven.push("Nobody tried to improve the score, because the checks don't pass yet.");
   else if (ruler) {
     const rules = () => ({ known, expect: start.checks, mine: start.trees, extra: g.left ? extra() : [], wrong: oddTests() });
-    ({ g, scored } = yield* climb(ruler, g, { goal, contract, size, id, root, main, home, code, log, jot, pick, turnOf, copyOf, standing, welcome, dream, rules, passing, notes, unproven, from: planned }));
+    ({ g, scored, top } = yield* climb(ruler, g, { goal, contract, size, id, root, main, home, code, log, jot, pick, turnOf, copyOf, standing, welcome, dream, rules, passing, notes, unproven, from: planned }));
   }
 
   // ===== 7. Review: the Checker, who built none of it, looks for mistakes =====
@@ -1490,7 +1492,10 @@ const swarm = Effect.fn(function* (payload, run) {
         checks(`confirm${tag}`, B.confirm({ findings: seen, branch: main.branch }), Shape.Verdicts, { timeout: "15 minutes" }),
       ], { concurrency: 2 });
       g = first.ok ? first : yield* passing(`final${tag}`, first);
-      if (!c.value) unproven.push("The Checker did not confirm that the problems are fixed.");
+      if (!c.value) {
+        unproven.push("The Checker did not confirm that the problems are fixed.");
+        break; // no word isn't "fixed": they all stay open, and nobody says what to fix again
+      }
       const still = (c.value?.verdicts ?? []).filter((v) => v.real && seen[v.n - 1]).map((v) => ({ ...seen[v.n - 1], proof: v.reason }));
       given.push(...still.filter((x) => hopeless.includes(place(x))));
       found = still.filter((x) => !hopeless.includes(place(x)));
@@ -1535,6 +1540,25 @@ const swarm = Effect.fn(function* (payload, run) {
   ], { concurrency: 2 });
   const open = [...found, ...(g.ok ? [] : disputed.map((d) => `Your project's own test ${d.file}${d.test ? ` ${d.test}` : ""} fails, and the Judge says that the test is wrong, not the work: ${d.reason} It still counts until you decide.`))];
   if (next) notes.push(`An idea for the next version, from the Wildcard: ${clip(next.text, 600)}`);
+
+  // Repairs and review fixes come after the score was taken, so it is taken again from what is delivered.
+  if (top) {
+    const late = yield* code("score delivered", async () => {
+      if (await R.headOf(main.dir) === top.head) return null;
+      const now = await measured(main.dir, top.m);
+      const ruled = (await R.changedFiles(main.dir, top.head)).some((f) => isRuler(top.m, f));
+      const kept = beats(top.m, now, top.score) ? `mnm/${id}/best` : null;
+      if (kept) await R.pin(root, kept, top.head);
+      return { now, ruled, kept };
+    });
+    if (late) {
+      const after = late.now.valid ? late.now.score : null;
+      if (after !== scored.after) notes.push(`After the later fixes the score is ${show(late.now)}.`);
+      scored.after = after;
+      if (late.ruled) unproven.push("A later fix changed the ruler, so its score doesn't compare with the earlier ones.");
+      if (late.kept) unproven.push(`The delivered score is ${show(late.now)}, but it was ${show(top.score)} before later fixes. That version is on ${late.kept}.`);
+    }
+  }
 
   // ===== 8. Finish: what the user gets to read, and what the next run should know =====
 

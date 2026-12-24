@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { home } from "../basics/config.mjs";
-import { jsonLines, readText } from "../basics/files.mjs";
+import { addLine, jsonLines, readText } from "../basics/files.mjs";
 import { runFile, runsDir } from "../run/runs.mjs";
 import { all, fixes, set } from "./improve.mjs";
 import { could, noticed, ofMnm } from "./noticed.mjs";
@@ -20,7 +20,7 @@ export const enough = (rate) => (rate > 0 ? Math.max(LEAST, rate < 1 ? Math.ceil
 /** For `run`, which ends in this very code: writes down the fixes it had, once. */
 export function hadFixes(run) {
   if (jsonLines(readText(file())).some((l) => l.run === run)) return;
-  fs.appendFileSync(file(), JSON.stringify({ run, fixes: fixes().map(nameOf) }) + "\n");
+  addLine(file(), { run, fixes: fixes().map(nameOf) });
 }
 
 const read = new Map(); // a log that ended doesn't change, and the panel asks often

@@ -13,7 +13,7 @@ import { contextView } from "../mnm/computer/context.mjs";
 import { filesIn, jsonLines } from "../mnm/basics/files.mjs";
 import { firstRun } from "../mnm/computer/firstrun.mjs";
 import { entry, overview } from "../mnm/memory/library.mjs";
-import { paused, readModels, speedsOf, statuses, usageNote } from "../mnm/models/providers.mjs";
+import { leftIn, paused, readModels, speedsOf, statuses, usageNote } from "../mnm/models/providers.mjs";
 import { launch } from "../mnm/contact/launch.mjs";
 import { rootOf, startable } from "../mnm/run/repo.mjs";
 import { rank, thinking } from "../mnm/models/router.mjs";
@@ -202,7 +202,7 @@ function threadFinder(t3, waits) {
 function quotaOf(p) {
   const until = paused()[p.instanceId];
   if (until) return { left: 0, resetsAt: new Date(until).toISOString(), label: "Limit reached" };
-  const windows = (p.usageLimits?.windows ?? []).map((x) => ({ left: 100 - x.usedPercent, resetsAt: x.resetsAt ?? null, label: x.label ?? x.id }));
+  const windows = (p.usageLimits?.windows ?? []).map((x) => ({ left: leftIn(x), resetsAt: x.resetsAt ?? null, label: x.label ?? x.id }));
   return windows.sort((a, b) => a.left - b.left)[0] ?? null;
 }
 

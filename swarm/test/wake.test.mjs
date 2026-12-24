@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { note } from "../mnm/run/runs.mjs";
 import { sendNow } from "../mnm/contact/steer.mjs";
-import { outcome, wake } from "../mnm/contact/wake.mjs";
+import { outcome, stuck, wake } from "../mnm/contact/wake.mjs";
 import { tmp } from "./fake-swarm.mjs";
 
 /** Plays T3 Code's server: a ticket for the session's token, then one answer on the socket for each command. */
@@ -195,4 +195,12 @@ test("kit long --wake answers at once, and its end reaches only the turn that as
     await new Promise((r) => setTimeout(r, 1500));
     assert.equal(server.commands.length, 1, "nobody is started again after their turn");
   } finally { server.close(); }
+});
+
+test("a message that T3 Code did not take is sent again the next time, not counted as said", async () => {
+  const calls = [];
+  await stuck("a1-b2", "w-lost", "It stands.", async () => { throw new Error("T3 Code is not running"); });
+  await stuck("a1-b2", "w-lost", "It stands.", cli(calls));
+  await stuck("a1-b2", "w-lost", "It stands.", cli(calls));
+  assert.equal(calls.filter((a) => a[1] === "send").length, 1);
 });

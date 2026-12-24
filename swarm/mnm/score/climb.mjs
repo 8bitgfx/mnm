@@ -6,7 +6,7 @@ import { paretoFronts, selectCandidate } from "./frontier.mjs";
 import { alike } from "../improve/improve.mjs";
 import { KNOBS, knobsIn, lanesNow, seeded, tuneKnobs } from "./knobs.mjs";
 import { doneBefore } from "../memory/library.mjs";
-import { archiveCandidates, beats, gate, heldOut, holds, nearMiss, reached, show } from "./measure.mjs";
+import { archiveCandidates, beats, gate, heldOut, holds, isRuler, nearMiss, reached, show } from "./measure.mjs";
 import { ParadigmTracker, Yield } from "./paradigm.mjs";
 import { clip, count } from "../run/plan.mjs";
 import * as R from "../run/repo.mjs";
@@ -152,7 +152,7 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
         const opts = rules();
         try {
           const c = await R.collect(root, v.worktree, main.branch, job.name, opts.mine);
-          const touched = c.changed.filter((f) => m.files.includes(f) || f.startsWith(R.EVIL + "/"));
+          const touched = c.changed.filter((f) => isRuler(m, f) || f.startsWith(R.EVIL + "/"));
           if (touched.length) return row(`It changed the ruler itself: ${touched.join(", ")}`, { untried: true });
           const broken = await staticCheck(c.dir, c.changed);
           if (broken) return row(`It doesn't even parse: ${broken}`);
@@ -167,10 +167,17 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
 
     const now = yield* code(`score ${n}`, async () => {
       const win = rows.filter((x) => x.won).reduce((a, b) => (!a || beats(m, a.score, b.score) ? b : a), null);
+      const unmerged = win && await R.headOf(main.dir);
       const problem = win && await R.become(main.dir, win.head, `Better score: ${show(win.score)}`).then(() => "", (e) => e.message);
-      const merged = win && !problem;
+      let merged = win && !problem;
       // It is the very work that was measured. Only a score that moves by itself is measured again, so a lucky reading can't stand.
-      const fresh = !merged ? best : win.score.spread ? { ...await gate(main.dir, m), ...(win.score.held && { held: win.score.held }) } : win.score, near = [];
+      let fresh = !merged ? best : win.score.spread ? { ...await gate(main.dir, m), ...(win.score.held && { held: win.score.held }) } : win.score, near = [];
+      // A score that moves and wasn't there again leaves nothing: the better version before it stays the work.
+      if (merged && win.score.spread && !beats(m, best, fresh)) {
+        await R.backTo(main.dir, unmerged);
+        win.text = `Scored ${show(win.score)} in its own copy but ${show(fresh)} on the joined work, so it was not kept`;
+        win.score = fresh; fresh = best; merged = false;
+      }
       for (const x of rows) {
         const won = merged && x === win, s = x.score;
         log({
@@ -200,6 +207,8 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
     });
   }
 
+  // The best score measured, and the commit that had it: a later fix can cost some of it.
+  const top = { m, head: yield* code("score top", () => R.headOf(main.dir)), score: best };
   let g = first;
   if (changed) {
     g = yield* passing("score");
@@ -213,5 +222,5 @@ export const climb = Effect.fn(function* (plan, first, { goal, contract, size, i
   if (!best.valid) unproven.push("No attempt gave an answer the ruler accepts.");
   else if (!Number.isFinite(m.target)) unproven.push(`${show(best)} is the best of ${tries}, not proven to be the best possible.`);
   else if (!reached(m, best)) unproven.push(`The target ${m.target} was not reached in ${tries}. That doesn't show it is impossible.`);
-  return { g, scored: { before: before.valid ? before.score : null, after: best.valid ? best.score : null, tries: table.length, ...(archive.length && { archive }) } };
+  return { g, top, scored: { before: before.valid ? before.score : null, after: best.valid ? best.score : null, tries: table.length, ...(archive.length && { archive }) } };
 });

@@ -25,6 +25,8 @@ test("a provider that says its limit is reached is skipped for an hour", () => w
   const p = (instanceId) => ({ enabled: true, status: "ready", instanceId, models: [{ slug: "m" }] });
   const d = folder({ "a.json": p("a"), "b.json": p("b") });
   assert.ok(isLimit("429 Too Many Requests") && isLimit("You've hit your usage limit") && !isLimit("The tests failed on line 4290"));
+  for (const place of ["    at run (src/app.js:429:3)", "tests/test_a.py:429: AssertionError", "error on line 429"]) assert.ok(!isLimit(place), `${place}: a place in a file is no limit, and must not pause a provider`);
+  for (const said of ["API Error: 429", '{"status":429,"error":"slow down"}', "HTTP/1.1 429"]) assert.ok(isLimit(said), said);
   pause("a:m", { now: NOW });
   assert.deepEqual(readModels({ dir: d, now: NOW + 60000 }).map((m) => m.id), ["b:m"]);
   assert.equal(readModels({ dir: d, now: NOW + 3600001 }).length, 2);
@@ -65,3 +67,16 @@ test("a limit of one model leaves the provider's other models at work", () => wi
   assert.deepEqual(left(NOW + 1000), [], "a limit of the whole plan still stops them all");
   assert.deepEqual(Object.keys(paused(NOW + 1000)).sort(), ["claude", "claude:fable"]);
 }));
+
+test("a later 'too many requests' doesn't cut short a pause that is known to last longer", () => withHome({}, () => {
+  const day = 86400000;
+  pause("claude:claude-opus-5-5", { now: NOW, until: NOW + 3 * day, reason: "You've hit your weekly limit" });
+  pause("claude:claude-opus-5-5", { now: NOW + 1000, reason: "429 Too Many Requests" }); // a job that started before
+  assert.equal(paused(NOW + 2000).claude, NOW + 3 * day);
+  pause("claude:claude-opus-5-5", { now: NOW + 3000, until: NOW + day, reason: "usage limit reached" }); // somebody says when
+  assert.equal(paused(NOW + 4000).claude, NOW + day);
+}));
+
+test("without T3 Code it says what to do", () => {
+  assert.throws(() => readModels({ dir: "/nowhere/caches" }), /T3 Code isn't on this computer, or it was never opened: open it/);
+});

@@ -388,6 +388,8 @@ export function watchForUpdates() {
 
 /** mnm swarm update [--check] */
 export async function update(args) {
+  const odd = args.find((a) => a !== "--check");
+  if (odd) throw new Error(`update only knows --check, so nothing was changed. It doesn't know "${odd}".`);
   const { sha, why } = await check({ again: true });
   console.log(sha ? `${why} (${sha.slice(0, 7)})` : why);
   if (args.includes("--check")) return;

@@ -92,3 +92,30 @@ test("the chat that started a job is written down, so the panel can show that ch
   const { events } = await swarm({ ...sized("small"), lead, check: () => ({ verdicts: [] }) }, {}, { config: { mode: "plan" }, payload: { thread: "chat-7" } });
   assert.equal(events.find((e) => e.type === "start").thread, "chat-7");
 });
+
+test("--option=value is the option, not part of the question, and an unknown one starts nothing", () => {
+  const dir = project(), free = cli("ask", "Is it?", "--project", dir, "--off=nonsense"), size = cli("ask", "Is it?", `--project=${tmp}`), odd = cli("ask", "Is it?", "--sise=small");
+  assert.match(free.stderr, /--off doesn't know "nonsense"/);
+  assert.match(size.stderr, /isn't a git project/);
+  assert.match(odd.stderr, /no option --sise=small. Nothing was started/);
+  for (const r of [free, size, odd]) { assert.equal(r.status, 1); assert.doesNotMatch(r.stdout, /STARTED/); }
+});
+
+test("models takes its options in both forms too", () => {
+  const r = cli("models", "--for=hard", "--smart=5", "--focus=coding");
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("wait takes the start of a run's id at once, as status and result do", () => {
+  const id = "feedc0ffee12";
+  for (const e of [{ type: "start", runId: "x", goal: "g" }, { type: "end", ok: true, result: "done" }]) note(id, e);
+  const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, "../cli.mjs"), "wait", "feedc0"], { encoding: "utf8", env: process.env, timeout: 20000 });
+  assert.equal(r.status, 0, `${r.signal ?? ""}${r.stderr}`);
+  assert.match(r.stdout, new RegExp(id));
+});
+
+test("an input that is open but empty is no question, and no crash", { skip: process.platform === "win32" && "needs a nonblocking pipe" }, () => {
+  const code = "import os,subprocess,sys; r,w=os.pipe(); os.set_blocking(r,False); p=subprocess.run(sys.argv[1:],stdin=r,capture_output=True,text=True); print(p.stderr)";
+  const r = spawnSync("python3", ["-c", code, process.execPath, path.resolve(import.meta.dirname, "../cli.mjs"), "ask", "--project", project()], { encoding: "utf8", env: process.env });
+  assert.match(r.stdout, /Say what you want/); assert.doesNotMatch(r.stdout, /EAGAIN/);
+});

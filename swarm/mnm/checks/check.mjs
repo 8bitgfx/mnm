@@ -91,7 +91,15 @@ export async function crew(config = loadConfig()) {
   const aa = await benchmarks().catch(() => ({})), record = readRecord();
   const of = (role, need) => rank({ role, need, config: { ...withLevel(config, "medium"), mode: "plan" }, models, aa, record });
   const [a] = of("worker", "quick"), [strong] = of("manager", "council");
-  if (!a && !strong) throw new Error("No model to ask. This needs Claude Code, Codex or OpenCode on this computer, signed in and with quota left.");
+  if (!a && !strong) {
+    const only = config.only ?? [], off = config.off ?? [];
+    // Would there be somebody without the user's own choice of models? Then that is what to change, not the sign-in.
+    if ((only.length || off.length) && rank({ role: "worker", need: "quick", config: { ...withLevel(config, "medium"), mode: "plan", only: [], off: [] }, models, aa, record }).length) {
+      const why = only.length ? `none of your models matches "${only.join(", ")}", or what does is switched off or out of quota` : `every model that could is switched off (${off.join(", ")})`;
+      throw new Error(`No model to ask: ${why}. Here: ${models.map((m) => m.model).join(", ")}. See --models, --without and Settings.`);
+    }
+    throw new Error("No model to ask. This needs Claude Code, Codex or OpenCode on this computer, signed in and with quota left.");
+  }
   return { cheap: a ? [a, a] : [], strong: strong ?? null };
 }
 
@@ -178,7 +186,7 @@ export const claimsIn = (text) => text.replace(/^\uFEFF/, "").split(/\r?\n/).map
 
 /** The command. Gives the exit code: 0 answered, 3 not settled, 1 when something wasn't checked at all. */
 export async function run({ claims, paths, root, diff, notes, json, config }) {
-  if (!claims.length) throw new Error(`Say what to check: ${MNM} check "<claim>" [<file>...] [--diff [<commit>]]`);
+  if (!claims.length || claims.some((c) => !c.claim.trim())) throw new Error(`Say what to check: ${MNM} check "<claim>" [<file>...] [--diff [<commit>]]`);
   for (const c of claims) await gather(root, [...c.paths, ...paths], diff); // a wrong name stops everything before anything is spent
   const team = await crew(config), keep = path.join(home(), "checks"), done = [];
   fs.mkdirSync(keep, { recursive: true });
