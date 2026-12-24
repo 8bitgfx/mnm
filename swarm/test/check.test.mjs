@@ -5,7 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { check, claimsIn, quoted, say, verdictIn } from "../mnm/checks/check.mjs";
+import { check, claimsIn, crew, quoted, run, say, verdictIn } from "../mnm/checks/check.mjs";
+import { DEFAULTS } from "../mnm/basics/config.mjs";
 import { askable, askDirect, onPath } from "../mnm/models/direct.mjs";
 import { copy, gather, shown } from "../mnm/checks/material.mjs";
 import { paused } from "../mnm/models/providers.mjs";
@@ -245,3 +246,15 @@ test("the command: a wrong file or option costs nothing, and a claim gets a verd
     assert.deepEqual([d.verdict, d.files], ["TRUE", ["a.js"]]);
   });
 });
+
+test("--models that matches nothing says so, and doesn't send the user to sign in", () => withHome({}, async () => {
+  const bin = folder({ claude: "#!/bin/sh\n" });
+  fs.chmodSync(path.join(bin, "claude"), 0o755);
+  const before = { PATH: process.env.PATH, MNM_T3_CACHES: process.env.MNM_T3_CACHES };
+  process.env.PATH = bin;
+  process.env.MNM_T3_CACHES = folder({ "claudeAgent.json": { enabled: true, models: [{ slug: "claude-sonnet-5-5" }] } });
+  try {
+    await assert.rejects(crew({ ...DEFAULTS, only: ["sonet"] }), /none of your models matches "sonet".*claude-sonnet-5-5/);
+    await assert.rejects(crew({ ...DEFAULTS, off: ["claude-*"] }), /switched off/);
+  } finally { for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+}));
