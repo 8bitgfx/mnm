@@ -11,10 +11,13 @@ import * as bot from "../mnm/chat/bot.mjs";
 import * as discord from "../mnm/chat/discord.mjs";
 import * as slack from "../mnm/chat/slack.mjs";
 import { homeOf } from "../mnm/run/repo.mjs";
+import * as auto from "../mnm/tasks/auto.mjs";
 import * as handin from "../mnm/tasks/handin.mjs";
 import * as refs from "../mnm/tasks/refs.mjs";
 import * as worker from "../mnm/tasks/worker.mjs";
+import { git } from "../mnm/basics/shell.mjs";
 import { t3Async } from "../mnm/basics/t3.mjs";
+import { github } from "./update.mjs";
 
 const tasks = { refs, handin, worker }; // always the same object: the bots share one look at the work by it
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status, advice: true }); };
@@ -277,7 +280,20 @@ export function lock(file, { now = Date.now, stale = 30000 } = {}) {
 
 const LATER = 60000, SOON = 5000, LONG = 15 * 60000; // a line that was refused is tried again after LONG: somebody may have let the bot in again
 /** Keeps the bots of chat.json running, goes on with unfinished setups, and looks after given work when there is no bot. Gives what stops it all. */
-export function watchChats({ t3 = t3Async, every = 3000, startBot = bot.startBot, world = {}, work = worker, follow = LATER / 2, now = Date.now } = {}) {
+/** Why only a person may put work into this branch, or "". The user may be allowed to go around the rules of GitHub; an MnM by itself never does that. */
+export async function guarded(root, branch, get = github) {
+  const repo = /github\.com[/:]([^/]+\/[^/#]+?)(?:\.git)?\/?$/i.exec(await git(root, "remote", "get-url", "--push", await refs.remoteOf(root)))?.[1];
+  if (!repo) return ""; // elsewhere the remote itself says no
+  const at = encodeURIComponent(branch);
+  try {
+    const [b, rules] = await Promise.all([get(`branches/${at}`, { repo }), get(`rules/branches/${at}`, { repo })]);
+    return b.protected || rules.some((r) => ["pull_request", "required_status_checks", "merge_queue", "required_signatures", "required_deployments"].includes(r.type)) ? `${branch} is protected on GitHub.` : "";
+  } catch (e) {
+    if ([401, 403, 404].includes(e.status)) return `GitHub doesn't tell this computer whether ${branch} is protected. Sign in once with "gh auth login", and MnM does the next ones by itself.`;
+    throw e;
+  }
+}
+export function watchChats({ t3 = t3Async, every = 3000, startBot = bot.startBot, world = {}, work = worker, mates = auto.round, follow = LATER / 2, now = Date.now } = {}) {
   const w = { ...WORLD, ...world }, running = new Map(), tries = new Map(), only = lock(path.join(home(), "chat.lock"), { now });
   let busy = false, over = false, worked = 0;
   const stopOne = async (id) => { const b = running.get(id); running.delete(id); live.delete(id); bots.delete(id); try { await (await b?.bot)?.stop(); } catch { /* it is gone either way */ } };
@@ -315,6 +331,8 @@ export function watchChats({ t3 = t3Async, every = 3000, startBot = bot.startBot
         if (s.step === "choose" || (s.step === "install" && !allow) || s.refused) continue; // the person has to do something here first
         if (due(`setup ${chat}`, now() - Date.parse(s.at) < LONG && !s.error ? SOON : LATER)) await advance(chat, w);
       }
+      // Not waited for: an answer of an AI takes its time.
+      if (due("together", LATER)) void mates({ projects: auto.joined(Object.keys(all.projects)), t3, guarded, now: now() }).catch(() => {});
       // The bots look after the work themselves. Without one, somebody still has to renew claims and hand in.
       if (!running.size && now() - worked >= 30000 && fs.existsSync(path.join(home(), "tasks"))) { worked = now(); await work.tick({ t3, now: now() }); }
     } catch { /* the next look tries again */ } finally { busy = false; }

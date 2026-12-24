@@ -9,7 +9,7 @@ import { scrub } from "../basics/scrub.mjs";
 import { exec, fail, linesOf, must, reason, run, within } from "./gitrun.mjs";
 import { asPosted, bring, change, heads, me, own, postedHere, read, remoteOf, save, tipOf } from "./refs.mjs";
 import { codeOf, myKey, sign, signedBy } from "./sign.mjs";
-import { allows, hand, line, merged, TaskError, workBranch, words } from "./task.mjs";
+import { allows, hand, line, merged, TaskError, undone, workBranch, words } from "./task.mjs";
 
 const LONG = 10 * 60000; // letting work in runs the project's own hooks, and those may run tests
 const head = (branch) => `refs/heads/${branch}`;
@@ -80,7 +80,7 @@ const madeFile = (id) => own("made", `${id}.json`), list = (v) => (Array.isArray
 /** The commits this computer handed in itself. That the entry has our name says nothing: anybody can write it. */
 const made = (id) => list(readJson(madeFile(id)));
 const trustFile = () => own("trusted.json"), once = (t) => `${t.id} ${t.result.n} ${t.result.commit}`;
-/** { keys: [{ key, who }], whose work is always fine; once: single pieces of work that somebody said yes to }. */
+/** { keys: [{ key, who, seen }], whose work is always fine, or with `seen` only known: nobody said yes to it for good; once: single pieces of work that were agreed to }. */
 const yeses = () => { const y = readJson(trustFile()); return { keys: Array.isArray(y?.keys) ? y.keys.filter((k) => typeof k?.key === "string" && typeof k.who === "string") : [], once: list(y?.once) }; };
 /** The keys that go with this MnM's id, as far as somebody said so here. Our own is always known. */
 const keysOf = (id) => [...yeses().keys.filter((k) => k.who === id).map((k) => k.key), ...(id === me().id ? [myKey()] : [])];
@@ -88,13 +88,25 @@ const keysOf = (id) => [...yeses().keys.filter((k) => k.who === id).map((k) => k
 export const forged = (t) => { const keys = keysOf(t.result.by.id); return !made(t.id).includes(t.result.commit) && keys.length > 0 && !keys.includes(signedBy(t)); };
 const genuine = (t) => { if (forged(t)) throw new TaskError("forged", `CAREFUL: this work carries the name of ${t.result.by.name}, but not their signature${signedBy(t) ? `: it is signed with another key, ${codeOf(signedBy(t))}` : ""}. Somebody else may have made it, so it isn't run. Ask ${t.result.by.name} before you do anything with it.`); };
 /** May the work of this task be tried without asking? Ours, this very commit agreed to, or signed with a key that the user trusts for good. */
-export const trusts = (t) => !!t.result && !forged(t) && (made(t.id).includes(t.result.commit) || yeses().once.includes(once(t)) || yeses().keys.some((k) => k.who === t.result.by.id && k.key === signedBy(t)));
+export const trusts = (t) => !!t.result && !forged(t) && (made(t.id).includes(t.result.commit) || yeses().once.includes(once(t)) || yeses().keys.some((k) => !k.seen && k.who === t.result.by.id && k.key === signedBy(t)));
 /** The user agreed to the work of this very task, as they saw it. The next work needs a new yes: a name proves nothing. */
 export function trust(t) {
   genuine(t);
   if (trusts(t)) return;
   const y = yeses();
   save(trustFile(), { ...y, once: [...y.once, once(t)].slice(-200) });
+}
+/**
+ * The yes of an MnM that works by itself (auto.mjs), to this one piece of work. The first key that comes with somebody's name is theirs from then on, so nobody else can
+ * hand in under that name later. Whoever writes a task's entry can push to the project anyway. False for work that isn't signed.
+ */
+export function vouch(t) {
+  genuine(t);
+  const key = signedBy(t), who = t.result.by.id;
+  if (!key && !made(t.id).includes(t.result.commit)) return false;
+  if (key && !keysOf(who).length) { const y = yeses(); save(trustFile(), { ...y, keys: [...y.keys, { key, who, seen: true }] }); }
+  trust(t);
+  return true;
 }
 /** From now on everything signed with this key. Only a person decides that, who compared the key's code. `instead`: in place of the key known so far, for who set up MnM anew. */
 export function trustAlways(t, { instead = false } = {}) {
@@ -135,23 +147,30 @@ function mayTry(t) {
   if (posted.spec !== asPosted(t)) throw new TaskError("changed", "Somebody changed this task after you posted it, so its command isn't run. Stop it and post it again.");
 }
 
-/** What a person should look at, though it passed. */
+/** What to look at, though it passed. `byPerson`: the part that no AI may wave through. */
 async function oddities(root, tip, merge, files) {
   const flags = ["-c", "core.quotepath=off", "diff", "--no-ext-diff", "--no-textconv", "--no-color", ALL], text = async (...a) => { const r = await run(root, [...flags, ...a, tip, merge]); return r.code === 0 ? r.out.toString("utf8") : null; };
   const diff = await text("--src-prefix=a/", "--dst-prefix=b/"), status = await text("--name-status", "-M") ?? "", raw = await text("--raw", "--no-renames") ?? "";
   const pkg = async (at) => (await run(root, ["show", `${at}:package.json`])).out.toString("utf8");
-  const special = raw.split("\n").flatMap((l) => { const m = /^:\d+ (120000|160000) \S+ \S+ \S+\t(.+)$/.exec(l); return m ? [`${m[2]} is ${m[1] === "120000" ? "a link to another place" : "another repository inside this one"}`] : []; });
-  return [...new Set([
-    ...(diff === null ? ["There is too much of it to look through"] : [...dodges(diff, status), ...excused(diff)]), ...touched(status, await pkg(tip), await pkg(merge)), ...special,
-    ...files.filter((f) => /^(\.github\/(workflows|actions)\/|\.gitlab-ci\.yml$|\.husky\/|\.githooks\/)/.test(f)).map((f) => `${f} runs by itself, on GitHub or on everybody's computer`),
-  ])].slice(0, 30).map((x) => line(x, 300));
+  const byPerson = [], special = raw.split("\n").flatMap((l) => { const m = /^:\d+ (120000|160000) \S+ \S+ \S+\t(.+)$/.exec(l); return m ? [`${m[2]} is ${m[1] === "120000" ? "a link to another place" : "another repository inside this one"}`] : []; });
+  byPerson.push(...(diff === null ? ["There is too much of it to look through"] : []), ...special,
+    ...files.filter((f) => /^(\.github\/(workflows|actions)\/|\.gitlab-ci\.yml$|\.husky\/|\.githooks\/)/.test(f)).map((f) => `${f} runs by itself, on GitHub or on everybody's computer`));
+  const tidy = (list) => [...new Set(list)].slice(0, 30).map((x) => line(x, 300));
+  return { odd: tidy([...byPerson, ...(diff === null ? [] : [...dodges(diff, status), ...excused(diff)]), ...touched(status, await pkg(tip), await pkg(merge))]), byPerson: tidy(byPerson) };
 }
 
 /**
- * Tries finished work, together with what is in the branch now: { id, commit, merge, tip, ok, files, stat, odd, text }. Changes nothing for anybody.
- * Work that doesn't pass is no error: ok is false, and `text` says why, its first line in one sentence.
+ * Tries finished work, together with what is in the branch now: { id, commit, merge, tip, ok, files, stat, odd, byPerson, text }. Changes nothing for anybody.
+ * Work that doesn't pass is no error: ok is false, and `text` says why, its first line in one sentence. `here`: that is this computer's fault, not the work's.
+ * Who asks while the same check is going on gets that one.
  */
-export async function check(root, id) {
+export function check(root, id) {
+  const key = `${path.resolve(root)} ${id}`;
+  if (!underway.has(key)) underway.set(key, checkNow(root, id).finally(() => underway.delete(key)));
+  return underway.get(key);
+}
+const underway = new Map();
+async function checkNow(root, id) {
   const { task: t } = await read(root, id);
   mayTry(t);
   genuine(t);
@@ -162,13 +181,13 @@ export async function check(root, id) {
   if (!there[head(t.onto)]) throw new TaskError("bad", `The branch "${t.onto}" isn't on the remote any more.`);
   await bring(root, [`+${branch}:${at.work}`, `+${head(t.onto)}:${at.onto}`]);
   if (await tipOf(root, at.work) !== commit) throw new TaskError("changed", "The branch with the work is another one now than what was handed in. Ask them to hand it in again.");
-  const tip = await tipOf(root, at.onto), base = { id, commit, tip, merge: "", ok: false, files: [], stat: "", odd: [], text: "", spec: asPosted(t), at: new Date().toISOString() };
+  const tip = await tipOf(root, at.onto), base = { id, commit, tip, merge: "", ok: false, files: [], stat: "", odd: [], byPerson: [], text: "", spec: asPosted(t), at: new Date().toISOString() };
   const out = (more) => { const r = { ...base, ...more }; save(outcome(id), r); return r; };
   if (!(await within(root, t.base, commit, deeper(root, t)))) return out({ text: "The work doesn't go on from where the task starts, so it isn't work on this task." });
   if (await within(root, commit, tip)) return out({ ok: true, merge: tip, in: true, text: `This work is in ${t.onto} already.` });
   const m = await run(root, ["merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", tip, commit]), [tree, ...clash] = names(m);
   if (m.code === 1) return out({ text: `It conflicts with newer work in ${some(clash)}. Send it back, so that they bring it up to date.` });
-  if (m.code !== 0) return out({ text: `Git couldn't merge it (that needs git 2.38 or newer): ${reason(m)}` });
+  if (m.code !== 0) return out({ here: true, text: `Git couldn't merge it (that needs git 2.38 or newer): ${reason(m)}` });
   // Somebody put the same change in already, as one commit of their own.
   if (tree === await must(root, ["rev-parse", `${tip}^{tree}`])) return out({ ok: true, merge: tip, in: true, text: `All of this work is in ${t.onto} already.` });
   const files = await changed(root, tip, tree), outside = files.filter((f) => !allows(t, f)), stat = await must(root, ["diff", "--shortstat", ALL, tip, tree]);
@@ -178,17 +197,17 @@ export async function check(root, id) {
   if (history.undone.length) return out({ files, stat, text: `On the way it changed files and took that back, and what was in them would stay in the project's history: ${some(history.undone)}. It has to be handed in again as one commit.` });
   const merge = await commitMerge(root, t, tree, tip, commit);
   await run(root, ["update-ref", at.merge, merge]); // or git would throw it away one day
-  const odd = await oddities(root, tip, merge, files), dir = path.join(home(), "trees", `check-${id}-${process.pid}-${crypto.randomBytes(3).toString("hex")}`);
+  const { odd, byPerson } = await oddities(root, tip, merge, files), dir = path.join(home(), "trees", `check-${id}-${process.pid}-${crypto.randomBytes(3).toString("hex")}`);
   if (history.commits > 1) odd.push(`It is ${history.commits} commits, and every one of them goes into the history`);
   await leftovers();
   try {
     await worktree(root, dir, merge);
     const lacks = await submodules(root, dir, tip, merge);
-    if (lacks) odd.push(lacks);
+    if (lacks) { odd.push(lacks); byPerson.push(lacks); }
     const g = await tried(dir, t), log = words(scrub(g.log, dir), 3000);
     if (g.ok && !g.names.length) odd.push("This project has no checks of its own and the task names none, so nothing was run");
-    return out({ merge, files, stat, odd, ok: g.ok, text: g.ok ? (g.names.length ? `It works together with what is in ${t.onto} now. Ran: ${g.names.join(", ")}.` : `It fits together with what is in ${t.onto} now. Nothing was run.`) : `It doesn't pass together with what is in ${t.onto} now. Failed: ${g.bad.join(", ")}.\n${log}` });
-  } catch (e) { return out({ merge, files, stat, odd, text: `It couldn't be tried here: ${line(scrub(e.message, root), 300)}` }); } finally { await unhook(root, dir); }
+    return out({ merge, files, stat, odd, byPerson, ok: g.ok, text: g.ok ? (g.names.length ? `It works together with what is in ${t.onto} now. Ran: ${g.names.join(", ")}.` : `It fits together with what is in ${t.onto} now. Nothing was run.`) : `It doesn't pass together with what is in ${t.onto} now. Failed: ${g.bad.join(", ")}.\n${log}` });
+  } catch (e) { return out({ merge, files, stat, odd, byPerson, here: true, text: `It couldn't be tried here: ${line(scrub(e.message, root), 300)}` }); } finally { await unhook(root, dir); }
 }
 
 /** In the name of who approves it: it goes into their branch. */
@@ -245,11 +264,11 @@ export async function unhook(root, dir) {
 // ---- letting it in
 
 /**
- * Puts the checked work into its branch, exactly the merge that was tried. When others were quicker, the new merge is tried first. Only a person's own click or
- * command leads here. Refused by the remote: the task stays as it is.
+ * Puts the checked work into its branch, exactly the merge that was tried. When others were quicker, the new merge is tried first. A person's own
+ * click or command leads here, or auto.mjs, which then says why in `note`. Refused by the remote: the task stays as it is.
  */
-export async function approve(root, id, { commit, merge } = {}) {
-  const who = me(), mark = (at) => change(root, id, (t) => (t.state === "merged" ? t : merged(t, who, { commit: at, at: "" })));
+export async function approve(root, id, { commit, merge, note = "" } = {}) {
+  const who = me(), mark = (at) => change(root, id, (t) => (t.state === "merged" ? t : merged(t, who, { commit: at, at: note })));
   const { task: t } = await read(root, id);
   if (t.state === "merged") return t;
   mayTry(t);
@@ -279,4 +298,25 @@ export async function approve(root, id, { commit, merge } = {}) {
     if (after === tip && ++again > 1) fail(r, `"${remote}" didn't let the work into ${t.onto}, so the task stays as it is. The branch may be protected`, "refused");
   }
   try { return await mark(at); } catch (e) { throw Object.assign(new Error(`The work is in ${t.onto}, but the task couldn't be marked as finished. Approve it once more later. ${e.message}`), { code: e.code }); }
+}
+
+/** Takes work that went in out of the branch again, with a new commit that turns it around: what came after it stays. */
+export async function undo(root, id, { why = "" } = {}) {
+  const who = me(), { task: t } = await read(root, id), c = lastCheck(id);
+  undone(t, who, { why }); // says no before anything is changed
+  if (!c?.ok || !c.merge || c.in || c.commit !== t.result.commit) throw new TaskError("bad", "This work didn't go in from this computer, so MnM doesn't know what to take out. Use git revert.");
+  for (let i = 0; ; i++) {
+    const tip = await ontoNow(root, t), ref = head(t.onto);
+    if (!(await within(root, c.merge, tip))) throw new TaskError("bad", `The merge of this work isn't in ${t.onto}.`);
+    const m = await run(root, ["merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", `--merge-base=${c.merge}`, tip, `${c.merge}^1`]), [tree, ...clash] = names(m);
+    if (m.code === 1) throw new TaskError("bad", `Newer work builds on it in ${some(clash)}, so it can't be taken out by itself. Use git revert.`);
+    if (m.code !== 0) throw new TaskError("git", `Git couldn't turn it around (that needs git 2.40 or newer): ${reason(m)}`);
+    if (tree === await must(root, ["rev-parse", `${tip}^{tree}`])) break; // out already
+    const args = ["commit-tree", tree, "-p", tip, "-m", `Take out task ${t.id}: ${t.title}\n\nThis reverts commit ${c.merge}.`], r = await run(root, args);
+    const at = r.code === 0 ? linesOf(r)[0] : await must(root, ["-c", "user.name=MnM", "-c", "user.email=mnm@localhost", ...args]), remote = await remoteOf(root);
+    const push = await run(root, ["push", "-q", "--no-follow-tags", `--force-with-lease=${ref}:${tip}`, remote, `${at}:${ref}`], { net: true, timeout: LONG });
+    if (push.code === 0) break;
+    if (i > 5 || (await heads(root, ref))[ref] === tip) fail(push, `"${remote}" didn't take the change to ${t.onto}, so the work is still in`, "refused");
+  }
+  return change(root, id, (now) => undone(now, who, { why }));
 }

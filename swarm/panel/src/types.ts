@@ -461,6 +461,8 @@ export interface SwarmConfig {
   readonly ask?: boolean;
   readonly wildcard?: boolean;
   readonly autoUpdate?: boolean;
+  /** In shared projects MnM takes, answers and lets work in by itself. Older servers don't send it. */
+  readonly together?: boolean;
   /** Results and chat answers in plain words. */
   readonly simple?: boolean;
   /** A report with pictures after each run and long step. Missing means on: older servers don't send it. */

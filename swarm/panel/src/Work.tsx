@@ -3,31 +3,33 @@ import { Fragment, useState, type FormEvent } from "react";
 
 import { XIcon } from "lucide-react";
 import { api } from "./api";
-import { Group } from "./Choices";
+import { Group, Toggle } from "./Choices";
 import { Fold } from "./Fold";
 import { folderName, useHost } from "./host";
-import { LINE, WORK_INFO } from "./options";
+import { LINE, TOGETHER_INFO, WORK_INFO } from "./options";
+import { useSave } from "./save";
 import { useInspectorUi } from "./store";
-import type { ChatBot, ChatKind, Chats, ChatSetup } from "./types";
+import type { ChatBot, ChatKind, Chats, ChatSetup, SwarmConfig } from "./types";
 import { intoView } from "./ui";
 import { useMountEffect } from "./useMountEffect";
 
 /** Runs something, and says what went wrong. */
 type Try = (what: () => Promise<unknown>) => Promise<void>;
 
-export function Work({ onChooseProject }: { onChooseProject: () => void }) {
+export function Work({ config, onChooseProject }: { config: SwarmConfig; onChooseProject: () => void }) {
   const chosen = useInspectorUi((s) => s.project);
   const { current } = useHost();
   const project = chosen ?? current;
-  return <Card key={project} project={project} onChooseProject={onChooseProject} />;
+  return <Card key={project} config={config} project={project} onChooseProject={onChooseProject} />;
 }
 
-function Card({ project, onChooseProject }: { project: string | null; onChooseProject: () => void }) {
+function Card({ config, project, onChooseProject }: { config: SwarmConfig; project: string | null; onChooseProject: () => void }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const [all, setAll] = useState<Chats | null>(null);
   const [asks, setAsks] = useState<{ chat: string; project: string; place: string } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const { save, failed } = useSave(config);
   const look = () => api.chats(base, project).then(setAll, () => {});
   // Somebody else may let the bot in, and the browser does the rest, so this looks again by itself.
   useMountEffect(() => {
@@ -96,7 +98,13 @@ function Card({ project, onChooseProject }: { project: string | null; onChoosePr
                   {along ? null : asked(c.chat)}
                 </Fragment>
               ))}
+        {config.together === undefined ? null : <Toggle name="Work together by itself" info={TOGETHER_INFO} on={config.together} onChange={(together) => save({ together })} />}
       </div>
+      {failed ? (
+        <p role="alert" className="m-err">
+          That change wasn't saved. Try again.
+        </p>
+      ) : null}
       {error ? (
         <p key={error} role="alert" className="m-err" ref={intoView}>
           {error}

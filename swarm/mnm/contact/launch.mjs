@@ -7,7 +7,7 @@ import { homeOf } from "../run/repo.mjs";
 import { t3Async } from "../basics/t3.mjs";
 
 /** T3 Code only lets agents work in folders that are on its list of projects. True when this one had to be added. */
-async function register(folder, t3) {
+export async function register(folder, t3) {
   try {
     await t3(["project", "add", folder]);
     return true;

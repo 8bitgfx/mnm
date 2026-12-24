@@ -61,7 +61,7 @@ export function Settings({ onClose, onSetup, onProblems, onChooseProject }: { on
         onChooseProject={onChooseProject}
         after={
           <>
-            <Work onChooseProject={onChooseProject} />
+            <Work config={config} onChooseProject={onChooseProject} />
             <Finish />
             <Group name="MnM itself" />
             <div className="m-list">

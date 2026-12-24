@@ -62,7 +62,8 @@ export function show(t, { own = true, agreed = "", ranOut = false, check = null,
   const q = questionFor(t, t.by.id) ?? (over(t) ? null : t.asks.find((x) => !x.answer)), lines = [], back = t.state === "open" && t.log.findLast((e) => ["sent back", "gave back"].includes(e.what));
   const done = check && !check.running && check.commit === t.result?.commit ? check : null;
 
-  if (t.state === "merged") lines.push(`Done. ${by} approved the work and it is in the project now.`);
+  if (t.state === "merged") lines.push(`Done. ${t.log.findLast((e) => e.what === "merged")?.text ? `${by}'s MnM checked the work` : `${by} approved the work`} and it is in the project now.`);
+  else if (t.state === "stopped" && t.log.at(-1)?.what === "taken out") lines.push(`${by} took the work out of the project again. Nothing more happens here.`);
   else if (t.state === "stopped") { const why = t.log.findLast((e) => e.what === "stopped")?.text; lines.push(`Stopped by ${by}.${why ? ` ${say(why, 200)}` : ""} Nothing more happens here.`); }
   else if (t.state === "handed") lines.push(check?.running ? "The work is in and is being checked. This can take a few minutes." : done?.ok ? `The work is in and passed its check. ${by} approves it or sends it back.` : done ? `The work is in, but did not pass its check. ${by} sends it back, or has it checked again.` : `The work is in. ${by} has it checked, which runs it on ${by}'s computer.`);
   else lines.push(ranOut ? `Free again: nothing was heard from ${has}'s MnM until its time ran out.` : free ? "Free. Whoever takes it, their MnM does the work." : `${has}'s MnM is working on it, until ${day(t.claim.until)} unless it says more.${t.claim.why ? ` ${say(t.claim.why, 120)}` : ""}`);
@@ -114,6 +115,8 @@ export function news(t, e, clean = (s) => s) {
   else if (e.what === "sent back" && t.state === "open") text = `${who} sent this back${why} It is free to take again.`;
   else if (e.what === "gave back" && t.state === "open") text = `${who} gave this back${why} It is free to take again.`;
   else if (e.what === "merged") text = `${who} put this into the project. Done.`;
+  else if (e.what === "taken out") text = `${who} took this out of the project again${why}`;
+  else if (e.what === "said") text = `${say(e.by.name, 40)}${why}`;
   else if (e.what === "stopped") text = `${who} stopped this${why}`;
   return text && said(text);
 }

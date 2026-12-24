@@ -2,8 +2,11 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { MNM } from "../mnm/basics/config.mjs";
+import { loadConfig, MNM } from "../mnm/basics/config.mjs";
 import { readJson } from "../mnm/basics/files.mjs";
+import { load as chats } from "../mnm/chat/account.mjs";
+import { homeOf } from "../mnm/run/repo.mjs";
+import * as Auto from "../mnm/tasks/auto.mjs";
 import * as H from "../mnm/tasks/handin.mjs";
 import { must } from "../mnm/tasks/gitrun.mjs";
 import * as R from "../mnm/tasks/refs.mjs";
@@ -13,8 +16,8 @@ import * as W from "../mnm/tasks/worker.mjs";
 
 export const USAGE = `tasks | tasks show <id> | post "<title>" [--goal <file or text>] [--files a,b] [--check "<command>"] [--onto <branch>] [--deadline <time or 2d>]\
  | take <id> [--for 30m] [--why "<why>"] [--run] | renew <id> [--for 30m] | release <id> ["<why>"] | done <id> ["<summary>"] [--commit <commit>] (each with [--claim <n>])\
- | ask <id> "<question>" [--choices a,b] | answer <id> "<answer>" [--ask <question id>] | say <id> "<text>" | stop <id> ["<why>"] | check <id> [--yes <commit> | --always <key>] | approve <id> | back <id> "<why>"\
- | inbox [--ack] | name "<your name>" | use <remote> [--project <folder>]`;
+ | ask <id> "<question>" [--choices a,b] | answer <id> "<answer>" [--ask <question id>] | say <id> "<text>" | stop <id> ["<why>"] | check <id> [--yes <commit> | --always <key>] | approve <id> | back <id> "<why>" | undo <id> ["<why>"]\
+ | auto [on | off] | inbox [--ack] | name "<your name>" | use <remote> [--project <folder>]`;
 
 const UNIT = { m: 60000, h: 3600000, d: 86400000 };
 function span(text, name) {
@@ -105,7 +108,7 @@ export async function tasks(args, { byUser = () => false, t3 } = {}) {
       if (file && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) goal = fs.readFileSync(file, "utf8");
       if (deadline && /^\d+(\.\d+)?\s*[mhd]$/.test(deadline)) deadline = new Date(Date.now() + span(deadline, "--deadline")).toISOString();
       const t = await R.create(root, { title: [first, ...rest].join(" "), goal, files: o.files, check: o.check ?? "", onto: o.onto, deadline });
-      says(`POSTED ${t.id}: ${t.title}\nWho can push to the project can take it. It starts from ${t.base.slice(0, 12)}, as ${t.onto} is on the remote now, and goes into ${t.onto} once you approve it.`);
+      says(`POSTED ${t.id}: ${t.title}\nWho can push to the project can take it. It starts from ${t.base.slice(0, 12)}, as ${t.onto} is on the remote now, and goes into ${t.onto} once it is checked and approved.`);
     },
     async take() {
       const id = need();
@@ -161,6 +164,20 @@ export async function tasks(args, { byUser = () => false, t3 } = {}) {
       says(`IN ${t.onto}: ${t.title}. Your own folder doesn't have it yet: git pull.`);
     },
     async back() { const why = words("why"); await change((t) => T.sendBack(t, me, { why })); says(`SENT BACK ${need()}. Whoever takes it next goes on from that work.`); },
+    async undo() {
+      if (!person) throw new Error("Only the user takes work out of the project, in a terminal of their own");
+      const t = await H.undo(root, need(), { why: text });
+      says(`OUT OF ${t.onto} AGAIN: ${t.title}. Your own folder doesn't know it yet: git pull.`);
+    },
+    async auto() {
+      const top = await homeOf(root), c = loadConfig();
+      if (first && !["on", "off"].includes(first)) throw new Error("Say on or off");
+      if (first === "on" && !person) throw new Error("Only the user switches this on, in a terminal of their own");
+      if (first) Auto.join(top, first === "on");
+      const on = Auto.joined(Object.keys(chats().projects)).includes(path.resolve(top)), s = Auto.story();
+      says(`${!c.together ? "OFF everywhere, in the settings: MnM only does what you press or type." : on ? "ON: MnM takes free tasks here, answers, checks and lets work in by itself." : `OFF for this project. On: ${MNM} tasks auto on`}
+Taken in the last 24 hours: ${s.took} of ${c.tasksPerDay}.${s.why ? ` Not taking more now: ${s.why}` : ""}${s.log.length ? `\n\nWHAT IT DID\n${s.log.slice(-15).map((e) => `  ${new Date(e.at).toLocaleString("sv-SE").slice(0, 16)} ${e.id} ${e.text}`).join("\n")}` : ""}`);
+    },
     inbox: async () => says(inbox(await R.all(root), me, ack)),
   };
   if (!Object.hasOwn(COMMANDS, cmd)) throw new Error(`There is no "tasks ${T.line(cmd, 40)}". ${MNM} ${USAGE}`);

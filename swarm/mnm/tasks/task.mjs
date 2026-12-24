@@ -140,6 +140,8 @@ const handed = (t, me, what, commit) => {
 /** The next one goes on from that work, not from nothing. */
 export const sendBack = (t, me, { why = "", commit } = {}, now = Date.now()) => { handed(t, me, "send back", commit); return add(t, me, now, "sent back", why, { state: "open", start: t.result.commit }); };
 export const merged = (t, me, { commit, at = "" } = {}, now = Date.now()) => add(handed(t, me, "approve", commit), me, now, "merged", at, { state: "merged" });
+/** Work that went in is out again. The task is over all the same: whoever still wants it posts it anew. */
+export const undone = (t, me, { why = "" } = {}, now = Date.now()) => add(t.state === "merged" ? poster(t, me, "take out") : no("bad", "This work isn't in the project."), me, now, "taken out", why, { state: "stopped" });
 export const stop = (t, me, { why = "" } = {}, now = Date.now()) => add(poster(alive(t), me, "stop"), me, now, "stopped", why, { state: "stopped", claim: null });
 export function ask(t, me, { id = newAsk(), text, role = "", choices = [] }, now = Date.now()) {
   if (!words(text, 1000)) no("bad", "Say what you want to know.");

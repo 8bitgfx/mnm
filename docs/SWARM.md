@@ -467,6 +467,17 @@ Your rules, your settings and how well each model did stay on each computer. To 
 
 Several people, each with their own MnM, share the tasks of one project, so that no two of them do the same work. A task, who has it and until when, the questions about it and the finished work are in the project's repository. Discord or Slack only shows them and brings your clicks. Everything also works without a chat: `mnm swarm tasks help`.
 
+**The MnMs work together by themselves.** Nobody has to press anything. In a connected project, your MnM:
+
+- **takes** a free task when it has none, at most 3 in 24 hours (`tasksPerDay` in `swarm.json`) and only while at least 40% of your AI limits is left. Your own tasks are left to the others for 10 minutes first
+- **answers** what others ask about your tasks, from the task and from what the project's files on the remote say
+- **checks** what comes back: your checks run on it together with the newest state, then an AI reads the change. If both agree it goes in. If not, it goes back with the reason, at most twice
+- **writes it all down**: in the chat, in the task, and in `mnm swarm tasks auto`. `mnm swarm tasks undo <task>` takes work out of the project again
+
+A person is only asked when the reader has doubts, the work was sent back twice, the change runs by itself on GitHub or on other computers (workflows, git hooks), adds a link or another repository, isn't signed or carries a wrong signature, or goes into a branch that is protected on GitHub. For a private repository MnM needs `gh auth login` once to see that; without it, it asks. A question that only a person can answer, such as one about money, waits for you, and the work goes on without an answer after a while.
+
+Off for everything: Settings > Work with others > **Work together by itself**. For one project: `mnm swarm tasks auto off`. Without a chat it starts with `mnm swarm tasks auto on` in the project's folder. The buttons and commands always work too.
+
 **Every person makes their own bot, once.** It runs on your own computer, in MnM, with its key in MnM's vault. Nothing of it runs online. All bots are in the same server or workspace, and each one offers buttons to its own person only. One project is in Discord or in Slack, not both.
 
 In the panel: Settings > **Work with others** > Connect. Or `mnm swarm chat setup discord` (or `slack`) in the project's folder. MnM opens the page and asks for the key in a hidden field. What is left for you:
@@ -505,7 +516,7 @@ What a bot writes there is short: titles, states, questions, answers and outcome
 **Limits**
 
 - **Anybody who can push to the repository can change its tasks**, also with a name that isn't theirs. Only share tasks with people you would let push.
-- **Checking finished work runs other people's code on your computer**, the computer of whoever posted the task. So every piece of work needs your yes, and the yes is for that commit alone. When you surely know somebody's key, you can let all their work be checked without asking: `mnm swarm tasks check <task> --always` in your own terminal shows the code of the key, and they see theirs with `mnm swarm tasks name`. Work under their name with another key is then refused, with a warning.
+- **Checking finished work runs other people's code on your computer**, the computer of whoever posted the task. MnM does that by itself for signed work: the first key that comes with somebody's name is theirs from then on, and work under that name with another key waits for you, with a warning. That is as safe as the list of people who may push, and no safer. With working together switched off, every piece of work needs your yes, and the yes is for that commit alone. When you surely know somebody's key, you can let all their work be checked without asking: `mnm swarm tasks check <task> --always` in your own terminal shows the code of the key, and they see theirs with `mnm swarm tasks name`. Work under their name with another key is then refused, with a warning.
 - Everyone who can read the repository can read its tasks. They are in refs of their own (`refs/mnm/`), not in a branch.
 - Claims go by each computer's clock. One that is hours ahead can take over work that isn't free yet.
 - The tasks can move to another server or chat, for everybody: `mnm swarm chat setup slack --move` in your own terminal. It needs no `--move` when your bot sees that the old forum or channel was deleted. The old posts stay where they are, and the others connect their bot to the new place: the card then shows **Connect again** at that project. In Discord it is the same bot, and its other projects stay where they are.

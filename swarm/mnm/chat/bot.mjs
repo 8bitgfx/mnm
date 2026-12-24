@@ -289,7 +289,10 @@ export async function startBot({ entry, projects, chat, tasks: { refs, handin, w
         const m = of(t.id), s = spec(t);
         m.seen ??= now();
         if (m.spec?.s !== s) m.spec = { s, at: m.spec ? now() : 0 };
-        if (t.state === "handed" && t.by.id === who.id && m.check?.commit !== t.result.commit && handin.trusts(t)) check(root, t);
+        if (t.state === "handed" && t.by.id === who.id && m.check?.commit !== t.result.commit) {
+          const c = handin.lastCheck(t.id); // auto.mjs or a command may have done it
+          if (c?.commit === t.result.commit) m.check = outcome(root, c); else if (handin.trusts(t)) check(root, t);
+        }
       }
       const away = () => closed || !up || now() < rest;
       if (r && (r.chat !== chat.chat || r.server !== chat.server)) { trouble.set(root, elsewhere(r)); settled(root, true); continue; }
