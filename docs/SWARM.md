@@ -169,7 +169,7 @@ Who checks the work is a choice of its own: Settings, Models per role, **Checker
 
 ### How code picks a model (Adaptive Model Routing)
 
-Public scores (Artificial Analysis, LMArena, Vectara) are fetched once a week and kept in `~/.mnm/benchmarks.json`. A pick reads that copy, so it takes milliseconds, needs no network and calls no AI. New ones now: Settings > More > Model scores, or `mnm swarm models --refresh`. A refresh takes a few of the 100 requests a day that a free Artificial Analysis key gets.
+Public scores (Artificial Analysis, LMArena, Vectara) are fetched once a day and kept in `~/.mnm/benchmarks.json`. A pick reads that copy, so it takes milliseconds, needs no network and calls no AI. New ones now: Settings > More > Model scores, or `mnm swarm models --refresh`. A refresh takes a few of the 100 requests a day that a free Artificial Analysis key gets.
 
 1. The Dispatcher, a cheap worker model, sizes the job and says what it needs: smart, fast and cheap from 1 to 5 (3 is normal), and what it hangs on, such as coding, reasoning, facts or legal. The Lead can say the same for one task (`weigh`), and that wins there.
 2. Code ranks the models you allow by those weights, their scores and how they did on your own jobs.
@@ -177,7 +177,9 @@ Public scores (Artificial Analysis, LMArena, Vectara) are fetched once a week an
 
 The free Artificial Analysis API has no context size, time per task or coding index. Speed is tokens a second and the wait for the first one; coding comes from LMArena and the engineering index. Whoever judges is always picked by strength: there only the focus counts.
 
-Code ranks every model a role may use; your lists, `--models` and `--without` decide who may, and ranking never adds anyone. Four things count, by role:
+Code ranks every model a role may use; your lists, `--models` and `--without` decide who may, and ranking never adds anyone. **How hard it thinks follows the model.** The job sets the most: the level the Dispatcher picked, and for a worker how hard its task is. Within that each model gets the least thinking that keeps nearly all of its score there: 95% for whoever judges, 90% for hard work, tests and the Wildcard, 85% for the rest. So a model that is as good on low thinks low, and one that loses a third there doesn't. Only levels that were measured on that very model count. A second try gets the full level, and where at least three of your own jobs were done at a level and most failed, the next one up is taken. A level you pick yourself is never lowered.
+
+Four things count, by role:
 
 - **Strength, price and speed.** The Lead and the Checker get the strongest. The Questioner, the Helpers, the Dispatcher, the Explainer and easy or medium workers get a cheaper, faster model unless the stronger one is clearly better. Hard work goes mostly by strength. Most jobs are medium, and one that fails goes to a stronger model by itself.
 - **Quota left.** Of two accounts, the one with more of its limit left does more of the routine work. Free models and those on your own computer spend none of your limits. It counts little for the council.

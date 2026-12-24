@@ -24,8 +24,7 @@ export function parse(words) {
 /** Ranked as the run itself will rank them, so the list and the pick agree. */
 export async function shortlist({ kind, weigh, config }) {
   const route = kind === "manager" ? { role: "manager" } : routeWorker(kind, kind === "easy" ? ["one"] : []);
-  const effort = route.effort ? { ...config.effort, manager: route.effort } : config.effort;
-  const rows = rank({ role: route.role, need: route.need, difficulty: kind === "manager" ? "medium" : kind, weigh, config: { ...config, effort }, models: await awake(readModels()), aa: await benchmarks(), record: readRecord() });
+  const rows = rank({ role: route.role, need: route.need, difficulty: kind === "manager" ? "medium" : kind, weigh, config, models: await awake(readModels()), aa: await benchmarks(), record: readRecord() });
   const w = weighOf(weigh) ?? weighOf(config.weigh);
   return `${w ? `smart ${w.smart}, fast ${w.fast}, cheap ${w.cheap}${w.focus.length ? `, focus on ${w.focus.join(", ")}` : ""}` : "The usual weights"}, ${kind} work:\n${menu(rows) || "No model is available for this."}`;
 }

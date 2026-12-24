@@ -16,7 +16,7 @@ import { entry, overview } from "../mnm/memory/library.mjs";
 import { paused, readModels, speedsOf, statuses, usageNote } from "../mnm/models/providers.mjs";
 import { launch } from "../mnm/contact/launch.mjs";
 import { rootOf, startable } from "../mnm/run/repo.mjs";
-import { rank } from "../mnm/models/router.mjs";
+import { rank, thinking } from "../mnm/models/router.mjs";
 import { addRule, removeRule, rules, USER } from "../mnm/memory/rules.mjs";
 import { note as noteMnm } from "../mnm/improve/improve.mjs";
 import { note, runFile, runsDir } from "../mnm/run/runs.mjs";
@@ -228,7 +228,7 @@ async function models() {
   };
   const pick = (role, difficulty, o = {}) => rank({ role, difficulty, config, models: all.filter((m) => up.has(m.id)), aa: bench, record, ...o }).slice(0, 4)
     .map((r) => ({ id: r.id, score: Math.round(r.score * 1000) / 1000, effort: r.effort, why: r.why }));
-  const wildConfig = { ...config, effort: { ...config.effort, council: config.council?.effort?.wildcard ?? "medium" } };
+  const wildConfig = thinking(config, "wildcard", config.council?.effort?.wildcard ?? "medium");
   return {
     providers: providers(config),
     scoresAt: benchmarksAt(), scoresKey: hasKey("AA_API_KEY"),
@@ -438,7 +438,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
       setTimeout(() => { server.close(); server.closeAllConnections(); }, 50);
     },
     "GET /api/models": async (req, res) => send(res, 200, await models()),
-    // Asks every source again now, instead of once a week.
+    // Asks every source again now, instead of once a day.
     "POST /api/models/refresh": async (req, res) => { await loadBenchmarks({ fresh: true }); send(res, 200, await models()); },
     "GET /api/context": async (req, res) => send(res, 200, await contextView(loadConfig())),
     "GET /api/config": (req, res) => send(res, 200, loadConfig()),

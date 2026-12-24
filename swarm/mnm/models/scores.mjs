@@ -1,18 +1,24 @@
-// What we know about each model: public benchmarks (fetched once a week or when asked, several sources) and our own record of jobs passed.
+// What we know about each model: public benchmarks (fetched once a day or when asked, several sources) and our own record of jobs passed.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { mergeRows, parseAA, parseArena, parseOpenRouter, parseVectara } from "./benchmarks.mjs";
+import { arenaMetrics, mergeRows, parseAA, parseArena, parseOpenRouter, parseVectara } from "./benchmarks.mjs";
 import { home } from "../basics/config.mjs";
 import { jsonLines, readJson, readText } from "../basics/files.mjs";
 
-const DAY = 86400000, HOUR = 3600000, WEEK = 7 * DAY;
+const DAY = 86400000, HOUR = 3600000;
+/** Goes up when a source is read in another way: copies made the old way are then fetched again at once. */
+const READING = 2;
+const old = (s, now) => now - s.at >= DAY || s.v !== READING;
 const benchFile = () => path.join(home(), "benchmarks.json");
 const recordFile = () => path.join(home(), "scoreboard.jsonl");
 
 const HF = "https://datasets-server.huggingface.co/filter?dataset=lmarena-ai%2Fleaderboard-dataset&split=latest";
 const ARENA = [["text", "coding"], ["text", "instruction_following"], ["text", "hard_prompts"], ["webdev", "overall"], ["agent", "overall"]];
+
+/** These rows with nothing but these measures. */
+const only = (rows, metrics) => Object.fromEntries(Object.entries(rows ?? {}).map(([k, r]) => [k, { name: r.name, m: Object.fromEntries(Object.entries(r.m).filter(([metric]) => metrics.includes(metric))) }]).filter(([, r]) => Object.keys(r.m).length));
 
 /** Where the numbers come from. Data credit is shown wherever the numbers are. */
 const SOURCES = [
@@ -30,19 +36,24 @@ const SOURCES = [
   },
   {
     id: "arena", credit: "LMArena leaderboard dataset, https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset (CC BY 4.0)",
-    async load({ get }) {
+    async load({ get, had }) {
       const rows = {};
       let failed = 0;
       await Promise.all(ARENA.map(async ([config, category]) => {
+        const board = {};
         try {
           for (let offset = 0; offset < 200; offset += 100) { // ranked best first: the top 200 cover the models worth picking
             const where = encodeURIComponent(`"category"='${category}'`);
             const body = await get(`${HF}&config=${config}&where=${where}&offset=${offset}&length=100`);
             const list = (body.rows ?? []).map((r) => r.row);
-            parseArena(config, category, list, rows);
+            parseArena(config, category, list, board);
             if (list.length < 100) break;
           }
-        } catch { failed++; } // one slow board must not cost us the others
+          mergeRows(rows, board);
+        } catch { // one slow board must not cost us the others, and half of one is worse than all of it from last time
+          failed++;
+          mergeRows(rows, only(had, arenaMetrics(config, category)));
+        }
       }));
       if (failed === ARENA.length) throw new Error("LMArena unreachable");
       return rows;
@@ -100,7 +111,7 @@ const cached = () => readJson(benchFile())?.sources ?? {};
 
 /**
  * Merged benchmark rows from every source that answers. Never throws: a source that fails keeps its last good copy,
- * and with nothing at all the swarm still runs on its own record. Each source is fetched once a week, or now with `fresh`.
+ * and with nothing at all the swarm still runs on its own record. Each source is fetched once a day, or now with `fresh`.
  */
 export async function loadBenchmarks({ key, keys = {}, fetcher = fetch, now = Date.now(), sources = SOURCES, fresh = false } = {}) {
   const cache = cached();
@@ -114,13 +125,13 @@ export async function loadBenchmarks({ key, keys = {}, fetcher = fetch, now = Da
   let changed = false;
   await Promise.all(sources.map(async (s) => {
     const c = cache[s.id];
-    if (c && !fresh && now - c.at < WEEK) return;
+    if (c && !fresh && !old(c, now)) return;
     if (c && !fresh && now - (c.tried ?? 0) < HOUR) return; // failed lately: do not hammer it
     const k = s.key ? (s.id === "aa" ? key : keys[s.key]) ?? vaultKey(s.key) : null;
     if (s.key && !k) return;
     try {
-      const rows = await s.load({ get, text, key: k });
-      if (Object.keys(rows).length) { cache[s.id] = { at: now, rows }; changed = true; return; }
+      const rows = await s.load({ get, text, key: k, had: c?.rows });
+      if (Object.keys(rows).length) { cache[s.id] = { at: now, v: READING, rows }; changed = true; return; }
       throw new Error("no rows");
     } catch {
       cache[s.id] = { at: 0, rows: {}, ...c, tried: now };
@@ -144,14 +155,14 @@ const mergedOf = (cache, sources = SOURCES) => {
 let kept = { stamp: "", rows: null }, refreshing = null;
 /**
  * The same rows for whoever picks a model in the middle of work: from the copy on this computer, so a pick takes milliseconds and
- * needs no network. A copy older than a week is renewed meanwhile, for the next pick. Only the very first time does anybody wait.
+ * needs no network. A copy older than a day is renewed meanwhile, for the next pick. Only the very first time does anybody wait.
  */
 export async function benchmarks(options = {}) {
   const stat = fs.statSync(benchFile(), { throwIfNoEntry: false }), sources = cached(), now = options.now ?? Date.now();
   if (!Object.values(sources).some((s) => Object.keys(s.rows ?? {}).length)) return loadBenchmarks(options);
   const stamp = `${benchFile()} ${stat.mtimeMs} ${stat.size}`;
   if (kept.stamp !== stamp) kept = { stamp, rows: mergedOf(sources) };
-  if (Object.values(sources).some((s) => now - s.at >= WEEK)) refreshing ??= loadBenchmarks(options).catch(() => {}).finally(() => (refreshing = null));
+  if (Object.values(sources).some((s) => old(s, now))) refreshing ??= loadBenchmarks(options).catch(() => {}).finally(() => (refreshing = null));
   return kept.rows;
 }
 
@@ -171,7 +182,7 @@ export function recordJob(job) {
   fs.appendFileSync(recordFile(), JSON.stringify({ at: new Date().toISOString(), ...job }) + "\n");
 }
 
-/** The jobs of the last two weeks, counted. A model that did badly isn't asked again, so only time gives it another chance: { "model id|difficulty": { n, passed, seconds } }. */
+/** The jobs of the last two weeks, counted. A model that did badly isn't asked again, so only time gives it another chance: { "model id|difficulty": { n, passed, seconds, levels } }, with `levels` the same count for each reasoning level that was written down. */
 export function readRecord() {
   const out = {}, last = readText(recordFile()).split("\n").filter(Boolean).slice(-2000);
   const since = new Date(Date.now() - 14 * DAY).toISOString();
@@ -182,6 +193,10 @@ export function readRecord() {
     r.n++;
     if (j.ok) r.passed++;
     if (j.seconds > 0) r.seconds.push(j.seconds);
+    if (!j.effort) continue;
+    const l = ((r.levels ??= {})[j.effort] ??= { n: 0, passed: 0 });
+    l.n++;
+    if (j.ok) l.passed++;
   }
   return out;
 }

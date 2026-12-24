@@ -11,7 +11,7 @@ import * as F from "./mnm/contact/follow.mjs";
 import * as N from "./mnm/memory/notes.mjs";
 import { awake } from "./mnm/models/local.mjs";
 import { readModels } from "./mnm/models/providers.mjs";
-import { kindOf, menu, rank, reason } from "./mnm/models/router.mjs";
+import { menu, rank, reason, thinking } from "./mnm/models/router.mjs";
 import { addRule, removeRule, rules as standing, USER } from "./mnm/memory/rules.mjs";
 import { inT3, launch } from "./mnm/contact/launch.mjs";
 import { startable } from "./mnm/run/repo.mjs";
@@ -51,10 +51,10 @@ async function uninstall() {
 
 /** Who does what, with the kind of work and the reasoning level the workflow asks for. "others": prefers another maker than the Lead's. */
 const WORK = [
-  ["Lead", "council"], ["Wildcard", "wildcard", { need: "wildcard", effort: "medium", others: true }], ["Questioner", "manager", { need: "council", effort: "medium", others: true }], ["Dispatcher", "worker", { need: "quick" }],
+  ["Lead", "council"], ["Wildcard", "wildcard", { need: "wildcard", effort: "medium", others: true }], ["Questioner", "manager", { need: "council", effort: "medium", others: true }], ["Dispatcher", "worker", { need: "quick", effort: "medium" }],
   ["Helper, looking things up", "worker", { need: "search", others: true }],
   ["worker, easy jobs", "worker", { difficulty: "easy" }], ["worker, medium jobs", "worker", { difficulty: "medium" }], ["worker, hard jobs", "worker", { difficulty: "hard" }],
-  ["second try after a worker failed, and attempts at a score", "manager", { difficulty: "hard", need: "worker/hard" }],
+  ["second try after a worker failed, and attempts at a score", "manager", { difficulty: "hard", need: "worker/hard", full: true }],
   ["Checker", "reviewer", { company: true }], ["Explainer, when no local model is on", "worker", { need: "plain" }],
 ];
 async function models(args = []) {
@@ -64,14 +64,13 @@ async function models(args = []) {
   const lead = rank({ role: "council", config, models: all, aa, record })[0]?.family;
   const busy = []; // as in a run: each pick counts those above it, so the work is spread
   for (const [name, role, { effort, others, company, ...o } = {}] of WORK) {
-    const as = effort ? { ...config, effort: { ...config.effort, [kindOf(role)]: effort } } : config;
-    const rows = rank({ role, ...o, avoidFamilies: others && lead ? [lead] : [], other: company ? lead : undefined, busy, config: as, models: all, aa, record });
+    const rows = rank({ role, ...o, avoidFamilies: others && lead ? [lead] : [], other: company ? lead : undefined, busy, config: thinking(config, role, effort), models: all, aa, record });
     console.log(`\n${name}${rows[0]?.effort ? ` (thinks: ${rows[0].effort})` : ""}`);
     if (rows[0]) console.log(`  why: ${reason(rows)}`);
     console.log(menu(rows) || "  none available");
     if (rows[0]) busy.push({ model: rows[0].model, family: rows[0].family });
   }
-  console.log(Object.keys(aa).length ? `\nBenchmarks: ${credits().join("; ")}\nFetched ${new Date(Math.min(...Object.values(benchmarksAt()))).toISOString().slice(0, 10)}, renewed once a week or with models --refresh` : "\nNo benchmark data. Add a free Artificial Analysis key named AA_API_KEY.");
+  console.log(Object.keys(aa).length ? `\nBenchmarks: ${credits().join("; ")}\nFetched ${new Date(Math.min(...Object.values(benchmarksAt()))).toISOString().slice(0, 10)}, renewed once a day or with models --refresh` : "\nNo benchmark data. Add a free Artificial Analysis key named AA_API_KEY.");
 }
 
 /** What --off can turn off, and the setting behind each. */

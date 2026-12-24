@@ -76,8 +76,9 @@ export function measuresFor(need, focus = []) {
 export const SPEED = ["tps", "ttft"];
 const COST = ["costTask", "agentCost"]; // price is the fallback
 
+/** The level in "Model (Low)" or "Model (Low, Default Fallback)": the first word before a comma. What comes after it is about something else. */
 const levelOf = (name) => {
-  const t = /\(([^)]*)\)\s*$/.exec(name ?? "")?.[1]?.toLowerCase().replace(/[^a-z]/g, "") ?? "";
+  const t = /\(([^)]*)\)\s*$/.exec(name ?? "")?.[1]?.split(",")[0].toLowerCase().replace(/[^a-z]/g, "") ?? "";
   if (LADDER.includes(t)) return t;
   if (t === "extrahigh") return "xhigh";
   if (/^(nonreasoning|instant)$/.test(t)) return "none";
@@ -123,6 +124,8 @@ const ARENA = {
   "text/coding": "arenaCode", "text/instruction_following": "arenaIF", "text/hard_prompts": "arenaHard",
   "webdev/overall": "arenaWeb", "agent/overall": "agentWin",
 };
+/** The measures one LMArena board fills. */
+export const arenaMetrics = (config, category) => [ARENA[`${config}/${category}`], ...(config === "agent" ? ["agentCost"] : [])];
 /** LMArena leaderboard dataset rows (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), by config. */
 export function parseArena(config, category, list, rows = {}) {
   const metric = ARENA[`${config}/${category}`];
@@ -242,6 +245,22 @@ export function benchmarksFor(all, model, effort) {
     if (k !== 1) kept[metric] = scaled ? 1 : k; // an estimate
   }
   return { name: row.name, level: want || null, m, kept, quality: m.intel ?? null, speed: m.tps ?? null, costPerTask: m.costTask ?? null };
+}
+
+/**
+ * The least thinking, of the levels in `have`, that keeps `share` of what this model scores at `wanted` and costs no more: { level, kept }.
+ * Some models lose next to nothing on low, others a third, so this goes only by levels that were measured on this very model.
+ * Null when none does. `bad(level)`: our own jobs say no.
+ */
+export function enough(all, model, have, wanted, share, bad = () => false) {
+  const m = findRow(all ?? {}, model)?.m ?? {}, cost = m.costTask ?? {};
+  const by = ["intel", "eng"].filter((k) => m[k]?.[wanted] > 0);
+  for (const level of LADDER.slice(0, Math.max(0, LADDER.indexOf(wanted)))) {
+    if (!by.length || !have.includes(level) || bad(level) || cost[level] > cost[wanted]) continue;
+    const kept = Math.min(...by.map((k) => (m[k][level] ?? 0) / m[k][wanted]));
+    if (kept >= share) return { level, kept };
+  }
+  return null;
 }
 
 // ---- Turning measures into 0..1 ----

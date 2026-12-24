@@ -30,7 +30,7 @@ export const PARTS: ReadonlyArray<Part> = [
 type Effort = SwarmConfig["effort"];
 const worker = { easy: "low", medium: "medium", hard: "high" };
 export const LEVELS: ReadonlyArray<{ name: string; effort: Effort; says: string }> = [
-  { name: "Auto", effort: { council: "auto", manager: "auto", worker: { easy: "auto", medium: "auto", hard: "auto" } }, says: "MnM decides per job: quick questions stay fast, hard goals think longer. Best for most." },
+  { name: "Auto", effort: { council: "auto", manager: "auto", worker: { easy: "auto", medium: "auto", hard: "auto" } }, says: "MnM decides per job: quick questions stay fast, hard goals think longer. A model that is as good on low thinks low. Best for most." },
   { name: "Low", effort: { council: "low", manager: "low", worker: { easy: "low", medium: "low", hard: "medium" } }, says: "Fastest and cheapest. Good for small, simple jobs." },
   { name: "Medium", effort: { council: "medium", manager: "medium", worker }, says: "Balanced: a bit slower, more careful." },
   { name: "High", effort: { council: "high", manager: "high", worker }, says: "Thinks harder before answering. Slower, uses more of your limits." },
@@ -77,7 +77,7 @@ export const picksNote = (role: string, usable: ReadonlyArray<{ readonly id: str
 };
 export const SIMPLE_INFO: Info = { text: "A small AI says in a few plain sentences what came out, and chats answer the same way. The full answer stays one tap away. A few cents a job." };
 export const SHOW_INFO: Info = { text: "After a job, and after its long steps, MnM writes a short report: mostly pictures of what changed and why. Open it here, or ask your agent for it. At most one small AI call a job." };
-export const SCORES_INFO: Info = { text: "MnM ranks your models by public test scores and by how they did on your own jobs. It keeps the scores on this computer and renews them once a week, so picking a model needs no network and costs nothing. Scores: Artificial Analysis, LMArena and Vectara." };
+export const SCORES_INFO: Info = { text: "MnM ranks your models by public test scores and by how they did on your own jobs. It keeps the scores on this computer and renews them once a day, so picking a model needs no network and costs nothing. Scores: Artificial Analysis, LMArena and Vectara." };
 
 /** Slowest first, as in config.mjs. */
 export const SPEEDS: ReadonlyArray<Speed> = ["off", "fast", "superfast", "ultrafast"];

@@ -71,13 +71,17 @@ export const LEVELS = {
   max: { council: "max", manager: "high", worker },
 };
 export const isAuto = (config) => config.effort.council === "auto";
-/** These settings with every "auto" filled in: from `level`, or from the council's own level when the user picked that. */
+/**
+ * These settings with every "auto" filled in: from `level`, or from the council's own level when the user picked that.
+ * `adapts` names what was left to MnM: there a model may think less when that costs it next to nothing (rank). A level the user picked holds.
+ */
 export function withLevel(config, level) {
   const { effort } = config, open = (v) => !v || v === "auto";
-  if (![effort.council, effort.manager, ...Object.keys(worker).map((k) => effort.worker?.[k])].some(open)) return config;
-  const full = LEVELS[isAuto(config) ? level : effort.council] ?? LEVELS.high, or = (own, left) => (open(own) ? left : own);
+  const left = [["council", effort.council], ["manager", effort.manager], ...Object.keys(worker).map((k) => [`worker/${k}`, effort.worker?.[k]])].filter(([, v]) => open(v)).map(([k]) => k);
+  if (!left.length) return config;
+  const full = LEVELS[isAuto(config) ? level : effort.council] ?? LEVELS.high, or = (own, filled) => (open(own) ? filled : own);
   // Only what was left open: the Dispatcher and the Questioner ask for a level of their own before anybody picked one.
-  return { ...config, effort: { council: or(effort.council, full.council), manager: or(effort.manager, full.manager), worker: Object.fromEntries(Object.entries(full.worker).map(([k, v]) => [k, or(effort.worker?.[k], v)])) } };
+  return { ...config, adapts: isAuto(config) ? left : [], effort: { council: or(effort.council, full.council), manager: or(effort.manager, full.manager), worker: Object.fromEntries(Object.entries(full.worker).map(([k, v]) => [k, or(effort.worker?.[k], v)])) } };
 }
 
 // ---- What the panel and the command line may change, and the values each setting takes ----

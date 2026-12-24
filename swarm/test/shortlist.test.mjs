@@ -1,4 +1,6 @@
 // Picking a model by what a job needs, without the network, and faster modes only where the user allows them.
+import fs from "node:fs";
+import path from "node:path";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkSettings, DEFAULTS, merge, speedCap } from "../mnm/basics/config.mjs";
@@ -51,18 +53,23 @@ test("an AI may take any of the best five, and nobody after them", () => {
   assert.equal(choose(rows, rows[TOP].id).honoured, false);
 });
 
-test("scores are asked for once a week or on request, and a pick never waits for the network", async () => {
+test("scores are asked for once a day or on request, and a pick never waits for the network", async () => {
   process.env.MNM_HOME = folder({});
   let asked = 0;
   const body = { data: [{ name: "Model A", evaluations: { artificial_analysis_intelligence_index: 50 } }] };
   const fetcher = async (url) => (url.includes("artificialanalysis") ? (asked++, { ok: true, json: async () => body }) : { ok: false, status: 500 });
   const at = (now, more = {}) => loadBenchmarks({ key: "k", fetcher, now, ...more });
-  await at(NOW); await at(NOW + 6 * DAY);
+  await at(NOW); await at(NOW + DAY / 2);
   assert.equal(asked, 1);
-  await at(NOW + 6 * DAY, { fresh: true });
+  await at(NOW + DAY / 2, { fresh: true });
   assert.equal(asked, 2);
-  await at(NOW + 14 * DAY);
+  await at(NOW + 2 * DAY);
   assert.equal(asked, 3);
+  // A copy that an older MnM read in another way is no good, however new it is.
+  const file = path.join(process.env.MNM_HOME, "benchmarks.json"), { sources } = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.writeFileSync(file, JSON.stringify({ sources: { ...sources, aa: { at: sources.aa.at, rows: sources.aa.rows } } }));
+  await at(NOW + 2 * DAY);
+  assert.equal(asked, 4);
   // Much too old, and the network hangs: the old copy is there at once.
   const rows = await benchmarks({ key: "k", now: NOW + 60 * DAY, fetcher: () => new Promise(() => {}) });
   assert.equal(rows.modela.m.intel[""], 50);

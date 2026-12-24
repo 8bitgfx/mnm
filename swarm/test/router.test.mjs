@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseAA } from "../mnm/models/benchmarks.mjs";
 import { DEFAULTS, LEVELS, merge, withLevel } from "../mnm/basics/config.mjs";
-import { choose, kindOf, menu, pickEffort, rank, reason, routeWorker } from "../mnm/models/router.mjs";
+import { choose, kindOf, menu, pickEffort, rank, reason, routeWorker, thinking } from "../mnm/models/router.mjs";
 import { model } from "./helpers.mjs";
 
 const go = (o) => rank({ config: DEFAULTS, aa: {}, record: {}, ...o });
@@ -279,16 +279,48 @@ test("a tiny sample of failures doesn't slash a model by 60%, and easy failures 
   assert.equal(councilNoExplore?.parts.explore ?? 0, 0);
 });
 
-test("routeWorker sends only tiny isolated easy tasks to cheap workers and routes medium/hard/broad to frontier on low/medium effort", () => {
-  assert.deepEqual(routeWorker("easy", ["a.js"], 0), { role: "worker", need: "worker/easy", effort: undefined, tiny: true });
-  assert.deepEqual(routeWorker("easy", ["a.js", "b.js"], 0), { role: "worker", need: "worker/easy", effort: undefined, tiny: true });
-  // Broad or unscoped easy tasks go to frontier at low effort instead of a weak model.
-  assert.deepEqual(routeWorker("easy", ["a.js", "b.js", "c.js"], 0), { role: "manager", need: "worker/medium", effort: "low", tiny: false });
-  assert.deepEqual(routeWorker("easy", [], 0), { role: "manager", need: "worker/medium", effort: "low", tiny: false });
-  // Medium -> frontier low; Hard -> frontier medium; Escalation round 1 -> frontier full strength.
-  assert.deepEqual(routeWorker("medium", ["a.js"], 0), { role: "manager", need: "worker/medium", effort: "low", tiny: false });
-  assert.deepEqual(routeWorker("hard", ["a.js"], 0), { role: "manager", need: "worker/hard", effort: "medium", tiny: false });
-  assert.deepEqual(routeWorker("easy", ["a.js"], 1), { role: "manager", need: "worker/hard", effort: undefined, tiny: false });
+test("routeWorker sends only tiny isolated easy tasks to cheap workers, the rest to frontier models, and a second try at full strength", () => {
+  const tiny = { role: "worker", need: "worker/easy", full: false, tiny: true }, medium = { role: "manager", need: "worker/medium", full: false, tiny: false };
+  assert.deepEqual(routeWorker("easy", ["a.js"], 0), tiny);
+  assert.deepEqual(routeWorker("easy", ["a.js", "b.js"], 0), tiny);
+  // Broad or unscoped easy tasks go to a frontier model instead of a weak one.
+  assert.deepEqual(routeWorker("easy", ["a.js", "b.js", "c.js"], 0), medium);
+  assert.deepEqual(routeWorker("easy", [], 0), medium);
+  assert.deepEqual(routeWorker("medium", ["a.js"], 0), medium);
+  assert.deepEqual(routeWorker("hard", ["a.js"], 0), { ...medium, need: "worker/hard" });
+  assert.deepEqual(routeWorker("easy", ["a.js"], 1), { ...medium, need: "worker/hard", full: true });
+});
+
+/** One model that is as good on low, and one that loses a third there. */
+const LEVELLED = bench({
+  "claude-opus-5-5": { intel: { low: 59, medium: 59, high: 61, max: 65 }, eng: { low: 64, medium: 64, high: 66, max: 70 }, costTask: { low: 1.4, medium: 1.6, high: 2.2, max: 11.5 } },
+  "gemini-4-neon": { intel: { low: 39, medium: 51, high: 57 }, eng: { low: 46, medium: 56, high: 61 }, costTask: { low: 1, medium: 2.2, high: 4.4 } },
+});
+const levels = (o) => Object.fromEntries(go({ aa: LEVELLED, models: [model("c:claude-opus-5-5"), model("g:gemini-4-neon")], ...o }).map((r) => [r.family, r.effort]));
+
+test("a model that is as good with less thinking thinks less, and one that isn't doesn't", () => {
+  assert.deepEqual(levels({ role: "council" }), { anthropic: "low", google: "high" });
+  assert.deepEqual(levels({ role: "manager", need: "worker/medium" }), { anthropic: "low", google: "medium" });
+  assert.deepEqual(levels({ role: "manager", need: "worker/hard", difficulty: "hard" }), { anthropic: "low", google: "high" });
+  assert.deepEqual(levels({ role: "council", config: withLevel(DEFAULTS, "max") }), { anthropic: "max", google: "max" }, "a proof gets everything where less isn't as good");
+  const [r] = go({ role: "council", aa: LEVELLED, models: [model("c:claude-opus-5-5")] });
+  assert.match(r.why, /low reasoning keeps 97% of its high score/);
+  assert.equal(r.usd, 1.4, "reckoned with what it costs at that level");
+});
+
+test("a second try, a level the user picked and a model nobody measured keep the full level", () => {
+  assert.equal(levels({ role: "manager", need: "worker/hard", difficulty: "hard", full: true }).anthropic, "high");
+  assert.equal(levels({ role: "council", config: merge(DEFAULTS, { effort: LEVELS.high }) }).anthropic, "high");
+  assert.equal(levels({ role: "council", aa: bench({ "claude-opus-5-5": { intel: { high: 61 } } }) }).anthropic, "high");
+  // A level MnM asks for itself adapts too, unless the user picked one.
+  assert.equal(levels({ role: "council", config: thinking(DEFAULTS, "council", "medium") }).anthropic, "low");
+  assert.equal(levels({ role: "council", config: thinking(merge(DEFAULTS, { effort: LEVELS.high }), "council", "medium") }).anthropic, "medium");
+});
+
+test("where our own jobs mostly failed with less thinking, it thinks more again", () => {
+  const at = (passed) => levels({ role: "manager", need: "worker/hard", difficulty: "hard", record: { "c:claude-opus-5-5|hard": { n: 4, passed, seconds: [], levels: { low: { n: 4, passed } } } } }).anthropic;
+  assert.equal(at(4), "low");
+  assert.equal(at(1), "medium");
 });
 
 test("whoever checks comes from another company than the Lead, also one short of quota, and from the same one only when nobody else is left", () => {

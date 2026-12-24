@@ -34,7 +34,7 @@ import { awake } from "./mnm/models/local.mjs";
 import { pause, readModels } from "./mnm/models/providers.mjs";
 import { begins, keyOf } from "./mnm/memory/reading.mjs";
 import * as R from "./mnm/run/repo.mjs";
-import { choose, kindOf, menu, rank, reason, routeWorker, weighOf } from "./mnm/models/router.mjs";
+import { choose, menu, rank, reason, routeWorker, thinking, weighOf } from "./mnm/models/router.mjs";
 import { createScheduler, globalCap, prioritize, shortOfQuota } from "./mnm/run/schedule.mjs";
 import { detectLoop, snapshot } from "./mnm/run/thrash.mjs";
 import { forJob as cardsFor, forPlan } from "./mnm/memory/cards.mjs";
@@ -94,9 +94,8 @@ const WAKES = 2;
 const IDEAS = 6;
 
 /** `busy`: the models this run already gave work to, so that it spreads over several. */
-async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need, busy = [], weigh = undefined, other = undefined) {
-  const kind = kindOf(role), config = effort ? { ...base, effort: { ...base.effort, [kind]: kind === "worker" ? { easy: effort, medium: effort, hard: effort } : effort } } : base;
-  return rank({ role, difficulty, need, avoidFamilies, exclude, busy, weigh, other, config, models: await awake(readModels()), aa: await benchmarks(), record: readRecord() });
+async function ranked(base, role, difficulty = "medium", avoidFamilies = [], exclude = [], effort, need, busy = [], weigh = undefined, other = undefined, full = false) {
+  return rank({ role, difficulty, need, avoidFamilies, exclude, busy, weigh, other, full, config: thinking(base, role, effort), models: await awake(readModels()), aa: await benchmarks(), record: readRecord() });
 }
 
 /** The user's pick; or a model on their own computer when one is on; or a cheap one that writes well enough. Null when there is none. */
@@ -202,7 +201,7 @@ const swarm = Effect.fn(function* (payload, run) {
     for (let n = 0, blind = 0; ; n++) {
       const tag = n ? `${name} after wait ${n}` : name;
       const c = yield* code(`pick ${tag}`, async () => {
-        const rows = await ranked(config, role, o.difficulty, o.avoid, o.exclude, o.effort ?? config.effort[o.like], o.need, hired, o.weigh, o.other);
+        const rows = await ranked(config, role, o.difficulty, o.avoid, o.exclude, o.effort ?? config.effort[o.like], o.need, hired, o.weigh, o.other, o.full);
         const c = choose(rows, o.wanted);
         if (!c) {
           const free = o.now ? null : P.freeAgain({ role, difficulty: o.difficulty, config, exclude: o.exclude, models: readModels({ used: true }) });
@@ -559,7 +558,7 @@ const swarm = Effect.fn(function* (payload, run) {
   /** Somebody finds the cause before anybody repairs again. "" when there is only a guess. */
   const investigated = Effect.fn(function* (tag, what, tried, names, slow = false) {
     const clue = yield* code(`trace ${tag}`, () => culprit(root, main.dir, start.base, names).catch(() => ""));
-    const r = yield* read(`sherlock ${tag}`, "manager", "Helper", B.sherlock({ goal, what, tried, clue, branch: main.branch }), Shape.Cause, { need: "worker/hard", difficulty: "hard", bare: true, optional: true, now: true, about: slow ? "what makes a command slow" : "why the repairs don't help", timeout: "20 minutes", say: (v) => v.cause ?? "No cause was shown." });
+    const r = yield* read(`sherlock ${tag}`, "manager", "Helper", B.sherlock({ goal, what, tried, clue, branch: main.branch }), Shape.Cause, { need: "worker/hard", difficulty: "hard", full: true, bare: true, optional: true, now: true, about: slow ? "what makes a command slow" : "why the repairs don't help", timeout: "20 minutes", say: (v) => v.cause ?? "No cause was shown." });
     return yield* code(`cause ${tag}`, async () => {
       const found = solved(r?.value, main.dir);
       if (found) log({ type: "debate", from: "Helper", to: "Checker", stance: "refine", about: "the cause", text: found, plain: `${slow ? "What makes a command slow" : "Why the repairs didn't help"} was found: ${short(r.value.cause, 200)}` });
@@ -641,9 +640,9 @@ const swarm = Effect.fn(function* (payload, run) {
       // Each try gets the specialist it calls for now: another failure can need another one, or none.
       expert = recruit({ files, text: `${label}\n${brief.split("\n\n# ")[0]}`, problem, was: expert?.id });
       const needs = weighAs(round && weigh ? { focus: weigh.focus } : weigh, expert);
-      // Tiny, isolated easy tasks go to fast cheap workers; medium/hard/broad tasks go straight to frontier models on low/medium reasoning.
+      // Tiny, isolated easy tasks go to fast cheap workers; medium/hard/broad tasks go straight to frontier models.
       let m = yield* pick(`${name} ${round}`, route.role, {
-        difficulty: level, wanted: round ? undefined : wanted, exclude: tried, optional: true, need: route.need, ...(route.effort && { effort: route.effort }), weigh: needs,
+        difficulty: level, wanted: round ? undefined : wanted, exclude: tried, optional: true, need: route.need, full: route.full, weigh: needs,
       });
       // Fall back to worker pool if no manager/frontier model is available in this setup (e.g. worker-only configs).
       if (!m && route.role === "manager" && round === 0) {
@@ -673,7 +672,7 @@ const swarm = Effect.fn(function* (payload, run) {
       // Whoever takes over after a failure gets the whole contract: what was left out may have been what was missing.
       const full = (round ? wide : brief) + B.targetFiles(preloaded) + B.gate(cmds) + B.exists(near) + standing("work", `${name} ${round}`, "Worker") + cards + B.notebook(book) + B.shelf(titles) + B.news([...news, ...trips]) + B.told(heard) + before + asOne(expert) + place + B.timeBox(minutes);
       const see = (anew) => ({
-        role: usedRole, label, anew, from: start_, pick: { difficulty: level, need: route.need, weigh: needs, ...(route.effort && { effort: route.effort }) },
+        role: usedRole, label, anew, from: start_, pick: { difficulty: level, need: route.need, weigh: needs, full: route.full },
         mark: (by, step, thread, plain) => log({ ...event, model: by.id, step, thread, state: "working", text: "", plain: `${label}: ${plain}` }),
       });
       let turn = yield* turnOf(`${name} ${round}`, m, {
@@ -699,7 +698,7 @@ const swarm = Effect.fn(function* (payload, run) {
           const cut = turn.outcome !== "done" && !!P.cause({ reason: turn.reason });
           const kept = over && stopped ? await R.keepBegun(root, turn.value.worktree, target.branch, id, `${slug(name).slice(0, 28)}-${keyOf(id, name)}`, start.trees).catch(() => "") : "";
           const waits = early && !stopped && turn.outcome === "done" && !!turn.value.blocked;
-          if (over && !cut && !r.conflict && !waits && !stopped) recordJob({ model: m.id, role: "worker", difficulty: level, ok: r.ok, seconds });
+          if (over && !cut && !r.conflict && !waits && !stopped) recordJob({ model: m.id, role: "worker", difficulty: level, ...(m.effort && { effort: m.effort }), ok: r.ok, seconds });
           if (r.ok) await learn(turn.value, book, m.id);
           // Turned down by a check, so it says something about the change: running out of quota or time doesn't.
           if (!r.ok && !cut && r.changed?.length && r.failed) jot({ ...E.rejected({ label, said: turn.value?.summary ?? "", ...r }), model: m.id, from: [planned, ...from] }, await R.blobs(target.dir));
@@ -837,8 +836,8 @@ const swarm = Effect.fn(function* (payload, run) {
   const planning = Effect.fn(function* (size, search) {
     const menus = yield* code("shortlists", async () => ({
       easy: menu(await ranked(config, "worker", "easy")),
-      medium: menu(await ranked(config, "manager", "medium", [], [], "low", "worker/medium")),
-      hard: menu(await ranked(config, "manager", "hard", [], [], "medium", "worker/hard")),
+      medium: menu(await ranked(config, "manager", "medium", [], [], undefined, "worker/medium")),
+      hard: menu(await ranked(config, "manager", "hard", [], [], undefined, "worker/hard")),
     }));
     const draft = (found) => read("lead", "council", "Lead", B.lead({
       goal, size, left: start.left.map((x) => x.text), found: found?.map((f) => `${f.what} (${f.where}): ${f.effect}`),
