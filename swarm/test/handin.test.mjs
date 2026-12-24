@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import * as H from "../mnm/tasks/handin.mjs";
 import * as R from "../mnm/tasks/refs.mjs";
 import * as T from "../mnm/tasks/task.mjs";
@@ -35,20 +37,25 @@ async function handed(files = { "a.js": "2\n" }, more) {
   return { ...p, id, at };
 }
 
-test("whose work it is can't be written down by somebody else", () => as(people(["ann"], FILES).ann, () => {
-  const A = R.me(), sha = "1".repeat(40), other = "2".repeat(40), t = T.take(T.post(A, { title: "x", base: sha, onto: "main" }), A), hand = (commit, more) => T.parse(JSON.stringify(T.hand(t, A, { commit, ...more })), t.id);
-  const mine = hand(sha, sign({ id: t.id, n: 1, commit: sha }));
-  assert.ok(signedBy(mine)); assert.equal(signedBy({ ...mine, id: "aaaaaa" }), ""); assert.equal(signedBy({ ...mine, result: { ...mine.result, commit: other } }), ""); assert.equal(signedBy({ ...mine, result: { ...mine.result, n: 2 } }), "");
-  assert.equal(H.trusts(mine), false, "our own name in it says nothing, and this computer never handed it in");
-  H.trust(mine);
-  assert.equal(H.trusts(mine), true); assert.equal(H.trusts(hand(other, sign({ id: t.id, n: 1, commit: other }))), true, "the same key");
-  assert.equal(H.trusts(hand(other)), false); assert.equal(H.trusts(hand(other, { key: mine.result.key, sig: mine.result.sig })), false, "a signature for something else");
-  H.trust(hand(other)); assert.equal(H.trusts(hand(other)), true); assert.equal(H.trusts(hand("3".repeat(40))), false, "without a signature a yes counts once");
-  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(process.env.MNM_HOME, "sign.pem")).mode & 0o77, 0);
+test("whose work it is can't be written down by somebody else, and a yes is for one work alone", () => as(people(["ann"], FILES).ann, () => {
+  const A = R.me(), B = { id: "bbbbbbbbbbbb", name: "ben" }, sha = "1".repeat(40), other = "2".repeat(40), t = T.take(T.post(A, { title: "x", base: sha, onto: "main" }), B);
+  const hand = (commit, more = {}, by = B) => T.parse(JSON.stringify({ ...T.hand(t, B, { commit, ...more }), result: { ...T.hand(t, B, { commit, ...more }).result, by } }), t.id), by = (home, commit) => { const h = process.env.MNM_HOME; process.env.MNM_HOME = `${h}-${home}`; try { return hand(commit, sign({ id: t.id, n: 1, commit })); } finally { process.env.MNM_HOME = h; } };
+  const his = by("ben", sha), next = by("ben", other);
+  assert.ok(signedBy(his)); assert.equal(signedBy({ ...his, id: "aaaaaa" }), ""); assert.equal(signedBy({ ...his, result: { ...his.result, commit: other } }), ""); assert.equal(signedBy({ ...his, result: { ...his.result, n: 2 } }), "");
+  assert.equal(H.trusts(hand(sha, {}, A)), false, "our own name in it says nothing"); assert.throws(() => H.trust(hand(sha, {}, A)), no("forged"));
+  // Eve signs his work with her key, under his name.
+  const eves = by("eve", sha), later = by("eve", other);
+  H.trust(eves); assert.equal(H.trusts(eves), true); assert.equal(H.trusts(later), false, "nobody is trusted for good by that"); assert.equal(H.trusts(next), false);
+  H.trustAlways(his); assert.equal(H.trusts(next), true);
+  assert.equal(H.trusts(later), false); assert.equal(H.trusts(eves), false, "also what was agreed to before"); assert.equal(H.trusts(hand(other)), false);
+  for (const f of [H.trust, H.trustAlways]) assert.throws(() => f(later), no("forged", /CAREFUL.*ben/));
+  assert.equal(H.trusts({ ...next, result: { ...next.result, by: { id: "cccccccccccc", name: "cat" } } }), false, "his key says nothing about others");
+  H.trustAlways(later, { instead: true }); assert.equal(H.trusts(later), true); assert.equal(H.trusts(next), false);
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(`${process.env.MNM_HOME}-ben`, "sign.pem")).mode & 0o77, 0);
 }));
 
 test("the check sees nothing that looks like a key", () => {
-  const env = { PATH: "p", HOME: "h", DB_PASS: "x", PGPASSFILE: "x", SENTRY_DSN: "x", DSN: "x", MIRROR: "https://me:geheim@example.com/x", PLAIN: "https://example.com:80/x", GH_TOKEN: "x" };
+  const env = { PATH: "p", HOME: "h", DB_PASS: "x", PGPASSFILE: "x", SENTRY_DSN: "x", DSN: "x", MIRROR: "https://me:geheim@example.com/x", INDEX: "https://geheim@example.com/x", PLAIN: "https://example.com:80/x", GH_TOKEN: "x" };
   assert.deepEqual(Object.keys(H.bare(env)), ["PATH", "HOME", "PLAIN"]);
 });
 
@@ -61,7 +68,7 @@ test("what another person says is quoted, on one line, and no order", () => {
 test("a run that stands still, and one that only waits", () => {
   const now = Date.now(), at = (ms) => new Date(now + ms).toISOString(), M = 60000, long = 5 * HOUR, running = { status: "running" }, gave = [{ type: "said" }, { type: "wait", state: "gave up" }];
   const is = (o) => !!W.stuck({ events: [], quiet: 20 * M, row: running, ...o }, now);
-  assert.equal(is({ row: "unknown" }), true); assert.equal(is({ row: "unknown", quiet: M }), false); assert.equal(is({ row: null }), false, "T3 Code is closed");
+  assert.equal(is({ row: "unknown" }), true); assert.equal(is({ row: "unknown", quiet: M }), false); assert.equal(is({ row: null }), false); assert.equal(is({ row: null, quiet: long }), false, "T3 Code is closed");
   assert.equal(is({ row: { status: "paused" }, events: gave }), true); assert.equal(is({ row: { status: "paused" } }), false, "MnM sets it going again"); assert.equal(is({ row: { status: "paused" }, events: [...gave, { type: "resumed" }] }), false);
   assert.equal(is({}), false); assert.equal(is({ quiet: long }), true);
   assert.equal(is({ quiet: long, events: [{ type: "wait", state: "waiting", until: at(HOUR) }] }), false); assert.equal(is({ quiet: long, events: [{ type: "wait", state: "waiting", until: at(-3 * HOUR) }] }), true);
@@ -186,6 +193,16 @@ test("what was taken back on the way never gets into the history, and the same c
   assert.equal((await as(p.ann, (r) => H.approve(r, id))).state, "merged"); assert.equal(main(p), tip);
 });
 
+test("files that Git LFS keeps apart get to the remote with the work", { skip: spawnSync("git", ["lfs", "version"]).status !== 0 }, async () => {
+  const p = people(["ann", "ben"], { ...FILES, ".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n" }), url = pathToFileURL(p.hub).href;
+  for (const who of [p.ann, p.ben]) { git(who.root, "lfs", "install", "--local"); git(who.root, "remote", "set-url", "origin", url); }
+  const { id } = await post(p.ann, { files: ["big.bin"], check: "node -e \"if (require('fs').readFileSync('big.bin', 'utf8') !== 'the real one') process.exit(1)\"" });
+  await take(p.ben, id); work(p.ben, { "big.bin": "the real one" });
+  await as(p.ben, (r) => H.done(r, id)); await trust(p.ann, id);
+  const c = await as(p.ann, (r) => H.check(r, id));
+  assert.equal(c.ok, true, c.text);
+});
+
 test("submodules: a hidden change of one is seen, unchanged ones are there for the check, also in a sparse folder, and what a dead check left goes", async () => {
   const before = { ...process.env };
   Object.assign(process.env, { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "protocol.file.allow", GIT_CONFIG_VALUE_0: "always" });
@@ -256,16 +273,18 @@ test("a clone with only the newest commit, and a git worktree", async () => {
 
 /** T3 Code, as far as it is asked here. */
 function fakeT3({ fails, slow = 0, stuck = 0 } = {}) {
+  let closed = false;
   const calls = [], keys = new Map();
   let status = "running";
   const t3 = async (a) => {
     calls.push(a);
+    if (closed) throw new Error("T3 Code is closed");
     if (a[1] === "start") { if (fails) throw new Error("Workflows are off"); const key = a[a.indexOf("--key") + 1]; if (!keys.has(key)) keys.set(key, `run_${"0".repeat(8)}${keys.size}${key.replace(/\W/g, "")}`); if (slow-- > 0) throw Object.assign(new Error("Command failed"), { late: true }); return JSON.stringify({ runId: keys.get(key) }); }
     if (a[1] === "cancel" && stuck-- > 0) throw new Error("busy");
     if (a[1] === "list") return JSON.stringify([...keys.values()].map((runId) => ({ runId, workflow: "mnm-swarm", status })));
     return "";
   };
-  return { t3, calls, keys, input: () => JSON.parse(calls.findLast((a) => a[1] === "start").at(-1)), of: (what) => calls.filter((a) => a[1] === what), over: () => { status = "stopped"; } };
+  return { t3, calls, keys, input: () => JSON.parse(calls.findLast((a) => a[1] === "start").at(-1)), of: (what) => calls.filter((a) => a[1] === what), over: () => { status = "stopped"; }, close: (yes) => { closed = yes; } };
 }
 /** Ben agrees that his MnM does Ann's task. */
 async function given(more, o = {}) {
@@ -312,6 +331,31 @@ test("T3 Code is slow to start it: the same run is found again, and nothing is g
   fs.writeFileSync(file.replace("-1.json", "-9.json"), JSON.stringify({ ...early, key: `${g.id}-9`, n: 9 })); await g.tick();
   assert.equal(g.T3.of("cancel").length, 0); assert.equal((await now(g.ben, g.id)).claim.n, 1);
 });
+
+test("after a start that nobody knows the end of, only the run itself settles it", async () => {
+  const g = await given({}, { slow: 1 });
+  g.T3.close(true);
+  assert.deepEqual(await g.tick(), []); assert.equal((await now(g.ann, g.id)).state, "taken", "a no from a closed T3 Code says nothing about the run");
+  await assert.rejects(as(g.ben, (r) => W.halt(r, g.id, "No time", { t3: g.T3.t3 })), /isn't stopped yet/); assert.equal((await now(g.ann, g.id)).state, "taken");
+  g.T3.close(false);
+  assert.deepEqual(await g.tick(), [g.id]); assert.equal(g.T3.keys.size, 1); assert.equal(g.T3.of("cancel")[0][2], [...g.T3.keys.values()][0]); assert.equal((await now(g.ann, g.id)).state, "open");
+});
+
+test("T3 Code is closed for an evening: the run isn't called dead, and goes on afterwards", async () => {
+  const g = await given(), t0 = Date.now(), until = async () => Date.parse((await now(g.ben, g.id)).claim.until);
+  g.T3.close(true);
+  await g.tick(t0 + 1.2 * HOUR); const last = await until(); assert.ok(last > t0 + 3 * HOUR);
+  for (let h = 1.4; h < 6.5; h += 0.16) await g.tick(t0 + h * HOUR); // it is looked at every 10 minutes
+  assert.equal(await until() < t0 + 6 * HOUR, true, "others may have it after a while"); assert.equal((await now(g.ben, g.id)).state, "taken"); assert.equal(g.T3.of("cancel").length, 0);
+  g.T3.close(false); await g.tick(t0 + 6.6 * HOUR);
+  assert.ok(await until() > t0 + 8 * HOUR); assert.equal(g.T3.of("cancel").length, 0); assert.equal((await now(g.ben, g.id)).claim.n, 1);
+});
+
+test("of several claims on one task the newest counts, also the tenth", () => as(people(["ann"], FILES).ann, () => {
+  const dir = path.join(process.env.MNM_HOME, "tasks/work"); fs.mkdirSync(dir, { recursive: true });
+  for (const n of [9, 10]) fs.writeFileSync(path.join(dir, `aaaaaa-${n}.json`), JSON.stringify({ key: `aaaaaa-${n}`, id: "aaaaaa", n, root: "x", dir: "y", run: `run${n}` }));
+  assert.equal(W.runOf("aaaaaa"), "run10");
+}));
 
 test("a stop that fails is tried until it worked, and only then the task is free; and the folder it was taken from may go", async () => {
   const g = await given({}, { stuck: 2 });

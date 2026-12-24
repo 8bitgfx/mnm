@@ -15,6 +15,7 @@ export const TALK = 20;
 /** Cards of other bots under one task. More would hide what is said, and /mnm take works without one. */
 export const CARDS = 5;
 const RECENT = 10 * MIN, HANDLED = 500, TRIES = 3; // older than RECENT when this bot starts for the first time is no news
+const LOOK = 5 * MIN; // between two looks whether the room is still there
 const PATIENCE = 2 * MIN; // before another bot makes the post that the poster's didn't
 /** Only the owner: these run other people's code here, or put it into the project. */
 const OWNER = ["approve", "back", "check"];
@@ -32,14 +33,16 @@ export function sentence(e, root) {
   return raw ? "That didn't work on the computer of this MnM. Try again in a minute. If it stays like this, look in the MnM panel." : plain(scrub(text, root), 300);
 }
 
+const fileOf = (chat) => path.join(home(), "tasks", "chats", `${`${chat.chat}_${chat.server}`.replace(/\W/g, "_")}.json`);
 const WHERE = { discord: "Discord", slack: "Slack" };
 const elsewhere = (r) => `This project's tasks are in ${WHERE[r.chat]} already${r.serverName ? `, in ${plain(r.serverName, 60)}` : ""}. Connect your bot to that one.`;
 /**
  * The project's room in the chat, made once whoever comes first: { room, url, note? }. Who makes it says so in the repository before, and the others wait for it. If that one
  * never comes back they go on themselves, and makeRoom finds what is there already by its marker. A room that was deleted is made anew in the same way.
+ * `knew`: the room this computer was in before, if the caller knows it. Slack can't tell a deleted channel from a private one, so nobody else may call it gone.
  * `patience`: how long to wait for somebody else, in ms. `move`: the person said that the tasks go to this chat now, though they are in another.
  */
-export async function ensureRoom(root, me, chat, { refs, serverName = "", name = path.basename(root), patience = 4 * MIN, every = 2000, move = false, now = Date.now } = {}) {
+export async function ensureRoom(root, me, chat, { refs, knew = readJson(fileOf(chat))?.rooms?.[root], serverName = "", name = path.basename(root), patience = 4 * MIN, every = 2000, move = false, now = Date.now } = {}) {
   const end = now() + patience;
   for (let dead = null; ;) {
     let wait = null, was = null;
@@ -52,7 +55,8 @@ export async function ensureRoom(root, me, chat, { refs, serverName = "", name =
       return { v: 1, chat: chat.chat, server: chat.server, serverName, room: null, url: "", bots: here ? r?.bots ?? [] : [], making: { by: me, until: iso(now() + 3 * MIN) } };
     });
     if (got?.room) {
-      if (!chat.roomThere || await chat.roomThere(got.room)) return { room: got.room, url: got.url };
+      const there = !chat.roomThere || await chat.roomThere(got.room, { knew: got.room === knew }).catch((e) => { if (e.unclear && move) return false; throw e; });
+      if (there) return { room: got.room, url: got.url };
       dead = got.room; continue; // only when the chat says for sure that it is gone
     }
     if (wait) {
@@ -79,14 +83,15 @@ const once = (worker, o) => { if (!ticking.has(worker)) ticking.set(worker, Prom
  * now, so that a new project or an approved person counts at once. `tasks`: { refs, handin, worker } from tasks/. `soon`: ms after a click until all is looked at again.
  */
 export async function startBot({ entry, projects, chat, tasks: { refs, handin, worker }, t3, every = 30000, soon: delay = 1000, now = Date.now }) {
-  const file = path.join(home(), "tasks", "chats", `${`${chat.chat}_${chat.server}`.replace(/\W/g, "_")}.json`);
+  const file = fileOf(chat);
   /**
    * What this bot must not forget. handled: ids of events. after: by room, the last message that was caught up with. tasks, by id: post (a first message of ours), foreign (one that isn't), shown;
    * on: the first message all this is about; card, cardShown, cards; told, late, toldCheck, tagged: news that is out; times: when we spoke; spec: what the work was and since when; check, tries; seen, lost, made, gone, again.
-   * begun: orders that were started, so that one cut off by a crash isn't lost in silence.
+   * rooms, by project: the one this bot was in. begun: orders that were started, so that one cut off by a crash isn't lost in silence.
    */
-  const memory = { start: iso(now() - RECENT), handled: [], after: {}, begun: {}, tasks: {}, ...readJson(file) }, cutOff = new Map(Object.entries(memory.begun));
-  const cache = new Map(), bots = new Map(), trouble = new Map(), stuck = new Map(), live = new Map(), doubt = new Set(), told = new Map(), checking = new Set(), caught = new Set(), again = [], doing = new Map();
+  const memory = { start: iso(now() - RECENT), handled: [], after: {}, begun: {}, rooms: {}, tasks: {}, ...readJson(file) }, cutOff = new Map(Object.entries(memory.begun));
+  const cache = new Map(), bots = new Map(), trouble = new Map(), stuck = new Map(), live = new Map(), doubt = new Set(), looked = new Map(), told = new Map(), checking = new Set(), caught = new Set(), again = [], doing = new Map();
+  const started = now();
   let up = false, closed = false, refused = "", rest = 0, kept = "", queue = Promise.resolve(), timer, early, close;
 
   const of = (id) => (memory.tasks[id] ??= {});
@@ -242,21 +247,28 @@ export async function startBot({ entry, projects, chat, tasks: { refs, handin, w
     if (["down", "busy"].includes(e.code) && !(e instanceof TaskError)) rest = now() + MIN; // state("up") ends it sooner
     else stuck.set(e.room ? root : key, { root, until: now() + MIN, why: sentence(e, root) });
   }
+  /** After a round that got through: trouble that is over by its time and didn't come again is over. */
+  function settled(root, all = false) { for (const [k, x] of stuck) if (x.root === root && (all || now() >= x.until)) stuck.delete(k); }
   /** Something isn't there: the room, only this post, or nothing is missing and the chat just doesn't let us, as in a channel that was put away for a while. */
   async function whatIsGone(e, root, room, t) {
     if (!chat.roomThere) return hold(e, root, t.id);
-    if (e.room || !await chat.roomThere(room)) { doubt.add(root); return soon(); }
+    if (e.room || !await chat.roomThere(room, { knew: true })) { doubt.add(root); return soon(); }
     if (!t.post || e.making) return hold(e, root, e.making ? `new ${room}` : t.id);
     const there = await chat.find?.(room, t.id);
     if (there?.message === t.post.message) hold(e, root, t.id); else { of(t.id).gone = t.post.message; soon(); }
   }
-  /** Orders that a crash cut off. Nobody knows how far they came, so they aren't done again, but whoever gave them hears of it, once. */
+  /**
+   * Orders that a crash cut off. Nobody knows how far they came, so they aren't done again, but whoever gave them hears of it, once: in the task's thread, or else where they
+   * wrote it. What belongs to no project is for whichever comes first. After a day nobody waits for that any more.
+   */
   async function owned(root, room) {
     for (const [id, b] of cutOff) {
-      const row = inCache(b.task);
-      if (b.room !== room && row?.root !== root) continue;
-      const thread = b.thread ?? row?.task.post?.thread ?? (b.mention ? b.room : null);
-      if (thread) try { await chat.say({ chat: chat.chat, server: chat.server, room, thread, message: thread }, said(`${plain(b.name, 40)}: I was interrupted. Look at the task, and ask again if it isn't done.`), { nonce: code([id, "cut"]) }); } catch (e) { if (["down", "busy"].includes(e.code)) throw e; }
+      const row = inCache(b.task), whose = row?.root ?? rooms().find(([, p]) => p.room === b.room)?.[0];
+      if (whose ? whose !== root : b.task && rooms().some(([r]) => !cache.has(r))) continue;
+      const place = row?.task.post && !b.thread ? row.task.post : { room: b.room ?? room, thread: b.thread ?? b.room };
+      if (place.thread && now() - (b.at ?? started) < 24 * HOUR) try {
+        await chat.say({ chat: chat.chat, server: chat.server, room: place.room, thread: place.thread, message: place.thread }, said(`${plain(b.name, 40)}: I was interrupted. Look at the task, and ask again if it isn't done.`), { nonce: code([id, "cut"]) });
+      } catch (e) { if (["down", "busy"].includes(e.code)) throw e; } // else there is no way to tell them
       cutOff.delete(id); delete memory.begun[id]; save();
     }
   }
@@ -280,23 +292,25 @@ export async function startBot({ entry, projects, chat, tasks: { refs, handin, w
         if (t.state === "handed" && t.by.id === who.id && m.check?.commit !== t.result.commit && handin.trusts(t)) check(root, t);
       }
       const away = () => closed || !up || now() < rest;
-      if (r && (r.chat !== chat.chat || r.server !== chat.server)) { trouble.set(root, elsewhere(r)); continue; }
+      if (r && (r.chat !== chat.chat || r.server !== chat.server)) { trouble.set(root, elsewhere(r)); settled(root, true); continue; }
       if (r?.room) { live.set(root, r.room); p = { ...p, room: r.room }; } // somebody may have made a new one
       if (away() || waiting(root)) continue;
       stuck.delete(root);
-      if (doubt.has(root)) {
+      // A deleted room says nothing by itself, and without news nobody would notice.
+      if (doubt.has(root) || (chat.roomThere && now() - (looked.get(root) ?? 0) >= LOOK)) {
+        const knew = memory.rooms[root] === p.room || now_(projects)[root]?.room === p.room ? p.room : null;
         try {
-          if (!await chat.roomThere(p.room)) { const made = await ensureRoom(root, who, chat, { refs, serverName: r?.serverName, patience: 0, now }); live.set(root, made.room); p = { ...p, room: made.room }; }
-          doubt.delete(root);
+          if (!await chat.roomThere(p.room, { knew: !!knew })) { const made = await ensureRoom(root, who, chat, { refs, knew, serverName: r?.serverName, patience: 0, now }); live.set(root, made.room); p = { ...p, room: made.room }; }
+          doubt.delete(root); looked.set(root, now()); memory.rooms[root] = p.room;
         } catch (e) { hold(e, root, root); continue; }
       }
+      if (cutOff.size) try { await owned(root, p.room); } catch (e) { hold(e, root, root); continue; }
       // First what people asked for while we were off, then everything as it is after that.
       if (!caught.has(root) && !waiting(`missed ${root}`)) {
         const day = iso(now() - 24 * HOUR);
         caught.add(root);
         for (const { task: t } of rows) delete of(t.id).gone; // it may be there again
         try {
-          await owned(root, p.room);
           const threads = rows.filter(({ task: t }) => t.post?.room === p.room && (!over(t) || (t.log.at(-1)?.at ?? t.at) > day)).map((x) => x.task.post.thread);
           const lost = again.splice(0); // the line was up, but these didn't come through: so everything of the last day, as what was done already is known
           try {
@@ -319,6 +333,7 @@ export async function startBot({ entry, projects, chat, tasks: { refs, handin, w
           try { if (e.code === "gone") await whatIsGone(e, root, p.room, row.task); else hold(e, root, e.making && e.code === "refused" ? `new ${p.room}` : id); } catch (x) { hold(x, root, id); }
         }
       }
+      if (!away() && !waiting(root) && !doubt.has(root)) settled(root);
     }
     save();
   }
@@ -427,10 +442,11 @@ export async function startBot({ entry, projects, chat, tasks: { refs, handin, w
     async check({ root, e, who }) {
       const { task: t } = await find(root, e);
       merged(t, who, { commit: commitOf(t, e) }, now()); // only the poster, only the work that was shown
+      if (!e.extra && !handin.trusts(t)) throw new Error("Checking runs this work on your computer, so look at it first and then press Check it in its post."); // typed words don't say which work was meant
       handin.trust(t); // the very work whose button this was
       delete of(t.id).check; delete of(t.id).tries;
       check(root, t);
-      return "It is being checked now. The task shows how it went. The next work that is signed by the same MnM is checked without asking you.";
+      return "It is being checked now. The task shows how it went. Your yes is for this work alone.";
     },
     async approve({ root, e, who }) {
       const { task: t } = await find(root, e), commit = commitOf(t, { extra: e.extra ?? "" }), c = of(t.id).check;
@@ -484,7 +500,7 @@ export async function startBot({ entry, projects, chat, tasks: { refs, handin, w
     doing.set(key, true);
     // "gone": whoever pressed this was told already that it failed, or another computer with the same bot answered. Doing it now, unseen, would be wrong or twice.
     if (!isMention(e)) try { await chat.respond(e, { wait: true }); } catch (x) { if (x.code === "gone") { doing.delete(key); return; } }
-    if (!looks) { memory.begun[e.id] = { room: e.room, thread: e.thread ?? null, task: e.task || guess(e).id, name: e.user.name, mention: isMention(e) }; save(); }
+    if (!looks) { memory.begun[e.id] = { at: now(), room: e.room, thread: e.thread ?? null, task: e.task || guess(e).id, name: e.user.name, mention: isMention(e) }; save(); }
     let out, ok = true, root;
     try { root = rootFor(e); out = await acts[e.action]({ root, e, owner, who: await refs.me() }); } catch (x) { ok = false; out = sentence(x, root); }
     if (ok && !looks && e.kind !== "press") doing.set(key, now() + MIN); else doing.delete(key);
@@ -495,7 +511,7 @@ export async function startBot({ entry, projects, chat, tasks: { refs, handin, w
   }
 
   const loop = () => { if (closed) return; timer = setTimeout(() => tick().then(loop), every); timer.unref?.(); };
-  try { close = await chat.connect({ event: handle, again(x) { again.push(x); caught.clear(); soon(); }, state(s, why) { const was = up; up = s === "up"; refused = s === "refused" ? sentence(new Error(why ?? "")) : ""; if (up && !was) { rest = 0; caught.clear(); soon(); } } }); } catch { up = false; }
+  try { close = await chat.connect({ event: handle, again(x) { again.push(x); caught.clear(); soon(); }, state(s, why) { const was = up; up = s === "up"; refused = s === "refused" ? sentence(new Error(why ?? "")) : ""; if (up && !was) { rest = 0; caught.clear(); looked.clear(); soon(); } } }); } catch { up = false; }
   loop();
   return {
     tick, handle,

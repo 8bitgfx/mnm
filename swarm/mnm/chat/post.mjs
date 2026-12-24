@@ -23,7 +23,7 @@ const DEAD = { "*": "∗", "`": "'", "~": "∼", "|": "ǀ", "<": "‹", ">": "�
 export const plain = (text, n = 300) => cut(String(text ?? "").replace(/\s+/g, " ").trim()
   .replace(/[*`~|<>@\\]/g, (c) => DEAD[c]).replace(/(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, "ˍ").replace(/\]\(/g, "] (").replace(/^(#|-#|- |\+ |\d+\. )/, "\u2060$1"), n);
 const day = (at) => `${new Date(at).toLocaleString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} UTC`;
-const START = 12; // of a commit, on a button
+const START = 40; // of a commit, on a button: all of it, so that nobody can make another one that starts alike
 const over = (t) => t.state === "merged" || t.state === "stopped";
 const button = (t) => (label, action, extra = "", style) => ({ label, action, task: t.id, extra, ...(style && { style }) });
 
@@ -141,7 +141,7 @@ task <title>: post a new one
 status <code>: more about one task
 take, stop, ask, answer, approve <code>: do that with a task
 The code is at the end of each task's title. In a task's own thread you can leave it out.
-In a task's thread a message that names this bot does the same, also while its computer is off: it is done when that is back, within a day.
+In a task's thread a message that names this bot does the same, also while its computer is off: it is done when that is back, within a day. An edited message doesn't count: write a new one.
 MnM reads no other messages.`;
 
 // ---- forms

@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import { cut, decode, encode, plain } from "./post.mjs";
 
 const API = "https://discord.com/api/v10", AGENT = "DiscordBot (https://github.com/8bitgfx/mnm, 1)";
-const FORUM = 15, THREADS = [10, 11, 12], PRIVATE = 64, NO_PREVIEWS = 4, SILENT = 4096, WEEK = 10080, DAY = 86400000;
+const FORUM = 15, TEXT = 0, HAS_THREAD = 32, THREADS = [10, 11, 12], PRIVATE = 64, NO_PREVIEWS = 4, SILENT = 4096, WEEK = 10080, DAY = 86400000;
 const WORDS = { open: "Open", taken: "Taken", handed: "Handed in", merged: "Merged", stopped: "Stopped" };
 const over = (state) => state === "merged" || state === "stopped";
 
@@ -12,6 +12,7 @@ export const PERMISSIONS = {
   "View Channels": 1n << 10n, "Send Messages": 1n << 11n, // in a forum this makes posts
   "Send Messages in Threads": 1n << 38n, "Manage Threads": 1n << 34n, // tags, and putting finished posts away
   "Read Message History": 1n << 16n, // mentions from while this computer was off, and answering them
+  "Create Public Threads": 1n << 35n, // only where there are no forums: a forum doesn't ask for it
   "Manage Channels": 1n << 4n,
 };
 export const permissions = String(Object.values(PERMISSIONS).reduce((a, b) => a | b));
@@ -39,12 +40,14 @@ const id = (v) => (/^\d{1,20}$/.test(v) ? String(v) : (() => { throw oops("gone"
 
 /** One interaction as our event, or null when it isn't ours. `raw` answers it: it holds a secret for 15 minutes, so it is never logged. */
 export function toEvent(p) {
-  const d = p?.data, who = p?.member?.user ?? p?.user, c = p?.channel, thread = THREADS.includes(c?.type) ? c.id : null;
+  const d = p?.data, who = p?.member?.user ?? p?.user, c = p?.channel, inside = THREADS.includes(c?.type) ? c : null;
+  // Without a forum the first message of a task is in the channel, and its thread has the same id.
+  const thread = inside?.id ?? (p?.message && (p.message.thread || (p.message.flags ?? 0) & HAS_THREAD) ? p.message.id : null);
   if (!p?.guild_id || !who?.id || !d || ![2, 3, 5].includes(p.type)) return null;
   const event = {
-    id: p.id, kind: "press", chat: "discord", server: p.guild_id, room: (thread && c.parent_id) || p.channel_id || c?.id, thread, message: p.message?.id ?? null,
+    id: p.id, kind: "press", chat: "discord", server: p.guild_id, room: inside?.parent_id || p.channel_id || c?.id, thread, message: p.message?.id ?? null,
     user: { id: who.id, name: oneLine(p.member?.nick || who.global_name || who.username, 80) }, bot: who.bot === true,
-    action: "", task: "", extra: "", fields: {}, text: "", title: thread ? oneLine(c.name, 100) : "", raw: { id: p.id, token: p.token, app: p.application_id },
+    action: "", task: "", extra: "", fields: {}, text: "", title: oneLine((inside ?? p.message?.thread)?.name, 100), raw: { id: p.id, token: p.token, app: p.application_id },
   };
   if (p.type === 2 && d.type === 3) {
     if (d.name !== SHORTCUT) return null;
@@ -117,8 +120,8 @@ export function replyBody(event, reply) {
 
 const slug = (s) => oneLine(s, 100).toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, "") || "mnm";
 const MARK = /(?<![\w.-])mnm:[\w.-]+/;
-// Discord's numbers: no such channel, no way into it, not allowed there, "this thread is put away", and locked.
-const NO_CHANNEL = 10003, NO_ACCESS = 50001, NO_PERMISSION = 50013, ARCHIVED = 50083, LOCKED = 160005;
+// Discord's numbers: no such channel, no way into it, not allowed there, "this thread is put away", locked, a message that has its thread already, and not for this kind of channel.
+const NO_CHANNEL = 10003, NO_ACCESS = 50001, NO_PERMISSION = 50013, ARCHIVED = 50083, LOCKED = 160005, HAS_ONE = 160004, WRONG_TYPE = 50024;
 /** The smallest id a message of that time can have. */
 const idAt = (ms) => BigInt(Math.max(0, Math.floor(ms) - 1420070400000)) << 22n;
 const tagOf = (tags, state) => tags.find((t) => t.name.trim().toLowerCase() === WORDS[state]?.toLowerCase())?.id;
@@ -207,7 +210,7 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
     return oops("bad", `Discord didn't take it: ${cut(why, 200)}`, more);
   }
 
-  /** Whether a forum is there. False only when Discord says that it doesn't exist; not seeing it, or not reaching Discord, throws. */
+  /** Whether a room is there. False only when Discord says that it doesn't exist; not seeing it, or not reaching Discord, throws. */
   async function roomThere(room) {
     try { await call("GET", `/channels/${id(room)}`); return true; } catch (e) { if (e.at === NO_CHANNEL) return false; throw e; }
   }
@@ -220,51 +223,76 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
     }
   }
   const link = (server, room) => `https://discord.com/channels/${server}/${room}`;
-  const tagsOf = async (room, fresh) => { if (fresh || !rooms.has(room)) rooms.set(room, (await call("GET", `/channels/${room}`)).available_tags ?? []); return rooms.get(room); };
+  /** What a room is, asked of Discord itself: a forum with its tags, or (`text`) a normal channel, where each task is a message with a thread. */
+  const keepRoom = (c) => { const r = { text: c.type === TEXT, tags: c.available_tags ?? [], server: c.guild_id }; rooms.set(c.id, r); return r; };
+  const roomOf = async (room, fresh) => (!fresh && rooms.get(room)) || keepRoom(await call("GET", `/channels/${id(room)}`));
+  const tagsOf = async (room, fresh) => (await roomOf(room, fresh)).tags;
+  const isFirst = (ref) => ref.message === ref.thread;
+  /** The channel a message is in. */
+  const holderOf = async (ref) => id(isFirst(ref) && (await roomOf(ref.room)).text ? ref.room : ref.thread);
   const myself = async () => (self ??= await call("GET", "/users/@me"));
 
   /**
    * The forum of a project. Found again by the mnm:<marker> in its topic; without `marker` it is the one in `topic`, else made from the name. Tags that are missing are added, the
-   * user's stay. A forum made by hand, with the same name, is taken when the bot can't make one. `note`: what doesn't work as well as it could.
+   * user's stay. One made by hand, with the same name, is taken when the bot can't make one. Forums are for Community servers and a few others; any other server gets a normal channel. `note`: what doesn't work as well as it could.
    */
   async function makeRoom(server, { name, topic = "", marker }) {
     server = id(server); name = slug(name);
     const mark = marker ? `mnm:${marker}` : topic.match(MARK)?.[0] ?? `mnm:${name}`.slice(0, 80), signed = (text) => `${cut(text.replace(mark, "").trim(), 900)}\n${mark}`.trim();
     const tag = (state) => ({ name: WORDS[state], moderated: true }); // moderated: nobody sets "Merged" by hand
-    const forums = (await call("GET", `/guilds/${server}/channels`)).filter((c) => c.type === FORUM);
+    const made = { name, topic: signed(topic) }, forums = (await call("GET", `/guilds/${server}/channels`)).filter((c) => c.type === FORUM || c.type === TEXT).sort((a, b) => b.type - a.type);
     let c = forums.find((x) => x.topic?.match(MARK)?.[0] === mark), note;
     if (!c) {
-      try { c = await call("POST", `/guilds/${server}/channels`, { name, type: FORUM, topic: signed(topic), available_tags: Object.keys(WORDS).map(tag) }); } catch (e) {
+      try { c = await call("POST", `/guilds/${server}/channels`, { ...made, type: FORUM, available_tags: Object.keys(WORDS).map(tag) }); } catch (no) {
+        let e = no;
         if (e.code !== "refused" && e.code !== "bad") throw e;
         c = forums.find((x) => slug(x.name) === name && !MARK.test(x.topic ?? ""));
-        if (!c && e.code === "refused") throw oops("refused", `MnM's bot may not make channels in this server. Give its role "Manage Channels", or make a forum channel named "${name}" yourself that the bot can see. Then try again.`, { at: e.at });
-        if (!c) throw oops("refused", `This server didn't let MnM make a forum channel. That may need Community: switch it on under Server Settings, Enable Community, or make a forum channel named "${name}" yourself. Then try again. (${e.message})`, { at: e.at });
+        // Which words Discord has for "no forums here" isn't written anywhere. So a normal channel is just tried where forums aren't promised; without the permission that is refused as well.
+        if (!c && e.status !== 401 && (e.at === WRONG_TYPE || await noForums(server))) try { c = await call("POST", `/guilds/${server}/channels`, { ...made, type: TEXT }); } catch (x) { if (x.code !== "refused" && x.code !== "bad") throw x; e = x; }
+        if (!c && (e.status === 401 || e.at === NO_ACCESS)) throw e;
+        if (!c && e.code === "refused") throw oops("refused", `MnM's bot may not make channels in this server. Give its role "Manage Channels", or make a forum channel named "${name}" yourself that the bot can see (a text channel where there are no forums). Then try again.`, { at: e.at });
+        if (!c) throw oops("refused", `This server didn't let MnM make a channel. Make a forum channel named "${name}" yourself (a text channel where there are no forums). Then try again. (${e.message})`, { at: e.at });
       }
     }
-    const tags = c.available_tags ?? [], missing = Object.keys(WORDS).filter((s) => !tagOf(tags, s)).slice(0, Math.max(0, 20 - tags.length));
+    const text = c.type === TEXT, tags = c.available_tags ?? [], missing = text ? [] : Object.keys(WORDS).filter((s) => !tagOf(tags, s)).slice(0, Math.max(0, 20 - tags.length));
     const unsigned = c.topic?.match(MARK)?.[0] !== mark;
     if (missing.length || unsigned) {
-      try { c = await call("PATCH", `/channels/${c.id}`, { available_tags: [...tags, ...missing.map(tag)], ...(unsigned && { topic: signed(c.topic ?? "") }) }); } catch (e) {
+      try { c = await call("PATCH", `/channels/${c.id}`, { ...(!text && { available_tags: [...tags, ...missing.map(tag)] }), ...(unsigned && { topic: signed(c.topic ?? "") }) }); } catch (e) {
         if (e.code !== "refused") throw e;
         note = `The posts have no tags for their state, because MnM's bot lacks "Manage Channels" in #${c.name}. The state is still written in each post.`;
       }
     }
-    rooms.set(c.id, c.available_tags ?? []);
+    if (text) note = "This server has no forums, so tasks are threads in a normal channel.";
+    keepRoom(c);
     const has = BigInt((await call("GET", `/channels/${c.id}/permissions/member/${(await myself()).id}`))?.permissions ?? 0);
-    const lacks = Object.entries(PERMISSIONS).filter(([k, bit]) => k !== "Manage Channels" && !(has & bit) && !(has & 8n)).map(([k]) => `"${k}"`); // 8: administrator
+    const lacks = Object.entries(PERMISSIONS).filter(([k, bit]) => k !== "Manage Channels" && (text || k !== "Create Public Threads") && !(has & bit) && !(has & 8n)).map(([k]) => `"${k}"`); // 8: administrator
     if (lacks.length) throw oops("refused", `MnM's bot may not do enough in #${c.name}. In that channel's settings, under Permissions, give the bot's role ${lacks.join(" and ")}. Then try again.`);
     return { room: c.id, url: link(server, c.id), ...(note && { note }) };
   }
 
-  /** A post is a thread, and its first message has the thread's own id. */
+  /** Whether the server isn't a Community, so that it probably has no forums. */
+  const noForums = async (server) => { const s = (await call("GET", "/users/@me/guilds")).find((x) => x.id === server); return !!s?.features && !s.features.includes("COMMUNITY"); };
+
+  /** Starts the thread of a message in a normal channel. Null when it had one that is gone. */
+  async function start(room, message, title) {
+    try { await call("POST", `/channels/${room}/messages/${message}/threads`, { name: oneLine(title, 100) || "Task", auto_archive_duration: WEEK }, { again: true }); } catch (e) {
+      if (e.at !== HAS_ONE || !await call("GET", `/channels/${message}`).catch(gone)) { if (e.at === HAS_ONE) return null; throw e; }
+    }
+    return { chat: "discord", server: (await roomOf(room)).server, room, thread: message, message };
+  }
+  /** A post is a thread, and its first message has the thread's own id: in a forum it is in the thread, in a normal channel the thread hangs on it. */
   const post = (room, msg, { by } = {}) => inRoom(room, true, async () => {
     room = id(room);
-    const send = async (tags) => {
+    if ((await roomOf(room)).text) {
+      const m = await send(room, { ...body(msg, { by, title: true }), flags: NO_PREVIEWS, nonce: crypto.randomBytes(12).toString("hex") });
+      return start(room, m.id, msg.title); // ended before this, find() does it
+    }
+    const open = async (tags) => {
       const tag = tagOf(tags, msg.state);
       return call("POST", `/channels/${room}/threads`, { name: oneLine(msg.title, 100) || "Task", auto_archive_duration: WEEK, ...(tag && { applied_tags: [tag] }), message: { ...body(msg, { by }), flags: NO_PREVIEWS } });
     };
     let t;
-    try { t = await send(await tagsOf(room)); } catch (e) { if (e.code !== "bad") throw e; t = await send(await tagsOf(room, true)); } // somebody changed the tags meanwhile
+    try { t = await open(await tagsOf(room)); } catch (e) { if (e.code !== "bad") throw e; t = await open(await tagsOf(room, true)); } // somebody changed the tags meanwhile
     return { chat: "discord", server: t.guild_id, room, thread: t.id, message: t.message?.id ?? t.id };
   });
 
@@ -291,15 +319,16 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
 
   const edit = (ref, msg, { by } = {}) => inRoom(ref.room, false, () => twice(async () => {
     const t = await mark(ref, msg.state);
-    await call("PATCH", `${t.at}/messages/${id(ref.message)}`, body(msg, { by }));
+    const holder = await holderOf(ref);
+    await call("PATCH", `/channels/${holder}/messages/${id(ref.message)}`, body(msg, { by, title: holder !== ref.thread }));
     // The name has a limit of its own that can last ten minutes. It is worth less than the rest.
     const name = oneLine(msg.title, 100);
     if (name && ref.message === ref.thread && name !== t.name) await call("PATCH", t.at, { name }).catch(() => {});
     if (msg.state ? over(msg.state) : t.away) await putAway(t.at);
     return ref;
   }));
-  /** Only the state, on a post of whichever bot. */
-  const tag = (ref, state) => inRoom(ref.room, false, () => twice(async () => { const t = await mark(ref, state); if (over(state)) await putAway(t.at); }));
+  /** Only the state, on a post of whichever bot. A normal channel has no tags: there the state is in the text of the post. */
+  const tag = (ref, state) => inRoom(ref.room, false, () => twice(async () => { if ((await roomOf(ref.room)).text) return; const t = await mark(ref, state); if (over(state)) await putAway(t.at); }));
 
   /** Our own message with this nonce, when it is among the last 500 of the thread. */
   async function sent(thread, nonce) {
@@ -325,12 +354,15 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
     return { chat: "discord", server: ref.server, room: ref.room, thread: ref.thread, message: m.id };
   });
   /** Takes one of our own messages away. Fine when it is gone already. */
-  const remove = (ref) => inRoom(ref.room, false, async () => { await call("DELETE", `/channels/${id(ref.thread)}/messages/${id(ref.message)}`).catch(gone); });
+  const remove = (ref) => inRoom(ref.room, false, async () => { await call("DELETE", `/channels/${await holderOf(ref)}/messages/${id(ref.message)}`).catch(gone); });
 
   const active = async (server, room) => (await call("GET", `/guilds/${id(server)}/threads/active`)).threads.filter((t) => t.parent_id === room);
-  /** The post whose title ends in "(taskId)", also when it was put away, or null. The oldest one when there are several, so that everybody means the same. A person's post is none. */
+  /**
+   * The post whose title ends in "(taskId)", also when it was put away, or null. The oldest one when there are several, so that everybody means the same. A person's post is none.
+   * In a normal channel MnM may have ended between the message and its thread: then the thread is started now.
+   */
   const find = (server, room, task) => inRoom(room, true, async () => {
-    const all = await active(server, id(room));
+    const all = await active(server, id(room)), { text } = await roomOf(room);
     for (let before = "", page = 0; page < 5; page++) {
       const old = await call("GET", `/channels/${room}/threads/archived/public?limit=100${before && `&before=${encodeURIComponent(before)}`}`);
       all.push(...old.threads);
@@ -338,8 +370,18 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
       if (!old.has_more || !before) break;
     }
     for (const t of all.filter((x) => x.name.trimEnd().endsWith(`(${task})`)).sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))) {
-      const m = await call("GET", `/channels/${t.id}/messages/${t.id}`).catch(gone);
+      const m = await call("GET", `/channels/${text ? room : t.id}/messages/${t.id}`).catch(gone);
       if (m?.author?.bot) return { chat: "discord", server, room, thread: t.id, message: m.id };
+    }
+    for (let page = 0, before = ""; text && page < 5; page++) {
+      const me = (await myself()).id, got = await call("GET", `/channels/${room}/messages?limit=100${before && `&before=${before}`}`);
+      for (const m of got) {
+        const title = m.content?.match(/^\*\*(.+)\*\*(\n|$)/)?.[1];
+        const ref = m.author?.id === me && !m.thread && title?.endsWith(`(${task})`) && await start(room, m.id, title);
+        if (ref) return ref;
+      }
+      if (got.length < 100) break;
+      before = got.at(-1).id;
     }
     return null;
   });

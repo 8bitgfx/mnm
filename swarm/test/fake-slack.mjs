@@ -48,7 +48,7 @@ export async function fakeSlack({ team = "T0TEAM", late = 3000 } = {}) {
   }
   const install = (a) => { a.scopes = a.manifest.oauth_config.scopes.bot; a.botToken = key(`xoxb-${id("K")}-secret`); a.installed = ++n; return a; };
   const member = (c, a) => c.members.has(a.user);
-  const channel = (room, a, inside = true) => { const c = channels.find((x) => x.id === room) ?? no("channel_not_found"); if (inside && !member(c, a)) no("not_in_channel"); if (inside && c.archived) no("is_archived"); return c; };
+  const channel = (room, a, inside = true) => { const c = channels.find((x) => x.id === room) ?? no("channel_not_found"); if (c.private && (!inside || !member(c, a))) no("channel_not_found"); if (inside && !member(c, a)) no("not_in_channel"); if (inside && c.archived) no("is_archived"); return c; };
   const message = (c, ts) => c.messages.find((m) => m.ts === ts) ?? no("message_not_found");
   const seenBy = (m, all) => { const { metadata, ...rest } = m; const kids = m.thread_ts === m.ts || !m.thread_ts ? m.kids ?? [] : []; delete rest.kids; return { ...rest, ...(all && metadata && { metadata }), ...(kids.length && { thread_ts: m.ts, reply_count: kids.length, latest_reply: kids.at(-1) }) }; };
   const page = (list, a, most = 1000) => { const from = a.cursor ? Number(a.cursor) : 0, size = Math.min(Number(a.limit ?? 100), most); return { list: list.slice(from, from + size), response_metadata: { next_cursor: from + size < list.length ? String(from + size) : "" } }; };
@@ -97,7 +97,7 @@ export async function fakeSlack({ team = "T0TEAM", late = 3000 } = {}) {
       channels.push(c);
       return { channel: show(c, a) };
     },
-    "conversations.list"(p, a) { if (Number(p.limit) >= 1000) no("invalid_limit"); const r = page(channels.filter((c) => !(p.exclude_archived === "true" && c.archived)), p); return { channels: r.list.map((c) => show(c, a)), response_metadata: r.response_metadata }; },
+    "conversations.list"(p, a) { if (Number(p.limit) >= 1000) no("invalid_limit"); const r = page(channels.filter((c) => !c.private && !(p.exclude_archived === "true" && c.archived)), p); return { channels: r.list.map((c) => show(c, a)), response_metadata: r.response_metadata }; },
     "conversations.info": (p, a) => ({ channel: show(channel(p.channel, a, false), a) }),
     "conversations.join"(p, a) { const c = channel(p.channel, a, false); if (c.archived) no("is_archived"); if (!member(c, a)) { c.members.add(a.user); write(c, { type: "message", subtype: "channel_join", user: a.user, text: `<@${a.user}> has joined the channel`, ts: stamp() }); } return { channel: show(c, a) }; },
     "conversations.invite"(p, a) { const c = channel(p.channel, a); for (const u of p.users.split(",")) { if (c.members.has(u)) no("already_in_channel"); if (!people.has(u)) no("user_not_found"); c.members.add(u); } return { channel: show(c, a) }; },

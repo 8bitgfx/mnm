@@ -22,14 +22,14 @@ const MIN = 60000, HOUR = 60 * MIN;
 const QUIET = 15 * MIN; // a run that writes nothing for so long may have ended with T3 Code
 const SILENT = 4 * HOUR; // no single step of a run takes so long without a word, unless it said that it waits
 const REST = 20 * MIN; // after a run its last steps still use the folder
-const PATIENCE = 2 * HOUR; // for finished work that the remote doesn't take
+const PATIENCE = 2 * HOUR; // for finished work that the remote doesn't take, and for a T3 Code that is closed
 
-// ---- one file for each claim that a run of ours works on: { key, id, n, root, dir, ttl, input, tried, run, t3Id, asked, told, still, refused, end, over }
+// ---- one file for each claim that a run of ours works on: { key, id, n, root, dir, at, ttl, input, tried, run, t3Id, asked, told, still, away, refused, end, over }
 // `root` is the project's main folder: the worktree it was taken from may be gone tomorrow. `tried`: T3 Code was asked to start it.
 // `end`: { cancel, release }, what is still to do: both are why, and are taken out once it worked.
 
 const folder = () => own("work"), fileOf = (key) => path.join(folder(), `${key}.json`);
-export const records = () => { let all = []; try { all = fs.readdirSync(folder()).filter((f) => f.endsWith(".json")); } catch {} return all.map((f) => readJson(path.join(folder(), f))).filter((r) => r?.key && r.id && r.root && r.dir); };
+export const records = () => { let all = []; try { all = fs.readdirSync(folder()).filter((f) => f.endsWith(".json")); } catch {} return all.map((f) => readJson(path.join(folder(), f))).filter((r) => r?.key && r.id && r.root && r.dir).sort((a, b) => a.n - b.n); };
 const keep = (rec) => save(fileOf(rec.key), rec);
 const going = (id) => records().filter((r) => r.id === id && !r.over).at(-1);
 /** The run that works on this task here, or "". */
@@ -80,13 +80,14 @@ async function fetchStart(root, t) {
 
 /** T3 Code may have started it, though no answer came. The same key again gives the same run, so nothing is given back before that is known. */
 const unclear = (e) => e.late || /did not say which run|timed? ?out|ETIMEDOUT|ECONNRESET|socket hang up/i.test(e.message);
-/** False when it isn't known yet whether it started. Throws when T3 Code said no. */
+/** False when it isn't known yet whether it started. Throws when T3 Code said no at the first try. After a try that nobody knows the end of, a no says only something about this moment: just a run's id settles it. */
 async function start(rec, t3) {
+  const before = rec.tried;
   rec.tried = true; keep(rec);
   try {
     const { id, run } = await launch(rec.input, { t3, key: rec.name });
     Object.assign(rec, { run, t3Id: id, began: Date.now() });
-  } catch (e) { if (unclear(e)) return false; throw e; }
+  } catch (e) { if (before || unclear(e)) return false; rec.tried = false; keep(rec); throw e; }
   keep(rec);
   return true;
 }
@@ -108,7 +109,7 @@ export async function give(root, id, { agreed, why = "", ttl = TTL, t3 = t3Async
     const t = await change(root, id, (now, since) => {
       const x = take(now, who, { ttl, why: why || "MnM's team works on it", agreed: agreed || spec(seen), since }), key = `${id}-${x.claim.n}`, dir = path.join(home(), "trees", `task-${key}`);
       if (rec && rec.key !== key) fs.rmSync(fileOf(rec.key), { force: true });
-      rec = { key, id, n: x.claim.n, root, dir, ttl, name: `mnm-task-${key}-${who.id}`, asked: {}, told: [], input: { project: dir, goal: `${x.title}${x.goal ? `\n\n${x.goal}` : ""}`, options: { mode: "build" }, from: "agent", notes: notesFor(x) } };
+      rec = { key, id, n: x.claim.n, root, dir, at: x.start, ttl, name: `mnm-task-${key}-${who.id}`, asked: {}, told: [], input: { project: dir, goal: `${x.title}${x.goal ? `\n\n${x.goal}` : ""}`, options: { mode: "build" }, from: "agent", notes: notesFor(x) } };
       keep(rec);
       return x;
     }).catch((e) => { if (rec && e.code !== "down") fs.rmSync(fileOf(rec.key), { force: true }); throw e; });
@@ -134,7 +135,7 @@ async function rowOf(rec, t3) {
 }
 /** True once the run surely doesn't go on. */
 async function cancelled(rec, why, t3) {
-  if (!rec.run && rec.tried) { try { if (!await start(rec, t3)) return false; } catch { return true; } } // only now is it known which run that was. It refused: there is none
+  if (!rec.run && rec.tried) { try { await copy(rec, rec.at); } catch { return false; } if (!await start(rec, t3)) return false; } // only now is it known which run that was
   if (!rec.run || look(rec.run).end) return true;
   try { await t3(["workflow", "cancel", rec.t3Id, "--reason", line(why, 200)]); return true; } catch {}
   const row = await rowOf(rec, t3);
@@ -226,7 +227,7 @@ async function questions(rec, t, at) {
 export const quietFor = (was, size, now) => (was?.size === size ? { size, at: now, ms: was.ms + Math.min(Math.max(0, now - was.at), 10 * MIN) } : { size, at: now, ms: 0 });
 /** Why this run won't get anywhere by itself, or "". One that waits for a limit to end or for the user's answer isn't stuck. `row`: from T3 Code, `quiet`: ms without a word. */
 export function stuck({ row, events, open = [], quiet }, now = Date.now()) {
-  if (quiet < QUIET) return "";
+  if (quiet < QUIET || !row) return ""; // T3 Code is closed: nobody can tell
   if (row === "unknown") return "T3 Code doesn't know the run any more.";
   if (OVER.test(row?.status)) return `MnM's run ended before it was finished. ${row.detail ?? ""}`;
   if (row?.status === "paused" && !row.resumesAt && gaveUp(events)) return `MnM's run stands still and couldn't be set going again. ${row.detail ?? ""}`;
@@ -248,7 +249,7 @@ async function step(rec, t3, now) {
   const who = me(), ours = t?.state === "taken" && t.claim.by.id === who.id && t.claim.n === rec.n;
   if (!ours) return end(t?.state === "handed" && t.result.n === rec.n && t.result.by.id === who.id ? {} : { cancel: t?.state === "stopped" ? "The task was stopped by who posted it" : "Somebody else has this task now" });
   if (!rec.run) { // the program ended while it was starting, or T3 Code was too slow. The claim isn't renewed meanwhile
-    try { await copy(rec, t.start); return await start(rec, t3); } catch (e) { return end({ release: couldnt(e, rec.root) }); }
+    try { await copy(rec, t.start); return await start(rec, t3); } catch (e) { if (rec.tried) return false; return end({ release: couldnt(e, rec.root) }); }
   }
   const at = look(rec.run), over = at.end, until = Date.parse(t.claim.until);
   const renewed = async () => { if (until - now < rec.ttl / 2) t = await change(rec.root, rec.id, (x) => renew(x, who, { ttl: rec.ttl, n: rec.n }, Math.max(now, Date.now()))); };
@@ -271,7 +272,12 @@ async function step(rec, t3, now) {
   const last = fs.statSync(runFile(rec.run), { throwIfNoEntry: false }), awake = quietFor(rec.still, last?.size ?? 0, now), quiet = now - (last?.mtimeMs ?? rec.began ?? now);
   if (awake.ms === 0 || awake.at - (rec.still?.at ?? 0) >= MIN) { rec.still = awake; keep(rec); }
   if (quiet > QUIET) {
-    const row = await rowOf(rec, t3), again = look(rec.run); // it may have ended while T3 Code was asked
+    const row = await rowOf(rec, t3);
+    if (!row) { // closed for the evening. That is no silence of the run; after a while the task is free for others, and goes on here if nobody took it
+      rec.away ??= now; rec.still = { size: last?.size ?? 0, at: now, ms: 0 }; keep(rec);
+      if (now - rec.away >= PATIENCE) return false;
+    } else if (rec.away) { delete rec.away; rec.still = awake.ms ? { ...awake, ms: 0 } : awake; awake.ms = 0; keep(rec); }
+    const again = look(rec.run); // it may have ended while T3 Code was asked
     // A paused run and one that is gone are so whether anybody watched or not. Only for silence alone it counts how long that was seen.
     const why = again.end ? "" : stuck({ row, events: again.events, open: again.open, quiet: awake.ms >= SILENT ? awake.ms : Math.min(quiet, SILENT - 1) }, now);
     if (why) return end({ cancel: line(why, 200), release: line(scrub(why, rec.root), 250) });

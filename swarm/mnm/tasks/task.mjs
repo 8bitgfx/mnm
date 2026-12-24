@@ -108,12 +108,14 @@ export function post(me, { id = newId(), title, goal = "", base, onto, files = [
   return parse(JSON.stringify(add(t, me, now, "posted", ""))) ?? no("bad", "This task can't be written down: its starting commit or branch isn't usable.");
 }
 
+/** How long the claim still counts, in words: a time of day would need everybody's time zone. */
+const left = (t, now) => { const m = Math.max(1, Math.ceil((Date.parse(t.claim.until) - now) / MIN)); return m > 90 ? `${Math.round(m / 60)} hours` : `${m} minute${m === 1 ? "" : "s"}`; };
 /** `agreed`: the `spec` the person saw when they said yes. */
 export function take(t, me, { ttl, why = "", agreed, since } = {}, now = Date.now()) {
   alive(t);
   if (agreed && agreed !== spec(t)) no("changed", "This task was changed since you looked at it. Read it again.");
   if (t.state === "handed") no("taken", `${t.result.by.name} has finished this task already. It waits for approval.`);
-  if (t.state === "taken" && !expired(t, now, since)) no("taken", t.claim.by.id === me.id ? "You have this task already." : `${t.claim.by.name} already has this task, until ${t.claim.until.slice(0, 16).replace("T", " ")} UTC.`);
+  if (t.state === "taken" && !expired(t, now, since)) no("taken", t.claim.by.id === me.id ? "You have this task already." : `${t.claim.by.name} already has this task, for another ${left(t, now)}.`);
   const late = t.claim, n = t.n + 1;
   return add(t, me, now, "took", late ? `The claim of ${late.by.name} had run out. ${why}` : why, { state: "taken", n, result: null, claim: { n, by: me, at: iso(now), until: iso(now + ttlOf(ttl)), why: line(why, 200) } });
 }

@@ -8,7 +8,7 @@ import { parseJson, readJson, readText } from "../basics/files.mjs";
 import { scrub } from "../basics/scrub.mjs";
 import { exec, fail, linesOf, must, reason, run, within } from "./gitrun.mjs";
 import { asPosted, bring, change, heads, me, own, postedHere, read, remoteOf, save, tipOf } from "./refs.mjs";
-import { sign, signedBy } from "./sign.mjs";
+import { codeOf, myKey, sign, signedBy } from "./sign.mjs";
 import { allows, hand, line, merged, TaskError, workBranch, words } from "./task.mjs";
 
 const LONG = 10 * 60000; // letting work in runs the project's own hooks, and those may run tests
@@ -39,6 +39,14 @@ async function squashed(root, t, from, at) {
   return r.code === 0 ? linesOf(r)[0] : must(root, args, { env: as("MnM", "mnm@localhost") });
 }
 
+/** The files that Git LFS keeps apart go up first: its own hook would do that, and hooks don't run for a work branch. */
+async function bigFiles(root, remote, work) {
+  const uses = await run(root, ["grep", "-q", "-E", "filter=lfs", work, "--", ":(glob)**/.gitattributes"]);
+  if (uses.code !== 0 || (await run(root, ["lfs", "version"])).code !== 0) return;
+  const r = await run(root, ["lfs", "push", "--all", remote, work], { net: true, timeout: LONG }); // without --all it sends nothing for a commit that has no branch
+  if (r.code !== 0) fail(r, `The big files (Git LFS) couldn't be sent to "${remote}", so nothing was handed in`, "refused");
+}
+
 /** Hands work in: pushes it to a branch of its own and says so in the task. `n`: the number of the claim it was done under. */
 export async function done(root, id, { commit = "HEAD", text = "", n } = {}) {
   const who = me(), { task: t } = await read(root, id);
@@ -57,7 +65,9 @@ export async function done(root, id, { commit = "HEAD", text = "", n } = {}) {
   save(madeFile(id), [...made(id), work].slice(-50));
   const branch = workBranch(id, num), old = (await heads(root, head(branch)))[head(branch)] ?? "";
   if (old !== work) {
-    const remote = await remoteOf(root), r = await run(root, ["push", "-q", "--no-verify", "--no-follow-tags", `--force-with-lease=${head(branch)}:${old}`, remote, `${work}:${head(branch)}`], { net: true, timeout: LONG });
+    const remote = await remoteOf(root);
+    await bigFiles(root, remote, work);
+    const r = await run(root, ["push", "-q", "--no-verify", "--no-follow-tags", `--force-with-lease=${head(branch)}:${old}`, remote, `${work}:${head(branch)}`], { net: true, timeout: LONG });
     if (r.code !== 0 && (await heads(root, head(branch)))[head(branch)] !== work) fail(r, `The work couldn't be pushed to "${remote}", so nothing was handed in`, "refused");
   }
   text ||= (await run(root, ["log", "-1", "--format=%s", at])).out.toString("utf8");
@@ -70,20 +80,34 @@ const madeFile = (id) => own("made", `${id}.json`), list = (v) => (Array.isArray
 /** The commits this computer handed in itself. That the entry has our name says nothing: anybody can write it. */
 const made = (id) => list(readJson(madeFile(id)));
 const trustFile = () => own("trusted.json"), once = (t) => `${t.id} ${t.result.n} ${t.result.commit}`;
-/** { keys: whose work is always fine, once: work without a signature that somebody said yes to, only this }. */
-const yeses = () => { const y = readJson(trustFile()); return { keys: list(y?.keys), once: list(y?.once) }; };
-/** May the work of this task be tried without asking? Ours, or signed with a key that the user agreed to. */
-export const trusts = (t) => !!t.result && (made(t.id).includes(t.result.commit) || yeses().once.includes(once(t)) || yeses().keys.includes(signedBy(t) || "none"));
-/** The user agreed to the work of this very task, as they saw it: from now on for all with the same key. Without a good signature it counts for this work alone. */
+/** { keys: [{ key, who }], whose work is always fine; once: single pieces of work that somebody said yes to }. */
+const yeses = () => { const y = readJson(trustFile()); return { keys: Array.isArray(y?.keys) ? y.keys.filter((k) => typeof k?.key === "string" && typeof k.who === "string") : [], once: list(y?.once) }; };
+/** The keys that go with this MnM's id, as far as somebody said so here. Our own is always known. */
+const keysOf = (id) => [...yeses().keys.filter((k) => k.who === id).map((k) => k.key), ...(id === me().id ? [myKey()] : [])];
+/** Is this work under the name of somebody whose key is known here, without being signed with it? */
+export const forged = (t) => { const keys = keysOf(t.result.by.id); return !made(t.id).includes(t.result.commit) && keys.length > 0 && !keys.includes(signedBy(t)); };
+const genuine = (t) => { if (forged(t)) throw new TaskError("forged", `CAREFUL: this work carries the name of ${t.result.by.name}, but not their signature${signedBy(t) ? `: it is signed with another key, ${codeOf(signedBy(t))}` : ""}. Somebody else may have made it, so it isn't run. Ask ${t.result.by.name} before you do anything with it.`); };
+/** May the work of this task be tried without asking? Ours, this very commit agreed to, or signed with a key that the user trusts for good. */
+export const trusts = (t) => !!t.result && !forged(t) && (made(t.id).includes(t.result.commit) || yeses().once.includes(once(t)) || yeses().keys.some((k) => k.who === t.result.by.id && k.key === signedBy(t)));
+/** The user agreed to the work of this very task, as they saw it. The next work needs a new yes: a name proves nothing. */
 export function trust(t) {
-  if (!t.result || trusts(t)) return;
-  const y = yeses(), key = signedBy(t);
-  save(trustFile(), key ? { ...y, keys: [...y.keys, key] } : { ...y, once: [...y.once, once(t)].slice(-200) });
+  genuine(t);
+  if (trusts(t)) return;
+  const y = yeses();
+  save(trustFile(), { ...y, once: [...y.once, once(t)].slice(-200) });
+}
+/** From now on everything signed with this key. Only a person decides that, who compared the key's code. `instead`: in place of the key known so far, for who set up MnM anew. */
+export function trustAlways(t, { instead = false } = {}) {
+  const key = signedBy(t), who = t.result.by.id;
+  if (!key) throw new TaskError("bad", "This work isn't signed, so there is no key to trust.");
+  if (!instead) genuine(t);
+  const y = yeses();
+  save(trustFile(), { ...y, keys: [...y.keys.filter((k) => k.who !== who), { key, who }] });
 }
 
 // ---- trying it
 
-const SECRET = /TOKEN|SECRET|KEY|PASS|CREDENTIAL|_PAT$|_PWD$|_?DSN$|AUTH|COOKIE|DATABASE_URL|^T3CODE_|^MNM_CHAT/i, LOGIN = /:\/\/[^\s/@:]*:[^\s/@]+@/;
+const SECRET = /TOKEN|SECRET|KEY|PASS|CREDENTIAL|_PAT$|_PWD$|_?DSN$|AUTH|COOKIE|DATABASE_URL|^T3CODE_|^MNM_CHAT/i, LOGIN = /:\/\/[^\s/@]+@/;
 /** The environment without what looks like a key. Theirs is other people's code. */
 export const bare = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([k, v]) => !SECRET.test(k) && !LOGIN.test(v) && k !== "NODE_TEST_CONTEXT"));
 const SAY = "MNM CHECKED ";
@@ -130,7 +154,8 @@ async function oddities(root, tip, merge, files) {
 export async function check(root, id) {
   const { task: t } = await read(root, id);
   mayTry(t);
-  if (!trusts(t)) throw new TaskError("unknown", `Checking runs the code of ${t.result.by.name} on this computer. ${signedBy(t) ? "Their work was never checked here before. Agree to that once." : "It isn't signed, so nobody can tell whether it is really theirs. Agree to it only when you know."}`);
+  genuine(t);
+  if (!trusts(t)) throw new TaskError("unknown", `Checking runs the code of ${t.result.by.name} on this computer. ${signedBy(t) ? "Nobody agreed to this work here yet." : "It isn't signed, so nobody can tell whether it is really theirs. Agree to it only when you know."}`);
   const { commit, n } = t.result, at = spots(t), branch = head(workBranch(id, n));
   const there = await heads(root, branch, head(t.onto));
   if (!there[branch]) throw new TaskError("changed", "The branch with the work isn't on the remote any more.");
@@ -207,7 +232,7 @@ async function leftovers() {
 /** A copy at this commit, with all files also where the user's folder shows only some of them (sparse). No hooks: with a hooks folder inside the project, those would be the ones of the work itself. */
 export async function worktree(root, dir, commit) {
   fs.mkdirSync(path.dirname(dir), { recursive: true });
-  const add = () => run(root, ["-c", "core.hooksPath=/dev/null", "-c", "core.sparseCheckout=false", "worktree", "add", "-q", "--detach", dir, commit], { timeout: LONG });
+  const add = () => run(root, ["-c", "core.hooksPath=/dev/null", "-c", "core.sparseCheckout=false", "worktree", "add", "-q", "--detach", dir, commit], { net: true, timeout: LONG });
   let r = await add();
   if (r.code !== 0) { await new Promise((ok) => setTimeout(ok, 500)); r = await add(); } // another one was being made
   if (r.code !== 0) fail(r, "Git couldn't make a copy of the project");

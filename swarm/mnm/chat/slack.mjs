@@ -278,11 +278,20 @@ export function api({ token, owner, fetch, base, patience }) {
   const answer = (event, reply) => { const c = replyBody(event, reply); return c?.hook ? call.hook(c.hook, c.body) : c && inside(c.method, c.args); };
   return {
     whoami, makeRoom, missed,
-    /** Whether the channel still exists; an archived one does. Throws when it can't tell. Slack says the same of a deleted channel and of one that was made private without this bot in it. */
-    roomThere: (room) => call("conversations.info", { channel: room }).then(() => true, (e) => { if (e.slack === "channel_not_found") return false; throw e; }),
+    /**
+     * Whether the channel still exists; an archived one does. Throws when it can't tell: Slack says the same of a deleted channel and of a private one that this bot isn't in.
+     * `knew`: this bot was in it before, so it is no channel that was private all along. Private with the bot in it: it may write there, only not look, and taking away a message that never was shows that.
+     */
+    roomThere: (room, { knew = false } = {}) => call("conversations.info", { channel: room }).then(() => true, async (e) => {
+      if (e.slack !== "channel_not_found") throw e;
+      try { await call("chat.delete", { channel: room, ts: "1.000001" }); return true; } catch (x) { if (x.slack === "message_not_found") return true; if (x.slack !== "channel_not_found") throw x; }
+      if (knew) return false;
+      throw Object.assign(fail("refused", "This project's channel is deleted or private. Ask somebody in it to add this app, or move the tasks with --move.", e.slack), { room: true, unclear: true });
+    }),
     post: (room, msg) => put(room, undefined, msg),
     /** `nonce`: the same one is the same message. Slack doesn't promise that, so the message carries it unseen and the thread is looked through first: one MnM never says it twice, two at the same moment could. */
     async say(ref, msg, { nonce } = {}) {
+      if (ref.thread === ref.room) return put(ref.room, undefined, msg); // in the channel itself, where no thread can be looked through
       if (!nonce) return put(ref.room, ref.thread, msg);
       const { bot } = await whoami(), key = String(nonce).slice(0, 100);
       const ts = await pages("conversations.replies", { channel: ref.room, ts: ref.thread, include_all_metadata: true }, (r) => r.messages.find((m) => m.user === bot.id && m.metadata?.event_payload?.nonce === key)?.ts);

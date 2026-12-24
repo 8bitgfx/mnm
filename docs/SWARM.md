@@ -472,13 +472,13 @@ In the panel: Settings > **Work with others** > Connect. Or `mnm swarm chat setu
 
 | | Steps by hand | They are |
 | :--- | :--- | :--- |
-| Discord | **5** | Name the bot and create it. Reset Token on its page Bot. Copy it. Paste it in MnM. Click Authorize for your server |
+| Discord | **5** | Name the bot and create it. Reset Token on its page Bot; Discord may ask for your password or a 2FA code. Copy it. Paste it in MnM. Click Authorize for your server |
 | Discord, joining a project that is there already | **5** | The same, with the right server filled in |
 | Discord, when you may not add bots | **5, and 1 by somebody else** | Instead of Authorize you send the link MnM shows to whoever runs the server |
 | Slack | **5** | Generate an app configuration token. Pick the workspace. Copy the token. Paste it in MnM. Click Allow. An admin may have to agree first. If Slack doesn't lead back to MnM, the card has a field for the bot's token and your member ID: two more copies |
 | The next project in the same place | **0** | Connect does it all |
 
-MnM does the rest: the forum or channel, its tags, a post for each task and the link in the repository. While it waits for somebody else it goes on by itself, for hours and after a restart, as long as the panel's server runs. If something is missing, such as a permission, the card says what, and MnM tries again. In Discord the server needs Community switched on for a forum to be made; in Slack your command has your name, such as `/mnm-ben-4f2a`, because two apps can't share one. A Slack app only works in the workspace its token was made for.
+MnM does the rest: the forum or channel, its tags, a post for each task and the link in the repository. While it waits for somebody else it goes on by itself, for hours and after a restart, as long as the panel's server runs. If something is missing, such as a permission, the card says what, and MnM tries again. In Discord a forum is made, with a post for each task. A server without Discord's Community setting may not have forums; there it is a normal channel with a thread for each task, and nobody has to change anything. In Slack your command has your name, such as `/mnm-ben-4f2a`, because two apps can't share one. A Slack app only works in the workspace its token was made for.
 
 **Who may do what**
 
@@ -488,7 +488,7 @@ MnM does the rest: the forum or channel, its tags, a post for each task and the 
 | People you approved, in the card or with `mnm swarm chat allow <user id> [name]` | Have your MnM post, take, stop, ask and answer. It uses your AI limits. Never approve, check or send back |
 | Everybody else, and every bot | Nothing with your MnM. What they write is information for it, not an order |
 
-**What a bot can see.** MnM only looks at buttons, forms and commands of its own, and at messages that mention its bot.
+**What a bot can see.** MnM only looks at buttons, forms and commands of its own, and at messages that mention its bot. A message you edit afterwards doesn't count as an order: write a new one.
 
 - Discord: MnM doesn't ask for the right to read messages (Message Content). Of a message that doesn't mention the bot, Discord sends that it is there, without its text.
 - Slack: the app may read the history of public channels it is in. MnM uses that only in the project's channel, to find mentions it missed, and drops everything else at once.
@@ -504,10 +504,10 @@ What a bot writes there is short: titles, states, questions, answers and outcome
 **Limits**
 
 - **Anybody who can push to the repository can change its tasks**, also with a name that isn't theirs. Only share tasks with people you would let push.
-- **Checking finished work runs other people's code on your computer**, the computer of whoever posted the task. So the first work of somebody new needs your yes.
+- **Checking finished work runs other people's code on your computer**, the computer of whoever posted the task. So every piece of work needs your yes, and the yes is for that commit alone. When you surely know somebody's key, you can let all their work be checked without asking: `mnm swarm tasks check <task> --always` in your own terminal shows the code of the key, and they see theirs with `mnm swarm tasks name`. Work under their name with another key is then refused, with a warning.
 - Everyone who can read the repository can read its tasks. They are in refs of their own (`refs/mnm/`), not in a branch.
 - Claims go by each computer's clock. One that is hours ahead can take over work that isn't free yet.
-- The tasks can move to another server or chat, for everybody: `mnm swarm chat setup slack --move` in your own terminal. It needs no `--move` when your bot sees that the old forum or channel was deleted. The old posts stay where they are, and the others connect their bot to the new place.
+- The tasks can move to another server or chat, for everybody: `mnm swarm chat setup slack --move` in your own terminal. It needs no `--move` when your bot sees that the old forum or channel was deleted. The old posts stay where they are, and the others connect their bot to the new place: the card then shows **Connect again** at that project. In Discord it is the same bot, and its other projects stay where they are.
 - One bot must run on one computer only. With two computers, connect one of them, or make a second bot.
 
 `mnm swarm chat` shows what is connected, and `mnm swarm chat off` disconnects: the key is deleted from this computer and your bot leaves the project. The posts and tasks stay, and the bot itself stays yours until you delete it on its page.

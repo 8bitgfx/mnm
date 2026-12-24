@@ -22,7 +22,7 @@ const known = (chat) => (Object.hasOwn(A.CHATS, chat) ? chat : refuse("Say which
 
 /** What only the person can do, in as few steps as each platform allows. `page` opens by itself. */
 export const STEPS = {
-  discord: { page: "https://discord.com/developers/applications?new_application=true", key: "Bot token", steps: ["Give the bot a name, such as \"Ben's MnM\", and create it.", "On its page Bot, click Reset Token.", "Copy it.", "Paste it here."] },
+  discord: { page: "https://discord.com/developers/applications?new_application=true", key: "Bot token", steps: ["Give the bot a name, such as \"Ben's MnM\", and create it.", "On its page Bot, click Reset Token. Discord may ask for your password or a 2FA code.", "Copy it.", "Paste it here."] },
   slack: { page: slack.TOKENS_PAGE, key: "App configuration token", steps: ["Under Your App Configuration Tokens, click Generate Token.", "Pick the workspace.", "Copy the access token.", "Paste it here."] },
 };
 
@@ -40,17 +40,20 @@ const WORLD = { browse: openBrowser, fetch: undefined, base: {}, openChat: A.ope
 const rest = (w, token) => discord.api({ token, fetch: w.fetch, base: w.base.discord });
 const back = (w) => `http://127.0.0.1:${w.port}/api/chat/slack`;
 
+/** Whether this computer was in that very room for the project. Slack can't tell a deleted channel from a private one, so only then may it count as deleted. */
+const knewRoom = (root, room) => { const p = A.load().projects[root]; return !!room?.room && !!p && ["chat", "server", "room"].every((k) => p[k] === room[k]); };
 /** Whether the project's room is gone for sure, as our bot there says. Without one, or when it can't tell, it counts as there. */
-async function isGone(w, room) {
+async function isGone(w, root, room) {
   const e = room.room && A.entry(A.idOf(room.chat, room.server));
   if (!e) return false;
-  try { return await (await w.openChat(e)).roomThere(room.room) === false; } catch { return false; }
+  try { return await (await w.openChat(e)).roomThere(room.room, { knew: knewRoom(root, room) }) === false; } catch { return false; }
 }
-/** { room, move }: the project's room, or null, and the one that is given up for another: because it is gone, or because the person said so. */
+/** { room, move }: the project's room, or null when it goes to another place, and the one that may be given up: because it is gone, or because the person said so, also within the same place. */
 async function roomOf(w, root, chat, server, move) {
   const room = await refs.room(root), other = room && (room.chat !== chat || (server && ![room.server, room.serverName].includes(server)));
-  if (!other) return { room, move: null };
-  if (move || await isGone(w, room)) return { room: null, move: { chat: room.chat, server: room.server, room: room.room } };
+  const old = room && { chat: room.chat, server: room.server, room: room.room };
+  if (!other) return { room, move: move ? old : null };
+  if (move || await isGone(w, root, room)) return { room: null, move: old };
   return refuse(`This project's tasks are in ${A.CHATS[room.chat]} already, in ${room.serverName || "a server"}. Connect ${A.CHATS[room.chat]} there instead. To move them for everybody: ${MNM} chat setup ${chat} --move`, 409);
 }
 /** Whether a key of ours still opens the door. Gives null when it doesn't, otherwise the servers the bot is in, as far as the platform says. Trouble with the line isn't the key's fault, so that is thrown. */
@@ -89,8 +92,10 @@ export async function connect({ chat, project, key, server, me, move: wants }, w
     A.setup(chat, { ...fresh(root), step: "room", server: fit.server, move });
     return advance(chat, w);
   }
-  if (waits?.root === root && !waits.refused && (waits.step !== "choose" || server)) { if (server) A.setup(chat, { server, error: "" }); return advance(chat, w); }
-  if (chat === "discord" && mine.length) { const other = await tryKeys(w, mine[0]); if (other) return discordBot(w, root, room, other.keys.token, server, move); }
+  const right = !room || !waits?.server || [room.server, room.serverName].includes(waits.server); // the project may have moved since
+  if (waits?.root === root && right && !waits.refused && (waits.step !== "choose" || server)) { if (server) A.setup(chat, { server, error: "" }); return advance(chat, w); }
+  // The same bot goes to one more server. What it does in the others stays.
+  if (chat === "discord") for (const e of mine) { const other = await tryKeys(w, e); if (other) return discordBot(w, root, room, other.keys.token, server, move); }
   return need;
 }
 const fresh = (root) => ({ root, at: new Date().toISOString(), error: "", url: "", servers: [], server: "", refused: false, me: null, bot: null, move: null });
@@ -185,8 +190,8 @@ async function step(chat, w, who) {
     if (A.load().setups[chat].step === "room") {
       const { root, server, move } = A.load().setups[chat], entry = A.entry(A.idOf(chat, server)) ?? refuse("The bot isn't connected any more. Connect it again.");
       // Only that very room is given up: if somebody moved the project meanwhile, theirs counts.
-      const now = move && await refs.room(root), same = !!now && ["chat", "server", "room"].every((k) => now[k] === move[k]);
-      const made = await bot.ensureRoom(root, refs.me(), await w.openChat(entry), { refs, serverName: entry.serverName, move: same });
+      const now = await refs.room(root), same = !!move && !!now && ["chat", "server", "room"].every((k) => now[k] === move[k]);
+      const made = await bot.ensureRoom(root, refs.me(), await w.openChat(entry), { refs, serverName: entry.serverName, move: same, ...(knewRoom(root, now) && { knew: now.room }) });
       if (!ours()) return status(chat);
       A.connectProject(root, { chat, server, serverName: entry.serverName, ...made });
       A.endSetup(chat);
@@ -199,17 +204,19 @@ async function step(chat, w, who) {
 const mains = new Map(); // the panel asks every few seconds
 const mainOf = async (project) => { if (!mains.has(project)) mains.set(project, await homeOf(project).catch(() => null)); return mains.get(project); };
 const notes = new Map(); // what works less well than it could, by project: said once it is connected
+const moved = new Map(); // project -> { chat, server, serverName }: where its room is, when that isn't where it is connected
 const bots = new Map(); // bot id -> what startBot() gave, where they run
 let nudge = async () => {}; // has the bots looked at now, where they run
 const live = new Map(); // bot id -> { state, why }, as its connection says
 const shown = (chat, s) => ({ chat, name: A.CHATS[chat], project: s.root, step: s.step, url: s.step === "install" && !allow ? "" : s.url ?? "", ...(s.step === "install" && { byHand: `${slack.TOKENS_PAGE}/${s.bot?.app}/oauth` }), servers: s.servers ?? [], error: s.error ?? "", refused: !!s.refused });
+const movedTo = (root, p) => { const m = moved.get(root); return m && (m.chat !== p.chat || m.server !== p.server) ? { chat: m.chat, name: A.CHATS[m.chat], serverName: m.serverName ?? "" } : null; };
 /** What the panel and the command line show. Never a key. */
 export async function overview(project) {
   const all = A.load(), root = project ? await mainOf(project) : null;
   return {
     here: (root && Object.hasOwn(all.projects, root) && A.idOf(all.projects[root].chat, all.projects[root].server)) || null, // the bot of the project asked about
     bots: A.entries(all).map((e) => ({ id: e.id, chat: e.chat, name: A.CHATS[e.chat], serverName: e.serverName, me: e.me, guessed: e.guessed, bot: e.bot, people: e.people, invite: e.url, ...(live.get(e.id) ?? { state: "off", why: "" }),
-      projects: Object.entries(A.projectsOf(e, all)).map(([project, p]) => ({ project, url: p.url, note: notes.get(project) ?? "", trouble: String(bots.get(e.id)?.troubles?.()[project] ?? "") })) })),
+      projects: Object.entries(A.projectsOf(e, all)).map(([project, p]) => ({ project, url: p.url, note: notes.get(project) ?? "", trouble: String(bots.get(e.id)?.troubles?.()[project] ?? ""), moved: movedTo(project, p) })) })),
     setups: Object.entries(all.setups).map(([chat, s]) => shown(chat, s)),
     chats: Object.entries(STEPS).map(([chat, s]) => ({ chat, name: A.CHATS[chat], ...s })),
   };
@@ -301,6 +308,7 @@ export function watchChats({ t3 = t3Async, every = 3000, startBot = bot.startBot
       // The running bot follows a room that was made anew, here or by somebody else. What the panel links to goes along.
       for (const [root, p] of Object.entries(all.projects)) if (due(`room ${root}`, follow)) {
         const r = await refs.room(root, { fetch: false }).catch(() => null);
+        if (r?.room && Object.hasOwn(A.CHATS, r.chat) && (r.chat !== p.chat || r.server !== p.server)) moved.set(root, { chat: r.chat, server: r.server, serverName: r.serverName }); else if (r) moved.delete(root);
         if (r?.room && r.chat === p.chat && r.server === p.server && (r.room !== p.room || (r.url && r.url !== p.url)) && A.load().projects[root]?.room === p.room) A.connectProject(root, { ...p, room: r.room, url: r.url });
       }
       for (const [chat, s] of Object.entries(all.setups)) {
@@ -350,7 +358,7 @@ const say = (s) => {
   return s.error || "Making the room…";
 };
 const lines = (o) => [
-  ...o.bots.flatMap((b) => [`${b.name}, ${b.serverName}: ${b.bot.name ?? "MnM"} of ${b.me.name}${b.guessed ? `\n  Connected for ${b.me.id}, who clicked Allow. Not you? ${MNM} chat off ${b.chat}` : ""}${b.state === "refused" ? `\n  Not connected: ${b.why} Then: ${MNM} chat setup ${b.chat}` : ""}`, ...b.projects.map((p) => `  ${p.project}${p.url ? `  ${p.url}` : ""}${[p.note, p.trouble].filter(Boolean).map((x) => `\n  ${x}`).join("")}`), `  May give it work: only you${b.people.map((p) => `, ${p.name} (${p.id})`).join("")}`]),
+  ...o.bots.flatMap((b) => [`${b.name}, ${b.serverName}: ${b.bot.name ?? "MnM"} of ${b.me.name}${b.guessed ? `\n  Connected for ${b.me.id}, who clicked Allow. Not you? ${MNM} chat off ${b.chat}` : ""}${b.state === "refused" ? `\n  Not connected: ${b.why} Then: ${MNM} chat setup ${b.chat}` : ""}`, ...b.projects.map((p, i) => `  ${p.project}${p.url ? `  ${p.url}` : ""}${[b.projects.findIndex((x) => x.note === p.note) === i && p.note, p.trouble, p.moved && `Its tasks are in ${p.moved.name} now${p.moved.serverName ? `, in ${p.moved.serverName}` : ""}. To go along: ${MNM} chat setup ${p.moved.chat}, in its folder`].filter(Boolean).map((x) => `\n  ${x}`).join("")}`), `  May give it work: only you${b.people.map((p) => `, ${p.name} (${p.id})`).join("")}`]),
   ...o.setups.map((s) => `${s.name}, not ready yet, for ${s.project}. ${[s.error, s.step !== "room" && say({ ...s, error: "" })].filter(Boolean).join("\n")}`),
 ];
 

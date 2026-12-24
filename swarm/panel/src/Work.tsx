@@ -58,20 +58,22 @@ function Card({ project, onChooseProject }: { project: string | null; onChoosePr
     const kind = asks?.chat === chat ? all.chats.find((c) => c.chat === chat) : null;
     return asks && kind ? <Key kind={kind} place={asks.place} busy={busy} onKey={(key) => connect(chat, { key }, asks.project)} /> : null;
   };
+  // Of a project that moved, the form is where the button was, and nowhere else.
+  const along = asks ? all.bots.find((b) => b.projects.some((p) => p.moved && p.project === asks.project))?.id : undefined;
   return (
     <>
       <Group name="Work with others" info={WORK_INFO} />
       <div className="m-list">
         {all.bots.map((b) => (
           <Fragment key={b.id}>
-            <Bot bot={b} busy={busy} onAgain={() => void connect(b.chat, {}, all.here === b.id ? project : (b.projects[0]?.project ?? project))} onOff={() => void attempt(() => api.chatOff(base, b.id))} />
-            {b.state === "refused" ? asked(b.chat) : null}
+            <Bot bot={b} busy={busy} waits={all.setups.map((s) => s.project)} onMoved={(chat, root) => void connect(chat, {}, root)} onAgain={() => void connect(b.chat, {}, all.here === b.id ? project : (b.projects[0]?.project ?? project))} onOff={() => void attempt(() => api.chatOff(base, b.id))} />
+            {asks && along === b.id ? asked(asks.chat) : b.state === "refused" && !along ? asked(b.chat) : null}
           </Fragment>
         ))}
         {all.setups.map((s) => (
           <Fragment key={s.chat}>
           <Waits setup={s} busy={busy} onServer={(server) => void connect(s.chat, { server }, s.project)} onToken={(key, me) => void connect(s.chat, { key, me }, s.project)} onAgain={() => void connect(s.chat, {}, s.project)} onOff={() => void attempt(() => api.chatCancel(base, s.chat))} />
-            {asked(s.chat)}
+            {along ? null : asked(s.chat)}
           </Fragment>
         ))}
         {all.here
@@ -85,13 +87,13 @@ function Card({ project, onChooseProject }: { project: string | null; onChoosePr
                       {c.name}
                       <small>{project ? `Share the tasks of ${folderName(project)} there` : "Choose a project first"}</small>
                     </span>
-                    {asks?.chat === c.chat ? null : (
+                    {asks?.chat === c.chat && !along ? null : (
                       <button type="button" className="m-done" disabled={busy} onClick={() => void connect(c.chat)}>
                         {project ? "Connect" : "Choose"}
                       </button>
                     )}
                   </div>
-                  {asked(c.chat)}
+                  {along ? null : asked(c.chat)}
                 </Fragment>
               ))}
       </div>
@@ -109,7 +111,8 @@ function Card({ project, onChooseProject }: { project: string | null; onChoosePr
   );
 }
 
-function Bot({ bot, busy, onAgain, onOff }: { bot: ChatBot; busy: boolean; onAgain: () => void; onOff: () => void }) {
+/** `waits`: the projects with a connection that isn't ready. */
+function Bot({ bot, busy, waits, onMoved, onAgain, onOff }: { bot: ChatBot; busy: boolean; waits: ReadonlyArray<string>; onMoved: (chat: string, project: string) => void; onAgain: () => void; onOff: () => void }) {
   return (
     <div className="m-row">
       <span className="grow">
@@ -131,12 +134,19 @@ function Bot({ bot, busy, onAgain, onOff }: { bot: ChatBot; busy: boolean; onAga
         </small>
         {bot.guessed ? <small>Connected for {bot.me.id}, who clicked Allow. Not you? Disconnect.</small> : null}
         {bot.why ? <small style={{ color: "var(--m-fail)" }}>{bot.why}</small> : null}
-        {bot.projects.map((p) => (p.note ? <small key={p.project}>{p.note}</small> : null))}
+        {[...new Set(bot.projects.map((p) => p.note))].map((note) => (note ? <small key={note}>{note}</small> : null))}
         {bot.projects.map((p) =>
-          p.trouble ? (
-            <small key={p.project} style={{ color: "var(--m-fail)" }}>
-              {folderName(p.project)}: {p.trouble}
-            </small>
+          p.trouble || p.moved ? (
+            <Fragment key={p.project}>
+              <small style={{ color: "var(--m-fail)" }}>
+                {folderName(p.project)}: {p.trouble || `its tasks are in ${p.moved?.name} now${p.moved?.serverName ? `, in ${p.moved.serverName}` : ""}.`}
+              </small>
+              {p.moved && !waits.includes(p.project) ? (
+                <button type="button" className="m-done" aria-label={`Connect again: ${folderName(p.project)}`} disabled={busy} onClick={() => p.moved && onMoved(p.moved.chat, p.project)}>
+                  Connect again
+                </button>
+              ) : null}
+            </Fragment>
           ) : null,
         )}
       </span>
@@ -256,11 +266,10 @@ function Key({ kind, place, busy, onKey }: { kind: ChatKind; place: string; busy
       <div>
         Your own {kind.name} bot, once
         <small>
-          Open{" "}
           <a href={kind.page} target="_blank" rel="noreferrer">
-            this page of {kind.name}
-          </a>
-          .
+            This page of {kind.name}
+          </a>{" "}
+          opens in your browser.
         </small>
         {place ? <small>This project's tasks are in {place}, so your bot has to go there.</small> : null}
         {kind.steps.map((s, i) => (

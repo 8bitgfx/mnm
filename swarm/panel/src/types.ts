@@ -518,7 +518,7 @@ export interface ChatBot {
   readonly people: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   readonly state: "up" | "down" | "refused" | "off";
   readonly why: string;
-  readonly projects: ReadonlyArray<{ readonly project: string; readonly url: string; readonly note: string; readonly trouble?: string }>;
+  readonly projects: ReadonlyArray<{ readonly project: string; readonly url: string; readonly note: string; readonly trouble?: string; readonly moved?: { readonly chat: string; readonly name: string; readonly serverName: string } | null }>;
 }
 /** A connection that isn't ready. `step`: server (nobody let the bot in yet), choose, install (Slack), room. */
 export interface ChatSetup {

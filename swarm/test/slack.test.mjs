@@ -103,8 +103,13 @@ test("an archived channel is still there and says what to do, a deleted one is g
   await ben.chat.edit(post, task);
   await ben.chat.remove(post);
   await assert.rejects(ben.chat.edit(post, task), (e) => e.code === "gone" && !e.room); // only this message
+  c.private = true;
+  assert.equal(await ben.chat.roomThere(room, { knew: true }), true, "it is in there and can still write");
+  c.members.delete(ben.app.user);
+  await assert.rejects(ben.chat.roomThere(room), (e) => e.code === "refused" && e.unclear && /deleted or private/.test(e.message));
   slack.channels.length = 0;
-  assert.equal(await ben.chat.roomThere(room), false);
+  await assert.rejects(ben.chat.roomThere(room), { code: "refused", unclear: true });
+  assert.equal(await ben.chat.roomThere(room, { knew: true }), false);
   await assert.rejects(ben.chat.post(room, task), { code: "gone", room: true });
   ben.app.scopes = [];
   await assert.rejects(ben.chat.roomThere(room), { code: "refused" });

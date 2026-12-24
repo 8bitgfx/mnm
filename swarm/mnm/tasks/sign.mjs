@@ -21,10 +21,15 @@ function own() {
 /** The words in front keep a signature for this from ever counting for anything else. */
 const text = ({ id, n, commit }) => Buffer.from(`MnM hands in, version 1\n${JSON.stringify([id, n, commit])}`);
 
+const publicOf = (k) => crypto.createPublicKey(k).export({ format: "jwk" }).x;
+export const myKey = () => publicOf(own());
+/** A key as a person can compare it with another one: long enough that nobody can make a second key with the same code. */
+export const codeOf = (key) => crypto.createHash("sha256").update(key).digest("hex").slice(0, 20).match(/.{4}/g).join("-");
+
 /** { key, sig } for this commit as the work of claim `n` on task `id`. */
 export function sign(what) {
   const k = own();
-  return { key: crypto.createPublicKey(k).export({ format: "jwk" }).x, sig: crypto.sign(null, text(what), k).toString("base64url") };
+  return { key: publicOf(k), sig: crypto.sign(null, text(what), k).toString("base64url") };
 }
 /** The key that surely signed this result, or "". */
 export function signedBy(t) {

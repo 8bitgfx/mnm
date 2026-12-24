@@ -218,7 +218,7 @@ const library = [
 const FULL = "\n\nSteps\n- Draw 10,000 boxes for 600 frames with and without the cache\n- Compare the median frame time\n\nFound: 4.1 ms without, 3.6 ms with the cache, so 12% less. Four runs each, and the spread was 0.1 ms.\n\nIt tested this answer: keep one camera matrix for each frame";
 
 let chats = {
-  bots: process.env.CHAT === "none" ? [] : [{ id: "discord:1", chat: "discord", name: "Discord", serverName: "The workshop", me: { id: "1", name: "Ann" }, people: [{ id: "2", name: "Ben" }], state: "up", why: "", projects: [{ project: "C:\\code\\shop", url: "https://discord.com", note: "" }] }],
+  bots: process.env.CHAT === "none" ? [] : [{ id: "discord:1", chat: "discord", name: "Discord", serverName: "The workshop", me: { id: "1", name: "Ann" }, people: [{ id: "2", name: "Ben" }], state: "up", why: "", projects: [{ project: "C:\\code\\shop", url: "https://discord.com", note: "", ...(process.env.CHAT === "moved" && { trouble: "This project's tasks are in Slack already, in The club. Connect your bot to that one.", moved: { chat: "slack", name: "Slack", serverName: "The club" } }) }] }], // CHAT=moved: somebody moved the project
   setups: [],
   chats: [["discord", "Discord", "Bot token"], ["slack", "Slack", "App configuration token"]].map(([chat, name, key]) => ({ chat, name, key, page: "https://example.com", steps: ["Give the bot a name and create it.", "Copy its token.", "Paste it here."] })),
 };

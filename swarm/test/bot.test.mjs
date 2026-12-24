@@ -31,7 +31,7 @@ function world(options) {
         room: async () => w.room, changeRoom: async (_, f) => { net(); return (w.room = await f(w.room)); },
       },
       handin: {
-        trusts: (t) => t.result.by.id === who.id || trusted.has(t.result.by.id), trust: (t) => trusted.add(t.result.by.id), lastCheck: () => null,
+        trusts: (t) => t.result.by.id === who.id || trusted.has(t.result.commit), trust: (t) => trusted.add(t.result.commit), lastCheck: () => null,
         check: async (_, id) => { w.calls.push([who.name, "check", id]); const t = get(id); return { commit: t.result.commit, merge: SHA(99), ...w.result }; },
         approve: async (r, id, o) => { w.calls.push([who.name, "approve", id, o]); return change(r, id, (t) => T.merged(t, who, { commit: o.commit }, w.at)); },
       },
@@ -95,9 +95,10 @@ test("the whole life: posted, taken, asked, answered, handed in, checked, approv
   const s = says(w).filter((x) => !/your MnM/.test(x));
   assert.deepEqual(s, ["Ben's MnM took this and is working on it.", "The Questioner of Ben's MnM asks Ann's MnM: Which one?", "Ann's MnM answers Ben's MnM: Right", "Ben's MnM finished this: All done Ann decides now.", "Ann's MnM checked the work of Ben's MnM. It passed.", "Ann's MnM put this into the project. Done."]);
   assert.ok(c.log.filter((x) => x[1] === "tag").length >= 2, "Ben sets the tag for what he did"); assert.ok(cat);
-  // known from now on
+  // a yes is for that work alone
   const t2 = await ann.refs.create("/p", { title: "Second" }); await w.settle(); await c.press(ben, "Take it", c.thread(t2.id), { of: ben }); await ben.hand(t2.id); await w.settle();
-  assert.deepEqual(c.buttons(c.thread(t2.id), "Ann"), ["Approve", "Send back", "Stop"], "no first yes needed any more");
+  assert.deepEqual(c.buttons(c.thread(t2.id), "Ann"), ["Check it", "Send back", "Stop"]);
+  await c.press(ann, "Check it", c.thread(t2.id)); assert.doesNotMatch(JSON.stringify(c.log), /without asking/);
 });
 
 test("nothing happens while nothing changes, with three bots facing each other", async () => {
@@ -262,6 +263,7 @@ test("commands: a list, one task, a new one, and by the thread or the code", asy
   await c.form(ann, reply.form, { title: "Menu", text: "Fix", files: "a.js, src/", check: "npm test" });
   assert.deepEqual([...w.repo.values()].find((t) => t.title === "Menu").files, ["a.js", "src/"]);
   await ben.hand(id); await w.settle(); assert.match((await c.command(ben, "approve", id)).finish.text, /Only Ann/); assert.match((await c.command(ann, "approve", id)).finish.text, /hasn't passed its check/);
+  assert.match((await c.command(ann, "check", id)).finish.text, /press Check it/); assert.ok(!w.calls.some((x) => x[1] === "check"));
   await c.press(ann, "Check it", thread); await w.settle(); await c.mention(ann, ann, `approve ${id}`, { thread, at: w.at }); assert.equal(task().state, "merged");
   w.offline = true; assert.match((await c.command(ann, "task", "Later")).finish.text, /can't be reached/);
 });
@@ -300,6 +302,29 @@ test("a room that can't be asked about isn't made again, and setup makes a dead 
   c.dead.add("r1");
   await assert.rejects(go({ ...b, makeRoom: async () => { throw new Error("May not."); } }), /May not/); assert.equal(w.room.room, "r1", "nothing is forgotten");
   assert.equal((await go()).room, "r2"); assert.equal((await go()).room, "r2"); assert.equal(c.rooms.length, 1);
+});
+
+test("a channel that may only be private isn't replaced by somebody who never was in it", async () => {
+  const w = world(), c = w.chat, ben = c.bot(BEN.account), go = (o) => ensureRoom("/p", BEN.who, ben, { refs: w.tasksOf(BEN.who).refs, every: 5, ...o });
+  process.env.MNM_HOME = path.join(tmp, "new"); c.hidden.add("r1");
+  await assert.rejects(go(), /deleted or private/); assert.equal(w.room.room, "r1"); assert.equal(c.rooms.length, 0);
+  assert.equal((await go({ move: true })).room, c.rooms[0]?.id, "unless they say so"); assert.notEqual(w.room.room, "r1");
+  // Whoever was in it may, also setup, which only has the bot's memory
+  const v = world(), ann = await v.join(ANN); await v.settle(); v.chat.hidden.add("r1"); process.env.MNM_HOME = ann.home;
+  await ensureRoom("/p", ANN.who, v.chat.bot(ANN.account), { refs: ann.refs }); assert.equal(v.chat.rooms.length, 1);
+});
+
+test("a deleted room is noticed without any news, soon after and when the line comes up", async () => {
+  const { w } = await start(BEN), c = w.chat; c.dead.add("r1");
+  await w.settle(); assert.equal(c.rooms.length, 0, "not asked each time"); w.at += 5 * MIN; await w.settle(3);
+  assert.equal(c.rooms.length, 1); assert.equal(c.posts.filter((p) => p.room === w.room.room).length, 1);
+  c.dead.add(w.room.room); c.outage(); c.back(); await w.settle(3); assert.equal(c.posts.filter((p) => p.room === w.room.room && !c.dead.has(p.room)).length, 1);
+});
+
+test("trouble that is over is left out, also when what had it is gone", async () => {
+  const { w, ann, rest: [ben], id, thread } = await start(BEN), c = w.chat; c.refused.add(thread.id);
+  await c.press(ben, "Take it", thread, { of: ben }); await w.settle(); assert.ok(ann.bot.troubles()["/p"]);
+  w.repo.delete(id); w.at += 2 * MIN; await w.settle(); assert.deepEqual(ann.bot.troubles(), {});
 });
 
 test("a project moves to another chat only when the person says so, and the old bots say where it is", async () => {
@@ -345,6 +370,18 @@ test("an order that a crash cut off isn't done again, and whoever gave it hears 
   assert.equal(count(says(w), /^Ben: I was interrupted\. Look at the task, and ask again/), 1); assert.equal(task().state, "open"); assert.ok(ann);
 });
 
+test("an interrupted order that names no task is answered where it was written, and forgotten after a day", async () => {
+  const { w, ann, rest: [ben] } = await start(BEN), c = w.chat, home = path.join(tmp, "crashed2");
+  let began; const once = new Promise((ok) => { began = ok; }); ben.refs.create = () => { began(); return new Promise(() => {}); };
+  c.command(ben, "task", "New thing", { room: "general" }); await once;
+  fs.cpSync(ben.home, home, { recursive: true }); fs.cpSync(ben.home, `${home}b`, { recursive: true }); await w.leave(ben);
+  const cut = () => c.log.filter((x) => /I was interrupted/.test(x[2])), kept = (h) => Object.keys(JSON.parse(fs.readFileSync(path.join(h, "tasks", "chats", "discord_s1.json"), "utf8")).begun);
+  assert.equal(kept(home).length, 1); const back = await w.join(BEN, { home }); await w.settle(); await w.leave(back);
+  assert.deepEqual(cut().map((x) => x[3]), ["general"]); assert.deepEqual(kept(home), []);
+  w.at += 25 * 60 * MIN; const late = await w.join(BEN, { home: `${home}b` }); await w.settle(); await w.leave(late);
+  assert.equal(cut().length, 1); assert.deepEqual(kept(`${home}b`), []); assert.ok(ann);
+});
+
 test("a mention that didn't come through is looked for again, also under a task that was just finished", async () => {
   const { w, ann, id, thread, task } = await start(), c = w.chat;
   await c.mention(ann, ann, "ask how far", { thread, lost: true, at: w.at }); await w.settle(); assert.equal(task().asks[0].text, "how far");
@@ -358,7 +395,7 @@ test("a command is called what it is called in this chat, and only in MnM's own 
   const w = world(), ann = await w.join(ANN); w.chat.bots.get("Ann").command = "/mnm-ann-1a";
   await ann.refs.create("/p", { title: "Look at docs/mnm.md and /mnm" }); await w.settle();
   const list = (await w.chat.command(ann, "tasks")).finish.text; assert.match(list, /docs\/mnm\.md and \/mnm: free/); assert.match(list, /\/mnm-ann-1a status/);
-  const help = (await w.chat.command(ann, "help")).reply.text; assert.match(help, /with \/mnm-ann-1a:/); assert.match(help, /In a task's thread a message that names/);
+  const help = (await w.chat.command(ann, "help")).reply.text; assert.match(help, /with \/mnm-ann-1a:/); assert.match(help, /In a task's thread a message that names/); assert.match(help, /An edited message doesn't count: write a new one\./);
   assert.match((await w.chat.command(ann, "take")).finish.text, /\/mnm-ann-1a tasks/);
 });
 

@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { wsServer } from "./fake-ws.mjs";
 
-const BIT = { channels: 1n << 4n, view: 1n << 10n, send: 1n << 11n, threads: 1n << 34n, talk: 1n << 38n, history: 1n << 16n };
+const BIT = { channels: 1n << 4n, view: 1n << 10n, send: 1n << 11n, threads: 1n << 34n, talk: 1n << 38n, history: 1n << 16n, start: 1n << 35n };
 export const ALL = Object.values(BIT).reduce((a, b) => a | b);
 let count = 0n;
 /** Real ids: the time is in them, and later ones are bigger. */
@@ -44,7 +44,7 @@ function checkForm(f) {
 
 /**
  * heartbeat: ms between beats. late: ms in which a click has to be answered. Gives:
- * base, close(), app({ name, owner, team }), server({ name, community }), join(app, server, perms), channel(server, fields), posts(room) and what happened: log, identifies, resumes.
+ * base, close(), app({ name, owner, team }), server({ name, community }): without community it has no forums, and says so with a code or, says: "type", about a field, join(app, server, perms), channel(server, fields), posts(room) and what happened: log, identifies, resumes.
  * Several apps can be in one server: each has its own bot, which only edits its own messages. A bot is off when its connection was closed, and hears nothing then.
  * write(thread, text, { user, at }): a message; d.at(app) in the text mentions that bot, and only then can it read it.
  * press(message, label, user), command(app, server, options), shortcut(app, message), submit(answer, values): one click; gives { type, data, later: [private messages], next() } or null when nobody answered in time or the bot is off.
@@ -61,7 +61,7 @@ export async function fakeDiscord({ heartbeat = 10000, late = 3000 } = {}) {
   const channel = (id) => channels.get(id) ?? (() => { throw new No(404, 10003, "Unknown Channel"); })();
   const seen = (c) => { const { messages, ...rest } = c; return structuredClone(rest); };
   const checkTags = (tags) => { if (tags.length > 20) bad("available_tags", "Must be 20 or fewer in length."); const names = tags.map((t) => t.name.toLowerCase()); if (new Set(names).size !== names.length) throw new No(400, 40061, "Tag names must be unique"); tags.forEach((t, i) => length(`available_tags.${i}.name`, t.name, 1, 20)); return tags.map((t) => ({ moderated: false, emoji_id: null, emoji_name: null, ...t, id: t.id ?? newId() })); };
-  const checkApplied = (forum, tags) => { if (tags.length > 5) bad("applied_tags", "Must be 5 or fewer in length."); for (const t of tags) if (!forum.available_tags.some((x) => x.id === t)) bad("applied_tags", "Unknown tag."); return tags; };
+  const checkApplied = (forum, tags) => { if (tags.length > 5) bad("applied_tags", "Must be 5 or fewer in length."); for (const t of tags) if (!forum.available_tags?.some((x) => x.id === t)) bad("applied_tags", "Unknown tag."); return tags; };
   const newMessage = (author, c, m, { at = Date.now(), id = newId(at), ...more } = {}) => {
     const content = m.content ?? "", users = [...content.matchAll(/<@!?(\d+)>/g)].map((x) => x[1]);
     const mentions = [...new Set(users)].map((u) => [...apps.values()].find((a) => a.bot.id === u)?.bot ?? { id: u, username: "somebody" });
@@ -72,7 +72,8 @@ export async function fakeDiscord({ heartbeat = 10000, late = 3000 } = {}) {
     return made;
   };
   /** What is in a message is hidden from a bot without the Message Content intent, unless it wrote it or is mentioned in it. */
-  const shown = (app, m) => (m.author.id === app.bot.id || m.mentions.some((u) => u.id === app.bot.id) || (d.roleWords && m.mention_roles.includes(app.role)) ? { ...structuredClone(m), nonce: undefined } : { ...structuredClone(m), nonce: undefined, content: "", components: [] }); // whether an old message still tells its nonce isn't written anywhere, so it doesn't
+  const shown = (app, x) => { const m = x.flags & 32 && channels.has(x.id) ? { ...x, thread: seen(channels.get(x.id)) } : x; return hide(app, m); };
+  const hide = (app, m) => (m.author.id === app.bot.id || m.mentions.some((u) => u.id === app.bot.id) || (d.roleWords && m.mention_roles.includes(app.role)) ? { ...structuredClone(m), nonce: undefined } : { ...structuredClone(m), nonce: undefined, content: "", components: [] }); // whether an old message still tells its nonce isn't written anywhere, so it doesn't
   const tell = (s, t, data) => { if (s.socket) s.socket.dispatch(t, data); else s.missed.push([t, data]); };
   const click = (id, token) => { const k = clicks.get(id); if (!k || k.token !== token || (!k.answer && k.dead)) throw new No(404, 10062, "Unknown interaction"); return k; };
 
@@ -81,13 +82,13 @@ export async function fakeDiscord({ heartbeat = 10000, late = 3000 } = {}) {
     "GET /gateway/bot": () => ({ url: d.gateway, shards: 1, session_start_limit: { total: 1000, remaining: d.sessionsLeft, reset_after: 14400000, max_concurrency: 1 } }),
     "GET /applications/@me": (app) => ({ id: app.id, name: app.name, bot: app.bot, owner: app.team ? { id: app.team.id, username: `team${app.team.id}` } : app.owner, team: app.team ?? null, interactions_endpoint_url: app.endpoint ?? null }),
     "GET /users/@me": (app) => app.bot,
-    "GET /users/@me/guilds": (app) => [...servers.values()].filter((s) => s.bots.has(app.id)).map((s) => ({ id: s.id, name: s.name })),
+    "GET /users/@me/guilds": (app) => [...servers.values()].filter((s) => s.bots.has(app.id)).map((s) => ({ id: s.id, name: s.name, features: s.community ? ["COMMUNITY"] : [] })),
     "GET /guilds/:/channels": (app, _, s) => { if (!servers.get(s)?.bots.has(app.id)) throw new No(403, 50001, "Missing Access"); return perms(app, s) & BIT.view ? [...channels.values()].filter((c) => c.guild_id === s && c.type !== 11).map(seen) : []; },
     "GET /guilds/:/members/:": (app, _, s, u) => { need(app, s); const user = servers.get(s).people.get(u); if (!user) throw new No(404, 10007, "Unknown Member"); return { user, nick: null }; },
     "POST /guilds/:/channels": (app, b, s) => {
       need(app, s, "channels"); length("name", b.name, 1, 100); length("topic", b.topic ?? "", 0, 1024);
-      if (b.type === 15 && !servers.get(s).community) throw new No(400, 50024, "Cannot execute action on this channel type");
-      return seen(d.channel(s, { ...b, available_tags: checkTags(b.available_tags ?? []) }));
+      if (b.type === 15 && !servers.get(s).community) { if (servers.get(s).says === "type") bad("type", "Value must be one of {0, 2, 4}."); throw new No(400, 50024, "Cannot execute action on this channel type"); }
+      return seen(d.channel(s, { ...b, ...(b.type === 15 && { available_tags: checkTags(b.available_tags ?? []) }) }));
     },
     "GET /guilds/:/roles": (app, _, s) => { need(app, s); return [{ id: s, name: "@everyone", managed: false }, ...[...apps.values()].filter((a) => servers.get(s).bots.has(a.id)).map((a) => ({ id: a.role, name: a.name, managed: true, tags: { bot_id: a.bot.id } }))]; },
     "GET /channels/:": (app, _, c) => { need(app, channel(c).guild_id); return seen(channel(c)); },
@@ -122,6 +123,17 @@ export async function fakeDiscord({ heartbeat = 10000, late = 3000 } = {}) {
       const m = newMessage(app.bot, t, b.message, { id: t.id }); // the first message of a post has the id of the post
       return { ...seen(t), message: m };
     },
+    "POST /channels/:/messages/:/threads": (app, b, id, mid) => {
+      const c = channel(id), m = c.messages.find((x) => x.id === mid);
+      if (c.type !== 0) throw new No(400, 50024, "Cannot execute action on this channel type");
+      need(app, c.guild_id, "start"); length("name", b.name, 1, 100);
+      if (!m) throw new No(404, 10008, "Unknown Message");
+      if (m.flags & 32) throw new No(400, 160004, "A thread has already been created for this message");
+      const t = d.channel(c.guild_id, { id: mid, type: 11, name: b.name, parent_id: id, owner_id: app.bot.id, thread_metadata: { archived: false, locked: false, auto_archive_duration: b.auto_archive_duration } });
+      m.flags |= 32;
+      newMessage(m.author, t, { content: "" }, { type: 21, message_reference: { channel_id: id, message_id: mid } }); // the first message itself stays in the channel
+      return seen(t);
+    },
     "POST /channels/:/messages": (app, b, id) => {
       const c = channel(id);
       if (c.type === 15) throw new No(400, 40058, "Cannot send a message in a forum channel");
@@ -138,7 +150,7 @@ export async function fakeDiscord({ heartbeat = 10000, late = 3000 } = {}) {
       if (!m) throw new No(404, 10008, "Unknown Message");
       if (m.author.id !== app.bot.id) throw new No(403, 50005, "Cannot edit a message authored by another user");
       if (c.thread_metadata?.archived) throw new No(400, 50083, "Thread is archived");
-      const next = { ...m, ...b }; checkMessage(next, 4 | 4096);
+      const next = { ...m, ...b }; checkMessage({ ...next, flags: b.flags ?? 0 }, 4);
       return Object.assign(m, { content: next.content, components: next.components, edited_timestamp: new Date().toISOString() });
     },
     "GET /channels/:/messages": (app, _, id, q) => {
@@ -290,7 +302,7 @@ export async function fakeDiscord({ heartbeat = 10000, late = 3000 } = {}) {
       const id = newId(), a = { id, name, owner, team, token: `${Buffer.from(id).toString("base64url")}.${crypto.randomBytes(4).toString("hex")}.${crypto.randomBytes(20).toString("base64url")}`, bot: { id: newId(), username: name, bot: true }, role: newId(), commands: [] };
       apps.set(id, a); return a;
     },
-    server({ name = "Club", community = true } = {}) { const id = newId(); servers.set(id, { id, name, community, bots: new Map(), people: new Map() }); return id; },
+    server({ name = "Club", community = true, says } = {}) { const id = newId(); servers.set(id, { id, name, community, says, bots: new Map(), people: new Map() }); return id; },
     join(app, server, p = ALL) { servers.get(server).bots.set(app.id, p); },
     channel(server, fields) { const c = { id: newId(), guild_id: server, type: 0, name: "general", topic: null, flags: 0, ...fields, messages: [] }; if (c.type === 15) c.available_tags = checkTags(fields.available_tags ?? []); channels.set(c.id, c); return c; },
     posts: (room) => [...channels.values()].filter((c) => c.parent_id === room),
@@ -311,7 +323,7 @@ export async function fakeDiscord({ heartbeat = 10000, late = 3000 } = {}) {
     press(message, label, user) {
       const c = channels.get(message.channel_id), b = message.components.flatMap((r) => r.components).find((x) => x.label === label), app = [...apps.values()].find((a) => a.bot.id === message.author.id);
       if (!b) throw new Error(`no button ${label}`);
-      return send(app, { type: 3, user, data: { component_type: 2, custom_id: b.custom_id, id: 2 }, message: structuredClone(message), ...place(c) }, c.guild_id);
+      return send(app, { type: 3, user, data: { component_type: 2, custom_id: b.custom_id, id: 2 }, message: structuredClone({ ...message, ...(message.flags & 32 && channels.has(message.id) && { thread: seen(channels.get(message.id)) }) }), ...place(c) }, c.guild_id);
     },
     command: (app, c, { what, text, name = "mnm", user } = {}) => send(app, { type: 2, user, data: { id: newId(), type: 1, name, options: [["what", what], ["text", text]].filter(([, v]) => v !== undefined).map(([k, value]) => ({ name: k, type: 3, value })) }, ...place(c) }, c.guild_id),
     shortcut: (app, c, message, user) => send(app, { type: 2, user, data: { id: newId(), type: 3, name: "Give to MnM", target_id: message.id, resolved: { messages: { [message.id]: message } } }, ...place(c) }, c.guild_id),

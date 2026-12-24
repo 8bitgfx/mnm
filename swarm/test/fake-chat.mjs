@@ -3,11 +3,11 @@ const oops = (code) => Object.assign(new Error(`${code} (fatal: C:/secret/path)`
 
 /**
  * bot(owner) gives that person's Chat. press(user, label, thread) clicks a button of whichever bot has it (or `of` that bot), command/mention/form/shortcut go to the bot of `to`.
- * dead: rooms that were deleted. away: rooms that were put away: nothing can be written there, though all is still there. refused: ids of messages nobody may change.
+ * dead: rooms that were deleted. hidden: rooms that this chat can't tell from deleted ones, as Slack's private channels. away: rooms that were put away: nothing can be written there, though all is still there. refused: ids of messages nobody may change.
  * Each gives { reply, finish }: what that person was told. log: every call that changed something, [who, what, ...].
  */
 export function fakeServer({ chat = "discord", server = "s1" } = {}) {
-  const s = { log: [], rooms: [], posts: [], bots: new Map(), dead: new Set(), away: new Set(), refused: new Set(), down: false, n: 0 };
+  const s = { log: [], rooms: [], posts: [], bots: new Map(), dead: new Set(), away: new Set(), hidden: new Set(), refused: new Set(), down: false, n: 0 };
   const id = () => `m${++s.n}`, mark = () => { if (s.down) throw oops("down"); };
   const all = () => s.posts.filter((p) => !s.dead.has(p.room)).flatMap((p) => p.messages), open = (room) => { mark(); if (s.dead.has(room)) throw Object.assign(oops("gone"), { room: true }); if (s.away.has(room)) throw Object.assign(oops("refused"), { room: true }); };
   s.thread = (task) => s.posts.find((p) => p.title.includes(`(${task})`));
@@ -20,11 +20,11 @@ export function fakeServer({ chat = "discord", server = "s1" } = {}) {
     const c = {
       chat, server, me: owner, line: null,
       async connect(l) { c.line = l; s.bots.set(by, c); if (!s.down) l.state("up"); return () => { if (s.bots.get(by) === c) s.bots.delete(by); c.line = null; }; },
-      async makeRoom({ name, topic }) { mark(); let r = s.rooms.find((x) => x.topic === topic && !s.dead.has(x.id)); if (!r) { r = { id: `r${s.rooms.length + s.dead.size + 1}`, name, topic }; s.rooms.push(r); s.log.push([by, "room"]); } return { room: r.id, url: `https://discord.com/channels/1/${r.id}` }; },
-      async roomThere(room) { mark(); return !s.dead.has(room); },
+      async makeRoom({ name, topic }) { mark(); let r = s.rooms.find((x) => x.topic === topic && !s.dead.has(x.id)); if (!r) { r = { id: `r${s.rooms.length + s.dead.size + s.hidden.size + 1}`, name, topic }; s.rooms.push(r); s.log.push([by, "room"]); } return { room: r.id, url: `https://discord.com/channels/1/${r.id}` }; },
+      async roomThere(room, { knew = false } = {}) { mark(); if (s.hidden.has(room) && !knew) throw Object.assign(new Error("This project's channel is deleted or private."), { code: "refused", room: true, unclear: true }); return !s.dead.has(room) && !s.hidden.has(room); },
       async post(room, msg) { open(room); const p = { room, title: msg.title, state: msg.state, messages: [] }; s.posts.push(p); p.id = put(p, msg).id; s.log.push([by, "post", p.id]); return { chat, server, room, thread: p.id, message: p.id }; },
       async edit(ref, msg) { open(ref.room); if (s.refused.has(ref.message)) throw oops("refused"); const m = own(ref); m.msg = structuredClone(msg); if (msg.state) s.posts.find((p) => p.id === ref.thread).state = msg.state; s.log.push([by, "edit", ref.message]); return ref; },
-      async say(ref, msg, { nonce } = {}) { open(ref.room); const p = s.posts.find((x) => x.id === ref.thread); if (!p) throw oops("gone"); const there = nonce && p.messages.find((m) => m.nonce === nonce), m = there || put(p, msg, nonce); if (!there) s.log.push([by, "say", msg.text]); return { ...ref, message: m.id }; },
+      async say(ref, msg, { nonce } = {}) { open(ref.room); const p = s.posts.find((x) => x.id === ref.thread); if (ref.thread === ref.room) { s.log.push([by, "say", msg.text, ref.room]); return ref; } if (!p) throw oops("gone"); const there = nonce && p.messages.find((m) => m.nonce === nonce), m = there || put(p, msg, nonce); if (!there) s.log.push([by, "say", msg.text]); return { ...ref, message: m.id }; },
       async remove(ref) { open(ref.room); const p = s.posts.find((x) => x.id === ref.thread); p.messages = p.messages.filter((x) => x.id !== ref.message || x.by !== by); s.log.push([by, "remove", ref.message]); },
       async tag(ref, state) { mark(); s.posts.find((p) => p.id === ref.thread).state = state; s.log.push([by, "tag", state]); },
       async find(room, task) { mark(); const p = s.posts.find((x) => x.room === room && x.title.endsWith(`(${task})`)); return p ? { chat, server, room, thread: p.id, message: p.id } : null; },

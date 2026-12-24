@@ -7,13 +7,13 @@ import { readJson } from "../mnm/basics/files.mjs";
 import * as H from "../mnm/tasks/handin.mjs";
 import { must } from "../mnm/tasks/gitrun.mjs";
 import * as R from "../mnm/tasks/refs.mjs";
-import { signedBy } from "../mnm/tasks/sign.mjs";
+import { codeOf, myKey, signedBy } from "../mnm/tasks/sign.mjs";
 import * as T from "../mnm/tasks/task.mjs";
 import * as W from "../mnm/tasks/worker.mjs";
 
 export const USAGE = `tasks | tasks show <id> | post "<title>" [--goal <file or text>] [--files a,b] [--check "<command>"] [--onto <branch>] [--deadline <time or 2d>]\
  | take <id> [--for 30m] [--why "<why>"] [--run] | renew <id> [--for 30m] | release <id> ["<why>"] | done <id> ["<summary>"] [--commit <commit>] (each with [--claim <n>])\
- | ask <id> "<question>" [--choices a,b] | answer <id> "<answer>" [--ask <question id>] | say <id> "<text>" | stop <id> ["<why>"] | check <id> [--yes] | approve <id> | back <id> "<why>"\
+ | ask <id> "<question>" [--choices a,b] | answer <id> "<answer>" [--ask <question id>] | say <id> "<text>" | stop <id> ["<why>"] | check <id> [--yes <commit> | --always <key>] | approve <id> | back <id> "<why>"\
  | inbox [--ack] | name "<your name>" | use <remote> [--project <folder>]`;
 
 const UNIT = { m: 60000, h: 3600000, d: 86400000 };
@@ -77,12 +77,13 @@ export async function tasks(args, { byUser = () => false, t3 } = {}) {
   const claim = take("--claim"), n = claim === undefined ? undefined : Number(claim), length = take("--for"), ttl = length && span(length, "--for");
   if (claim !== undefined && !Number.isInteger(n)) throw new Error("--claim takes the number that take gave you");
   const o = { goal: take("--goal"), files: list(take("--files")), check: take("--check"), onto: take("--onto"), deadline: take("--deadline"), why: take("--why"), commit: take("--commit"), choices: list(take("--choices")), ask: take("--ask") };
-  const yes = flag("--yes"), ack = flag("--ack"), runs = flag("--run");
+  const maybe = (name, re) => { const i = args.indexOf(name); if (i < 0) return undefined; return args.splice(i, re.test(args[i + 1] ?? "") ? 2 : 1)[1] ?? ""; }; // may come without a value
+  const yes = maybe("--yes", /^[0-9a-f]{7,64}$/), always = maybe("--always", /^[0-9a-f]{4}(-[0-9a-f]{4}){4}$/), instead = flag("--new-key"), ack = flag("--ack"), runs = flag("--run");
   const typo = args.find((a) => /^--?[a-z][\w-]*$/i.test(a));
   if (typo) throw new Error(`There is no option ${typo}. Nothing was done. See: ${MNM} --help`);
   const [cmd = "", first, ...rest] = args, text = rest.join(" ").trim(), says = console.log;
   if (cmd === "help") return says(`${MNM} ${USAGE}`);
-  if (cmd === "name") return says(first ? `The others see you as ${R.setMe([first, ...rest].join(" ")).name}.` : `The others see you as ${R.me().name}. Change it with: ${MNM} tasks name "<name>"`);
+  if (cmd === "name") return says(first ? `The others see you as ${R.setMe([first, ...rest].join(" ")).name}.` : `The others see you as ${R.me().name}. The code of your key: ${codeOf(myKey())}. Change the name it with: ${MNM} tasks name "<name>"`);
 
   const root = await must(folder, ["rev-parse", "--show-toplevel"]).catch(() => { throw new Error(`${folder} is not a folder in a git project. Name it with --project <folder>.`); });
   if (cmd === "use") return says(first ? `SHARED OVER ${await R.useRemote(root, first)}. Everyone who can read that remote can read the tasks.` : `Shared over: ${await R.remoteOf(root)}`);
@@ -134,10 +135,20 @@ export async function tasks(args, { byUser = () => false, t3 } = {}) {
     async stop() { await change((t) => T.stop(t, me, { why: text })); says(`STOPPED ${need()}. Whoever works on it is told.`); },
     async check() {
       const { task: t } = await R.read(root, need());
-      if (t.state === "handed" && t.by.id === me.id && !H.trusts(t)) {
-        const what = `Checking runs the code of ${t.result.by.name} on this computer, with everything your user may do here. ${signedBy(t) ? "Their work was never checked here before." : "It isn't signed, so nobody can tell whether it is really theirs."} `;
-        if (!person) throw new Error(`${what}Only the user can agree to that, in a terminal of their own: ${MNM} tasks check ${t.id} --yes`);
-        if (!yes) { process.exitCode = 1; return says(`${what}If you want that${signedBy(t) ? ", from now on for all their work" : ", for this work alone"}: ${MNM} tasks check ${t.id} --yes`); }
+      const mine = t.state === "handed" && t.by.id === me.id, own = `${MNM} tasks check ${t.id}`, risk = "with everything your user may do here";
+      if (mine && always !== undefined) {
+        if (!person) throw new Error("Only the user decides whose work is trusted for good, in a terminal of their own");
+        const key = signedBy(t), code = key && codeOf(key), odd = H.forged(t);
+        if (key && !always) { process.exitCode = 1; return says(`This work is signed with the key ${code}. It claims to be from ${t.result.by.name}; anybody can write that name.${odd ? ` CAREFUL: you know another key for ${t.result.by.name}. Go on only when they told you that they set up MnM anew.` : ""}\nAsk ${t.result.by.name} for their code, not in the task but where you surely talk to them. They see it with: ${MNM} tasks name\nIs it the same? Then all work with this key is checked on this computer without asking, ${risk}: ${own} --always ${code}${odd ? " --new-key" : ""}`); }
+        if (always && always !== code) throw new Error(`The work is signed with ${code || "no key"} now, not with ${always}. Nothing was trusted or run.`);
+        H.trustAlways(t, { instead });
+      } else if (mine && !H.trusts(t)) {
+        const at = t.result.commit, what = `Checking runs the code of commit ${at.slice(0, 16)} on this computer, ${risk}. It says it is from ${t.result.by.name}${signedBy(t) ? "" : ", but it isn't signed"}. `;
+        if (!H.forged(t)) { // that one is refused below, with the reason
+          if (!person) throw new Error(`${what}Only the user can agree to that, in a terminal of their own: ${own} --yes ${at.slice(0, 16)}`);
+          if (!yes) { process.exitCode = 1; return says(`${what}Look at it first: git fetch ${await R.remoteOf(root)} ${T.workBranch(t.id, t.result.n)}, then git diff ${t.base.slice(0, 12)} ${at.slice(0, 16)}\nIf you want to run it, this work alone: ${own} --yes ${at.slice(0, 16)}`); }
+          if (yes.length < 16 || !at.startsWith(yes)) throw new Error(`The work is commit ${at.slice(0, 16)} now, not ${yes}. Nothing was run. Look at it again: ${own}`);
+        }
         H.trust(t);
       }
       const c = await H.check(root, t.id);

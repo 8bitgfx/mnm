@@ -52,10 +52,8 @@ test("a forum is made once, found again by its marker, and keeps the user's tags
   assert.notEqual((await rest.makeRoom(server, { name: "My Project!", marker: "1a2" })).room, a.room, "a longer marker is another project");
 });
 
-test("a server that takes no forum, or a permission that is missing, is said plainly", async () => {
-  const { d, app, rest, server } = await world(), plain = d.server({ community: false });
-  d.join(app, plain);
-  await assert.rejects(rest.makeRoom(plain, { name: "x" }), (e) => code("refused")(e) && /Community.*make a forum channel named "x" yourself/.test(e.message));
+test("a permission that is missing, is said plainly", async () => {
+  const { d, app, rest, server } = await world();
   d.join(app, server, ALL & ~PERMISSIONS["Manage Channels"]);
   await assert.rejects(rest.makeRoom(server, { name: "x" }), (e) => code("refused")(e) && /"Manage Channels"/.test(e.message));
   const own = d.channel(server, { type: 15, name: "x" });
@@ -64,6 +62,58 @@ test("a server that takes no forum, or a permission that is missing, is said pla
   await rest.post(r.room, task()); // works without tags
   d.join(app, server, ALL & ~PERMISSIONS["Manage Threads"]);
   await assert.rejects(rest.makeRoom(server, { name: "y" }), /"Manage Threads"/);
+});
+
+for (const says of [undefined, "type"]) test(`a server without forums gets a normal channel${says ? ", also when Discord says it in other words" : ""}`, async () => {
+  const { d, app, rest } = await world(), server = d.server({ community: false, says }), lacks = (k) => d.join(app, server, ALL & ~PERMISSIONS[k]);
+  lacks("Manage Channels");
+  await assert.rejects(rest.makeRoom(server, { name: "x", marker: "1a" }), (e) => code("refused")(e) && /"Manage Channels"/.test(e.message));
+  lacks("Create Public Threads");
+  await assert.rejects(rest.makeRoom(server, { name: "x", marker: "1a" }), /"Create Public Threads"/);
+  d.join(app, server);
+  const { room, note } = await rest.makeRoom(server, { name: "x", marker: "1a" }), all = [...d.channels.values()].filter((c) => c.guild_id === server);
+  assert.deepEqual(all.map((c) => [c.id, c.type, c.topic]), [[room, 0, "mnm:1a"]]);
+  assert.equal(note, "This server has no forums, so tasks are threads in a normal channel.");
+  const full = await world(); // a forum needs no right to start threads, and other trouble makes no other kind of channel
+  full.d.join(full.app, full.server, ALL & ~PERMISSIONS["Create Public Threads"]); await full.rest.makeRoom(full.server, { name: "x" });
+  const n = full.d.log.length; full.d.fail(/POST .*channels$/, 400);
+  await assert.rejects(full.rest.makeRoom(full.server, { name: "y" }), code("refused")); assert.equal(full.d.log.slice(n).filter((x) => x.method === "POST").length, 1);
+});
+
+test("without forums, tasks work the same for two bots and after a restart", async () => {
+  const { d, app } = await world(), server = d.server({ community: false }), ben = d.app({ name: "Ben" }); d.join(app, server); d.join(ben, server);
+  const a = await online(d, app, server, { event: (e, b) => b.respond(e, { text: "ok" }) }), { room } = await a.bot.makeRoom({ name: "p", marker: "1a" });
+  const b = api({ token: ben.token, base: d.base }), ref = await a.bot.post(room, task()), first = d.messages(room)[0];
+  assert.deepEqual(ref, { chat: "discord", server, room, thread: first.id, message: first.id });
+  assert.equal((await b.makeRoom(server, { name: "other", marker: "1a" })).room, room);
+  assert.equal(d.channels.get(ref.thread).name, "Fix the door (abc234)"); assert.match(first.content, /^\*\*Fix the door \(abc234\)\*\*\nIt squeaks\.\n-# Open · Ann's MnM$/);
+  assert.equal((await d.press(first, "Take it")).data.content, "ok");
+  assert.deepEqual([a.events[0].room, a.events[0].thread, a.events[0].message, a.events[0].title], [room, ref.thread, ref.message, "Fix the door (abc234)"]);
+  const n = d.log.length; await b.tag(ref, "taken"); assert.equal(d.log.slice(n).filter((x) => x.method !== "GET").length, 0);
+  assert.deepEqual(await b.find(server, room, "abc234"), ref);
+  const card = await b.say(ref, { text: "Ben can", buttons: task().buttons.slice(0, 1) });
+  assert.equal(card.thread, ref.thread); assert.equal(await a.bot.cards(ref), 1); await b.remove(card); assert.equal(await a.bot.cards(ref), 0);
+  d.write(ref.thread, `${d.at(ben)} status`); assert.deepEqual((await b.missed(server, { room })).map((e) => [e.room, e.thread, e.text]), [[room, ref.thread, "status"]]);
+  await assert.rejects(b.edit(ref, task()), code("refused"));
+  const later = api({ token: app.token, base: d.base }); // knows nothing of what this room is
+  await later.edit(ref, task({ state: "merged", title: "New (abc234)", text: "Done", buttons: [] }), { by: "Ann" });
+  assert.match(first.content, /^\*\*New \(abc234\)\*\*\nDone\n-# Merged/); assert.equal(d.channels.get(ref.thread).name, "New (abc234)"); assert.equal(d.channels.get(ref.thread).thread_metadata.archived, true);
+  assert.deepEqual(await later.find(server, room, "abc234"), ref); assert.equal(await later.roomThere(room), true);
+  assert.equal(d.messages(room).length, 1);
+  d.drop(room); assert.equal(await later.roomThere(room), false); await assert.rejects(later.edit(ref, task()), (e) => code("gone")(e) && e.room);
+});
+
+test("without forums, a message whose thread was never started gets it, from its own bot", async () => {
+  const { d, app, rest } = await world(), server = d.server({ community: false }), ben = d.app({ name: "Ben" }); d.join(app, server); d.join(ben, server);
+  const { room } = await rest.makeRoom(server, { name: "p" }), again = api({ token: app.token, base: d.base, pause: 2 });
+  d.fail(/POST .*threads$/, 502, 3);
+  await assert.rejects(rest.post(room, task()), code("down"));
+  const [m] = d.messages(room);
+  assert.equal(await api({ token: ben.token, base: d.base }).find(server, room, "abc234"), null);
+  assert.equal(await again.find(server, room, "abc235"), null);
+  assert.deepEqual(await again.find(server, room, "abc234"), { chat: "discord", server, room, thread: m.id, message: m.id });
+  assert.equal(d.channels.get(m.id).name, "Fix the door (abc234)"); assert.equal(d.messages(room).length, 1);
+  d.channels.delete(m.id); assert.equal(await again.find(server, room, "abc234"), null, "somebody deleted the thread");
 });
 
 test("a post shows its state by tag and word, and a finished one is put away and can still be changed", async () => {

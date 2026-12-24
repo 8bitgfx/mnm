@@ -218,6 +218,28 @@ test("a deleted forum is made again, and a project moves only when its place is 
   assert.deepEqual(await connect({ chat: "slack", project: root }, both), { need: "key", place: "" }, "its forum is gone, so another chat is fine");
 });
 
+test("Slack can't tell deleted from private: only who was in the channel calls it gone, and --move leaves it within the same workspace", async () => {
+  const { w, answers } = slackWorld(), root = project(), was = [];
+  let gone = false, made = 0;
+  Object.assign(answers, { "auth.test": { ok: true, team_id: "T0123", team: "Workshop", user_id: "UBOT1234", bot_id: "B1" }, "apps.connections.open": { ok: true, url: "wss://x" } });
+  const all = { ...w, base: world.base, openChat: async (e) => ({ chat: "slack", server: e.server, makeRoom: async () => ({ room: `C${++made}`, url: "", note: "Something small." }),
+    roomThere: async (room, { knew = false } = {}) => { was.push(knew); if (!gone) return true; if (knew) return false; throw Object.assign(new Error("deleted or private"), { code: "refused", room: true, unclear: true }); } }) };
+  const now = await connect({ chat: "slack", project: root, key: CONFIG }, all);
+  assert.equal((await installed({ state: new URL(now.url).searchParams.get("state"), code: "c" }, all)).step, "done");
+  assert.equal((await refs.room(root)).room, "C1");
+  assert.equal((await overview(root)).bots[0].projects[0].note, "Something small.");
+  const elsewhere = (room) => { const s = A.load(); s.projects[root].room = room; fs.writeFileSync(path.join(home, "chat.json"), JSON.stringify(s)); };
+  gone = true;
+  assert.deepEqual(await connect({ chat: "discord", project: root }, { ...all, fetch: undefined }), { need: "key", place: "" }, "it was in there, so it is gone");
+  assert.equal(was.at(-1), true);
+  elsewhere("C99");
+  await assert.rejects(connect({ chat: "discord", project: root }, { ...all, fetch: undefined }), /in Slack already/);
+  assert.equal(was.at(-1), false);
+  assert.match((await connect({ chat: "slack", project: root }, all)).error, /deleted or private/);
+  assert.equal((await connect({ chat: "slack", project: root, move: true }, all)).step, "done");
+  assert.equal((await refs.room(root)).room, "C2");
+});
+
 test("a room that somebody else made anew gets into the panel's link", async () => {
   const a = app(), server = d.server(), root = project();
   d.join(a, server);
@@ -226,6 +248,40 @@ test("a room that somebody else made anew gets into the panel's link", async () 
   try {
     await refs.changeRoom(root, (r) => ({ ...r, room: "900000000000000088", url }));
     await until(() => A.load().projects[root].url === url && A.load().projects[root].room === "900000000000000088", "the new link");
+  } finally { await stop(); }
+});
+
+test("somebody moved a project to another server: the same bot is let in there, and its other projects stay", async () => {
+  const a = app(), one = d.server({ name: "One" }), two = d.server({ name: "Two" }), root = project(), stays = project(repo({ "c.js": "3" }));
+  d.join(a, one);
+  await connect({ chat: "discord", project: root, key: a.token }, world);
+  await connect({ chat: "discord", project: stays }, world);
+  const of = async (x) => (await overview(root)).bots.flatMap((b) => b.projects).find((p) => p.project === x), kept = A.load().projects[stays];
+  const stop = watchChats({ world, every: 100, follow: 400, startBot: async () => ({ stop() {} }) }), old = await refs.room(root);
+  try {
+    // A room like the one that somebody else's MnM makes there.
+    const b = app({ name: "Ben's MnM", owner: { id: BEN, username: "ben" } });
+    d.join(b, two);
+    const { ensureRoom } = await import("../mnm/chat/bot.mjs");
+    await ensureRoom(root, { id: "be4be4be4be4", name: "Ben" }, discordBot({ token: b.token, server: two, me: { id: BEN, name: "Ben" }, base: d.base }), { refs, serverName: "Two", move: true });
+    assert.notEqual((await refs.room(root)).room, old.room);
+    await until(async () => (await of(root)).moved, "seeing that it moved");
+    assert.deepEqual([(await of(root)).moved, (await of(stays)).moved], [{ chat: "discord", name: "Discord", serverName: "Two" }, null]);
+    const now = await connect({ chat: "discord", project: root }, world);
+    assert.equal(now.step, "server", "no new key");
+    assert.match(now.url, new RegExp(`client_id=${a.id}&.*guild_id=${two}`));
+    assert.deepEqual(opened, [now.url]);
+    d.join(a, two);
+    assert.equal((await advance("discord", world)).step, "done");
+    assert.equal(A.load().projects[root].server, two);
+    assert.equal((await of(root)).moved, null);
+    assert.deepEqual(A.load().projects[stays], kept);
+    assert.ok(A.entry(A.idOf("discord", one)));
+    // From Discord to Slack it needs a key, and nothing that works is lost by asking.
+    await refs.changeRoom(stays, (r) => ({ ...r, chat: "slack", server: "T0CLUB", serverName: "The club", room: "C1" }));
+    await until(async () => (await of(stays)).moved?.chat === "slack", "seeing the move to Slack");
+    assert.deepEqual(await connect({ chat: "slack", project: stays }, world), { need: "key", place: "The club" });
+    assert.deepEqual(A.load().projects[stays], kept);
   } finally { await stop(); }
 });
 
@@ -313,6 +369,7 @@ test("the server's routes: guards, the page after Slack, tasks, and no key comes
   }
   assert.equal((await call("GET", "/api/chat", null, { Host: "evil.example" })).status, 403);
   assert.deepEqual((await call("POST", "/api/chat/start", { chat: "discord", project: root })).json, { need: "key", place: "" });
+  assert.deepEqual(opened, ["https://discord.com/developers/applications?new_application=true"], "the page opens by itself");
   const done = await call("POST", "/api/chat/key", { chat: "discord", project: root, key: a.token }), id = A.idOf("discord", club);
   assert.equal(done.json.step, "done");
   const people = await call("POST", "/api/chat/people", { id, user: BEN, name: "Ben", allow: true });

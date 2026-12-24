@@ -29,7 +29,7 @@ function plant(who, id, text, file = "task.json") {
 
 test("a claim: taken, renewed, run out, taken over, and the old number counts no more", () => {
   const t0 = Date.now(), t = T.take(fresh({}, t0), B, {}, t0);
-  assert.throws(() => T.take(t, A, {}, t0 + HOUR), no("taken", /Ben already has this task/));
+  assert.throws(() => T.take(t, A, {}, t0 + HOUR), no("taken", /Ben already has this task, for another 60 minutes\./));
   assert.throws(() => T.take(t, A, {}, t0 + 2 * HOUR + T.GRACE - 1), no("taken"), "clocks differ, so not on the dot");
   const longer = T.renew(t, B, { n: 1 }, t0 + HOUR);
   assert.throws(() => T.take(longer, A, {}, t0 + 2.5 * HOUR), no("taken"));
@@ -229,3 +229,18 @@ test("without a name in git nobody is called like everybody else", () => as({ ho
     assert.equal(R.me().name, "Ann");
   } finally { process.env = before; }
 }));
+
+test("the command line: a yes is for the commit that was shown, and a key for good is a choice of its own", async () => {
+  const p = people(["ann", "ben"]), lines = [], log = console.log, code = process.exitCode;
+  const cli = (who, person, ...a) => as(who, async (r) => { lines.length = 0; console.log = (x) => lines.push(x); try { await tasks([...a, "--project", r], { byUser: person }); } finally { console.log = log; process.exitCode = code; } return lines.join("\n"); });
+  const { id } = await post(p.ann, { check: "node a.js" });
+  await take(p.ben, id); fs.writeFileSync(path.join(p.ben.root, "a.js"), "2\n"); git(p.ben.root, "commit", "-qam", "w"); await cli(p.ben, false, "done", id);
+  const at = (await as(p.ann, (r) => R.read(r, id))).task.result.commit.slice(0, 16), key = /key: ([\w-]+)/.exec(await cli(p.ben, false, "name"))[1];
+  await assert.rejects(cli(p.ann, false, "check", id, "--yes", at), /Only the user can agree/);
+  assert.match(await cli(p.ann, true, "check", id), new RegExp(`code of commit ${at}[^]*this work alone: .* --yes ${at}`)); assert.doesNotMatch(await cli(p.ann, true, "check", id, "--yes"), /PASSED/);
+  await assert.rejects(cli(p.ann, true, "check", id, "--yes", "0".repeat(16)), new RegExp(`commit ${at} now`));
+  await assert.rejects(cli(p.ann, false, "check", id, "--always"), /Only the user decides/);
+  const shown = await cli(p.ann, true, "check", id, "--always"); assert.match(shown, /claims to be from ben/); assert.ok(shown.includes(key)); assert.doesNotMatch(shown, /PASSED/);
+  await assert.rejects(cli(p.ann, true, "check", id, "--always", "0000-0000-0000-0000-0000"), /Nothing was trusted/);
+  assert.match(await cli(p.ann, true, "check", id, "--yes", at), /^PASSED/);
+});
