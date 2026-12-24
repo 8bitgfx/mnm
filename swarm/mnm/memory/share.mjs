@@ -20,6 +20,7 @@ plan, experiment, finding, source (found by a helper): as they say, and end: how
 "forget" takes an earlier note back, "dispute" says it may be wrong. Made by a program: please add and remove whole files only.
 `;
 const NAME = /^\d{4}-\d\d-\d\d-[\w-]{1,40}\.txt$/;
+const LARGEST = 1e6; // bytes; a larger file is not one of ours, so it is not read
 const DAY = 86400000;
 /**
  * A rule is an order, so it never leaves this computer, and none is taken from a repository. Work and mistakes that were
@@ -39,7 +40,7 @@ function files(dir) {
   const at = path.join(dir, FOLDER);
   if (!look(at)?.isDirectory()) return [];
   return fs.readdirSync(at).filter((f) => NAME.test(f)).sort().slice(-2000).map((f) => path.join(at, f))
-    .filter((f) => { const s = look(f); return s?.isFile() && s.size < 1e6; }).map(readText).filter(isOurs);
+    .filter((f) => { const s = look(f); return s?.isFile() && s.size < LARGEST; }).map(readText).filter(isOurs);
 }
 /** "ours", "none", or "theirs": something else with that name, to be left alone. */
 export function folder(dir) {
@@ -176,7 +177,13 @@ export function share(root, dir = root, name = crypto.randomBytes(4).toString("h
   if (!rows.length && state === "ours") return 0;
   const at = path.join(dir, FOLDER);
   fs.mkdirSync(at, { recursive: true });
-  // The first file is written even when it is empty: it shows everybody that this project shares.
-  fs.writeFileSync(path.join(at, `${new Date().toISOString().slice(0, 10)}-${name}.txt`), HEAD + rows.sort((a, b) => (a.at < b.at ? -1 : 1)).map((r) => `${asLine(r)}\n`).join(""), { flag: "wx" });
+  // The first file is written even when it is empty: it shows everybody that this project shares. Many notes at once take several files.
+  const texts = [HEAD];
+  for (const line of rows.sort((a, b) => (a.at < b.at ? -1 : 1)).map((r) => `${asLine(r)}\n`)) {
+    if (Buffer.byteLength(texts.at(-1) + line) >= LARGEST) texts.push(HEAD);
+    texts[texts.length - 1] += line;
+  }
+  const day = new Date().toISOString().slice(0, 10);
+  texts.forEach((text, i) => fs.writeFileSync(path.join(at, `${day}-${name}${i ? `-${i + 1}` : ""}.txt`), text, { flag: "wx" }));
   return rows.length;
 }
