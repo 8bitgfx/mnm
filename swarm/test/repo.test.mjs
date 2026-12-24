@@ -77,3 +77,19 @@ test("what was already failing in the copy a job began from isn't blamed on it, 
   assert.match(bad.problem, /because of this work:\nthe b one\nThe rest failed before/);
   assert.ok(!git(root, "worktree", "list").includes("before-"), "the copy to compare with is gone");
 });
+
+/** A project, and an agent's copy of it in which `files` are written. */
+function worked(files, config = []) {
+  const root = repo({ "a.test.js": "test('a', () => {});\n" }), own = `${root}-own`;
+  if (config.length) git(root, "config", ...config);
+  git(root, "worktree", "add", "-q", "--detach", own, "HEAD");
+  for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(own, f)), { recursive: true }); fs.writeFileSync(path.join(own, f), t); }
+  return inspect(root, own, git(root, "rev-parse", "HEAD"), "work", { mine: [root] });
+}
+
+test("a test that only runs itself is caught, whatever the user's own git settings say about diffs", async () => {
+  for (const config of [["color.ui", "always"], ["color.diff", "always"], ["diff.external", "true"]]) {
+    const r = await worked({ "a.test.js": "test.only('a', () => {});\n" }, config);
+    assert.match(r.problem, /skips or isolates tests/, config.join("="));
+  }
+});

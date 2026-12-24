@@ -48,7 +48,10 @@ export function sh(command, cwd, { timeout = 600000, most, env, hear, began } = 
 /** After a commit git tidies up in the background, which deletes a copy that T3 is still creating for an agent. Not for ours. */
 const QUIET = ["-c", "maintenance.auto=false"];
 /** `cwd`: a folder, or { cwd, input } for a command that reads its input. */
+/** A diff we read is git's own: the user may have set it to colour everything, or to show diffs with a program of theirs. */
+const PLAIN = ["--no-color", "--no-ext-diff", "--no-textconv"];
 export function git(cwd, ...args) {
+  if (args[0] === "diff") args = ["diff", ...PLAIN, ...args.slice(1)];
   const { input = "", ...at } = typeof cwd === "string" ? { cwd } : cwd;
   return new Promise((ok, no) => execFile("git", [...QUIET, ...args], { ...at, windowsHide: true, maxBuffer: 1 << 26 }, (e, stdout, stderr) =>
     e ? no(new Error(`git ${args[0]}: ${(stderr || stdout || e.message).trim().slice(0, 600)}`)) : ok(stdout.replace(/\s+$/, ""))).stdin.on("error", () => {}).end(input));
