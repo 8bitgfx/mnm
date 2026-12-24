@@ -1,14 +1,56 @@
 // Runs a pytest or unittest suite as several at once, one for each test file: both use one core, however many there are.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { look } from "../computer/presence.mjs";
 import { capCommand, runnerWorkers, spare } from "./cap.mjs";
-import { readText } from "../basics/files.mjs";
-import { sh } from "../basics/shell.mjs";
+import { WIDE } from "./narrow.mjs";
+import { shared, topOf } from "./observe.mjs";
+import { jsonLines, readText } from "../basics/files.mjs";
+import { git, sh } from "../basics/shell.mjs";
 
 /** Settings with which a part of the suite isn't judged like the whole: a coverage limit, an early stop, or a split of its own. */
 const WHOLE = /(?:^|[\s"'=[,])(?:-n\b|--numprocesses|--dist\b|--cov\b|--cov-|--maxfail|--exitfirst|-x\b|--lf\b|--ff\b|--sw\b|--stepwise)/;
+const TESTS = /(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\.\w+$|(^|\/)(test_[^/]+|[^/]+_test|conftest)\.\w+$/i, MUCH = 5e7;
+/** Settings that change what a test run does, such as leaving tests out. */
+export const STEER = ["PYTEST_ADDOPTS", "NODE_OPTIONS", "NODE_PATH", "PYTHONPATH"];
+/** One name for the contents of all test files, what lies beside them and the settings of the project. Null when nobody can say. */
+async function suiteId(dir) {
+  const top = topOf(dir), h = crypto.createHash("sha256");
+  let size = 0;
+  for (const f of [...new Set((await git(top, "ls-files", "-co", "--exclude-standard", "-z")).split("\0"))].sort()) {
+    if (!f || !(TESTS.test(f) || WIDE.test(f)) || !fs.existsSync(path.join(top, f))) continue;
+    const text = fs.readFileSync(path.join(top, f));
+    if ((size += text.length) > MUCH) return null;
+    h.update(`${f}\0${text.length}\0`).update(text);
+  }
+  for (const k of STEER) h.update(`${k}=${process.env[k] ?? ""}\n`);
+  return h.digest("hex").slice(0, 16);
+}
+
+/**
+ * Side by side each file starts fresh, so what one test does to the next stays hidden: such a run may pass where the whole suite fails. It is only believed
+ * for test files with which both once said the same. { off, agreed } for `cmd` and the tests as they are now, or null when that can't be told.
+ */
+export async function pactOf(dir, cmd) {
+  const suite = await suiteId(dir).catch(() => null);
+  if (!suite) return null;
+  const rows = jsonLines(readText(shared(dir, "split.jsonl"))), at = path.relative(topOf(dir), path.resolve(dir)).replace(/\\/g, "/"), id = `${at}$ ${cmd}`, mine = rows.filter((r) => r.id === id && r.suite === suite);
+  return { id, suite, off: rows.some((r) => r.op === "off"), agreed: mine.some((r) => r.op === "agreed") };
+}
+function remember(dir, pact, op) {
+  try { const f = shared(dir, "split.jsonl"); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.appendFileSync(f, `${JSON.stringify({ op, id: pact.id, suite: pact.suite, at: Date.now() })}\n`); } catch {}
+}
+/** Compares both runs of the same tests and writes down what follows. Returns what has to be said, or "". */
+export async function settle(dir, pact, parts, whole) {
+  if (!pact || whole.late || ![0, 1].includes(whole.code) || await suiteId(dir).catch(() => null) !== pact.suite) return ""; // broken off, or the tests changed meanwhile: that says nothing
+  if (parts.ok && whole.ok && !parts.shy) remember(dir, pact, "agreed");
+  if (parts.ok === whole.ok && !parts.shy) return "";
+  remember(dir, pact, "off");
+  return `The test files gave another result side by side than all in one go, so this project's tests run in one go from now on. What counts is that run: ${whole.ok ? "passed" : "FAILED. Some test changes something for a later one"}.`;
+}
+
 /** How many at once: what one check may start when it is alone here (at most), and what it may have right now, beside others. */
 export const lanes = () => runnerWorkers({ slots: 1, free: Infinity, now: "away" }); // also when the user goes away meanwhile
 const fair = () => runnerWorkers({ free: Infinity });
@@ -52,7 +94,7 @@ async function filesIn(dir, cmd, env) {
 /**
  * The result of the pytest or unittest command `cmd` like `sh` gives it, with its files run side by side, or null when it has to run as one. `only(file)`
  * is the same command for one file. What fails has to run once more alone, because tests that share a port or a file get in each other's way here:
- * the caller does that, or this with `again`. `shy` are the files that passed then.
+ * the caller does that, or this with `again`. `shy` are the files that passed then. Whether to believe a pass at all: `pactOf`.
  */
 export async function sideBySide(dir, cmd, only, { hear, most = lanes(), timeout, longest, env, again = false } = {}) {
   if (most < 2 || ["pyproject.toml", "pytest.ini", "tox.ini", "setup.cfg"].some((f) => /addopts/.test(readText(path.join(dir, f))) && WHOLE.test(readText(path.join(dir, f)).split("addopts")[1].slice(0, 600))) || WHOLE.test(process.env.PYTEST_ADDOPTS ?? "")) return null;

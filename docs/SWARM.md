@@ -235,9 +235,11 @@ You choose there what happens with them (`contribute` in `swarm.json`):
 
 | | |
 | :--- | :--- |
-| **Auto** (from the start) | A note that passes the gate below goes to MnM's private repo as an issue by itself, the dearest first, at most 5 a day. Only while GitHub says that the repo is private and your account may see it. What the gate isn't sure of waits for you |
+| **Auto** | A note that is only about MnM goes to MnM's private repo as an issue by itself, the dearest first, at most 5 a day. Only while GitHub says that the repo is private and your account may see it. What the gate or the reading below isn't sure of waits for you, and so does what was noted before you chose Auto |
 | **Ask** | Nothing is sent before you say so |
 | **Off** | Only the list. No sending, no fixing, and the Judge has MnM's own brief |
+
+A new install starts with Auto, and the first screens show the switch. If you had MnM before, it stays on Ask until you choose, also when an old `swarm.json` says `auto`.
 
 A change to MnM's code is never made or sent by itself, in no mode. You click:
 
@@ -263,7 +265,7 @@ It goes to [github.com/8bitgfx/MNM-Singularity](https://github.com/8bitgfx/MNM-S
 - A text or change that still has a file name or a line from one of your projects is never sent, not even with your yes.
 - A text with a word that MnM's own code and everyday English don't have, a long number or something that looks like code says why, so you can look twice. So does one where something had to be cut out.
 
-It can't judge meaning. "It stopped while working on a shop for cat food" has no name in it and goes out by itself with Auto. Choose Ask to read each one first. It also doesn't know projects MnM never ran in.
+It can't judge meaning. "It stopped while working on a shop for cat food" has no name in it. So with Auto a cheap AI also reads what an agent wrote, sentence by sentence, through T3 Code: is this about MnM itself, or does it say something about the project, its people, plans, security holes or data? Only what is about MnM is sent. A text that had to be changed is read once more and goes through the gate again. In doubt, or without an answer, it waits for you. At most 10 notes a day are read. Notes of MnM's own code have fixed words and go without it, and so does what you send from the box yourself. An AI can be wrong: choose Ask to read each one first. It also doesn't know projects MnM never ran in.
 
 `mnm swarm improve` lists what is noted. `note "<what happened>"` adds to it, `show`, `fix`, `send` and `drop <id>` handle one, `auto`, `ask` and `off` set what happens. `cases` counts the real rulings of your runs that later evidence settled, and `evolve judge [--calls 40]` lets [GEPA](https://github.com/gepa-ai/gepa) look for a better brief on them, with your models through T3 Code. It says first what it costs, and by hand it changes nothing: you get both texts and their scores. Choosing Auto or Ask, fixing and sending take you: the panel, or a terminal of your own.
 
@@ -376,7 +378,7 @@ The rest is our own plain code in `swarm/mnm/`, for JavaScript, TypeScript, Pyth
 - **It adapts to who asks.** Runs you start and runs an agent starts are learned from apart. Questions that nobody answers are written down but not waited for. The Wildcard and the "better, faster, cheaper" questions are left out where they almost never change anything. Where most easy or medium jobs needed a second, stronger model, they start with it. It is worked out anew from the last 30 runs, so what was left out gets another chance. Your own settings always win, and checks, hidden tests, review and the Questioner are never left out.
 - **Does it follow?** For a question that isn't small, and for the decisions in a build's plan, Aristotle takes every claim as true and looks only at the reasoning, while the Checker looks at the facts. A gap counts only with a case in which all the claims are true and the step is still false; then the Lead has to answer it. Two promises or claims that deny each other are found by code.
 - **The team fits the problem.** The Dispatcher also names the experts, ways of thinking, risks and tools a job calls for, often none. If a job shows that the plan is wrong, the Lead may change it while the rest goes on, twice per run at most and never in a small job.
-- **Less waiting.** Test commands that agents type run side by side where that is sure, and as typed where it isn't (`MNM_PLAIN=1` turns it off; not yet for Codex and OpenCode). `kit each` runs one command over many cases at once, and `kit long --wake` sends the agent a message when the command ends, so it can go on meanwhile.
+- **Less waiting.** `kit each` runs one command over many cases at once, and `kit long --wake` sends the agent a message when the command ends, so it can go on meanwhile.
 - **Nobody gets lost unseen.** Once a minute code looks at what running agents do. One that fails the same way three times, mostly waits for its own commands, keeps polling, or has written nothing after a third of its time gets one message, never more for the same thing. Before that a cheap model reads what it did last: it words the message for this job, or says that all is well and nothing is sent. The agent is never stopped for it.
 - **Fixes are followed.** What MnM's own code notes about itself has a key. After a fix, the runs that could show the problem are counted: too early to say, held, or came back, and then the note opens again. `mnm swarm improve list` shows it.
 - **The cause before the next repair.** When repairs go in circles, code runs the failing tests on earlier states to find the change that broke them, and a Helper follows the evidence. Only a cause that was shown by running something is passed on. The Questioner asks at the same time, and the Wildcard comes only if no cause was found.

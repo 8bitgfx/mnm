@@ -247,7 +247,7 @@ test("what the user says about MnM is noted, and sending needs the version they 
   const [item] = json.items;
   assert.deepEqual([item.kind, item.by, item.state], ["wish", "user", "new"]);
   assert.equal((await post("/send", { id: item.id })).status, 400);
-  assert.equal((await call("GET", "/api/config")).json.contribute, "auto", "on from the start");
+  assert.equal((await call("GET", "/api/config")).json.contribute, "ask", "nothing is sent by itself before it is chosen");
   await call("PUT", "/api/config", { body: { contribute: "off" } });
   assert.equal((await post("/fix", {})).status, 400);
   assert.equal((await post("/fix", { id: item.id })).status, 409);

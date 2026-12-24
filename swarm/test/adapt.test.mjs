@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { changeOf, evidence, tellRunning } from "../mnm/run/adapt.mjs";
+import { createScheduler } from "../mnm/run/schedule.mjs";
 import { note } from "../mnm/run/runs.mjs";
 import { evilTest, sized, swarm, task, write } from "./fake-swarm.mjs";
 
@@ -19,7 +20,7 @@ test("only what speaks against the plan is evidence: not time, not quota, not a 
 });
 
 test("finished work stays, who runs is told, who waits is changed or dropped, and nothing waits in a circle", () => {
-  const all = jobs({ done: ["done"], bad: ["failed"], runs: ["running"], waits: ["waiting", "bad"], late: ["waiting", "runs"] }), change = (v) => changeOf(v, { n: 1, lane: "1-a", jobs: all });
+  const all = jobs({ done: ["done"], bad: ["failed"], runs: ["running"], waits: ["waiting", "bad"], late: ["waiting", "runs"] }), change = (v) => changeOf(v, { n: 1, lane: "1-a", by: "bad", jobs: all });
   assert.equal(change({}), null);
   assert.equal(change({ drop: [{ id: "1-a/done", why: "x" }, { id: "nobody", why: "x" }] }), null);
   const c = change({ why: "w", drop: [{ id: "bad", why: "gone" }, { id: "runs", why: "useless" }], change: [{ id: "1-a/waits", instructions: "other" }, { id: "runs", instructions: "new way" }], contract: "read() returns a list" });
@@ -37,6 +38,61 @@ test("a running job is told in the middle of its turn, where T3 Code can", async
   const sent = [], turn = (step, more) => ({ run: "abc", step, thread: `t ${step}`, turn: "r1", takes: true, waits: false, ...more });
   await tellRunning("abc", [{ job: "1-a x", text: "new way" }, { job: "1-a y", text: "no" }], { turns: async () => [turn("1-a x 0"), turn("1-a x more 0"), turn("1-a y 0", { takes: false })], send: async (...a) => sent.push(a) });
   assert.equal(sent.length, 1); assert.equal(sent[0][0], "t 1-a x 0"); assert.match(sent[0][1], /new way/); assert.deepEqual(sent[0][2], { turn: "r1" });
+});
+
+test("two long names that are alike up to the cut stay two jobs, also next to an earlier one of that name", () => {
+  const long = "write the reader for the old file format", c = changeOf({ add: [add(`${long} one`), add(`${long} two`, [`${long} one`]), add("x")] }, { n: 1, lane: "1-a", by: "a", jobs: jobs({ a: ["done"], "c1-x": ["waiting"] }) });
+  const keys = c.added.map((t) => t.key);
+  assert.equal(new Set([...keys, "c1-x"]).size, 4, keys.join()); assert.deepEqual(c.added.map((t) => t.id), keys);
+  const two = c.added.find((t) => t.title.endsWith("two")); assert.deepEqual(two.needs, [c.added.find((t) => t.title.endsWith("one")).key]);
+  const five = changeOf({ change: ["a", "b", "c", "d", "e"].map((id) => ({ id, instructions: "again" })) }, { n: 1, lane: "1-a", by: "a", jobs: jobs(Object.fromEntries([..."abcde"].map((k) => [k, ["failed"]]))) });
+  assert.deepEqual([five.added.length, five.redone.length], [4, 4], "a failed job over the limit stays open");
+});
+
+test("a need that would close a circle through the job that led to it is left out, and said", () => {
+  const c = changeOf({ add: [add("n", ["w"]), add("free", ["other"])] }, { n: 1, lane: "1-a", by: "a", jobs: jobs({ a: ["done"], w: ["waiting", "a"], other: ["running"] }) });
+  assert.deepEqual(c.added.map((t) => t.needs), [[], ["other"]]); assert.deepEqual(c.loose, [{ job: "n", need: "w" }]);
+  assert.match(c.added[0].instructions, /comes after this job: "w"/);
+  // Also through the new jobs of an earlier change, while the job that led to those still waits for them.
+  const all = jobs({ a: ["done"], j: ["done"], w: ["waiting", "a"], "c1-n": ["running", "j"] });
+  all.find((x) => x.t.key === "c1-n").t.by = "a";
+  assert.deepEqual(changeOf({ add: [add("m", ["w"])] }, { n: 2, lane: "1-a", by: "c1-n", jobs: all }).added[0].needs, []);
+});
+
+/** One part's jobs as `team` in mnm-swarm.ts runs them, without AIs: random plans, ends and changes. `guard`: whether changeOf's own check is on. Returns how many were stuck. */
+async function play(seed, guard = true) {
+  let x = seed; const rnd = (n) => { x = (x * 48271) % 2147483647; return x % n; }, some = (xs) => xs.filter(() => !rnd(3));
+  const keys = Array.from({ length: 2 + rnd(6) }, (_, i) => `j${i}`), tasks = keys.map((k, i) => ({ ...add(k, some(keys.slice(0, i))), key: k })), state = new Map(), done = new Set(), pool = createScheduler({ perLane: 1 + rnd(3), global: 1 + rnd(3) });
+  let looks = 0, stuck = 0, ran = 0;
+  const one = async (t, group) => {
+    const bad = await new Promise((go) => pool.enqueue({ lane: "a", priority: rnd(5), orderIndex: rnd(9), ready: () => t.needs.every((n) => done.has(n)), go: () => go(false), stuck: () => go(true) }));
+    if (bad) stuck++; else {
+      ran++; state.set(t.key, "running");
+      for (let i = rnd(4); i > 0; i--) await Promise.resolve();
+      state.set(t.key, rnd(2) ? "done" : "failed"); pool.release("a");
+      if (looks < 5 && !rnd(2)) {
+        const n = ++looks; for (let i = rnd(4); i > 0; i--) await Promise.resolve();
+        const names = [...tasks.map((y) => y.key), "n0", "n1", "n2"], pickOf = () => some(names).map((id) => ({ id, why: "w", instructions: "i" }));
+        const c = changeOf({ drop: some(pickOf()), change: some(pickOf()), add: ["n0", "n1", "n2"].slice(rnd(4)).map((id) => add(id, some(names))) }, { n, lane: "a", by: t.key, jobs: tasks.map((y) => ({ job: `a ${y.key}`, ref: `a/${y.key}`, lane: "a", t: y, state: state.get(y.key) ?? "waiting" })) });
+        const added = (c?.added ?? []).map((y) => (guard ? y : { ...y, needs: [...y.needs, ...some(tasks.map((z) => z.key))] }));
+        tasks.push(...added);
+        if (added.length) { const g = { left: added.length }; pool.expect("a", added.length); pool.over("a"); await Promise.all(added.map((y) => one(y, g))); }
+      }
+    }
+    done.add(t.key); pool.over("a", group && --group.left === 0 ? 0 : 1);
+  };
+  pool.expect("a", tasks.length);
+  const first = [...tasks];
+  let late; const end = await Promise.race([Promise.all(first.map((t) => one(t))).then(() => "ended"), new Promise((ok) => { late = setTimeout(ok, 2000, "hangs"); })]);
+  clearTimeout(late);
+  assert.equal(end, "ended", `seed ${seed} hangs`);
+  assert.deepEqual([done.size, ran + stuck], [tasks.length, tasks.length], `seed ${seed}`);
+  return stuck;
+}
+test("random plans with random changes always end: no job ever gets stuck, and without the check for circles the scheduler still ends them", async () => {
+  let saved = 0;
+  for (let seed = 1; seed <= 3000; seed++) { assert.equal(await play(seed), 0, `seed ${seed}: a circle got through`); saved += await play(seed, false); }
+  assert.ok(saved > 50, `only ${saved} jobs were stuck without the check, so this proves little`);
 });
 
 const lane = (tasks) => () => ({ summary: "Adds.", contract: "src/add.js exports add(a, b)", acceptance: ["add(2, 3) is 5"], lanes: [{ id: "a", title: "A", goal: "g", tasks }] });
@@ -94,6 +150,24 @@ test("a job that may only have come too early gets its second try first, and the
   assert.equal(out.ok, true, JSON.stringify(out));
   const at = (x) => names.findIndex((n) => n.startsWith(x));
   assert.ok(at("1-a finish odd") > 0 && at("1-a finish odd") < at("change plan 1") && at("change plan 1") < at("1-a c1-odd"), names.join());
+});
+
+test("a new job that asks for work which waits for the job that led to it doesn't hang the run", async () => {
+  let free; const run = swarm({
+    ...sized("normal"), lead: lane([task("add"), task("w", { needs: ["add"] })]),
+    ...workers({ add: ({ dir }) => ({ ...make(dir, "add"), tell: "The contract is wrong: one file is missing" }) }), change: () => ({ why: "One file is missing", add: [{ ...add("n", ["w"]), files: ["src/n.js"] }] }),
+  }, {}, { replay: true }).finally(() => clearTimeout(free));
+  const { out, events } = await Promise.race([run, new Promise((_, no) => { free = setTimeout(no, 60000, new Error("it hangs")); })]);
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.match(events.findLast((e) => e.type === "plan").plain, /"n" can't wait for "w", which waits for it/);
+});
+
+test("who builds on a job that the Lead dropped hears that it won't come, and why", async () => {
+  const { t3 } = await swarm({
+    ...sized("normal"), lead: lane([task("add"), task("bad", { needs: ["add"] }), task("mid", { needs: ["bad"] }), task("end", { needs: ["mid"] })]),
+    ...workers({ bad: ({ dir }) => ({ worktree: dir, summary: "", blocked: "There is no such format" }) }), change: () => ({ why: "x", drop: [{ id: "bad", why: "no such format" }, { id: "mid", why: "nobody can read it" }] }),
+  });
+  assert.match(t3.seen.find((s) => s.name === "1-a end 0").brief, /Not there yet[^]*- mid: The Lead dropped it: nobody can read it/);
 });
 
 test("two jobs that fail at the same moment get one look after the other, also in a replay", async () => {

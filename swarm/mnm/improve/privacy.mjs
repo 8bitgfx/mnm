@@ -245,8 +245,8 @@ export async function check(text, k, { cut = [], v = vocabulary() } = {}) {
 
 /** What an automatic change never touches: checks, permissions, keys, who may talk to the server, the updater, what is installed, this gate, and the Questioner. */
 const HANDS_OFF = [
-  /^\./, /\/\./, /^hooks\//, /^mnm-notes\//, /(^|\/)guard/, /(^|\/)(update|setup|versions|frontend|((chat|mcp)_)?server|vault|scrub|privacy|share|improve|evolve)(\.|$)/,
-  /(^|\/)test_?(guard|update|setup|((chat|mcp)_)?server|vault|scrub|privacy|share|improve|evolve|installer)/,
+  /^\./, /\/\./, /^hooks\//, /^mnm-notes\//, /(^|\/)guard/, /(^|\/)(update|setup|versions|frontend|((chat|mcp)_)?server|vault|scrub|privacy|outgoing|override|share|improve|evolve)(\.|$)/,
+  /(^|\/)test_?(guard|update|setup|((chat|mcp)_)?server|vault|scrub|privacy|outgoing|override|share|improve|evolve|installer)/,
   /(^|\/)package(-lock)?\.json$/, /^bin\//, /^(AGENTS|CLAUDE|LICENSE)/, /question|socrat/i, /^swarm\/mnm\/([\w-]+\/)?(briefs?(-\w+)?|config)\.mjs$/,
   /^swarm\/panel/, // its built file can't be read by anybody, so a change there is for the maintainer to build
 ];

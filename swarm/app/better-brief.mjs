@@ -10,10 +10,11 @@ import { running } from "./update.mjs";
 import fs from "node:fs";
 
 const WEEK = 7 * 24 * 3600000, AMPLE = 50; // percent of a limit that has to be left
+/** A thread needs a project that T3 Code knows: the one MnM worked on last. */
+export const lastProject = () => projects().find((p) => !ofMnm(p.project) && fs.existsSync(p.project))?.project;
 const WORLD = {
   running, engine, pick: () => pick(null, { least: AMPLE }), ask: asker,
-  /** The threads need a project that T3 Code knows: the one MnM worked on last. */
-  project: () => projects().find((p) => !ofMnm(p.project) && fs.existsSync(p.project))?.project,
+  project: lastProject,
 };
 
 /** Is there something to learn for a role: a case that the brief of now got wrong, one that no search has seen, enough of them, and no search this week? */

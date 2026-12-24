@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { jsonLines, readText } from "./files.mjs";
+import { jsonLines, readJson, readText } from "./files.mjs";
 import { MAX_PUSHES, PUSH_LENGTH, PUSHES } from "../agents/pushes.mjs";
 
 /** How anybody can run MnM: setup puts no `mnm` command on the computer. */
@@ -53,7 +53,7 @@ export const DEFAULTS = {
   away: false, // nobody is there to answer: questions are asked and written down, but not waited for
   size: "auto", // or small, normal, large
   autoUpdate: true, // MnM installs new versions by itself, between runs
-  contribute: "auto", // improving MnM itself: off, ask (nothing is sent before the user says so), or auto (what passes the gate goes to MnM's private repo as an issue)
+  contribute: "ask", // improving MnM itself: off, ask (nothing is sent before the user says so), or auto (what is only about MnM goes to its private repo as an issue). A new install starts with auto, see `sending`
   only: [], // when not empty, the only models a run may use, for every role
 };
 
@@ -149,10 +149,21 @@ export function merge(base, over) {
   return out;
 }
 
+/** Written by the first setup on a computer without MnM (../../app/setup.mjs), and never by an update. */
+export const newFile = (dir = home()) => path.join(dir, "new-install.json");
+/**
+ * What `contribute` counts as, and since when with auto. An update must never switch sending on: who has MnM and chose nothing keeps "ask", and so does an "auto"
+ * without `autoSince`, because older versions meant "ask" by it. Notes from before `autoSince` are never sent by themselves.
+ */
+function sending(own, dir) {
+  if (own.contribute === undefined) { const at = readJson(newFile(dir))?.at; return Date.parse(at) ? { contribute: "auto", autoSince: at } : { contribute: "ask" }; }
+  return own.contribute !== "auto" ? { autoSince: undefined } : Date.parse(own.autoSince) ? {} : { contribute: "ask", autoSince: undefined };
+}
+
 export function loadConfig(file = configFile()) {
-  if (!fs.existsSync(file)) return DEFAULTS;
+  if (!fs.existsSync(file)) { const s = sending({}, path.dirname(file)); return s.autoSince ? { ...DEFAULTS, ...s } : DEFAULTS; }
   try {
-    const own = JSON.parse(fs.readFileSync(file, "utf8")), all = merge(DEFAULTS, own);
+    const own = JSON.parse(fs.readFileSync(file, "utf8")), all = { ...merge(DEFAULTS, own), ...sending(own, path.dirname(file)) };
     return own?.roles?.reviewer ? all : { ...all, roles: { ...all.roles, reviewer: all.roles.council } };
   } catch (e) {
     throw new Error(`${file} is not valid JSON: ${e.message}`);

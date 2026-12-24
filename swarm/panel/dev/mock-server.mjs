@@ -140,7 +140,7 @@ const problems = {
 let config = merge(DEFAULTS, {
   roles: { council: ["claude-opus-*", "gemini-*"], reviewer: ["claude-opus-*", "gemini-*"], manager: ["claude-sonnet-*", "gemini-*"], worker: ["*deepseek*", "*kimi*", "claude-sonnet-*", "gpt-*"] },
   providers: fresh ? {} : { codex: true },
-  ...(process.env.CONTRIBUTE && { contribute: process.env.CONTRIBUTE }),
+  contribute: process.env.CONTRIBUTE ?? "auto",
 });
 // Show & Tell: a build has a report so far and, once done, the final one; a decided question has a final one. REPORT=off: none. REPORT=late: the final one comes 5 s after the page asks for a report.
 const DIR = `C:\\Users\\you\\.mnm\\runs\\${RUN}\\`;

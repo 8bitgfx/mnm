@@ -14,7 +14,7 @@ const tool = { name: "goodtool", url: "https://www.npmjs.com/package/goodtool", 
 const YES = { what: "A library that generates inputs for property tests.", adds: "It shrinks failing inputs, which nothing in this project does.", worst: "It could run code inside the test process here.", needs: [], fact: 2, reason: "It is used 50,000 times a week and no name is close.", verdict: "allow" };
 const run = (approve, answers = {}, o = {}) => swarm({ ...sized("normal"), look: () => ({ found: [], tools: [tool] }), approve }, answers, o);
 const settle = (r) => r.t3.seen.find((s) => s.name === "settle").brief;
-const QUESTION = "goodtool 1.2.3 would really help here. It saves days. Can we download and use it? https://www.npmjs.com/package/goodtool";
+const QUESTION = "Can we download and use goodtool 1.2.3? https://www.npmjs.com/package/goodtool";
 
 test("a yes needs no person: the Lead gets MnM's own command, the log and the result say who allowed it, and it isn't judged twice", async () => {
   let looks = 0;

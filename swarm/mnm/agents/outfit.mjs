@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { named } from "../computer/around.mjs";
 import { bareFiles } from "./bare.mjs";
-import { shellEnv } from "../kit/hook.mjs";
 import { roleOf } from "./roles.mjs";
 
 export const SETTINGS = ".claude/settings.local.json", PROMPT = ".claude/agents/mnm.md", JOB = ".claude/job.md";
@@ -40,7 +39,7 @@ export const setupNote = (driver) => { const at = { claudeAgent: `${SETTINGS}, $
 /** Files for the start of `who`'s copy: { path: content }. `text`: the job, because a tool or skill of the user's comes along only when the job names it, or when they switched it on for MnM. */
 export function outfit(items, { who, driver = "claudeAgent", text = "", brief = "", ...opts }) {
   const asked = new Set(named(items.filter((x) => x.mode === "demand").map((x) => x.name), text)), picked = items.map((x) => ({ ...x, mode: x.mode === "on" || asked.has(x.name) ? "on" : "off" }));
-  return driver === "claudeAgent" ? claude(picked, who, text, brief, opts) : bareFiles(picked, driver, { ...opts, brief });
+  return driver === "claudeAgent" ? claude(picked, who, text, brief, opts) : bareFiles(picked, driver, opts);
 }
 
 function claude(items, who, text, brief, { userHome = os.homedir() }) {
@@ -59,7 +58,7 @@ function claude(items, who, text, brief, { userHome = os.homedir() }) {
     deniedMcpServers: of("mcp", false).map((serverName) => ({ serverName })),
     enabledPlugins: Object.fromEntries(of("plugin", false).map((n) => [n, false])),
     skillOverrides: Object.fromEntries(of("skill", false).map((n) => [n, "off"])),
-    env: { CLAUDE_CODE_ENABLE_CFC: "0", ...(tools.includes("Bash") && shellEnv(brief)) },
+    env: { CLAUDE_CODE_ENABLE_CFC: "0" },
   };
   return { [SETTINGS]: `${JSON.stringify(settings, null, 2)}\n`, [PROMPT]: prompt(role, tools), ...(brief && tools.includes("Read") && { [JOB]: brief }) };
 }

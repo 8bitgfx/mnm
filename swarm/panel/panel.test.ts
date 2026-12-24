@@ -601,6 +601,8 @@ describe("the panel says what really happens", () => {
     assert.deepEqual([r, fix, odd, no, sent].map((x) => groupOf(x, "auto")), ["soon", "waits", "waits", "here", "sent"]);
     assert.deepEqual([r, fix, odd, no, sent].map((x) => groupOf(x, "ask")), ["waits", "waits", "waits", "here", "sent"]);
     assert.deepEqual([r, fix, odd, no, sent].map((x) => groupOf(x, "off")), ["here", "here", "here", "here", "sent"]);
+    assert.equal(groupOf({ ...r, waits: true }, "auto"), "waits", "from before Auto was chosen");
+    assert.match(stateOf({ ...r, waits: true }, "auto"), /before you chose Auto/);
     assert.deepEqual(grouped([sent, no, fix], "auto").map((g) => g.name), ["Waits for you", "Sent", "Only on this computer"]);
     assert.deepEqual([waitingFor({ items: [r, fix, odd] }, "auto"), waitingFor({ items: [r, fix] }, "off"), waitingFor(null, "ask")], [2, 0, 0]);
   });

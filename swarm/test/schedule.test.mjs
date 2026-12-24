@@ -40,6 +40,16 @@ test("prioritize ranks critical-path and high fan-out tasks ahead of leaf tasks"
   assert.equal(pickNext(out, () => true), out.findIndex((t) => t.id === "root"));
 });
 
+test("jobs that wait for each other end as stuck instead of waiting for ever, and nobody is stuck while another job may still help", () => {
+  const pool = createScheduler({ perLane: 1, global: 1 }), said = [], done = new Set();
+  const add = (name, needs, lane = "A") => pool.enqueue({ lane, priority: 1, orderIndex: 0, ready: () => needs.every((n) => done.has(n)), go: () => said.push(`${name} goes`), stuck: () => said.push(`${name} stuck`) });
+  pool.expect("A", 3); pool.expect("B", 1);
+  add("x", ["y"]); add("y", ["x"]); assert.deepEqual(said, [], "one is still to come");
+  add("a", []); add("b", [], "B"); assert.deepEqual(said, ["a goes"], "b only waits for a free worker");
+  pool.release("A"); done.add("a"); pool.over("A");
+  assert.deepEqual(said, ["a goes", "b goes", "x stuck", "y stuck"]);
+});
+
 test("createScheduler enforces both per-lane and global caps and wakes highest priority first", () => {
   const pool = createScheduler({ perLane: 2, global: 3 });
   const started = [];

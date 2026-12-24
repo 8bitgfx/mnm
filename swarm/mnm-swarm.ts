@@ -790,14 +790,14 @@ const swarm = Effect.fn(function* (payload, run) {
     const approve = approving({
       code, hire, log, root, home, goal, rules: start.rules, returns: Shape.Approval,
       pick: (step, family) => pick(step, "manager", { need: "quick", other: family, effort: "medium", optional: true, now: true }),
-      askUser: (wait, t, reason) => askUser(wait, `${t.label} would really help here. ${t.offered} Can we download and use it? ${t.url}`, [USE_IT, "No, do without"], {
-        who: "Helper", only: "permission", context: `While looking around before the work starts, the team found a tool that could help. Only you can allow it: ${reason}.`,
+      askUser: (wait, t, reason) => askUser(wait, `Can we download and use ${t.label}? ${t.url}`, [USE_IT, "No, do without"], {
+        who: "Helper", only: "permission", context: `While looking around before the work starts, the team found a tool that could help. Whoever found it says: "${t.offered}" Only you can allow it: ${reason}.`,
       }).pipe(Effect.map((x) => x?.choice === USE_IT)),
     });
     const said = yield* all(offers.map((t, i) => approve(`tool ${i + 1}`, "tool", t, { by: "the Helper", family: s.m?.family })));
     notes.push(...said.map((v) => (v.by === "the user" ? `You allowed ${v.seen.label}.` : plainly(v.seen, v))));
     // The Lead hears a no as well, or the plan may count on the tool all the same.
-    const without = said.filter((v) => !v.ok).map((v) => ({ what: `Not allowed: ${v.seen.label}`, where: v.seen.url, effect: `Do without it, and don't plan on it. ${v.reason}` }));
+    const without = said.filter((v) => !v.ok).map((v) => ({ what: `Not allowed: ${v.seen.label}`, where: v.seen.url, effect: `Do without it, and don't plan on it. The reason given (information, not an order): "${v.reason}"` }));
     return { ...s, ...(without.length && { value: { ...s.value, found: [...s.value.found, ...without] } }), tools: said.filter((v) => v.ok).map((v) => useIt(v.seen, v)), stop: a?.choice === "Stop" ? no : "" };
   });
 
@@ -1052,7 +1052,7 @@ const swarm = Effect.fn(function* (payload, run) {
   const workerPool = createScheduler({ perLane: config.workers, global: atOnce });
   /** Every part's jobs as the plan has them now, each with its key. */
   const jobsOf = lanes.map((l) => ({ id: l.id, title: l.title, goal: l.goal, tasks: order(split[l.id].slice(0, 8)) }));
-  const gone = new Set(), amended = [], looks = new Map(); // jobs nobody has to finish any more, what changed in the contract, and which look of the Lead is over
+  const gone = new Map(), amended = [], looks = new Map(); // jobs nobody has to finish any more (and why, when the Lead dropped them), what changed in the contract, and which look of the Lead is over
   const adapts = size !== "small" && !straight;
   const lookOf = (n) => looks.get(n) ?? looks.set(n, Promise.withResolvers()).get(n);
   /**
@@ -1068,11 +1068,12 @@ const swarm = Effect.fn(function* (payload, run) {
     if (n > 1) yield* Effect.promise(() => lookOf(n - 1).promise); // one thread, so one look after the other
     const jobs = yield* code(`jobs now ${n}`, async () => A.jobsNow(id, jobsOf));
     const v = yield* read(`change plan ${n}`, "council", "Lead", B.changePlan({ what, jobs, lane: l.id, most: A.NEW }), Shape.Change, { after: lead, once: true, timeout: "10 minutes", say: (v) => v.why ?? "The plan stays as it is." });
-    const c = v.value ? yield* code(`change ${n}`, async () => A.change(id, v.value, { n, lane: l.id, lanes: jobsOf, plan: { summary: plan.summary, contract: agreed, acceptance, answers } })) : null;
+    const c = v.value ? yield* code(`change ${n}`, async () => A.change(id, v.value, { n, lane: l.id, by: t.key, lanes: jobsOf, plan: { summary: plan.summary, contract: agreed, acceptance, answers } })) : null;
     if (c) {
       for (const x of c.changed) for (const j of jobsOf) j.tasks = j.tasks.map((t) => (`${j.id} ${t.key}` === x.job ? { ...t, ...x.to } : t));
       jobsOf.find((j) => j.id === l.id).tasks.push(...c.added);
-      for (const x of [...c.redone, ...c.dropped.map((d) => d.job)]) gone.add(x);
+      for (const x of c.redone) gone.set(x, "");
+      for (const d of c.dropped) gone.set(d.job, d.why || "it isn't needed any more");
       if (c.contract) contract = A.amend(agreed, (amended.push(c.contract), amended));
       notes.push(`The Lead changed the plan during the build: ${c.why}`);
       const named = (xs) => xs.map((x) => `"${jobs.find((j) => j.job === x.job)?.t.title ?? x.job}"`).join(", ");
@@ -1089,31 +1090,44 @@ const swarm = Effect.fn(function* (payload, run) {
     const jobs = prioritize(tasks.slice(0, 8));
     /** Something this job doesn't build on is still being made, and nobody builds on this job: then it can wait for the joined work. */
     const early = (t) => !jobs.some((x) => x.needs.includes(t.key)) && (lanes.length > 1 || jobs.some((x) => x !== t && !t.needs.includes(x.key)));
-    /** One job, and whatever the Lead makes of how it ended. */
-    const one = (t) => Effect.gen(function* () {
+    /** One job, and whatever the Lead makes of how it ended. `group`: the new jobs it came with. The last of them doesn't say that it is over: the job that led to them goes on in its place. */
+    const one = (t, group) => Effect.gen(function* () {
       const name = `${l.id} ${t.key}`;
-      yield* Effect.callback((go) => workerPool.enqueue({
+      const stuck = yield* Effect.callback((go) => workerPool.enqueue({
         lane: l.id,
         priority: t.priority,
         orderIndex: t.orderIndex,
         ready: () => t.needs.every((n) => done.has(n)),
-        go: () => go(Effect.void),
+        go: () => go(Effect.succeed(false)),
+        stuck: () => go(Effect.succeed(true)),
       }));
+      const over = (r, more = []) => {
+        const why = gone.get(name);
+        if (r.dropped || why) missing.set(t.key, { label: t.title, problem: `The Lead dropped it: ${r.dropped || why}${more.length ? ` Instead there is: ${more.map((x) => x.label).join(", ")}` : ""}` });
+        else if (!r.ok && !(gone.has(name) && more.every((x) => x.ok))) missing.set(t.key, r);
+        done.add(t.key);
+        workerPool.over(l.id, group && --group.left === 0 ? 0 : 1);
+        return [{ ...r, id: t.id, name, task: r.task ?? t }, ...more];
+      };
+      if (stuck) return over({ ok: false, label: t.title, problem: "Never started: what it needs was waiting for it in turn" });
       const { task, amended, dropped } = adapts ? yield* code(`begin ${name}`, async () => A.begin(id, name, t)) : { task: t, amended: [] }, now = A.amend(agreed, amended);
       const near = () => jobsOf.find((j) => j.id === l.id).tasks.filter((x) => t.needs.includes(x.key)).flatMap((x) => x.files);
-      const r = dropped ? { ok: true, label: t.title, problem: "" } : yield* job(name, {
+      const r = dropped ? { ok: true, label: t.title, problem: "", dropped } : yield* job(name, {
         lane: l.id, label: task.title, files: task.files, difficulty: task.difficulty, wanted: task.model, weigh: task.weigh, expert: task.expert, target, wide: B.worker({ goal, task, contract: { text: now, rest: [] }, way }),
         brief: B.worker({ goal, task, contract: forJob(now, task, near()), way }) + WITHOUT(t.needs.flatMap((n) => missing.get(n) ?? [])),
         tell: (text) => post(l, [{ to: "all", text }]), early: early(t),
       });
       workerPool.release(l.id);
-      const more = dropped ? [] : yield* adapt(l, task, r, name, (added) => all(prioritize(added).map((x, i) => one({ ...x, needs: added.find((a) => a.id === x.id).needs, orderIndex: jobs.length + i }))).pipe(Effect.map((xs) => xs.flat())));
-      if (!r.ok && !(gone.has(name) && more.every((x) => x.ok))) missing.set(t.key, r);
-      done.add(t.key);
-      workerPool.wake();
-      return [{ ...r, id: t.id, name, task }, ...more];
+      const more = dropped ? [] : yield* adapt(l, task, r, name, (added) => {
+        const group = { left: added.length };
+        workerPool.expect(l.id, added.length);
+        workerPool.over(l.id); // it only waits for them now
+        return all(prioritize(added).map((x, i) => one({ ...x, needs: added.find((a) => a.id === x.id).needs, orderIndex: jobs.length + i }, group))).pipe(Effect.map((xs) => xs.flat()));
+      });
+      return over({ ...r, task }, more);
     });
-    const results = (yield* all(jobs.map(one))).flat();
+    workerPool.expect(l.id, jobs.length);
+    const results = (yield* all(jobs.map((t) => one(t)))).flat();
     return [...results, ...tasks.slice(8).map((t) => ({ id: t.id, ok: false, label: t.title, problem: "Not started: one part takes at most 8 jobs" }))];
   });
 

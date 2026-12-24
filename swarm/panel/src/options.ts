@@ -92,12 +92,12 @@ export const UPDATE_INFO: Info = { text: "A new version that passes its tests in
 /** The screen about problems in MnM itself: its name, and for each choice what it does and what happens `now`. The first-run screen uses the same words. */
 export const PROBLEMS = "Problems with MnM";
 export const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute; says: string; now: string }> = [
-  { name: "Auto", value: "auto", says: "MnM reports problems by itself", now: "MnM tells its makers what goes wrong, by itself. You don't have to do anything." },
+  { name: "Auto", value: "auto", says: "MnM reports new problems by itself", now: "MnM tells its makers what goes wrong, by itself. You don't have to do anything." },
   { name: "Ask", value: "ask", says: "You read each one and choose", now: "MnM notes what goes wrong. Nothing is sent before you say so." },
   { name: "Off", value: "off", says: "Nothing leaves this computer", now: "Nothing is sent. What goes wrong is only noted here, on this computer." },
 ];
 export const CONTRIBUTE_INFO: Info = {
-  text: "A report is a few sentences about MnM, its version and your kind of computer. It goes to MnM's private page on GitHub, under your GitHub name. A check looks for names and files of your projects first, and whatever it isn't sure of waits for you. A change to MnM itself is never sent without your yes.",
+  text: "A report is a few sentences about MnM, its version and your kind of computer. It goes to MnM's private page on GitHub, under your GitHub name. A check looks for names and files of your projects first. With Auto, an AI also reads what other AIs wrote and leaves out what isn't about MnM. Whatever they aren't sure of waits for you. A change to MnM itself is never sent without your yes.",
 };
 export const SHARE_INFO: Info = {
   text: "Puts what MnM learned about this project in the folder mnm-notes, so it travels with your commits. Anyone who can read the repo can read it. Keys and your folders are left out.",

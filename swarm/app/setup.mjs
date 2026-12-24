@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findT3, quick, shortPath, trusted } from "./frontend.mjs";
-import { home } from "../mnm/basics/config.mjs";
+import { home, newFile } from "../mnm/basics/config.mjs";
 import { jsonLines, readJson, readText } from "../mnm/basics/files.mjs";
 import { all as improvements } from "../mnm/improve/improve.mjs";
 import { runFile } from "../mnm/run/runs.mjs";
@@ -231,7 +231,15 @@ export function catchUp(how = {}) {
 }
 
 /** `how` is { install, start } and whatever of REAL should be something else. */
+/** Marks an install on a computer that never had MnM: only there does Auto count without having been chosen (`sending` in config.mjs). */
+export function newHere() {
+  if (U.updating() || ["app", "swarm.json", "runs", "improve.jsonl"].some((f) => fs.existsSync(at(f)))) return;
+  fs.mkdirSync(home(), { recursive: true });
+  if (!fs.existsSync(newFile())) fs.writeFileSync(newFile(), JSON.stringify({ at: new Date().toISOString() }));
+}
+
 export async function setup(args, how) {
+  newHere(); // before anything of MnM is there
   if (U.updating()) return put(args, how); // the update holds the lock
   if (!U.lock()) throw new Error("MnM is updating itself right now. Run this again in a few minutes.");
   let rest;

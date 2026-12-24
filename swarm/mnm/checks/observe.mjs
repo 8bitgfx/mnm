@@ -16,8 +16,9 @@ const TEST_FILE = /^["']?[\w@./\\-]*(?:\.(?:test|spec)\.\w+|\btest_\w+\.py|\w_te
 export function topOf(dir) {
   for (let d = path.resolve(dir); ;) { if (fs.existsSync(path.join(d, ".git"))) return d; const up = path.dirname(d); if (up === d) return path.resolve(dir); d = up; }
 }
-/** One book for a project and all its copies. */
-const file = (dir) => { const top = topOf(dir); return path.join(path.dirname(bookFile(origin(top) ?? top)), "expect.jsonl"); };
+/** A file for a project and all its copies, beside its book. */
+export const shared = (dir, name) => { const top = topOf(dir); return path.join(path.dirname(bookFile(origin(top) ?? top)), name); };
+const file = (dir) => shared(dir, "expect.jsonl");
 export const rowsOf = (dir) => jsonLines(readText(file(dir)));
 /** Never worth failing a command over. */
 export function add(dir, ...rows) {

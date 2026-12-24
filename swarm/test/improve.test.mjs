@@ -12,6 +12,7 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 const { sharing } = await import("../mnm/memory/share.mjs");
 const L = await import("../mnm/improve/improve.mjs"), I = await import("../app/improve.mjs"), { kit: helpers } = await import("../mnm/agents/briefs.mjs");
 
+const { printed } = await import("../mnm/improve/outgoing.mjs");
 const here = (...p) => path.join(process.env.MNM_HOME, ...p);
 const shop = folder({ "src/pricing_rules.py": "x = 1\n" });
 git(shop, "init", "-q"); git(shop, "remote", "add", "origin", "https://github.com/wombat-inc/fjord-core.git"); git(shop, "add", "."); git(shop, "commit", "-qm", "x");
@@ -25,7 +26,7 @@ const FIX = { "swarm/mnm/basics/words.mjs": "export const one = 2;\n", "swarm/te
 function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.readFileSync(path.join(dir, "swarm/mnm/basics/words.mjs"), "utf8").includes("2"), ...more } = {}) {
   const w = { started: [], pushed: [], posted: [], asked: [], listed: [], tested: [] };
   return Object.assign(w, {
-    from: mnm, pause: 0, async learn() {}, async test(dir, files) { w.tested.push(files.length); return tests(dir); },
+    from: mnm, pause: 0, async learn() {}, read: async (i) => ({ of: printed(i), said: i, by: "m" }), async test(dir, files) { w.tested.push(files.length); return tests(dir); },
     async gh(args, input) {
       const at = args[3], body = input && JSON.parse(input);
       w.asked.push(args.join(" "));
@@ -51,7 +52,7 @@ function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.read
     },
   }, more);
 }
-const on = (contribute, f) => withHome({ "swarm.json": { contribute } }, f);
+const on = (contribute, f) => withHome({ "swarm.json": { contribute, ...(contribute === "auto" && { autoSince: "2026-01-01T00:00:00Z" }) } }, f);
 const states = () => L.all().map((i) => i.state);
 const say = (text, more = {}) => L.note({ kind: "problem", text, by: "agent", project: shop, ...more });
 
@@ -277,7 +278,7 @@ test("a note that sounds like a rethink stays a note of its own", () => withHome
 /** The next look, as if an hour had gone by. */
 const later = async (w) => { fs.rmSync(here("improve-look.json"), { force: true }); await I.round(w); };
 
-test("on auto, which is what counts when nobody chose, a report goes out as an issue by itself, the dearest first and at most 5 a day", () => withHome({}, async () => {
+test("on auto a report goes out as an issue by itself, the dearest first and at most 5 a day", () => on("auto", async () => {
   const cost = [3, 90, 0, 40, 0, 12, 7], names = ["The panel flickers", "Planning took an hour", "Two reviews contradict each other", "A merge was lost", "Nobody answers in the chat", "Tests are repeated", "Search finds nothing"];
   for (const [i, n] of names.entries()) L.set(`p${i}`, { kind: "problem", text: n, by: "code", key: n, at: "2026-12-25T10:00:00Z", state: "new", seen: i === 2 ? 4 : 1, minutes: cost[i] });
   const w = world();

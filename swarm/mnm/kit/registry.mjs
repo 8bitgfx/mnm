@@ -35,7 +35,7 @@ async function npm(name, version) {
   const b = r.body, v = own(b.versions, version), bin = v?.bin, uses = "https://api.npmjs.org/downloads/point/last-week/";
   const [mine, found, near] = await Promise.all([web(uses + name), web(`https://registry.npmjs.org/-/v1/search?text=${encodeURIComponent(name)}&size=20`), name.startsWith("@") ? [] : typos(name, uses)]);
   return {
-    name: b.name, there: !!v, at: Date.parse(b.time?.[version]), born: Date.parse(b.time?.created), gone: v?.deprecated ? `it is deprecated: ${line(v.deprecated, 120)}` : "",
+    name: b.name, there: !!v, at: Date.parse(b.time?.[version]), born: Date.parse(b.time?.created), gone: v?.deprecated ? "it is deprecated" : "",
     licence: typeof v?.license === "string" ? v.license : v?.license?.type, repos: [v?.repository, b.repository].map((x) => repoKey(x?.url ?? x)).filter(Boolean), about: v?.description,
     scripts: ["preinstall", "install", "postinstall"].filter((k) => v?.scripts?.[k]), bins: typeof bin === "string" ? [name.split("/").at(-1)] : Object.keys(bin ?? {}),
     uses: mine?.downloads, rivals: found && near && [...found.objects ?? []].map((o) => ({ name: String(o.package?.name), uses: o.downloads?.weekly ?? 0 })).concat(near),
@@ -62,7 +62,7 @@ async function pypi(name, version) {
   const rivals = top?.rows?.map((x) => ({ name: x.project, uses: Math.round(x.download_count / 4.3) })), mine = rivals?.find((x) => sameName("pypi", x.name, name));
   return {
     name: info.name, there: files.length > 0, at: Math.min(...when(files)), born: Math.min(...when(Object.values(releases).flat())),
-    gone: files.length && files.every((f) => f.yanked) ? `it was taken back: ${line(files[0].yanked_reason || "no reason given", 120)}` : "",
+    gone: files.length && files.every((f) => f.yanked) ? "it was taken back" : "",
     licence: info.license_expression || (info.classifiers ?? []).filter((c) => c.startsWith("License :: ")).map((c) => c.split(" :: ").at(-1)).join(", ") || info.license,
     repos: [...Object.values(info.project_urls ?? {}), info.home_page].map(repoKey).filter(Boolean), about: info.summary, scripts: [], bins: [],
     source: files.length > 0 && !files.some((f) => f.packagetype === "bdist_wheel"),
@@ -75,7 +75,7 @@ async function crates(name, version) {
   if (!r.body) return r;
   const c = r.body.crate ?? {}, v = (r.body.versions ?? []).find((x) => x.num === version), weekly = (x) => Math.round((x.recent_downloads ?? 0) / 13), lists = [found, ...top];
   return {
-    name: c.name, there: !!v, at: Date.parse(v?.created_at), born: Date.parse(c.created_at), gone: v?.yanked ? `it was taken back: ${line(v.yank_message || "no reason given", 120)}` : "",
+    name: c.name, there: !!v, at: Date.parse(v?.created_at), born: Date.parse(c.created_at), gone: v?.yanked ? "it was taken back" : "",
     licence: v?.license, repos: [v?.repository, c.repository].map(repoKey).filter(Boolean), about: c.description, scripts: [], bins: v?.bin_names ?? [],
     uses: weekly(c), rivals: lists.includes(null) ? null : lists.flatMap((l) => l.crates ?? []).map((x) => ({ name: x.name, uses: weekly(x) })),
   };

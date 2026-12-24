@@ -128,6 +128,8 @@ click("in Settings every outcome is in sight", {}, async (m, page) => {
   await page.click("Add this rule");
   await page.sees("A rule can be 240 characters long");
   await page.click("Problems with MnM", { only: ".m-row" });
+  await page.sees("Nothing is sent before you say so."); // nobody chose yet
+  await page.click("Auto", { only: "[role=radio]" });
   await page.sees("You don't have to do anything");
   await page.click("Ask", { only: "[role=radio]" });
   await page.says("Nothing is sent before you say so.");

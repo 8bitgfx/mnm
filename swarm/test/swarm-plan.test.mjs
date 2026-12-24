@@ -203,7 +203,7 @@ test("a Helper looks for existing work only when there is something to look up, 
 
 test("a tool that nobody could look up is downloaded only when the user says yes, and builders are told what already exists", async () => {
   const tool = (name) => ({ name, url: `https://www.npmjs.com/package/${name}`, registry: "npm", package: name, version: "1.0.0", as: "dependency", why: "It saves days." });
-  const ask = (name) => `${name} 1.0.0 would really help here. It saves days. Can we download and use it? https://www.npmjs.com/package/${name}`;
+  const ask = (name) => `Can we download and use ${name} 1.0.0? https://www.npmjs.com/package/${name}`;
   const over = { ...sized("normal"), look: () => ({ found: [], tools: [tool("good"), tool("other")] }), settle: () => { const p = script()({ name: "lead" }); p.lanes[0].tasks[0].instructions = "write the sum of two numbers"; return { ...p, rulings: [] }; } };
   const dir = project();
   write(dir, "src/sum.js", "// Adds a list of numbers\nexport function sumList(xs) {\n  return xs.reduce((a, b) => a + b, 0);\n}\n");

@@ -18,6 +18,8 @@ export interface Report {
   readonly sentAt?: string | null;
   readonly why: ReadonlyArray<string>;
   readonly stopped: boolean;
+  /** It takes the user. A server from before this doesn't say. */
+  readonly waits?: boolean;
   readonly title?: string;
   readonly body?: string;
   readonly diff?: string | null;

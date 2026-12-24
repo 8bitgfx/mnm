@@ -100,6 +100,7 @@ export function groups(items) {
 /**
  * n: { kind: "problem" | "wish", text, did?, expected?, by: "agent" | "user" | "code", project?, key?, minutes?, run? }. Keys and names are gone before it is
  * written down. The same thing again becomes one item that was seen more often. `odd`: what would keep it from being sent.
+ * `typed`: the user wrote it in the box of the panel and pressed the button there. An agent that passes on their words can't say that.
  * What code noticed (noticed.mjs) has a `key` that says which problem it is, and `minutes` it cost, which add up.
  */
 export async function note(n) {
@@ -112,21 +113,26 @@ export async function note(n) {
   if (twin) {
     // Said better this time? Only while nobody has looked at it.
     const better = twin.state === "new" && !twin.fix && (twin.odd > odd.length || (n.by === "user" && twin.by !== "user"));
+    // The user's own words, sent just now, take the place of whatever was noted before.
+    if (n.typed && !twin.fix && ["new", "ready", "dropped"].includes(twin.state)) {
+      add({ id: twin.id, again: 1, ...said, cut: [...cut], odd: odd.length, by: "user", typed: true, project: n.project ?? null, at: new Date().toISOString(), state: "new", why: [], stopped: false });
+      return { id: twin.id, again: true, odd };
+    }
     // Removed before, and now the user says it once more: then it counts.
     const back = twin.state === "dropped" && n.by === "user";
-    add({ id: twin.id, again: 1, ...cost, ...(n.key && { did: said.did }), last: new Date().toISOString(), ...(back && { state: "new" }), ...(better && { ...said, cut: [...cut], odd: odd.length, by: n.by, project: n.project ?? null }) });
+    add({ id: twin.id, again: 1, ...cost, ...(n.key && { did: said.did }), last: new Date().toISOString(), ...(back && { state: "new" }), ...(better && { ...said, cut: [...cut], odd: odd.length, by: n.by, typed: false, project: n.project ?? null }) });
     return { id: twin.id, again: true, odd };
   }
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5).padEnd(3, "0");
   add({
-    id, kind: n.kind === "wish" ? "wish" : "problem", ...said, cut: [...cut], odd: odd.length, by: ["user", "code"].includes(n.by) ? n.by : "agent", ...cost,
+    id, kind: n.kind === "wish" ? "wish" : "problem", ...said, cut: [...cut], odd: odd.length, by: ["user", "code"].includes(n.by) ? n.by : "agent", ...(n.typed && { typed: true }), ...cost,
     project: n.project ?? null, at: new Date().toISOString(), state: "new", seen: 1,
   });
   tidy();
   return { id, again: false, odd };
 }
 
-const SENT = { auto: "What passes the privacy check goes to MnM's private repo by itself. The rest waits for the user.", ask: "It stays on this computer until the user sends it.", off: "It stays on this computer." };
+const SENT = { auto: "What is only about MnM goes to its private repo by itself. The rest waits for the user.", ask: "It stays on this computer until the user sends it.", off: "It stays on this computer." };
 /** What whoever wrote it down gets to read. */
 export const noted = ({ id, again, odd }) => `NOTED ${id}${again ? " (it was on the list already)" : ""}. ${SENT[loadConfig().contribute] ?? SENT.ask}${
   odd.length ? `\nIt is hard to send like this: ${odd.join("; ")}. Say it once more in plain words about MnM only, and that version is kept.` : ""}`;

@@ -174,8 +174,7 @@ const COMMANDS = {
     const light = quick || !/[;&|]/.test(command) && command.match(/\S+\.(?:test|spec)\.\w+|\btest_\w+\.py|\w+_test\.py/g)?.length === 1; // one test file
     const judge = !!me && reading(await project(), reader()).as === "judge"; // whoever builds doesn't get to see what the judges run
     const r = await inTurn(() => watch({ dir: process.cwd(), cmd: command, by: { run, me }, hidden: judge, late: (l) => console.log(l) }, async (began) => {
-      const { quick: sooner, wordsOf } = quick ? {} : await import("../checks/quick.mjs"); // the same tests side by side, where that is sure
-      const r = await sooner?.(process.cwd(), wordsOf(words[0] === "--" ? words.slice(1) : words), { began }).catch(() => null) ?? await sh(capped.cmd, process.cwd(), { timeout: quick ? QUICK : 1800000, env: capped.env, began }), json = r.out.length > 3500 ? outline(r.out) : null;
+      const r = await sh(capped.cmd, process.cwd(), { timeout: quick ? QUICK : 1800000, env: capped.env, began }), json = r.out.length > 3500 ? outline(r.out) : null;
       return { ...r, json, log: keep(json ? JSON.stringify(JSON.parse(r.out), null, 1) : r.out) }; // one endless line can't be searched
     }), { light, wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
     const { json, log: id } = r;
@@ -230,15 +229,6 @@ const COMMANDS = {
     const { ok, text } = await inTurn(() => E.each(o, { line: asTyped, say: (l) => console.log(l), keep, squeeze }), { ...(o.alone && { limit: 1 }), wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
     console.log(text);
     process.exitCode = ok ? 0 : 1;
-  },
-
-  /** What hook.mjs and shell.sh make of a test command an agent typed: the same tests, the same exit code, sooner where that is sure. Else exactly what was typed. */
-  async typed(words) {
-    if (words[0] === "--") words = words.slice(1);
-    const { quick } = await import("../checks/quick.mjs"), r = await quick(process.cwd(), words).catch(() => null);
-    if (r) { (r.unittest ? process.stderr : process.stdout).write(`${r.out}\n`); process.exitCode = r.code; return; } // unittest writes there too
-    const go = (exe, args, shell) => new Promise((done) => spawn(exe, args, { stdio: "inherit", shell, windowsHide: true }).on("error", () => done(null)).on("close", (code) => done(code ?? 1)));
-    process.exitCode = await go(words[0], words.slice(1), false) ?? await go(asTyped(words), [], true) ?? 127;
   },
 
   /** Unlike elsewhere, 1 means a case was found, so whatever goes wrong here ends with 2. */
@@ -329,6 +319,8 @@ async function dispatch(args) {
     return;
   }
   if (ready().some((t) => t.name === cmd)) return tool(cmd, rest);
+  const asked = !cmd || /^(?:-h|--?help|help)$/.test(cmd);
+  if (!asked) { console.log(`There is no "kit ${cmd}".`); process.exitCode = 2; } // whoever calls it from a script must not take the list below for a success
   console.log([HELP, ...ready().map((t) => `kit ${t.use}`)].join("\n"));
 }
 

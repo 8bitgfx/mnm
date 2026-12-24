@@ -7,7 +7,7 @@ import { parseJson, readText } from "../basics/files.mjs";
 
 const MOST = 40; // files on one command line. More than that is nearly everything anyway
 /** Files that can change what any test does, without a test importing them. */
-const WIDE = /(^|\/)(package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|requirements[^/]*\.txt|pyproject\.toml|pytest\.ini|setup\.cfg|tox\.ini|conftest\.py|tsconfig[^/]*\.json|\.env[^/]*|[^/]+\.config\.\w+)$/;
+export const WIDE = /(^|\/)(package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|requirements[^/]*\.txt|pyproject\.toml|pytest\.ini|setup\.cfg|tox\.ini|conftest\.py|tsconfig[^/]*\.json|\.env[^/]*|[^/]+\.config\.\w+)$/;
 const testFile = (f) => /\.(test|spec)\.\w+$|(^|\/)test_[^/]+\.py$|_test\.py$/.test(f);
 
 /** The check `cmd` for these test files alone, or null. A project with a runner of its own says how in a script "test:files". */

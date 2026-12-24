@@ -60,6 +60,8 @@ export function saveConfig(body) {
   try { mine = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) {
     if (e.code !== "ENOENT") fail(500, `${file} is not valid JSON`);
   }
+  // Only choosing it switches Auto on, from now, and choosing it again changes nothing.
+  if (Object.hasOwn(body, "contribute")) mine.autoSince = body.contribute === "auto" ? loadConfig().autoSince ?? new Date().toISOString() : undefined;
   fs.mkdirSync(home(), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(merge(mine, body), null, 2) + "\n");
@@ -405,7 +407,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
   async function feedback(req, res) {
     const { text, wish, project } = await body(req);
     if (typeof text !== "string" || !text.trim() || text.length > 5000) fail(400, "text must be a non-empty string");
-    await noteMnm({ kind: wish ? "wish" : "problem", text, by: "user", project: isFolder(project) ? project : null });
+    await noteMnm({ kind: wish ? "wish" : "problem", text, by: "user", typed: true, project: isFolder(project) ? project : null });
     send(res, 200, view());
   }
 

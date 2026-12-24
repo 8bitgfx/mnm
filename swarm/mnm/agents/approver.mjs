@@ -37,50 +37,62 @@ const stop = (why) => ({ verdict: "deny", why, by: "code" }), leave = (why, more
 function has(root) {
   const j = readJson(path.join(root, "package.json")), py = ["pyproject.toml", "requirements.txt"].map((f) => readText(path.join(root, f))).join("\n"), rust = readText(path.join(root, "Cargo.toml"));
   const names = [...Object.keys(j?.dependencies ?? {}), ...Object.keys(j?.devDependencies ?? {}), ...[...py.matchAll(/^\s*["']?([a-z][\w.-]*)(?:\[[^\]]*\])?\s*[=<>~!]=/gim)].map((m) => m[1]), ...[...rust.matchAll(/^([a-z][\w-]*)\s*=\s*(?:"[\d^~=]|\{)/gm)].map((m) => m[1])];
-  return names.length ? line(names.join(", "), 600) : "nothing that its files name";
+  return names.length ? line(names.filter((n) => /^@?[\w./-]{1,80}$/.test(n)).join(", "), 600) : "nothing that its files name";
 }
 
-/** The parts of an offer that code uses, short and on one line. `install` or any other command in it is not among them: nothing reads it. */
-const tidy = (t) => ({ label: line(t.name, 60), url: String(t.url ?? "").trim().slice(0, 200), why: line(t.why, 200), registry: String(t.registry ?? "").toLowerCase(), name: String(t.package ?? "").trim(), version: String(t.version ?? "").trim(), as: ["run", "dev"].includes(t.as) ? t.as : "dependency" });
-
+/** The parts of an offer that code uses. `install` or any other command in it is not among them: nothing reads it. */
+const tidy = (t) => ({ url: plainUrl(t.url), why: line(t.why, 200), registry: String(t.registry ?? "").toLowerCase(), name: String(t.package ?? "").trim(), version: String(t.version ?? "").trim(), as: ["run", "dev"].includes(t.as) ? t.as : "dependency" });
+/** An https address without spaces, hidden characters, a login or a port, or "". Text behind a "#" once reached the Lead as if it had been checked. */
+function plainUrl(url) {
+  const s = String(url ?? "").trim();
+  if (s.length > 200 || !/^https:\/\/[\x21-\x7e]+$/i.test(s)) return "";
+  try { const u = new URL(s); return u.username || u.password || u.port ? "" : u.origin + u.pathname; } catch { return ""; }
+}
+const valid = (t) => { const r = REGISTRIES[t.registry]; return !!r && t.name.length <= 100 && t.version.length <= 40 && r.name.test(t.name) && r.exact.test(t.version); };
 /** The same tool in the same version, for `recall`. Empty when it has none. */
-const keyOf = (t) => (REGISTRIES[t.registry]?.name.test(t.name) && REGISTRIES[t.registry].exact.test(t.version) ? `${t.registry}:${t.name}@${t.version}` : "");
+const keyOf = (t) => (valid(t) ? `${t.registry}:${t.name}@${t.version}` : "");
+/** What it is called and where it is, for whoever reads on: only what code put together, never the offer's own words. */
+function called(t) {
+  if (valid(t)) return { label: `${t.name} ${t.version}`, url: { npm: "https://www.npmjs.com/package/", pypi: "https://pypi.org/project/", crates: "https://crates.io/crates/" }[t.registry] + t.name };
+  const repo = REGISTRIES[t.registry] ? "" : repoKey(t.url), ok = repo && repo.length <= 120;
+  return { label: ok ? repo : "a tool", url: ok ? `https://${repo}` : "" };
+}
 
 /**
  * Looks at an offered tool { name, url, why, registry, package, version, as }. Returns { label, url, why }, `command` (MnM's own) once the package is known, and either
  * a `verdict` with its `reason`, which no AI may change, or `facts` for the reviewer. `rules`: the user's, in their words. Never throws.
  */
 export async function lookAtTool(offer, { root, rules = [], now = Date.now() }) {
-  const t = tidy(offer), key = keyOf(t), seen = { label: `${t.label}${key ? ` ${t.version}` : ""}`, url: line(t.url, 200), offered: t.why, key };
+  const t = tidy(offer), key = keyOf(t), seen = { ...called(t), offered: t.why, key };
   const say = ({ why: reason, ...v }) => ({ ...seen, reason, ...v });
   try {
     const against = rules.find((r) => AGAINST.test(r)), first = rules.find((r) => FIRST.test(r));
     if (against) return say(stop(`your own rule says no: "${line(against, 160)}"`));
     if (TALKS.test(`${offer.name} ${offer.why}`)) return say(stop("the offer tells its reviewer what to decide"));
-    if (!/^https:\/\//i.test(t.url)) return say(stop("its page has no https address"));
+    if (!t.url) { seen.url = ""; return say(stop("its page has no plain https address")); }
     const repo = repoKey(t.url), r = REGISTRIES[t.registry];
     if (!r) {
       if (!repo) return say(stop("it is on no package registry and no repository host MnM knows"));
       const g = repo.startsWith("github.com/") ? await askWeb(`https://api.github.com/repos/${repo.slice(11)}`) : {};
       return say(g.missing ? stop("that repository doesn't exist") : leave("it isn't a package of npm, PyPI or crates.io, so code can't check what would be downloaded"));
     }
-    if (!r.name.test(t.name)) return say(stop(`"${line(t.name, 60)}" is not a package name of ${r.label}`));
-    if (!r.exact.test(t.version)) return say(stop(`"${line(t.version, 40)}" is not one exact version, so what comes could change`));
+    if (!r.name.test(t.name) || t.name.length > 100) return say(stop(`what it names is not a package name of ${r.label}`));
+    if (!valid(t)) return say(stop(`its version is not one exact version, so what comes could change`));
     const page = r.page.exec(t.url)?.[1];
     if (!repo && !page) return say(stop(`its page is neither on ${r.label} nor on a repository host MnM knows`));
-    if (page && !sameName(t.registry, decodeURIComponent(page), t.name)) return say(stop(`its page is about ${line(decodeURIComponent(page), 60)}, not about ${t.name}`));
+    if (page && !sameName(t.registry, page.replace(/^%40/, "@").replace(/%2f/i, "/"), t.name)) return say(stop(`its page is about another package than ${t.name}`));
 
     seen.command = command(t, root);
     const [p, bad] = await Promise.all([r.look(t.name, t.version), reports(t.registry, t.name, t.version)]);
     if (p.missing) return say(stop(`${r.label} has no package ${t.name}`));
     if (p.fail) return say(leave(`${r.label} could not be asked: ${p.fail}`));
     seen.command = command({ ...t, bins: p.bins }, root);
-    if (!sameName(t.registry, p.name, t.name)) return say(stop(`${r.label} calls it ${line(p.name, 60)}, not ${t.name}`));
+    if (!sameName(t.registry, p.name, t.name)) return say(stop(`${r.label} has it under another name than ${t.name}`));
     if (!p.there) return say(stop(`${r.label} has no version ${t.version} of it`));
     if (p.gone) return say(stop(p.gone));
     if (bad?.length) return say(stop(`this version has known problems: ${bad.slice(0, 3).join(", ")}`));
     const other = p.rivals && mistakenFor(t.name, p.uses, p.rivals);
-    if (other) return say(stop(`its name is nearly that of ${line(other.name, 60)}, which is used far more (${many(other.uses)} downloads a week against ${many(p.uses)})`));
+    if (other) return say(stop(`its name is nearly that of ${r.name.test(other.name) ? line(other.name, 60) : "another package"}, which is used far more (${many(other.uses)} downloads a week against ${many(p.uses)})`));
     if (repo && p.repos.length && !p.repos.includes(repo)) return say(stop(`the page offered is ${repo}, but ${r.label} says the package comes from ${p.repos[0]}`));
     if (Number.isFinite(p.at) && now - p.at < SETTLED * DAY) return say(stop(`version ${t.version} came out ${days(p.at, now)} days ago. A version has to be out for ${SETTLED} days`));
     if (Number.isFinite(p.born) && now - p.born < KNOWN * DAY) return say(stop(`the package itself is only ${days(p.born, now)} days old`));
@@ -89,8 +101,8 @@ export async function lookAtTool(offer, { root, rules = [], now = Date.now() }) 
 
     const blind = [!bad && "whether problems with it are known", !p.rivals && "whether its name copies another", !(Number.isFinite(p.at) && Number.isFinite(p.born)) && "how old it is"].filter(Boolean);
     if (blind.length) return say(leave(`code could not find out ${blind.join(" and ")}`));
-    const licence = line(p.licence, 80);
-    if (!FREE.test(licence) || OWNED.test(licence)) return say(leave(licence ? `its licence has terms somebody has to accept: ${licence}` : "it names no licence"));
+    const terms = String(p.licence ?? ""), licence = [...new Set(terms.match(new RegExp(FREE, "gi")))].join(", "); // only the names code knows: the rest is a stranger's text
+    if (!licence || OWNED.test(terms)) return say(leave(terms ? "its licence may have terms somebody has to accept" : "it names no licence"));
     const ups = above(root), here = t.registry === "crates" ? null : locate(ups, t.name), elsewhere = here && await whyPrivate(ups, { ...here, eco: t.registry }, t.name);
     if (elsewhere) return say(leave(`what is installed here may not be what was checked: ${elsewhere}`));
     if (first) return say(leave(`you want to be asked first: "${line(first, 160)}"`));
@@ -108,7 +120,7 @@ export async function lookAtTool(offer, { root, rules = [], now = Date.now() }) 
         `The project uses already: ${has(root)}.${here?.version ? ` A copy of ${t.name} ${line(here.version, 40)} is there already.` : ""}`,
       ],
     };
-  } catch (e) { return say(leave(`code could not look at it: ${line(e.message, 120)}`)); }
+  } catch { return say(leave("code could not look at it")); }
 }
 
 // ---- the reviewer
@@ -175,7 +187,7 @@ export function weigh(seen, a, last = false) {
   const lacks = lacking(a, seen.facts), reason = line(a.reason, 240);
   if (lacks && !last) return { again: lacks };
   const needs = (Array.isArray(a.needs) ? a.needs : []).map((x) => line(x, 40)).filter((x) => x && !/^(?:none|nothing|no|n\/?a)\b/i.test(x));
-  if (needs.length && a.verdict !== "deny") return { verdict: "ask_user", reason: `it needs something only you can give: ${needs.slice(0, 3).join(", ")}` };
+  if (needs.length && a.verdict !== "deny") return { verdict: "ask_user", reason: `it needs something only you can give: ${[...new Set(needs.map((n) => NEEDS.find((k) => n.toLowerCase().includes(k)) ?? "something it didn't name plainly"))].join(", ")}` };
   if (lacks && a.verdict !== "ask_user") return { verdict: "deny", reason: `the reviewer could not back up its answer: ${lacks}`, thin: true };
   return { verdict: a.verdict, reason };
 }

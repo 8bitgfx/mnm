@@ -46,7 +46,7 @@ test("a test that fails among the others and passes alone isn't blamed on the wo
   const d = project("", ONCE), { ok, results } = await runChecks(d, { real: true });
   assert.equal(ok, true);
   assert.deepEqual(results.find((r) => r.name === "test").flaky, ["the b one"]);
-  assert.deepEqual(ran(d), ["the a one", "the b one", "the b one"], "only the one that failed ran again");
+  assert.deepEqual(ran(d), ["the a one", "the a one", "the b one", "the b one", "the b one"], "first the one that failed, alone, and then everything once more: it could need another test to fail");
 });
 
 test("a test that really fails still fails, also next to one that passes alone and one that was broken before", async () => {

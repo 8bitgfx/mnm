@@ -11,12 +11,12 @@ export const FIX_COST = "Fix this: one AI plans it and one builds it, with your 
 
 const OVER = ["sent", "known"];
 export type Place = "waits" | "fixing" | "soon" | "sent" | "here";
-/** Which group a problem is in. With Auto only two sorts wait for the user: a finished fix, and what the privacy check isn't sure of. */
+/** Which group a problem is in. With Auto these wait for the user: a finished fix, what may be private, and what was noted before Auto was chosen. */
 export function placeOf(r: Report, mode: Contribute): Place {
   if (OVER.includes(r.state)) return "sent";
   if (r.state === "fixing") return "fixing";
   if (mode === "off" || r.stopped) return "here";
-  if (r.state === "ready" && (mode === "ask" || r.diff || r.why.length)) return "waits";
+  if (r.state === "ready" && (mode === "ask" || (r.waits ?? (!!r.diff || r.why.length > 0)))) return "waits";
   return mode === "auto" ? "soon" : "here";
 }
 export const PLACES: ReadonlyArray<{ id: Place; name: string }> = [
@@ -58,7 +58,8 @@ export function stateOf(r: Report, mode: Contribute): string {
   if (r.state !== "ready") return `${times}Is being checked for private things`;
   if (r.diff) return "The fix is ready. A change to MnM only goes with your yes";
   if (r.why.length) return `${times}Please check it: there may be something private in it`;
-  return times.trim() || (mode === "auto" ? "Nothing private found" : "Ready to send");
+  if (mode === "auto" && r.waits) return `${times}It is from before you chose Auto`;
+  return times.trim() || (mode === "auto" ? "Is read for private things first" : "Ready to send");
 }
 
 /** After "Note": what happens with it now. */

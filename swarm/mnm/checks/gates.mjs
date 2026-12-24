@@ -11,7 +11,7 @@ import { add, named as nameOf, watch } from "./observe.mjs";
 import { git, sh } from "../basics/shell.mjs";
 import { just, runsAll, without } from "./hidden.mjs";
 import { inTurn } from "../computer/slots.mjs";
-import { lanes, perFile, sideBySide } from "./split.mjs";
+import { lanes, pactOf, perFile, settle, sideBySide, STEER } from "./split.mjs";
 import { squeeze } from "../kit/squeeze.mjs";
 import { venvOf } from "./venv.mjs";
 import { use } from "../computer/tools.mjs";
@@ -257,8 +257,6 @@ const cut = (r, names) => {
 /** How far a test run is, as it says itself: pytest prints "[ 45%]". Null when it says nothing. */
 export const percentOf = (out) => { const m = [...out.slice(-4000).matchAll(/\[\s*(\d{1,3})%\]/g)].at(-1); return m ? Math.min(100, Number(m[1])) : null; };
 
-/** Variables that change what a test run does, such as leaving tests out. */
-const STEER = ["PYTEST_ADDOPTS", "NODE_OPTIONS", "NODE_PATH", "PYTHONPATH"];
 /** The git tree these files would have if they were committed now, without what MnM put there for its AI. The real index stays as it is. */
 async function asCommitted(dir) {
   const { OUTFIT } = await import("../run/repo.mjs"), index = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mnm-tree-")), "index"), at = { cwd: dir, env: { ...process.env, GIT_INDEX_FILE: index } };
@@ -363,14 +361,19 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     const past = await proven(dir, cmd), cached = past.hit && !real;
     // Other jobs on this computer may be running their checks too: a test suite often fills every core by itself.
     // `only`: the same command for one test file, when its files may run side by side.
-    const run = (cmd, only) => {
-      const capped = capCommand(cmd, dir);
-      return inTurn(() => watch({ dir, cmd, by, late: odd, hidden: !own && extra.includes(c), size: (out) => { const n = /test/.test(c.name) && tally(out); return n ? n.passed + n.failed : 0; } }, async (began) => {
+    // Before a split run may pass the finished work, or a retry may excuse a failure, all of it runs in one go once (`pactOf`).
+    const run = async (cmd, only) => {
+      const capped = capCommand(cmd, dir), pact = only ? await pactOf(dir, cmd) : null;
+      if (pact?.off) only = null;
+      const r = await inTurn(() => watch({ dir, cmd, by, late: odd, hidden: !own && extra.includes(c), size: (out) => { const n = /test/.test(c.name) && tally(out); return n ? n.passed + n.failed : 0; } }, async (began) => {
         if (states[i].state === "wait") now(i, { state: "now" });
         const split = only && await sideBySide(dir, cmd, only, { timeout, longest: most, hear, most: Math.min(side, lanes()), again: !!perFile(cmd) });
         if (split) return split;
         return sh(capped.cmd, dir, { timeout, most, hear, began, env: capped.env });
       }), { wait: () => now(i, { state: "wait" }) });
+      if (!r.split || !(r.shy || (real && !pact?.agreed))) return r;
+      const whole = await inTurn(() => sh(capped.cmd, dir, { timeout, most, hear, env: capped.env })), said = await settle(dir, pact, r, whole);
+      return { ...whole, odd: [...(r.odd ?? []), ...(said ? [said] : [])], took: r.took, ...(whole.ok && !r.ok && { shy: failing(r.out, dir) }), ...(whole.ok && r.shy && { shy: r.shy }) };
     };
     const harsh = c.name === "harsh tests" && runsAll(c.cmd, EVIL, dir);
     const these = async (names) => (own ? exactly(dir, c.cmd, names) ?? where(dir, c.cmd, names)
@@ -393,7 +396,7 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
     if (c.whole && r.code === 5) r = await run(c.whole); // pytest found no other tests
     if (!r.ok && /No module named ruff\b/.test(r.out)) { const ours = await use("ruff", ["check", "."], dir); if (!ours.missing) r = ours; } // not installed here, and MnM has it
     const seconds = Math.round((Date.now() - t0) / 1000), { split, took } = r;
-    if (!r.ok || (!past.hit && !moved)) await past.keep(r.ok); // without the hidden tests it is no proof about these files
+    if (!r.ok || (!past.hit && !moved && (!split || real))) await past.keep(r.ok); // side by side is no proof before `pactOf` says so, and without the hidden tests it is no proof about these files
     if (harsh && !part) add(dir, { op: "hidden", s: seconds, slow: (took ?? []).map((x) => ({ file: x.file, seconds: x.seconds })) });
     if ((own || harsh) && !r.ok) {
       const named = failing(r.out, dir), fresh = named.filter((n) => !known[c.name]?.includes(n));
@@ -401,7 +404,10 @@ export async function runChecks(dir, { extra = [], known = {}, expect = [], only
       const still = again && (again.ok ? [] : failing(again.out, dir));
       if (again && (again.ok ? tally(again.out)?.passed : still.length && !cut(again, still))) {
         flaky = fresh.filter((n) => !still.includes(n));
-        if (again.ok && flaky.length === named.length) r = { ...r, ok: true };
+        // Passing alone excuses nothing yet: it may fail only after another test. So everything runs once more, in one go.
+        const full = flaky.length ? await ((moved && await without(dir, c.aside, () => run(cmd))) || run(cmd)) : null, left = full && !full.ok ? failing(full.out, dir) : [];
+        if (full && !full.ok && (cut(full, left) || flaky.some((n) => left.includes(n)))) { flaky = []; r = full; }
+        else if (again.ok && flaky.length === named.length) r = { ...r, ok: true };
         else if (flaky.length && again.ok) r = { ...r, out: named.filter((n) => !flaky.includes(n)).map((n) => `\u2716 ${n}`).join("\n") }; // only what failed before this work is left
         else if (flaky.length) r = again;
       }

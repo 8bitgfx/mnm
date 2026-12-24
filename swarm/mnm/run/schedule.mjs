@@ -81,6 +81,8 @@ export function pickNext(waiting, canRun) {
 /**
  * Creates a deterministic, replay-safe scheduler that enforces both a per-lane cap and a run-wide capacity cap,
  * always waking the ready task with the highest critical-path priority.
+ * It never waits for nothing: when no job of a lane is at work or still to come (`expect`, `over`) and none that waits is ready, all of those get `stuck()` instead of `go()`. That should
+ * never happen, but a run that hangs tells nobody. Such a job counts as at work, without a worker, until `over`.
  */
 export function createScheduler({ perLane, global }) {
   const laneFree = new Map();
@@ -89,6 +91,7 @@ export function createScheduler({ perLane, global }) {
     if (!laneFree.has(lane)) laneFree.set(lane, Math.max(1, perLane));
     return laneFree.get(lane);
   };
+  const live = new Map(), add = (lane, n) => live.set(lane, (live.get(lane) ?? 0) + n); // jobs of a lane that are at work or announced
   const drain = () => {
     while (runFree > 0) {
       const idx = pickNext(waiting, (w) => leftFor(w.lane) > 0 && w.ready());
@@ -97,6 +100,12 @@ export function createScheduler({ perLane, global }) {
       laneFree.set(w.lane, leftFor(w.lane) - 1);
       runFree--;
       w.go();
+    }
+    for (const lane of new Set(waiting.filter((w) => w.stuck).map((w) => w.lane))) {
+      const all = waiting.filter((w) => w.lane === lane);
+      if (live.get(lane) > all.length || all.some((w) => w.ready())) continue;
+      waiting = waiting.filter((w) => w.lane !== lane);
+      for (const w of all) w.stuck?.();
     }
   };
   return {
@@ -109,8 +118,10 @@ export function createScheduler({ perLane, global }) {
       runFree++;
       drain();
     },
-    /** Something a waiting job needs got ready without a worker becoming free. */
-    wake: drain,
+    /** `n` jobs of this lane will come. They count as alive until `over`. */
+    expect: (lane, n) => add(lane, n),
+    /** So many jobs are over, or (below 0) go on after waiting for others. Whatever needed them may be ready now. */
+    over(lane, n = 1) { add(lane, -n); drain(); },
     stats: () => ({ runFree, waiting: waiting.length }),
   };
 }
