@@ -100,3 +100,8 @@ test("files with accents in their names keep their names, so a changed hidden te
   assert.match(r.problem, /hidden tests/);
   assert.deepEqual(Object.keys(await blobs(repo({ "müller/é à.js": "1" }))), ["müller/é à.js"]);
 });
+
+test("when git says no, the message names what git was asked, not a setting", async () => {
+  const d = repo({ "a.txt": "1" });
+  await assert.rejects(ours(d, "-c", "user.name=MnM", "-c", "user.email=m@m", "commit", "-q", "-m", "x"), /^Error: git commit: /);
+});
