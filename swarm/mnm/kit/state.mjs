@@ -42,7 +42,9 @@ const code = (args) => { const [exe = "", ...rest] = words(args); return [exe, .
 export function owned(list, starts, { dirs = [], since = Infinity, now = Date.now() } = {}) {
   const out = new Map(), fits = (p, s) => p.at >= s.at - 3000 && p.at <= (s.end ?? now) + 3000;
   const never = (p) => p.pid === process.pid || code(p.args).some((f) => NEVER.test(path.basename(f.replace(/\\/g, "/"))) || /[\\/](?:claude-code|codex|opencode)[\\/]/i.test(f));
-  for (const s of starts) for (const p of list) if (s.pid && fits(p, s) && (p.pid === s.pid ? Math.abs(p.at - s.at) < 10000 : p.parent === s.pid || p.group === s.pid) && !never(p)) out.set(p.pid, { ...p, of: s });
+  // A process with the start's number that began at another time got that number later: what hangs on it is that one's.
+  const reused = (s) => list.some((p) => p.pid === s.pid && Math.abs(p.at - s.at) >= 10000);
+  for (const s of starts) if (s.pid && !reused(s)) for (const p of list) if (fits(p, s) && (p.pid === s.pid || p.parent === s.pid || p.group === s.pid) && !never(p)) out.set(p.pid, { ...p, of: s });
   for (const p of list) if (!out.has(p.pid) && p.at >= since && !never(p)) { const dir = dirs.find((d) => code(p.args).some((f) => inside(f, d))); if (dir) out.set(p.pid, { ...p, of: { dir } }); }
   for (let n = -1; n !== out.size;) { n = out.size; for (const p of list) if (!out.has(p.pid) && out.has(p.parent) && p.at >= out.get(p.parent).at - 1000 && !never(p)) out.set(p.pid, { ...p, of: out.get(p.parent).of }); }
   return [...out.values()];
