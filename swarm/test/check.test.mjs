@@ -258,3 +258,7 @@ test("--models that matches nothing says so, and doesn't send the user to sign i
     await assert.rejects(crew({ ...DEFAULTS, off: ["claude-*"] }), /switched off/);
   } finally { for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
 }));
+
+test("an empty claim is not sent to a model", () => withHome({}, async () => {
+  for (const claim of ["", "  "]) await assert.rejects(run({ claims: [{ claim, paths: [] }], paths: [], root: folder({}), diff: null, notes: "", config: DEFAULTS }), /Say what to check/);
+}));

@@ -186,7 +186,7 @@ export const claimsIn = (text) => text.replace(/^\uFEFF/, "").split(/\r?\n/).map
 
 /** The command. Gives the exit code: 0 answered, 3 not settled, 1 when something wasn't checked at all. */
 export async function run({ claims, paths, root, diff, notes, json, config }) {
-  if (!claims.length) throw new Error(`Say what to check: ${MNM} check "<claim>" [<file>...] [--diff [<commit>]]`);
+  if (!claims.length || claims.some((c) => !c.claim.trim())) throw new Error(`Say what to check: ${MNM} check "<claim>" [<file>...] [--diff [<commit>]]`);
   for (const c of claims) await gather(root, [...c.paths, ...paths], diff); // a wrong name stops everything before anything is spent
   const team = await crew(config), keep = path.join(home(), "checks"), done = [];
   fs.mkdirSync(keep, { recursive: true });
