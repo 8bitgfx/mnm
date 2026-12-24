@@ -92,3 +92,11 @@ test("the chat that started a job is written down, so the panel can show that ch
   const { events } = await swarm({ ...sized("small"), lead, check: () => ({ verdicts: [] }) }, {}, { config: { mode: "plan" }, payload: { thread: "chat-7" } });
   assert.equal(events.find((e) => e.type === "start").thread, "chat-7");
 });
+
+test("--option=value is the option, not part of the question, and an unknown one starts nothing", () => {
+  const dir = project(), free = cli("ask", "Is it?", "--project", dir, "--off=nonsense"), size = cli("ask", "Is it?", `--project=${tmp}`), odd = cli("ask", "Is it?", "--sise=small");
+  assert.match(free.stderr, /--off doesn't know "nonsense"/);
+  assert.match(size.stderr, /isn't a git project/);
+  assert.match(odd.stderr, /no option --sise=small. Nothing was started/);
+  for (const r of [free, size, odd]) { assert.equal(r.status, 1); assert.doesNotMatch(r.stdout, /STARTED/); }
+});

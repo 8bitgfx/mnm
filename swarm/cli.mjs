@@ -108,7 +108,7 @@ async function start(args, mode) {
   if (straight && mode === "plan") throw new Error("Nothing was started. --straight is for build: it goes straight to building what you describe exactly.");
   const wake = flag(args, "--wake") && process.env.T3CODE_THREAD_ID;
   if (wake === undefined) throw new Error("Nothing was started. --wake only works for an agent in a T3 Code thread. Use wait instead.");
-  const typo = args.find((a) => /^--?[a-z][\w-]*$/i.test(a));
+  const typo = args.find((a) => /^--?[a-z][\w-]*(=\S*)?$/i.test(a));
   if (typo) throw new Error(`There is no option ${typo}. Nothing was started. See: ${MNM} --help`);
   const odd = off.find((x) => !PARTS[x]);
   if (odd) throw new Error(`--off doesn't know "${odd}". It takes ${Object.keys(PARTS).join(", ")}`);
@@ -132,7 +132,7 @@ async function check(args) {
   // A commit or branch may follow, or else a file: one that is there is a file.
   const from = at < 0 ? null : next && !next.startsWith("-") && !fs.existsSync(path.resolve(root, next)) && spawnSync("git", ["rev-parse", "--verify", "--quiet", `${next}^{commit}`], { cwd: root, windowsHide: true }).status === 0 ? next : "HEAD";
   if (at >= 0) args.splice(at, from === next ? 2 : 1);
-  const typo = args.find((a) => /^--?[a-z][\w-]*$/i.test(a));
+  const typo = args.find((a) => /^--?[a-z][\w-]*(=\S*)?$/i.test(a));
   if (typo) throw new Error(`There is no option ${typo}. Nothing was checked. See: ${MNM} --help`);
   const config = loadConfig();
   process.exitCode = await C.run({ root, diff: from, json, notes: file ? fs.readFileSync(file, "utf8") : "",
@@ -160,7 +160,7 @@ async function goOnWith(args) {
   const waits = flag(args, "--wait"), file = take(args, "--notes"), more = file ? fs.readFileSync(file, "utf8") : "";
   const wake = flag(args, "--wake") && process.env.T3CODE_THREAD_ID;
   if (wake === undefined) throw new Error("Nothing was started. --wake only works for an agent in a T3 Code thread. Use wait instead.");
-  const typo = args.find((a) => /^--?[a-z][\w-]*$/i.test(a));
+  const typo = args.find((a) => /^--?[a-z][\w-]*(=\S*)?$/i.test(a));
   if (typo) throw new Error(`There is no option ${typo}. Nothing was started. See: ${MNM} --help`);
   const [id, ...words] = args;
   if (!id) throw new Error(`${MNM} continue <run> "<what's new>" [--notes <file>]`);
@@ -368,7 +368,11 @@ const COMMANDS = {
   status: (args) => (args.length ? show(F.status)(args) : console.log(F.overview())), result: (args) => { const full = args.includes("--full"); return show(async (run) => { const text = F.result(run, full) + await used(run, full); seen(run); return text; })(args.filter((a) => a !== "--full")); },
 };
 
-const [cmd = "", ...rest] = process.argv.slice(2).filter((a, i) => !(i === 0 && a === "swarm"));
+/** Options that take a value. `--name=value` means the same as `--name value`, and must not end up in the question. */
+const VALUED = /^(--(?:notes|project|models|without|size|reasoning|off|to|for|diff|each|port|last|open|forget|share|add|remove|t3code|t3-version))=(.*)$/s;
+const [cmd = "", ...given] = process.argv.slice(2).filter((a, i) => !(i === 0 && a === "swarm"));
+// What `answer` and `improve` are handed is the user's own words.
+const rest = cmd === "answer" || cmd === "improve" ? given : given.flatMap((a) => VALUED.exec(a)?.slice(1) ?? [a]);
 try {
   if (rest.includes("--help") || rest.includes("-h")) console.log(HELP);
   else if (Object.hasOwn(COMMANDS, cmd)) await COMMANDS[cmd](rest);
