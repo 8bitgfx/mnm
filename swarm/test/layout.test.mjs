@@ -17,6 +17,12 @@ test("one version everywhere", () => {
   assert.match(read("README.md"), new RegExp(`badge/version-${version.replaceAll(".", "\\.")}-`));
 });
 
+test("no file holds the leftovers of a merge", () => {
+  const files = execFileSync("git", ["ls-files", "-z", "*.md", "*.mjs", "*.ts", "*.tsx", "*.css", "*.json", "*.yml", "*.py"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
+  assert.ok(files.length > 100);
+  assert.deepEqual(files.filter((f) => /^(<{7}|>{7}) /m.test(read(f))), []);
+});
+
 test("bump raises the version in every place or in none", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-bump-"));
   try {

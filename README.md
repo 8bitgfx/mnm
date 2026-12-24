@@ -17,13 +17,10 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/run-dark.gif">
   <img alt="A job from start to finish: the panel asks one question, someone answers, the team fills the ring and works, the dial counts up to 12 of 12 steps, and confetti falls." src="docs/readme/run-light.gif" width="402">
-<<<<<<< HEAD
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/tour-dark.gif">
   <img alt="A tour of a finished job: open one AI, read the team chat, scroll the report, and open the settings." src="docs/readme/tour-light.gif" width="402">
-=======
->>>>>>> origin/main
 </picture>
 </p>
 
@@ -62,18 +59,6 @@ That is **Build**, for big things. **Plan** is the default: the council answers 
 
 What gets built waits on its own branch. Nothing is merged or pushed. [More about the swarm](docs/SWARM.md)
 
-<<<<<<< HEAD
-=======
-## Look around
-
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/tour-dark.gif">
-  <img alt="A tour of a finished job: open one AI, read the team chat, scroll the report, and open the settings." src="docs/readme/tour-light.gif" width="402">
-</picture>
-</p>
-
->>>>>>> origin/main
 ## It tries to prove itself wrong
 
 Done means the checks passed. Anything that could not be checked is listed.
