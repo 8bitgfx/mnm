@@ -31,7 +31,7 @@ const send = async (thread, run, what, text, t3, now) => {
   const said = `From MnM, not from the user: ${text}`;
   if (now) try { return void await now(thread, said, { t3 }); } catch (e) { if (e.maybeSent) return; }
   // Not taken at all: then it isn't said yet, and whoever comes by next says it. After a time that was up nobody knows, and once too few is better than once a minute.
-  await t3(["thread", "send", thread, said]).catch((e) => { if (!e.maybeSent) fs.rmSync(mark(run, what), { force: true }); });
+  await t3(["thread", "send", thread, said]).catch((e) => { if (!e.late) fs.rmSync(mark(run, what), { force: true }); });
 };
 
 /** The agent of `thread` read the ending itself (`wait`, `result`), so the end message would only say it again. */

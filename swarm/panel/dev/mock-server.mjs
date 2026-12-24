@@ -5,6 +5,7 @@
 // REPORT=off|late: no Show & Tell report, or the final one only comes while the one so far is read.
 // VERSION: current (the default), newer, unknown or mixed is what Settings finds. REFUSE="text" refuses every new job with that text.
 // CONTRIBUTE=ask|off: what happens with problems in MnM itself (auto is the default). PROBLEMS=none: there are none. BLOCKED=1: GitHub isn't signed in.
+// CHAT=none: no Discord or Slack is connected.
 // MNM_WAITING=1: an update left a new panel waiting.
 import fs from "node:fs";
 import http from "node:http";
@@ -216,6 +217,11 @@ const library = [
 ];
 const FULL = "\n\nSteps\n- Draw 10,000 boxes for 600 frames with and without the cache\n- Compare the median frame time\n\nFound: 4.1 ms without, 3.6 ms with the cache, so 12% less. Four runs each, and the spread was 0.1 ms.\n\nIt tested this answer: keep one camera matrix for each frame";
 
+let chats = {
+  bots: process.env.CHAT === "none" ? [] : [{ id: "discord:1", chat: "discord", name: "Discord", serverName: "The workshop", me: { id: "1", name: "Ann" }, people: [{ id: "2", name: "Ben" }], state: "up", why: "", projects: [{ project: "C:\\code\\shop", url: "https://discord.com", note: "", ...(process.env.CHAT === "moved" && { trouble: "This project's tasks are in Slack already, in The club. Connect your bot to that one.", moved: { chat: "slack", name: "Slack", serverName: "The club" } }) }] }], // CHAT=moved: somebody moved the project
+  setups: [],
+  chats: [["discord", "Discord", "Bot token"], ["slack", "Slack", "App configuration token"]].map(([chat, name, key]) => ({ chat, name, key, page: "https://example.com", steps: ["Give the bot a name and create it.", "Copy its token.", "Paste it here."] })),
+};
 http.createServer((req, res) => {
   const origin = req.headers.origin;
   if (origin) { res.setHeader("Access-Control-Allow-Origin", origin); res.setHeader("Vary", "Origin"); }
@@ -233,6 +239,13 @@ http.createServer((req, res) => {
     if (p === "/api/library") {
       const one = library.find((e) => e.id === new URL(req.url, "http://x").searchParams.get("id"));
       return json(one ? { id: one.id, full: one.text + (one.kind === "experiment" ? FULL : ""), opened: 0 } : { entries: library });
+    }
+    if (p.startsWith("/api/chat")) {
+      if (p.endsWith("/key")) chats.setups = [{ chat: data.chat, name: "Discord", project: data.project, step: "server", url: "https://discord.com/oauth2/authorize?client_id=1", servers: [], error: "" }];
+      if (p.endsWith("/off")) chats = { ...chats, bots: chats.bots.filter((b) => b.id !== data.id), setups: chats.setups };
+      if (p.endsWith("/cancel")) chats = { ...chats, setups: chats.setups.filter((x) => x.chat !== data.chat) };
+      if (p.endsWith("/people")) chats.bots[0].people = data.allow ? [...chats.bots[0].people, { id: data.user, name: data.name || data.user }] : chats.bots[0].people.filter((x) => x.id !== data.user);
+      return json(p.endsWith("/start") ? { need: "key" } : chats);
     }
     if (p === "/api/share") return json(req.method === "PUT" ? (sharing = { ...sharing, on: data.on }) : sharing);
     if (p === "/api/pick-folder") return json({ path: "C:\\code\\picked" });

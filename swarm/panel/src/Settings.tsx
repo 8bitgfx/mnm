@@ -14,6 +14,7 @@ import { SCOPES } from "./scope";
 import { Sheet } from "./Sheet";
 import { useInspectorData, useInspectorUi } from "./store";
 import { useMountEffect } from "./useMountEffect";
+import { Work } from "./Work";
 
 export function Settings({ onClose, onSetup, onProblems, onChooseProject }: { onClose: () => void; onSetup: () => void; onProblems: () => void; onChooseProject: () => void }) {
   const models = useInspectorData((s) => s.models);
@@ -60,6 +61,7 @@ export function Settings({ onClose, onSetup, onProblems, onChooseProject }: { on
         onChooseProject={onChooseProject}
         after={
           <>
+            <Work onChooseProject={onChooseProject} />
             <Finish />
             <Group name="MnM itself" />
             <div className="m-list">

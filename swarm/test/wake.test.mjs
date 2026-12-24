@@ -207,7 +207,7 @@ test("a message that T3 Code did not take is sent again the next time, not count
 
 test("a message whose time was up may have arrived, so it is not said again", async () => {
   let sent = 0;
-  const slow = async () => { sent++; throw Object.assign(new Error("Command failed"), { maybeSent: true }); };
+  const slow = async () => { sent++; throw Object.assign(new Error("Command failed"), { late: true }); };
   for (let i = 0; i < 3; i++) await stuck("a1-b2", "w-slow", "It stands.", slow);
   assert.equal(sent, 1);
 });
@@ -217,7 +217,7 @@ test("a T3 command that ran out of time says that it may have been done", async 
   fs.writeFileSync(cmd, "if (process.argv[2] === 'fail') process.exit(3); setTimeout(() => {}, 20000);\n");
   process.env.MNM_T3 = cmd;
   try {
-    await assert.rejects(t3Async(["thread"], { timeout: 300 }), (e) => e.maybeSent === true);
-    await assert.rejects(t3Async(["fail"]), (e) => e.maybeSent === false);
+    await assert.rejects(t3Async(["thread"], { timeout: 300 }), (e) => e.late === true);
+    await assert.rejects(t3Async(["fail"]), (e) => e.late === false);
   } finally { process.env.MNM_T3 = old; }
 });

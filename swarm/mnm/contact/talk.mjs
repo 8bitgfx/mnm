@@ -19,6 +19,10 @@ export function told(run, who, everything = false) {
   return eventsOf(run).filter((e) => e.type === "steer" && (everything || e.to === who || forAll.includes(e.to))).map((e) => `${e.from} to ${e.to}: ${e.text}`);
 }
 
+/** What another person said about the work. Kept apart from what the user says, because it decides nothing: no brief shows it as a wish of theirs. */
+export const passOn = (run, { from, about = "", text }) => note(run, { type: "outside", from, about, text, plain: `${from} says about "${about}": ${text}` });
+export const outside = (run) => eventsOf(run).filter((e) => e.type === "outside").map(({ from, about, text }) => ({ from, about, text }));
+
 /** The question that the user has not answered yet, if there is one. */
 export function waitingFor(events) {
   const last = new Map(events.filter((e) => e.type === "question" && /^question \d+$/.test(e.wait ?? "")).map((e) => [e.wait, e]));

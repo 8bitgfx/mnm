@@ -1,11 +1,12 @@
 // What we know about each model: public benchmarks (fetched once a day or when asked, several sources) and our own record of jobs passed.
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { arenaMetrics, mergeRows, parseAA, parseArena, parseOpenRouter, parseVectara } from "./benchmarks.mjs";
 import { home } from "../basics/config.mjs";
 import { addLine, jsonLines, readJson, readText } from "../basics/files.mjs";
+import { setKey, vaultKey } from "../basics/keys.mjs";
+
+export { hasKey } from "../basics/keys.mjs";
 
 const DAY = 86400000, HOUR = 3600000;
 /** Goes up when a source is read in another way: copies made the old way are then fetched again at once. */
@@ -76,31 +77,9 @@ const SOURCES = [
   },
 ];
 
-/** MnM's vault (encrypted by the operating system). A key goes in through stdin, never as an argument others can see. */
-function vault(args, input) {
-  const file = fileURLToPath(new URL("../basics/vault.py", import.meta.url));
-  const run = (python) => execFileSync(python, [file, ...args], {
-    encoding: "utf8", windowsHide: true, input: input ?? "", stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, MNM_CONFIG: path.join(home(), "config.json") },
-  });
-  try { return run("python"); } catch (e) {
-    if (e.code !== "ENOENT") throw e;
-    return run("python3"); // what it is called on a Mac
-  }
-}
-
-/** Whether there is a key, without opening it. */
-export const hasKey = (name) => !!process.env[name] || !!readJson(path.join(home(), "vault", "index.json"))?.[name];
-
-/** A key from the environment, or from the vault. */
-function vaultKey(name) {
-  if (process.env[name]) return process.env[name];
-  if (!hasKey(name)) return null;
-  try { return vault(["get", name]).trim() || null; } catch { return null; }
-}
-
 /** Puts the Artificial Analysis key in the vault and tries it. False when no scores came back. */
 export async function saveScoresKey(value, options = {}) {
-  try { vault(["set", "AA_API_KEY"], value); } catch { throw new Error("The key could not be saved. MnM's vault needs Python 3"); }
+  setKey("AA_API_KEY", value);
   const { aa, ...sources } = cached();
   // Try this key now. What an older one brought in stays, but doesn't speak for this one.
   if (aa) fs.writeFileSync(benchFile(), JSON.stringify({ sources: { ...sources, aa: { at: 0, rows: aa.rows } } }));

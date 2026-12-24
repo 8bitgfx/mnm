@@ -1,4 +1,4 @@
-// mnm swarm setup | steps | doctor | update | install | uninstall | models | check | start, ask, build, continue | status, wait, result, tell, stop | notes | bench | improve | ui
+// mnm swarm setup | steps | doctor | update | install | uninstall | models | check | start, ask, build, continue | status, wait, result, tell, stop | tasks, chat | notes | bench | improve | ui
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -33,7 +33,7 @@ const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>]
  | ask "<question>" | build "<goal>" [--straight] [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate,report] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
  | continue <run> "<what's new>" [--notes <file>] [--wake] [--wait]\
  | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | answer <run> "<what the user said>" | stop <run>\
- | notes [<folder>] [--open <id>] [--forget <id>] [--restore <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | tune [<folder>] [--reset] | state [<folder>] [<id>] | bench [<folder>] [--last <n>] [--json] | improve [list|note|show|fix|send|drop|off|ask|auto|undo|cases|evolve] | ui [--port <n>] [--background]`;
+ | tasks [show|post|take|renew|release|done|ask|answer|say|stop|check|approve|back|inbox|name|use] (all about them: tasks help) | chat [setup discord|slack [--project <folder>] [--server <id>] [--move] | allow <user id> [name] | deny <user id> | off [discord|slack]] | notes [<folder>] [--open <id>] [--forget <id>] [--restore <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | tune [<folder>] [--reset] | state [<folder>] [<id>] | bench [<folder>] [--last <n>] [--json] | improve [list|note|show|fix|send|drop|off|ask|auto|undo|cases|evolve] | ui [--port <n>] [--background]`;
 
 /** Returns what takes it back. */
 async function install() {
@@ -370,6 +370,9 @@ const COMMANDS = {
     if (args.includes("--background")) try { (await import("./app/setup.mjs")).catchUp(); } catch {}
   },
   improve: async (args) => (await import("./app/improve.mjs")).improve(args, { save: (await import("./app/server.mjs")).saveConfig }),
+  tasks: async (args) => (await import("./app/tasks.mjs")).tasks(args, { byUser }),
+  chat: async (args) => (await import("./app/chat.mjs")).chat(args, { byUser: byUser(), running: async () => (await import("./app/server.mjs")).healthy(),
+    serve: async () => { if (SRC === path.join(home(), "app", "swarm")) await ui(["--background"]).catch(() => {}); } }), // only the installed copy: it is the one that stays
   uninstall, tools, models, check, notes, rules, state, tune: tuning, bench, wait, tell: say, answer: reply, stop: halt,
   start: (args) => start(args), ask: (args) => start(args, "plan"), build: (args) => start(args, "build"), continue: goOnWith,
   status: (args) => (args.length ? show(F.status)(args) : console.log(F.overview())), result: (args) => { const full = args.includes("--full"); return show(async (run) => { const text = F.result(run, full) + await used(run, full); seen(run); return text; })(args.filter((a) => a !== "--full")); },
