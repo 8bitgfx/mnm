@@ -54,16 +54,16 @@ export function uncertainty(samples) {
   return { n, mean, std, se, margin, low: mean - margin, high: mean + margin };
 }
 
-const middle = (s) => (s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2);
+export const middle = (s) => (s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2);
 /**
  * Measures an answer in stages, each dearer than the one before: the smallest case, a few, everything, and everything again only when it may win.
  * `best`: what it has to beat. `spread` is how much the score moves by itself. One after the other, because two at once would spoil timings.
- * `lost`: it is valid, but no better on the first few cases, so nobody measured the rest.
+ * `lost`: it is valid, but no better on the first few cases, so nobody measured the rest. `sure`: it passed the cheap stages before.
  */
-export async function gate(dir, m, best = null, { times = 3, cases = null } = {}) {
+export async function gate(dir, m, best = null, { times = 3, cases = null, sure = false } = {}) {
   const known = best?.valid ? best : null, sign = m.better === "lower" ? -1 : 1;
   const patience = known?.seconds ? Math.min(MOST, Math.max(60000, known.seconds * 10000)) : MOST;
-  for (const some of cases ? [] : stagesOf(m)) {
+  for (const some of cases || sure ? [] : stagesOf(m)) {
     const r = await read(dir, m, some, patience);
     if (!r.valid) return invalid(r.note, { stage: some.join(", ") });
     if (some.length < 2 || !known?.cases || !some.every((c) => c in known.cases && c in (r.cases ?? {}))) continue;
@@ -85,7 +85,9 @@ export async function gate(dir, m, best = null, { times = 3, cases = null } = {}
 }
 function summed(seen) {
   const samples = seen.map((v) => v.score).sort((a, b) => a - b), { note, cases, gaps } = seen.find((v) => v.score === samples[samples.length >> 1]);
-  return { valid: true, score: middle(samples), spread: samples.at(-1) - samples[0], samples, note, ...(cases && { cases }), ...(gaps && { gaps }) };
+  // How far each case moved by itself: what company may cost it at most (knobs.mjs).
+  const ranges = cases && Object.fromEntries(Object.keys(cases).map((c) => { const all = seen.map((v) => v.cases?.[c]).filter(Number.isFinite); return [c, [Math.min(...all), Math.max(...all)]]; }));
+  return { valid: true, score: middle(samples), spread: samples.at(-1) - samples[0], samples, note, ...(cases && { cases, ranges }), ...(gaps && { gaps }) };
 }
 
 /** The score on the cases no worker is told about, or null when this ruler can't measure them. */

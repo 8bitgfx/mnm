@@ -90,6 +90,28 @@ test("wait: eight of the last ten minutes inside its own commands, also when the
   assert.deepEqual(sent, []);
 });
 
+test("one by one: long runs that differ in a number and never overlap; not tries after an edit, runs side by side or short ones", { skip }, async () => {
+  const seeds = (f = (i) => `node kit.mjs run -- python bench.py --seed ${i}`, long = 2) => [1, 2, 3].map((i) => ran(f(i), 12 - i * 2.5, 12 - i * 2.5 - long));
+  const id = turn([edit(12), ...seeds(), edit(1)], { job: false });
+  await look();
+  assert.equal(sent.length, 1); assert.equal(PULSES(id)[0].kind, "one by one");
+  assert.match(sent[0].text, /You ran 3 similar commands one after the other, 6 minutes in all, such as: node kit\.mjs run -- python bench\.py --seed 3\n[^]*`kit race`/);
+  sent = [];
+  turn([edit(12), ran("python tools/bench.py --set dev --jobs 1", 4)], { job: false });
+  await look();
+  assert.match(sent[0].text, /This runs one case at a time: python tools/);
+  sent = [];
+  const other = { job: false };
+  turn([...seeds(), edit(8), edit(5.5)], other); // each a try of something new
+  turn(seeds(() => "python bench.py --seed 1"), other); // the same again: how much does it vary?
+  turn(seeds(undefined, 0.2), other);
+  turn([1, 2, 3].map((i) => ran(`python bench.py --seed ${i}`, 9, 5)), other); // at once already
+  turn(seeds((i) => `node kit.mjs each --alone ${i} -- python bench.py`), other);
+  turn([ran("python tools/bench.py --jobs 12", 9)], other);
+  await look();
+  assert.deepEqual(sent, []);
+});
+
 test("poll: ten looks in ten minutes, by a tool or by the same command", { skip }, async () => {
   const each = (f, k = 10) => Array.from({ length: k }, (_, i) => f(i, 9.5 - i * 0.9));
   const task = (i, m) => ran({ Action: "status", TaskId: `x/task-${i}` }, m, m, { type: "dynamic_tool", toolName: "Run manage_task" });

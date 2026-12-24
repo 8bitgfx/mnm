@@ -40,6 +40,8 @@ kit run -- <command>       waits its turn, caps runner workers, and shows only w
 kit long -- <command>       the same for what takes minutes: it goes on by itself, and this answers when it is done. Not done after 9 minutes: kit long <id> waits on. Give the call 10 minutes, or say --for <minutes> first. --wake first: answers at once, and a message comes when it is done
 kit each <cases> -- <command with CASE in it>
                            one command for many cases side by side: words, 1..20, '*.json', --list <file>. A line for each as it ends, failures in full last. --cores <n>: what one case needs. --alone: one by one, for timing. --stop-after <n> failures, --for <minutes>
+kit race --versions a,b,c --better lower|higher <cases> -- <command with VERSION and CASE in it>
+                           which version of a solver is better, on the same cases side by side. Each run ends with a line {"valid":true,"score":1}, or --score 'cost: ([0-9.]+)' finds the number in what it prints. Clear losers stop early; one table and a winner, if there is one. --seconds <n>: the solver's time limit, put where SECONDS stands. --screen <n>: first all with that short limit, then the better half. --base <version>, --cores and --memory <GB> of one run, --jobs, --for <minutes>, --no-probe
 kit try --like '<one case as JSON, or a file with it>' [--seed 1] [--cases 500] [--for <seconds>] -- <command>
                            looks for a case that breaks a rule, and makes it small. The command gets a file with one case as its last word: exit 0 holds, 77 doesn't count, else broken. Ends with 0 none found (no proof), 1 found, 2 unknown
 kit state [<id> [stop|again|cause|expect "<why>"]]
@@ -197,14 +199,14 @@ const COMMANDS = {
     let [id = ""] = words;
     const at = (what) => path.join(outDir(), `${id}.${what}`);
     if (!/^l[a-z0-9]+$/.test(id) || !fs.existsSync(at("long"))) {
-      const each = words[0] === "each", command = each ? "each" : asTyped(words[0] === "--" ? words.slice(1) : words);
+      const own = ["each", "race"].includes(words[0]), command = own ? words[0] : asTyped(words[0] === "--" ? words.slice(1) : words);
       const turn = wake ? (await (await import("../memory/thread.mjs")).turnsNow()).find((t) => t.thread === reader().thread && t.takes) : null; // a message is only for the turn that asked
       if (!command || /^l[a-z0-9]+$/.test(command)) throw new Error("Say what to run: kit long -- python bench.py. Or which one to wait for: kit long <id>");
       fs.mkdirSync(outDir(), { recursive: true });
       sweep(outDir(), 86400000);
       id = `l${Date.now().toString(36)}${process.pid.toString(36)}`;
       const out = fs.openSync(at("long"), "w");
-      const p = spawn(process.execPath, [KIT, ...(run ? ["--run", run] : []), ...(me ? ["--me", me] : []), ...(each ? words : ["run", "--", command])], { detached: true, windowsHide: true, stdio: ["ignore", out, out], env: { ...process.env, ...(turn && { MNM_WAKE: JSON.stringify({ thread: turn.thread, turn: turn.turn, id }) }) } });
+      const p = spawn(process.execPath, [KIT, ...(run ? ["--run", run] : []), ...(me ? ["--me", me] : []), ...(own ? words : ["run", "--", command])], { detached: true, windowsHide: true, stdio: ["ignore", out, out], env: { ...process.env, ...(turn && { MNM_WAKE: JSON.stringify({ thread: turn.thread, turn: turn.turn, id }) }) } });
       fs.closeSync(out);
       fs.writeFileSync(at("pid"), String(p.pid));
       p.unref();
@@ -227,6 +229,13 @@ const COMMANDS = {
   async each(words) {
     const E = await import("./each.mjs"), o = E.parse(words);
     const { ok, text } = await inTurn(() => E.each(o, { line: asTyped, say: (l) => console.log(l), keep, squeeze }), { ...(o.alone && { limit: 1 }), wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
+    console.log(text);
+    process.exitCode = ok ? 0 : 1;
+  },
+
+  async race(words) {
+    const R = await import("./race.mjs"), o = R.parse(words);
+    const { ok, text } = await inTurn(() => R.race(o, { line: asTyped, say: (l) => console.log(l), keep }), { wait: () => { const line = trafficLine(); if (line) console.log(`${line}. This one starts by itself.`); } });
     console.log(text);
     process.exitCode = ok ? 0 : 1;
   },

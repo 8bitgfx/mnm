@@ -47,7 +47,7 @@ ${thoughts.map((t) => `- ${flat(t).slice(-LINE)}`).join("\n") || "(none)"}
 Your answer:
 - going: "well", "nowhere" or "unsure".
 - why: at most 15 words, which step shows it.
-- say: empty unless it goes nowhere. Then one plain sentence to the agent, at most 35 words, with the one concrete next step for exactly this job, naming the file, command or question. It has \`kit each\` for many similar runs and \`kit long\` for one long one. Never tell it to skip a check, weaken a test or claim something it didn't see.
+- say: empty unless it goes nowhere. Then one plain sentence to the agent, at most 35 words, with the one concrete next step for exactly this job, naming the file, command or question. It has \`kit each\` for many similar runs, \`kit race\` to compare versions on many cases, and \`kit long\` for one long one. Never tell it to skip a check, weaken a test or claim something it didn't see.
 Only say "nowhere" when you can point to the steps that show it. When in doubt: "unsure".`;
 }
 
