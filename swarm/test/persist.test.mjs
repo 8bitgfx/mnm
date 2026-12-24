@@ -207,3 +207,16 @@ test("a line that a crash cut off does not take the next event with it", async (
   note("torn", { type: "debate", lanes: ["a"], from: "User", text: "Stop using X." });
   assert.deepEqual(board("torn"), ["User: Stop using X."]);
 });
+
+test("a hard job waits for a manager's model whose limit is over soon, and isn't handed to a weaker one", async () => {
+  const hard = { ...plan, lanes: [{ ...plan.lanes[0], tasks: [{ ...plan.lanes[0].tasks[0], difficulty: "hard" }] }] };
+  for (const [minutes, waits] of [[10, true], [600, false]]) {
+    const until = Date.now() + minutes * 60000, over = () => fs.writeFileSync(path.join(home(), "paused.json"), "{}");
+    const lead = () => { for (const id of ["claude:claude-opus-5-5", "google:gemini-4-neon"]) pause(id, { until, reason: "usage limit reached" }); return hard; };
+    const { out, t3, events } = await swarm({ lead }, {}, { replay: true, onSleep: over, config: { ask: false, council: { debate: false }, wildcard: false, harshTests: false } });
+    assert.equal(out.ok, true, JSON.stringify(out));
+    assert.equal(t3.slept.some((s) => / 1-core /.test(s.name)), waits, `${minutes} minutes`);
+    assert.equal(/deepseek/.test(events.find((e) => e.type === "job" && e.model && e.job.startsWith("1-core")).model), !waits, `${minutes} minutes`);
+    over();
+  }
+});

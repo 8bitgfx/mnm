@@ -141,6 +141,8 @@ test("a start that never ended doesn't make the next process with its number, an
   const s = { pid: 10, at: 1e6, me: "a" }, own = (list) => owned(list, [s], { now: 9e8 }).map((p) => p.pid);
   assert.deepEqual(own([P(10, 1, 5e8, "bash", 10), P(11, 10, 6e8, "node server.js", 10), P(12, 1, 6e8, "node watcher.js", 10)]), []);
   assert.deepEqual(own([P(11, 10, 1.1e6, "node orphan.js", 10)]), [11], "what is left of the command itself");
+  const over = { ...s, end: 1.2e6 };
+  assert.deepEqual(owned([P(10, 1, 5e8, "bash"), P(11, 10, 1.1e6, "node orphan.js"), P(12, 10, 6e8, "node server.js")], [over], { now: 9e8 }).map((p) => p.pid), [11], "older than the number's new holder, so still the command's");
 });
 
 test("process lists of Windows and ps are read alike", () => {

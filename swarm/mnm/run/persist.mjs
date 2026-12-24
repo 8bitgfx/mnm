@@ -6,6 +6,8 @@ import { kindOf, rank } from "../models/router.mjs";
 import { note, runFile } from "./runs.mjs";
 
 const MIN = 60000;
+/** So long a first try waits for a manager's model at its limit before a worker's gets the job: a weaker one that fails costs more than a short wait. */
+export const SOON = { medium: 15 * MIN, hard: 60 * MIN };
 /** Waits when nobody says when a limit ends, and how long to leave a paused run alone before each try. */
 export const BLIND = [15, 30, 60, 120, 240, 240].map((m) => m * MIN), AGAIN = [10, 60, 180].map((m) => m * MIN);
 

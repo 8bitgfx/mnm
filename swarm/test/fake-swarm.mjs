@@ -76,7 +76,7 @@ export function script(over = {}) {
     settle: (c) => { const r = leadFn(c); return r && typeof r.then === "function" ? r.then(strip) : strip(r); },
     look: () => ({ found: [] }),
     breaker: ({ dir }) => { write(dir, "tests/evil/add.test.js", evilTest("test('adds', () => assert.equal(add(2, 3), 5)); test('big', () => assert.equal(add(40, 2), 42));")); return { worktree: dir, summary: "tests", command: "node --test tests/evil/add.test.js" }; },
-    check: () => ({ verdicts: [] }), stuck: () => ({}), confirm: () => ({ verdicts: [] }),
+    check: () => ({ verdicts: [] }), stuck: () => ({}), confirm: () => ({ verdicts: Array.from({ length: 20 }, (_, i) => ({ n: i + 1, real: false, reason: "It is gone." })) }),
     judge: () => ({ wrongTests: [], broken: ["add is missing"] }),
     reviewer: () => ({ verdict: "PASS", findings: [] }),
     wildcard: () => ({}), ideas: () => ({ ideas: [] }), sherlock: () => ({}), aristotle: () => ({ gaps: [] }),

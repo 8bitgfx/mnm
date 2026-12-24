@@ -248,3 +248,22 @@ test("a lesson that turned out the other way reaches the friend with its new ver
   commit(me); push(me); pull(friend);
   as(friend, (r) => assert.equal(all(r).find((x) => x.text === text).end, "works"));
 });
+
+test("many notes are read in full also where git writes Windows line ends", async () => {
+  const { me, friend, as, commit, push } = two();
+  await as(me, async (r) => {
+    for (let i = 0; i < 3500; i++) jot(r, `Module ${i} ${"needs its own fixture folder ".repeat(10)}`, { why: "the loader caches by folder name ".repeat(8), run: `r${i}` });
+    share(r);
+  });
+  commit(me); push(me);
+  git(friend.root, "-c", "core.autocrlf=true", "pull", "-q", "--no-rebase", "--no-edit");
+  as(friend, (r) => { assert.match(there(r), /\r\n/); assert.equal(sharing(r).there, 3500); });
+});
+
+test("a long text of words with dashes is cleaned at once, and what only talks about tokens stays", () => {
+  const t0 = Date.now();
+  scrub("token-".repeat(3000));
+  assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
+  for (const fine of ["token-based: yes", "access-token-expiry: 3600", "token_type: bearer", "token_ids = tokenizer(text)", "token_budget=5000"]) assert.equal(scrub(fine), fine);
+  for (const [text, left] of [["--token=abcdef", "--[removed]"], ["x-token=abcdef", "[removed]"], ["SECRET_COUNTERSIGN_KEY=abcdef", "[removed]"]]) assert.equal(scrub(text), left);
+});

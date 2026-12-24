@@ -11,7 +11,8 @@ const SECRETS = [
   ...KEYS,
   /\bbearer\s+[\w.~+/=-]{12,}/gi,
   // The name may go on, as in SECRET_KEY or PASSWORD_PROD, but not to say where or how much. A value in quotes may have spaces.
-  /\b[\w-]*(?:password|passwd|secret|token|api[_-]?key)(?:[_-](?!file|path|dir|url|name|count|limit|len)[A-Za-z0-9]+)*["']?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|["']?[^\s"',;]+)/gi,
+  // It is looked for once in each word with dashes, from its start: trying every part of one took minutes on a long "token-token-...".
+  /\b(?<=(?<![\w-])-*)[\w-]*(?:password|passwd|secret|token|api[_-]?key)(?:[_-](?!(?:files?|filename|paths?|dirs?|urls?|names?|counts?|limits?|len|length|types?|ids|based|budget|usage|used|size|expiry|expires|ttl|reset|scanning)(?![A-Za-z0-9]))[A-Za-z0-9]+)*["']?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|["']?[^\s"',;]+)/gi,
   /(?<=\bauthorization["']?\s*[:=]\s*["']?)basic\s+[\w+/=-]{8,}/gi,
   /(?<=:\/\/)[^\s/@]+@/g,
   /\b(?=\w*\d)(?=\w*[a-z])(?=\w*[A-Z])\w{32,}\b/g, // long and mixed: no word, no git id

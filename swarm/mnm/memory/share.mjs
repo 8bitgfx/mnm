@@ -21,6 +21,7 @@ plan, experiment, finding, source (found by a helper): as they say, and end: how
 `;
 const NAME = /^\d{4}-\d\d-\d\d-[\w-]{1,40}\.txt$/;
 const LARGEST = 1e6; // bytes; a larger file is not one of ours, so it is not read
+const FULL = 9e5; // a file gets no more than this: git on Windows may add a byte to every line
 const DAY = 86400000;
 /**
  * A rule is an order, so it never leaves this computer, and none is taken from a repository. Work and mistakes that were
@@ -182,7 +183,7 @@ export function share(root, dir = root, name = crypto.randomBytes(4).toString("h
   // The first file is written even when it is empty: it shows everybody that this project shares. Many notes at once take several files.
   const texts = [HEAD];
   for (const line of rows.sort((a, b) => (a.at < b.at ? -1 : 1)).map((r) => `${asLine(r)}\n`)) {
-    if (Buffer.byteLength(texts.at(-1) + line) >= LARGEST) texts.push(HEAD);
+    if (Buffer.byteLength(texts.at(-1) + line) >= FULL) texts.push(HEAD);
     texts[texts.length - 1] += line;
   }
   const day = new Date().toISOString().slice(0, 10);

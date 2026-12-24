@@ -218,7 +218,8 @@ const swarm = Effect.fn(function* (payload, run) {
         const c = choose(rows, o.wanted);
         if (!c) {
           const free = o.now ? null : P.freeAgain({ role, difficulty: o.difficulty, config, exclude: o.exclude, models: readModels({ used: true }) });
-          if (free && (free.until || blind < P.BLIND.length)) {
+          const late = o.within && !(free?.until && free.until - Date.now() <= o.within); // it waits only for what is over soon
+          if (free && !late && (free.until || blind < P.BLIND.length)) {
             // Looks again every two hours: a limit can be lifted early.
             const until = free.until ? free.until + 60000 : Date.now() + P.BLIND[blind];
             P.sayWaiting(id, { until, why: "limit", who: o.who, plain: `Waiting for ${free.provider}'s limit, continues at ${P.clock(until)}.` });
@@ -664,9 +665,9 @@ const swarm = Effect.fn(function* (payload, run) {
       // Tiny, isolated easy tasks go to fast cheap workers; medium/hard/broad tasks go straight to frontier models.
       const how = { difficulty: level, wanted: round ? undefined : wanted, exclude: tried, optional: true, need: route.need, full: route.full, weigh: needs };
       const worker = { difficulty: level, wanted, exclude: tried, optional: true, need: route.need, weigh: needs };
-      // A first try doesn't wait hours or days for a manager's model at its limit while a worker may do it now.
+      // A first try doesn't wait hours or days for a manager's model at its limit while a worker may do it now. It does wait for a limit that is over soon.
       const either = route.role === "manager" && round === 0;
-      let m = either ? (yield* pick(`${name} ${round} now`, "manager", { ...how, now: true })) ?? (yield* pick(`${name} ${round} worker now`, "worker", { ...worker, now: true })) : null;
+      let m = either ? (yield* pick(`${name} ${round} now`, "manager", { ...how, within: P.SOON[level] ?? P.SOON.medium })) ?? (yield* pick(`${name} ${round} worker now`, "worker", { ...worker, now: true })) : null;
       m ??= yield* pick(`${name} ${round}`, route.role, how);
       // Fall back to worker pool if no manager/frontier model is available in this setup (e.g. worker-only configs).
       if (!m && route.role === "manager" && round === 0) {
@@ -1496,7 +1497,11 @@ const swarm = Effect.fn(function* (payload, run) {
         unproven.push("The Checker did not confirm that the problems are fixed.");
         break; // no word isn't "fixed": they all stay open, and nobody says what to fix again
       }
-      const still = (c.value?.verdicts ?? []).filter((v) => v.real && seen[v.n - 1]).map((v) => ({ ...seen[v.n - 1], proof: v.reason }));
+      // The same for a finding they left out: it stays open, and isn't fixed once more, because nobody said what is still wrong.
+      const unsaid = seen.filter((_, i) => !c.value.verdicts.some((v) => v.n === i + 1));
+      if (unsaid.length) unproven.push(`The Checker did not say whether ${count(unsaid.length, "problem")} of ${seen.length} ${unsaid.length === 1 ? "is" : "are"} fixed.`);
+      given.push(...unsaid);
+      const still = c.value.verdicts.filter((v) => v.real && seen[v.n - 1]).map((v) => ({ ...seen[v.n - 1], proof: v.reason }));
       given.push(...still.filter((x) => hopeless.includes(place(x))));
       found = still.filter((x) => !hopeless.includes(place(x)));
       if (found.length && n < FIXERS) rethought = yield* rethink(`review${n}`, say(found), [f.said ?? "A fix that changed nothing"], "Checker");

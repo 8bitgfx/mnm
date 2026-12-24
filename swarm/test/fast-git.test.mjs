@@ -64,7 +64,7 @@ test("what it does leaves the project as git leaves it", () => {
   };
   const left = (d) => ({
     staged: must(d, "ls-files", "-s"), state: must(d, "status", "--porcelain", "-uall"), refs: must(d, "for-each-ref", "--format=%(refname) %(tree) %(contents) %(authorname) %(authoremail)"), log: must(d, "log", "--format=%x01%T %B %an %ae %cn %P", "--all").replace(/ [0-9a-f]{40}/g, " parent").split("\x01").map((c) => c.trim()).sort(),
-    head: must(d, "symbolic-ref", "HEAD"), copies: must(d, "worktree", "list").replaceAll(path.basename(d), "").replace(/ [0-9a-f]{7} /g, " "),
+    head: must(d, "symbolic-ref", "HEAD"), copies: must(d, "worktree", "list").replaceAll(`/${path.basename(d)}`, "/").replace(/ [0-9a-f]{7} /g, " "),
     disk: fs.readdirSync(d, { recursive: true }).map(String).filter((f) => !/^\.git([\\/]|$)/.test(f)).sort(), others: fs.readdirSync(tmp).filter((f) => f.startsWith(`${path.basename(d)}-`)).map((f) => [f.replace(path.basename(d), ""), must(path.join(tmp, f), "status", "--porcelain", "-b")]),
   });
   for (const [name, steps] of Object.entries(STEPS)) {

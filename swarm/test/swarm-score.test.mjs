@@ -209,3 +209,37 @@ test("the score told at the end is that of the delivered work, also after a late
   assert.equal(JSON.parse(git(dir, "show", `${best}:answer.json`)).n, 40);
   assert.match(out.unproven.join(), /score is 7, but it was 40 before later fixes.*mnm\/run-\d+\/best/);
 });
+
+test("a gain that leaned on a file git ignores is taken out also when the ruler never moves", async () => {
+  const ruler = "import fs from 'node:fs'; const f = fs.existsSync('local.txt') ? 'local.txt' : 'answer.json'; console.log(JSON.stringify({ valid: true, score: JSON.parse(fs.readFileSync(f, 'utf8')).n }));\n";
+  const { out, show } = await swarm({
+    ...contest,
+    work: (c) => { const done = contest.work(c); write(c.dir, ".gitignore", "local.txt\n"); write(c.dir, "ruler.mjs", ruler); return done; },
+    try: ({ name, dir }) => { if (name === "try 1.1") { write(dir, "local.txt", '{"n":50}'); answer(dir, 2); } else answer(dir, 4); return { worktree: dir, summary: `idea ${name}` }; },
+  });
+  assert.equal(JSON.parse(show("answer.json")).n, 5);
+  assert.equal(out.score.after, 5);
+});
+
+test("cut off between joining the winner and measuring it again, the step still goes back to the version before it", async () => {
+  // Such a cut leaves the branch on the winner, and the step runs once more from its start. Here the ruler does that to it, while it measures the attempt after the winner.
+  const ruler = `import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process';
+const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim(), n = JSON.parse(fs.readFileSync(fs.existsSync('local.txt') ? 'local.txt' : 'answer.json', 'utf8')).n;
+if (n === 4) {
+  const all = git('.', 'worktree', 'list', '--porcelain').split(/\\n\\n/).map((x) => ({ dir: x.split('\\n')[0].slice(9), main: /branch .*\\/main$/m.test(x) && /mnm\\//.test(x) }));
+  const won = all.find((x) => fs.existsSync(path.join(x.dir, 'local.txt'))), main = all.find((x) => x.main);
+  git(main.dir, 'reset', '-q', '--hard', git(won.dir, 'rev-parse', 'HEAD')); fs.writeFileSync(path.join(main.dir, '../cut'), '');
+}
+console.log(JSON.stringify({ valid: true, score: n + Math.random() / 1000 }));\n`;
+  let cut = false;
+  const trees = path.join(process.env.MNM_HOME, "trees"), look = () => { cut ||= fs.readdirSync(trees).some((d) => fs.existsSync(path.join(trees, d, "cut"))); };
+  const { show } = await swarm({
+    ...contest,
+    work: (c) => { const done = contest.work(c); write(c.dir, ".gitignore", "local.txt\n"); write(c.dir, "ruler.mjs", ruler); return done; },
+    try: ({ name, dir }) => { if (name === "try 1.1") { write(dir, "local.txt", '{"n":50}'); answer(dir, 2); } else answer(dir, name === "try 1.2" ? 4 : 3); return { worktree: dir, summary: `idea ${name}` }; },
+    ideas: () => { look(); return { ideas: [] }; },
+    reviewer: () => { look(); return { verdict: "PASS", findings: [] }; },
+  });
+  assert.ok(cut, "the cut was made");
+  assert.equal(JSON.parse(show("answer.json")).n, 5);
+});

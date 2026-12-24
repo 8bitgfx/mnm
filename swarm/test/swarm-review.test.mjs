@@ -213,3 +213,19 @@ test("a finding that nobody could confirm as fixed stays open", async () => {
   assert.match(out.unproven.join(), /did not confirm that the problems are fixed/);
   assert.deepEqual(names.filter((n) => /^(fix review 2|confirm)/.test(n)), ["confirm"], "nothing is known to be wrong still, so no second round of fixes");
 });
+
+test("a finding that the Checker's answer leaves out stays open too", async () => {
+  let asked = 0;
+  const { out, names } = await swarm({
+    reviewer: () => (asked++ ? { verdict: "PASS", findings: [] } : { verdict: "FIX", findings: [1, 2].map((line) => ({ file: "src/add.js", line, problem: `adds wrongly ${line}`, proof: "add(1, 1)" })) }),
+    work: ({ name, dir }) => {
+      write(dir, "src/add.js", `export const add = (a, b) => a + b;\n// two${name.startsWith("fix review") ? " tried" : ""}\n`);
+      return { worktree: dir, summary: "add works" };
+    },
+    confirm: () => ({ verdicts: [{ n: 1, real: false, reason: "Gone." }] }),
+  });
+  assert.equal(out.ok, false, JSON.stringify(out));
+  assert.equal(out.openFindings.length, 1); assert.match(out.openFindings[0], /adds wrongly 2/);
+  assert.match(out.unproven.join(), /did not say whether 1 problem of 2 is fixed/);
+  assert.ok(!names.some((n) => n.startsWith("fix review 2")));
+});

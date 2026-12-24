@@ -376,7 +376,7 @@ const COMMANDS = {
 };
 
 /** Options that take a value. `--name=value` means the same as `--name value`, and must not end up in the question. */
-const VALUED = /^(--(?:smart|fast|cheap|focus|notes|project|models|without|size|reasoning|off|to|for|diff|each|port|last|open|forget|share|add|remove|t3code|t3-version))=(.*)$/s;
+const VALUED = /^(--(?:smart|fast|cheap|focus|notes|project|models|without|size|reasoning|off|to|for|diff|each|port|last|open|forget|restore|share|add|remove|t3code|t3-version))=(.*)$/s;
 const [cmd = "", ...given] = process.argv.slice(2).filter((a, i) => !(i === 0 && a === "swarm"));
 // What `answer` and `improve` are handed is the user's own words.
 const rest = cmd === "answer" || cmd === "improve" ? given : given.flatMap((a) => VALUED.exec(a)?.slice(1) ?? [a]);
