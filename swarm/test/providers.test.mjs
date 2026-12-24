@@ -65,3 +65,12 @@ test("a limit of one model leaves the provider's other models at work", () => wi
   assert.deepEqual(left(NOW + 1000), [], "a limit of the whole plan still stops them all");
   assert.deepEqual(Object.keys(paused(NOW + 1000)).sort(), ["claude", "claude:fable"]);
 }));
+
+test("a later 'too many requests' doesn't cut short a pause that is known to last longer", () => withHome({}, () => {
+  const day = 86400000;
+  pause("claude:claude-opus-5-5", { now: NOW, until: NOW + 3 * day, reason: "You've hit your weekly limit" });
+  pause("claude:claude-opus-5-5", { now: NOW + 1000, reason: "429 Too Many Requests" }); // a job that started before
+  assert.equal(paused(NOW + 2000).claude, NOW + 3 * day);
+  pause("claude:claude-opus-5-5", { now: NOW + 3000, until: NOW + day, reason: "usage limit reached" }); // somebody says when
+  assert.equal(paused(NOW + 4000).claude, NOW + day);
+}));

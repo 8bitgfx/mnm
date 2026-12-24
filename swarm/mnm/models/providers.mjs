@@ -131,7 +131,9 @@ export function pause(modelId, { now = Date.now(), until = null, reason = "" } =
   const at = modelId.indexOf(":"), kind = /\b(?:hit|reached) your (\w+) limit\b/i.exec(reason)?.[1].toLowerCase();
   const who = modelId.slice(0, at) + (kind && token(modelId.slice(at + 1)).split("_").includes(kind) ? `:${kind}` : "");
   fs.mkdirSync(home(), { recursive: true });
-  fs.writeFileSync(pauseFile(), JSON.stringify({ ...paused(now), [who]: until ?? resetOf(modelId) ?? guess }));
+  const off = paused(now), known = until ?? resetOf(modelId);
+  // Jobs side by side report one limit after another: a guess never shortens a pause already set.
+  fs.writeFileSync(pauseFile(), JSON.stringify({ ...off, [who]: known ?? Math.max(guess, off[who] ?? 0) }));
 }
 
 /** Why a provider shows no number, in plain words. */
