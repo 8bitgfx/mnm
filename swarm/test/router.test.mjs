@@ -109,6 +109,15 @@ test("effort falls back to what the model has", () => {
   assert.equal(pickEffort([], "max"), null);
 });
 
+test("a plus means that version or a newer one, so a new model counts from the day it is there; an exact name stays exact", () => {
+  const ids = (list, ...models) => go({ role: "council", config: merge(DEFAULTS, { roles: { council: list } }), models: models.map((m) => model(`c:${m}`)) }).map((r) => r.model).sort();
+  const all = ["claude-opus-4-8", "claude-opus-5-5", "claude-opus-5-6", "claude-opus-6", "claude-sonnet-5-6"];
+  assert.deepEqual(ids(["claude-opus-5-5+"], ...all), ["claude-opus-5-5", "claude-opus-5-6", "claude-opus-6"]);
+  assert.deepEqual(ids(["claude-opus-5-5"], ...all), ["claude-opus-5-5"]);
+  assert.deepEqual(ids(["gemini-4-neon+"], "gemini-3-neon", "gemini-4-neon", "gemini-4.5-neon", "gemini-5-neon", "gemini-5-carbon"), ["gemini-4-neon", "gemini-4.5-neon", "gemini-5-neon"]);
+  for (const list of [DEFAULTS.roles.council, DEFAULTS.roles.manager, DEFAULTS.roles.worker]) for (const p of list) assert.match(p, /[*+]$/, "no default list names one version only");
+});
+
 test("models picked for one run win over the role lists, and nobody else is used", () => {
   const ids = (role, only, models) => rank({ role, models, config: { ...DEFAULTS, only } }).map((r) => r.model);
   const all = [model("c:claude-opus-5-5"), model("c:claude-haiku-5-5"), model("x:brand-new")];

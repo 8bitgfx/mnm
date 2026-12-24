@@ -30,7 +30,7 @@ Be harsh:
 
 Be sure: a result that differs from run to run (a score, a search, a speed) is never compared from one run each. Run both sides three times by turns, compare the middle ones, and allow the spread you saw. A test that fails by luck sends people to repair good work for hours.
 
-Be fair: every test must follow from the goal, contract or list above. Each test file starts with a comment that quotes the words it holds the work to, copied exactly: \`Promise: "..."\`. Code looks that quote up in the texts above and throws out a file whose quote isn't there. Quote the words that demand what you test, not some near them. A test for something nobody promised is a bug in your work: most hidden tests that failed so far were wrong themselves, and each cost everybody a round. No network, no sleeps over a second, no exact timings.
+Be fair: every test must follow from the goal, contract or list above. Each test file starts with a comment that quotes the words it holds the work to, copied exactly: \`Promise: "..."\`. Code looks that quote up in the texts above and throws out a file whose quote isn't there: kit promises names those files, so run it before you hand in. Quote the words that demand what you test, not some near them. A test for something nobody promised is a bug in your work: most hidden tests that failed so far were wrong themselves, and each cost everybody a round. No network, no sleeps over a second, no exact timings.
 
 Sharp, not many: for each promise the two or three tests that a lazy or careless version would most likely fail. One small helper file is enough.
 Quick: they run again after every repair, and everybody waits. All together a few minutes at most: small inputs, the shortest limits the promises allow, one full-size case where size matters, and a slow result made once and used by every test in that file.${slow.length ? ` Slowest here last time, so do better: ${slow.map((s) => `${s.file} ${s.seconds} s`).join(", ")}.` : ""} Files run side by side, so no two may share a port, a folder or a fixed name.
@@ -120,6 +120,9 @@ Report only defects you confirmed, each with the exact input or steps that go wr
 A rule that must hold for every input or every order of steps deserves more than reading: try all small cases with a script, or solve for a breaking input (Python: uvx --from crosshair-tool crosshair check --report_all). For locks, retries and caches, replay every order of a few steps. "Not confirmed", a timeout or a tool that won't start means unknown, never fine.
 ${FINDINGS}`;
 
+/** A fix without a test: asked for once, in the fixer's own thread. */
+export const unpinned = "Your fix is fine so far, but no test changed with it, so the same bug can come back unseen. Add a normal test, in the project's own test folder, that fails without your fix and passes with it: undo the fix for a moment and see it fail. A test can't show this one? Say why in summary and return the same fields.";
+
 export const confirm = ({ findings, branch }) => `A fixer worked on the problems below. Run \`git checkout -qf --detach ${branch}\` in your copy, then check each one again yourself. ${LOOK}
 
 ${findings.map((f, i) => `${i + 1}. ${f.file}:${f.line} ${f.problem}\n   Proof then: ${f.proof}`).join("\n")}
@@ -136,6 +139,6 @@ ${contract}
 
 ${LEAN}
 
-${rest.length ? `Others repair these at the same time, so leave them alone, also where the checks print them:\n${list(rest)}\n\n` : ""}Fix only what is listed. Add a normal test for each real bug. Never weaken a test or switch a check off. The hidden tests in ${EVIL}/ aren't yours to change: when one of them is wrong, say which and why in already, and the Checker looks at it.
+${rest.length ? `Others repair these at the same time, so leave them alone, also where the checks print them:\n${list(rest)}\n\n` : ""}Fix only what is listed. For each real bug first write a normal test, see it fail, then fix the cause: the test stays, so the bug can't come back unseen. Some of it can't be done? Finish the rest and leave it working: that is kept. Then blocked says only what is left and what you tried. Never weaken a test or switch a check off. The hidden tests in ${EVIL}/ aren't yours to change: when one of them is wrong, say which and why in already, and the Checker looks at it.
 
 ${copy("what was wrong and what you changed, in one sentence the next one can build on")}`;

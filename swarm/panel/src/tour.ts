@@ -47,7 +47,7 @@ export function reviewersNow(config: SwarmConfig, usable: ReadonlyArray<ModelInf
 
 /** Whether the user picked the reviewers, each by its plain name. */
 export const reviewersPicked = (first: FirstRun, config: SwarmConfig) =>
-  first.set.includes("roles.reviewer") && !(config.roles.reviewer ?? []).some((p) => p.includes("*"));
+  first.set.includes("roles.reviewer") && !(config.roles.reviewer ?? []).some((p) => /[*+]/.test(p));
 
 /** The roles that nobody who is on may do. A job that needs one can't start. */
 export function emptyRoles(config: SwarmConfig, usable: ReadonlyArray<ModelInfo>): string[] {

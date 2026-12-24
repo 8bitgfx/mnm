@@ -9,7 +9,7 @@ export const canFix = (r: Report, mode: Contribute) => !!r.fixable && mode !== "
 export const FIX_COST = "Fix this: one AI plans it and one builds it, with your AI quota, and MnM's tests run on this computer.";
 
 export function stateOf(r: Report, mode: Contribute): string {
-  const times = (r.seen ?? 1) > 1 ? `Seen ${r.seen} times. ` : "";
+  const times = `${(r.seen ?? 1) > 1 ? `Seen ${r.seen} times. ` : ""}${r.minutes ? `Cost ${r.minutes} minutes. ` : ""}`;
   if (r.state === "sent") return "Sent";
   if (r.state === "known") return "On GitHub already";
   if (r.state === "fixing") return "Being fixed";

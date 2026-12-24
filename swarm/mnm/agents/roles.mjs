@@ -36,6 +36,8 @@ export function part(who, plan = false) {
 
 /** These never have a reason to write a file of code. The others try things out, in mnm-proof/ or a temporary folder. */
 const HANDS_OFF = new Set(["Questioner", "Aristotle", "Dispatcher", "Lead", "Librarian"]);
+/** Is this a file of code? */
+export const isCode = (f) => CODE.test(f);
 const CODE = /\.(?:[cm]?[jt]sx?|py|go|rs|luau?|java|kt|cs|cpp|cc|c|h|rb|php|swift|css|html|vue|svelte|sh|ps1|sql)$/i;
 /** The files of code somebody wrote although their role never writes any. `files`: what T3 Code saw them write. */
 export const strayed = (who, files, plan = false) => (HANDS_OFF.has(roleOf(who)) && !(plan && roleOf(who) === "Lead") ? [...new Set(files.filter((f) => CODE.test(f)))] : []);

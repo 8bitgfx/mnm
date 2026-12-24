@@ -106,8 +106,20 @@ export const SHARE_INFO: Info = {
 };
 
 export const slug = (id: string) => id.slice(id.indexOf(":") + 1);
+/** "claude-opus-5-5+" is that version or a newer one, as in router.mjs. */
+const lineOf = (name: string) => {
+  let version: number[] = [];
+  const line = name.toLowerCase().replace(/\d+(?:[-.]\d+)*/, (v) => ((version = v.split(/[-.]/).map(Number)), "#"));
+  return { line, version };
+};
+function newer(pattern: string, model: string) {
+  const least = lineOf(pattern.slice(0, -1)), { line, version } = lineOf(model);
+  if (line !== least.line) return false;
+  const at = least.version.findIndex((v, i) => v !== (version[i] ?? 0));
+  return at < 0 || (version[at] ?? 0) > least.version[at]!;
+}
 export const matches = (pattern: string, model: string) =>
-  new RegExp(
+  pattern.endsWith("+") ? newer(pattern, model) : new RegExp(
     `^${pattern
       .split("*")
       .map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))

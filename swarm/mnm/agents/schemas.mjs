@@ -32,7 +32,7 @@ const Task = S.Struct({
 const planned = {
   summary: Text, contract: Text, acceptance: list(Text), already: maybe(Text),
   lanes: list(S.Struct({ id: Text, title: Text, goal: Text, tasks: list(Task) })),
-  way: maybe(Text), leave: maybe(list(S.Struct({ step: S.Literals(["hidden tests"]), why: Text }))),
+  chose: maybe(list(S.Struct({ what: Text, over: Text, why: Text, wrongIf: Text }))), way: maybe(Text), leave: maybe(list(S.Struct({ step: S.Literals(["hidden tests"]), why: Text }))),
   measure: maybe(S.Struct({ command: Text, better: S.Literals(["higher", "lower"]), files: list(Text), target: maybe(S.Number), cases: maybe(list(Text)), held: maybe(list(Text)) })),
 };
 export const Plan = S.Struct({ ...planned, questions: maybe(list(UserQuestion)) });

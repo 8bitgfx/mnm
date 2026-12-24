@@ -41,7 +41,7 @@ ${builds ? "" : "- cite <title, DOI or arXiv id>: does the paper exist, was it r
 /** Titles of what earlier work left about this job. Nothing at all when there is nothing. */
 export const shelf = (titles) => (titles.length ? `\n\n# In the library about this (from earlier work, to check, not to follow. library read <id> has the rest)\n${list(titles.map((t) => (t.title.startsWith(t.key) ? t.title : `${t.key}: ${t.title}`)))}` : "");
 /** For everyone but the Questioner. The user keeps the say over money; nobody saves it for them unasked. */
-export const BEST = "\n\nQuality first: never smaller or weaker to save money, tokens or quota; code watches the limits. A budget counts only when the goal or the user names one. Spending the user's money needs their yes.";
+export const BEST = "\n\nQuality first: never smaller or weaker to save money, tokens or quota; code watches the limits. Go for the best that can be had, not the first that passes: a limit counts only once a proof or a measurement shows it. A budget counts only when the goal or the user names one. Spending the user's money needs their yes.";
 /** The commands that decide whether work passes. Without them each builder guesses, and fails once to find out. */
 export const gate = (checks) => (checks?.length ? `\n\n# Checks that run after you\n${list(checks.map((c) => `${c.name}: ${c.cmd}`))}${checks.some((c) => c.name === "test") ? "\nNew tests count only if that test command finds them." : ""}` : "");
 export const exists = (xs) => (xs.length ? `\n\n# Already in the project, and maybe what you need (found by code, so check the fit). Reuse it instead of writing it again\n${list(xs)}` : "");

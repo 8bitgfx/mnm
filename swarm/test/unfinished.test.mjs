@@ -52,6 +52,7 @@ test("two causes in different files are repaired at the same time, and the check
     peak = Math.max(peak, ++now); await new Promise((r) => setTimeout(r, 1500)); now--;
     const mine = /^- (add|other) is wrong/m.exec(brief.split("Others repair")[0])[1];
     write(dir, `src/${mine}.js`, mine === "add" ? add : "export const other = 2;\n");
+    write(dir, `test/${mine}.test.js`, "// what was wrong\n");
     return { worktree: dir, summary: `${mine} works` };
   };
   const { out, names, events, show } = await swarm({

@@ -31,6 +31,7 @@ kit library read <id>      one of them in full, with what it came from and led t
 kit before <words>         was this tried or built here before, how did it end, with its number. Ask before you try something
 kit card <file>            what is where in a long file, in short
 kit contract [number]      the contract of this run, or one part of it
+kit promises               the hidden test files here that quote no promise of this run, and so won't count
 kit map [file or folder]   what is where in a file, or what each file defines
 kit same [base]            new functions that look like existing ones
 kit tests [base]           test files that reach what changed, nearest first
@@ -111,6 +112,13 @@ const COMMANDS = {
   async card([file = ""]) {
     const f = file.replace(/\\/g, "/").replace(/^\.\//, "");
     console.log(card(await project(), await blobs(await root()), f) || `No card for ${f || "that"}, or the file has changed since. kit map ${f} lists what it defines.`);
+  },
+
+  async promises() {
+    const { unpromised } = await import("../checks/promised.mjs"), events = jsonLines(readText(runFile(run))), plan = events.findLast((e) => e.type === "plan" && e.contract);
+    if (!plan) throw new Error("This run has no contract yet.");
+    const odd = unpromised(await root(), [events.find((e) => e.type === "start")?.goal, plan.contract, ...(plan.acceptance ?? []), ...(plan.answers ?? [])]);
+    console.log(odd.length ? `These quote no words of the goal, the contract or the promises after "Promise:", so they won't count:\n${odd.join("\n")}` : "Every hidden test file quotes a promise.");
   },
 
   async contract([n]) {

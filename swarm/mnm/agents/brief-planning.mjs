@@ -76,6 +76,7 @@ Return:
 - lanes: parts that can be built at the same time without touching the same files. Use one lane unless the work really splits; at most 4. For each:
   - id (lowercase, a-z 0-9 -), title, goal
   - tasks: its jobs, at most 8 and usually 1 to 3. Every one costs somebody a fresh start, so split only what can go side by side or needs another kind of worker.
+- chose: the decisions this plan hangs on, at most 4, so that the next one knows why and needn't find out again. what you chose, over: the strongest other way, why: the proof or number that decided it ("a guess" when it is one), wrongIf: what would show that it was wrong. Nothing to choose? Leave it out.
 - already: only if there is nothing to build, because it is there already or the problem isn't real: how you know, with the file and the command. Then return no lanes, and no task that only confirms it. Somebody else checks that.
 - measure: only if the goal is a number to improve or an answer code can check (the fastest, the shortest, the best score, a counterexample, a better bound). One task builds the ruler, and a first simple valid answer with it. Afterwards several agents try to beat the score, and code decides who won. Otherwise leave measure out.
   - command: runs the ruler from the project root. Its last line must be {"valid": true, "score": 1.23, "note": "why, if not valid"}. It checks the answer from scratch and never trusts what the answer says about itself. Fixed seeds, and under a few minutes.

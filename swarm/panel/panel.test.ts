@@ -587,7 +587,7 @@ describe("the panel says what really happens", () => {
 
   it("says what happens to a report with the choice that is on now", () => {
     const r: Report = { id: "r", state: "ready", text: "x", url: null, why: [], stopped: false, print: "p" };
-    assert.deepEqual([stateOf(r, "ask"), stateOf({ ...r, seen: 3 }, "ask"), stateOf({ ...r, diff: "+x" }, "ask"), stateOf(r, "off")], ["Waits for you", "Seen 3 times. Waits for you", "Fixed. Read the change, then send it", "Only on this computer"]);
+    assert.deepEqual([stateOf(r, "ask"), stateOf({ ...r, seen: 3 }, "ask"), stateOf({ ...r, minutes: 106 }, "ask"), stateOf({ ...r, diff: "+x" }, "ask"), stateOf(r, "off")], ["Waits for you", "Seen 3 times. Waits for you", "Cost 106 minutes. Waits for you", "Fixed. Read the change, then send it", "Only on this computer"]);
     assert.deepEqual([canFix({ ...r, fixable: true }, "ask"), canFix({ ...r, fixable: true }, "off"), canFix(r, "ask")], [true, false, false]);
     assert.deepEqual([canSend(r, "ask"), canSend(r, "off"), canSend({ ...r, stopped: true }, "ask")], [true, false, false]);
     assert.match(sentText([{ ...r, state: "known" }], "r"), /nothing was sent/);
@@ -648,6 +648,7 @@ describe("a model on the user's own computer", () => {
   const mini = { id: "opencode:llamacpp/deepseek-mini", local: "off" as const };
   it("has a role only when it is named, and can be switched on and off there", () => {
     assert.equal(allows(["*deepseek*"], mini), false);
+    assert.deepEqual(["c:claude-opus-5-5", "c:claude-opus-5-6", "c:claude-opus-6", "c:claude-opus-4-8", "c:claude-sonnet-5-6"].map((id) => allows(["claude-opus-5-5+"], { id })), [true, true, true, false, false]);
     assert.equal(allows(["*deepseek*"], { id: "opencode:x/deepseek-flash" }), true);
     const on = toggleModel(["*deepseek*"], ["llamacpp/deepseek-mini"], "llamacpp/deepseek-mini", false);
     assert.deepEqual(on, ["*deepseek*", "llamacpp/deepseek-mini"]);

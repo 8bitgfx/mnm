@@ -75,7 +75,19 @@ const AIM = {
 const TIE = { score: 0.96, quality: 0.05 }; // as good, and closer than this? That is noise, and then the cheaper one does it
 const PRIOR_JOBS = 5;
 
-const glob = (p) => new RegExp("^" + p.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$", "i");
+/** "claude-opus-5-5" as { line: "claude-opus-#", version: [5, 5] }, so that a newer one of the same line is known as such. */
+const lineOf = (name) => { let version = []; return { line: name.toLowerCase().replace(/\d+(?:[-.]\d+)*/, (v) => { version = v.split(/[-.]/).map(Number); return "#"; }), version }; };
+/** `pattern` "claude-opus-5-5+" means that version or a newer one: a list with exact names never gets to a model that came out after it. */
+function newer(pattern) {
+  const least = lineOf(pattern.slice(0, -1));
+  return { test(name) {
+    const { line, version } = lineOf(name);
+    if (line !== least.line) return false;
+    const at = least.version.findIndex((v, i) => v !== (version[i] ?? 0));
+    return at < 0 || (version[at] ?? 0) > least.version[at];
+  } };
+}
+const glob = (p) => (p.endsWith("+") ? newer(p) : new RegExp("^" + p.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$", "i"));
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const mean = (xs) => xs.reduce((a, x) => a + x, 0) / xs.length;
 const weighted = (pairs) => pairs.reduce((a, [w, x]) => a + w * x, 0) / pairs.reduce((a, [w]) => a + w, 0);

@@ -33,7 +33,7 @@ test("a cause needs a place that exists and something that was run", () => {
 test("in a run the cause reaches the next repair, and the Wildcard isn't needed", async () => {
   const { t3, names, events } = await swarm({
     ...sized("normal"), "1-core": ({ dir }) => { write(dir, "src/add.js", "export const add = () => 5;\n"); return { worktree: dir, summary: "add" }; },
-    repair: ({ dir, name, brief }) => { write(dir, "src/add.js", /found by experiment/.test(brief) ? "export const add = (a, b) => a + b;\n" : `export const add = () => 5; // ${name}\n`); return { worktree: dir, summary: "tried" }; },
+    repair: ({ dir, name, brief }) => { write(dir, "src/add.js", /found by experiment/.test(brief) ? "export const add = (a, b) => a + b;\n" : `export const add = () => 5; // ${name}\n`); write(dir, "test/add.test.js", `// ${name}\n`); return { worktree: dir, summary: "tried" }; },
     sherlock: () => ({ cause: "add ignores what it is given.", where: "src/add.js:1", shown: "node -e add(1, 1) printed 5" }),
   }, {}, { replay: true });
   assert.equal(names.filter((n) => n.startsWith("sherlock")).length, 1);

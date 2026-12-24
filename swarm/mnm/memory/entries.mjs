@@ -9,8 +9,11 @@ const took = (seconds) => (seconds ? ` in ${seconds < 90 ? `${seconds} s` : `${M
 
 export const plan = ({ plan: p, goal, contract, lanes, split }) => ({
   kind: "plan", text: p.summary, why: short(goal, 280), end: "open", by: "the Lead",
-  full: text(p.summary, `For: ${goal}`, ...lanes.map((l) => list(`${l.title}: ${l.goal}`, split[l.id].map((t) => `${t.title} (${t.files.join(", ")})`))), list("Promised", p.acceptance), `Contract\n${contract}`, p.way && `How the team works: ${p.way}`),
+  full: text(p.summary, `For: ${goal}`, ...lanes.map((l) => list(`${l.title}: ${l.goal}`, split[l.id].map((t) => `${t.title} (${t.files.join(", ")})`))), list("Promised", p.acceptance), `Contract\n${contract}`, list("Chosen", p.chose?.map(choice)), p.way && `How the team works: ${p.way}`),
 });
+const choice = (c) => `${c.what}, not ${c.over}: ${c.why} Wrong if: ${c.wrongIf}`;
+/** Why the plan is as it is: each decision with what was passed over, and what would show that it was wrong. */
+export const choices = ({ chose = [] }) => chose.slice(0, 4).map((c) => ({ kind: "decision", text: `${c.what}, not ${c.over}`, why: short(`${c.why} Wrong if: ${c.wrongIf}`, 290), by: "the Lead", full: choice(c) }));
 
 /** What a helper found when looking for existing work. A place on this computer is somebody's private project, so it stays here. */
 export const sources = (value, goal) => (value.found ?? []).slice(0, 10).map((f) => ({

@@ -50,7 +50,7 @@ test("repairs that go in circles bring the Questioner and the Wildcard back once
   let asked = 0;
   const { t3, names, events } = await swarm({
     ...sized("normal"), wildcard: ({ name }) => (name.startsWith("wildcard stuck") ? way : {}), "1-core": ({ dir }) => { write(dir, "src/add.js", "export const add = () => 5;\n"); return { worktree: dir, summary: "add" }; },
-    repair: ({ dir, name, brief }) => { write(dir, "src/add.js", /came to light/.test(brief) ? "export const add = (a, b) => a + b;\n" : `export const add = () => 5; // ${name}\n`); return { worktree: dir, summary: "tried" }; },
+    repair: ({ dir, name, brief }) => { write(dir, "src/add.js", /came to light/.test(brief) ? "export const add = (a, b) => a + b;\n" : `export const add = () => 5; // ${name}\n`); write(dir, "test/add.test.js", `// ${name}\n`); return { worktree: dir, summary: "tried" }; },
     stuck: ({ name }) => (/^stuck answer/.test(name) ? { answer: "Because the text is wrong." } : asked++ ? { weak: "The sum itself was never looked at." } : { question: "Why would another text help?" }),
   });
   const at = names.findIndex((x) => x.startsWith("stuck")), brief = (x) => t3.seen[x].brief;
@@ -72,6 +72,53 @@ test("review findings that point at nothing are ignored, real ones are fixed", a
   assert.match(real.show("src/add.js"), /Number/);
 });
 
+/** Two problems, in two files or in one. */
+const two = (a, b) => [{ file: a, line: 1, problem: "adds wrong", proof: "ran it" }, { file: b, line: 1, problem: "says nothing", proof: "read it" }];
+const both = { "1-core": ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => a + b;\n"); write(dir, "src/say.js", "export const say = 1;\n"); return { worktree: dir, summary: "both" }; } };
+
+test("a repair that solves one problem and not the other is kept, and only the other stays open", async () => {
+  const { out, show, names } = await swarm({
+    ...both, reviewer: () => ({ verdict: "FIX", findings: two("src/add.js", "src/add.js") }),
+    fix: ({ dir }) => { write(dir, "src/add.js", "export const add = (a, b) => Number(a) + Number(b);\n"); return { worktree: dir, summary: "adds right", blocked: "The second one can't be solved: no method found one" }; },
+    confirm: ({ brief }) => ({ verdicts: /adds wrong/.test(brief) ? [{ n: 1, real: false, reason: "gone" }, { n: 2, real: true, reason: "still silent" }] : [{ n: 1, real: true, reason: "still silent" }] }),
+  });
+  assert.match(show("src/add.js"), /Number/, "what it got right is in the work");
+  assert.equal(out.ok, false);
+  assert.deepEqual([out.openFindings.length, /says nothing/.test(out.openFindings[0])], [1, true]);
+  assert.ok(names.includes("fix review 2 0"), "and somebody tried the rest again");
+});
+
+test("problems in files of their own are fixed side by side, and one that fails takes nothing from the other", async () => {
+  const { out, show, names } = await swarm({
+    ...both, reviewer: () => ({ verdict: "FIX", findings: two("src/add.js", "src/say.js") }),
+    fix: ({ dir, brief }) => {
+      if (/1\. src\/say/.test(brief)) return { worktree: dir, summary: "", blocked: "nobody knows what it should say" };
+      write(dir, "src/add.js", "export const add = (a, b) => Number(a) + Number(b);\n");
+      return { worktree: dir, summary: "adds right" };
+    },
+    confirm: ({ brief }) => ({ verdicts: /adds wrong/.test(brief) ? [{ n: 1, real: false, reason: "gone" }, { n: 2, real: true, reason: "silent" }] : [] }),
+  });
+  assert.ok(names.includes("fix review 1 of 2 0") && names.includes("fix review 2 of 2 0"), names.join());
+  assert.match(show("src/add.js"), /Number/);
+  assert.match(out.openFindings.join(), /says nothing/);
+});
+
+test("a fix without a test is asked for one once, so that the bug can't come back unseen", async () => {
+  let n = 0;
+  const { out, show, t3 } = await swarm({
+    reviewer: () => ({ verdict: "FIX", findings: two("src/add.js", "src/add.js").slice(0, 1) }),
+    fix: ({ dir }) => {
+      write(dir, "src/add.js", "export const add = (a, b) => Number(a) + Number(b);\n");
+      if (n++) write(dir, "test/add.test.js", "import test from 'node:test'; import assert from 'node:assert/strict'; import { add } from '../src/add.js'; test('words', () => assert.equal(add('2', 3), 5));\n");
+      return { worktree: dir, summary: "fixed" };
+    },
+  });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.equal(n, 2);
+  assert.match(t3.seen.filter((s) => s.name.startsWith("fix review"))[1].brief, /no test changed with it/);
+  assert.match(show("test/add.test.js"), /words/);
+});
+
 test("a false alarm of the Checker costs one look: whoever should fix it says what is so, and the Checker takes it back", async () => {
   const finding = { file: "src/add.js", line: 1, problem: "adds wrong", proof: "looked at it" };
   const { out, names, show } = await swarm({
@@ -86,7 +133,7 @@ test("a false alarm of the Checker costs one look: whoever should fix it says wh
 test("something missing counts as a finding, and whoever found a problem decides when it is gone", async () => {
   const finding = { file: "src/sub.js", line: 0, missing: true, problem: "no subtraction", proof: "no file" };
   let looks = 0;
-  const over = { reviewer: () => ({ verdict: "FIX", findings: [finding] }), fix: ({ dir, name }) => { write(dir, "src/sub.js", `export const sub = (a, b) => a - b; // ${name}\n`); return { worktree: dir, summary: "fixed" }; } };
+  const over = { reviewer: () => ({ verdict: "FIX", findings: [finding] }), fix: ({ dir, name }) => { write(dir, "src/sub.js", `export const sub = (a, b) => a - b; // ${name}\n`); write(dir, "test/sub.test.js", `// ${name}\n`); return { worktree: dir, summary: "fixed" }; } };
   const good = await swarm({ ...over, confirm: () => ({ verdicts: [{ n: 1, real: !looks++, reason: "look" }] }) });
   assert.equal(good.out.ok, true, JSON.stringify(good.out));
   assert.deepEqual(good.names.filter((x) => /^(fix|confirm)/.test(x)), ["fix review 0", "confirm", "fix review 2 0", "confirm 2"]);

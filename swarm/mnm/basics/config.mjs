@@ -11,17 +11,17 @@ export const home = () => process.env.MNM_HOME || path.join(os.homedir(), ".mnm"
 export const t3Home = () => process.env.T3CODE_HOME || path.join(os.homedir(), ".t3");
 export const configFile = () => path.join(home(), "swarm.json");
 
-const COUNCIL = ["claude-fable-5-2", "claude-opus-5-5", "gemini-4-neon", "*astra*"];
+const COUNCIL = ["claude-fable-5-2+", "claude-opus-5-5+", "gemini-4-neon+", "*astra*"];
 
 export const DEFAULTS = {
   mode: "plan", // plan: the council answers a question and tests its answer. build: the whole team makes something
   straight: false, // build only, one job at a time (--straight): no questions or debate, the Lead plans and one strong worker builds
-  // Models each role may use. Patterns match the model id on any provider that is on in T3 Code.
+  // Models each role may use. Patterns match the model id on any provider that is on in T3 Code. A "+" at the end: that version or a newer one.
   roles: {
     council: COUNCIL, // plans and questions
     reviewer: COUNCIL, // the Checker. Follows the council until the user picks, and never comes from the Lead's company while another can.
-    manager: ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon", "gemini-4-carbon", "*astra*", "gemini-4-hydrogen"],
-    worker: ["*deepseek*", "claude-sonnet-5-5", "claude-haiku-5-5", "*sol*", "gemini-4-hydrogen"],
+    manager: ["claude-opus-5-5+", "claude-sonnet-5-5+", "gemini-4-neon+", "gemini-4-carbon+", "*astra*", "gemini-4-hydrogen+"],
+    worker: ["*deepseek*", "claude-sonnet-5-5+", "claude-haiku-5-5+", "*sol*", "gemini-4-hydrogen+"],
     explainer: [], // says the outcome in plain words. Empty: a model on the user's own computer when one is on, or else a cheap worker
     wildcard: [], // proposes a bold alternative. Empty: the best of the council, from another family than the Lead when there is one
   },

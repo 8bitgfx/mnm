@@ -111,7 +111,7 @@ function stepsOf(events, mode) {
   // How often the Questioner came back because repairs went in circles, and whether the checks passed after that.
   const back = events.findIndex((e) => e?.type === "debate" && e.from === "Questioner" && CIRCLES.has(e.to));
   add("rethink", back >= 0 ? 1 : 0, back >= 0 && events.slice(back).some((e) => e?.type === "gate" && e.ok) ? 1 : 0);
-  add("review", of("phase").some((e) => e.phase === "review") ? 1 : 0, of("job").some((e) => e.label === "Fix review findings") ? 1 : 0);
+  add("review", of("phase").some((e) => e.phase === "review") ? 1 : 0, of("job").some((e) => e.label?.startsWith("Fix review findings")) ? 1 : 0);
   return out;
 }
 

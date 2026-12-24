@@ -30,6 +30,7 @@ ${WAY(way)}${LEAN}
 - First everything the job names, simple and working. Then better, one change at a time.
 - Checks and installs go through kit run -- <command>: others share this computer. Over a minute: kit long -- <command>. Never look in between: each look reads your whole memory again.
 - At the end kit check, once: lint and the tests that reach your change. Fix what you broke. Never the whole suite: code runs it after you, with tests you won't see. A failing test your change doesn't touch: leave it, say so.
+- A bug: first a normal test that fails because of it, then the fix.
 - A check made to pass by weakening it is detected and rejected: deleted or always skipped test, linter or types off, hard-coded expected answer. Fine: a skip for what this computer lacks, one named rule on one line with its reason.
 - Your interface differs from the contract: the exact difference in tell.
 

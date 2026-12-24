@@ -6,12 +6,14 @@ import { all as notesOf } from "../mnm/memory/notes.mjs";
 import { evilTest, git, sized, swarm, task, write } from "./fake-swarm.mjs";
 
 const add = (body) => ({ dir }) => { write(dir, "src/add.js", `export const add = (a, b) => ${body};\n`); return { worktree: dir, summary: `add is ${body}` }; };
+/** A repair as it is asked for: with a test that stays. */
+const mend = (body) => (c) => { write(c.dir, "test/add.test.js", `// ${c.name}\n`); return add(body)(c); };
 const crash = () => { throw new Error("crashed"); };
 
 test("checks that keep failing are repaired another way, told what was tried, as long as something changes", async () => {
   const bodies = ["a + b + 1", "add.n ? a + b : a === 2 ? 5 : 0", "a + b"]; // the second one gets one of two tests to pass
   let n = 0;
-  const { out, t3 } = await swarm({ ...sized("normal"), work: add("a - b"), repair: (c) => add(bodies[n++])(c) });
+  const { out, t3 } = await swarm({ ...sized("normal"), work: add("a - b"), repair: (c) => mend(bodies[n++])(c) });
   assert.equal(out.ok, true, JSON.stringify(out)); assert.equal(n, 3);
   const brief = (name) => t3.seen.find((s) => s.name === name).brief;
   assert.doesNotMatch(brief("repair build1 0"), /Already tried/);
@@ -24,7 +26,7 @@ test("checks that keep failing are repaired another way, told what was tried, as
 });
 
 test("two repairs that change nothing are enough, and then it says so instead of claiming success", async () => {
-  const { out, names } = await swarm({ ...sized("large"), work: add("a - b"), repair: (c) => add(c.name.includes("build1") ? "a * b" : "b - a")(c) });
+  const { out, names } = await swarm({ ...sized("large"), work: add("a - b"), repair: (c) => mend(c.name.includes("build1") ? "a * b" : "b - a")(c) });
   assert.equal(out.ok, false);
   assert.deepEqual(names.filter((x) => /^repair/.test(x)), ["repair build1 0", "repair build2 0"]);
   assert.match(out.notes.join(), /2 repairs didn't get the checks to pass, and stopped early: the last two repairs failed the exact same way/);

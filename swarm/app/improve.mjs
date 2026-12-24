@@ -69,7 +69,7 @@ export function report(i) {
   const fix = i.fix?.tree, title = `[from MnM] ${i.text.length > 80 ? `${i.text.slice(0, 79)}…` : i.text}`;
   const lines = [
     MARK,
-    `**Made by MnM's agents on a user's computer, not by hand.** ${i.by === "user" ? "The user reported it." : "An agent noticed it while it worked."} Seen ${i.seen === 1 ? "once" : `${i.seen} times`}.`,
+    `**Made by MnM's agents on a user's computer, not by hand.** ${{ user: "The user reported it.", code: "MnM's own code measured it when a run ended." }[i.by] ?? "An agent noticed it while it worked."} Seen ${i.seen === 1 ? "once" : `${i.seen} times`}${i.minutes ? `, and it cost ${i.minutes} minutes so far` : ""}.`,
     i.did && `**What was done:** ${i.did}`,
     `**${i.kind === "wish" ? "What would be better" : "What happened"}:** ${i.text}`,
     i.expected && `**What was expected:** ${i.expected}`,
@@ -311,11 +311,11 @@ const STATE = { new: "on the list", fixing: "being fixed", ready: "waits for you
  *  seen most. `title`, `body` and `diff` are exactly what would be sent. What is sent or turned down, or fixed since, needs nobody. */
 export function view() {
   const rank = (i) => (i.state === "fixing" ? 0 : i.fix ? 1 : ["sent", "known"].includes(i.state) ? 4 : i.by === "user" ? 2 : 3);
-  const open = groups(all()).map(([i, ...rest]) => ({ ...i, seen: rest.reduce((n, x) => n + x.seen, i.seen), rest }));
+  const open = groups(all()).map(([i, ...rest]) => ({ ...i, seen: rest.reduce((n, x) => n + x.seen, i.seen), minutes: [i, ...rest].reduce((n, x) => n + (x.minutes ?? 0), 0), rest }));
   const over = all().filter((i) => ["sent", "known"].includes(i.state) && i.kind !== "rethink").slice(-5).map((i) => ({ ...i, rest: [] }));
-  const items = [...open, ...over].sort((a, b) => rank(a) - rank(b) || b.seen - a.seen || b.at.localeCompare(a.at));
+  const items = [...open, ...over].sort((a, b) => rank(a) - rank(b) || (b.minutes ?? 0) - (a.minutes ?? 0) || b.seen - a.seen || b.at.localeCompare(a.at));
   return { items: items.map((i) => ({
-    id: i.id, kind: i.kind, state: i.state, by: i.by, at: i.at, seen: i.seen, text: i.text, also: i.rest.map((x) => x.text), url: i.url ?? null, why: i.why ?? [], stopped: !!i.stopped, tried: i.tried ?? null,
+    id: i.id, kind: i.kind, state: i.state, by: i.by, at: i.at, seen: i.seen, minutes: i.minutes ?? 0, text: i.text, also: i.rest.map((x) => x.text), url: i.url ?? null, why: i.why ?? [], stopped: !!i.stopped, tried: i.tried ?? null,
     fixable: i.kind === "problem" && ["new", "ready"].includes(i.state) && !i.fix && !i.stopped,
     ...(i.state === "ready" && { ...report(i), print: printOf(i), diff: i.fix?.tree ? readText(path.join(folder(i.id), "change.diff")) : null }),
   })) };
@@ -358,7 +358,7 @@ export async function improve([what = "list", ...args], { save }) {
       return noted(await note({ ...n, project, by: person() ? "user" : n.by }));
     },
     list() {
-      const lines = view().items.map((i) => `${i.id}  ${STATE[i.state]}${i.seen > 1 ? `, seen ${i.seen} times` : ""}: ${i.text}${i.url ? ` ${i.url}` : ""}`);
+      const lines = view().items.map((i) => `${i.id}  ${STATE[i.state]}${i.seen > 1 ? `, seen ${i.seen} times` : ""}${i.minutes ? `, cost ${i.minutes} minutes` : ""}: ${i.text}${i.url ? ` ${i.url}` : ""}`);
       return [...(lines.length ? lines : ["Nothing noted yet."]), "", mode() === "off" ? "Sending is off." : "Nothing is fixed or sent before you say so."].join("\n");
     },
     show: () => show(find(args[0])),

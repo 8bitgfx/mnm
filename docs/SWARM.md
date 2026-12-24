@@ -229,6 +229,8 @@ A version from before this was added has to be updated by hand once: run setup a
 
 Agents notice when MnM itself gets in their way, and you may have ideas too. Both are noted in `~/.mnm/improve.jsonl`, on your computer. Settings > **Improve MnM** (`contribute` in `swarm.json`) shows them as one short list: notes about the same problem are one line, what you said comes first, then what was seen most, and what a later version fixed is gone.
 
+MnM's own code notes problems too, when a run ends: work that was thrown away, hidden tests that came back for their form, repairs in circles, a review longer than the building, somebody who never answered or did another's work. Such a note says what it cost in minutes, over all runs, and the dearest comes first. It holds no word of your project. One that you removed doesn't come back.
+
 **Nothing happens by itself.** A note never starts a job, a test or an AI, and nothing is sent unread. You click:
 
 | | |

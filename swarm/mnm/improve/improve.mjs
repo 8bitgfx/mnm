@@ -16,7 +16,7 @@ export function all() {
   const items = new Map();
   for (const { again, ...l } of jsonLines(readText(file()))) {
     const old = items.get(l.id);
-    items.set(l.id, { ...old, ...l, seen: (l.seen ?? old?.seen ?? 1) + (again ? 1 : 0) });
+    items.set(l.id, { ...old, ...l, seen: (l.seen ?? old?.seen ?? 1) + (again ? 1 : 0), ...((old?.minutes || l.minutes) && { minutes: (old?.minutes ?? 0) + (l.minutes ?? 0) }) });
   }
   return [...items.values()];
 }
@@ -48,6 +48,9 @@ export function alike(a, b) {
 
 /** What a later version took care of: [when, what]. Notes from before that which say the same need nobody. Noted again after it, they count. */
 const FIXED = [
+  ["2026-12-23T18:10:00Z", "kit run makes all workers wait in one line behind a single long check, so a quick check stalls for 10 minutes in the queue behind long runs. Separate slots for short and long checks."],
+  ["2026-12-23T18:10:00Z", "kit run held 11 workers behind 1 slot because free memory stayed under a quarter of total memory while Docker ran. The free RAM headroom serialized workers to 1 slot."],
+  ["2026-12-20T18:00:00Z", "ask --help started a real run with --help as the question; stop and status said that no run starts with it."],
   ["2026-12-20T18:00:00Z", "A test with a time limit failed only because the computer was overloaded and several full test suites ran at the same time. It passes when run alone. A failed test of the project's own is run again alone before calling the Judge, and slow timed tests that fail under load aren't blamed."],
   ["2026-12-20T18:00:00Z", "Multiple concurrent check runs saturated the CPU and caused unrelated timing tests to flake. An older test of the project failed only from a timing race under load, and the Judge's ruling on it is ignored."],
   ["2026-12-20T18:00:00Z", "Tests that measure time or concurrency failed while the computer was overloaded, so finished jobs were thrown away."],
@@ -80,8 +83,9 @@ export function groups(items) {
 }
 
 /**
- * n: { kind: "problem" | "wish", text, did?, expected?, by: "agent" | "user", project? }. Keys and names are gone before it is
+ * n: { kind: "problem" | "wish", text, did?, expected?, by: "agent" | "user" | "code", project?, key?, minutes?, run? }. Keys and names are gone before it is
  * written down. The same thing again becomes one item that was seen more often. `odd`: what would keep it from being sent.
+ * What code noticed (noticed.mjs) has a `key` that says which problem it is, and `minutes` it cost, which add up.
  */
 export async function note(n) {
   const k = await known(n.project ?? null, { all: false }), cut = new Set();
@@ -89,18 +93,18 @@ export async function note(n) {
   const said = { text: safe(n.text), did: safe(n.did), expected: safe(n.expected) };
   if (!said.text) throw new Error("Say what happened, or what would be better");
   const { stop, unsure } = await check(Object.values(said).filter(Boolean).join(". "), { ...k, places: [] }, { cut: [...cut] }), odd = [...stop, ...unsure];
-  const twin = all().find((i) => i.kind !== "rethink" && alike(i.text, said.text));
+  const twin = all().find((i) => (n.key ? i.key === n.key : i.kind !== "rethink" && alike(i.text, said.text))), cost = n.key ? { key: n.key, run: n.run, minutes: n.minutes ?? 0 } : {};
   if (twin) {
     // Said better this time? Only while nobody has looked at it.
     const better = twin.state === "new" && !twin.fix && (twin.odd > odd.length || (n.by === "user" && twin.by !== "user"));
     // Removed before, and now the user says it once more: then it counts.
     const back = twin.state === "dropped" && n.by === "user";
-    add({ id: twin.id, again: 1, last: new Date().toISOString(), ...(back && { state: "new" }), ...(better && { ...said, cut: [...cut], odd: odd.length, by: n.by, project: n.project ?? null }) });
+    add({ id: twin.id, again: 1, ...cost, ...(n.key && { did: said.did }), last: new Date().toISOString(), ...(back && { state: "new" }), ...(better && { ...said, cut: [...cut], odd: odd.length, by: n.by, project: n.project ?? null }) });
     return { id: twin.id, again: true, odd };
   }
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5).padEnd(3, "0");
   add({
-    id, kind: n.kind === "wish" ? "wish" : "problem", ...said, cut: [...cut], odd: odd.length, by: n.by === "user" ? "user" : "agent",
+    id, kind: n.kind === "wish" ? "wish" : "problem", ...said, cut: [...cut], odd: odd.length, by: ["user", "code"].includes(n.by) ? n.by : "agent", ...cost,
     project: n.project ?? null, at: new Date().toISOString(), state: "new", seen: 1,
   });
   tidy();

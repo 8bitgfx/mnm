@@ -22,6 +22,8 @@ export interface Report {
   readonly diff?: string | null;
   readonly print?: string;
   readonly seen?: number;
+  /** What it cost so far, where MnM's own code measured it. */
+  readonly minutes?: number;
   /** The same problem in other words, shown as this one line. */
   readonly also?: ReadonlyArray<string>;
   readonly tried?: string | null;
