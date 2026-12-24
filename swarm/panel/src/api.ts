@@ -72,9 +72,10 @@ export const api = {
   chats: (base: string, project: string | null) => call<Chats>(base, `/api/chat${project ? `?project=${enc(project)}` : ""}`),
   /** Connects a project to the user's own bot. `need`: MnM has no bot of theirs yet, so it needs the key of one. */
   connectChat: (base: string, chat: string, project: string, more: { key?: string; server?: string; me?: string } = {}) =>
-    call<{ need?: string; step?: string }>(base, more.key ? "/api/chat/key" : "/api/chat/start", { method: "POST", ...json({ chat, project, ...more }) }),
+    call<{ need?: string; place?: string; step?: string }>(base, more.key ? "/api/chat/key" : "/api/chat/start", { method: "POST", ...json({ chat, project, ...more }) }),
   chatPerson: (base: string, id: string, user: string, name: string, allow: boolean) =>
     call<Chats>(base, "/api/chat/people", { method: "POST", ...json({ id, user, name, allow }) }),
+  chatCancel: (base: string, chat: string) => call<Chats>(base, "/api/chat/cancel", { method: "POST", ...json({ chat }) }),
   chatOff: (base: string, id: string) => call<Chats>(base, "/api/chat/off", { method: "POST", ...json({ id }) }),
   firstRun: (base: string) => call<FirstRun>(base, "/api/setup"),
   saveScoresKey: (base: string, key: string) =>

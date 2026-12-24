@@ -4,7 +4,7 @@ import { wsServer } from "./fake-ws.mjs";
 
 const NEEDS = {
   "chat.postMessage": "chat:write", "chat.update": "chat:write", "chat.delete": "chat:write", "chat.postEphemeral": "chat:write", "conversations.create": "channels:manage", "conversations.setTopic": "channels:manage",
-  "conversations.setPurpose": "channels:manage", "conversations.invite": "channels:manage", "conversations.list": "channels:read", "conversations.join": "channels:join", "conversations.history": "channels:history", "conversations.replies": "channels:history",
+  "conversations.setPurpose": "channels:manage", "conversations.invite": "channels:manage", "conversations.list": "channels:read", "conversations.info": "channels:read", "conversations.join": "channels:join", "conversations.history": "channels:history", "conversations.replies": "channels:history",
 };
 const no = (error, more) => { throw Object.assign(new Error(error), { slack: { ok: false, error, ...more } }); };
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms).unref(); });
@@ -98,6 +98,7 @@ export async function fakeSlack({ team = "T0TEAM", late = 3000 } = {}) {
       return { channel: show(c, a) };
     },
     "conversations.list"(p, a) { if (Number(p.limit) >= 1000) no("invalid_limit"); const r = page(channels.filter((c) => !(p.exclude_archived === "true" && c.archived)), p); return { channels: r.list.map((c) => show(c, a)), response_metadata: r.response_metadata }; },
+    "conversations.info": (p, a) => ({ channel: show(channel(p.channel, a, false), a) }),
     "conversations.join"(p, a) { const c = channel(p.channel, a, false); if (c.archived) no("is_archived"); if (!member(c, a)) { c.members.add(a.user); write(c, { type: "message", subtype: "channel_join", user: a.user, text: `<@${a.user}> has joined the channel`, ts: stamp() }); } return { channel: show(c, a) }; },
     "conversations.invite"(p, a) { const c = channel(p.channel, a); for (const u of p.users.split(",")) { if (c.members.has(u)) no("already_in_channel"); if (!people.has(u)) no("user_not_found"); c.members.add(u); } return { channel: show(c, a) }; },
     "conversations.setTopic"(p, a) { const c = channel(p.channel, a); if (p.topic.length > 250) no("too_long"); c.topic = p.topic; return { channel: show(c, a) }; },
@@ -160,6 +161,8 @@ export async function fakeSlack({ team = "T0TEAM", late = 3000 } = {}) {
       tickets.set(ticket, a);
       return { url: `${base.replace("http", "ws")}/link/?ticket=${ticket}` };
     }
+    const maker = [...people.values()].find((x) => x.configToken === token);
+    if (maker && method === "auth.test") return it.silent ? no("not_allowed_token_type") : { url: `https://${team.toLowerCase()}.slack.com/`, team: "The Team", user: maker.name.toLowerCase(), team_id: team, user_id: maker.id };
     const a = apps.find((x) => x.botToken === token) ?? no("invalid_auth");
     if (a.revoked) no("token_revoked");
     if (!does[method]) no("unknown_method");
@@ -175,6 +178,8 @@ export async function fakeSlack({ team = "T0TEAM", late = 3000 } = {}) {
       const q = url.searchParams, a = apps.find((x) => x.clientId === q.get("client_id")), to = new URL(q.get("redirect_uri"));
       const ok = a?.manifest.oauth_config.redirect_urls.some((x) => { const u = new URL(x); return u.hostname === to.hostname && u.protocol === to.protocol && (!u.port || u.port === to.port) && to.pathname.startsWith(u.pathname); });
       if (!ok || q.get("scope").split(",").some((s) => !a.manifest.oauth_config.scopes.bot.includes(s))) return send(400, "bad request");
+      // An app that isn't distributed only goes where it was made. `elsewhere`: the person picked another workspace.
+      if (it.elsewhere || (q.get("team") && q.get("team") !== team)) { to.search = new URLSearchParams({ error: "invalid_team_for_non_distributed_app", state: q.get("state") }); return send(302, "", { location: to.href }); }
       const code = id("K");
       codes.set(code, { app: a, user: it.signedIn ?? a.owner, redirect: q.get("redirect_uri") });
       to.search = new URLSearchParams({ code, state: q.get("state") });

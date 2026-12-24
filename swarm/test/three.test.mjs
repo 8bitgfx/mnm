@@ -33,7 +33,7 @@ const CHATS = {
     return {
       kind: "discord",
       member(name) { const app = d.app({ name: `${name}s MnM`, owner: user(name) }); d.join(app, server); return { app, me: { id: NUMBER[name], name }, open: () => discordBot({ token: app.token, server, me: { id: NUMBER[name], name }, base: d.base, pause: quick, most: 5000 }) }; },
-      rooms: () => [...d.channels.values()].filter((c) => c.type === 15), posts: (room) => d.posts(room).map((c) => c.id),
+      drop: (room) => d.drop(room), rooms: () => [...d.channels.values()].filter((c) => c.type === 15), posts: (room) => d.posts(room).map((c) => c.id),
       messages: (room, thread) => d.messages(thread).map((m) => ({ by: m.author.id, text: m.content, buttons: buttons(m), m })), botId: (x) => x.app.bot.id,
       click: (m, label, name, bot) => d.press(m.m, label, user(name, bot)),
       write: (room, thread, name, to, text, bot) => d.write(thread, `${d.at(to.app)} ${text}`, { user: user(name, bot) }),
@@ -157,5 +157,16 @@ for (const kind of ["discord", "slack"]) {
     assert.equal(await w.count(other.id, /Cat's MnM took this/), 1); assert.equal(await w.count(other.id, /This is Cat's MnM/), 1, "Eve is told, Ann's bot isn't");
     await cat.off(); await cat.on(); await w.settle();
     assert.equal(await all(), was, "coming back again changes nothing"); assert.equal(cat.took, 1);
+  });
+
+  if (kind === "discord") test("discord: a deleted forum is made again once, though two notice it at the same moment, and the task goes on there", async () => {
+    const w = await world(kind), [ann, ben] = await w.setup("Ann", "Ben");
+    for (const p of [ann, ben]) await p.on();
+    const t = await w.post(ann, { title: "Repair the door" }); await w.settle();
+    w.chat.drop(w.room); await refs.change(ben.root, t.id, (x) => take(x, ben.who));
+    await w.settle(3); w.shift = 200000; await w.settle(2);
+    assert.equal(w.chat.rooms().length, 1); const room = w.chat.rooms()[0].id, { post } = await w.task(t.id);
+    assert.notEqual(room, w.room); assert.equal((await refs.room(ann.root)).room, room);
+    assert.deepEqual([post.room, w.chat.posts(room)], [room, [post.thread]]); assert.deepEqual([ann.bot.troubles(), ben.bot.troubles()], [{}, {}]);
   });
 }

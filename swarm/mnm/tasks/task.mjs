@@ -52,7 +52,7 @@ export function parse(text, id) {
   if (typeof t.check !== "string" || line(t.check, 500) !== t.check || !Number.isInteger(t.n) || t.n < 0 || t.n > 1e6) return null;
   const maker = who(t.posting?.by), c = t.claim, r = t.result, holder = who(c?.by), worker = who(r?.by);
   const claim = holder && time(c.at) && time(c.until) && c.n === t.n ? { n: c.n, by: holder, at: c.at, until: c.until, why: line(c.why, 200) } : null;
-  const result = worker && time(r.at) && is(SHA, r.commit) && Number.isInteger(r.n) && r.n > 0 && r.n <= t.n ? { n: r.n, by: worker, at: r.at, commit: r.commit, text: words(r.text, 1500) } : null;
+  const result = worker && time(r.at) && is(SHA, r.commit) && Number.isInteger(r.n) && r.n > 0 && r.n <= t.n ? { n: r.n, by: worker, at: r.at, commit: r.commit, text: words(r.text, 1500), ...(is(/^[\w-]{43}$/, r.key) && is(/^[\w-]{86}$/, r.sig) && { key: r.key, sig: r.sig }) } : null;
   if ((t.state === "taken") !== !!claim || (["handed", "merged"].includes(t.state) && !result)) return null;
   return {
     v: 1, id: t.id, title: line(t.title, 100), goal: words(t.goal, 8000), base: t.base, start: is(SHA, t.start) ? t.start : t.base, onto: t.onto, files: t.files, check: t.check, deadline: time(t.deadline),
@@ -123,10 +123,11 @@ export function renew(t, me, { ttl, n } = {}, now = Date.now()) {
   return { ...t, claim: { ...t.claim, at: iso(now), until: iso(now + ttlOf(ttl)) } };
 }
 export const release = (t, me, { n, why = "" } = {}, now = Date.now()) => add(holding(t, me, n), me, now, "gave back", why, { state: "open", claim: null });
-export function hand(t, me, { n, commit, text = "" }, now = Date.now()) {
+/** `key` and `sig` prove whose work it is (sign.mjs). */
+export function hand(t, me, { n, commit, text = "", key, sig }, now = Date.now()) {
   holding(t, me, n);
   if (!is(SHA, commit)) no("bad", "The work has to be a commit.");
-  return add(t, me, now, "handed in", text, { state: "handed", claim: null, result: { n: t.claim.n, by: me, at: iso(now), commit, text: words(text, 1500) } });
+  return add(t, me, now, "handed in", text, { state: "handed", claim: null, result: { n: t.claim.n, by: me, at: iso(now), commit, text: words(text, 1500), ...(key && sig && { key, sig }) } });
 }
 const handed = (t, me, what, commit) => {
   poster(alive(t), me, what);

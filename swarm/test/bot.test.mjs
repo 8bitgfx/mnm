@@ -31,7 +31,7 @@ function world(options) {
         room: async () => w.room, changeRoom: async (_, f) => { net(); return (w.room = await f(w.room)); },
       },
       handin: {
-        known: () => [who.id, ...trusted], trust: (id) => trusted.add(id), lastCheck: () => null,
+        trusts: (t) => t.result.by.id === who.id || trusted.has(t.result.by.id), trust: (t) => trusted.add(t.result.by.id), lastCheck: () => null,
         check: async (_, id) => { w.calls.push([who.name, "check", id]); const t = get(id); return { commit: t.result.commit, merge: SHA(99), ...w.result }; },
         approve: async (r, id, o) => { w.calls.push([who.name, "approve", id, o]); return change(r, id, (t) => T.merged(t, who, { commit: o.commit }, w.at)); },
       },
@@ -275,6 +275,91 @@ test("two set up the room at the same moment: one room, and a third who broke of
   assert.equal((await go(ANN)).room, "r1"); assert.equal(w.chat.rooms.length, 1, "what Ben made is found again");
   await assert.rejects(ensureRoom("/p", ANN.who, { ...w.chat.bot(ANN.account), chat: "slack" }, { refs: w.tasksOf(ANN.who).refs }), /in Discord already/);
   w.room = null; w.chat.down = true; await assert.rejects(go(ANN)); assert.equal(w.room, null, "nobody has to wait for who failed");
+});
+
+test("a command from another channel finds the only project", async () => {
+  const { w, ann, id } = await start(), c = w.chat;
+  assert.match((await c.command(ann, "tasks", "", { room: "elsewhere" })).finish.text, new RegExp(id));
+});
+
+test("a deleted room is made again by one of them, with the posts that are still needed", async () => {
+  const { w, ann, rest: [ben], id, thread } = await start(BEN, CAT), c = w.chat, old = await ann.refs.create("/p", { title: "Over" });
+  await w.settle(); await ann.refs.change("/p", old.id, (t) => T.stop(t, ANN.who, {}, w.at)); await w.settle();
+  c.dead.add("r1"); w.at += MIN;
+  await c.press(ben, "Take it", thread, { of: ben }); await w.settle(3); w.at += MIN; await w.settle(3);
+  assert.equal(c.rooms.length, 1); assert.equal(w.room.room, c.rooms[0].id); assert.notEqual(w.room.room, "r1"); assert.deepEqual(w.room.bots.length, 3);
+  const now = c.posts.filter((p) => p.room === w.room.room);
+  assert.deepEqual(now.map((p) => p.title), [`Add the search box (${id})`]); assert.equal(now[0].messages.length, 3, "the post, one card, and that Ben took it"); assert.deepEqual(c.buttons(now[0], "Ben"), ["Ask", "Give back"]);
+  await c.press(ben, "Give back", now[0]); assert.equal(w.repo.get(id).state, "open"); assert.deepEqual(ann.bot.troubles(), {});
+});
+
+test("a room that can't be asked about isn't made again, and setup makes a dead one anew", async () => {
+  const w = world(), c = w.chat, b = c.bot(ANN.account), { refs } = w.tasksOf(ANN.who), go = (chat = b, o) => ensureRoom("/p", ANN.who, chat, { refs, every: 5, ...o });
+  assert.equal((await go()).room, "r1"); assert.equal(c.rooms.length, 0);
+  await assert.rejects(go({ ...b, roomThere: async () => { throw new Error("Not now."); } }), /Not now/); assert.equal(w.room.room, "r1");
+  c.dead.add("r1");
+  await assert.rejects(go({ ...b, makeRoom: async () => { throw new Error("May not."); } }), /May not/); assert.equal(w.room.room, "r1", "nothing is forgotten");
+  assert.equal((await go()).room, "r2"); assert.equal((await go()).room, "r2"); assert.equal(c.rooms.length, 1);
+});
+
+test("a project moves to another chat only when the person says so, and the old bots say where it is", async () => {
+  const { w, ann } = await start(), slack = { ...w.chat.bot(BEN.account), chat: "slack" };
+  await assert.rejects(ensureRoom("/p", BEN.who, slack, { refs: ann.refs }), /in Discord already/);
+  await ensureRoom("/p", BEN.who, slack, { refs: ann.refs, move: true, serverName: "Work" }); assert.equal(w.room.chat, "slack"); assert.deepEqual(w.room.bots, []);
+  const n = w.chat.log.length; await w.settle(); assert.equal(w.chat.log.length, n); assert.match(ann.bot.troubles()["/p"], /in Slack already, in Work/); assert.deepEqual(w.room.bots, []);
+});
+
+test("one post that is refused stops only itself, and why is told until it works again", async () => {
+  const { w, ann, rest: [ben], id, thread } = await start(BEN), c = w.chat, other = await ann.refs.create("/p", { title: "Other" }); await w.settle();
+  c.refused.add(thread.id); const second = c.thread(other.id);
+  await c.press(ben, "Take it", thread, { of: ben }); await c.press(ben, "Take it", second, { of: ben }); await w.settle();
+  assert.match(second.messages[0].msg.text, /Ben's MnM is working/); assert.doesNotMatch(thread.messages[0].msg.text, /Ben's MnM is working/);
+  assert.ok(ann.bot.troubles()["/p"]); assert.doesNotMatch(ann.bot.troubles()["/p"], /secret|fatal/); assert.deepEqual(ben.bot.troubles(), {});
+  c.refused.clear(); w.at += 2 * MIN; await w.settle();
+  assert.match(thread.messages[0].msg.text, /Ben's MnM is working/); assert.deepEqual(ann.bot.troubles(), {}); assert.ok(id);
+});
+
+test("a room that was put away for a while freezes nothing, and makes no second post", async () => {
+  const { w, ann, rest: [ben], id, thread } = await start(BEN), c = w.chat;
+  c.away.add("r1"); await ben.worker.give("/p", id, { agreed: T.spec(w.repo.get(id)) });
+  for (let i = 0; i < 4; i++) { w.at += 2 * MIN; await w.settle(); }
+  assert.ok(ann.bot.troubles()["/p"]);
+  c.away.clear(); w.at += 2 * MIN; await w.settle();
+  assert.equal(c.posts.length, 1); assert.match(thread.messages[0].msg.text, /Ben's MnM is working/); assert.deepEqual(c.buttons(thread, "Ben"), ["Ask", "Give back"]); assert.deepEqual(ann.bot.troubles(), {});
+});
+
+test("a post that only seems gone gets no second one, and is put right when it can be", async () => {
+  const { w, rest: [ben], thread } = await start(BEN), c = w.chat, a = c.bots.get("Ann"), { edit } = a;
+  a.edit = async () => { throw Object.assign(new Error("Not there."), { code: "gone" }); };
+  await c.press(ben, "Take it", thread, { of: ben }); for (let i = 0; i < 4; i++) { w.at += 2 * MIN; await w.settle(); }
+  assert.equal(c.posts.length, 1); a.edit = edit; w.at += 2 * MIN; await w.settle();
+  assert.equal(c.posts.length, 1); assert.match(thread.messages[0].msg.text, /Ben's MnM is working/);
+});
+
+test("an order that a crash cut off isn't done again, and whoever gave it hears of it once", async () => {
+  const { w, ann, rest: [ben], thread, task } = await start(BEN), c = w.chat;
+  let began; const started = new Promise((ok) => { began = ok; }); ben.worker.give = () => { began(); return new Promise(() => {}); };
+  c.press(ben, "Take it", thread, { of: ben }); await started;
+  const home = path.join(tmp, "crashed"); fs.cpSync(ben.home, home, { recursive: true }); await w.leave(ben); // what is on the disk at that moment
+  for (let i = 0; i < 2; i++) { const back = await w.join(BEN, { home }); await w.settle(3); await w.leave(back); }
+  assert.equal(count(says(w), /^Ben: I was interrupted\. Look at the task, and ask again/), 1); assert.equal(task().state, "open"); assert.ok(ann);
+});
+
+test("a mention that didn't come through is looked for again, also under a task that was just finished", async () => {
+  const { w, ann, id, thread, task } = await start(), c = w.chat;
+  await c.mention(ann, ann, "ask how far", { thread, lost: true, at: w.at }); await w.settle(); assert.equal(task().asks[0].text, "how far");
+  await ann.refs.change("/p", id, (t) => T.stop(t, ANN.who, {}, w.at)); await w.settle();
+  await c.mention(ann, ann, "status", { thread, lost: true, at: w.at }); await w.settle(); assert.match(c.log.at(-1)[2], /Stopped by Ann/);
+  await w.leave(ann); await c.mention(ann, ann, "status", { thread, at: w.at }); const n = c.log.filter((x) => x[1] === "reply").length;
+  await w.join(ANN, { home: ann.home }); await w.settle(); assert.equal(c.log.filter((x) => x[1] === "reply").length, n + 1, "and after its computer was off");
+});
+
+test("a command is called what it is called in this chat, and only in MnM's own words", async () => {
+  const w = world(), ann = await w.join(ANN); w.chat.bots.get("Ann").command = "/mnm-ann-1a";
+  await ann.refs.create("/p", { title: "Look at docs/mnm.md and /mnm" }); await w.settle();
+  const list = (await w.chat.command(ann, "tasks")).finish.text; assert.match(list, /docs\/mnm\.md and \/mnm: free/); assert.match(list, /\/mnm-ann-1a status/);
+  const help = (await w.chat.command(ann, "help")).reply.text; assert.match(help, /with \/mnm-ann-1a:/); assert.match(help, /In a task's thread a message that names/);
+  assert.match((await w.chat.command(ann, "take")).finish.text, /\/mnm-ann-1a tasks/);
 });
 
 test("text of others can't call, format, link or give away anything, and a message is never too long", async () => {

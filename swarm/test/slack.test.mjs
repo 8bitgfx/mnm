@@ -1,7 +1,7 @@
 // Slack: a person's own app from its making to a talk between three of them, against a stand-in that is as strict as Slack.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { authorizeUrl, commandOf, createOwnApp, exchange, manifest, replyBody, safe, toEvent, toMessage, words } from "../mnm/chat/slack.mjs";
+import { authorizeUrl, commandOf, createOwnApp, exchange, manifest, notInstalled, replyBody, safe, toEvent, toMessage, words } from "../mnm/chat/slack.mjs";
 import { slackApp } from "../mnm/chat/socket.mjs";
 import { controls, fakeSlack } from "./fake-slack.mjs";
 
@@ -24,7 +24,7 @@ const task = { title: "Fix the door (ab23cd)", text: "It creaks.", state: "open"
 test("one copied key and one click on Allow: the app is made, installed, and says whose it is", async () => {
   const slack = await workspace(), ben = slack.person("Ben");
   const own = await createOwnApp({ configToken: ` ${ben.configToken}\n`, name: "Ben's MnM", base: slack.base });
-  assert.deepEqual(Object.keys(own).sort(), ["app", "appToken", "clientId", "clientSecret"]);
+  assert.deepEqual(Object.keys(own).sort(), ["app", "appToken", "clientId", "clientSecret", "me", "server", "serverName"]);
   const redirect = "http://127.0.0.1:43123/api/chat/slack";
   const back = await fetch(authorizeUrl({ clientId: own.clientId, redirect, state: "s1", base: slack.base }), { redirect: "manual" }), to = new URL(back.headers.get("location"));
   assert.equal(to.origin + to.pathname, redirect);
@@ -44,7 +44,7 @@ test("a wrong configuration token is told apart, and never shown", async () => {
 });
 
 test("everybody has a command of their own, because Slack gives a shared one to the last app only", async () => {
-  assert.deepEqual(["Ben's MnM", "José Ö’s MnM", "MnM", "x".repeat(60)].map(commandOf), ["/mnm-ben", "/mnm-jose-o", "/mnm-me", `/mnm-${"x".repeat(27)}`]);
+  assert.deepEqual(["Ben's MnM", "José Ö’s MnM", "MnM", "x".repeat(60)].map((n) => commandOf(n)), ["/mnm-ben", "/mnm-jose-o", "/mnm-me", `/mnm-${"x".repeat(26)}`]);
   const slack = await workspace(), ben = await member(slack, "Ben"), ann = await member(slack, "Ann"), { room } = await ben.chat.makeRoom({ name: "Door" });
   assert.equal(await slack.command(ben.who, room, "/mnm-ben take ab23cd &amp; go"), true);
   const e = await until(() => ben.events[0]);
@@ -91,7 +91,52 @@ test("a post, its state, the talk under it, and only the own message can be chan
   assert.equal(slack.texts(post).length, 1);
   await ann.chat.tag(post, "merged");
   slack.channels[0].archived = true;
-  await assert.rejects(ben.chat.edit(post, task), { code: "gone" });
+  await assert.rejects(ben.chat.edit(post, task), { code: "refused", room: true });
+});
+
+test("an archived channel is still there and says what to do, a deleted one is gone, and not knowing is neither", async () => {
+  const slack = await workspace(), ben = await member(slack, "Ben"), { room } = await ben.chat.makeRoom({ name: "Door" }), post = await ben.chat.post(room, task), [c] = slack.channels;
+  c.archived = true;
+  assert.equal(await ben.chat.roomThere(room), true);
+  for (const f of [() => ben.chat.edit(post, task), () => ben.chat.say(post, { text: "x" }), () => ben.chat.post(room, task), () => ben.chat.remove(post)]) await assert.rejects(f(), (e) => e.code === "refused" && e.room === true && /archived/.test(e.message));
+  c.archived = false;
+  await ben.chat.edit(post, task);
+  await ben.chat.remove(post);
+  await assert.rejects(ben.chat.edit(post, task), (e) => e.code === "gone" && !e.room); // only this message
+  slack.channels.length = 0;
+  assert.equal(await ben.chat.roomThere(room), false);
+  await assert.rejects(ben.chat.post(room, task), { code: "gone", room: true });
+  ben.app.scopes = [];
+  await assert.rejects(ben.chat.roomThere(room), { code: "refused" });
+  slack.broken = true;
+  await assert.rejects(ben.chat.roomThere(room), { code: "down" });
+});
+
+test("two people with one name, and names without Latin letters, have commands of their own", () => {
+  assert.deepEqual([["Ben's MnM", "4f2a9c001122"], ["Ben's MnM", "77aa9c001122"], ["Юрий's MnM", "4f2a9c001122"], ["x".repeat(60), "4f2a9c001122"]].map((a) => commandOf(...a)), ["/mnm-ben-4f2a", "/mnm-ben-77aa", "/mnm-4f2a", `/mnm-${"x".repeat(22)}-4f2a`]);
+  assert.equal(manifest({ name: "Ben's MnM", id: "4f2a9c001122" }).features.slash_commands[0].command, "/mnm-ben-4f2a");
+});
+
+test("the app belongs to who made the token, not to the admin who clicked Allow", async () => {
+  const slack = await workspace(), ben = slack.person("Ben"), boss = slack.person("Boss"), redirect = "http://127.0.0.1:4000/x";
+  slack.signedIn = boss.id;
+  const install = async (own) => { const r = await fetch(authorizeUrl({ clientId: own.clientId, redirect, state: "s", base: slack.base }), { redirect: "manual" }); return exchange({ ...own, code: new URL(r.headers.get("location")).searchParams.get("code"), redirect, base: slack.base }); };
+  const own = await createOwnApp({ configToken: ben.configToken, name: "Ben's MnM", base: slack.base }), got = await install(own);
+  assert.deepEqual([own.me, own.server, own.serverName, got.me, got.installer], [{ id: ben.id, name: "ben" }, slack.team, "The Team", { id: ben.id, name: "ben" }, boss.id]);
+  slack.silent = true; // Slack doesn't say whose token it is: it goes on without
+  const other = await createOwnApp({ configToken: ben.configToken, name: "Ben's MnM", base: slack.base });
+  assert.deepEqual([other.me, other.server, (await install(other)).me.id], [null, null, boss.id]);
+});
+
+test("a token of another workspace makes no app, and Slack's no to another workspace is told", async () => {
+  const slack = await workspace(), ben = slack.person("Ben");
+  await assert.rejects(createOwnApp({ configToken: ben.configToken, name: "Ben's MnM", server: "T0RIGHT", serverName: "Right Place", base: slack.base }), (e) => e.code === "refused" && /start again with a token of "Right Place"/.test(e.message));
+  assert.equal(slack.apps.length, 0);
+  const own = await createOwnApp({ configToken: ben.configToken, name: "Ben's MnM", server: slack.team, base: slack.base });
+  slack.elsewhere = true;
+  const r = await fetch(authorizeUrl({ clientId: own.clientId, redirect: "http://127.0.0.1:4000/x", state: "s", base: slack.base }), { redirect: "manual" }), error = new URL(r.headers.get("location")).searchParams.get("error");
+  assert.match(notInstalled(error, "Right Place"), /token of "Right Place"/);
+  assert.doesNotMatch(notInstalled("<b>x</b>"), /</);
 });
 
 test("a post is found by its task, news are said once, and cards of others are counted", async () => {
@@ -164,6 +209,7 @@ test("what was said while the computer was off is found, once, oldest first, and
   const second = slack.say(ann.who, room, `${me} status`, { at: now - 4 * hour });
   slack.say(ann.who, room, "a secret for people", { at: now - 3 * hour });
   slack.say({ id: ann.app.user }, room, `${me} stop`, { bot_id: ann.app.botId, at: now - 2 * hour });
+  slack.say(ann.who, room, `${me} take edited`, { at: now - hour, edited: { user: ann.who.id, ts: "9.000001" } }); // who knows what it said before
   const all = await ben.chat.missed({ room, threads: [old.ts, quiet.ts, "1.000001"] });
   assert.deepEqual(all.map((e) => [e.action, e.text, e.thread, e.bot]), [["take", "first1", old.ts, false], ["status", "", second.ts, false], ["stop", "", all[2].message, true]]);
   assert.ok(!slack.calls.some((c) => c.method === "conversations.replies" && c.args.ts === quiet.ts));

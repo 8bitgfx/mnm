@@ -68,11 +68,11 @@ export function toEvent(p) {
  * A message that mentions this bot by name, as the same words /mnm takes, or null for any other: what people say to each other is thrown away here, unread.
  * `at`: { room, thread, title } of where it is. `text`: all but the mention. `action` and `fields.text`: the first word, when it is one of ours, and the rest.
  * `role`: the role Discord made for the bot, which has the bot's name, so people pick it by mistake. That counts too (role: true on the event), but its text may be
- * empty: Discord promises the words only to a bot that is mentioned itself, and says nothing about its role.
+ * empty. An edited message is no order: who reads it can't know what it said before. Discord promises the words only to a bot that is mentioned itself, and says nothing about its role.
  */
 export function toMention(m, bot, server, at, role = null) {
   const call = new RegExp(`<@!?${bot}>${role ? `|<@&${role}>` : ""}`, "g"), text = String(m?.content ?? ""), byRole = !!role && !!m?.mention_roles?.includes(role);
-  if (!m?.author?.id || m.author.id === bot || ![0, 19].includes(m.type ?? 0) || !(byRole || m.mentions?.some((u) => u.id === bot)) || !(text.match(call) || (byRole && !text))) return null; // a reply mentions without saying so: that is no order
+  if (!m?.author?.id || m.author.id === bot || m.edited_timestamp || ![0, 19].includes(m.type ?? 0) || !(byRole || m.mentions?.some((u) => u.id === bot)) || !(text.match(call) || (byRole && !text))) return null; // a reply mentions without saying so: that is no order
   const said = text.replace(call, " ").trim(), [first = ""] = said.split(/\s+/), action = Object.hasOwn(WHAT, first.toLowerCase()) ? first.toLowerCase() : "";
   return {
     id: m.id, kind: "mention", chat: "discord", server, room: at.room, thread: at.thread, message: m.id, at: new Date(m.timestamp).toISOString(),
@@ -89,9 +89,11 @@ function buttons(list = []) {
   if (!all.size) return [];
   return [{ type: 1, components: [...all].slice(0, 5).map(([custom_id, b]) => ({ type: 2, style: { good: 3, bad: 4 }[b.style] ?? 2, label: oneLine(b.label, 80) || "…", custom_id })) }];
 }
+/** A nonce as 16 signs nobody sees, in the message itself. Discord forgets nonces within minutes, and a message found later has to say which one it is. */
+const marks = (nonce) => (nonce ? Array.from(crypto.createHash("sha256").update(nonce).digest().subarray(0, 4), (b) => [6, 4, 2, 0].map((s) => "\u200b\u200c\u2060\u2063"[(b >> s) & 3]).join("")).join("") : "");
 /** The text of a message. The state and whose MnM speaks are small print under it, and are never cut off. */
-function body(msg, { by, title = false } = {}) {
-  const small = [WORDS[msg.state], by && `${plain(by, 80)}'s MnM`].filter(Boolean).join(" · "), foot = small ? `\n-# ${small}` : "";
+function body(msg, { by, title = false, nonce } = {}) {
+  const small = [WORDS[msg.state], by && `${plain(by, 80)}'s MnM`].filter(Boolean).join(" · "), sign = marks(nonce), foot = small ? `\n-# ${sign}${small}` : sign;
   const text = [title && msg.title && `**${plain(msg.title, 200)}**`, String(msg.text ?? "").trim()].filter(Boolean).join("\n");
   return { content: `${cut(text, 2000 - foot.length)}${foot}`.trim() || "…", components: buttons(msg.buttons), allowed_mentions: { parse: [], replied_user: false } };
 }
@@ -115,7 +117,8 @@ export function replyBody(event, reply) {
 
 const slug = (s) => oneLine(s, 100).toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, "") || "mnm";
 const MARK = /(?<![\w.-])mnm:[\w.-]+/;
-const ARCHIVED = 50083; // Discord's number for "this thread is put away"
+// Discord's numbers: no such channel, no way into it, not allowed there, "this thread is put away", and locked.
+const NO_CHANNEL = 10003, NO_ACCESS = 50001, NO_PERMISSION = 50013, ARCHIVED = 50083, LOCKED = 160005;
 /** The smallest id a message of that time can have. */
 const idAt = (ms) => BigInt(Math.max(0, Math.floor(ms) - 1420070400000)) << 22n;
 const tagOf = (tags, state) => tags.find((t) => t.name.trim().toLowerCase() === WORDS[state]?.toLowerCase())?.id;
@@ -193,6 +196,7 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
     if (at === 40060) return oops("gone", "That click was answered already.", more);
     if (secret && (status === 401 || status === 404)) return oops("gone", "That click is too old to answer.", more);
     if (at === 50005) return oops("refused", "Another bot wrote that message, so only that bot can change it.", more);
+    if (at === LOCKED) return oops("refused", `That post is locked, and MnM's bot may only write there with "Manage Threads".`, more);
     if (at === 160006) return oops("refused", "This server has as many open threads as Discord allows. Close some, then try again.", more);
     if (status === 404) return oops("gone", "That place or message isn't in Discord any more.", more);
     if (status === 403) return at && at !== 40333 ? oops("refused", `Discord doesn't allow that. MnM's bot needs these permissions there: ${Object.keys(PERMISSIONS).join(", ")}.`, more) : oops("down", "Discord's front door turned MnM away for now.", more);
@@ -203,6 +207,18 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
     return oops("bad", `Discord didn't take it: ${cut(why, 200)}`, more);
   }
 
+  /** Whether a forum is there. False only when Discord says that it doesn't exist; not seeing it, or not reaching Discord, throws. */
+  async function roomThere(room) {
+    try { await call("GET", `/channels/${id(room)}`); return true; } catch (e) { if (e.at === NO_CHANNEL) return false; throw e; }
+  }
+  /** Marks an error `room: true` when the trouble is the forum and not one post in it: the forum was deleted, or the bot isn't let in. `direct`: the call was about the forum itself. */
+  async function inRoom(room, direct, f) {
+    try { return await f(); } catch (e) {
+      if (e.code === "refused" && [NO_ACCESS, NO_PERMISSION].includes(e.at)) e.room = true;
+      else if (e.code === "gone" && (direct || await roomThere(room).catch(() => true) === false)) e.room = true;
+      throw e;
+    }
+  }
   const link = (server, room) => `https://discord.com/channels/${server}/${room}`;
   const tagsOf = async (room, fresh) => { if (fresh || !rooms.has(room)) rooms.set(room, (await call("GET", `/channels/${room}`)).available_tags ?? []); return rooms.get(room); };
   const myself = async () => (self ??= await call("GET", "/users/@me"));
@@ -241,7 +257,7 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
   }
 
   /** A post is a thread, and its first message has the thread's own id. */
-  async function post(room, msg, { by } = {}) {
+  const post = (room, msg, { by } = {}) => inRoom(room, true, async () => {
     room = id(room);
     const send = async (tags) => {
       const tag = tagOf(tags, msg.state);
@@ -250,7 +266,7 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
     let t;
     try { t = await send(await tagsOf(room)); } catch (e) { if (e.code !== "bad") throw e; t = await send(await tagsOf(room, true)); } // somebody changed the tags meanwhile
     return { chat: "discord", server: t.guild_id, room, thread: t.id, message: t.message?.id ?? t.id };
-  }
+  });
 
   /** Does it again once when another bot put the post away in between. */
   const twice = async (f) => { try { return await f(); } catch (e) { if (e.at !== ARCHIVED) throw e; return f(); } };
@@ -273,7 +289,7 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
   }
   const putAway = (at) => call("PATCH", at, { archived: true });
 
-  const edit = (ref, msg, { by } = {}) => twice(async () => {
+  const edit = (ref, msg, { by } = {}) => inRoom(ref.room, false, () => twice(async () => {
     const t = await mark(ref, msg.state);
     await call("PATCH", `${t.at}/messages/${id(ref.message)}`, body(msg, { by }));
     // The name has a limit of its own that can last ten minutes. It is worth less than the rest.
@@ -281,28 +297,39 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
     if (name && ref.message === ref.thread && name !== t.name) await call("PATCH", t.at, { name }).catch(() => {});
     if (msg.state ? over(msg.state) : t.away) await putAway(t.at);
     return ref;
-  });
+  }));
   /** Only the state, on a post of whichever bot. */
-  const tag = (ref, state) => twice(async () => { const t = await mark(ref, state); if (over(state)) await putAway(t.at); });
+  const tag = (ref, state) => inRoom(ref.room, false, () => twice(async () => { const t = await mark(ref, state); if (over(state)) await putAway(t.at); }));
 
-  const send = (thread, data) => call("POST", `/channels/${id(thread)}/messages`, { ...data, enforce_nonce: true }, { again: true }); // the same nonce again gives the same message, so nothing is said twice
+  /** Our own message with this nonce, when it is among the last 500 of the thread. */
+  async function sent(thread, nonce) {
+    const me = (await myself()).id, sign = marks(nonce);
+    for (let page = 0, before = ""; page < 5; page++) {
+      const got = await call("GET", `/channels/${id(thread)}/messages?limit=100${before && `&before=${before}`}`), m = got.find((x) => x.author?.id === me && x.content?.includes(sign));
+      if (m || got.length < 100) return m ?? null;
+      before = got.at(-1).id;
+    }
+    return null;
+  }
+  // The same nonce gives the same message for a few minutes. For after that, such as a restart, the thread is looked through first.
+  const send = async (thread, data, known) => (known && await sent(thread, data.nonce)) || call("POST", `/channels/${id(thread)}/messages`, { ...data, enforce_nonce: true }, { again: true });
   /**
-   * A message in the thread. Discord takes a post that was put away out again for it, so it is put back. `nonce`: the same one within a few minutes gives the same message.
+   * A message in the thread. Discord takes a post that was put away out again for it, so it is put back. `nonce`: what was said with the same one isn't said again, however long ago.
    * One with buttons is silent, and that is also how cards() knows it: what is in the message of another bot is hidden from us, its flags aren't.
    */
-  async function say(ref, msg, { by, nonce = crypto.randomBytes(12).toString("hex") } = {}) {
-    if (!/^[A-Za-z0-9]{1,25}$/.test(nonce)) throw oops("bad", "A nonce is 1 to 25 letters and digits.");
+  const say = (ref, msg, { by, nonce } = {}) => inRoom(ref.room, false, async () => {
+    if (nonce !== undefined && !/^[A-Za-z0-9]{1,25}$/.test(nonce)) throw oops("bad", "A nonce is 1 to 25 letters and digits.");
     const at = `/channels/${id(ref.thread)}`, away = over(msg.state) || !!(await call("GET", at)).thread_metadata?.archived;
-    const m = await send(ref.thread, { ...body(msg, { by, title: true }), flags: NO_PREVIEWS | (msg.buttons?.length ? SILENT : 0), nonce });
+    const m = await send(ref.thread, { ...body(msg, { by, title: true, nonce }), flags: NO_PREVIEWS | (msg.buttons?.length ? SILENT : 0), nonce: nonce ?? crypto.randomBytes(12).toString("hex") }, !!nonce);
     if (away) await putAway(at);
     return { chat: "discord", server: ref.server, room: ref.room, thread: ref.thread, message: m.id };
-  }
+  });
   /** Takes one of our own messages away. Fine when it is gone already. */
-  const remove = async (ref) => { await call("DELETE", `/channels/${id(ref.thread)}/messages/${id(ref.message)}`).catch(gone); };
+  const remove = (ref) => inRoom(ref.room, false, async () => { await call("DELETE", `/channels/${id(ref.thread)}/messages/${id(ref.message)}`).catch(gone); });
 
   const active = async (server, room) => (await call("GET", `/guilds/${id(server)}/threads/active`)).threads.filter((t) => t.parent_id === room);
   /** The post whose title ends in "(taskId)", also when it was put away, or null. The oldest one when there are several, so that everybody means the same. A person's post is none. */
-  async function find(server, room, task) {
+  const find = (server, room, task) => inRoom(room, true, async () => {
     const all = await active(server, id(room));
     for (let before = "", page = 0; page < 5; page++) {
       const old = await call("GET", `/channels/${room}/threads/archived/public?limit=100${before && `&before=${encodeURIComponent(before)}`}`);
@@ -315,12 +342,12 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
       if (m?.author?.bot) return { chat: "discord", server, room, thread: t.id, message: m.id };
     }
     return null;
-  }
+  });
   /** How many other bots have a message with buttons under the post. */
-  async function cards(ref) {
+  const cards = (ref) => inRoom(ref.room, false, async () => {
     const me = (await myself()).id, list = await call("GET", `/channels/${id(ref.thread)}/messages?limit=100`);
     return new Set(list.filter((m) => m.id !== ref.thread && m.author?.bot && m.author.id !== me && (m.flags ?? 0) & SILENT).map((m) => m.author.id)).size;
-  }
+  });
 
   /** Where a channel or thread is. Remembered: a thread doesn't move. */
   async function placeOf(channel) {
@@ -344,7 +371,7 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
    * What mentioned the bot in the room's posts while it was away, oldest first, a day back at most. `after`: a message's id, or a time (ISO or ms).
    * `threads`: these posts (ids) and no others; without it, every post that isn't put away.
    */
-  async function missed(server, { room, threads, after } = {}) {
+  const missed = (server, { room, threads, after } = {}) => inRoom(room, false, async () => {
     const day = idAt(Date.now() - DAY), from = after == null || after === "" ? day : /^\d{15,20}$/.test(after) ? BigInt(after) : idAt(Date.parse(after) || Number(after) || 0), since = from > day ? from : day, out = [];
     const list = threads ?? (await active(server, id(room))).filter((t) => t.last_message_id == null || BigInt(t.last_message_id) > since).map((t) => t.id);
     for (const t of list) {
@@ -356,12 +383,12 @@ export function api({ token = "", fetch = (...a) => globalThis.fetch(...a), base
       }
     }
     return out.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
-  }
+  });
 
   const hidden = (event) => { const r = event?.raw; if (!/^\d{1,20}$/.test(r?.id) || !/^\d{1,20}$/.test(r?.app) || !/^[\w.=-]+$/.test(r?.token)) throw oops("gone", "That click can't be answered any more."); return r; };
-  const answer = async (event, msg, kind) => { await send(event.raw?.channel ?? event.thread, { ...body(msg, { title: true }), flags: NO_PREVIEWS, message_reference: { message_id: id(event.message), fail_if_not_exists: false }, nonce: `${kind}${event.id}` }); };
+  const answer = async (event, msg, kind) => { const nonce = `${kind}${event.id}`; await send(event.raw?.channel ?? event.thread, { ...body(msg, { title: true, nonce }), flags: NO_PREVIEWS, message_reference: { message_id: id(event.message), fail_if_not_exists: false }, nonce }, true); };
   return {
-    makeRoom, post, edit, say, remove, tag, find, cards, missed, mention,
+    makeRoom, roomThere, post, edit, say, remove, tag, find, cards, missed, mention,
     /** The first answer to an event. A click has to have it within 3 seconds. A mention gets a normal reply in its thread, so "working on it" is nothing there. */
     async respond(event, reply) {
       if (event.kind === "mention") { if (reply?.form) throw oops("bad", "A form only opens from a button or a command."); return reply?.text ? answer(event, reply, "r") : undefined; }

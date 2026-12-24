@@ -63,7 +63,7 @@ import { sketch } from "./mnm/run/sketch.mjs";
 import { expected, notComing } from "./mnm/agents/team.mjs";
 import { git } from "./mnm/basics/shell.mjs";
 import { t3Async } from "./mnm/basics/t3.mjs";
-import { OWN_WORDS, told, YOU_DECIDE } from "./mnm/contact/talk.mjs";
+import { outside, OWN_WORDS, told, YOU_DECIDE } from "./mnm/contact/talk.mjs";
 import { wrote } from "./mnm/memory/thread.mjs";
 import { ready } from "./mnm/computer/tools.mjs";
 import { WORKMAXXING, WORKMAXXING_QUESTION } from "./mnm/agents/workmaxxing.mjs";
@@ -290,18 +290,18 @@ const swarm = Effect.fn(function* (payload, run) {
     if (!m) return { m: null, label, thread: null, value: null, reason: `No ${role} model available`, anew: "" };
     const judging = o.book === "judge";
     const as = label === "Questioner" ? "question" : judging || JUDGES.includes(label) ? "judge" : "work";
-    const { heard, titles } = yield* code(`told ${name}`, async () => {
+    const { heard, others, titles } = yield* code(`told ${name}`, async () => {
       if (o.after?.thread) log({ type: "thinking", who: label, model: m.id, step: name, thread: o.after.thread.threadId, plain: `The ${label} looks again.` });
-      const heard = told(id, label, judging || JUDGES.includes(label));
+      const heard = told(id, label, judging || JUDGES.includes(label)), others = outside(id);
       // Whoever only takes a quick look, or goes on in their own thread, has no use for a shelf.
-      if (o.after || as === "question") return { heard, titles: [] };
-      return { heard, titles: await welcome(name, { who: label, as: as === "judge" ? "judge" : "plan", had: o.bare ? [] : start.had[o.book ?? "plan"], text: o.need === "quick" || o.bare ? "" : goal }) };
+      if (o.after || as === "question") return { heard, others, titles: [] };
+      return { heard, others, titles: await welcome(name, { who: label, as: as === "judge" ? "judge" : "plan", had: o.bare ? [] : start.had[o.book ?? "plan"], text: o.need === "quick" || o.bare ? "" : goal }) };
     });
     const first = o.after ? "" : o.bare ? part(label) + B.rules(start.rules, as) + (yield* code(`project ${name}`, async () => cardsFor(root, await R.blobs(main.dir), brief))) : o.need === "quick" ? part(label) + B.rules(start.rules, as) + B.background(start.notes ?? payload.notes, { most: B.QUICK_NOTES, file: payload.notesFile }) : standing(as, name, label) + (as === "work" ? yield* code(`project ${name}`, async () => forPlan(root, await R.blobs(main.dir), goal) + subjects(root)) : "") + B.notebook(start.book[o.book ?? "plan"]) + B.shelf(titles) + (judging || label.endsWith(" manager") ? "" : B.caller(payload.from) + B.background(start.notes ?? payload.notes, { file: payload.notesFile }));
     const limit = o.timeout ?? "30 minutes"; // a safety net. Nobody is told, because a limit invites them to fill it
     // Plan mode's briefs are put together in decide.mjs. A build adds this to its own.
     const council = config.mode !== "plan" || o.after ? "" : name === "look up" ? B.lookAsThey(calls) : name === "lead" ? lens("", "", calls.methods) + B.callsFor(calls) : name === "check" ? lens("", "", calls.methods) + lookAs(calls) : "";
-    const text = brief + council + first + B.told(heard);
+    const text = brief + council + first + B.told(heard) + B.outside(others);
     const anew = o.after ? B.takeOver(o.after.anew, o.after.value, text) : text; // for a model that has to take over
     let r = yield* turnOf(name, m, {
       brief: text, returns, timeout: limit,
@@ -676,14 +676,14 @@ const swarm = Effect.fn(function* (payload, run) {
       const why = round ? `The first try failed, so a stronger model took over. ${m.why}` : m.why;
       let event = { type: "job", job: name, lane, label, model: m.id, difficulty: level, why: expert ? `${why} Works as a specialist for ${expert.id}.` : why, ...(expert && { as: expert.id }), ...(m.speed && { speed: m.speed }) };
       // Messages are read here, inside a step, so a replay sees the same ones.
-      const { t0, news, heard, book, near, cmds, titles, trips, cards, preloaded, minutes, place, learnt, now } = yield* code(`clock ${name} ${round}`, async () => {
+      const { t0, news, heard, outsiders, book, near, cmds, titles, trips, cards, preloaded, minutes, place, learnt, now } = yield* code(`clock ${name} ${round}`, async () => {
         log({ ...event, step: `${name} ${round}`, state: "working", text: "", plain: `Working on: ${label}.` });
         const known = N.recalled(root, { as: "build", text: label, files, blobs: await R.blobs(target.dir), size: 900 }), book = known.map((x) => x.line).join("\n");
         const near = await similar(target.dir, `${label} ${brief.split("\n\n# ")[0]}`).catch(() => []);
         recalled(label, book, near);
         const titles = await welcome(`${name} ${round}`, { who: label, as: "build", had: known.map((x) => x.id), text: `${label}. ${brief.split("\n\n# ")[0]}`, files, skip: near.map((l) => l.split(":")[0]), cwd: target.dir });
         return {
-          t0: Date.now(), minutes: tuned(root).minutes, place: await around(`${label}\n${brief.split("\n\n# ")[0]}\n${files.join(" ")}`, target.dir, { config, uses: calls.uses }), now: A.toldTo(id, name), news: board(id, lane), heard: told(id, label), book, near, cmds: detect(target.dir).checks, titles, trips: tripped(root, id, { label }),
+          t0: Date.now(), minutes: tuned(root).minutes, place: await around(`${label}\n${brief.split("\n\n# ")[0]}\n${files.join(" ")}`, target.dir, { config, uses: calls.uses }), now: A.toldTo(id, name), news: board(id, lane), heard: told(id, label), outsiders: outside(id), book, near, cmds: detect(target.dir).checks, titles, trips: tripped(root, id, { label }),
           cards: cardsFor(root, await R.blobs(target.dir), brief.split("\n\n# ")[0], files),
           learnt: await extraFor(() => lessons(root, { text: `${label}\n${brief.split("\n\n# ")[0]}`, files })),
           preloaded: round === 0 ? loadTargets(target.dir, files) : [],
@@ -691,7 +691,7 @@ const swarm = Effect.fn(function* (payload, run) {
       });
       const before = round && problem ? (base ? B.begun(problem + others) : B.failed(problem + others)) : "", start_ = base || target.branch;
       // Whoever takes over after a failure gets the whole contract: what was left out may have been what was missing.
-      const full = (round ? wide : brief) + B.targetFiles(preloaded) + B.gate(cmds) + B.exists(near) + standing("work", `${name} ${round}`, "Worker") + cards + B.notebook(book) + learnt + B.shelf(titles) + B.news([...news, ...trips]) + B.told(heard) + B.changedMeanwhile(now) + before + asOne(expert) + place + B.timeBox(minutes);
+      const full = (round ? wide : brief) + B.targetFiles(preloaded) + B.gate(cmds) + B.exists(near) + standing("work", `${name} ${round}`, "Worker") + cards + B.notebook(book) + learnt + B.shelf(titles) + B.news([...news, ...trips]) + B.told(heard) + B.outside(outsiders) + B.changedMeanwhile(now) + before + asOne(expert) + place + B.timeBox(minutes);
       const see = (anew) => ({
         role: usedRole, label, anew, from: start_, pick: { difficulty: level, need: route.need, weigh: needs, full: route.full },
         mark: (by, step, thread, plain) => log({ ...event, model: by.id, step, thread, state: "working", text: "", plain: `${label}: ${plain}` }),
@@ -1144,7 +1144,7 @@ const swarm = Effect.fn(function* (payload, run) {
     // What was said since the plan was made wins over the plan, also for the tests.
     const heard = yield* code("told breaker", async () => { await welcome("breaker", { who, as: "judge", had: start.had.judge }); return told(id, who, true); });
     testsKnow = heard;
-    const brief = B.breaker({ goal, contract, acceptance, checks: start.checks, slow: yield* code("slow tests", async () => slowTests(root)) }) + lens("tests", `${goal}\n${contract}`, calls.methods) + lookAs({ text: `${goal}\n${contract}`, ...calls }) + standing("judge", "breaker", who) + (yield* code("project breaker", async () => cardsFor(root, await R.blobs(main.dir), contract))) + B.notebook(start.book.judge) + B.told(heard);
+    const brief = B.breaker({ goal, contract, acceptance, checks: start.checks, slow: yield* code("slow tests", async () => slowTests(root)) }) + lens("tests", `${goal}\n${contract}`, calls.methods) + lookAs({ text: `${goal}\n${contract}`, ...calls }) + standing("judge", "breaker", who) + (yield* code("project breaker", async () => cardsFor(root, await R.blobs(main.dir), contract))) + B.notebook(start.book.judge) + B.told(heard) + B.outside(yield* code("others breaker", async () => outside(id)));
     const see = alone("reviewer", who, how, { from });
     let r = yield* turnOf("breaker", m, {
       project: home, model: m.model, title: who, returns: Shape.Evil, timeout: "45 minutes", brief, workspace: copyOf(from),

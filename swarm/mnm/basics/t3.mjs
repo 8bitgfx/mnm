@@ -24,12 +24,12 @@ export function t3(args) {
   return execFileSync(l.exe, l.args, { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: l.env });
 }
 
-/** `input`: what goes in where an argument is "-", for text that is too long for a command line. */
+/** An error is `late` when T3 Code was cut off after `timeout`: then it may have done what it was asked. `input`: what goes in where an argument is "-", for text that is too long for a command line. */
 export function t3Async(args, { timeout = 60000, input } = {}) {
   const l = launch(args);
   return new Promise((resolve, reject) => {
     const p = execFile(l.exe, l.args, { encoding: "utf8", windowsHide: true, timeout, maxBuffer: 1 << 26, env: l.env }, (e, stdout, stderr) =>
-      e ? reject(new Error((stderr || e.message).trim())) : resolve(stdout));
+      e ? reject(Object.assign(new Error((stderr || e.message).trim()), { late: !!e.killed })) : resolve(stdout));
     if (input !== undefined) { p.stdin.on("error", () => {}); p.stdin.end(input); }
   });
 }

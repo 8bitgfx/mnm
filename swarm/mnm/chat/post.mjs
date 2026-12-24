@@ -122,8 +122,8 @@ export const lateNews = (t, clean = (s) => s) => said(`Nothing was heard from ${
 export const checkNews = (t, c, clean = (s) => s) => said(`${plain(clean(t.by.name), 40)}'s MnM checked the work of ${plain(clean(t.result.by.name), 40)}'s MnM. ${c.ok ? "It passed." : "It did not pass."}`);
 
 /** All tasks that aren't over, one line each. `rows`: [{ task, waits }]. */
-export function board(rows, clean = (s) => s) {
-  if (!rows.length) return "No task is open. Make one with /mnm task.";
+export function board(rows, clean = (s) => s, command = "/mnm") {
+  if (!rows.length) return `No task is open. Make one with ${command} task.`;
   const lines = [], state = { open: "free", taken: "being worked on", handed: "finished, waits for approval" };
   let size = 80;
   for (const { task: t, waits, ranOut: late } of rows) {
@@ -131,16 +131,17 @@ export function board(rows, clean = (s) => s) {
     if (size + l.length + 1 > MOST) break;
     size += l.length + 1; lines.push(l);
   }
-  return `${lines.join("\n")}${rows.length > lines.length ? `\nand ${rows.length - lines.length} more` : ""}\nMore about one: /mnm status <its code>`;
+  return `${lines.join("\n")}${rows.length > lines.length ? `\nand ${rows.length - lines.length} more` : ""}\nMore about one: ${command} status <its code>`;
 }
 
-export const HELP = `What you can do with /mnm:
+/** `command`: what this chat calls it. */
+export const HELP = (command) => `What you can do with ${command}:
 tasks: every open task
 task <title>: post a new one
 status <code>: more about one task
 take, stop, ask, answer, approve <code>: do that with a task
 The code is at the end of each task's title. In a task's own thread you can leave it out.
-A message that names this bot does the same, also while its computer is off: it is done when that is back.
+In a task's thread a message that names this bot does the same, also while its computer is off: it is done when that is back, within a day.
 MnM reads no other messages.`;
 
 // ---- forms

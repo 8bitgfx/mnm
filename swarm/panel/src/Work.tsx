@@ -25,7 +25,7 @@ export function Work({ onChooseProject }: { onChooseProject: () => void }) {
 function Card({ project, onChooseProject }: { project: string | null; onChooseProject: () => void }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const [all, setAll] = useState<Chats | null>(null);
-  const [asks, setAsks] = useState<string | null>(null);
+  const [asks, setAsks] = useState<{ chat: string; project: string; place: string } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const look = () => api.chats(base, project).then(setAll, () => {});
@@ -48,26 +48,36 @@ function Card({ project, onChooseProject }: { project: string | null; onChoosePr
     await look();
     setBusy(false);
   };
-  const connect = (chat: string, more?: { key?: string; server?: string; me?: string }) =>
+  const connect = (chat: string, more?: { key?: string; server?: string; me?: string }, root = project) =>
     attempt(async () => {
-      if (!project) return onChooseProject();
-      const { need } = await api.connectChat(base, chat, project, more);
-      setAsks(need ? chat : null);
+      if (!root) return onChooseProject();
+      const { need, place } = await api.connectChat(base, chat, root, more);
+      setAsks(need ? { chat, project: root, place: place ?? "" } : null);
     });
+  const asked = (chat: string) => {
+    const kind = asks?.chat === chat ? all.chats.find((c) => c.chat === chat) : null;
+    return asks && kind ? <Key kind={kind} place={asks.place} busy={busy} onKey={(key) => connect(chat, { key }, asks.project)} /> : null;
+  };
   return (
     <>
       <Group name="Work with others" info={WORK_INFO} />
       <div className="m-list">
         {all.bots.map((b) => (
-          <Bot key={b.id} bot={b} busy={busy} onOff={() => attempt(() => api.chatOff(base, b.id))} />
+          <Fragment key={b.id}>
+            <Bot bot={b} busy={busy} onAgain={() => void connect(b.chat, {}, all.here === b.id ? project : (b.projects[0]?.project ?? project))} onOff={() => void attempt(() => api.chatOff(base, b.id))} />
+            {b.state === "refused" ? asked(b.chat) : null}
+          </Fragment>
         ))}
         {all.setups.map((s) => (
-          <Waits key={s.chat} setup={s} busy={busy} onServer={(server) => void connect(s.chat, { server })} onToken={(key, me) => void connect(s.chat, { key, me })} onOff={() => void attempt(() => api.chatOff(base, s.chat))} />
+          <Fragment key={s.chat}>
+          <Waits setup={s} busy={busy} onServer={(server) => void connect(s.chat, { server }, s.project)} onToken={(key, me) => void connect(s.chat, { key, me }, s.project)} onAgain={() => void connect(s.chat, {}, s.project)} onOff={() => void attempt(() => api.chatCancel(base, s.chat))} />
+            {asked(s.chat)}
+          </Fragment>
         ))}
         {all.here
           ? null
           : all.chats
-              .filter((c) => !all.setups.some((s) => s.chat === c.chat))
+              .filter((c) => !all.setups.some((s) => s.chat === c.chat) && !all.bots.some((b) => b.chat === c.chat && b.state === "refused"))
               .map((c) => (
                 <Fragment key={c.chat}>
                   <div className="m-row">
@@ -75,13 +85,13 @@ function Card({ project, onChooseProject }: { project: string | null; onChoosePr
                       {c.name}
                       <small>{project ? `Share the tasks of ${folderName(project)} there` : "Choose a project first"}</small>
                     </span>
-                    {asks === c.chat ? null : (
+                    {asks?.chat === c.chat ? null : (
                       <button type="button" className="m-done" disabled={busy} onClick={() => void connect(c.chat)}>
                         {project ? "Connect" : "Choose"}
                       </button>
                     )}
                   </div>
-                  {asks === c.chat ? <Key kind={c} busy={busy} onKey={(key) => connect(c.chat, { key })} /> : null}
+                  {asked(c.chat)}
                 </Fragment>
               ))}
       </div>
@@ -99,7 +109,7 @@ function Card({ project, onChooseProject }: { project: string | null; onChoosePr
   );
 }
 
-function Bot({ bot, busy, onOff }: { bot: ChatBot; busy: boolean; onOff: () => void }) {
+function Bot({ bot, busy, onAgain, onOff }: { bot: ChatBot; busy: boolean; onAgain: () => void; onOff: () => void }) {
   return (
     <div className="m-row">
       <span className="grow">
@@ -119,9 +129,22 @@ function Bot({ bot, busy, onOff }: { bot: ChatBot; busy: boolean; onOff: () => v
             </span>
           ))}
         </small>
+        {bot.guessed ? <small>Connected for {bot.me.id}, who clicked Allow. Not you? Disconnect.</small> : null}
         {bot.why ? <small style={{ color: "var(--m-fail)" }}>{bot.why}</small> : null}
         {bot.projects.map((p) => (p.note ? <small key={p.project}>{p.note}</small> : null))}
+        {bot.projects.map((p) =>
+          p.trouble ? (
+            <small key={p.project} style={{ color: "var(--m-fail)" }}>
+              {folderName(p.project)}: {p.trouble}
+            </small>
+          ) : null,
+        )}
       </span>
+      {bot.state === "refused" ? (
+        <button type="button" className="m-done" disabled={busy} onClick={onAgain}>
+          Connect again
+        </button>
+      ) : null}
       <button type="button" className="m-done" disabled={busy} onClick={onOff}>
         Disconnect
       </button>
@@ -130,7 +153,7 @@ function Bot({ bot, busy, onOff }: { bot: ChatBot; busy: boolean; onOff: () => v
 }
 
 /** A connection that waits for a person: here, or whoever runs the server. MnM goes on by itself, also when this is closed. */
-function Waits({ setup, busy, onServer, onToken, onOff }: { setup: ChatSetup; busy: boolean; onServer: (id: string) => void; onToken: (key: string, me: string) => void; onOff: () => void }) {
+function Waits({ setup, busy, onServer, onToken, onAgain, onOff }: { setup: ChatSetup; busy: boolean; onServer: (id: string) => void; onToken: (key: string, me: string) => void; onAgain: () => void; onOff: () => void }) {
   return (
     <div className="m-row">
       <span className="grow">
@@ -152,7 +175,7 @@ function Waits({ setup, busy, onServer, onToken, onOff }: { setup: ChatSetup; bu
             . If an admin has to agree first, open this link again after that.
           </small>
         ) : null}
-        {setup.byHand ? <ByHand page={setup.byHand} start={!setup.url} busy={busy} onToken={onToken} /> : null}
+        {setup.byHand && !setup.refused ? <ByHand page={setup.byHand} start={!setup.url} busy={busy} onToken={onToken} /> : null}
         {setup.step === "room" && !setup.error ? <small>Making the place for the tasks…</small> : null}
         {setup.step === "choose" ? (
           <>
@@ -168,6 +191,11 @@ function Waits({ setup, busy, onServer, onToken, onOff }: { setup: ChatSetup; bu
           <small role="alert" style={{ color: "var(--m-fail)" }}>
             {setup.error}
           </small>
+        ) : null}
+        {setup.refused ? (
+          <button type="button" className="m-done" disabled={busy} onClick={onAgain}>
+            Start again
+          </button>
         ) : null}
       </span>
       <button type="button" className="m-done" disabled={busy} onClick={onOff}>
@@ -215,7 +243,7 @@ function ByHand({ page, start, busy, onToken }: { page: string; start: boolean; 
   );
 }
 
-function Key({ kind, busy, onKey }: { kind: ChatKind; busy: boolean; onKey: (key: string) => Promise<void> }) {
+function Key({ kind, place, busy, onKey }: { kind: ChatKind; place: string; busy: boolean; onKey: (key: string) => Promise<void> }) {
   const [key, setKey] = useState("");
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -234,6 +262,7 @@ function Key({ kind, busy, onKey }: { kind: ChatKind; busy: boolean; onKey: (key
           </a>
           .
         </small>
+        {place ? <small>This project's tasks are in {place}, so your bot has to go there.</small> : null}
         {kind.steps.map((s, i) => (
           <small key={s}>
             {i + 1}. {s}

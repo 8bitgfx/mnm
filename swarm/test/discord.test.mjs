@@ -112,6 +112,41 @@ test("the same nonce says it once", async () => {
   await assert.rejects(rest.say(ref, { text: "x" }, { nonce: "no way!" }), code("bad"));
 });
 
+test("what was said is not said again, also when Discord has forgotten the nonce", async () => {
+  const { d, server, app, rest } = await world(), ben = d.app({ name: "Ben" }); d.join(ben, server);
+  const { room } = await rest.makeRoom(server, { name: "p" }), ref = await rest.post(room, task());
+  d.nonces = 0;
+  const a = await rest.say(ref, { text: "Ann took this." }, { nonce: "n1", by: "Ann" });
+  for (let i = 0; i < 120; i++) d.write(ref.thread, `talk ${i}`);
+  const fresh = api({ token: app.token, base: d.base }); // after a restart
+  assert.equal((await fresh.say(ref, { text: "Ann took this." }, { nonce: "n1", by: "Ann" })).message, a.message);
+  assert.notEqual((await fresh.say(ref, { text: "Ann took this." }, { nonce: "n2", by: "Ann" })).message, a.message, "the same words about something else");
+  assert.notEqual((await api({ token: ben.token, base: d.base }).say(ref, { text: "x" }, { nonce: "n1" })).message, a.message);
+  assert.equal(d.messages(ref.thread).length, 124);
+  const long = await rest.say(ref, { text: "x".repeat(3000) }, { nonce: "n3", by: "Ann" });
+  assert.equal(d.messages(ref.thread).find((m) => m.id === long.message).content.length, 2000);
+  const m = d.write(ref.thread, `${d.at(app)} status`), e = (await rest.missed(server, { room })).find((x) => x.id === m.id), n = d.messages(ref.thread).length;
+  await rest.finish(e, { text: "ok" }); await fresh.finish(e, { text: "ok" });
+  assert.equal(d.messages(ref.thread).length, n + 1);
+});
+
+test("a forum that is gone or closed is told apart from one post that is", async () => {
+  const { d, server, app, rest } = await world(), { room } = await rest.makeRoom(server, { name: "p" }), ref = await rest.post(room, task()), two = await rest.post(room, task());
+  const room_ = (yes, c) => (e) => { assert.deepEqual([e.code, !!e.room], [c, yes], e.stack); return true; };
+  assert.equal(await rest.roomThere(room), true);
+  d.drop(two.thread); await assert.rejects(rest.edit(two, task()), room_(false, "gone")); await assert.rejects(rest.say(two, { text: "x" }), room_(false, "gone"));
+  const ben = d.app({ name: "Ben" }); d.join(ben, server);
+  await assert.rejects(api({ token: ben.token, base: d.base }).edit(ref, task()), room_(false, "refused"));
+  d.join(app, server, 0n);
+  for (const f of [() => rest.post(room, task()), () => rest.edit(ref, task()), () => rest.say(ref, { text: "x" }), () => rest.find(server, room, "abc234")]) await assert.rejects(f(), room_(true, "refused"));
+  await assert.rejects(rest.roomThere(room), code("refused"));
+  d.join(app, server); d.fail(/GET .*channels/, 502, 9);
+  await assert.rejects(rest.roomThere(room), code("down")); d.failures.length = 0;
+  d.drop(room);
+  assert.equal(await rest.roomThere(room), false);
+  for (const f of [() => rest.post(room, task()), () => rest.edit(ref, task()), () => rest.tag(ref, "taken"), () => rest.say(ref, { text: "x" }), () => rest.cards(ref), () => rest.find(server, room, "abc234")]) await assert.rejects(f(), room_(true, "gone"));
+});
+
 test("limits: waits when told, never runs into one it was warned of, and gives up when it takes too long", async () => {
   const { d, server, app, rest } = await world(), { room } = await rest.makeRoom(server, { name: "p" }), ref = await rest.post(room, task());
   d.limit(/POST .*messages$/, { times: 2, window: 60 });
@@ -223,6 +258,27 @@ test("what was said while the computer was off is found, a day back, oldest firs
   assert.deepEqual((await rest.missed(server, { room, after: mid.id })).map((e) => e.text), ["take"]);
   assert.deepEqual((await rest.missed(server, { room, after: new Date(at(2.5)).toISOString() })).map((e) => e.text), ["stop", "take"]);
   assert.deepEqual((await rest.missed(server, { room, threads: [two.thread, "123"] })).map((e) => e.text), ["stop"]);
+});
+
+test("a message that was edited is no order", async () => {
+  const { d, server, app, rest } = await world(), { room } = await rest.makeRoom(server, { name: "p" }), ref = await rest.post(room, task());
+  d.write(ref.thread, `${d.at(app)} stop`, { edited_timestamp: new Date().toISOString() }); d.write(ref.thread, `${d.at(app)} status`);
+  assert.deepEqual((await rest.missed(server, { room })).map((e) => e.text), ["status"]);
+});
+
+test("a mention that can't be looked up is tried again, and then the bot is told to catch up", async () => {
+  const { d, server, app, rest } = await world(), { room } = await rest.makeRoom(server, { name: "p" }), ref = await rest.post(room, task()), two = await rest.post(room, task()), again = [], events = [];
+  let up = false;
+  const bot = discordBot({ token: app.token, server, base: d.base, pause });
+  ends.push(bot.connect({ event: (e) => { events.push(e); }, state: (s) => { up = s === "up"; }, again: (x) => again.push(x) }));
+  await until(() => up);
+  const where = new RegExp(`GET /channels/(${ref.thread}|${two.thread})$`);
+  d.fail(where, 502, 3); d.write(ref.thread, `${d.at(app)} status`);
+  await until(() => events.length === 1); assert.equal(again.length, 0);
+  d.fail(where, 502, 9); const m = d.write(two.thread, `${d.at(app)} stop`);
+  await until(() => again.length); assert.deepEqual(again, [{ id: m.id, thread: two.thread }]);
+  d.failures.length = 0;
+  assert.ok((await bot.missed({ room })).some((e) => e.id === m.id)); assert.equal(up, true);
 });
 
 test("a line that breaks is taken up again, and a click from in between arrives once", async () => {

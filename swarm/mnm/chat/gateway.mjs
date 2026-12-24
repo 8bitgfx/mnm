@@ -16,7 +16,9 @@ const LEFT = 20; // new sessions a day that stay untouched: a bot that uses up a
 export function discordBot({ token, server, me = null, base, gatewayUrl, fetch, most, pause, Socket }) {
   const rest = api({ token, base, fetch, most, pause: pause?.first }), by = { by: me?.name };
 
-  function connect({ event, state }) {
+  /** `again({ id, thread })`: a message that mentions the bot couldn't be looked at, though the line stayed up. missed() finds it. */
+  function connect({ event, state, again }) {
+    let ended = false;
     let session = null, seq = null, beat, heard = true, fails = 0, registered = false;
     const seen = new Set(), stop = () => { clearTimeout(beat); clearInterval(beat); };
     const beats = () => { heard = false; line.send({ op: 1, d: seq }); };
@@ -41,7 +43,16 @@ export function discordBot({ token, server, me = null, base, gatewayUrl, fetch, 
         if (!registered) { registered = true; rest.register(d.application.id).catch(() => { registered = false; }); }
       } else if (t === "RESUMED") { fails = 0; line.up(); } else if (t === "INTERACTION_CREATE") {
         pass(toEvent(d));
-      } else if (t === "MESSAGE_CREATE" && d.guild_id && (d.mentions?.length || d.mention_roles?.length)) rest.mention(d, d.guild_id).then(pass).catch(() => {}); // missed() finds it the next time
+      } else if (t === "MESSAGE_CREATE" && d.guild_id && (d.mentions?.length || d.mention_roles?.length)) look(d);
+    }
+    async function look(m) {
+      for (let tries = 1; !ended; tries++) {
+        try { return pass(await rest.mention(m, m.guild_id)); } catch (e) {
+          if (e.code === "gone" || e.code === "refused") return;
+          if (tries === 3) { try { again?.({ id: m.id, thread: m.channel_id }); } catch { /* the bot's own trouble */ } return; }
+        }
+        await new Promise((ok) => { setTimeout(ok, (pause?.first ?? 1000) * 2 ** tries).unref?.(); });
+      }
     }
     function pass(e) {
       if (!e || (server && e.server !== server) || seen.has(e.id)) return;
@@ -67,12 +78,12 @@ export function discordBot({ token, server, me = null, base, gatewayUrl, fetch, 
       },
       closed({ code }) { stop(); if (LOST.includes(code)) session = null; return FATAL[code] ? { refused: FATAL[code] } : { now: true }; },
     });
-    return () => { stop(); line.close(); };
+    return () => { ended = true; stop(); line.close(); };
   }
 
   return {
     chat: "discord", server, me, connect,
-    makeRoom: (room) => rest.makeRoom(server, room), post: (room, msg) => rest.post(room, msg, by), edit: (ref, msg) => rest.edit(ref, msg, by), say: (ref, msg, o) => rest.say(ref, msg, { ...o, ...by }),
+    makeRoom: (room) => rest.makeRoom(server, room), roomThere: rest.roomThere, post: (room, msg) => rest.post(room, msg, by), edit: (ref, msg) => rest.edit(ref, msg, by), say: (ref, msg, o) => rest.say(ref, msg, { ...o, ...by }),
     remove: rest.remove, tag: rest.tag, find: (room, task) => rest.find(server, room, task), cards: rest.cards, missed: (what) => rest.missed(server, what),
     respond: rest.respond, finish: (event, msg) => rest.finish(event, msg),
     whoami: () => rest.whoami(), servers: async () => (await rest.whoami()).servers,

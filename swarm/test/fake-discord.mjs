@@ -52,7 +52,7 @@ function checkForm(f) {
  */
 export async function fakeDiscord({ heartbeat = 10000, late = 3000 } = {}) {
   const apps = new Map(), servers = new Map(), channels = new Map(), clicks = new Map(), sessions = new Map();
-  const d = { log: [], identifies: [], resumes: [], beats: 0, deaf: false, resumable: true, roleWords: false, sessionsLeft: 1000, limits: [], refusals: [], failures: [], hits429: 0 };
+  const d = { log: [], identifies: [], resumes: [], beats: 0, deaf: false, resumable: true, nonces: 180000, roleWords: false, sessionsLeft: 1000, limits: [], refusals: [], failures: [], hits429: 0 };
   const byToken = (t) => [...apps.values()].find((a) => a.token === t);
 
   // ---- REST
@@ -65,14 +65,14 @@ export async function fakeDiscord({ heartbeat = 10000, late = 3000 } = {}) {
   const newMessage = (author, c, m, { at = Date.now(), id = newId(at), ...more } = {}) => {
     const content = m.content ?? "", users = [...content.matchAll(/<@!?(\d+)>/g)].map((x) => x[1]);
     const mentions = [...new Set(users)].map((u) => [...apps.values()].find((a) => a.bot.id === u)?.bot ?? { id: u, username: "somebody" });
-    const made = { id, type: m.message_reference ? 19 : 0, channel_id: c.id, author, content, mentions, mention_roles: [...new Set([...content.matchAll(/<@&(\d+)>/g)].map((x) => x[1]))], timestamp: new Date(at).toISOString(), components: m.components ?? [], flags: m.flags ?? 0, nonce: m.nonce, ...(m.message_reference && { message_reference: m.message_reference }), ...more };
+    const made = { id, type: m.message_reference ? 19 : 0, edited_timestamp: null, channel_id: c.id, author, content, mentions, mention_roles: [...new Set([...content.matchAll(/<@&(\d+)>/g)].map((x) => x[1]))], timestamp: new Date(at).toISOString(), components: m.components ?? [], flags: m.flags ?? 0, nonce: m.nonce, ...(m.message_reference && { message_reference: m.message_reference }), ...more };
     c.messages.push(made); c.last_message_id = id;
     if (c.thread_metadata) c.thread_metadata.archived = false;
     for (const s of sessions.values()) if (s.intents & 512 && perms(s.app, c.guild_id) & BIT.view) tell(s, "MESSAGE_CREATE", { ...shown(s.app, made), guild_id: c.guild_id, channel_type: c.type, member: { nick: null, roles: [] } });
     return made;
   };
   /** What is in a message is hidden from a bot without the Message Content intent, unless it wrote it or is mentioned in it. */
-  const shown = (app, m) => (m.author.id === app.bot.id || m.mentions.some((u) => u.id === app.bot.id) || (d.roleWords && m.mention_roles.includes(app.role)) ? structuredClone(m) : { ...structuredClone(m), content: "", components: [] });
+  const shown = (app, m) => (m.author.id === app.bot.id || m.mentions.some((u) => u.id === app.bot.id) || (d.roleWords && m.mention_roles.includes(app.role)) ? { ...structuredClone(m), nonce: undefined } : { ...structuredClone(m), nonce: undefined, content: "", components: [] }); // whether an old message still tells its nonce isn't written anywhere, so it doesn't
   const tell = (s, t, data) => { if (s.socket) s.socket.dispatch(t, data); else s.missed.push([t, data]); };
   const click = (id, token) => { const k = clicks.get(id); if (!k || k.token !== token || (!k.answer && k.dead)) throw new No(404, 10062, "Unknown interaction"); return k; };
 
@@ -127,7 +127,7 @@ export async function fakeDiscord({ heartbeat = 10000, late = 3000 } = {}) {
       if (c.type === 15) throw new No(400, 40058, "Cannot send a message in a forum channel");
       need(app, c.guild_id, c.type === 11 ? "talk" : "send"); checkMessage(b, 4 | 4096);
       if (b.nonce !== undefined) length("nonce", b.nonce, 1, 25);
-      const twice = b.enforce_nonce && c.messages.find((m) => m.nonce === b.nonce);
+      const twice = b.enforce_nonce && c.messages.find((m) => m.nonce === b.nonce && m.author.id === app.bot.id && Date.now() - Date.parse(m.timestamp) < d.nonces); // checked "in the past few minutes" only
       if (c.thread_metadata?.locked) need(app, c.guild_id, "threads");
       if (b.message_reference) { need(app, c.guild_id, "history"); if (b.message_reference.fail_if_not_exists !== false && !c.messages.some((m) => m.id === b.message_reference.message_id)) bad("message_reference", "Unknown message"); }
       return twice || newMessage(app.bot, c, b);
@@ -139,10 +139,10 @@ export async function fakeDiscord({ heartbeat = 10000, late = 3000 } = {}) {
       if (m.author.id !== app.bot.id) throw new No(403, 50005, "Cannot edit a message authored by another user");
       if (c.thread_metadata?.archived) throw new No(400, 50083, "Thread is archived");
       const next = { ...m, ...b }; checkMessage(next, 4 | 4096);
-      return Object.assign(m, { content: next.content, components: next.components });
+      return Object.assign(m, { content: next.content, components: next.components, edited_timestamp: new Date().toISOString() });
     },
     "GET /channels/:/messages": (app, _, id, q) => {
-      const c = channel(id), limit = Number(q.get("limit") ?? 50), after = q.get("after"), sorted = [...c.messages].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
+      const c = channel(id), limit = Number(q.get("limit") ?? 50), after = q.get("after"), before = q.get("before"), sorted = c.messages.filter((m) => !before || BigInt(m.id) < BigInt(before)).sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
       need(app, c.guild_id);
       if (!(limit >= 1 && limit <= 100)) bad("limit", "1 to 100");
       if (!(perms(app, c.guild_id) & BIT.history)) return [];
@@ -298,6 +298,8 @@ export async function fakeDiscord({ heartbeat = 10000, late = 3000 } = {}) {
     tags: (thread) => { const t = channels.get(thread); return t.applied_tags.map((x) => channels.get(t.parent_id).available_tags.find((y) => y.id === x).name); },
     /** Somebody writes something. `user` may be a bot too. `at`: ms, for one from earlier. `webhook_id` as Discord has it. */
     write: (thread, content, { user = { id: "900", username: "ann", global_name: "Ann" }, ...more } = {}) => newMessage(user, channels.get(thread), { content }, more),
+    /** Somebody deletes a channel, and with it every thread in it. */
+    drop(id) { for (const c of [...channels.values()]) if (c.id === id || c.parent_id === id) channels.delete(c.id); },
     /** What Discord shows for a mention of this app's bot. */
     at: (app) => `<@${app.bot.id}>`,
     /** The same for the role with the bot's name. The bot can't read such a message, unless d.roleWords is on: Discord's papers don't say which it is. */

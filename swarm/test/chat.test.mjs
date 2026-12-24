@@ -5,7 +5,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
-import { advance, connect, installed, lock, off, overview, watchChats } from "../app/chat.mjs";
+import { advance, cancel, connect, installed, lock, off, overview, watchChats } from "../app/chat.mjs";
 import { startServer } from "../app/server.mjs";
 import * as A from "../mnm/chat/account.mjs";
 import { discordBot } from "../mnm/chat/gateway.mjs";
@@ -36,7 +36,7 @@ const everything = () => (fs.existsSync(home) ? fs.readdirSync(home, { recursive
 test("a token is all it takes: the server, the owner, the room and the project are found, and the key is only in the vault", async () => {
   const root = project(), a = app(), server = d.server({ name: "Workshop" });
   d.join(a, server);
-  assert.deepEqual(await connect({ chat: "discord", project: root }, world), { need: "key" });
+  assert.deepEqual(await connect({ chat: "discord", project: root }, world), { need: "key", place: "" });
   const now = await connect({ chat: "discord", project: root, key: a.token }, world);
   assert.equal(now.step, "done", now.error);
   assert.deepEqual(opened, [], "it was in the server already, so there is nothing to click");
@@ -113,7 +113,7 @@ const slackWorld = () => {
     "apps.manifest.create": { ok: true, app_id: "A1", app_token: "xapp-1-secretapp", credentials: { client_id: "1.2", client_secret: "secretclient" } },
     "oauth.v2.access": { ok: true, token_type: "bot", access_token: "xoxb-secretbot", app_id: "A1", bot_user_id: "UBOT1234", team: { id: "T0123", name: "Workshop" }, authed_user: { id: "UANN1234" } },
   };
-  return { asked, answers, w: { ...world, fetch: async (url, o) => { const m = String(url).split("/api/")[1]; asked.push([m, String(o.body)]); return new Response(JSON.stringify(answers[m])); }, base: {}, openChat: async (e) => ({ chat: "slack", server: e.server, makeRoom: async () => ({ room: "C0123", url: "https://workshop.slack.com/archives/C0123" }) }) } };
+  return { asked, answers, w: { ...world, fetch: async (url, o) => { const m = String(url).split("/api/")[1]; asked.push([m, String(o.body)]); return new Response(JSON.stringify(answers[m] ?? { ok: false, error: "not_allowed_token_type" })); }, base: {}, openChat: async (e) => ({ chat: "slack", server: e.server, makeRoom: async () => ({ room: "C0123", url: "https://workshop.slack.com/archives/C0123" }) }) } };
 };
 const CONFIG = "xoxe.xoxp-1-secretconfig";
 
@@ -137,15 +137,104 @@ test("Slack: one key and one click. The way back takes only the link of a setup 
   for (const x of ["secretconfig", "secretbot", "secretapp", "secretclient"]) assert.ok(!everything().includes(x), x);
 });
 
-test("Slack: the wrong workspace is refused, and the link works again", async () => {
-  const root = project(), { answers, w } = slackWorld();
+test("Slack: a token or an installation in the wrong workspace means a new token, and the right workspace is named", async () => {
+  const root = project(), { asked, answers, w } = slackWorld(), link = () => new URL(A.load().setups.slack.url).searchParams.get("state");
   await refs.changeRoom(root, () => ({ v: 1, chat: "slack", server: "T9999", serverName: "Theirs", room: "C9", url: "", making: null }));
-  const now = await connect({ chat: "slack", project: root, key: CONFIG }, w), state = new URL(now.url).searchParams.get("state");
-  assert.equal(new URL(now.url).searchParams.get("team"), "T9999");
-  await assert.rejects(installed({ state, code: "c" }, w), /another workspace/);
+  assert.deepEqual(await connect({ chat: "slack", project: root }, w), { need: "key", place: "Theirs" });
+  answers["auth.test"] = { ok: true, user_id: "UANN1234", user: "ann", team_id: "T0123", team: "Workshop" };
+  await assert.rejects(connect({ chat: "slack", project: root, key: CONFIG }, w), /token of "Theirs"/);
+  assert.ok(!asked.some(([m]) => m === "apps.manifest.create"), "nothing was made");
+  delete answers["auth.test"]; // Slack doesn't say whose token it is
+  for (const back of [() => ({ code: "c" }), () => ({ error: "invalid_team_for_non_distributed_app" })]) {
+    await connect({ chat: "slack", project: root, key: CONFIG }, w);
+    await assert.rejects(installed({ state: link(), ...back() }, w), /[Ss]tart again with a token of "?Theirs/);
+    assert.equal((await overview()).setups[0].refused, true);
+    assert.deepEqual(await connect({ chat: "slack", project: root }, w), { need: "key", place: "Theirs" }, "so a new one is asked for");
+  }
   assert.deepEqual(A.load().bots, {});
-  answers["oauth.v2.access"].team.id = "T9999";
-  assert.equal((await installed({ state: new URL(A.load().setups.slack.url).searchParams.get("state"), code: "d" }, w)).step, "done");
+});
+
+test("Slack: whoever made the token is the owner, also when an admin clicks Allow. When nobody can know, it is said", async () => {
+  const { answers, w } = slackWorld(), link = () => new URL(A.load().setups.slack.url).searchParams.get("state");
+  answers["auth.test"] = { ok: true, user_id: "UANN1234", user: "ann", team_id: "T0123", team: "Workshop" };
+  answers["oauth.v2.access"].authed_user.id = "UADMIN12";
+  await connect({ chat: "slack", project: project(), key: CONFIG }, w);
+  await installed({ state: link(), code: "c" }, w);
+  assert.deepEqual([(await overview()).bots[0].me.id, (await overview()).bots[0].guessed], ["UANN1234", false]);
+  delete answers["auth.test"];
+  await off();
+  await connect({ chat: "slack", project: project(), key: CONFIG }, w);
+  await installed({ state: link(), code: "c" }, w);
+  assert.deepEqual([(await overview()).bots[0].me.id, (await overview()).bots[0].guessed], ["UADMIN12", true]);
+});
+
+test("cancelling a setup leaves the bots that work alone, also in the middle of a step", async () => {
+  const a = app(), server = d.server(), id = A.idOf("discord", server), root = project();
+  d.join(a, server);
+  await connect({ chat: "discord", project: root, key: a.token }, world);
+  A.setup("discord", { root: project(), at: "now", step: "server", server: "900000000000000077", me: { id: ANN, name: "Ann" } }, { token: a.token });
+  const step = advance("discord", world);
+  cancel("discord");
+  await step;
+  const s = A.load();
+  assert.deepEqual([Object.keys(s.bots), Object.keys(s.projects), s.setups], [[id], [root], {}]);
+  assert.equal(A.secretOf({ id, chat: "discord" }).token, a.token);
+});
+
+test("a dead key is asked for again, and the approved people stay", async () => {
+  const a = app(), server = d.server(), id = A.idOf("discord", server), root = project();
+  d.join(a, server);
+  await connect({ chat: "discord", project: root, key: a.token }, world);
+  A.allow(id, { id: BEN, name: "Ben" });
+  const old = a.token, before_ = A.load().bots[id].at;
+  a.token = `${old.slice(0, -6)}newone`;
+  assert.equal((await connect({ chat: "discord", project: root }, world)).need, "key");
+  assert.equal((await connect({ chat: "discord", project: root, key: a.token }, world)).step, "done");
+  assert.deepEqual([A.load().bots[id].people.map((p) => p.id), A.secretOf({ id, chat: "discord" }).token, A.load().bots[id].at !== before_], [[BEN], a.token, true]);
+  d.servers.get(server).bots.delete(a.id);
+  const out = await connect({ chat: "discord", project: root }, world);
+  assert.deepEqual([out.step, out.url.includes(`guild_id=${server}`)], ["server", true], "thrown out of the server: the invitation again");
+});
+
+test("a deleted forum is made again, and a project moves only when its place is gone or the person says so", async () => {
+  const a = app(), one = d.server({ name: "One" }), two = d.server({ name: "Two" }), root = project(), room = async () => (await refs.room(root)).room;
+  d.join(a, one);
+  await connect({ chat: "discord", project: root, key: a.token }, world);
+  const first = await room();
+  assert.equal((await connect({ chat: "discord", project: root }, world)).step, "done");
+  assert.equal(await room(), first, "it is still there");
+  d.channels.delete(first);
+  assert.equal((await connect({ chat: "discord", project: root }, world)).step, "done");
+  const second = await room();
+  assert.notEqual(second, first);
+  assert.ok(d.channels.has(second));
+  const { w } = slackWorld(), both = { ...w, base: world.base, openChat: async (e) => (e.chat === "slack" ? w : world).openChat(e) };
+  await assert.rejects(connect({ chat: "slack", project: root }, both), /in Discord already[^]*--move/);
+  d.join(a, two);
+  await assert.rejects(connect({ chat: "discord", project: root, server: "Two" }, world), /in One/);
+  assert.equal((await connect({ chat: "discord", project: root, server: "Two", move: true }, world)).step, "done");
+  assert.deepEqual([(await refs.room(root)).server, A.load().projects[root].server], [two, two]);
+  d.channels.delete(await room());
+  assert.deepEqual(await connect({ chat: "slack", project: root }, both), { need: "key", place: "" }, "its forum is gone, so another chat is fine");
+});
+
+test("a room that somebody else made anew gets into the panel's link", async () => {
+  const a = app(), server = d.server(), root = project();
+  d.join(a, server);
+  await connect({ chat: "discord", project: root, key: a.token }, world);
+  const stop = watchChats({ world, every: 20, follow: 50, startBot: async () => ({ stop() {} }) }), url = `https://discord.com/channels/${server}/900000000000000088`;
+  try {
+    await refs.changeRoom(root, (r) => ({ ...r, room: "900000000000000088", url }));
+    await until(() => A.load().projects[root].url === url && A.load().projects[root].room === "900000000000000088", "the new link");
+  } finally { await stop(); }
+});
+
+test("what stops one project is shown with it", async () => {
+  const a = app(), server = d.server(), root = project();
+  d.join(a, server);
+  await connect({ chat: "discord", project: root, key: a.token }, world);
+  const stop = watchChats({ world, every: 20, startBot: async () => ({ stop() {}, troubles: () => ({ [root]: "The forum can't be written in." }) }) });
+  try { await until(async () => (await overview()).bots[0].projects[0].trouble === "The forum can't be written in.", "the reason"); } finally { await stop(); }
 });
 
 test("Slack doesn't lead back: the bot's token by hand, with the owner's own id", async () => {
@@ -223,7 +312,7 @@ test("the server's routes: guards, the page after Slack, tasks, and no key comes
     assert.equal((await call("POST", `/api/chat/${at}`, {})).status, 400, `${at} with nothing`);
   }
   assert.equal((await call("GET", "/api/chat", null, { Host: "evil.example" })).status, 403);
-  assert.deepEqual((await call("POST", "/api/chat/start", { chat: "discord", project: root })).json, { need: "key" });
+  assert.deepEqual((await call("POST", "/api/chat/start", { chat: "discord", project: root })).json, { need: "key", place: "" });
   const done = await call("POST", "/api/chat/key", { chat: "discord", project: root, key: a.token }), id = A.idOf("discord", club);
   assert.equal(done.json.step, "done");
   const people = await call("POST", "/api/chat/people", { id, user: BEN, name: "Ben", allow: true });
@@ -235,6 +324,15 @@ test("the server's routes: guards, the page after Slack, tasks, and no key comes
   const seen = await call("GET", `/api/chat?project=${encodeURIComponent(root)}`);
   assert.equal(seen.json.here, id);
   for (const r of [done, people, seen]) assert.ok(!r.text.includes(a.token));
+  // Any website can have a browser ask for these with a picture or a link. T3 Code's own fetches are cross-site too, but in mode cors.
+  const from = (site, mode) => ({ "Sec-Fetch-Site": site, "Sec-Fetch-Mode": mode });
+  for (const url of ["/api/chat", `/api/tasks?project=${encodeURIComponent(root)}`, "/api/rules?project=x", "/api/share?project=x"]) {
+    for (const [site, mode] of [["cross-site", "no-cors"], ["same-site", "no-cors"], ["cross-site", "navigate"]]) assert.equal((await call("GET", url, null, from(site, mode))).status, 403, `${url} ${site} ${mode}`);
+  }
+  for (const [site, mode] of [["cross-site", "cors"], ["same-origin", "no-cors"], ["none", "navigate"]]) assert.equal((await call("GET", "/api/chat", null, from(site, mode))).status, 200, `${site} ${mode}`);
+  assert.equal((await call("GET", "/", null, from("cross-site", "navigate")).catch(() => ({ status: 200 }))).status, 200);
+  assert.equal((await call("POST", "/api/chat/off", { id: "discord" })).status, 400, "never all bots of a chat by its name");
+  assert.equal((await call("POST", "/api/chat/cancel", { chat: "discord" })).json.bots.length, 1);
   assert.deepEqual((await call("POST", "/api/chat/off", { id })).json.bots, []);
 
   const page = await call("GET", "/api/chat/slack?state=%3Cscript%3E&code=x", null, {});
@@ -245,7 +343,7 @@ test("the server's routes: guards, the page after Slack, tasks, and no key comes
   assert.equal((await call("GET", "/api/chat/slack?state=x", null, { Host: "evil.example" })).status, 403);
   const other = project(repo({ "d.js": "4" })), now = await connect({ chat: "slack", project: other, key: CONFIG }, w);
   Object.assign(world, w); // the server asks the stand-in too
-  const good = await call("GET", `/api/chat/slack?code=c&state=${new URL(now.url).searchParams.get("state")}`, null, {});
+  const good = await call("GET", `/api/chat/slack?code=c&state=${new URL(now.url).searchParams.get("state")}`, null, from("cross-site", "navigate"));
   assert.deepEqual([good.status, /Done, you can close this tab/.test(good.text)], [200, true]);
 });
 
@@ -256,5 +354,6 @@ test("the command line: no key as an argument, and an agent can't approve anybod
   assert.match(r.stderr, /never goes into the command/);
   assert.ok(!(r.stderr + r.stdout).includes("a-secret-token"));
   assert.match(mnm("allow", BEN, "Ben").stderr, /Only the user/);
+  assert.match(mnm("setup", "slack", "--move").stderr, /Only the user moves/);
   assert.match(mnm("off").stdout, /Nothing was connected/);
 });

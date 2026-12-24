@@ -478,7 +478,7 @@ In the panel: Settings > **Work with others** > Connect. Or `mnm swarm chat setu
 | Slack | **5** | Generate an app configuration token. Pick the workspace. Copy the token. Paste it in MnM. Click Allow. An admin may have to agree first. If Slack doesn't lead back to MnM, the card has a field for the bot's token and your member ID: two more copies |
 | The next project in the same place | **0** | Connect does it all |
 
-MnM does the rest: the forum or channel, its tags, a post for each task and the link in the repository. While it waits for somebody else it goes on by itself, for hours and after a restart, as long as the panel's server runs. If something is missing, such as a permission, the card says what, and MnM tries again. In Discord the server needs Community switched on for a forum to be made; in Slack your command has your name, such as `/mnm-ben`, because two apps can't share one.
+MnM does the rest: the forum or channel, its tags, a post for each task and the link in the repository. While it waits for somebody else it goes on by itself, for hours and after a restart, as long as the panel's server runs. If something is missing, such as a permission, the card says what, and MnM tries again. In Discord the server needs Community switched on for a forum to be made; in Slack your command has your name, such as `/mnm-ben-4f2a`, because two apps can't share one. A Slack app only works in the workspace its token was made for.
 
 **Who may do what**
 
@@ -497,7 +497,7 @@ What a bot writes there is short: titles, states, questions, answers and outcome
 
 **When something is down**
 
-- Your computer is off or T3 Code is closed: your buttons and commands do nothing, and the chat says so. A message that mentions your bot (`@Ben's MnM take abc234`) waits, and is done when MnM is back, up to 24 hours later. Work you had taken is free again for others when its time runs out.
+- Your computer is off or T3 Code is closed: your buttons and commands do nothing, and the chat says so. A message in a task's thread that mentions your bot (`@Ben's MnM take abc234`) waits, and is done when MnM is back, up to 24 hours later. Mentions outside a task's thread are not looked up afterwards. Work you had taken is free again for others when its time runs out.
 - Discord or Slack is down: the work goes on, and the posts are put right afterwards.
 - The remote can't be reached: nothing changes, and MnM tries again.
 
@@ -506,6 +506,8 @@ What a bot writes there is short: titles, states, questions, answers and outcome
 - **Anybody who can push to the repository can change its tasks**, also with a name that isn't theirs. Only share tasks with people you would let push.
 - **Checking finished work runs other people's code on your computer**, the computer of whoever posted the task. So the first work of somebody new needs your yes.
 - Everyone who can read the repository can read its tasks. They are in refs of their own (`refs/mnm/`), not in a branch.
+- Claims go by each computer's clock. One that is hours ahead can take over work that isn't free yet.
+- The tasks can move to another server or chat, for everybody: `mnm swarm chat setup slack --move` in your own terminal. It needs no `--move` when your bot sees that the old forum or channel was deleted. The old posts stay where they are, and the others connect their bot to the new place.
 - One bot must run on one computer only. With two computers, connect one of them, or make a second bot.
 
 `mnm swarm chat` shows what is connected, and `mnm swarm chat off` disconnects: the key is deleted from this computer and your bot leaves the project. The posts and tasks stay, and the bot itself stays yours until you delete it on its page.

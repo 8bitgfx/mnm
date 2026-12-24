@@ -14,19 +14,23 @@ const LOOKS = { open: "🟢 *Open*", taken: "🔵 *Taken*", handed: "🟡 *Hande
 
 const KEY = ["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired"];
 const REFUSED = [...KEY, "missing_scope", "no_permission", "not_allowed_token_type", "not_in_channel", "access_denied", "accesslimited", "app_access_restricted", "app_cannot_join_channel", "cannot_create_channel", "cant_delete_message", "cant_update_message", "edit_window_closed", "ekm_access_denied", "enterprise_is_restricted", "invalid_manager_app", "org_login_required", "posting_to_channel_denied", "team_access_not_granted", "two_factor_setup_required", "user_is_restricted"];
-const GONE = ["channel_not_found", "is_archived", "is_inactive", "message_not_found", "thread_not_found", "expired_trigger_id", "exchanged_trigger_id", "trigger_expired", "trigger_exchanged", "invalid_trigger_id", "expired_url", "used_url"];
+const GONE = ["channel_not_found", "message_not_found", "thread_not_found", "expired_trigger_id", "exchanged_trigger_id", "trigger_expired", "trigger_exchanged", "invalid_trigger_id", "expired_url", "used_url"];
+/** These are about the whole channel, not about one message in it: the error says so with `room`. It can be put right, so nothing of a task is given up for them. */
+const ROOM = ["channel_not_found", "is_archived", "is_inactive", "not_in_channel", "posting_to_channel_denied", "restricted_action", "restricted_action_read_only_channel", "restricted_action_thread_only_channel"], AWAY = ["is_archived", "is_inactive"];
 const DOWN = ["internal_error", "fatal_error", "service_unavailable", "request_timeout", "team_added_to_org"];
 const fail = (code, message, slack) => Object.assign(new Error(message), { code, ...(slack && { slack }) });
 /** Only Slack's own word for it, never what was sent: that has keys in it. */
 function refusal(method, said) {
   const why = /^[a-z][\w.-]{0,60}$/i.test(said?.error) ? said.error : "no reason", needed = /^[\w.:,-]{1,200}$/.test(said?.needed) ? said.needed : "";
-  const code = REFUSED.includes(why) || why.startsWith("restricted_action") ? "refused" : GONE.includes(why) ? "gone" : DOWN.includes(why) ? "down" : ["ratelimited", "rate_limited", "message_limit_exceeded"].includes(why) ? "busy" : "bad";
+  const code = REFUSED.includes(why) || AWAY.includes(why) || why.startsWith("restricted_action") ? "refused" : GONE.includes(why) ? "gone" : DOWN.includes(why) ? "down" : ["ratelimited", "rate_limited", "message_limit_exceeded"].includes(why) ? "busy" : "bad";
   const text = KEY.includes(why) ? "Slack doesn't take this key any more. Connect Slack again"
     : why === "missing_scope" ? `The Slack app may not do this yet${needed && ` (${needed})`}. Install it again`
     : why === "not_in_channel" ? "MnM isn't in that Slack channel any more. Add the app to it again"
+    : AWAY.includes(why) ? "That Slack channel is archived. Unarchive it, and MnM goes on there"
+    : why === "channel_not_found" ? "That channel isn't in Slack any more, or MnM can't see it"
     : why.startsWith("restricted_action") && method === "conversations.create" ? "This workspace doesn't let apps make channels. Ask an admin of it"
     : `Slack said no to ${method}`;
-  return fail(code, `${text} (${why}).`, why);
+  return Object.assign(fail(code, `${text} (${why}).`, why), ROOM.includes(why) && method !== "conversations.create" && { room: true });
 }
 
 /** One way to ask Slack anything: call(method, args), and call.hook(address, body) for a private answer. Waits out "too many requests", at most `patience` ms in all. */
@@ -145,10 +149,13 @@ function order(text) {
 const SAID = [undefined, "bot_message", "file_share", "me_message", "thread_broadcast"]; // the rest is Slack telling something, such as "@Bens MnM has joined the channel"
 const isBot = (m) => !!(m.bot_id || m.app_id || m.bot_profile || m.subtype === "bot_message" || !m.user || m.user === "USLACKBOT");
 
-/** A message that mentions the bot `me`, or null. Its id is the message's own, so the same one from the line and from missed() is one event. A quoted line isn't what somebody says. */
+/**
+ * A message that mentions the bot `me`, or null. Its id is the message's own, so the same one from the line and from missed() is one event. A quoted line isn't what somebody says,
+ * and an edited message is no order: what it said when it was sent, or was answered with, may have been something else.
+ */
 function mention(m, { room, server, me }) {
   const hit = new RegExp(`<@${me}(\\|[^<>]*)?>`, "g"), said = String(m.text ?? "").replace(/^&gt;.*$/gm, "");
-  if (!me || !m.ts || !SAID.includes(m.subtype) || !hit.test(said)) return null;
+  if (!me || !m.ts || m.edited || !SAID.includes(m.subtype) || !hit.test(said)) return null;
   const o = order(words(said.replace(hit, " ")).trim()), thread = m.thread_ts ?? m.ts, user = m.user ?? m.bot_id ?? "";
   return {
     id: `${room}.${m.ts}`, kind: "mention", chat: "slack", server, room, thread, message: m.ts, at: new Date(m.ts * 1000).toISOString(), user: { id: user, name: user }, bot: isBot(m) || user === me,
@@ -198,7 +205,7 @@ export function toEvent(p, me) {
 // ---- what MnM does there
 
 /** A channel's name: small letters, digits, - and _. Room is left for "-2" when somebody else has it. */
-const slug = (name) => String(name ?? "").normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9_]+/g, "-").slice(0, 70).replace(/^[-_]+|[-_]+$/g, "") || "mnm-tasks";
+const slug = (name, none = "mnm-tasks") => String(name ?? "").normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9_]+/g, "-").slice(0, 70).replace(/^[-_]+|[-_]+$/g, "") || none;
 
 const MARK = /(?<![\w.-])mnm:[\w.-]+/;
 /** `token`: the bot's. `owner`: the Slack user id of whose app it is, who is let into the project's channel. */
@@ -271,6 +278,8 @@ export function api({ token, owner, fetch, base, patience }) {
   const answer = (event, reply) => { const c = replyBody(event, reply); return c?.hook ? call.hook(c.hook, c.body) : c && inside(c.method, c.args); };
   return {
     whoami, makeRoom, missed,
+    /** Whether the channel still exists; an archived one does. Throws when it can't tell. Slack says the same of a deleted channel and of one that was made private without this bot in it. */
+    roomThere: (room) => call("conversations.info", { channel: room }).then(() => true, (e) => { if (e.slack === "channel_not_found") return false; throw e; }),
     post: (room, msg) => put(room, undefined, msg),
     /** `nonce`: the same one is the same message. Slack doesn't promise that, so the message carries it unseen and the thread is looked through first: one MnM never says it twice, two at the same moment could. */
     async say(ref, msg, { nonce } = {}) {
@@ -281,7 +290,7 @@ export function api({ token, owner, fetch, base, patience }) {
     },
     async edit(ref, msg) { await call("chat.update", { channel: ref.room, ts: ref.message, ...toMessage(msg) }); return ref; },
     /** Only this bot's own messages. One that is gone already is fine. */
-    async remove(ref) { await call("chat.delete", { channel: ref.room, ts: ref.message }).catch((e) => { if (e.code !== "gone") throw e; }); },
+    async remove(ref) { await call("chat.delete", { channel: ref.room, ts: ref.message }).catch((e) => { if (e.code !== "gone" || e.room) throw e; }); },
     /** The first post of any MnM in the room whose title ends in "(id)", or null. Slack takes the same post twice, so look here before making one. */
     async find(room, id) {
       const { server } = await whoami(), at = [];
@@ -305,48 +314,64 @@ export function api({ token, owner, fetch, base, patience }) {
 
 // ---- making and installing an app
 
-/** Commands aren't kept apart in Slack: of several apps with the same one only the app that was installed last gets it. So everybody has their own, such as /mnm-ben. */
-export const commandOf = (name) => `/mnm-${slug(String(name ?? "").replace(/(['’]s)?\s*MnM\s*$/i, "")).replace(/^mnm-tasks$/, "me")}`.slice(0, 32).replace(/-+$/, "");
+const wrongPlace = (right, here) => `This is for the Slack workspace "${right}"${here ? `, and the token is from "${here}"` : ""}. An app only works where its token was made, so start again with a token of "${right}".`;
+/** What Slack says when the browser comes back without a code (?error=). */
+export const notInstalled = (error, right) => error === "invalid_team_for_non_distributed_app" ? wrongPlace(right ?? "where the token was made") : error === "access_denied" ? "Slack didn't add the app. Open the link again when you want to." : `Slack didn't add the app${/^[\w-]{1,60}$/.test(error ?? "") ? ` (${error})` : ""}. Open the link again.`;
+/** Commands aren't kept apart in Slack: of several apps with the same one only the app that was installed last gets it. So everybody has their own, such as /mnm-ben-4f2a. `id`: of that person's MnM. Its first letters tell two Bens apart, and names that have no Latin letter. */
+export function commandOf(name, id = "") {
+  const end = String(id).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 4), who = slug(String(name ?? "").replace(/(['’]s)?\s*MnM\s*$/i, ""), "");
+  return `/mnm-${[who.slice(0, 26 - end.length).replace(/-+$/, ""), end].filter(Boolean).join("-") || "me"}`;
+}
 
 /**
- * What Slack makes a person's app from. `name`: what everybody sees, such as "Ben's MnM". It connects out by itself (Socket Mode), so it has no web address.
+ * What Slack makes a person's app from. `name`: what everybody sees, such as "Ben's MnM". `id`: see commandOf. It connects out by itself (Socket Mode), so it has no web address.
  * Without a port Slack takes any port and path of these two, so MnM's own small server gets the code of the installation and nobody copies a key.
  */
-export function manifest({ name = "MnM" } = {}) {
+export function manifest({ name = "MnM", id } = {}) {
   return {
     _metadata: { major_version: 1 },
     display_information: { name: short(name, 35) || "MnM", description: "Shares tasks of a project, and lets your own AI team take them.", background_color: "#1f1f1f" },
     features: {
       bot_user: { display_name: short(name, 80) || "MnM", always_online: false },
       shortcuts: [{ name: "Give to MnM", type: "message", callback_id: "mnm", description: "Makes a task from this message" }],
-      slash_commands: [{ command: commandOf(name), description: "Tasks for your AI team", usage_hint: "tasks | task | take | status | help", should_escape: false }],
+      slash_commands: [{ command: commandOf(name, id), description: "Tasks for your AI team", usage_hint: "tasks | task | take | status | help", should_escape: false }],
     },
     oauth_config: { redirect_urls: ["http://127.0.0.1", "http://localhost"], scopes: { bot: SCOPES } },
     settings: { interactivity: { is_enabled: true }, event_subscriptions: { bot_events: ["app_mention"] }, org_deploy_enabled: false, socket_mode_enabled: true, token_rotation_enabled: false },
   };
 }
 
-/** Makes a person's own app with their configuration token, which is used this once and kept nowhere. Then: authorizeUrl, one click on Allow, exchange. */
-export async function createOwnApp({ configToken, name, fetch, base, patience = 70000 }) {
+/**
+ * Makes a person's own app with their configuration token, which is used this once and kept nowhere. Then: authorizeUrl, one click on Allow, exchange.
+ * An app can only be installed in the workspace its token is from. `server`, `serverName`: the one that is needed; with a token of another nothing is made.
+ * me, server and serverName of the answer: who made the token and where. Null when Slack doesn't say; its docs promise that for any token, but don't name this kind.
+ */
+export async function createOwnApp({ configToken, name, id, server, serverName, fetch, base, patience = 70000 }) {
   const key = String(configToken ?? "").trim();
   if (!/^xoxe\.xox[pb]-[\w-]+$/.test(key)) throw fail("refused", key.startsWith("xoxe-") ? "That is the refresh token. Copy the access token, which starts with xoxe.xoxp-." : "That is no app configuration token: it starts with xoxe.xoxp-.");
+  const ask = caller({ token: key, fetch, base, patience });
   let r;
-  try { r = await caller({ token: key, fetch, base, patience })("apps.manifest.create", { manifest: manifest({ name }), generate_app_token: true }); } catch (e) {
+  const from = await ask("auth.test").catch((e) => { if (["down", "busy"].includes(e.code)) throw e; return null; }); // any other no may be about asking this way: making the app will tell
+  if (server && from?.team_id && from.team_id !== server) throw fail("refused", wrongPlace(serverName ?? server, from.team), "other_workspace");
+  try { r = await ask("apps.manifest.create", { manifest: manifest({ name, id }), generate_app_token: true }); } catch (e) {
     throw KEY.includes(e.slack) ? fail("refused", "Slack doesn't take this configuration token: they last 12 hours. Generate a new one.", e.slack) : e;
   }
   const c = r.credentials ?? {};
   if (!r.app_id || !c.client_id || !c.client_secret || !r.app_token) throw fail("bad", "Slack made the app but didn't give all of its keys. Delete it at api.slack.com/apps and try again.");
-  return { app: r.app_id, clientId: c.client_id, clientSecret: c.client_secret, appToken: r.app_token };
+  return { app: r.app_id, clientId: c.client_id, clientSecret: c.client_secret, appToken: r.app_token, me: from?.user_id ? { id: from.user_id, name: String(from.user ?? "") } : null, server: from?.team_id ?? null, serverName: from?.team ?? null };
 }
 
 /** Where the browser goes to install it. `redirect`: http://127.0.0.1:<port>/<path>, and Slack adds ?code=&state= (or error=). `state`: random, and checked when it comes back. */
 export const authorizeUrl = ({ clientId, redirect, state, team, base = HOME }) =>
   `${base}/oauth/v2/authorize?${new URLSearchParams({ client_id: clientId, scope: SCOPES.join(","), redirect_uri: redirect, state, ...(team && { team }) })}`;
 
-/** The code of the installation for the bot's key, and who installed it: that is the owner. Slack gives the owner's id only, no name. */
-export async function exchange({ clientId, clientSecret, code, redirect, fetch, base }) {
+/**
+ * The code of the installation for the bot's key. `me`: who made the token (createOwnApp), and so whose app it is, also when an admin clicked Allow for them. Without it, whoever clicked
+ * is taken for the owner; Slack gives that one's id only, no name. `installer`: who clicked.
+ */
+export async function exchange({ clientId, clientSecret, code, redirect, me, fetch, base }) {
   const r = await caller({ fetch, base })("oauth.v2.access", { client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirect });
   if (r.is_enterprise_install || !r.team?.id) throw fail("bad", "MnM can't be installed for a whole organization. Pick one workspace.");
   if (r.token_type !== "bot" || !r.access_token || !r.authed_user?.id) throw fail("bad", "Slack gave no key for the app. Try again.");
-  return { botToken: r.access_token, app: r.app_id, bot: { id: r.bot_user_id }, server: r.team.id, serverName: r.team.name ?? r.team.id, me: { id: r.authed_user.id, name: "" } };
+  return { botToken: r.access_token, app: r.app_id, bot: { id: r.bot_user_id }, server: r.team.id, serverName: r.team.name ?? r.team.id, me: me?.id ? { id: me.id, name: me.name ?? "" } : { id: r.authed_user.id, name: "" }, installer: r.authed_user.id };
 }

@@ -513,10 +513,12 @@ export interface ChatBot {
   readonly name: string;
   readonly serverName: string;
   readonly me: { readonly id: string; readonly name: string };
+  /** `me` is whoever clicked Allow in Slack, and nobody knows whether that is the user. */
+  readonly guessed?: boolean;
   readonly people: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   readonly state: "up" | "down" | "refused" | "off";
   readonly why: string;
-  readonly projects: ReadonlyArray<{ readonly project: string; readonly url: string; readonly note: string }>;
+  readonly projects: ReadonlyArray<{ readonly project: string; readonly url: string; readonly note: string; readonly trouble?: string }>;
 }
 /** A connection that isn't ready. `step`: server (nobody let the bot in yet), choose, install (Slack), room. */
 export interface ChatSetup {
@@ -529,6 +531,8 @@ export interface ChatSetup {
   readonly byHand?: string;
   readonly servers: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   readonly error: string;
+  /** It can't go on without a new key. */
+  readonly refused?: boolean;
 }
 export interface ChatKind {
   readonly chat: string;

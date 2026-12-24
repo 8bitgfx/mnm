@@ -242,7 +242,8 @@ http.createServer((req, res) => {
     }
     if (p.startsWith("/api/chat")) {
       if (p.endsWith("/key")) chats.setups = [{ chat: data.chat, name: "Discord", project: data.project, step: "server", url: "https://discord.com/oauth2/authorize?client_id=1", servers: [], error: "" }];
-      if (p.endsWith("/off")) chats = { ...chats, bots: chats.bots.filter((b) => b.id !== data.id), setups: chats.setups.filter((x) => x.chat !== data.id) };
+      if (p.endsWith("/off")) chats = { ...chats, bots: chats.bots.filter((b) => b.id !== data.id), setups: chats.setups };
+      if (p.endsWith("/cancel")) chats = { ...chats, setups: chats.setups.filter((x) => x.chat !== data.chat) };
       if (p.endsWith("/people")) chats.bots[0].people = data.allow ? [...chats.bots[0].people, { id: data.user, name: data.name || data.user }] : chats.bots[0].people.filter((x) => x.id !== data.user);
       return json(p.endsWith("/start") ? { need: "key" } : chats);
     }

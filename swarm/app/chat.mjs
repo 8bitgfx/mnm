@@ -40,39 +40,67 @@ const WORLD = { browse: openBrowser, fetch: undefined, base: {}, openChat: A.ope
 const rest = (w, token) => discord.api({ token, fetch: w.fetch, base: w.base.discord });
 const back = (w) => `http://127.0.0.1:${w.port}/api/chat/slack`;
 
-/** The project's room, or null. Says so when it is in the other chat. */
-async function roomOf(root, chat) {
-  const room = await refs.room(root);
-  if (room && room.chat !== chat) refuse(`This project's tasks are in ${A.CHATS[room.chat]} already, in ${room.serverName || "a server"}. Connect ${A.CHATS[room.chat]} instead.`, 409);
-  return room;
+/** Whether the project's room is gone for sure, as our bot there says. Without one, or when it can't tell, it counts as there. */
+async function isGone(w, room) {
+  const e = room.room && A.entry(A.idOf(room.chat, room.server));
+  if (!e) return false;
+  try { return await (await w.openChat(e)).roomThere(room.room) === false; } catch { return false; }
+}
+/** { room, move }: the project's room, or null, and the one that is given up for another: because it is gone, or because the person said so. */
+async function roomOf(w, root, chat, server, move) {
+  const room = await refs.room(root), other = room && (room.chat !== chat || (server && ![room.server, room.serverName].includes(server)));
+  if (!other) return { room, move: null };
+  if (move || await isGone(w, room)) return { room: null, move: { chat: room.chat, server: room.server, room: room.room } };
+  return refuse(`This project's tasks are in ${A.CHATS[room.chat]} already, in ${room.serverName || "a server"}. Connect ${A.CHATS[room.chat]} there instead. To move them for everybody: ${MNM} chat setup ${chat} --move`, 409);
+}
+/** Whether a key of ours still opens the door. Gives null when it doesn't, otherwise the servers the bot is in, as far as the platform says. Trouble with the line isn't the key's fault, so that is thrown. */
+async function tryKeys(w, e) {
+  let keys;
+  try { keys = A.secretOf(e); } catch { return null; }
+  try {
+    if (e.chat === "discord") return { keys, servers: (await rest(w, keys.token).whoami()).servers.map((s) => s.id) };
+    const at = (token) => slack.api({ token, fetch: w.fetch, base: w.base.slack });
+    await at(keys.botToken).whoami(); await at(keys.appToken).open();
+    return { keys, servers: [e.server] };
+  } catch (x) { if (x.code === "refused") return null; throw x; }
 }
 
 /**
  * Connects this project. A person makes a bot once: with one there already nothing is asked, or only that it is let into the server the project talks in.
- * `key`: the token, when this is the first time. `server`: which one, by id or name, when the bot is in several. `me`: only with a Slack bot's token by hand. Gives { need: "key" } or how far it is.
+ * `key`: the token, when this is the first time. `server`: which one, by id or name, when the bot is in several. `me`: only with a Slack bot's token by hand.
+ * `move`: the person wants the tasks in this chat or server from now on, for everybody. Gives { need: "key" } when there is no bot yet or its key is dead, or else how far it is.
  */
-export async function connect({ chat, project, key, server, me }, world = {}) {
+export async function connect({ chat, project, key, server, me, move: wants }, world = {}) {
   const w = { ...WORLD, ...world }, root = await homeOf(project).catch(() => refuse("This folder isn't a git project. Choose another one."));
-  const room = await roomOf(root, known(chat)), mine = A.entries().filter((e) => e.chat === chat), wanted = room?.server ?? server;
+  await going.get(known(chat)); // an earlier step ends first
+  const { room, move } = await roomOf(w, root, chat, server, wants), mine = A.entries().filter((e) => e.chat === chat), wanted = room?.server ?? server;
   const waits = A.load().setups[chat];
   if (key) {
-    if (chat === "slack") return key.startsWith("xoxb-") ? pasted(w, key, me) : slackApp(w, root, room, key);
-    return discordBot(w, root, room, key, server);
+    if (chat === "slack") return key.startsWith("xoxb-") ? pasted(w, key, me) : slackApp(w, root, room, key, server, move);
+    return discordBot(w, root, room, key, server, move);
   }
+  const need = { need: "key", place: room ? room.serverName : "" };
   const fit = mine.find((e) => [e.server, e.serverName].includes(wanted)) ?? (!wanted && mine.length === 1 ? mine[0] : null);
-  if (fit) { A.setup(chat, { ...fresh(root), step: "room", server: fit.server }); return advance(chat, w); }
+  if (fit) {
+    const still = await tryKeys(w, fit);
+    if (!still) return need;
+    if (!still.servers.includes(fit.server)) return discordBot(w, root, room ?? { server: fit.server }, still.keys.token, server, move); // somebody took the bot out
+    if (Object.hasOwn(A.projectsOf(fit), root)) A.touch(fit.id); // connecting what is connected: something was wrong with it
+    A.setup(chat, { ...fresh(root), step: "room", server: fit.server, move });
+    return advance(chat, w);
+  }
   if (waits?.root === root && !waits.refused && (waits.step !== "choose" || server)) { if (server) A.setup(chat, { server, error: "" }); return advance(chat, w); }
-  if (chat === "discord" && mine.length) return discordBot(w, root, room, A.secretOf(mine[0]).token, server);
-  return { need: "key" };
+  if (chat === "discord" && mine.length) { const other = await tryKeys(w, mine[0]); if (other) return discordBot(w, root, room, other.keys.token, server, move); }
+  return need;
 }
-const fresh = (root) => ({ root, at: new Date().toISOString(), error: "", url: "", servers: [], server: "", refused: false, me: null, bot: null });
+const fresh = (root) => ({ root, at: new Date().toISOString(), error: "", url: "", servers: [], server: "", refused: false, me: null, bot: null, move: null });
 
-async function discordBot(w, root, room, token, server) {
+async function discordBot(w, root, room, token, server, move = null) {
   const who = await rest(w, token).whoami();
   if (!who.owner) refuse("Discord didn't say whose bot this is. Make one under your own account.");
   if (who.endpoint) refuse("This bot sends its clicks to a web address. Empty Interactions Endpoint URL on its page General Information, or make a new bot.");
   if (!refs.hasName(refs.me()) && who.owner.name) refs.setMe(who.owner.name);
-  A.setup("discord", { ...fresh(root), step: "server", server: room?.server ?? server ?? "", url: discord.invite(who.app, room?.server), me: who.owner, bot: { ...who.bot, app: who.app } }, { token });
+  A.setup("discord", { ...fresh(root), step: "server", server: room?.server ?? server ?? "", url: discord.invite(who.app, room?.server), me: who.owner, bot: { ...who.bot, app: who.app }, move }, { token });
   const now = await advance("discord", w, who);
   if (now.step === "server") w.browse(now.url);
   return now;
@@ -87,10 +115,11 @@ function newLink(w) {
   A.setup("slack", { url });
   return url;
 }
-async function slackApp(w, root, room, key) {
-  const { app, clientId, clientSecret, appToken } = await slack.createOwnApp({ configToken: key, name: `${refs.me().name}'s MnM`, fetch: w.fetch, base: w.base.slack });
-  allow = { clientId, clientSecret };
-  A.setup("slack", { ...fresh(root), step: "install", server: room?.server ?? "", bot: { app } }, { appToken });
+async function slackApp(w, root, room, key, server = "", move = null) {
+  const { id, name } = refs.me(), right = room?.server ?? (/^T[A-Z0-9]+$/.test(server) ? server : "");
+  const { app, clientId, clientSecret, appToken, me, ...at } = await slack.createOwnApp({ configToken: key, name: `${name}'s MnM`, id, server: right, serverName: room?.serverName, fetch: w.fetch, base: w.base.slack });
+  allow = { clientId, clientSecret, me };
+  A.setup("slack", { ...fresh(root), step: "install", server: right || at.server || "", serverName: room?.serverName || at.serverName || "", bot: { app }, move }, { appToken });
   w.browse(newLink(w));
   return status("slack");
 }
@@ -98,8 +127,13 @@ async function slackApp(w, root, room, key) {
 /** What came of installing the app. Its other key is in the vault already. */
 function slackBot(got, room = A.load().setups.slack.server) {
   const { appToken } = A.setupSecret("slack") ?? refuse("The setup is gone. Start again in MnM."), { name } = refs.me();
-  if (room && got.server !== room) refuse("That is another workspace than the one this project talks in. Open the link in MnM again and pick the right one.");
-  A.add({ chat: "slack", server: got.server, serverName: got.serverName, me: { id: got.me.id, name: got.me.name || name }, bot: { id: got.bot.id, name: `${name}'s MnM`, app: got.app }, url: "" }, { botToken: got.botToken, appToken });
+  if (room && got.server !== room) {
+    // An app that isn't in Slack's directory can only be installed where it was made, so the same link can't help.
+    allow = null;
+    const { serverName } = A.load().setups.slack;
+    refuse(`This app belongs to the workspace ${got.serverName}, but the project's tasks are in ${serverName || "another one"}. Start again with a token of ${serverName || "that workspace"}.`, 409);
+  }
+  A.add({ chat: "slack", server: got.server, serverName: got.serverName, me: { id: got.me.id, name: got.me.name || name }, bot: { id: got.bot.id, name: `${name}'s MnM`, app: got.app }, url: "", guessed: !!got.guessed }, { botToken: got.botToken, appToken });
   A.setup("slack", { step: "room", server: got.server, error: "" });
 }
 
@@ -107,10 +141,14 @@ function slackBot(got, room = A.load().setups.slack.server) {
 export async function installed({ state, code, error }, world = {}) {
   const w = { ...WORLD, ...world }, given = Buffer.from(String(state ?? "")), ours = Buffer.from(allow?.state ?? ""), waits = A.load().setups.slack?.step === "install";
   if (!waits || !ours.length || given.length !== ours.length || !crypto.timingSafeEqual(given, ours) || w.now() - allow.at > FRESH) refuse("This link isn't one that MnM on this computer is waiting for, or it is too old. Open the one in MnM again.", 403);
-  const { clientId, clientSecret, redirect } = allow;
+  const { clientId, clientSecret, redirect, me } = allow;
   newLink(w); // this one is used up, whatever comes of it
-  if (error || !code) refuse("Slack didn't add the app. Open the link in MnM again when you want to.");
-  try { slackBot(await slack.exchange({ clientId, clientSecret, code, redirect, fetch: w.fetch, base: w.base.slack })); } catch (e) { A.setup("slack", { error: bot.sentence(e) }); throw e; }
+  if (error || !code) {
+    const message = slack.notInstalled(error, A.load().setups.slack.serverName || undefined);
+    if (error === "invalid_team_for_non_distributed_app") { allow = null; A.setup("slack", { error: message, refused: true }); }
+    refuse(message);
+  }
+  try { slackBot({ ...await slack.exchange({ clientId, clientSecret, code, redirect, me, fetch: w.fetch, base: w.base.slack }), guessed: !me }); } catch (e) { A.setup("slack", { error: bot.sentence(e), refused: !allow }); throw e; }
   allow = null;
   return advance("slack", w);
 }
@@ -120,7 +158,7 @@ async function pasted(w, token, me) {
   const s = A.load().setups.slack;
   if (s?.step !== "install") refuse("That is a bot token. MnM first needs an app configuration token, which starts with xoxe.xoxp-.");
   if (!A.isPerson("slack", me)) refuse("Add your own Slack member ID, such as U012AB3CD: in Slack, open your profile, then the three dots, Copy member ID.");
-  slackBot({ ...await slack.api({ token, fetch: w.fetch, base: w.base.slack }).whoami(), botToken: token, app: s.bot?.app, me: { id: me, name: "" } });
+  try { slackBot({ ...await slack.api({ token, fetch: w.fetch, base: w.base.slack }).whoami(), botToken: token, app: s.bot?.app, me: { id: me, name: "" } }); } catch (e) { if (e.status === 409) A.setup("slack", { error: e.message, refused: true }); throw e; }
   allow = null;
   return advance("slack", w);
 }
@@ -132,46 +170,58 @@ export function advance(chat, world = {}, who) {
   return going.get(chat);
 }
 async function step(chat, w, who) {
-  const s = A.load().setups[chat];
+  const s = A.load().setups[chat], ours = () => A.load().setups[chat]?.at === s.at; // it may be cancelled, or started anew, while this waits for somebody
   if (!s) return status(chat);
   if (chat === "slack" && s.step === "install" && allow && w.now() - allow.at > FRESH * 0.8) newLink(w);
   try {
     if (s.step === "server" || s.step === "choose") {
       const { token } = A.setupSecret(chat) ?? refuse("The bot's token is gone. Connect it again.");
       const { servers } = who ?? await rest(w, token).whoami(), hit = s.server ? servers.find((x) => [x.id, x.name].includes(s.server)) : servers.length === 1 ? servers[0] : null;
+      if (!ours()) return status(chat);
       if (!hit) { A.setup(chat, !s.server && servers.length ? { step: "choose", servers, error: "" } : { step: "server", servers: [], error: "" }); return status(chat); }
       A.add({ chat, server: hit.id, serverName: hit.name, me: s.me, bot: s.bot, url: s.url }, { token });
       A.setup(chat, { step: "room", server: hit.id, error: "" });
     }
     if (A.load().setups[chat].step === "room") {
-      const { root, server } = A.load().setups[chat], entry = A.entry(A.idOf(chat, server)) ?? refuse("The bot isn't connected any more. Connect it again.");
-      const made = await bot.ensureRoom(root, refs.me(), await w.openChat(entry), { refs, serverName: entry.serverName });
+      const { root, server, move } = A.load().setups[chat], entry = A.entry(A.idOf(chat, server)) ?? refuse("The bot isn't connected any more. Connect it again.");
+      // Only that very room is given up: if somebody moved the project meanwhile, theirs counts.
+      const now = move && await refs.room(root), same = !!now && ["chat", "server", "room"].every((k) => now[k] === move[k]);
+      const made = await bot.ensureRoom(root, refs.me(), await w.openChat(entry), { refs, serverName: entry.serverName, move: same });
+      if (!ours()) return status(chat);
       A.connectProject(root, { chat, server, serverName: entry.serverName, ...made });
       A.endSetup(chat);
       notes.set(root, made.note ?? "");
     }
-  } catch (e) { if (A.load().setups[chat]) A.setup(chat, { error: bot.sentence(e, s.root), refused: e.code === "refused" && s.step !== "room" }); }
+  } catch (e) { if (ours()) A.setup(chat, { error: bot.sentence(e, s.root), refused: e.code === "refused" && s.step !== "room" }); }
   return status(chat);
 }
 
 const mains = new Map(); // the panel asks every few seconds
 const mainOf = async (project) => { if (!mains.has(project)) mains.set(project, await homeOf(project).catch(() => null)); return mains.get(project); };
 const notes = new Map(); // what works less well than it could, by project: said once it is connected
+const bots = new Map(); // bot id -> what startBot() gave, where they run
 let nudge = async () => {}; // has the bots looked at now, where they run
 const live = new Map(); // bot id -> { state, why }, as its connection says
-const shown = (chat, s) => ({ chat, name: A.CHATS[chat], project: s.root, step: s.step, url: s.step === "install" && !allow ? "" : s.url ?? "", ...(s.step === "install" && { byHand: `${slack.TOKENS_PAGE}/${s.bot?.app}/oauth` }), servers: s.servers ?? [], error: s.error ?? "" });
+const shown = (chat, s) => ({ chat, name: A.CHATS[chat], project: s.root, step: s.step, url: s.step === "install" && !allow ? "" : s.url ?? "", ...(s.step === "install" && { byHand: `${slack.TOKENS_PAGE}/${s.bot?.app}/oauth` }), servers: s.servers ?? [], error: s.error ?? "", refused: !!s.refused });
 /** What the panel and the command line show. Never a key. */
 export async function overview(project) {
   const all = A.load(), root = project ? await mainOf(project) : null;
   return {
     here: (root && Object.hasOwn(all.projects, root) && A.idOf(all.projects[root].chat, all.projects[root].server)) || null, // the bot of the project asked about
-    bots: A.entries(all).map((e) => ({ id: e.id, chat: e.chat, name: A.CHATS[e.chat], serverName: e.serverName, me: e.me, bot: e.bot, people: e.people, invite: e.url, ...(live.get(e.id) ?? { state: "off", why: "" }),
-      projects: Object.entries(A.projectsOf(e, all)).map(([project, p]) => ({ project, url: p.url, note: notes.get(project) ?? "" })) })),
+    bots: A.entries(all).map((e) => ({ id: e.id, chat: e.chat, name: A.CHATS[e.chat], serverName: e.serverName, me: e.me, guessed: e.guessed, bot: e.bot, people: e.people, invite: e.url, ...(live.get(e.id) ?? { state: "off", why: "" }),
+      projects: Object.entries(A.projectsOf(e, all)).map(([project, p]) => ({ project, url: p.url, note: notes.get(project) ?? "", trouble: String(bots.get(e.id)?.troubles?.()[project] ?? "") })) })),
     setups: Object.entries(all.setups).map(([chat, s]) => shown(chat, s)),
     chats: Object.entries(STEPS).map(([chat, s]) => ({ chat, name: A.CHATS[chat], ...s })),
   };
 }
 const status = (chat) => { const s = A.load().setups[chat]; return s ? shown(chat, s) : { chat, name: A.CHATS[chat], step: "done" }; };
+
+/** Ends a setup that waits, and nothing else. */
+export function cancel(chat) {
+  known(chat);
+  if (chat === "slack") allow = null;
+  A.endSetup(chat);
+}
 
 /** Forgets a bot of this person, with its key, and says in the repo that it is gone. Offline too: then the others only find out that it is silent. */
 export async function off(which) {
@@ -220,10 +270,10 @@ export function lock(file, { now = Date.now, stale = 30000 } = {}) {
 
 const LATER = 60000, SOON = 5000, LONG = 15 * 60000; // a line that was refused is tried again after LONG: somebody may have let the bot in again
 /** Keeps the bots of chat.json running, goes on with unfinished setups, and looks after given work when there is no bot. Gives what stops it all. */
-export function watchChats({ t3 = t3Async, every = 3000, startBot = bot.startBot, world = {}, work = worker, now = Date.now } = {}) {
+export function watchChats({ t3 = t3Async, every = 3000, startBot = bot.startBot, world = {}, work = worker, follow = LATER / 2, now = Date.now } = {}) {
   const w = { ...WORLD, ...world }, running = new Map(), tries = new Map(), only = lock(path.join(home(), "chat.lock"), { now });
   let busy = false, over = false, worked = 0;
-  const stopOne = async (id) => { const b = running.get(id); running.delete(id); live.delete(id); try { await (await b?.bot)?.stop(); } catch { /* it is gone either way */ } };
+  const stopOne = async (id) => { const b = running.get(id); running.delete(id); live.delete(id); bots.delete(id); try { await (await b?.bot)?.stop(); } catch { /* it is gone either way */ } };
   async function start(entry) {
     const id = entry.id, chat = await w.openChat(entry);
     // The bot hears how its line is, and so does the panel.
@@ -246,7 +296,12 @@ export function watchChats({ t3 = t3Async, every = 3000, startBot = bot.startBot
         const b = { at: e.at, bot: null };
         running.set(id, b);
         b.bot = start(e);
-        await b.bot.catch((error) => { running.delete(id); live.set(id, { state: "refused", why: error.message }); });
+        await b.bot.then((x) => { if (running.get(id) === b) bots.set(id, x); }).catch((error) => { running.delete(id); live.set(id, { state: "refused", why: error.message }); });
+      }
+      // The running bot follows a room that was made anew, here or by somebody else. What the panel links to goes along.
+      for (const [root, p] of Object.entries(all.projects)) if (due(`room ${root}`, follow)) {
+        const r = await refs.room(root, { fetch: false }).catch(() => null);
+        if (r?.room && r.chat === p.chat && r.server === p.server && (r.room !== p.room || (r.url && r.url !== p.url)) && A.load().projects[root]?.room === p.room) A.connectProject(root, { ...p, room: r.room, url: r.url });
       }
       for (const [chat, s] of Object.entries(all.setups)) {
         if (s.step === "choose" || (s.step === "install" && !allow) || s.refused) continue; // the person has to do something here first
@@ -277,6 +332,10 @@ async function askKey(question) {
   });
 }
 
+/** How it is where the bots run: only that server knows what they say. */
+async function fromServer() {
+  try { const r = await fetch(`http://127.0.0.1:${WORLD.port}/api/chat`, { signal: AbortSignal.timeout(5000) }), o = await r.json(); return r.ok && Array.isArray(o.bots) ? o : null; } catch { return null; }
+}
 /** Slack sends the browser back to the panel's server, so that one has to make the link. */
 async function viaServer(body) {
   const r = await fetch(`http://127.0.0.1:${WORLD.port}/api/chat/key`, { method: "POST", headers: { "X-MnM": "1" }, body: JSON.stringify(body) }), said = await r.json();
@@ -284,22 +343,24 @@ async function viaServer(body) {
 }
 
 const say = (s) => {
+  if (s.refused) return s.error;
   if (s.step === "server") return `Now let the bot into the server: ${s.url}\nIf you may not add bots there, send this link to whoever runs the server. MnM waits and does the rest by itself.`;
   if (s.step === "install") return `${s.url ? `Now click Allow in Slack: ${s.url}\nIf an admin has to agree first, open the link again after that. ` : ""}If Slack doesn't lead back to MnM: copy the Bot User OAuth Token from ${s.byHand} and paste it in the MnM panel, under Settings, Work with others.`;
   if (s.step === "choose") return `The bot is in several servers. Say which: ${MNM} chat setup ${s.chat} --server <id>\n${s.servers.map((x) => `${x.id}  ${x.name}`).join("\n")}`;
   return s.error || "Making the room…";
 };
 const lines = (o) => [
-  ...o.bots.flatMap((b) => [`${b.name}, ${b.serverName}: ${b.bot.name ?? "MnM"} of ${b.me.name}`, ...b.projects.map((p) => `  ${p.project}${p.url ? `  ${p.url}` : ""}${p.note ? `\n  ${p.note}` : ""}`), `  May give it work: only you${b.people.map((p) => `, ${p.name} (${p.id})`).join("")}`]),
+  ...o.bots.flatMap((b) => [`${b.name}, ${b.serverName}: ${b.bot.name ?? "MnM"} of ${b.me.name}${b.guessed ? `\n  Connected for ${b.me.id}, who clicked Allow. Not you? ${MNM} chat off ${b.chat}` : ""}${b.state === "refused" ? `\n  Not connected: ${b.why} Then: ${MNM} chat setup ${b.chat}` : ""}`, ...b.projects.map((p) => `  ${p.project}${p.url ? `  ${p.url}` : ""}${[p.note, p.trouble].filter(Boolean).map((x) => `\n  ${x}`).join("")}`), `  May give it work: only you${b.people.map((p) => `, ${p.name} (${p.id})`).join("")}`]),
   ...o.setups.map((s) => `${s.name}, not ready yet, for ${s.project}. ${[s.error, s.step !== "room" && say({ ...s, error: "" })].filter(Boolean).join("\n")}`),
 ];
 
 /** mnm swarm chat ... `byUser`: a person sits at this terminal. `serve`: starts the panel's server, where the bots run. `running`: whether it does. */
 export async function chat([what, ...args], { byUser, serve, running }) {
   const take = (name) => { const i = args.indexOf(name); if (i < 0) return undefined; const [, v] = args.splice(i, 2); if (!v) throw new Error(`${name} needs a value`); return v; };
-  const project = take("--project") ?? ".", server = take("--server");
+  const project = take("--project") ?? ".", server = take("--server"), at = args.indexOf("--move"), move = at >= 0 && !!args.splice(at, 1);
+  if (move && !byUser) throw new Error("Only the user moves the tasks to another place, since it counts for everybody in the project: in a terminal of their own");
   const pick = (id) => { const fit = A.entries().filter((e) => (!server || [e.server, e.serverName].includes(server)) && (e.chat === "discord") === /^\d+$/.test(id)); if (fit.length !== 1) throw new Error(fit.length ? "Say in which server: --server <name>" : "No bot of yours is connected there"); return fit[0]; };
-  if (!what) { const l = lines(await overview()); return console.log(l.length ? l.join("\n") : `No chat is connected. Connect one: ${MNM} chat setup discord|slack [--project <folder>]`); }
+  if (!what) { const l = lines((await running() && await fromServer()) || await overview()); return console.log(l.length ? l.join("\n") : `No chat is connected. Connect one: ${MNM} chat setup discord|slack [--project <folder>]`); }
   if (what === "allow" || what === "deny") {
     if (!byUser) throw new Error("Only the user says who may give their MnM work: in the MnM panel under Settings, or in a terminal of their own");
     const [id, ...name] = args;
@@ -313,7 +374,7 @@ export async function chat([what, ...args], { byUser, serve, running }) {
     if (args[0]) known(args[0]);
     return console.log(await off(args[0]) ? "DISCONNECTED. The key is gone from this computer. Tasks and posts stay where they are, and the bot itself stays yours: delete it on its page if you want." : "Nothing was connected.");
   }
-  if (what !== "setup") throw new Error(`${MNM} chat [setup discord|slack [--project <folder>] [--server <id>] | allow <user id> [name] | deny <user id> | off [discord|slack]]`);
+  if (what !== "setup") throw new Error(`${MNM} chat [setup discord|slack [--project <folder>] [--server <id>] [--move] | allow <user id> [name] | deny <user id> | off [discord|slack]]`);
   const which = known(args.shift());
   if (args.length) throw new Error("Nothing was connected. A key never goes into the command, where others can see it: MnM asks for it."); // what it was isn't repeated here
   await serve();
@@ -322,16 +383,18 @@ export async function chat([what, ...args], { byUser, serve, running }) {
   const door = own && http.createServer((req, res) => { const url = new URL(req.url, "http://127.0.0.1"); if (req.method === "GET" && url.pathname === "/api/chat/slack" && req.headers.host === `127.0.0.1:${WORLD.port}`) void backPage(url, res); else { res.writeHead(404); res.end(); } });
   if (door) await new Promise((ok, no) => door.once("error", no).listen(WORLD.port, "127.0.0.1", ok));
   try {
-    let s = await connect({ chat: which, project: path.resolve(project), server });
+    let s = await connect({ chat: which, project: path.resolve(project), server, move });
     if (s.need) {
       const { page, steps, key } = STEPS[which];
+      if (s.place) console.log(`This project's tasks are in ${s.place}.${which === "slack" ? " Pick that workspace." : ""}`);
       if (process.stdin.isTTY) { console.log(`${page}\n${steps.map((x, i) => `${i + 1}. ${x}`).join("\n")}`); openBrowser(page); }
-      const given = { chat: which, project: path.resolve(project), server, key: (await askKey(key)) || refuse("Nothing was connected: no key came in.") };
+      const given = { chat: which, project: path.resolve(project), server, move, key: (await askKey(key)) || refuse("Nothing was connected: no key came in.") };
       s = which === "slack" && !own ? await viaServer(given) : await connect(given);
     }
     for (let told = ""; s.step !== "done"; s = own && s.step !== "install" ? await advance(which) : status(which)) {
       if (say(s) !== told) console.log(told = say(s));
       if (s.step === "choose") return;
+      if (s.refused) { process.exitCode = 1; return; }
       if (!own && s.step === "server") return console.log("You can close this: the panel's server goes on.");
       await new Promise((r) => setTimeout(r, s.error ? 15000 : 4000));
     }

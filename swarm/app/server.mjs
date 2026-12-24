@@ -435,11 +435,11 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
   const toUser = (e) => fail(e.status ?? (["Error", "TaskError"].includes(e.constructor.name) ? 409 : 500), e.message);
   /** Connects a project to the user's own bot. `key`: its token, which goes into the vault and never comes back out. */
   const connectChat = (keyed) => async (req, res) => {
-    const { chat, project, key, server, me } = await body(req);
+    const { chat, project, key, server, me, move } = await body(req);
     if (!isFolder(project)) fail(400, "project must be an existing folder");
     if (server != null && (typeof server !== "string" || server.length > 100)) fail(400, "server must be the id or name of a server");
     if (keyed && (typeof key !== "string" || !/^[\x21-\x7e]{20,1000}$/.test(key.trim()))) fail(400, "That doesn't look like a key");
-    send(res, 200, await chats.connect({ chat, project, server, ...(keyed && { key: key.trim(), me }) }, world).catch(toUser));
+    send(res, 200, await chats.connect({ chat, project, server, move: move === true, ...(keyed && { key: key.trim(), me }) }, world).catch(toUser));
   };
   async function chatPeople(req, res) {
     const { id, user, name, allow: yes } = await body(req);
@@ -507,10 +507,12 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     "POST /api/chat/people": chatPeople,
     "POST /api/chat/off": async (req, res) => {
       const { id } = await body(req);
-      if (typeof id !== "string" || !id) fail(400, "id must be that of a bot, or discord or slack");
+      if (typeof id !== "string" || !/^\w+:/.test(id)) fail(400, "id must be that of a bot"); // never a whole chat: that would take every bot there
       await chats.off(id);
       send(res, 200, await chats.overview());
     },
+    // Ends a setup that waits. The bots that work go on.
+    "POST /api/chat/cancel": async (req, res) => { chats.cancel((await body(req)).chat); send(res, 200, await chats.overview()); },
     "GET /api/tasks": async (req, res) => {
       const root = await bookOf(new URL(req.url, "http://127.0.0.1").searchParams.get("project")), rows = await sharedTasks(root).catch(toUser);
       send(res, 200, { project: root, tasks: rows.map(({ task, since }) => ({ ...task, waitingOn: waitingOn(task, Date.now(), since) })) });
@@ -581,6 +583,11 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
       if (!HOST.test(req.headers.host ?? "")) fail(403, "Bad Host header");
       // Only T3 Code and the panel on this very port. Another page on localhost is somebody's app, and may be anything.
       if (origin !== undefined && origin !== APP && origin !== `http://${req.headers.host}`) fail(403, "Origin not allowed");
+      // A picture, script or link in any website also reaches this server, without an Origin, and a GET may ask git or the network. T3 Code's requests have no Origin
+      // either and are cross-site too, but they are fetches of a script, and only those say "cors": a website's own fetch in that mode always has its Origin, refused above.
+      // So paths needn't be refused by how they look: a project may well be on a network drive or in WSL. The page itself and Slack's way back are links people follow.
+      const from = req.headers["sec-fetch-site"], path_ = (req.url ?? "").split("?")[0];
+      if (from && !["same-origin", "none"].includes(from) && req.headers["sec-fetch-mode"] !== "cors" && !(req.headers["sec-fetch-mode"] === "navigate" && ["/", "/api/chat/slack"].includes(path_))) fail(403, "Not for other websites");
       // T3 Code's app takes its own Origin off every request, and then refuses an answer that doesn't name it.
       res.setHeader("Access-Control-Allow-Origin", origin ?? APP); res.setHeader("Vary", "Origin");
       if (req.method === "OPTIONS") {
