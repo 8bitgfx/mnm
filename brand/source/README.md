@@ -1,0 +1,1 @@
+`node brand/source/render.mjs` draws every brand picture again (add names for only some: `social`, `mods`, `banner-dark`, `banner-light`, `board`, `struck`, `struck-light`, `die`, `scores`). It needs Node 22+, Chrome or Edge and a graphics card, and takes a few minutes. The font is Archivo, under the SIL Open Font License 1.1 (`archivo-OFL.txt`).

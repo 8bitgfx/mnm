@@ -1,8 +1,30 @@
 # MnM brand
 
-MnM means Make No Mistake: a team of AIs that plans, builds and checks your code. The logo is three folded links locked into one loop, one link for each step.
+MnM means Make No Mistake: a team of AIs for hard research and logic that tries to prove its own answer wrong. The logo is three folded links locked into one loop: plan, build, check.
 
 See it all in [brand.html](brand.html). Values live in [tokens.css](tokens.css) and [tokens.json](tokens.json).
+
+## The idea: a proof mark
+
+Makers strike a proof mark into metal only after someone has really tried to break it. So in our pictures the logo is struck steel, and the attempts to break it are straight scores in the plate around it. **Every score stops at the mark.** Precise, calm, sure.
+
+| | |
+|---|---|
+| **Material** | Brushed ink steel with a brighter steel mark on it, its faces cut like the hand of a watch. On light: dark steel on a paper plate. |
+| **Light** | One lamp, high on the left. Its hard edge falls at the logo's 30 degrees. No second lamp, no glow, no coloured light. |
+| **View** | Always straight on, so the logo's outline stays exact. Depth comes from light and shadow only. |
+| **Pattern** | The scores: straight lines at 30, 90 and 150 degrees that end at the mark. Never over it, and quiet behind words. |
+| **Struck and cut** | MnM itself stands on the plate. Things made *for* MnM, such as mods, show it cut into the plate: the place where a part fits. |
+| **Composition** | Mark on the right and large, words on the left. Wordmark on top, headline and one line at the bottom. Nothing else. |
+
+| Picture | File |
+|---|---|
+| Link preview, MnM / mods | `../docs/readme/social.png` / `../docs/readme/social-mods.png` |
+| README header, dark / light | `../docs/readme/banner-dark.png` / `../docs/readme/banner-light.png` |
+| Without words | `art/struck.webp`, `art/struck-light.webp`, `art/die.webp`, `art/scores.webp` |
+| All of it on one sheet | `brand-board.png` |
+
+They are drawn by code, not by an image AI. Change `source/scene.html` and draw them again: [source/README.md](source/README.md).
 
 ## Logo
 
@@ -38,13 +60,15 @@ Text, success, warning and error pass AA (4.5:1) on background and surface. Plan
 
 ## Type
 
-Segoe UI Variable, then the system font; inside an app, the app's own font. No downloads. Sizes: 14, 15, 18, 22, 24, 48 px. Weights: 400, 550, 650. Changing numbers use fixed-width digits.
+**In pictures:** Archivo SemiBold, slightly wide (108%), tight (-0.035em), in sentence case; the second line in Regular. Its wide M and square full stop match the wordmark. Free under the SIL Open Font License 1.1, in `source/`.
+
+**In the app:** Segoe UI Variable, then the system font; inside an app, the app's own font. No downloads. Sizes: 14, 15, 18, 22, 24, 48 px. Weights: 400, 550, 650. Changing numbers use fixed-width digits.
 
 ## Shape and motion
 
 - Corners: 4 px inside a field, 6 px controls, 8 px cards, 10 px sheets.
 - Bars and rings end flat. The ring is split by the logo's 30 degree cut.
-- One cut corner, bottom right, 14 by 8 px, on the main button (smaller on the send button).
+- One cut corner, bottom right, 14 by 8 px, on the main button (smaller on the send button). The README header has the same cut, larger.
 - Motion slides and settles, never bounces: 150 ms press, 400 ms move, 1.2 s progress. Off when the person asks for less motion.
 
 ## Voice
@@ -53,12 +77,14 @@ Plain English, short, calm. Say what is happening and what to do next: "3 AIs wo
 
 ## Do
 
-- Use the logo in ink, white or the text colour.
+- Use the flat logo in ink, white or the text colour. The steel one is for pictures, 200 px or larger.
 - Keep one main button per screen.
 - Use colour only for progress or when something needs the person.
 
 ## Don't
 
-- Recolour, stretch, tilt, outline or redraw the logo, or add shadows, glows or gradients.
+- Recolour, stretch, tilt, outline or redraw the logo, or add shadows, glows or gradients to the flat one.
 - Use pill buttons, bouncing motion or tech words.
-- Cut any corner but those on the main and send buttons.
+- Put the steel mark in the app, turn it in space, or let a line or a word cross it.
+- Add gradients, neon, robots, brains, circuit boards, other companies' logos or a made-up screen to a picture.
+- Cut any corner but those on the main and send buttons and the README header.
