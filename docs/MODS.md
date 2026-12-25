@@ -2,7 +2,7 @@
 
 A mod adds something to MnM on your computer: a watchdog, a tracker, a screen, a button, a skill for your agents. Get one from the library with one click, or have your agent make one.
 
-**From the library:** in the MnM panel choose **⋯ > Mods**, and **Get** beside the one you want. Or ask your agent: "Get me the mod that watches my Colab GPU".
+**From the library:** in the MnM panel choose **⋯ > Mods > Official library**, and **Get** beside the one you want. Or ask your agent: "Get me the mod that watches my Colab GPU".
 
 **From anywhere else:** paste any git link or folder with a mod in it under **⋯ > Mods > From anywhere else**. MnM says that it isn't from the official library and shows what it would run. Then you click **Install**, or not.
 

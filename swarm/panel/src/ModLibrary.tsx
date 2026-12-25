@@ -3,7 +3,7 @@ import { ChevronRightIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "./api";
-import { Group } from "./Choices";
+import { Fold } from "./Fold";
 import { tidyLibrary } from "./modlist";
 import { Brings, Commands, Needs, useChange, Wrong } from "./ModParts";
 import { useInspectorUi } from "./store";
@@ -11,7 +11,8 @@ import type { LibraryMod, Mod, ModShelf } from "./types";
 
 const HAVE = { yes: "You have it", other: "You have another mod with this name", no: "", older: "" };
 
-export function ModLibrary({ mods }: { mods: ReadonlyArray<Mod> }) {
+/** `start`: open from the first moment, because there is nothing else to see. */
+export function ModLibrary({ mods, start }: { mods: ReadonlyArray<Mod>; start: boolean }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const [shelf, setShelf] = useState<ModShelf | null>(null);
   const [state, setState] = useState<"looking" | "there" | "unreached" | "old">("looking");
@@ -37,9 +38,11 @@ export function ModLibrary({ mods }: { mods: ReadonlyArray<Mod> }) {
   }, [mine]);
   if (state === "old") return null;
   const looking = state === "looking", why = state === "unreached" ? "The library can't be reached right now." : shelf?.why;
+  const newer = shelf?.mods.filter((m) => m.have === "older").length ?? 0;
   return (
-    <>
-      <Group name="Official library" />
+    <Fold name="Official library" start={start} count={newer ? `${newer} ${newer === 1 ? "update" : "updates"}` : shelf?.mods.length ? String(shelf.mods.length) : ""}>
+      {() => (
+        <>
       {shelf?.mods.length ? (
         <div className="m-list">
           {shelf.mods.map((m) => (
@@ -55,7 +58,9 @@ export function ModLibrary({ mods }: { mods: ReadonlyArray<Mod> }) {
           {looking ? "Looking" : why ? "Try again" : "Look for new ones"}
         </button>
       )}
-    </>
+        </>
+      )}
+    </Fold>
   );
 }
 

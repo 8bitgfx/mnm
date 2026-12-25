@@ -107,7 +107,7 @@ export function SpendList({ spend }: { spend: Spend | null | undefined }) {
         ))}
       </div>
       <p className="m-note left small">
-        At API prices. With a subscription you don't pay it extra.
+        {`${missing ? "At least " : ""}${tokens(total.tokens)} tokens in total, at API prices.`} With a subscription you don't pay it extra.
         {again > 0.5 ? ` ${Math.round(again * 100)}% of the tokens are cheap re-reading.` : ""}
         {missing ? ` ${missing} ${missing === 1 ? "turn has" : "turns have"} no count, so it is more.` : ""}
       </p>
@@ -122,9 +122,10 @@ export function SpendLine({ runId, time }: { runId: string; time: string }) {
   return (
     <>
       <p className="m-foot">
-        {time} · {spend ? tokens(spend.total.tokens) : spend === null ? "?" : "…"} tokens ·{" "}
+        {time}{" "}
         <button type="button" className="m-used" disabled={!spend?.models.length} onClick={() => setOpen(true)} aria-label="What this run used">
-          <b>{spend ? `${dollars(spend.total.usd)}${atLeast(spend) ? "+" : ""}` : spend === null ? "?" : "…"}</b>
+          {/* Free models cost nothing, so there the tokens are the number. */}
+          <b>{spend ? (spend.total.usd || !spend.total.tokens ? `${dollars(spend.total.usd)}${atLeast(spend) ? "+" : ""}` : `${tokens(spend.total.tokens)} tokens`) : spend === null ? "?" : "…"}</b>
           <ChevronRightIcon aria-hidden />
         </button>
       </p>

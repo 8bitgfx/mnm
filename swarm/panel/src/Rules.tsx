@@ -2,7 +2,7 @@
 import { useState } from "react";
 
 import { api, ApiError } from "./api";
-import { Group } from "./Choices";
+import { Fold } from "./Fold";
 import { folderName, useHost } from "./host";
 import { Lines } from "./Lines";
 import { useDraft, useInspectorUi } from "./store";
@@ -10,7 +10,7 @@ import type { Rule } from "./types";
 import { intoView } from "./ui";
 import { useMountEffect } from "./useMountEffect";
 
-const INFO = { text: "Every AI hears these in every job of this project. \"Always\" in a chat, and sentences with \"always\" or \"never\", land here too." };
+const says = (project: string) => `Every AI hears these in every job of ${project}. "Always" in a chat, and sentences with "always" or "never", land here too.`;
 
 export function Rules({ onChooseProject }: { onChooseProject: () => void }) {
   const chosen = useInspectorUi((s) => s.project);
@@ -21,25 +21,26 @@ export function Rules({ onChooseProject }: { onChooseProject: () => void }) {
 
 function NoProject({ text, onChoose }: { text: string; onChoose: () => void }) {
   return (
-    <>
-      <Group name="Your rules" info={INFO} />
-      <div className="m-list">
-        <div className="m-row">
-          <span className="grow">
-            <small>{text}</small>
-          </span>
-          <button type="button" className="m-done" onClick={onChoose}>
-            Choose
-          </button>
+    <Fold name="Your rules">
+      {() => (
+        <div className="m-list">
+          <div className="m-row">
+            <span className="grow">
+              <small>{text}</small>
+            </span>
+            <button type="button" className="m-done" onClick={onChoose}>
+              Choose
+            </button>
+          </div>
         </div>
-      </div>
-    </>
+      )}
+    </Fold>
   );
 }
 
 function List({ project, onChooseProject }: { project: string; onChooseProject: () => void }) {
   const base = useInspectorUi((s) => s.baseUrl);
-  const [rules, setRules] = useState<ReadonlyArray<Rule>>([]);
+  const [rules, setRules] = useState<ReadonlyArray<Rule> | null>(null);
   const [text, setText] = useDraft(`rule ${project}`);
   const [error, setError] = useState("");
   const [noGit, setNoGit] = useState(false);
@@ -61,10 +62,12 @@ function List({ project, onChooseProject }: { project: string; onChooseProject: 
   };
   if (noGit) return <NoProject text={`Rules belong to a git project, and ${folderName(project)} isn't one. Choose another one.`} onChoose={onChooseProject} />;
   return (
-    <>
-      <Group name={`Your rules for ${folderName(project)}`} info={INFO} />
+    <Fold name="Your rules" count={rules ? String(rules.length || "None") : ""}>
+      {() => (
+        <>
+      <p className="m-note left">{says(folderName(project))}</p>
       <Lines
-        items={rules}
+        items={rules ?? []}
         label="A new rule"
         add="Add this rule"
         placeholder="Always ask before adding a package"
@@ -78,6 +81,8 @@ function List({ project, onChooseProject }: { project: string; onChooseProject: 
           {error}
         </p>
       ) : null}
-    </>
+        </>
+      )}
+    </Fold>
   );
 }

@@ -44,7 +44,7 @@ scene("the scan round the ring while checks run doesn't keep the page drawing", 
 });
 
 scene("the team tiles of those at work don't keep the page drawing", { CROWD: "30", STAGE: "build" }, async (page) => {
-  await page.click("More"); await page.click("Details");
+  await page.click("Details", { only: ".m-doors button" }); await page.click("Team", { only: "summary" });
   await page.until("a tile of somebody at work", () => page.js(`!!document.querySelector(".m-mate .face[data-busy]")`));
 });
 

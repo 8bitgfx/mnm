@@ -128,7 +128,7 @@ function Result({ run, runId, early = false, onIssues }: { run: RunState; runId:
   const lead = !early ? run.end?.bestLead : undefined;
   return (
     <>
-      {summary && run.simple && config ? <View config={config} /> : null}
+      {!summary ? null : run.simple && config ? <View config={config} /> : <Explain run={run} runId={runId} />}
       {summary && simple ? <Simple run={run} short={headline} /> : null}
       {summary && !(simple && run.simple) ? (
         <section className="m-card" aria-label="What was made">
@@ -141,6 +141,7 @@ function Result({ run, runId, early = false, onIssues }: { run: RunState; runId:
           ) : null}
         </section>
       ) : null}
+      <div className="m-outcome">
       {checks.length ? (
         <p className="m-held" data-failed={failed || undefined}>
           {failed ? <XIcon aria-hidden /> : <CheckIcon aria-hidden />}
@@ -148,6 +149,7 @@ function Result({ run, runId, early = false, onIssues }: { run: RunState; runId:
         </p>
       ) : null}
       <SpendLine runId={runId} time={roughly(elapsedSeconds(run, 0))} />
+      </div>
       <div className="m-stackv">
         {issues ? (
           <button type="button" className="m-btn main" onClick={onIssues}>
@@ -158,13 +160,14 @@ function Result({ run, runId, early = false, onIssues }: { run: RunState; runId:
             See what wasn't checked
           </button>
         ) : null}
-        {branch ? <Copy text={branch} name="Copy branch name" main={!issues && !early} /> : null}
-      </div>
-      <div className="m-list m-after">
-        {summary ? <Explain run={run} runId={runId} /> : null}
+        {branch ? (
+          <>
+            <Copy text={branch} name="Copy branch name" main={!issues && !early} />
+            <p className="m-note">{early ? "What was finished is on this branch." : "Your project is unchanged so far. To get the work in, ask your agent to merge this branch."}</p>
+          </>
+        ) : null}
         {early ? null : <GoOn runId={runId} />}
       </div>
-      {branch ? <p className="m-foot">{early ? "What was finished is on this branch." : "Your project is unchanged so far. To get the work in, ask your agent to merge this branch."}</p> : null}
     </>
   );
 }

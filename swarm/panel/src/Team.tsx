@@ -81,9 +81,14 @@ function Card({ group, wide, used, now, onPick }: { group: Group; wide: number; 
   );
 }
 
+/** "9 AIs, 3 working" */
+export function teamCount(all: ReadonlyArray<Mate>): string {
+  const busy = all.filter((m) => m.state === "working" || m.state === "retrying").length;
+  return `${all.length} ${all.length === 1 ? "AI" : "AIs"}${busy ? `, ${busy} working` : ""}`;
+}
+
 export function Team({ groups, used, onPick }: { groups: ReadonlyArray<Group>; used: ReadonlyMap<string, Used>; onPick: (key: string) => void }) {
   const now = useNow();
-  const all = groups.flatMap((g) => g.mates), busy = all.filter((m) => m.state === "working" || m.state === "retrying").length;
   const parts = groups.filter(builds);
   const cards = (some: ReadonlyArray<Group>) =>
     some.length ? (
@@ -95,9 +100,6 @@ export function Team({ groups, used, onPick }: { groups: ReadonlyArray<Group>; u
     ) : null;
   return (
     <section className="m-crews" aria-label="Team">
-      <p className="m-team-head">
-        Team <span>{`${all.length} ${all.length === 1 ? "AI" : "AIs"}${busy ? `, ${busy} working` : ""}`}</span>
-      </p>
       {cards(groups.filter((g) => !builds(g)))}
       {parts.length > 1 ? <p className="m-team-head sub">Builds</p> : null}
       {cards(parts)}

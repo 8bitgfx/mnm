@@ -1,4 +1,4 @@
-import { BugIcon, HistoryIcon, KeyRoundIcon, ListChecksIcon, MessageCircleIcon, PanelRightCloseIcon, PuzzleIcon, SettingsIcon, SquareIcon } from "lucide-react";
+import { BookOpenIcon, HistoryIcon, KeyRoundIcon, ListChecksIcon, MessageCircleIcon, PanelRightCloseIcon, PuzzleIcon, SettingsIcon, SquareIcon } from "lucide-react";
 import { useState } from "react";
 
 import { colorOf } from "./brands";
@@ -15,7 +15,7 @@ import { useHost } from "./host";
 import { Problems } from "./Improve";
 import { Jobs } from "./Jobs";
 import { same, useJobs } from "./joblist";
-import { Library, LibraryDoor, type Shown } from "./Library";
+import { Library } from "./Library";
 import { refreshFirstRun } from "./live";
 // With its ending: without it, Windows takes report.ts.
 import { ReportDoor, ReportSheet } from "./Report.tsx";
@@ -40,14 +40,13 @@ import { Stop } from "./Stop";
 import { Examples } from "./Examples";
 import { heading, jobName } from "./name";
 import { Tour } from "./FirstRun";
-import { PROBLEMS } from "./options";
 import { waitingFor } from "./reports";
 import { isIntro, showTour } from "./tour";
 import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { Copy, Long, Ring } from "./ui";
 import { UpdateNews } from "./Version";
 
-type Open = "chat" | "details" | "settings" | "history" | "keys" | "mods" | "issues" | "problems" | "project" | "stop" | Orb | { readonly crew: string } | { readonly reportOf: string } | null;
+type Open = "chat" | "details" | "settings" | "history" | "keys" | "mods" | "issues" | "problems" | "project" | "stop" | Orb | { readonly crew: string } | { readonly reportOf: string } | { readonly library: string } | null;
 
 const WAKE = "npx -y github:8bitgfx/MNM-Singularity swarm ui --background";
 
@@ -70,7 +69,6 @@ function Body() {
   const [sheet, setSheet] = useState<Open>(null);
   // Where the project list was opened from, to go back there.
   const [back, setBack] = useState<Open>(null);
-  const [library, setLibrary] = useState<Shown | null>(null);
   const run = useInspectorData((s) => s.run);
   const events = useInspectorData((s) => s.events);
   const models = useInspectorData((s) => s.models);
@@ -97,6 +95,8 @@ function Body() {
   const active = useActiveRunId();
   const loaded = useInspectorData((s) => s.eventsRun);
   const listed = useInspectorData((s) => s.listed);
+  // The library of the project of the job on screen, else of the chosen one.
+  const project = useInspectorData((s) => s.runs.find((r) => r.id === active)?.project) ?? chosen ?? host.current;
   // While another run is on its way, the old one stays, under its own name, so a tap can't reach the wrong one.
   const runId = active && loaded ? loaded : active;
   const begins = starting !== null && starting === selected;
@@ -161,18 +161,18 @@ function Body() {
           </div>
           <Sub since={isRunning(run) && !down ? run.startedAt : null} text={touring ? (!at || isIntro(at) ? "A quick look first." : at === "go" ? (first.workflows === false ? "One switch is left." : "Your team is waiting.") : "We picked good defaults. Just press Next.") : sub} />
         </div>
-        {/* One menu holds everything else, so the top bar stays calm: the title, and this. */}
+        {/* One menu holds what isn't about this job, so the top bar stays calm. What is about it, Report and Details, is under it. */}
         <button type="button" className="m-icon" aria-label="Chat" title="Chat with MnM" onClick={() => setSheet("chat")}>
           <MessageCircleIcon />
         </button>
         <More
           items={[
             { label: "History", icon: <HistoryIcon />, onPick: () => setSheet("history") },
-            ...(run.startedAt ? [{ label: "Details", icon: <ListChecksIcon />, onPick: () => setSheet("details") }] : []),
-            ...(keyring ? [{ label: "Keys", icon: <KeyRoundIcon />, onPick: () => setSheet("keys"), count: keyring.asks.length, mark: true }] : []),
-            ...(mods ? [{ label: "Mods", icon: <PuzzleIcon />, onPick: () => setSheet("mods"), count: modsWaiting(mods), mark: true }] : []),
-            { label: PROBLEMS, icon: <BugIcon />, onPick: () => setSheet("problems"), count: waits },
-            { label: "Settings", icon: <SettingsIcon />, onPick: () => setSheet("settings") },
+            ...(project && !down ? [{ label: "Library", icon: <BookOpenIcon />, onPick: () => setSheet({ library: project }) }] : []),
+            ...(mods ? [{ label: "Mods", icon: <PuzzleIcon />, onPick: () => setSheet("mods"), count: modsWaiting(mods), mark: true, apart: true }] : []),
+            ...(keyring ? [{ label: "Keys", icon: <KeyRoundIcon />, onPick: () => setSheet("keys"), count: keyring.asks.length, mark: true, apart: !mods }] : []),
+            // What waits in there are problems with MnM itself.
+            { label: "Settings", icon: <SettingsIcon />, onPick: () => setSheet("settings"), count: waits, apart: !mods && !keyring },
             ...(isRunning(run) && runId && !down ? [{ label: "Stop", icon: <SquareIcon fill="currentColor" />, onPick: () => setSheet("stop"), danger: true }] : []),
           ]}
         />
@@ -199,12 +199,15 @@ function Body() {
         {!down && !off ? <ShareAsk key={base} /> : null}
         {/* A question that waits comes first, above the stage. The keys move them without drawing them anew. */}
         {asking ? [<div key="news">{card}</div>, board] : [board, <div key="news">{card}</div>]}
+        {running && run.startedAt ? <Working orbs={orbs} between={!asking && !run.still && !run.checking} onPick={(o) => setSheet(o)} /> : null}
         {down ? null : <ModsInUse runId={runId} />}
-        {running && run.startedAt ? <Working orbs={orbs} onPick={(o) => setSheet(o)} /> : null}
-        {!down && !loading && !begins ? (
+        {runId && run.startedAt ? (
           <div className="m-list m-doors">
-            {runId && (!off || run.endedAt) ? <ReportDoor reports={run.reports} onOpen={() => setSheet({ reportOf: runId })} /> : null}
-            <LibraryDoor runId={runId} ended={run.endedAt} onOpen={setLibrary} />
+            <button type="button" className="m-row" onClick={() => setSheet("details")}>
+              <ListChecksIcon className="lead" aria-hidden />
+              <span>Details</span>
+            </button>
+            {!down && (!off || run.endedAt) ? <ReportDoor reports={run.reports} onOpen={() => setSheet({ reportOf: runId })} /> : null}
           </div>
         ) : null}
         {down ? (
@@ -240,7 +243,7 @@ function Body() {
           }}
         />
       ) : null}
-      <Guard key={typeof sheet === "string" ? sheet : sheet && ("key" in sheet ? sheet.key : "crew" in sheet ? `crew ${sheet.crew}` : `report ${sheet.reportOf}`)} onClose={close}>
+      <Guard key={typeof sheet === "string" ? sheet : sheet && ("key" in sheet ? sheet.key : "crew" in sheet ? `crew ${sheet.crew}` : "library" in sheet ? "library" : `report ${sheet.reportOf}`)} onClose={close}>
       {sheet === "details" ? <Details key={runId} run={run} runId={runId} events={events} onClose={close} /> : null}
       {/* It stays on its own run when a newer one takes the screen. */}
       {sheet && typeof sheet === "object" && "reportOf" in sheet ? <ReportSheet runId={sheet.reportOf} reports={sheet.reportOf === runId ? run.reports : []} onClose={close} /> : null}
@@ -268,7 +271,7 @@ function Body() {
         </Sheet>
       ) : null}
       {boss ? <Crew boss={boss} team={orbs.filter((o) => o.boss === boss.key)} onPick={setSheet} onClose={close} /> : null}
-      {library ? <Library shown={library} onClose={() => setLibrary(null)} /> : null}
+      {sheet && typeof sheet === "object" && "library" in sheet ? <Library project={sheet.library} onClose={close} /> : null}
       {person ? <Person orb={person} run={run} runId={runId} onClose={close} /> : null}
       </Guard>
     </div>

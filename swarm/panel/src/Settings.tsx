@@ -1,10 +1,9 @@
-// One place for every setting. What is different for one job is said in the chat that starts it.
+// One place for every setting: speed and AIs open, the rest one line each in three groups. What is different for one job is said in the chat that starts it.
 import { ChevronRightIcon } from "lucide-react";
-import { useState } from "react";
 
-import { allowNotify, notifyBlocked } from "./celebrate";
-import { Group, Segment, Toggle } from "./Choices";
+import { Segment } from "./Choices";
 import { EveryRun } from "./EveryRun";
+import { Fold } from "./Fold";
 import { useHost } from "./host";
 import { refreshFirstRun, refreshModels } from "./live";
 import { Waiting } from "./More";
@@ -59,21 +58,24 @@ export function Settings({ onClose, onSetup, onProblems, onChooseProject }: { on
         models={models}
         config={config}
         onChooseProject={onChooseProject}
-        after={
+        panel={
+          <Fold name="Tabs and history show" count={SCOPES[at]?.name}>
+            {() => (
+              <>
+                <Segment label="Tabs and history show" choices={SCOPES.map((s) => ({ name: s.name, value: s.value }))} at={at} onPick={setScope} />
+                <p className="m-note">{SCOPES[at]?.says}</p>
+              </>
+            )}
+          </Fold>
+        }
+        mnm={
           <>
+            <button type="button" className="m-row" onClick={onProblems}>
+              <span className="grow">{PROBLEMS}</span>
+              {waits ? <Waiting n={waits} /> : <small>{CONTRIBUTE.find((c) => c.value === (config.contribute ?? "off"))?.name}</small>}
+              <ChevronRightIcon className="chev" />
+            </button>
             <Work config={config} onChooseProject={onChooseProject} />
-            <Finish />
-            <Group name="MnM itself" />
-            <div className="m-list">
-              <button type="button" className="m-row" onClick={onProblems}>
-                <span className="grow">
-                  {PROBLEMS}
-                  <small>{CONTRIBUTE.find((c) => c.value === (config.contribute ?? "off"))?.says}</small>
-                </span>
-                {waits ? <Waiting n={waits} /> : null}
-                <ChevronRightIcon className="chev" />
-              </button>
-            </div>
           </>
         }
         more={
@@ -85,35 +87,7 @@ export function Settings({ onClose, onSetup, onProblems, onChooseProject }: { on
           ) : null
         }
       />
-      <Group name="Tabs and history show" />
-      <Segment label="Tabs and history show" choices={SCOPES.map((s) => ({ name: s.name, value: s.value }))} at={at} onPick={setScope} />
-      <p className="m-note">{SCOPES[at]?.says}</p>
       {version ? <p className="m-when">MnM {version}</p> : null}
     </Sheet>
-  );
-}
-
-/** What happens when a job ends while the panel is open. Kept in this window, not on the server. */
-function Finish() {
-  const finish = useInspectorUi((s) => s.finish);
-  const setFinish = useInspectorUi((s) => s.setFinish);
-  const [blocked, setBlocked] = useState(notifyBlocked);
-  return (
-    <>
-      <Group name="When a job ends" />
-      <div className="m-list">
-        <Toggle name="Confetti" on={finish.confetti} onChange={(confetti) => setFinish({ confetti })} />
-        <Toggle name="Chime" on={finish.sound} onChange={(sound) => setFinish({ sound })} />
-        <Toggle
-          name="Notification"
-          note={finish.notify && blocked ? "Not allowed in this window" : undefined}
-          on={finish.notify}
-          onChange={(notify) => {
-            setFinish({ notify });
-            if (notify) void allowNotify().then((ok) => setBlocked(!ok && notifyBlocked()));
-          }}
-        />
-      </div>
-    </>
   );
 }

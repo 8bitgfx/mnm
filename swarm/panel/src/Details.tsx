@@ -1,4 +1,4 @@
-// What stands behind a result: the team and what it used, then steps, checks, failures, disagreements and context, folded away until you want them.
+// What stands behind a result: the steps, then the checks, what didn't work, the team, the cost and what was saved, one line each until you want them.
 import { CheckIcon, MinusIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -15,7 +15,7 @@ import type { RunState } from "./reducer";
 import { Sheet } from "./Sheet";
 import { SpendList, useSpend, worthOf } from "./Spend";
 import { mates, teamOf, usedBy } from "./mates";
-import { Team } from "./Team";
+import { Team, teamCount } from "./Team";
 import type { SwarmEvent } from "./types";
 import { Long } from "./ui";
 
@@ -93,10 +93,7 @@ export function Details({ run, runId, events, onClose }: { run: RunState; runId:
   return (
     <>
     <Sheet title="Details" full onClose={onClose}>
-      {all.length ? <Team groups={teamOf(run, all)} used={usedBy(spend, all)} onPick={setPicked} /> : null}
-      <Fold name="Cost" start count={spend?.models.length ? `${tokens(spend.total.tokens)} tokens, ${worthOf(spend)}` : ""}>
-        {() => <SpendList spend={spend} />}
-      </Fold>
+      <div className="m-folder">
       <Fold name="Steps" count={`${steps.filter((s) => s.state === "done").length} of ${steps.length} done`} start={steps.length <= 12}>
         {() => (
           <ul className="m-lines">
@@ -117,18 +114,15 @@ export function Details({ run, runId, events, onClose }: { run: RunState; runId:
           proof.checks.length || proof.parts.length ? <ProofCard proof={proof} /> : <Nothing>Nothing was checked by running it yet.</Nothing>
         }
       </Fold>
-      <Fold name="What didn't work" count={String(failures.length)}>
-        {() =>
-          failures.length ? (
-            failures.map((f, i) => <Trouble key={i} f={f} />)
-          ) : (
-            <Nothing>No failed tries so far.</Nothing>
-          )
-        }
-      </Fold>
+      {/* Only there when there is something in it. */}
+      {failures.length ? (
+        <Fold name="What didn't work" count={String(failures.length)}>
+          {() => failures.map((f, i) => <Trouble key={i} f={f} />)}
+        </Fold>
+      ) : null}
+      {disputes.length ? (
       <Fold name="Disagreements" count={String(disputes.length)}>
         {() =>
-          disputes.length ? (
             disputes.map((d, i) => (
               <div key={i} className="m-quote">
                 <small>
@@ -140,14 +134,21 @@ export function Details({ run, runId, events, onClose }: { run: RunState; runId:
                 {d.reply ? <Long lines={8}>{d.reply.text}</Long> : null}
               </div>
             ))
-          ) : (
-            <Nothing>Nobody disagreed so far.</Nothing>
-          )
         }
+      </Fold>
+      ) : null}
+      {all.length ? (
+        <Fold name="Team" count={teamCount(all)}>
+          {() => <Team groups={teamOf(run, all)} used={usedBy(spend, all)} onPick={setPicked} />}
+        </Fold>
+      ) : null}
+      <Fold name="Cost" count={spend?.models.length ? worthOf(spend) : ""}>
+        {() => <SpendList spend={spend} />}
       </Fold>
       <Fold name="Saved work and notes" count={record.saved.times ? `${tokens(record.saved.characters / 4)} saved` : ""}>
         {() => <Context record={record} />}
       </Fold>
+      </div>
     </Sheet>
     {person ? <Person orb={person} run={run} runId={runId} onClose={() => setPicked(null)} /> : null}
     </>

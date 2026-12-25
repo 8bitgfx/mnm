@@ -3,7 +3,7 @@ import { Fragment, useState, type FormEvent } from "react";
 
 import { XIcon } from "lucide-react";
 import { api } from "./api";
-import { Group, Toggle } from "./Choices";
+import { Toggle } from "./Choices";
 import { Fold } from "./Fold";
 import { folderName, useHost } from "./host";
 import { LINE, TOGETHER_INFO, WORK_INFO } from "./options";
@@ -24,6 +24,10 @@ export function Work({ config, onChooseProject }: { config: SwarmConfig; onChoos
   return <Card key={project} config={config} project={project} onChooseProject={onChooseProject} />;
 }
 
+/** Beside the closed line: what needs the user first, then what is connected. */
+const standing = ({ bots, setups }: Chats) =>
+  setups.length ? "Waits for you" : bots.some((b) => b.state === "refused" || b.why || b.projects.some((p) => p.trouble || p.moved)) ? "Needs a look" : bots.length ? [...new Set(bots.map((b) => b.name))].join(", ") : "Not connected";
+
 function Card({ config, project, onChooseProject }: { config: SwarmConfig; project: string | null; onChooseProject: () => void }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const [all, setAll] = useState<Chats | null>(null);
@@ -38,7 +42,7 @@ function Card({ config, project, onChooseProject }: { config: SwarmConfig; proje
     const timer = setInterval(() => void look(), 4000);
     return () => clearInterval(timer);
   });
-  if (!all) return null; // still loading, or an older MnM
+  if (!all) return <Fold name="Work with others">{() => <p className="m-note left">One moment.</p>}</Fold>;
 
   const attempt: Try = async (what) => {
     setBusy(true);
@@ -65,8 +69,10 @@ function Card({ config, project, onChooseProject }: { config: SwarmConfig; proje
   // Of a project that moved, the form is where the button was, and nowhere else.
   const along = asks ? all.bots.find((b) => b.projects.some((p) => p.moved && p.project === asks.project))?.id : undefined;
   return (
-    <>
-      <Group name="Work with others" info={WORK_INFO} />
+    <Fold name="Work with others" count={standing(all)}>
+      {() => (
+        <>
+      <p className="m-note left">{WORK_INFO.text}</p>
       <div className="m-list">
         {all.bots.map((b) => (
           <Fragment key={b.id}>
@@ -118,7 +124,9 @@ function Card({ config, project, onChooseProject }: { config: SwarmConfig; proje
           {() => <People bot={b} busy={busy} onSet={(user, name, yes) => attempt(() => api.chatPerson(base, b.id, user, name, yes))} />}
         </Fold>
       ))}
-    </>
+        </>
+      )}
+    </Fold>
   );
 }
 

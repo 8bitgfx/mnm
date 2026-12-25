@@ -1,16 +1,18 @@
 // The questions that push: what MnM asks of every plan and answer so that it comes out better, faster or cheaper. The user can change the list.
 import { MAX_PUSHES, PUSH_LENGTH, PUSHES } from "../../mnm/agents/pushes.mjs";
-import { Group } from "./Choices";
+import { Fold } from "./Fold";
 import { Lines } from "./Lines";
 import { useDraft } from "./store";
 
-const INFO = { text: "The Lead answers each one once, before the work starts, and takes one at most, only when you would notice the gain. Good enough is a fine answer. Small jobs skip them. MnM asks them by itself, so no AI is needed to ask. They count for every project, in jobs where the Questioner takes part." };
+const SAYS = "The Lead answers each one once, before the work starts, and takes one at most, only when you would notice the gain. Small jobs skip them. They count for every project, in jobs where the Questioner takes part.";
 
 export function Pushes({ list, onSave }: { list: ReadonlyArray<string>; onSave: (list: string[]) => void }) {
   const [text, setText] = useDraft("push"), said = text.trim(), full = list.length >= MAX_PUSHES;
   return (
-    <>
-      <Group name="Questions that push" info={INFO} />
+    <Fold name="Questions that push" count={String(list.length || "None")}>
+      {() => (
+        <>
+      <p className="m-note left">{SAYS}</p>
       <Lines
         items={list.map((q) => ({ id: q, text: q }))}
         label="A new question"
@@ -31,6 +33,8 @@ export function Pushes({ list, onSave }: { list: ReadonlyArray<string>; onSave: 
           Back to the standard questions
         </button>
       )}
-    </>
+        </>
+      )}
+    </Fold>
   );
 }

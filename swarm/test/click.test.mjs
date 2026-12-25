@@ -118,12 +118,14 @@ click("talking to somebody: the dots stop, and what goes wrong says why", { repl
 click("in Settings every outcome is in sight", {}, async (m, page) => {
   await page.click("More"); await page.click("Settings");
   // Which jobs the tabs show: three choices, the picked one plain to see, and kept after a reload.
+  await page.click("Tabs and history show", { only: "summary" });
   await page.click("This chat", { only: "[role=radio]" });
   await page.says("Only the jobs started from the chat on screen.");
   assert.equal(await page.js(`JSON.parse(localStorage["mnm.swarm-inspector.v2"]).state.scope`), "chat");
   await page.click("Everywhere", { only: "[role=radio]" });
   await page.click("Steps", { only: "summary" });
   await page.sees("Asks you only what the team can't decide");
+  await page.click("Your rules", { only: "summary" });
   await page.type("A new rule", "z".repeat(300));
   await page.click("Add this rule");
   await page.sees("A rule can be 240 characters long");
@@ -325,6 +327,23 @@ click("Report shows the pictures of a job that ended, and a job without a report
   await page.until("no Report button", async () => !(await page.has("Report")) && !(await page.has("Report so far")));
 });
 
+click("what is about the job is under it, and what isn't is in the menu", {}, async (m, page, dir) => {
+  await begin(m, dir, "Where is everything?", { ask: false });
+  await page.says("Where is everything?");
+  await page.click("Details", { only: ".m-doors button" });
+  await page.sees("Steps");
+  for (const line of ["Checks", "Team", "Cost", "Saved work and notes"]) assert.equal(await page.has(line, "summary"), true, line);
+  await page.click("Team", { only: "summary" });
+  await page.sees("Decides");
+  await page.key("Escape");
+  await page.until("the sheet to close", () => page.js(`!document.querySelector(".m-sheet")`));
+  await page.click("More");
+  // A number beside a name says how many wait in there.
+  assert.deepEqual(await page.js(`[...document.querySelectorAll("[role=menuitem]")].map((e) => e.innerText.split("\\n")[0].trim()).filter((x) => x !== "Stop")`), ["History", "Library", "Mods", "Keys", "Settings"]);
+  await page.click("Library", { only: "[role=menuitem]" });
+  await page.until("what the library has to say", async () => /What the AIs learned about|Nothing about .* yet/.test(await page.text()));
+});
+
 click("an agent asks for a key in a popup, the user gives it once, and the panel lists and removes it without ever showing it", {}, async (m, page) => {
   const K = await import("../mnm/basics/mykeys.mjs"), KEY = "hf_onlyForThisTest42";
   K.askFor({ name: "hugging face", why: "Downloads the model you chose", url: "https://huggingface.co/settings/tokens" });
@@ -373,7 +392,12 @@ click("an agent asks for a mod, one click installs it, and its screen shows on t
   await page.says("In use");
   await page.says("The lamp is on");
   assert.equal(list().find((x) => x.id === "lamp").state, "on");
-  await page.until("its screen", () => page.js(`!!document.querySelector('.m-inuse iframe[title="Lamp: its screen"]')`));
+  const screen = () => page.js(`!!document.querySelector('.m-inuse iframe[title="Lamp: its screen"]')`);
+  assert.equal(await screen(), false, "one line until the user wants more");
+  await page.click("Show the screen of Lamp");
+  await page.until("its screen", screen);
+  await page.reload();
+  await page.until("its screen again, as it was left", screen);
   await page.click("Open Lamp");
   await page.says("What it is made of");
   stop();
