@@ -1372,13 +1372,13 @@ describe("mods", () => {
   });
   it("knows which files the user was shown, of a new one and of an update", () => {
     const m = of({ hash: "h1", from: "a", update: { version: "2", hash: "h2", from: "b", runs: ["node b.mjs"] } });
-    assert.deepEqual([m.hash, m.update], ["h1", { version: "2", hash: "h2", from: "b", runs: ["node b.mjs"] }]);
+    assert.deepEqual([m.hash, m.update], ["h1", { version: "2", hash: "h2", from: "b", runs: ["node b.mjs"], needs: [] }]);
   });
   it("mends the library, and takes what it doesn't know for not there", () => {
     assert.deepEqual([null, {}, { mods: 3 }].map(tidyLibrary), [1, 2, 3].map(() => ({ mods: [], why: "" })));
     const { mods, why } = tidyLibrary({ why: " Offline. ", mods: [{}, { id: "a", hash: "h", runs: ["x", 1] }, ...["yes", "older", "other", "odd"].map((have) => ({ id: have, have }))] });
     assert.equal(why, "Offline.");
-    assert.deepEqual(mods[0], { id: "a", name: "a", about: "", version: "", runs: ["x"], hash: "h", panel: false, skill: false, have: "no" });
+    assert.deepEqual(mods[0], { id: "a", name: "a", about: "", version: "", runs: ["x"], needs: [], hash: "h", panel: false, skill: false, have: "no" });
     assert.deepEqual(mods.map((m) => m.have), ["no", "yes", "older", "other", "no"]);
   });
   it("says how each one stands", () => {
