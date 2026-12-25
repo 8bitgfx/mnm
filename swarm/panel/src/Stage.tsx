@@ -132,7 +132,7 @@ export function Stage(props: {
             {was && wasTo ? <path key={`out ${gone.from} ${gone.to}`} className="m-talk" data-out="" d={along(was, wasTo, orbit)} onAnimationEnd={() => setGone(null)} /> : null}
             {from && to ? <path key={`${talk.from} ${talk.to}`} className="m-talk" data-new={moved || undefined} d={along(from, to, orbit)} /> : null}
           </g>
-          <Dial steps={steps} value={value} counted={counted} size={size} mood={mood} />
+          <Dial steps={steps} value={value} counted={counted} size={size} />
         </svg>
         {testing ? <Scan r={size + 2.4} /> : null}
         <div className="m-orbit">

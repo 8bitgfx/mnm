@@ -1,7 +1,7 @@
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/banner-dark.png">
-  <img alt="MnM. Make No Mistake. A team of AIs that tries to prove its own answer wrong." src="docs/readme/banner-light.png" width="820">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/banner-dark.webp">
+  <img alt="MnM. Make No Mistake. A team of AIs that tries to prove its own answer wrong." src="docs/readme/banner-light.webp" width="820">
 </picture>
 </p>
 
@@ -16,8 +16,8 @@ MnM puts AIs from different companies in one team inside [T3 Code](https://githu
 
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.gif">
-  <img alt="The question is: does our 100M model beat the 4B? MnM asks what counts as a win, someone taps Every category, the team works, and the dial reaches 12 of 12." src="docs/readme/hero-light.gif" width="402">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.webp">
+  <img alt="The question is: does our 100M model beat the 4B? MnM asks what counts as a win, someone taps Every category, the team works, and the dial reaches 12 of 12." src="docs/readme/hero-light.webp" width="402">
 </picture>
 </p>
 
@@ -70,12 +70,12 @@ You keep working meanwhile. The ring shows who works for whom; tap any AI to see
 
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gif-question-dark.gif">
-  <img alt="One short question pops up, one tap answers it, and the team goes on." src="docs/readme/gif-question-light.gif" width="400">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/question-dark.webp">
+  <img alt="One short question pops up, one tap answers it, and the team goes on." src="docs/readme/question-light.webp" width="400">
 </picture>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gif-talk-dark.gif">
-  <img alt="Tap the Checker and ask how many test images leaked. It answers: 312, and it looked at 40 of the pairs itself." src="docs/readme/gif-talk-light.gif" width="400">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/talk-dark.webp">
+  <img alt="Tap the Checker and ask how many test images leaked. It answers: 312, and it looked at 40 of the pairs itself." src="docs/readme/talk-light.webp" width="400">
 </picture>
 </p>
 
@@ -96,12 +96,12 @@ You keep working meanwhile. The ring shows who works for whom; tap any AI to see
 
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gif-broken-dark.gif">
-  <img alt="A test that another AI wrote fails. An AI repairs the work, the test runs again and passes." src="docs/readme/gif-broken-light.gif" width="400">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/broken-dark.webp">
+  <img alt="A test that another AI wrote fails. An AI repairs the work, the test runs again and passes." src="docs/readme/broken-light.webp" width="400">
 </picture>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gif-report-dark.gif">
-  <img alt="The report: ours leads by 1.5 points, not 2.5, because 312 test images had a near-copy in the training data." src="docs/readme/gif-report-light.gif" width="400">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/report-dark.webp">
+  <img alt="The report: ours leads by 1.5 points, not 2.5, because 312 test images had a near-copy in the training data." src="docs/readme/report-light.webp" width="400">
 </picture>
 </p>
 
@@ -124,12 +124,12 @@ The pictures show one made-up job: a small model seems to beat one 40 times its 
 
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gif-mod-dark.gif">
-  <img alt="One click on Install, and the mod shows how far the job is: 3,100 of 5,000 images." src="docs/readme/gif-mod-light.gif" width="400">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/mod-dark.webp">
+  <img alt="One click on Install, and the mod shows how far the job is: 3,100 of 5,000 images." src="docs/readme/mod-light.webp" width="400">
 </picture>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gif-key-dark.gif">
-  <img alt="An agent asks for a Hugging Face key. You paste it, only dots show, and it is saved." src="docs/readme/gif-key-light.gif" width="400">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/key-dark.webp">
+  <img alt="An agent asks for a Hugging Face key. You paste it, only dots show, and it is saved." src="docs/readme/key-light.webp" width="400">
 </picture>
 </p>
 

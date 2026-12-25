@@ -52,11 +52,12 @@ export async function stage(events, env = {}) {
 }
 
 /** The panel in the browser, sharp and slowed down, with a finger that glides and taps. `css` leaves only what the picture is about. */
-export async function screen(url, theme, { width = 400, height = 300, css = "", scale = 2, slow = SLOW } = {}) {
+export async function screen(url, theme, { width = 400, height = 300, css = "", scale = 2, slow = SLOW, veil = 0 } = {}) {
   const page = await open(`${url}/?theme=${theme}`, { width, height, motion: true });
   await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false });
   const look = `::-webkit-scrollbar { display: none } * { caret-color: transparent !important; scrollbar-width: none } :focus-visible { outline-color: transparent !important }
-    #tap { position: fixed; z-index: 99999; left: 0; top: 0; width: 26px; height: 26px; margin: -13px; box-sizing: border-box; border-radius: 50%; pointer-events: none; opacity: 0; background: ${theme === "dark" ? "rgb(255 255 255 / .35)" : "rgb(18 20 21 / .28)"}; border: 1.5px solid ${theme === "dark" ? "#fff" : "#121415"}; transition: translate .55s cubic-bezier(.45,0,.2,1), opacity .2s, scale .12s; } ${css}`;
+    #tap { position: fixed; z-index: 99999; left: 0; top: 0; width: 26px; height: 26px; margin: -13px; box-sizing: border-box; border-radius: 50%; pointer-events: none; opacity: 0; background: ${theme === "dark" ? "rgb(255 255 255 / .35)" : "rgb(18 20 21 / .28)"}; border: 1.5px solid ${theme === "dark" ? "#fff" : "#121415"}; transition: translate .4s cubic-bezier(.3,0,.2,1), opacity .15s, scale .1s; }
+    #veil { position: fixed; z-index: 100000; inset: ${veil}px 0 0; pointer-events: none; opacity: 0; transition: opacity .22s ease-in-out; } ${css}`;
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const now = Date.now.bind(Date), t0 = now(), perf = performance.now.bind(performance), p0 = perf(), every = window.setInterval.bind(window), later = window.setTimeout.bind(window);
     Date.now = () => t0 + ((now() - t0) * ${FAST}) / ${slow};
@@ -65,7 +66,7 @@ export async function screen(url, theme, { width = 400, height = 300, css = "", 
     window.cancelAnimationFrame = clearTimeout;
     window.setTimeout = (f, ms, ...a) => later(f, ms === 3000 ? ms * ${slow} : ms, ...a); // how long the confetti may take
     window.setInterval = (f, ms, ...a) => every(f, ms === 10000 ? 400 : ms, ...a);
-    addEventListener("DOMContentLoaded", () => { document.head.append(Object.assign(document.createElement("style"), { textContent: ${JSON.stringify(look)} })); document.body.append(Object.assign(document.createElement("div"), { id: "tap" })); });
+    addEventListener("DOMContentLoaded", () => { document.head.append(Object.assign(document.createElement("style"), { textContent: ${JSON.stringify(look)} })); document.body.append(Object.assign(document.createElement("div"), { id: "tap" }), Object.assign(document.createElement("div"), { id: "veil" })); });
   })()` });
   await page.goto(`${url}/?theme=${theme}`);
   await page.until("the job", () => page.js(`!!document.querySelector(".m-orb")`));
@@ -80,19 +81,34 @@ export async function screen(url, theme, { width = 400, height = 300, css = "", 
   })()`);
   const spot = (name, only) => find(name, only, "const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 };");
   const finger = (style) => page.js(`Object.assign(document.getElementById("tap").style, ${JSON.stringify(style)}); 0`);
-  /** Puts the finger down somewhere before it shows. */
-  page.from = (x, y) => finger({ translate: `${x}px ${y}px`, transition: "none" }).then(() => real(0.1)).then(() => finger({ transition: "" }));
-  page.tap = async (name, only) => {
+  /** Hides everything under `veil` pixels from the top in the colour behind it (1), or shows it again (0). */
+  page.veil = async (on) => {
+    await page.js(`(() => { const v = document.getElementById("veil"), behind = [...document.querySelectorAll(".m-page, .m-panel, body, html")].map((e) => getComputedStyle(e).backgroundColor).find((c) => c !== "rgba(0, 0, 0, 0)" && c !== "transparent"); v.style.background = behind; v.style.opacity = ${on}; })()`);
+    await wait(0.27);
+  };
+  /** Something changes too much to follow: it fades out, `act` goes on while the camera stands still, and what came of it fades in. */
+  page.cut = async (act) => {
+    await page.veil(1);
+    page.still = true;
+    await act();
+    await wait(1.3);
+    page.still = false;
+    await page.veil(0);
+  };
+  /** Taps something. With `then` the picture changes in a `cut`, and `then` goes on in it. */
+  page.tap = async (name, only, then) => {
     const at = await page.until(name, () => spot(name, only));
-    await finger({ opacity: 1, translate: `${at.x}px ${at.y}px` });
-    await wait(0.62);
+    await finger({ translate: `${at.x + 46}px ${at.y + 58}px`, transition: "none" });
+    await real(0.1);
+    await finger({ transition: "", opacity: 1, translate: `${at.x}px ${at.y}px` });
+    await wait(0.6);
     await finger({ scale: 0.72 });
     await wait(0.12);
     // Not with the mouse: taking a picture at the same moment makes the browser lose it now and then.
-    await find(name, only, "if (e.matches('input, textarea')) e.focus(); else e.click(); return true;");
-    await finger({ scale: 1 });
-    await wait(0.12);
-    await finger({ opacity: 0 });
+    const press = () => find(name, only, "if (e.matches('input, textarea')) e.focus(); else e.click(); return true;");
+    if (!then) await press();
+    await finger({ scale: 1, opacity: 0 });
+    if (then) await page.cut(async () => { await press(); await then(); });
   };
   /** Types a word at a time, over so many seconds. */
   page.words = async (text, over, by = /\S+\s*/g) => { const all = text.match(by); for (const text of all) { await page.send("Input.insertText", { text }); await wait(over / all.length); } };

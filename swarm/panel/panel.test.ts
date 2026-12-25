@@ -24,7 +24,6 @@ import { inScope, scopeOf, threadIn, type Scope } from "./src/scope";
 import { restIn } from "./src/host";
 import { about, allows, CONTRIBUTE, LEVELS, PARTS, picksNote, providersInfo, SHOWN, shownOf, switchModel, toggleModel } from "./src/options";
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
-import { doingNow } from "./src/Dial";
 import { shorten, tagOf } from "./src/Stage";
 import { canCheck, FIRST, heard, HIGHEST, inUse, LOWEST, missing, modsWaiting, plainCommand, screenDoc, standOf, tidyLibrary, tidyMods } from "./src/modlist";
 import { along, arrange, crewDrop, GAP, handOver, NAME_HIGH, onTable, SMALL, stretch, voice } from "./src/seats";
@@ -1276,10 +1275,6 @@ describe("the words on the stage", () => {
     assert.deepEqual([tagOf(title, "part 3-deadlines", 12), tagOf("Core", "part 1-core-code", 12), tagOf("Lead", "Lead", 12)], ["Deadlines", "Core", "Lead"]);
     const run = reduceEvents([{ at: "2026-12-23T10:00:00Z", type: "cards", who: "Librarian", model: "a:b", plain: "Summed up." }] as unknown as SwarmEvent[]);
     assert.deepEqual(run.said.map((s) => [s.who, s.quiet]), [["Librarian", true]], "who only filled the library was there too");
-  });
-  it("names what goes on in the dial", () => {
-    const s = (part: "plan" | "build" | "check", state: "todo" | "now" | "done" | "failed") => ({ part, label: "x", state });
-    assert.deepEqual([doingNow([s("plan", "done"), s("build", "now")], "busy"), doingNow([s("plan", "done")], "done"), doingNow([s("plan", "failed")], "done"), doingNow([], "rest")], ["Building", "Finished", "Ended", "Paused"]);
   });
 });
 

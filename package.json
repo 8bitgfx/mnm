@@ -30,7 +30,7 @@
     "swarm/panel/package-lock.json",
     "swarm/panel.html",
     "swarm/mnm",
-    "docs",
+    "docs/*.md",
     "README.md",
     "LICENSE"
   ],

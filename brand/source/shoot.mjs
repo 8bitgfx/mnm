@@ -1,4 +1,4 @@
-// Opens a page of this folder in headless Chrome or Edge and saves it as a PNG or WebP once the page says it is done (`window.done`). Nothing to install.
+// Opens a page of this folder in headless Chrome or Edge and saves it as a PNG, WebP or JPEG once the page says it is done (`window.done`). Nothing to install.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -37,7 +37,7 @@ export async function shoot(jobs) {
         if (done || i > 3000) throw new Error(`${file}: ${done ?? "never finished"}`);
         await wait(100);
       }
-      fs.writeFileSync(file, Buffer.from((await send("Page.captureScreenshot", file.endsWith(".webp") ? { format: "webp", quality: 92 } : { format: "png" }, sessionId)).data, "base64"));
+      fs.writeFileSync(file, Buffer.from((await send("Page.captureScreenshot", { ".webp": { format: "webp", quality: 92 }, ".jpg": { format: "jpeg", quality: 95 } }[path.extname(file)] ?? { format: "png" }, sessionId)).data, "base64"));
       await send("Target.closeTarget", { targetId });
       console.log(`${file}  ${width}x${height}  ${Math.round(fs.statSync(file).size / 1024)} KB`);
     }

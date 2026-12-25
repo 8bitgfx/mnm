@@ -26,7 +26,6 @@
   --m-work: var(--m-accent);
   --m-accent-soft: color-mix(in srgb, var(--m-accent) 13%, transparent);
   --m-done-soft: color-mix(in srgb, var(--m-done) 14%, transparent);
-  --m-fail-soft: color-mix(in srgb, var(--m-fail) 13%, transparent);
   --m-wait-soft: color-mix(in srgb, var(--m-wait) 15%, transparent);
   --m-plan: var(--m-work);
   --m-green: var(--m-done);
@@ -123,9 +122,6 @@
 .m-total { fill: currentColor; font-size: 7.6px; font-weight: 650; letter-spacing: -0.02em; text-anchor: middle; font-variant-numeric: tabular-nums; }
 .m-total .m-of { fill: var(--m-dim); font-size: 4.2px; font-weight: 550; letter-spacing: 0; }
 .m-total .m-steps { fill: var(--m-dim); font-size: 3.6px; font-weight: 500; letter-spacing: 0.01em; }
-.m-total .m-doing { fill: var(--m-work); font-size: 3.4px; font-weight: 650; letter-spacing: 0.01em; }
-.m-total .m-doing:is([data-mood="done"]) { fill: var(--m-done); }
-.m-total .m-doing:is([data-mood="rest"]) { fill: var(--m-dim); }
 /* Used by the small ring in the dock and the quota gauge. */
 .m-ring { fill: none; transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset 1.2s var(--m-ease); }
 .m-track { opacity: 0.16; }
@@ -441,7 +437,6 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 @keyframes m-slide { to { translate: 258% 0; } }
 @keyframes m-in { from { scale: 0; opacity: 0; } }
 @keyframes m-draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
-@keyframes m-grow { from { scale: 0 1; } }
 @keyframes m-type { 0%, 60%, 100% { opacity: 0.35; } 30% { opacity: 1; transform: translateY(-3px); } }
 @keyframes m-pop { from { scale: 0; opacity: 0; } }
 @keyframes m-fade { from { opacity: 0; } }

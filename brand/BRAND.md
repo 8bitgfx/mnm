@@ -19,10 +19,10 @@ Makers strike a proof mark into metal only after someone has really tried to bre
 
 | Picture | File |
 |---|---|
-| Link preview, MnM / mods | `../docs/readme/social.png` / `../docs/readme/social-mods.png` |
-| README header, dark / light | `../docs/readme/banner-dark.png` / `../docs/readme/banner-light.png` |
+| Link preview, MnM / mods | `../docs/readme/social.jpg` / `../docs/readme/social-mods.jpg` |
+| README header, dark / light | `../docs/readme/banner-dark.webp` / `../docs/readme/banner-light.webp` |
 | Without words | `art/struck.webp`, `art/struck-light.webp`, `art/die.webp`, `art/scores.webp` |
-| All of it on one sheet | `brand-board.png` |
+| All of it on one sheet | `brand-board.webp` |
 
 They are drawn by code, not by an image AI. Change `source/scene.html` and draw them again: [source/README.md](source/README.md).
 
