@@ -7,7 +7,7 @@ import { filesOf, refuse } from "./tree.mjs";
 
 export const ID = /^[a-z0-9][a-z0-9-]{1,40}$/;
 const RESERVED = /^(?:con|prn|aux|nul|com\d|lpt\d)$/; // Windows can't have a folder of that name
-const MAX_SCREEN = 2 * 1024 * 1024;
+const MAX_SCREEN = 2 * 1024 * 1024, MAX_ICON = 10 * 1024;
 /** In a command: a path that leads out of the mod's folder, where a file could change without the user's yes. */
 const OUTSIDE = /(?:^|[\s"'=;&|(])(?:~[\\/]|[A-Za-z]:[\\/]|\/[\w.-]+\/)|(?:^|[\s"'=;&|(\\/])\.\.(?:[\s"'\\/]|$)/;
 
@@ -82,6 +82,14 @@ export function check(json, dir, files) {
     mod.panel = inside(json.panel, "panel");
     if (!/\.html?$/i.test(mod.panel) || !files.includes(mod.panel)) refuse(`mod.json: panel must be an HTML file in the mod, and ${mod.panel} isn't one`);
     if (fs.statSync(path.join(dir, mod.panel)).size > MAX_SCREEN) refuse("The panel file can be 2 MB");
+    if (json.app !== undefined && typeof json.app !== "boolean") refuse("mod.json: app must be true or false");
+    if (json.app) mod.app = true; // its screen fills MnM's and brings its own buttons
+  }
+  if (json.icon !== undefined) {
+    mod.icon = inside(json.icon, "icon");
+    if (!/\.svg$/i.test(mod.icon) || !files.includes(mod.icon)) refuse(`mod.json: icon must be an SVG file in the mod, and ${mod.icon} isn't one`);
+    if (fs.statSync(path.join(dir, mod.icon)).size > MAX_ICON) refuse("The icon can be 10 KB");
+    if (!/^\s*<svg[\s>]/i.test(readText(path.join(dir, mod.icon)))) refuse(`${mod.icon} must begin with <svg`);
   }
   if (json.skill !== undefined) {
     mod.skill = inside(json.skill, "skill");
@@ -109,6 +117,9 @@ export function readMod(dir, o) {
   if (json === null) refuse("mod.json is not valid JSON");
   return { mod: check(json, dir, files), files };
 }
+
+/** Its icon as text, or nothing. The panel only ever shows it as a picture, where no script in it runs. */
+export const iconOf = (mod, dir) => { try { return mod?.icon ? { icon: readText(path.join(dir, mod.icon)) } : {}; } catch { return {}; } };
 
 /** Every command it would ever run. */
 export const runsOf = (mod) => [...(mod.watch ? [mod.watch.run] : []), ...mod.actions.map((a) => a.run), ...(mod.team?.checks ?? []).map((c) => c.run)];

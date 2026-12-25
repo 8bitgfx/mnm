@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { home, LIBRARY, libraryRepo } from "../basics/config.mjs";
 import { readJson } from "../basics/files.mjs";
-import { ID, readMod, runsOf } from "./manifest.mjs";
+import { iconOf, ID, readMod, runsOf } from "./manifest.mjs";
 import { needsOf } from "./needs.mjs";
 import { cloned, modsIn } from "./source.mjs";
 import { install, list, offer, offerFrom, ready, records } from "./store.mjs";
@@ -68,8 +68,8 @@ export async function library({ fresh = false } = {}) {
   const wrong = await renew(fresh), now = copyNow(), all = records();
   const mods = Object.keys(now?.mods ?? {}).sort().flatMap((id) => {
     try {
-      const { mod, hash } = open(id, now);
-      return [{ id, name: mod.name, about: mod.about, version: mod.version, runs: runsOf(mod), hash, panel: !!mod.panel, skill: !!mod.skill, ...(mod.team && { team: true }), ...(mod.needs && { needs: needsOf(mod) }), have: have(id, hash, all) }];
+      const { mod, dir, hash } = open(id, now);
+      return [{ id, name: mod.name, about: mod.about, version: mod.version, runs: runsOf(mod), hash, panel: !!mod.panel, ...iconOf(mod, dir), skill: !!mod.skill, ...(mod.team && { team: true }), ...(mod.needs && { needs: needsOf(mod) }), have: have(id, hash, all) }];
     } catch { return []; }
   });
   return { mods, at: now?.at ?? null, ...(wrong && { why: now ? "The library can't be reached right now, so this is the copy from last time." : `The library can't be reached. ${wrong}` }) };

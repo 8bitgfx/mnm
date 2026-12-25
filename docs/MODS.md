@@ -51,6 +51,8 @@ It needs at least one of `watch`, `panel`, `skill`, `actions` and `team`.
 | :--- | :--- |
 | `watch` | Runs every so many seconds, 15 or more. Its last line of output is `{"level":"ok","text":"212 GB free","data":{}}`; `level` is `ok`, `warn` or `bad`. When it turns bad or fine again, running MnM teams hear it |
 | `panel` | One HTML file, shown in the panel |
+| `app` | `true`: when it is opened its screen fills MnM's, scrolls by itself and brings its own buttons. Beside a job it is small (`view` in the message says which) |
+| `icon` | An SVG file of at most 10 KB, shown in the lists |
 | `team` | What it brings to MnM's team, see below |
 | `skill` | A folder with a `SKILL.md`. Your agents have it as `mnm-mod-<id>` while the mod is on. Without one MnM writes a short one, so agents know of every mod |
 | `actions` | Buttons. `confirm` is asked first |

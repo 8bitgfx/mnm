@@ -1385,6 +1385,9 @@ describe("mods", () => {
     const stands = [{ state: "off", status: { level: "bad", text: "x" } }, { state: "waiting" }, { state: "on" }, { state: "on", status: { level: "warn", text: "$21 of $25" } }, { state: "on", status: { level: "ok" } }].map((m) => standOf(of(m)));
     assert.deepEqual(stands.map((s) => `${s.tone}: ${s.text}`), ["off: Off", "warn: Waits for you", "ok: On", "warn: $21 of $25", "ok: All good"]);
   });
+  it("takes an icon only when it is an SVG, and fills the sheet only when the mod says so", () => {
+    assert.deepEqual([{ icon: "<svg></svg>", app: true }, { icon: "<script>1</script>", app: "yes" }, {}].map((m) => { const { icon, app } = of(m); return [icon, app]; }), [["<svg></svg>", true], [undefined, undefined], [undefined, undefined]]);
+  });
   it("offers a check only where something watches", () => {
     const actions = [{ id: "stop", label: "Stop" }];
     assert.deepEqual([{ state: "on", runs: ["w", "s"], actions }, { state: "on", runs: ["s"], actions }, { state: "off", runs: ["w"] }].map((m) => canCheck(of(m))), [true, false, false]);

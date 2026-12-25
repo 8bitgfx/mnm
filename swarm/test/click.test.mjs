@@ -371,16 +371,37 @@ click("an agent asks for a key in a popup, the user gives it once, and the panel
   assert.deepEqual(K.keys().map((k) => k.name), ["MY_SHOP_KEY"]);
 });
 
+/** The skill of a mod goes to the agents of whoever runs this, so they get a home of their own. */
+async function homeOfItsOwn(t) {
+  const { folder } = await import("./helpers.mjs"), { HOME, USERPROFILE } = process.env;
+  process.env.HOME = process.env.USERPROFILE = folder({ ".claude/settings.json": "{}" });
+  t.after(() => { for (const [k, v] of Object.entries({ HOME, USERPROFILE })) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+}
+
+click("a mod that fills the sheet: no buttons but its own, its question on top, and as high as there is room", {}, async (m, page, dir0, t) => {
+  await homeOfItsOwn(t);
+  const { offer, install } = await import("../mnm/mods/store.mjs"), { folder } = await import("./helpers.mjs");
+  await offer(folder({
+    "mod.json": { id: "app", name: "Big app", about: "Fills it.", version: "1.0.0", app: true, panel: "p.html", icon: "i.svg", actions: [{ id: "stop", label: "Stop it", run: "node stop.mjs", confirm: "Really stop?" }] },
+    "i.svg": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>', "stop.mjs": 'console.log(JSON.stringify({ level: "ok", text: "It stopped" }))',
+    "p.html": '<body><script>addEventListener("message", (e) => { if (e.data?.view === "full" && innerHeight > 400) parent.postMessage({ type: "mnm-act", action: "stop" }, "*"); }); parent.postMessage({ type: "mnm-ready" }, "*"); parent.postMessage({ type: "mnm-height", px: 90 }, "*")</script>',
+  }));
+  await install("app");
+  await page.click("More"); await page.click("Mods"); await page.click("Open Big app");
+  await page.sees("Really stop?");
+  assert.equal(await page.js(`document.querySelectorAll(".m-mod-app iframe").length + " " + (document.querySelector(".m-mod-app iframe").offsetHeight > 400)`), "1 true");
+  assert.equal(await page.has("Check now"), false);
+  await page.click("Stop it"); await page.sees("It stopped");
+  await page.click("OK"); await page.click("About"); await page.sees("Fills it.");
+});
+
 click("an agent asks for a mod, one click installs it, and its screen shows on the main screen", {}, async (m, page, dir0, t) => {
   const { offer, list } = await import("../mnm/mods/store.mjs"), { folder } = await import("./helpers.mjs");
   const dir = folder({
     "mod.json": { id: "lamp", name: "Lamp", about: "Says whether the lamp is on.", version: "1.0.0", watch: { run: "node watch.mjs", every: 15 }, panel: "p.html", needs: [{ key: "LAMP_KEY", why: "Asks the lamp" }] },
     "watch.mjs": 'console.log(JSON.stringify({ level: "ok", text: process.env.LAMP_KEY ? "The lamp is on" : "No key" }))', "p.html": "<p>hi</p>",
   });
-  // Its skill goes to the agents of whoever runs this, so they get a home of their own.
-  const { HOME, USERPROFILE } = process.env;
-  process.env.HOME = process.env.USERPROFILE = folder({ ".claude/settings.json": "{}" });
-  t.after(() => { for (const [k, v] of Object.entries({ HOME, USERPROFILE })) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  await homeOfItsOwn(t);
   const { watchMods } = await import("../mnm/mods/modwatch.mjs"), stop = watchMods({ every: 200 });
   await offer(dir, undefined, { why: "Lights the way" });
   await page.says("Install Lamp?");

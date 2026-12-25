@@ -14,7 +14,8 @@ const onTheme = (changed: () => void) => {
   return () => watch.disconnect();
 };
 
-export function ModScreen({ mod, onAct }: { mod: Mod; onAct: (action: string) => void }) {
+/** `full`: it fills the place it is in and scrolls by itself. Otherwise it is as high as it says. */
+export function ModScreen({ mod, onAct, full = false }: { mod: Mod; onAct: (action: string) => void; full?: boolean }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const [doc, setDoc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -32,16 +33,16 @@ export function ModScreen({ mod, onAct }: { mod: Mod; onAct: (action: string) =>
         </button>
       </>
     );
-  return doc === null ? <p className="m-when">One moment.</p> : <Frame doc={doc} mod={mod} onAct={onAct} />;
+  return doc === null ? <p className="m-when">One moment.</p> : <Frame doc={doc} mod={mod} onAct={onAct} full={full} />;
 }
 
-function Frame({ doc, mod, onAct }: { doc: string; mod: Mod; onAct: (action: string) => void }) {
+function Frame({ doc, mod, onAct, full }: { doc: string; mod: Mod; onAct: (action: string) => void; full: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(FIRST);
   const theme = useSyncExternalStore(onTheme, themeNow);
   const all = useInspectorData((s) => s.runs);
   // As text, so it is only told what is really new.
-  const state = JSON.stringify({ type: "mnm-state", status: mod.status, theme, runs: all.filter((r) => !r.endedAt).map(({ id, goal }) => ({ id, goal })) });
+  const state = JSON.stringify({ type: "mnm-state", status: mod.status, theme, view: full ? "full" : "small", runs: all.filter((r) => !r.endedAt).map(({ id, goal }) => ({ id, goal })) });
   // The screen has no address of its own, so "*" is the only way to name it. Only this frame gets it.
   const tell = () => frame.current?.contentWindow?.postMessage(JSON.parse(state), "*");
   const latest = useRef(state);
@@ -68,5 +69,5 @@ function Frame({ doc, mod, onAct }: { doc: string; mod: Mod; onAct: (action: str
     addEventListener("message", hear);
     return () => removeEventListener("message", hear);
   });
-  return <iframe ref={frame} className="m-mod-screen" title={`${mod.name}: its screen`} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc} style={{ height, colorScheme: theme }} onLoad={tell} />;
+  return <iframe ref={frame} className="m-mod-screen" title={`${mod.name}: its screen`} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc} style={{ height: full ? "100%" : height, colorScheme: theme }} onLoad={tell} />;
 }

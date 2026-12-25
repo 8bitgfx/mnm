@@ -51,6 +51,17 @@ test("a mod.json that is wrong, or leads out of the folder, is refused in words"
   assert.throws(() => readMod(linked), /is a link/);
 });
 
+test("an icon is a small SVG, a screen can fill MnM's, and the panel hears both", async () => {
+  const icon = '<svg viewBox="0 0 24 24"><path d="M0 0h9"/></svg>', no = (over, why, files) => assert.throws(() => readMod(good(over, files)), why, JSON.stringify(over));
+  for (const i of ["../i.svg", "p.html", "none.svg"]) no({ icon: i }, /icon/);
+  no({ icon: "i.svg" }, /must begin with <svg/, { "i.svg": "<html>" });
+  no({ icon: "i.svg" }, /10 KB/, { "i.svg": icon + " ".repeat(11000) });
+  no({ app: "yes" }, /app must be/);
+  const { id } = await S.offer(good({ id: "looks", app: true, icon: "i.svg" }, { "i.svg": icon })), m = S.list().find((x) => x.id === id);
+  assert.deepEqual([m.app, m.icon], [true, icon]);
+  S.decline(id);
+});
+
 test("what an agent adds waits, runs nothing, and only the user can install, turn off or remove", async () => {
   const from = good(), agent = { byUser: () => false };
   const added = spawnSync(process.execPath, [path.resolve(import.meta.dirname, "../cli.mjs"), "mods", "add", from], { encoding: "utf8", input: "" });

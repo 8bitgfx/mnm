@@ -16,6 +16,7 @@ function statusOf(v: unknown): ModStatus | null {
   };
 }
 
+const iconIn = (v: unknown) => (/^\s*<svg[\s>]/i.test(str(v)) && str(v).length < 12000 ? { icon: str(v) } : {});
 const https = (v: unknown) => (/^https:\/\//.test(str(v)) ? str(v) : "");
 const needsIn = (v: unknown): ModNeed[] =>
   bags(v).flatMap((n) => {
@@ -41,6 +42,8 @@ export function tidyMods(raw: unknown): Mod[] {
       from: trimmed(m.from),
       runs: texts(m.runs),
       panel: m.panel === true,
+      ...(m.app === true && { app: true }),
+      ...iconIn(m.icon),
       skill: m.skill === true,
       ...(m.team === true && { team: true }),
       actions: bags(m.actions).flatMap((a) => (str(a.id) ? [{ id: str(a.id), label: trimmed(a.label) || str(a.id), confirm: trimmed(a.confirm) }] : [])),
@@ -60,7 +63,7 @@ export function tidyLibrary(raw: unknown): ModShelf {
     why: trimmed(all?.why),
     mods: bags(all?.mods).flatMap((m) => {
       const id = str(m.id), have = m.have === "yes" || m.have === "older" || m.have === "other" ? m.have : "no";
-      return id ? [{ id, name: trimmed(m.name) || id, about: trimmed(m.about), version: str(m.version), runs: texts(m.runs), needs: needsIn(m.needs), hash: str(m.hash), panel: m.panel === true, skill: m.skill === true, ...(m.team === true && { team: true }), have }] : [];
+      return id ? [{ id, name: trimmed(m.name) || id, about: trimmed(m.about), version: str(m.version), runs: texts(m.runs), needs: needsIn(m.needs), hash: str(m.hash), panel: m.panel === true, ...iconIn(m.icon), skill: m.skill === true, ...(m.team === true && { team: true }), have }] : [];
     }),
   };
 }
@@ -97,7 +100,7 @@ export const plainCommand = (cmd: string) =>
 // ---- its own screen
 
 export type Theme = "dark" | "light";
-export const LOWEST = 60, HIGHEST = 1200, FIRST = 220;
+export const LOWEST = 60, HIGHEST = 6000, FIRST = 220;
 
 /** Nothing from the network, in or out. T3 Code's own rules for its window are wider, and a frame only ever gets stricter. */
 const RULES = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'";

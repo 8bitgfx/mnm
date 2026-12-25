@@ -4,7 +4,7 @@ import path from "node:path";
 import { home, LIBRARY } from "../basics/config.mjs";
 import { readJson } from "../basics/files.mjs";
 import { halt, oneLine } from "./command.mjs";
-import { ID, readMod, runsOf } from "./manifest.mjs";
+import { iconOf, ID, readMod, runsOf } from "./manifest.mjs";
 import { askKeys, needsOf } from "./needs.mjs";
 import { dropSkills, putSkill } from "./skills.mjs";
 import { withSource } from "./source.mjs";
@@ -53,7 +53,7 @@ export function list() {
     const note = offer ? readJson(waitNote(id)) : null, from = (r ?? note)?.from, used = usedIn(id), state = !r || changed ? "waiting" : r.on ? "on" : "off", status = state === "on" ? lastStatus(id) : null;
     return {
       id, name: now.mod?.name ?? id, about: now.mod?.about ?? `This can't be used: ${now.why}`, version: now.mod?.version ?? "", state, ...(changed && { changed }), ...(state === "waiting" && now.hash && { hash: now.hash }), ...(from && { from }),
-      runs: now.mod ? runsOf(now.mod) : [], panel: !!now.mod?.panel, skill: !!now.mod?.skill, ...(now.mod?.team && { team: true }), actions: (now.mod?.actions ?? []).map(({ run, ...a }) => a), ...(now.mod?.needs && { needs: needsOf(now.mod) }),
+      runs: now.mod ? runsOf(now.mod) : [], panel: !!now.mod?.panel, ...(now.mod?.app && { app: true }), ...iconOf(now.mod, now.dir), skill: !!now.mod?.skill, ...(now.mod?.team && { team: true }), actions: (now.mod?.actions ?? []).map(({ run, ...a }) => a), ...(now.mod?.needs && { needs: needsOf(now.mod) }),
       ...(status && { status }), ...(r && offer?.mod && { update: { hash: offer.hash, version: offer.mod.version, runs: runsOf(offer.mod), from: note?.from, ...(offer.mod.needs && { needs: needsOf(offer.mod) }) } }),
       ...(note?.why && { ask: { why: oneLine(note.why, 300), by: note.run ? "MnM's team" : "Your agent", at: note.at } }), official: same(offer ? note?.from : from, LIBRARY), ...(Object.keys(used).length && { used }),
     };

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="package.json"><img alt="Version 1.0.1" src="https://img.shields.io/badge/version-1.0.1-121415"></a>
+  <a href="package.json"><img alt="Version 1.0.2" src="https://img.shields.io/badge/version-1.0.2-121415"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-3E5FBF"></a>
 </p>
 

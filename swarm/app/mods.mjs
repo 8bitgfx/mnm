@@ -58,9 +58,12 @@ They get two environment variables:
   MNM_RUNS      the MnM runs going on, as JSON: [{"id","goal","project"}]
 
 panel     One HTML file with its scripts and styles in it, at most 2 MB. It is shut in: no network, no other files. It talks to MnM only with messages:
-  in   {type:"mnm-state", status:{level,text,at,data}|null, theme:"dark"|"light", runs:[{id,goal}]}, on load and at each change
+  in   {type:"mnm-state", status:{level,text,at,data}|null, theme:"dark"|"light", view:"small"|"full", runs:[{id,goal}]}, on load and at each change
   out  {type:"mnm-ready"}, {type:"mnm-height", px}, {type:"mnm-act", action:"<id>"}, with parent.postMessage(message, "*")
   Look fine in dark and light, on a transparent ground, from 300 px wide.
+  Change what is there instead of drawing it all anew: the user may be reading or clicking.
+app       true: opened, the screen fills MnM's (view "full"): it scrolls by itself, and no button shows but its own. Beside a job it gets view "small": show only the few things that matter, and send mnm-height.
+icon      An SVG file of at most 10 KB, so that the user finds it in the list. 24 by 24, clear at that size, with its own ground.
 skill     A folder with a SKILL.md (--- name: and description: ---). The user's agents get it as mnm-mod-<id> while the mod is on.
 
 team      A professional pack: what the mod brings to MnM's team when a job is about its field.

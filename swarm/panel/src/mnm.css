@@ -307,7 +307,8 @@ html.wco:has(.m-dock) {
 .m-sheet.full > div { height: calc(100% - 28px); }
 .m-sheet header { position: relative; cursor: grab; touch-action: none; user-select: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 16px 16px 10px; }
 .m-sheet footer { position: relative; padding: 10px 16px 14px; }
-.m-sheet h2 { grid-column: 2; font-size: 17px; font-weight: 600; }
+.m-sheet h2 { grid-column: 2; grid-row: 1; font-size: 17px; font-weight: 600; }
+.m-sheet header > .m-done { grid-column: 3; }
 .m-done { justify-self: end; min-height: 44px; min-width: 44px; border: 0; background: var(--m-fill); font-weight: 550; font-size: 15px !important; padding: 5px 13px; border-radius: 999px; }
 header > .m-done { background: none; color: var(--m-accent) !important; font-weight: 600; }
 .m-group { margin: 24px 0 8px 16px !important; color: var(--m-dim); font-size: 14px; font-weight: 600; }
@@ -824,6 +825,17 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 .m-mod-now > small:not(.m-mod-stand) { padding-left: 15px; font-size: 14px; color: var(--m-dim); }
 .m-mod-now + .m-mod-offer { margin-bottom: 16px; }
 .m-mod-screen { display: block; width: 100%; border: 0; background: none; }
+.m-mod-app { display: flex; flex: 1; flex-direction: column; min-height: 0; position: relative; }
+.m-mod-app[hidden] { display: none; }
+.m-mod-app > .m-mod-screen { flex: 1; min-height: 0; }
+.m-mod-over { position: absolute; right: 12px; bottom: 12px; left: 12px; padding: 12px 14px; border-radius: 12px; background: var(--m-bg); box-shadow: 0 0 0 1px var(--m-line), 0 8px 30px rgb(0 0 0 / 0.3); }
+.m-mod-over .m-mod-sure { margin: 0; padding: 0; background: none; }
+.m-lead { grid-column: 1; justify-self: start; }
+.m-lead > .m-done { background: none; color: var(--m-accent) !important; }
+.m-sheet h2:has(> .m-mod-icon) { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.m-mod-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; font-size: 15px; font-weight: 600; }
+span.m-mod-icon { background: var(--m-fill); color: var(--m-dim); }
+.m-sheet h2 > .m-mod-icon { width: 24px; height: 24px; border-radius: 6px; }
 .m-mod-frame > .m-err { margin: 16px !important; }
 .m-mod-sure { margin-top: 14px; }
 .m-mod-sure .m-btn[data-danger], .m-mod-sure .m-btn[data-danger]:hover:not(:disabled):not(.main) { background: var(--m-fail); color: var(--m-on-accent) !important; }

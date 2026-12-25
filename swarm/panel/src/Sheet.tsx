@@ -12,6 +12,11 @@ export function Sheet(props: {
   title: string;
   full?: boolean;
   tint?: string;
+  /** Before the title, and at the left end of the top. */
+  mark?: ReactNode;
+  lead?: ReactNode;
+  /** What is in it fills the sheet and scrolls by itself. */
+  bare?: boolean;
   onClose: () => void;
   /** Stays in sight at the bottom. */
   foot?: ReactNode;
@@ -104,12 +109,16 @@ export function Sheet(props: {
         {props.tint ? <i className="m-tint" style={{ color: props.tint }} aria-hidden /> : null}
         <header onPointerDown={grab} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop}>
           <i className="m-grab" aria-hidden />
-          <h2>{props.title}</h2>
+          {props.lead ? <div className="m-lead">{props.lead}</div> : null}
+          <h2>
+            {props.mark}
+            {props.title}
+          </h2>
           <button type="button" className="m-done" onClick={close}>
             Done
           </button>
         </header>
-        <div className="m-scroll m-inner">{props.children}</div>
+        {props.bare ? props.children : <div className="m-scroll m-inner">{props.children}</div>}
         {props.foot ? <footer>{props.foot}</footer> : null}
       </div>
     </div>

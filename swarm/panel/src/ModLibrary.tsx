@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import { Fold } from "./Fold";
 import { tidyLibrary } from "./modlist";
-import { Brings, Commands, Needs, useChange, Wrong } from "./ModParts";
+import { Brings, Commands, ModIcon, Needs, useChange, Wrong } from "./ModParts";
 import { useInspectorUi } from "./store";
 import type { LibraryMod, Mod, ModShelf } from "./types";
 
@@ -76,6 +76,7 @@ function Entry({ mod, onStale }: { mod: LibraryMod; onStale: () => void }) {
     <div className="m-mod-entry">
       <div className="m-row m-mod-row">
         <button type="button" className="grow" aria-expanded={open} aria-label={`What ${mod.name} runs`} onClick={() => setOpen(!open)}>
+          <ModIcon mod={mod} />
           <span className="grow">
             <span className={open ? "m-mod-whole" : "m-clamp m-two"}>{mod.name}</span>
             {mod.about ? (

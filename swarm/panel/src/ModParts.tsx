@@ -7,6 +7,10 @@ import { missing, plainCommand } from "./modlist";
 import type { ModNeed } from "./types";
 import { intoView } from "./ui";
 
+/** Its own icon, or its first letter. As a picture, so nothing in it can run. */
+export const ModIcon = ({ mod }: { mod: { readonly name: string; readonly icon?: string } }) =>
+  mod.icon ? <img className="m-mod-icon" src={`data:image/svg+xml,${encodeURIComponent(mod.icon)}`} alt="" /> : <span className="m-mod-icon" aria-hidden>{[...mod.name][0]?.toUpperCase()}</span>;
+
 /** One change at a time, and what went wrong with the last one. */
 export function useChange() {
   const [busy, setBusy] = useState("");
@@ -25,7 +29,7 @@ export function useChange() {
       setBusy("");
     }
   };
-  return { busy, error, change };
+  return { busy, error, change, clear: () => setError("") };
 }
 
 export const Wrong = ({ text }: { text: string }) =>

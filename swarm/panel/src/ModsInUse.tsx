@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Group } from "./Choices";
 import { inUse } from "./modlist";
+import { ModIcon } from "./ModParts";
 import { One, Stand } from "./Mods";
 import { ModScreen } from "./ModScreen";
 import { useInspectorData, useInspectorUi } from "./store";
@@ -30,6 +31,7 @@ export function ModsInUse({ runId }: { runId: string | null }) {
                 <div key={m.id} className="m-mod-entry">
                   {/* Without a screen of its own there is nothing to unfold, so a tap opens the mod. */}
                   <button type="button" className="m-row" aria-expanded={m.panel ? here : undefined} aria-label={`${m.panel ? (here ? "Hide the screen of" : "Show the screen of") : "Open"} ${m.name}`} onClick={() => (m.panel ? showScreen(m.id, !here) : setOpen(m.id))}>
+                    <ModIcon mod={m} />
                     <span className="grow">
                       <span className="m-one">{m.name}</span>
                       <Stand mod={m} />

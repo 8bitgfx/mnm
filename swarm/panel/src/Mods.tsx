@@ -8,7 +8,7 @@ import { Fold } from "./Fold";
 import { refreshMods } from "./live";
 import { canCheck, missing, needsYou, plainCommand, standOf } from "./modlist";
 import { ModLibrary } from "./ModLibrary";
-import { Brings, Commands, JOINS, Needs, useChange, Vouched, Wrong } from "./ModParts";
+import { Brings, Commands, JOINS, ModIcon, Needs, useChange, Vouched, Wrong } from "./ModParts";
 import { ModScreen } from "./ModScreen";
 import { when } from "./plain";
 import { Sheet } from "./Sheet";
@@ -68,6 +68,7 @@ function Row({ mod, onOpen, change }: { mod: Mod; onOpen: () => void; change: Re
   return (
     <div className="m-row m-mod-row">
       <button type="button" className="grow" aria-label={`Open ${mod.name}`} onClick={onOpen}>
+        <ModIcon mod={mod} />
         <span className="grow">
           <span className="m-clamp m-two">{mod.name}</span>
           {/* What it is for stands in it; here is what it says now. */}
@@ -147,10 +148,11 @@ function Sure({ question, yes, danger, onYes, onNo }: { question: string; yes: s
 const REMOVE = "remove";
 
 export function One({ mod, onClose }: { mod: Mod; onClose: () => void }) {
-  const { busy, error, change } = useChange();
+  const { busy, error, change, clear } = useChange();
   const [asks, setAsks] = useState<{ readonly action: string } | typeof REMOVE | null>(null);
   const [said, setSaid] = useState<{ readonly ok: boolean; readonly text: string } | null>(null);
-  const on = mod.state === "on";
+  const [about, setAbout] = useState(false);
+  const on = mod.state === "on", app = on && mod.panel && mod.app === true && !needsYou(mod);
   const act = async (id: string) => {
     setAsks(null);
     setSaid(null);
@@ -165,8 +167,19 @@ export function One({ mod, onClose }: { mod: Mod; onClose: () => void }) {
     else void act(id);
   };
   const asked = asks && asks !== REMOVE ? mod.actions.find((a) => a.id === asks.action) : undefined;
-  return (
-    <Sheet title="Mod" full onClose={onClose}>
+  const sure = asked ? <Sure question={asked.confirm} yes={asked.label} onYes={() => void act(asked.id)} onNo={() => setAsks(null)} /> : null;
+  const answer = (
+    <>
+      {said ? (
+        <p role="status" className={said.ok ? "m-note m-mod-said" : "m-err m-mod-said"} ref={intoView}>
+          {said.text}
+        </p>
+      ) : null}
+      <Wrong text={error} />
+    </>
+  );
+  const rest = (
+    <>
       <p className="m-mod-name">{mod.name}</p>
       {mod.about ? <p className="m-sub">{mod.about}</p> : null}
       <div role="status" className="m-mod-now">
@@ -175,15 +188,16 @@ export function One({ mod, onClose }: { mod: Mod; onClose: () => void }) {
       </div>
       {needsYou(mod) ? <Offer mod={mod} /> : null}
       {on && missing(mod.needs).length ? <Needs needs={missing(mod.needs)} onAdd={() => void change("needs", (b) => api.modNeeds(b, mod.id))} /> : null}
-      {on && mod.panel ? (
+      {on && mod.panel && !app ? (
         <div className="m-list m-mod-frame">
           <ModScreen key={mod.version} mod={mod} onAct={wants} />
         </div>
       ) : null}
-      {asked ? <Sure question={asked.confirm} yes={asked.label} onYes={() => void act(asked.id)} onNo={() => setAsks(null)} /> : null}
+      {app ? null : sure}
       {on && !asked && (mod.actions.length || canCheck(mod)) ? (
         <div className="m-stackv">
-          {mod.actions.map((a) => (
+          {/* A screen that fills the sheet has its own buttons, each where it belongs. */}
+          {(app ? [] : mod.actions).map((a) => (
             <button key={a.id} type="button" className="m-btn" disabled={!!busy} onClick={() => wants(a.id)}>
               {busy === `act ${a.id}` ? "One moment" : a.label}
             </button>
@@ -195,12 +209,7 @@ export function One({ mod, onClose }: { mod: Mod; onClose: () => void }) {
           ) : null}
         </div>
       ) : null}
-      {said ? (
-        <p role="status" className={said.ok ? "m-note m-mod-said" : "m-err m-mod-said"} ref={intoView}>
-          {said.text}
-        </p>
-      ) : null}
-      <Wrong text={error} />
+      {app ? null : answer}
       {mod.state !== "waiting" ? (
         <div className="m-list after">
           <Toggle name="On" note={on ? undefined : "Off: nothing of it runs."} on={on} onChange={(v) => void change("turn", (b) => api.modTurn(b, mod.id, v))} />
@@ -235,6 +244,44 @@ export function One({ mod, onClose }: { mod: Mod; onClose: () => void }) {
           {busy === "remove" ? "Removing" : "Remove"}
         </button>
       ) : null}
+    </>
+  );
+  if (!app) return <Sheet title="Mod" full onClose={onClose}>{rest}</Sheet>;
+  const lacks = missing(mod.needs).length > 0;
+  return (
+    <Sheet
+      title={mod.name}
+      mark={<ModIcon mod={mod} />}
+      full
+      bare
+      onClose={onClose}
+      lead={
+        <button type="button" className="m-done" aria-pressed={about} onClick={() => setAbout(!about)}>
+          {about ? "Back" : "About"}
+        </button>
+      }
+    >
+      {/* It stays there under what is about it, so it is as the user left it. */}
+      <div className="m-mod-app" hidden={about}>
+        {lacks ? (
+          <button type="button" className="m-link tight" onClick={() => setAbout(true)}>
+            It needs something from you first
+          </button>
+        ) : null}
+        <ModScreen key={mod.version} mod={mod} onAct={wants} full />
+        {sure || said || error ? (
+          <div className="m-mod-over">
+            {sure}
+            {answer}
+            {said || error ? (
+              <button type="button" className="m-link tight" onClick={() => { setSaid(null); clear(); }}>
+                OK
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      {about ? <div className="m-scroll m-inner">{rest}</div> : null}
     </Sheet>
   );
 }

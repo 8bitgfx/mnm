@@ -602,6 +602,10 @@ export interface Mod {
   /** Every command it would run. */
   readonly runs: ReadonlyArray<string>;
   readonly panel: boolean;
+  /** Its screen fills the sheet and brings its own buttons. */
+  readonly app?: boolean;
+  /** An SVG, only ever shown as a picture. */
+  readonly icon?: string;
   readonly skill: boolean;
   /** It joins runs about its field. */
   readonly team?: boolean;
@@ -655,6 +659,7 @@ export interface LibraryMod {
   readonly runs: ReadonlyArray<string>;
   readonly hash: string;
   readonly panel: boolean;
+  readonly icon?: string;
   readonly skill: boolean;
   /** It joins runs about its field. */
   readonly team?: boolean;
