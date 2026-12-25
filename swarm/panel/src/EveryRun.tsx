@@ -259,6 +259,7 @@ export function EveryRun({ models, config, onChooseProject, panel, mnm, more }: 
             <Scores models={models} />
             <Share key={project} project={project} onChooseProject={onChooseProject} />
             <Toggle name="Update MnM by itself" info={UPDATE_INFO} on={config.autoUpdate !== false} onChange={(autoUpdate) => save({ autoUpdate })} />
+            <Toggle name="Clear agents' old temp files" note="Copies and downloads that no chat used for a week. MnM's own always go" on={config.tidyAgents === true} onChange={(tidyAgents) => save({ tidyAgents })} />
             <Version />
             {more}
           </div>

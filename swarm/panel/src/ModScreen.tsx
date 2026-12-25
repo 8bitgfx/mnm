@@ -14,6 +14,10 @@ const onTheme = (changed: () => void) => {
   return () => watch.disconnect();
 };
 
+/** The panel's colours, which follow the user's own T3 theme: a mod's screen that uses them looks like a part of MnM. */
+const LOOK = ["--m-bg", "--m-text", "--m-card", "--m-on", "--m-accent", "--m-on-accent", "--m-done", "--m-fail", "--m-wait"];
+const lookOf = (e: Element | null) => (e ? Object.fromEntries(LOOK.map((k) => [k, getComputedStyle(e).getPropertyValue(k).trim()] as const).filter(([, v]) => v)) : {});
+
 /** `full`: it fills the place it is in and scrolls by itself. Otherwise it is as high as it says. */
 export function ModScreen({ mod, onAct, full = false }: { mod: Mod; onAct: (action: string) => void; full?: boolean }) {
   const base = useInspectorUi((s) => s.baseUrl);
@@ -44,7 +48,8 @@ function Frame({ doc, mod, onAct, full }: { doc: string; mod: Mod; onAct: (actio
   // As text, so it is only told what is really new.
   const state = JSON.stringify({ type: "mnm-state", status: mod.status, theme, view: full ? "full" : "small", runs: all.filter((r) => !r.endedAt).map(({ id, goal }) => ({ id, goal })) });
   // The screen has no address of its own, so "*" is the only way to name it. Only this frame gets it.
-  const tell = () => frame.current?.contentWindow?.postMessage(JSON.parse(state), "*");
+  const send = (what: string) => frame.current?.contentWindow?.postMessage({ ...JSON.parse(what), look: lookOf(frame.current) }, "*");
+  const tell = () => send(state);
   const latest = useRef(state);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the mod's screen, a page of its own, what changed
   useEffect(() => {
@@ -53,7 +58,7 @@ function Frame({ doc, mod, onAct, full }: { doc: string; mod: Mod; onAct: (actio
   }, [state]);
   // While the sheet still slides in, the browser may not lay the frame out: once it is in sight, the screen can measure itself.
   useMountEffect(() => {
-    const seen = new IntersectionObserver(([e]) => e?.isIntersecting && frame.current?.contentWindow?.postMessage(JSON.parse(latest.current), "*"));
+    const seen = new IntersectionObserver(([e]) => e?.isIntersecting && send(latest.current));
     if (frame.current) seen.observe(frame.current);
     return () => seen.disconnect();
   });

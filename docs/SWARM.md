@@ -228,6 +228,10 @@ Turn it off with Settings > **Update MnM by itself** (`autoUpdate` in `swarm.jso
 
 A version from before this was added has to be updated by hand once: run setup again.
 
+## Old temp files
+
+Once a day MnM removes what it and its tests left in this computer's temp folder and nobody touched for a week. It only takes names MnM gives itself. Claude Code's agents leave more: copies of projects and downloads in `claude/` there, for each chat. Settings > **Clear agents' old temp files** (`tidyAgents` in `swarm.json`, off at first) removes those too, for chats with no file made or changed in a week.
+
 ## Improve MnM
 
 Agents notice when MnM itself gets in their way, and you may have ideas too. Both are noted in `~/.mnm/improve.jsonl`, on your computer. Settings > **Problems with MnM** shows them as one short list, with the number that waits for you beside Settings in the ⋯ menu: notes about the same problem are one line, what you said comes first, then what was seen most, and what a later version fixed is gone.

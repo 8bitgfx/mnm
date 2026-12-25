@@ -55,6 +55,15 @@ test("one that is in use stays, and the rest still goes", { skip: process.platfo
   } finally { await new Promise((ok) => { p.once("close", ok); p.kill(); }); }
 });
 
+test("what agents of Claude Code left goes only when the user wants it, one chat at a time", async () => {
+  const chat = (n) => `claude/819b1958098bbd05/960ab9df-89ae-4872-b00a-286a4a96e5c${n}`, many = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`${chat(2)}/scratchpad/f${i}.txt`, "x"]));
+  const dir = folder({ [`${chat(1)}/scratchpad/x.txt`]: "x", ...many, [`${chat(2)}/tasks/deep/last.txt`]: "x", "claude/819b1958098bbd05/notes/x.txt": "x", "claude/settings.json": "{}" }), used = new Date(late());
+  fs.utimesSync(path.join(dir, chat(2), "tasks/deep/last.txt"), used, used); // the only one used lately, behind hundreds of others
+  assert.deepEqual(await tidy({ dir, now: late() }), []);
+  assert.deepEqual(await tidy({ dir, now: late(), agents: true }), [path.normalize(chat(1))]);
+  assert.deepEqual(names(path.join(dir, "claude/819b1958098bbd05")), [path.basename(chat(2)), "notes"]);
+});
+
 test("once a day, and one at a time", () => withHome({}, async () => {
   const dir = folder({ "mnm-t-aaaaA1/x.txt": "x" }), home = process.env.MNM_HOME, lock = path.join(home, "tidying");
   fs.writeFileSync(lock, "");

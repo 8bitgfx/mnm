@@ -62,6 +62,7 @@ export const DEFAULTS = {
   tasksPerDay: null, // how many it takes by itself in 24 hours; null: as many as there are
   size: "auto", // or small, normal, large
   autoUpdate: true, // MnM installs new versions by itself, between runs
+  tidyAgents: false, // also removes what agents of Claude Code left in the temp folder and nobody used for a week. Off, as it isn't MnM's own (basics/tidy.mjs)
   contribute: "ask", // improving MnM itself: off, ask (nothing is sent before the user says so), or auto (what is only about MnM goes to its private repo as an issue). A new install starts with auto, see `sending`
   only: [], // when not empty, the only models a run may use, for every role
 };
@@ -135,6 +136,7 @@ const ALLOWED = {
   tasksPerDay: (v) => v === null || (Number.isInteger(v) && v >= 0 && v <= 1000),
   size: (v) => ["auto", "small", "normal", "large"].includes(v),
   autoUpdate: bool,
+  tidyAgents: bool,
   simple: (v) => bool(v) || v === "always",
   showAndTell: bool,
   contribute: (v) => ["off", "ask", "auto"].includes(v),

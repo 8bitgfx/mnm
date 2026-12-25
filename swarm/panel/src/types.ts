@@ -463,6 +463,7 @@ export interface SwarmConfig {
   readonly ask?: boolean;
   readonly wildcard?: boolean;
   readonly autoUpdate?: boolean;
+  readonly tidyAgents?: boolean;
   /** In shared projects MnM takes, answers and lets work in by itself. Older servers don't send it. */
   readonly together?: boolean;
   /** Results and chat answers in plain words. */

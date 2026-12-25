@@ -58,7 +58,7 @@ They get two environment variables:
   MNM_RUNS      the MnM runs going on, as JSON: [{"id","goal","project"}]
 
 panel     One HTML file with its scripts and styles in it, at most 2 MB. It is shut in: no network, no other files. It talks to MnM only with messages:
-  in   {type:"mnm-state", status:{level,text,at,data}|null, theme:"dark"|"light", view:"small"|"full", runs:[{id,goal}]}, on load and at each change
+  in   {type:"mnm-state", status:{level,text,at,data}|null, theme:"dark"|"light", view:"small"|"full", runs:[{id,goal}], look:{"--m-bg":...}}, on load and at each change
   out  {type:"mnm-ready"}, {type:"mnm-height", px}, {type:"mnm-act", action:"<id>"}, with parent.postMessage(message, "*")
   Look fine in dark and light, on a transparent ground, from 300 px wide.
   Change what is there instead of drawing it all anew: the user may be reading or clicking.
