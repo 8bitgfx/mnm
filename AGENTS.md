@@ -53,5 +53,5 @@ The full panel is built in the background for about 10 minutes; the quick one wo
 - Prompts are short on purpose: `swarm/SKILL.md` under 5.5 KB; detail goes in `swarm/BUILD.md` or `docs/`.
 - The Questioner works like Socrates. Never trim or soften his method to save space.
 - `node bin/mnm.mjs doctor` before committing.
-- GitHub skips tests that passed in the last 24 hours with the same files. A test that starts to read a file from another folder needs that folder in `input-paths` in `.github/workflows/ci.yml`.
+- GitHub runs no tests by itself, because that costs money. `npm run ci -- --push` tests the last commit on this computer (Windows, and Linux in Docker), puts it on main and marks it; `npm run ci -- <pull request>` only tests and marks. Without the owner's mark no installed MnM updates to it.
 - MnM is a beta, so the version goes up slowly: `npm run bump` (0.3.5 -> 0.3.6) only with something new that people notice, never for a fix. `minor` and `major` are the owner's call. Settings also shows the commit, so every install can be told apart.

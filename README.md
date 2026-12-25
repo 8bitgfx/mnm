@@ -8,7 +8,6 @@
 <h3 align="center">Make No Mistake. For hard research and logic, where wrong answers look right.</h3>
 
 <p align="center">
-  <a href="https://github.com/8bitgfx/MNM-Singularity/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/8bitgfx/MNM-Singularity/actions/workflows/ci.yml/badge.svg"></a>
   <a href="package.json"><img alt="Version 0.3.27" src="https://img.shields.io/badge/version-0.3.27-121415"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-3E5FBF"></a>
 </p>

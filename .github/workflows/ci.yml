@@ -2,13 +2,8 @@ name: CI
 
 # Fast because it only does what isn't proven yet. CI-esta (https://github.com/gigaverse-app/ci-esta) looks whether a job passed in the
 # last 24 hours with exactly the same files; if so, it doesn't run again. Whatever is uncertain runs. The rest is split over several computers.
+# Only by hand: these cost money in a private repo. `npm run ci` (bin/ci.mjs) does the same on your own computer and marks the commit.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  schedule:
-    - cron: "17 4 * * 1" # everything, whatever is proven
   workflow_dispatch:
 
 permissions:

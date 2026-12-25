@@ -2,7 +2,7 @@
 
 MnM is the swarm: a team of AIs that plans, builds and checks a job in T3 Code's workflow engine. Node 22, TypeScript and React; it lives in `swarm/`, its tests in `swarm/test/` and `swarm/panel/panel.test.ts`, and the user guide is [SWARM.md](SWARM.md).
 
-Around it: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`; `uninstall` and every setup take away what the old research skill left: its copies, hooks and MCP server), `bin/setup.mjs` (`mnm` without arguments: the swarm as far as it fits this computer), `bin/bump.mjs` (`npm run bump` raises the version everywhere), `bin/lint.mjs` (`npm run lint`), `.github/workflows/ci.yml` (the checks on GitHub; [CI-esta](https://github.com/gigaverse-app/ci-esta) leaves out what already passed with the same files), `brand/` (logo, colours), `docs/`.
+Around it: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`; `uninstall` and every setup take away what the old research skill left: its copies, hooks and MCP server), `bin/setup.mjs` (`mnm` without arguments: the swarm as far as it fits this computer), `bin/bump.mjs` (`npm run bump` raises the version everywhere), `bin/lint.mjs` (`npm run lint`), `bin/ci.mjs` (`npm run ci`: every check on your own computer, Linux in Docker, and the mark on GitHub that updates wait for), `.github/workflows/ci.yml` (the same checks on GitHub, started only by hand; [CI-esta](https://github.com/gigaverse-app/ci-esta) leaves out what already passed with the same files), `brand/` (logo, colours), `docs/`.
 
 ## I want to change...
 

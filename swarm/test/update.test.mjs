@@ -39,6 +39,17 @@ test("takes a newer commit of main whose checks passed, and nothing else", async
   await assert.rejects(U.check({ get: async () => { throw new Error("offline"); }, have: { commit: OLD, clean: true } }));
 });
 
+test("the owner's mark from a test run at home decides, and nobody else's counts", async () => {
+  const mark = (state, login = "8bitgfx", context = "mnm/local-ci") => ({ state, context, creator: { login } }), broke = { status: "completed", conclusion: "failure" };
+  const take = async (marks, checks = []) => ask({ have: { commit: OLD, clean: true, repo: PRIVATE }, get: async (what) => (/\/statuses\b/.test(what) ? marks : github({ checks })(what)) });
+  assert.equal(await take([mark("success")]), NEW);
+  assert.equal(await take([mark("success")], [broke]), NEW, "GitHub's own jobs never started");
+  assert.equal(await take([mark("failure"), mark("success")], [passed]), null, "the newest mark counts");
+  assert.equal(await take([mark("success", "somebody")]), null);
+  assert.equal(await take([mark("success", "8bitgfx", "other")]), null);
+  assert.equal(await take([]), null);
+});
+
 test("a version that passed is taken while a later one is still being checked, or didn't pass", async () => {
   const MID = "c".repeat(40), LOW = "d".repeat(40), all = [LOW, MID, NEW].map((sha) => ({ sha }));
   const hub = (how) => async (what) => (what.startsWith("git/ref") ? { object: { sha: NEW } } : what.startsWith("compare/") ? { status: "ahead", commits: all }

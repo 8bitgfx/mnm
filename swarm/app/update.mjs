@@ -91,8 +91,13 @@ export const github = async (what, { key = token(), repo = REPO } = {}) => {
   return res.json();
 };
 
-/** "passed", "failed", or "running" when that isn't known yet. */
-async function tested(get, sha) {
+/** The mark that `npm run ci` (bin/ci.mjs) leaves on a commit it tested on the owner's computer. */
+const MARK = "mnm/local-ci";
+/** "passed", "failed", or "running" when that isn't known yet. The owner's own mark decides; anybody else's doesn't count, or whoever may write to the repo could wave a version through. */
+async function tested(get, sha, repo) {
+  const marks = await get(`commits/${sha}/statuses?per_page=100`), owner = repo.split("/")[0].toLowerCase();
+  const mark = Array.isArray(marks) ? marks.find((m) => m.context === MARK && m.creator?.login?.toLowerCase() === owner) : null; // the newest comes first
+  if (mark) return mark.state === "success" ? "passed" : mark.state === "pending" ? "running" : "failed";
   const { check_runs: checks = [] } = await get(`commits/${sha}/check-runs?per_page=100`);
   if (!checks.length || checks.some((c) => c.status !== "completed")) return "running";
   // Jobs show up one after the other: while "passed", the last one, isn't there, some may still have to begin.
@@ -119,12 +124,12 @@ export async function check({ have = installed(), get = (what) => github(what, {
   try { ({ status, commits = [] } = await get(`compare/${have.commit}...${sha}`)); } catch (e) { if (e.status !== 404) throw e; }
   if (status !== "ahead") return no("The installed version isn't an earlier one of main, so it is left alone.");
   const take = (one) => (!again && failed?.sha === one && failed.tries >= TRIES ? no("The newest version didn't install. Waiting for the next one.") : { sha: one, why: "A new version is ready to install." });
-  const how = await tested(get, sha);
+  const how = await tested(get, sha, repo);
   if (how === "passed") return take(sha);
   // Most commits have no checks of their own, only the last one of each push. So GitHub is asked which ones passed.
   const { workflow_runs: ran = [] } = await get("actions/runs?branch=main&event=push&status=success&per_page=50");
   const good = new Set(ran.map((r) => r.head_sha)), one = commits.map((c) => c.sha).findLast((c) => SHA.test(c) && good.has(c));
-  if (one && await tested(get, one) === "passed") return take(one);
+  if (one && await tested(get, one, repo) === "passed") return take(one);
   return no(how === "running" ? "A new version is still being checked. Try again later." : "The newest version didn't pass its checks, so it is skipped.");
 }
 
