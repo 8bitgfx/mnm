@@ -4,7 +4,7 @@
 import os from "node:os";
 import path from "node:path";
 import { named } from "../computer/around.mjs";
-import { bareFiles } from "./bare.mjs";
+import { bareFiles, OUTPUT_MOST } from "./bare.mjs";
 import { roleOf } from "./roles.mjs";
 
 export const SETTINGS = ".claude/settings.local.json", PROMPT = ".claude/agents/mnm.md", JOB = ".claude/job.md";
@@ -58,7 +58,7 @@ function claude(items, who, text, brief, { userHome = os.homedir() }) {
     deniedMcpServers: of("mcp", false).map((serverName) => ({ serverName })),
     enabledPlugins: Object.fromEntries(of("plugin", false).map((n) => [n, false])),
     skillOverrides: Object.fromEntries(of("skill", false).map((n) => [n, "off"])),
-    env: { CLAUDE_CODE_ENABLE_CFC: "0" },
+    bashOutputMaxChars: OUTPUT_MOST, env: { CLAUDE_CODE_ENABLE_CFC: "0", BASH_MAX_OUTPUT_LENGTH: String(OUTPUT_MOST) },
   };
   return { [SETTINGS]: `${JSON.stringify(settings, null, 2)}\n`, [PROMPT]: prompt(role, tools), ...(brief && tools.includes("Read") && { [JOB]: brief }) };
 }

@@ -86,7 +86,7 @@ const first = { idea: "Drop the cache and index every record directly", whyBette
 const later = { idea: "Sort the numbers once and search by halves", whyBetter: "Ten times faster", disprove: "Sorting costs more", cheapTest: "time it", shown: "10 ms for a million" };
 
 test("a tested answer brings the Wildcard back in its own thread, and only a new idea that is shown to work costs the Lead a turn", async () => {
-  for (const [what, back] of [["new", later], ["same", { ...first, shown: "it ran" }], ["guess", { ...later, shown: "" }], ["pass", {}]]) {
+  for (const [what, back] of [["new", later], ["same", { ...first, shown: "it ran" }], ["guess", { ...later, shown: "", cheapTest: "" }], ["pass", {}]]) {
     const briefs = [], settle = ({ brief, dir }) => { briefs.push(brief); return { ...answer("Use A.", [claim("A holds")], { worktree: dir }), rulings: [{ n: 1, stance: "dispute", text: "Not worth it." }] }; };
     const { out, t3, names, events } = await swarm({
       ...sized("normal"), lead: ({ dir }) => answer("Use A.", [claim("A holds")], { worktree: dir }), check: held("held"),
@@ -100,6 +100,53 @@ test("a tested answer brings the Wildcard back in its own thread, and only a new
     assert.equal(events.filter((e) => e.type === "debate" && e.from === "Wildcard" && e.later).length, what === "new" ? 1 : 0);
     if (what === "new") assert.match(briefs[1], /search by halves[^]*What shows that it can work: 10 ms for a million/);
   }
+});
+
+const council = (over) => ({ ...sized("small"), lead: ({ dir }) => answer("Use A.", [claim("A holds")], { worktree: dir }), check: held("held"), settle: ({ dir }) => ({ ...answer("Use A.", [claim("A holds")], { worktree: dir }), rulings: [] }), ...over });
+const lateOf = (brief) => /The one exception is this file: (.+)/.exec(brief)[1];
+
+test("the Wildcard thinks and a cheaper helper tests: the result goes to the Lead with the idea, and an idea proved wrong never does", async () => {
+  for (const result of ["for", "against"]) {
+    let asked = "";
+    const { out, t3, names, events, dir } = await swarm(council({ wildcard: () => first, "try idea first": ({ brief, dir }) => { asked = brief; return { result, found: "4 ms, not 9", worktree: dir }; } }), {}, plan);
+    assert.equal(out.ok, true, JSON.stringify(out));
+    assert.match(asked, /Drop the cache and index every record directly[^]*time it[^]*Slower/);
+    assert.equal(names.includes("settle"), result === "for", names.join());
+    if (result === "for") assert.match(info(t3, "settle").brief, /A helper tested it: it holds\. 4 ms, not 9/);
+    else assert.ok(events.some((e) => e.from === "Helper" && e.to === "Wildcard" && /didn't hold/.test(e.plain)));
+    const { own } = await import("../mnm/memory/notes.mjs");
+    assert.equal(own(dir).find((n) => n.kind === "experiment")?.end, result === "for" ? "works" : "failed", "later runs know");
+  }
+});
+
+test("a Wildcard whose time runs out still says its idea", async () => {
+  const { out, names } = await swarm(council({ wildcard: ({ name }) => { if (name === "wildcard") throw new Error("wildcard was not done after 6 minutes"); return { ...first, shown: "measured before" }; } }), {}, plan);
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.deepEqual(names.filter((n) => n.startsWith("wildcard")), ["wildcard", "wildcard so far"]);
+  assert.ok(names.includes("settle"), "the Lead rules on it");
+});
+
+test("a test that ends after its helper still reaches the Lead, and one that is still out is named with its file", async () => {
+  for (const end of ["DONE 50 cases: 0.040 against 0.037", "10 of 50: 0.041"]) {
+    const { out, t3, names } = await swarm(council({ wildcard: () => first, try: ({ brief, dir }) => { fs.writeFileSync(lateOf(brief), `distance\n${end}\n`); return { result: "unclear", found: "still running", worktree: dir }; } }), {}, plan);
+    const done = end.startsWith("DONE"), last = names.findLast((n) => n.startsWith("settle"));
+    assert.equal(/came in late[^]*0\.040 against 0\.037/.test(info(t3, last).brief), done, last);
+    assert.equal(out.unproven.some((u) => /didn't finish in time[^]*10 of 50[^]*late/.test(u)), !done, JSON.stringify(out.unproven));
+  }
+});
+
+test("what somebody saw wrong in a real result goes to the Lead and into the outcome, also when every claim held", async () => {
+  const { out, t3 } = await swarm(council({ check: () => ({ ...held("held")(), spotted: ["The left ear has a seam"] }) }), {}, plan);
+  assert.match(info(t3, "check").brief, /full size, the way its user gets it, and dig/);
+  assert.match(info(t3, "settle").brief, /what a user would notice[^]*left ear has a seam/);
+  assert.ok(out.notes.some((n) => /Seen in a real result: The left ear/.test(n)));
+});
+
+test("a free step that only one side of a comparison got goes to the Lead before anything else is paid for", async () => {
+  const { out, t3 } = await swarm(council({ check: () => ({ ...held("held")(), missed: ["retint_image runs on theirs (eval.py:86) and not on ours (eval.py:42)"] }) }), {}, plan);
+  assert.match(info(t3, "lead").brief, /every step before and after its core/);
+  assert.match(info(t3, "settle").brief, /\(dispute\) on steps that only one side gets: - retint_image[^]*Taking over a step that costs nothing goes first/);
+  assert.ok(out.notes.some((n) => /^Only one side had it: retint_image/.test(n)));
 });
 
 test("a finished build gets an idea for the next version, and stays as it is", async () => {

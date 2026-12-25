@@ -2,6 +2,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
+/** Where the agents on this computer look for skills. Only those that are installed have the folder. */
+export const AGENTS = [".claude", ".codex", ".gemini/config", ".gemini", ".cursor", ".config/opencode"];
+
 /** Where each agent keeps its hooks, under the user's home. Only agents that are installed get one. */
 const HOSTS = [{ dir: ".claude", file: "settings.json" }, { dir: ".codex", file: "hooks.json", note: "Codex asks to trust a new hook once: open codex and run /hooks." }];
 const isOurs = (h) => typeof h?.command === "string" && h.command.includes("mention.mjs") && /mnm/i.test(h.command);

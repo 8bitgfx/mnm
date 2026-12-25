@@ -9,8 +9,9 @@ import { venvEnv } from "../checks/venv.mjs";
  * In a Python project `python` is its own environment's (venv.mjs).
  * Throws only when the run it belongs to was stopped, which ends the command too (halt.mjs).
  * `hear` gets what it printed so far, each time there is more. `began` gets its process id.
+ * With `apart` the result also has `printed`: the end of its normal output, without its errors.
  */
-export function sh(command, cwd, { timeout = 600000, most, env, hear, began } = {}) {
+export function sh(command, cwd, { timeout = 600000, most, env, hear, began, apart } = {}) {
   // Inherited by a nested "node --test", this makes it skip every test and still report success.
   const { NODE_TEST_CONTEXT, ...inherited } = process.env;
   return new Promise((done, no) => {
@@ -18,7 +19,7 @@ export function sh(command, cwd, { timeout = 600000, most, env, hear, began } = 
     const p = spawn(command, { cwd, shell: true, windowsHide: true, detached: process.platform !== "win32",
       env: { ...inherited, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1", ...venvEnv(cwd, inherited), ...env }, stdio: ["ignore", "pipe", "pipe"] });
     if (p.pid) began?.(p.pid);
-    let out = "", late = 0, over = false, gone = false, halted = null, t, grace;
+    let out = "", printed = "", late = 0, over = false, gone = false, halted = null, t, grace;
     const t0 = Date.now();
     const add = (b) => { out += b; if (out.length > 400000) out = out.slice(-200000); if (most && !late && !gone) arm(); hear?.(out); };
     const end = (code) => {
@@ -26,7 +27,7 @@ export function sh(command, cwd, { timeout = 600000, most, env, hear, began } = 
       over = true; clearTimeout(t); clearTimeout(grace); unwatch();
       p.stdout?.destroy(); p.stderr?.destroy();
       if (halted) return no(halted);
-      done({ ok: code === 0 && !late, code, ...(late && { late: true }), out: late ? `${out}\n[stopped after ${Math.round(late / 1000)}s]` : out });
+      done({ ok: code === 0 && !late, code, ...(late && { late: true }), ...(apart && { printed }), out: late ? `${out}\n[stopped after ${Math.round(late / 1000)}s]` : out });
     };
     const stop = () => {
       late = Date.now() - t0;
@@ -36,7 +37,7 @@ export function sh(command, cwd, { timeout = 600000, most, env, hear, began } = 
     };
     const unwatch = whenOver((why) => { halted = why; clearTimeout(t); clearTimeout(grace); stop(); });
     const arm = () => { clearTimeout(t); t = setTimeout(stop, most ? Math.max(0, Math.min(timeout, most - (Date.now() - t0))) : timeout); };
-    p.stdout.on("data", add); p.stderr.on("data", add);
+    p.stdout.on("data", (b) => { if (apart) printed = (printed + b).slice(-100000); add(b); }); p.stderr.on("data", add);
     arm();
     p.on("error", (e) => { out += e.message; end(-1); });
     p.on("close", end);

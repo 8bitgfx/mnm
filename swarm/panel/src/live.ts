@@ -1,6 +1,7 @@
 // Keeps the data store in step with the server: runs list, selected run, stream.
 import { api } from "./api";
 import { forgetGoing, onStreamed, seeGoing } from "./celebrate";
+import { tidyMods } from "./modlist";
 import { resolveRunId, useInspectorData, useInspectorUi } from "./store";
 import type { SwarmEvent } from "./types";
 
@@ -81,6 +82,24 @@ export async function refreshReports(): Promise<void> {
   if (base() === from) data().setReports(reports);
 }
 
+let modsAt = 0;
+/** The mods. What was asked before a change and comes in after it is old, so it is left. */
+export async function refreshMods(): Promise<void> {
+  const from = base(), at = modsAt;
+  const mods = tidyMods(await api.mods(from));
+  if (base() === from && at === modsAt) data().setMods(mods);
+}
+
+/** Changes a mod, and shows the list that comes back. */
+export async function changeMods<T extends { mods: unknown }>(ask: (base: string) => Promise<T>): Promise<T> {
+  const from = base();
+  modsAt += 1;
+  const answer = await ask(from);
+  modsAt += 1;
+  if (base() === from) data().setMods(tidyMods(answer));
+  return answer;
+}
+
 /** Starts the stream. Returns a stop function. */
 export function startLive(): () => void {
   let source: EventSource | null = null;
@@ -109,6 +128,7 @@ export function startLive(): () => void {
     if (stopped || !h) return;
     data().setVersion(h.version ?? null, h.news ?? null, h.waiting === true);
     data().setWorkflows(h.workflows ?? null);
+    void refreshMods().catch(() => {});
     if (h.workflows === false) healthTimer = setTimeout(() => void hear(), 2000);
   };
   // An update can finish while the connection stays open.
@@ -137,6 +157,7 @@ export function startLive(): () => void {
       }
       if (!payload || typeof payload !== "object") return;
       const { run, event } = payload as { run?: unknown; event?: unknown };
+      if ("mods" in payload) void refreshMods().catch(() => {});
       if (typeof run !== "string" || !event) return;
       const known = data().runs.some((r) => r.id === run);
       const shown = data().push(run, event as SwarmEvent);

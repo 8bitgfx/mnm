@@ -2,7 +2,7 @@
 import { FOCUS } from "../models/benchmarks.mjs";
 import { USER_PREFS } from "./brief-questioner.mjs";
 import { METHODS } from "./patterns.mjs";
-import { LOOK, PLAIN, PUSHING, READ_ONLY, ceiling, finds, list, raised, said } from "./brief-shared.mjs";
+import { AT_HAND, LOOK, PLAIN, PUSHING, READ_ONLY, ceiling, finds, list, raised, said } from "./brief-shared.mjs";
 
 // ---- The Dispatcher, the Helper who looks things up, and the Lead ----
 
@@ -47,6 +47,7 @@ Your only job is to find what already exists, so that nobody works out or builds
 2. Open source: repositories, packages and the platform's standard library. Open the repository itself: is it kept up, does it really do this?
 3. Research: papers with a method or a measured result for this problem, also from fields that call it something else.
 4. Proven maths: theorems, known bounds, known solutions, and proofs that something can't be done. Give the exact statement and the conditions it needs, and say whether they hold here.
+When this copies or competes with something that works already, open that one first: each ready step of it before and after its core that this project doesn't use yet is a find, those that cost nothing first.
 Bring what speaks against the obvious way as readily as what speaks for it. Look up every paper and open every source: what you only remember doesn't count. Read the part that answers it (readme, the function, the theorem), not the whole thing, and stop when more looking would change nothing. Search the web if you can.
 You don't answer the question, review the plan or the code, measure, plan or advise: others do that right now. What this job's own plan or code does, or does wrong, is not a find. A find is a thing somebody can open and use. Nothing useful out there? Return no finds: that is a good answer.
 ${READ_ONLY}
@@ -72,6 +73,8 @@ export const lead = ({ goal, size, left = [], found, checks, missing, straight =
 ${goal}
 
 ${straight ? "Nobody asks the user anything." : `The Questioner will question your draft with you before anything is built.${ask ? "" : " Nobody asks the user anything."}`} Where the goal leaves something open, take the likeliest reading and write it in the contract, so it can be questioned.${ceiling(goal)} Follow the change to the end: does something that runs later undo it?
+
+${AT_HAND}
 
 You plan, you don't build. Read what you need, and run a command where only that answers a question the plan hangs on. Don't write the change, not even in a scratch copy to see whether it works: a worker does that next, and tests it. What you aren't sure of goes into that worker's instructions.
 

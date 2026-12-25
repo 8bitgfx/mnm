@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as B from "../agents/briefs.mjs";
-import { home, isAuto } from "../basics/config.mjs";
+import { isAuto } from "../basics/config.mjs";
 import * as E from "../memory/entries.mjs";
 import { claimKey, evidenceRev, recall } from "../checks/evidence.mjs";
 import { lessons } from "../kit/elsewhere.mjs";
@@ -13,6 +13,7 @@ import * as N from "../memory/notes.mjs";
 import { needsLeadHeadline, withLead } from "../reports/outcome.mjs";
 import { lens } from "../agents/patterns.mjs";
 import { clip, count, short } from "./plan.mjs";
+import { proofDir, stillOut } from "./late.mjs";
 import { reasoning } from "./reasoned.mjs";
 import * as R from "./repo.mjs";
 import * as Shape from "../agents/schemas.mjs";
@@ -24,9 +25,6 @@ import { notComing } from "../agents/team.mjs";
 import { told } from "../contact/talk.mjs";
 
 export { claimKey, evidenceRev, recall };
-
-/** Where the scripts that back an answer are kept, so that anyone can run them again. */
-const proofDir = (run) => path.join(home(), "proofs", run);
 
 /** A claim as evidence.mjs sees it: `fails` is part of its check, so what was found out counts only while both stay the same. */
 const whole = (c) => (c.check && c.fails ? { ...c, check: `${c.check}\n${c.fails}` } : c);
@@ -104,7 +102,7 @@ export function merge(before, { keep = [], claims }) {
   return [...kept, ...claims.filter((c) => !kept.some((k) => k.text === c.text))];
 }
 
-export const decide = ({ goal, id, start, code, log, phase, read, askPreferences, challenge, bold, inspired, push, pressed, jot, dispatch, simply, others, reading }) => Effect.gen(function* () {
+export const decide = ({ goal, id, start, code, log, phase, read, askPreferences, challenge, bold, inspired, push, pressed, jot, dispatch, simply, others, reading, trial, lateNews, running }) => Effect.gen(function* () {
   const { root, main, config } = start, modes = config.council;
   const unproven = [], notes = [];
 
@@ -144,6 +142,16 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     d.claims.forEach((c, i) => p.ran[i] && passed.set(same(c, p.rev ?? ""), p.said?.[i] ?? ""));
     return p;
   });
+  const spotted = []; // what somebody saw in a real result that is wrong with it, or (`missed`) a step only one side of a comparison got: [{ from, text, missed, told }]
+  const see = (from, xs = [], missed = false) => { for (const text of xs.map((x) => N.flat(x, 400)).filter(Boolean).slice(0, 5)) if (!spotted.some((s) => s.text === text)) spotted.push({ from, text, missed, told: false }); };
+  /** What was seen since the Lead was last asked, as one point for each who looked. */
+  const seenNow = () => {
+    const news = spotted.filter((s) => !s.told);
+    for (const s of news) s.told = true;
+    const lines = (xs) => xs.map((s) => `- ${s.text}`).join("\n"), missed = news.filter((s) => s.missed), seen = news.filter((s) => !s.missed);
+    return [...(missed.length ? [{ from: missed[0].from, stance: "dispute", about: "steps that only one side gets", text: `${lines(missed)}\nThe comparison isn't even without them. Does the decision stand once both sides have them? Taking over a step that costs nothing goes first in next, before anything is trained, built or paid for.` }] : []),
+      ...[...new Set(seen.map((s) => s.from))].map((from) => ({ from, stance: "refine", about: "what a user would notice", text: `In a real result:\n${lines(seen.filter((s) => s.from === from))}\nDoes the answer fix this, or say how? What it doesn't fix goes in next, worst first.` }))];
+  };
   /**
    * The Checker looks for what is false and does no research of its own, so this is short, and a claim that held on the same evidence revision is not tested again.
    * Always from another company than the Lead where one can be had: an AI doesn't see its own blind spots.
@@ -154,6 +162,8 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     if (after && d.claims.length && !only.length) return { ...after, value: { verdicts: [] }, cut: false };
     const r = yield* read(name, "reviewer", "Checker", B.disprove({ goal, answers, decision: without(d), only, fresh: !after }), Shape.Tested, { ...o, after, timeout: `${minutes} minutes`, late: B.timeUp });
     if (r.value?.worktree) theirs.add(r.value.worktree);
+    see("Checker", r.value?.missed, true);
+    see("Checker", r.value?.spotted);
     return r;
   });
   const judged = (d, rev = "") => weigh(d.claims, ran.ran, recall(known, d.claims.map(whole), checker, rev), ran.blind);
@@ -163,8 +173,9 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
    * and everybody waited for them. A wrong result would mislead the Lead, so not by the cheapest model. Only what speaks against the answer goes back to the Lead.
    */
   const tries = (d) => Effect.all((d.tests ?? []).slice(0, HELPERS).map((t, i) => Effect.gen(function* () {
-    const r = yield* read(`try ${i + 1}`, "worker", `Helper ${i + 1}`, B.tryOut({ test: t, goal, decision: d.decision }), Shape.Tried, { difficulty: "hard", bare: true, about: t.ask, timeout: "20 minutes", say: (v) => v.found });
+    const r = yield* trial(`try ${i + 1}`, `Helper ${i + 1}`, t, (late) => B.tryOut({ test: t, goal, decision: d.decision, late }), { difficulty: "hard", timeout: "20 minutes" });
     if (r.value?.worktree) theirs.add(r.value.worktree);
+    see(`Helper ${i + 1}`, r.value?.spotted);
     if (r.value) yield* code(`note try ${i + 1}`, async () => jot({ ...E.experiment(t, r.value, d.decision), model: r.m.id, from: [N.idOf("goal", N.flat(goal, 400))] }));
     const { result = "unclear", weight, found } = r.value ?? {};
     // A toy test can't speak against a method, and neither can it show that the method works.
@@ -188,8 +199,8 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     yield* phase("review", "Someone else is trying to prove the answer wrong.");
     // The Wildcard looks for the bold alternative the safe draft passed over, next to the Checker and the Questioner; the Lead rules on it.
     const bolding = config.wildcard === false ? Effect.succeed([]) : Effect.gen(function* () {
-      const { points, worktree } = yield* bold(lead, without(lead.value));
-      if (worktree) theirs.add(worktree);
+      const { points, worktrees } = yield* bold(lead, without(lead.value));
+      for (const w of worktrees) if (w) theirs.add(w);
       return points;
     });
     const rev = yield* revOf("first", lead.value);
@@ -261,7 +272,7 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     d = lead.value; claims = judged(d, ran.rev ?? rev);
     const said = yield* code("wishes", async () => told(id, "Lead")), { changed } = askedUser, found = scout?.value?.found;
     heard = said.length;
-    const asked = [...askedUser.points, ...points, ...(yield* newDoubts(1))];
+    const asked = [...askedUser.points, ...points, ...seenNow(), ...(yield* newDoubts(1))];
     const { size } = yield* sizing;
     asked.push(...yield* push(size));
     if (!asked.length && !wrongNow().length && !changed.length && !said.length && !found?.length) return;
@@ -273,14 +284,17 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     ], { concurrency: 2 });
     if (!answered) return void noReply(asked);
     // Still something false in it that matters, a new doubt, or an experiment against it? Once more, with what was just found.
-    const more = [...against.sort((a, b) => a.n - b.n).map((x) => x.point), ...fell, ...(yield* newDoubts(2)), ...(way ? [way] : [])];
+    const more = [...against.sort((a, b) => a.n - b.n).map((x) => x.point), ...fell, ...(yield* newDoubts(2)), ...(way ? [way] : []), ...seenNow(), ...(yield* lateNews("tested"))];
     if ((more.length || falseNow().length) && !(yield* again(" 2", more, falseNow())) && more.length) noReply(more);
   });
   yield* Effect.all([Effect.gen(function* () {
     yield* settling;
     // Said while the Lead was giving its last word, such as "that is fixed already": without this it would go unheard.
-    if (lead.value && (yield* code("said late", async () => told(id, "Lead").length)) > heard) yield* again(" late", [], falseNow());
+    if (!lead.value) return;
+    const said = (yield* code("said late", async () => told(id, "Lead").length)) > heard, news = yield* lateNews("last");
+    if ((said || news.length) && !(yield* again(" late", news, falseNow())) && news.length) noReply(news);
   }), shelving], { concurrency: 2 });
+  if (lead.value) unproven.push(...yield* code("still out", async () => stillOut(running)));
   if (!lead.value) return { failed: `No answer: ${lead.reason ?? "the Lead returned nothing"}` };
   const open = claims.filter((c) => c.state === "unsure");
   if (!checker.value) unproven.push(`${open.length < claims.length ? "The last version was not tested as a whole" : "Nobody could test the answer"}: ${clip(checker.reason, 120)}`);
@@ -294,6 +308,8 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
   for (const c of claims) if (c.but && !doubts.get(c.text)) unproven.push(`True, but it may carry less than the decision makes of it: ${short(c.but, 240)}`);
   const beside = claims.filter((c) => c.aside).length;
   if (beside) unproven.push(`${count(beside, "claim")} turned out false, but the decision doesn't rest on ${beside === 1 ? "it" : "them"}.`);
+
+  if (spotted.length) notes.push(...spotted.map((s) => `${s.missed ? "Only one side had it" : "Seen in a real result"}: ${s.text}`));
 
   // Last, so that the Lead's scripts are there already.
   const scripts = yield* code("keep scripts", async () => { let n = 0; for (const t of theirs) n += await keepScripts(root, t, start.trees, keep); return n; });

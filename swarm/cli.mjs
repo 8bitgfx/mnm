@@ -12,7 +12,8 @@ import * as N from "./mnm/memory/notes.mjs";
 import { awake } from "./mnm/models/local.mjs";
 import { readModels } from "./mnm/models/providers.mjs";
 import { menu, rank, reason, thinking } from "./mnm/models/router.mjs";
-import { addRule, removeRule, rules as standing, USER } from "./mnm/memory/rules.mjs";
+import { addRule, findRules, ownWords, removeRule, rules as standing, USER } from "./mnm/memory/rules.mjs";
+import { userSaid } from "./mnm/memory/thread.mjs";
 import { inT3, launch } from "./mnm/contact/launch.mjs";
 import { startable } from "./mnm/run/repo.mjs";
 import { FOLDER, setSharing, share, sharing } from "./mnm/memory/share.mjs";
@@ -33,7 +34,7 @@ const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>]
  | ask "<question>" | build "<goal>" [--straight] [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate,report] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
  | continue <run> "<what's new>" [--notes <file>] [--wake] [--wait]\
  | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | answer <run> "<what the user said>" | stop <run>\
- | tasks [show|post|take|renew|release|done|ask|answer|say|stop|check|approve|back|inbox|name|use] (all about them: tasks help) | chat [setup discord|slack [--project <folder>] [--server <id>] [--move] | allow <user id> [name] | deny <user id> | off [discord|slack]] | notes [<folder>] [--open <id>] [--forget <id>] [--restore <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | tune [<folder>] [--reset] | state [<folder>] [<id>] | bench [<folder>] [--last <n>] [--json] | improve [list|note|show|fix|send|drop|off|ask|auto|undo|cases|evolve] | ui [--port <n>] [--background]`;
+ | mods [list | library [--fresh] | find <words> | get <id> | new <folder> | check <folder> | add <folder or git link> [<id>] | on|off|remove <id>] (how to make one: mods help) | tasks [show|post|take|renew|release|done|ask|answer|say|stop|check|approve|back|inbox|name|use] (all about them: tasks help) | chat [setup discord|slack [--project <folder>] [--server <id>] [--move] | allow <user id> [name] | deny <user id> | off [discord|slack]] | notes [<folder>] [--open <id>] [--forget <id>] [--restore <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | tune [<folder>] [--reset] | state [<folder>] [<id>] | bench [<folder>] [--last <n>] [--json] | improve [list|note|show|fix|send|drop|off|ask|auto|undo|cases|evolve] | ui [--port <n>] [--background]`;
 
 /** Returns what takes it back. */
 async function install() {
@@ -155,6 +156,8 @@ async function started(run, { added, wake, waits, notes, from }) {
   if (SRC === path.join(home(), "app", "swarm")) await ui(["--background"]).catch(() => {});
   if (added) console.log(`Added ${added} to the projects in T3 Code. Agents can only work in those.`);
   console.log(`MNM RUN ${run} STARTED${from ? `, going on from ${from}` : ""}. The user can follow it in the MnM panel in T3 Code. The outcome: ${MNM} wait ${run}\nUntil it ends the question is open, so don't answer it for the user yourself. After that, do.`);
+  const had = standing(F.look(run).start?.project ?? ".").map((r) => r.text.toLowerCase()), fresh = byUser() ? [] : (await userSaid(process.env.T3CODE_THREAD_ID)).flatMap(findRules).filter((s) => !had.includes(s.toLowerCase())).slice(-3);
+  if (fresh.length) console.log(`The user typed this in your chat. When it is a rule for every run and not only for now, add it: ${MNM} rules --add "<their sentence>"${fresh.map((s) => `\n- ${s}`).join("")}`);
   const long = tooLong("What the team was handed", notes, NOTES_MOST, ", and where the whole text is");
   if (long) console.log(long);
   if (wake) console.log("This thread gets a message when it ends. Its questions for the user are asked in the MnM panel. So you can finish your turn.");
@@ -238,10 +241,15 @@ const rootOf = (folder = ".") => {
   return path.resolve(r.stdout.trim());
 };
 
-/** What the user wants kept in every run of a project. Anyone may read them, only the user changes them. */
-function rules(args) {
+/** What the user wants kept in every run of a project. Anyone may read them. An agent adds one only in the words the user typed in its chat, and only the user removes one. */
+async function rules(args) {
   const add = take(args, "--add"), gone = take(args, "--remove"), root = rootOf(args[0]);
-  if ((add || gone) && !byUser()) throw new Error("Only the user changes the rules: in the MnM panel under Settings, or in a terminal of their own");
+  if (gone && !byUser()) throw new Error("Only the user removes a rule: in the MnM panel under Settings, or in a terminal of their own");
+  if (add && !byUser()) {
+    const theirs = ownWords(await userSaid(process.env.T3CODE_THREAD_ID), add);
+    if (!theirs) throw new Error("Only the user makes rules. You can write one down when they typed it in this T3 Code chat in the last day: give the whole sentence, word for word. Otherwise they add it in the MnM panel under Settings");
+    return console.log(`RULE ${addRule(root, theirs).id} ADDED, in the user's own words: "${theirs}"\nEvery run in this project keeps it from now on. Tell the user in one short sentence; they can remove it in the MnM panel under Settings.`);
+  }
   if (add) return console.log(`RULE ${addRule(root, add).id} ADDED`);
   if (gone) { removeRule(root, gone); return console.log(`RULE ${gone} REMOVED`); }
   for (const r of standing(root)) console.log(`${r.id}  ${r.text}`);
@@ -290,7 +298,7 @@ async function notes(args) {
   }
   if (id) {
     if (!book.some((n) => n.id === id)) throw new Error(`No note ${id}`);
-    if (standing(root).some((r) => r.id === id)) return rules([root, "--remove", id]);
+    if (standing(root).some((r) => r.id === id)) return await rules([root, "--remove", id]);
     N.forget(root, id, "the user removed it");
     share(root);
     return console.log(`FORGOTTEN ${id}`);
@@ -371,6 +379,7 @@ const COMMANDS = {
   },
   improve: async (args) => (await import("./app/improve.mjs")).improve(args, { save: (await import("./app/server.mjs")).saveConfig }),
   tasks: async (args) => (await import("./app/tasks.mjs")).tasks(args, { byUser }),
+  mods: async (args) => (await import("./app/mods.mjs")).mods(args, { byUser }),
   chat: async (args) => (await import("./app/chat.mjs")).chat(args, { byUser: byUser(), running: async () => (await import("./app/server.mjs")).healthy(),
     serve: async () => { if (SRC === path.join(home(), "app", "swarm")) await ui(["--background"]).catch(() => {}); } }), // only the installed copy: it is the one that stays
   uninstall, tools, models, check, notes, rules, state, tune: tuning, bench, wait, tell: say, answer: reply, stop: halt,

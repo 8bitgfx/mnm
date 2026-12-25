@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light; --ink: #1d1d1f; --dim: #6b6b70; --line: rgb(0 0 0 / 0.1); --ok: #11804f; --warn: #a35f00; --bad: #c8321f; }
+  :root[data-theme="dark"] { color-scheme: dark; --ink: #f5f5f7; --dim: #a1a1a8; --line: rgb(255 255 255 / 0.14); --ok: #46c98b; --warn: #f2b54a; --bad: #ff7f6e; }
+  body { margin: 0; padding: 14px 16px; background: none; color: var(--ink); font: 15px/1.4 -apple-system, "Segoe UI Variable Text", system-ui, sans-serif; }
+  p { margin: 0; }
+  #big { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  #text { color: var(--dim); overflow-wrap: anywhere; }
+  .bar { height: 8px; margin: 12px 0 0; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--tone, var(--ok)); }
+</style>
+<main>
+  <p id="big">…</p>
+  <p id="text">Waiting for the first look.</p>
+  <div class="bar"><i id="used"></i></div>
+</main>
+<script>
+  const say = (message) => parent.postMessage(message, "*");
+  const $ = (id) => document.getElementById(id);
+  addEventListener("message", ({ source, data }) => {
+    if (source !== parent || data?.type !== "mnm-state") return;
+    document.documentElement.dataset.theme = data.theme;
+    const s = data.status, d = s?.data;
+    if (!s) return;
+    document.documentElement.style.setProperty("--tone", `var(--${s.level})`);
+    $("big").textContent = d ? `${d.free} GB free` : "No numbers";
+    $("text").textContent = d ? `of ${d.total} GB` : s.text;
+    $("used").style.width = d ? `${100 - (100 * d.free) / d.total}%` : "0";
+  });
+  new ResizeObserver(() => say({ type: "mnm-height", px: document.querySelector("main").offsetHeight + 28 })).observe(document.querySelector("main"));
+  say({ type: "mnm-ready" });
+</script>

@@ -31,10 +31,18 @@ function codexServers(userHome, t3) {
   return found;
 }
 
+/**
+ * The most a command or a file may put into an AI's memory at once, in characters. The rest is kept in a file whose name they get, and they read the lines they need.
+ * Every later step reads all of it again. In logged runs a quarter of the commands of Claude's went above this and were 60% of what they read; in a small test (two projects,
+ * two runs each way) a question about the code cost a fifth less with it, with the same facts in the answer. Antigravity stops at 8,000 by itself.
+ */
+export const OUTPUT_MOST = 12000;
+
 /** Codex reads this file only in a project the user trusts; a git worktree is trusted along with its main folder. */
 function codex(on, servers) {
   const off = [...servers].filter(([name]) => !on.mcp.has(name));
   return [
+    `tool_output_token_limit = ${OUTPUT_MOST / 4}`, "",
     "[features]", "apps = false", "hooks = false", "plugins = false", "", "[agents]", "enabled = false", "",
     // It lists all skills or none.
     ...(on.skill.size ? [] : ["[skills]", "include_instructions = false", ""]),
@@ -47,6 +55,7 @@ function codex(on, servers) {
 function opencode(on) {
   const rule = (action, resource, effect) => ({ action, resource, effect });
   return JSON.stringify({
+    tool_output: { max_bytes: OUTPUT_MOST },
     policies: [
       ...["skill.use", "mcp.use", "plugin.use"].map((a) => rule(a, "*", "deny")),
       ...[...on.skill].map((name) => rule("skill.use", name, "allow")),

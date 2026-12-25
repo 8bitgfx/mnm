@@ -11,7 +11,7 @@ const PARTS = {
   Dispatcher: ["say how big the job is and how hard it needs thinking about", "Finding the cause, judging the idea, planning, fixing and testing"],
   Lead: ["decide what gets built, and write it down so that others can build it", "Writing and trying out the change (workers), its tests (workers and the Checker) and looking for mistakes in it (the Checker)"],
   "Lead of a council": ["settle the question", "Experiments (helpers), checking your claims (the Checker) and carrying out what you decide"],
-  Wildcard: ["propose one bold alternative the safe plan passed over, and try it in small", "Building it out, judging whether it is taken (the Lead rules on it), rewriting the safe plan, and arguing for its own sake"],
+  Wildcard: ["propose one bold alternative the safe plan passed over, and say how a helper can test it", "Running that test, building it out, judging whether it is taken (the Lead rules on it), rewriting the safe plan, and arguing for its own sake"],
   Helper: ["do the one thing you were given: look up what already exists, or run one experiment", "Judging the plan, the answer or the code, improving it, other experiments and fixing what you come across"],
   Checker: ["check work you had no part in: write its hidden tests, and find what is false or not as promised", "Ruling on a test that fails (the Judge), repairing the work, doing the work again, redesigning and suggesting other ways"],
   Judge: ["rule, for each thing that fails, on whether the test or the work is wrong", "Writing tests, reviewing the rest of the work (the Checker), repairing it (workers) and saying how to repair it"],

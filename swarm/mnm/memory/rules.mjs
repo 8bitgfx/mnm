@@ -1,4 +1,4 @@
-// Standing rules: what the user said once and wants kept in every run of a project. In their own words, and only theirs.
+// Standing rules: what the user said once and wants kept in every run of a project. In their own words, and only theirs: an agent may write one down, but only a sentence the user typed.
 // They live in the project's notebook as notes of the kind "rule". Code decides what is a rule, so it costs nothing.
 import * as N from "./notes.mjs";
 
@@ -32,6 +32,24 @@ export function addRule(root, said, asked) {
   if (now.length >= MAX_RULES) refuse(`There are already ${MAX_RULES} rules for this project. Remove one first`);
   const id = N.write(root, { kind: "rule", text, why: asked && `said when asked: ${asked}`, by: "the user", proven: true });
   return rules(root).find((r) => r.id === id);
+}
+
+const plain = (s) => s.replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
+/** What somebody typed, in whole sentences: a part of one can mean the opposite. What they pasted in as a quote or as code isn't their word. */
+const sentences = (text) => text.replace(/^\s*(```|~~~)[^]*?^\s*\1.*$/gm, "\n").split(/[\r\n]+/).filter((l) => !/^\s*>/.test(l))
+  .flatMap((l) => l.replace(/^\s*(?:[-*]|\d+[.)])\s+/, "").split(/(?<=[.!?])\s+/)).map((s) => s.trim()).filter(Boolean);
+/** A rule an agent found in what the user typed (`said`), in the user's spelling, or "" when these aren't whole sentences of theirs that stand together. A question is no rule. */
+export function ownWords(said, words) {
+  const want = plain(words).replace(/[.!]+$/, "");
+  if (!want) return "";
+  for (const text of said.toReversed()) {
+    const all = sentences(text);
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j <= all.length && j <= i + 4; j++) {
+      const part = all.slice(i, j);
+      if (plain(part.join(" ")).replace(/[.!]+$/, "") === want && !part.some((s) => /\?["')]*$/.test(s))) return part.join(" ");
+    }
+  }
+  return "";
 }
 
 export function removeRule(root, id) {

@@ -566,6 +566,53 @@ export interface ShareRow {
   readonly parts: number;
 }
 
+export interface ModStatus {
+  readonly level: "ok" | "warn" | "bad";
+  readonly text: string;
+  /** "" when nobody said. */
+  readonly at: string;
+  readonly data: unknown;
+}
+/** Something others made for MnM: a watchdog, a screen, a skill, buttons, or all of them (modlist.ts mends what the server says). */
+export interface Mod {
+  readonly id: string;
+  readonly name: string;
+  readonly about: string;
+  readonly version: string;
+  readonly state: "on" | "off" | "waiting";
+  /** Its files changed after it was installed, so it waits again. */
+  readonly changed: boolean;
+  /** Of the files that wait for a yes. "" when there are none that can be used. */
+  readonly hash: string;
+  readonly from: string;
+  /** Every command it would run. */
+  readonly runs: ReadonlyArray<string>;
+  readonly panel: boolean;
+  readonly skill: boolean;
+  readonly actions: ReadonlyArray<{ readonly id: string; readonly label: string; readonly confirm: string }>;
+  readonly status: ModStatus | null;
+  /** A newer one waits, and the old one goes on meanwhile. */
+  readonly update: { readonly version: string; readonly hash: string; readonly from: string; readonly runs: ReadonlyArray<string> } | null;
+}
+
+/** A mod in the library, and whether the user has it: `older` is an older version, `other` one from somewhere else with the same id. */
+export interface LibraryMod {
+  readonly id: string;
+  readonly name: string;
+  readonly about: string;
+  readonly version: string;
+  readonly runs: ReadonlyArray<string>;
+  readonly hash: string;
+  readonly panel: boolean;
+  readonly skill: boolean;
+  readonly have: "no" | "yes" | "older" | "other";
+}
+export interface ModShelf {
+  readonly mods: ReadonlyArray<LibraryMod>;
+  /** Why it couldn't be reached. What is shown then is the last copy. */
+  readonly why: string;
+}
+
 export type ContextMode = "on" | "demand" | "off";
 
 /** One MCP server, plugin, skill, or optional built-in tool discovered for the Skills & MCPs tab. */

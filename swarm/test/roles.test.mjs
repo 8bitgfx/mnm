@@ -15,7 +15,7 @@ test("a role is known by its name, and a job by what it builds is a worker", () 
 
 test("the Wildcard has a part of its own, and may write code", () => {
   assert.equal(roleOf("Wildcard"), "Wildcard");
-  assert.match(part("Wildcard"), /You only propose one bold alternative the safe plan passed over, and try it in small\.\nNot yours: building it out/);
+  assert.match(part("Wildcard"), /You only propose one bold alternative the safe plan passed over, and say how a helper can test it\.\nNot yours: running that test, building it out/);
   assert.deepEqual(strayed("Wildcard", ["src/a.mjs"]), []);
 });
 

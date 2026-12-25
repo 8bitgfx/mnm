@@ -65,7 +65,7 @@ const decided = {
   closed: maybe(list(S.Struct({ note: Text, proof: Text }))), // what earlier runs left open and this one settled
 };
 export const Decision = S.Struct({ ...decided, questions: maybe(list(UserQuestion)) });
-export const Tried = S.Struct({ result: S.Literals(["for", "less", "against", "unclear"]), weight: maybe(S.Literals(["solid", "thin"])), found: Text, worktree: Text });
+export const Tried = S.Struct({ result: S.Literals(["for", "less", "against", "unclear"]), weight: maybe(S.Literals(["solid", "thin"])), found: Text, spotted: maybe(list(Text)), worktree: Text });
 /** The Wildcard's bold alternative. Without an `idea` it passes: the safe way is the boldest sound one already. */
 const bold = { worktree: maybe(Text), idea: maybe(Text), whyBetter: maybe(Text), disprove: maybe(Text), cheapTest: maybe(Text), shown: maybe(Text) };
 export const WildcardIdea = S.Struct(bold);
@@ -75,7 +75,7 @@ export const Final = S.Struct({
   tests: maybe(list(S.Struct({ ask: Text, steps: list(Text), against: Text, careful: maybe(Text) }))),
 });
 export const Tested = S.Struct({
-  verdicts: list(S.Struct({ n: S.Number, state: S.Literals(["held", "broken", "unclear"]), how: Text, but: maybe(Text), matters: maybe(S.Boolean) })), worktree: maybe(Text),
+  verdicts: list(S.Struct({ n: S.Number, state: S.Literals(["held", "broken", "unclear"]), how: Text, but: maybe(Text), matters: maybe(S.Boolean) })), missed: maybe(list(Text)), spotted: maybe(list(Text)), worktree: maybe(Text),
 });
 export const Answer = S.Struct({
   decision: Text, why: Text, claims: list(S.Struct({ text: Text, state: S.Literals(["checked", "wrong", "unsure"]), mark: Text, how: Text, check: maybe(Text) })),

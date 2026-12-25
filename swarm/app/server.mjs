@@ -29,6 +29,9 @@ import { setSharing, sharing } from "../mnm/memory/share.mjs";
 import { t3Async, workflowsOn } from "../mnm/basics/t3.mjs";
 import { awake } from "../mnm/models/local.mjs";
 import { keep, OWN_WORDS, tell, waitingFor } from "../mnm/contact/talk.mjs";
+import * as Mods from "../mnm/mods/modwatch.mjs";
+import { get as getMod, library as modLibrary } from "../mnm/mods/modlibrary.mjs";
+import { install as installMod, list as modList, offer as offerMod, remove as removeMod, turn as turnMod } from "../mnm/mods/store.mjs";
 import { readReport } from "../mnm/reports/showtell.mjs";
 import { spend } from "../mnm/reports/spend.mjs";
 import { resume, watchRuns } from "../mnm/contact/watch.mjs";
@@ -454,6 +457,15 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     send(res, 200, await chats.overview());
   }
 
+  const sendMods = (res, more) => send(res, 200, { ...more, mods: modList() });
+  /** Changes something about a mod, says so to every panel, and answers with the new list. */
+  const changeMod = (change) => async (req, res) => {
+    const b = await body(req);
+    await change(b).catch(toUser);
+    Mods.changed();
+    sendMods(res);
+  };
+
   const ROUTES = {
     "GET /": page,
     // `?v=2` is a panel that puts a waiting one in place by itself when the user pauses; to an older one, `news` says to restart.
@@ -543,6 +555,28 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     "GET /api/rules": async (req, res) => sendRules(res, await bookOf(new URL(req.url, "http://127.0.0.1").searchParams.get("project"))),
     "POST /api/rules": changeRules((root, b) => addRule(root, typeof b.text === "string" ? b.text : "")),
     "POST /api/rules/remove": changeRules((root, b) => removeRule(root, String(b.id))),
+    "GET /api/mods": (req, res) => sendMods(res),
+    "GET /api/mods/screen": (req, res) => {
+      const id = new URL(req.url, "http://127.0.0.1").searchParams.get("id");
+      try { send(res, 200, { html: Mods.screen(id) }); } catch (e) { toUser(e); }
+    },
+    "GET /api/mods/library": async (req, res) => send(res, 200, await modLibrary({ fresh: new URL(req.url, "http://127.0.0.1").searchParams.get("fresh") === "1" })),
+    "POST /api/mods/get": changeMod(({ id, hash = "" }) => getMod(id, { seen: hash, mine: true })),
+    "POST /api/mods/add": changeMod(async ({ from, id }) => {
+      if (typeof from === "string" && from.trim() && !/^[a-z][\w+.-]+:|@/i.test(from) && !path.isAbsolute(from.trim())) fail(400, "Give the whole path of the folder, or a git link");
+      await offerMod(from, id);
+    }),
+    "POST /api/mods/install": changeMod(({ id, hash = "" }) => installMod(id, hash)),
+    "POST /api/mods/turn": changeMod(({ id, on }) => turnMod(id, on)),
+    "POST /api/mods/remove": changeMod(({ id }) => removeMod(id)),
+    "POST /api/mods/check": changeMod(async ({ id }) => {
+      if (!modList().some((m) => m.id === id && m.state === "on")) fail(409, "This mod isn't on");
+      await Mods.check(id);
+    }),
+    "POST /api/mods/act": async (req, res) => {
+      const { id, action } = await body(req);
+      sendMods(res, await Mods.act(id, action).catch(toUser));
+    },
     "GET /api/runs": (req, res) => send(res, 200, listRuns()),
     "POST /api/runs": startRun,
     "GET /api/runs/:id": (req, res, id) => {
@@ -617,7 +651,9 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
       send(res, status, { error: status === 500 ? `Server error: ${e.message}` : e.message, ...(e.advice && { advice: true }) });
     }
   });
-  server.on("close", () => { clearTimeout(left); stop?.(); for (const c of clients) c.end(); });
+  // Not about a run. A panel from before mods passes over it.
+  const deaf = Mods.onChange(() => { for (const c of clients) c.write(`data: ${JSON.stringify({ mods: true })}\n\n`); });
+  server.on("close", () => { deaf(); clearTimeout(left); stop?.(); for (const c of clients) c.end(); });
   return server;
 }
 
@@ -660,5 +696,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   process.on("uncaughtException", (e) => console.error(`${new Date().toISOString()} mnm swarm uncaught: ${e?.stack ?? e}`));
   process.on("unhandledRejection", (e) => console.error(`${new Date().toISOString()} mnm swarm unhandled: ${e?.stack ?? e}`));
   const at = process.argv.indexOf("--port");
-  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then((server) => { watchForUpdates(); watchRuns(); watchForImprovements(); server.on("close", chats.watchChats()); }).catch((e) => { console.error(`${new Date().toISOString()} mnm swarm: ${e.message}`); process.exit(e.ours ? 0 : 1); });
+  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then((server) => { watchForUpdates(); watchRuns(); watchForImprovements(); server.on("close", chats.watchChats()); server.on("close", Mods.watchMods()); }).catch((e) => { console.error(`${new Date().toISOString()} mnm swarm: ${e.message}`); process.exit(e.ours ? 0 : 1); });
 }

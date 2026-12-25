@@ -58,6 +58,13 @@ test("the outfit is there from the start and never in the work, also when the AI
   assert.equal(git(dir, "branch", "--list", "mnm/r1/*").toString(), "");
 });
 
+test("no command fills an AI's memory: each program gets a limit, where it has a setting for one", () => {
+  const files = (driver) => Object.values(outfit([], { who: "Checker", driver, userHome: "/home/u", t3: "/none" }))[0];
+  assert.equal(of("Checker").settings.env.BASH_MAX_OUTPUT_LENGTH, "12000");
+  assert.match(files("codex"), /^tool_output_token_limit = 3000$/m); assert.ok(files("codex").indexOf("tool_output") < files("codex").indexOf("["), "above the first section, or it belongs to that");
+  assert.equal(JSON.parse(files("opencode")).tool_output.max_bytes, 12000);
+});
+
 test("a settings file the project has itself is left alone", async () => {
   const dir = project(); write(dir, SETTINGS, "{\"theirs\":1}\n"); git(dir, "add", "-Af"); git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x");
   const copy = await start(dir);

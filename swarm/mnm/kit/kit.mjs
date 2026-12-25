@@ -11,6 +11,7 @@ import { home, loadConfig, merge } from "../basics/config.mjs";
 import { sections } from "../agents/contract.mjs";
 import { docs } from "./docs.mjs";
 import { elsewhere } from "./elsewhere.mjs";
+import { graph } from "./graph.mjs";
 import { jsonLines, readText, sweep } from "../basics/files.mjs";
 import * as L from "../memory/library.mjs";
 import { expect, watch } from "../checks/observe.mjs";
@@ -20,11 +21,13 @@ import { note, runFile } from "../run/runs.mjs";
 import { git, sh } from "../basics/shell.mjs";
 import * as S from "../models/shortlist.mjs";
 import { inTurn, waitLine } from "../computer/slots.mjs";
+import { shrink } from "./shrink.mjs";
 import { matches, outline, seek, squeeze } from "./squeeze.mjs";
 import { ready, use } from "../computer/tools.mjs";
 
 export const KIT = fileURLToPath(import.meta.url).replace(/\\/g, "/");
 const HELP = `kit find <words>           functions and types that fit, with file and line
+kit graph <names>          functions, types or files: their source, what calls them and what a change reaches. --callers <name>, --impact <name>: only that
 kit elsewhere <words>      the same in the user's other projects, and what was learned there
 kit library find <words>   plans, experiments, results and documents of this project that fit
 kit library read <id>      one of them in full, with what it came from and led to
@@ -99,6 +102,8 @@ const COMMANDS = {
     const found = C.search(await C.index(await root()), words.join(" "), 10);
     say(found.map((s) => C.line(s) + (s.doc ? `  // ${s.doc.slice(0, 100)}` : "")), "Nothing like that here.");
   },
+
+  graph: async (words) => console.log(await graph(await root(), words)),
 
   async elsewhere(words) {
     say(await elsewhere(await project(), words.join(" ")), "Nothing like that in the other projects.");
@@ -181,7 +186,7 @@ const COMMANDS = {
       return { ...r, json, log: keep(json ? JSON.stringify(JSON.parse(r.out), null, 1) : r.out) }; // one endless line can't be searched
     }), { light, wait: inLine });
     const { json, log: id } = r;
-    const short = (about && r.out.length > 1500 ? seek(r.out, about.split(/\s+/)) : json) ?? (r.ok ? squeeze(r.out, 900) : squeeze(r.out));
+    const short = (about && r.out.length > 1500 ? seek(r.out, about.split(/\s+/)) : json) ?? squeeze(shrink(r.out, command), r.ok ? 900 : undefined);
     console.log(`${short.trim()}\n[exit ${r.code}${short.length < r.out.length ? `; full output: kit log ${id} <words>` : ""}]`);
     for (const l of r.odd) console.log(l);
     if (quick && r.late) console.log("Too long for --quick, so it was stopped. Run it without --quick.");
@@ -293,7 +298,7 @@ const COMMANDS = {
 /** One of the downloaded programs, such as rg. */
 async function tool(name, args) {
   const r = await use(name, args, process.cwd());
-  const short = matches(r.out);
+  const plain = shrink(r.out), short = plain.length <= 12000 ? plain.trimEnd() : matches(r.out);
   saved(name, r.out.length, short.length);
   const nothing = name === "rg" && r.code === 1 ? "No match." : "(nothing)";
   console.log((short || nothing) + (short.startsWith("[TOO LONG") ? `\n[everything: kit log ${keep(r.out)} <words>]` : ""));

@@ -1,6 +1,6 @@
 // Plan mode: the Lead's answer, the Checker who attacks it, Aristotle, trying things out, and settling it.
 import { USER_PREFS } from "./brief-questioner.mjs";
-import { PUSHING, TRY_IT, cut, finds, list, raised, said } from "./brief-shared.mjs";
+import { AT_HAND, DIG, EVEN, PUSHING, REAL_USE, SPOTTED, TRY_IT, cut, finds, list, raised, said } from "./brief-shared.mjs";
 
 // ---- Plan mode ----
 
@@ -25,7 +25,9 @@ export const advise = ({ goal, left = [], ask = true }) => `You are the Lead of 
 ${goal}
 
 Someone is waiting, so answer like an expert who was asked in person: in minutes. Work from what is already there: the notes, the code, earlier results, what you know, a quick look online. You decide; you don't build or run experiments. A look or a one-line command is fine. What could flip the decision and isn't known yet goes in unsure, with the test that would settle it best. Stop as soon as more work wouldn't change the answer. Say "true in what I tried" when that is what you know, never "proven".
-Measure what the person will notice, in the form they get it. A number on a stand-in (a flat picture of a 3D model, a toy input) doesn't show it: check a few of the real thing too. If the answer changes code or a process, follow it to the end: does a later step undo it?
+${REAL_USE} ${EVEN}
+${AT_HAND}
+If the answer changes code or a process, follow it to the end: does a later step undo it?
 ${WEIGH} So never drop an option over a toy test or a near miss.
 ${left.length ? `\n# Left open by earlier runs (only if it matters here)\n${said(left)}\nIf your answer settles one of these, return it in closed: the id in its brackets as note, and your proof.\n` : ""}
 ${OWN_COPY}
@@ -52,6 +54,8 @@ Someone is waiting for this. Start with the claims the decision stands on. For e
 
 ${WEIGH} So a number that is a little off doesn't break a claim: it held, with the right number in how. And "this doesn't work", shown only by a toy test, is unclear.
 Don't redo the Lead's research, start long jobs, try other ideas or improve the answer: others do that. A right number in loose words holds; say in how what is loose. Stop when each claim has a verdict.
+Does the answer compare two things, or build on or against one that works already? Open the code that ran both, and return in missed each step that one side got and the other did not.
+Is the answer about something a person will see or use, and is there a real one to look at? Then look at one or two once the verdicts are done, a few minutes at most. ${DIG}
 ${TRY_IT}
 
 Return verdicts: one per claim you checked, with n (its place in the answer, counted from 1), state, how, but and matters.
@@ -59,6 +63,8 @@ Return verdicts: one per claim you checked, with n (its place in the answer, cou
 - how: what you looked at or ran, with the number, file or URL.
 - but: only for held, and only when it could change the decision: one sentence with the number. The Lead has to answer it.
 - matters: only for broken. true if the decision would have to change because of it, false if it stands without this claim.
+- missed: only for such an answer: at most 5 steps, those that cost nothing first. Each in one sentence: the step, its file and line, which side lacks it, and what it could change. Only what you saw in the code.
+${SPOTTED}
 Also worktree: the output of \`git rev-parse --show-toplevel\`, so that the scripts you name are kept.`;
 
 /** Aristotle reads only the reasoning. Whether the facts are right is the Checker's, at the same time and apart from him. `plan`: the decisions of a build's plan, each with its reason as the claim of the same number. */
@@ -102,8 +108,17 @@ const TESTS = `- tests: usually none. Only for what could still turn this decisi
   - against: the result that would change your answer, as a number or a fact someone can see, such as no better than what is there now. Not your hopes: what only misses those is no failure. Set it now, before anyone knows the result.
   - careful: only if there is one: the mistake that would give a wrong result here, and how to notice it.`;
 
+const SEEN = ", on real inputs when there are any";
+const WEIGHT = `- weight: solid, or thin if the test was too small to show it either way (next to no data or training, a handful of cases, an effect within the noise)
+- found: the answer to the question, at most 40 words: the one or two numbers that settle it, and the script that shows them
+${SPOTTED}
+- worktree: the output of \`git rev-parse --show-toplevel\``;
+/** What holds for every experiment. `late`: where a slow script puts its results, because they were lost when its helper had to stop. */
+const ofTrial = (late) => `${OWN_COPY}${late ? `\nThe one exception is this file: ${late}\nA script that may run longer than three minutes appends each result there as soon as it has it. Its first line says what is measured, and its last line, written only at the end, is DONE, the number of cases and the result. Then it counts even when you have to stop first, so start such a script so that it goes on without you.` : ""}
+Put your script in mnm-proof/. Don't judge the rest of the answer. When the result is something a person would look at or use, open one at full size and look at it yourself.`;
+
 /** For a helper: one experiment, and only its result goes back, so that the Lead's head stays clear. */
-export const tryOut = ({ test, goal, decision }) => `You are a helper of a small council. It has to settle this:
+export const tryOut = ({ test, goal, decision, late }) => `You are a helper of a small council. It has to settle this:
 
 ${cut(goal, 1500)}
 
@@ -120,16 +135,37 @@ ${test.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}
 # What would speak against the answer
 ${test.against}
 ${test.careful ? `\n# Careful\n${test.careful}\n` : ""}
-Do these steps, and nothing else. If one can't be done as written but the very same thing can be measured (a file has moved, a command has another name), do that and say so in found. If it would measure something else, return unclear, and say which step, with the error. Never guess a number: each one comes from something you ran. Run it once more at the end; two different results are unclear.
+Do these steps${SEEN}, and nothing else. If one can't be done as written but the very same thing can be measured (a file has moved, a command has another name), do that and say so in found. If it would measure something else, return unclear, and say which step, with the error. ${EVEN} Never guess a number: each one comes from something you ran. Run it once more at the end; two different results are unclear.
 
-${OWN_COPY}
-Put your script in mnm-proof/. Don't judge the rest of the answer.
+${ofTrial(late)}
 
 Return:
 - result: against (what is written above happened), for (it did not), less (it did not, but it fell short of what the answer hopes for) or unclear
-- weight: solid, or thin if the test was too small to show it either way (next to no data or training, a handful of cases, an effect within the noise)
-- found: the answer to the question, at most 40 words: the one or two numbers that settle it, and the script that shows them
-- worktree: the output of \`git rev-parse --show-toplevel\``;
+${WEIGHT}`;
+
+/** For a helper who tests the Wildcard's idea. It gets one paragraph and not a list of steps, so it may choose the smallest way that still shows the effect. */
+export const tryIdea = ({ value, goal, late }) => `You are a helper of a small council. It has to settle this:
+
+${cut(goal, 1500)}
+
+One of them has an idea nobody has tried yet. You find out whether it holds. It may turn out either way.
+
+# The idea
+${value.idea}
+
+# How to test it
+${value.cheapTest}
+
+# What would prove it wrong
+${value.disprove || "It is no better than what is there now."}
+
+Run this test on what is really here${SEEN}, big enough to show the effect, in ten minutes at most. Compare it with what is there now. ${EVEN} If it can't be done as written, measure the very same thing another way and say so. Never guess a number: each one comes from something you ran. Build nothing out.
+
+${ofTrial(late)}
+
+Return:
+- result: against (it is proved wrong), for (it holds), less (it holds, but falls short of what was hoped) or unclear
+${WEIGHT}`;
 
 export const redecide = ({ points, broken, changed, found, claims, ask }) => `Settle your answer.
 

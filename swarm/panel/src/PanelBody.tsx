@@ -1,4 +1,4 @@
-import { BugIcon, HistoryIcon, ListChecksIcon, MessageCircleIcon, PanelRightCloseIcon, SettingsIcon, SquareIcon } from "lucide-react";
+import { BugIcon, HistoryIcon, ListChecksIcon, MessageCircleIcon, PanelRightCloseIcon, PuzzleIcon, SettingsIcon, SquareIcon } from "lucide-react";
 import { useState } from "react";
 
 import { colorOf } from "./brands";
@@ -20,6 +20,8 @@ import { refreshFirstRun } from "./live";
 // With its ending: without it, Windows takes report.ts.
 import { ReportDoor, ReportSheet } from "./Report.tsx";
 import { milestones, progress } from "./milestones";
+import { modsWaiting } from "./modlist";
+import { Mods } from "./Mods";
 import { More } from "./More";
 import { Party } from "./Party";
 import { Person } from "./Person";
@@ -43,7 +45,7 @@ import { useActiveRunId, useInspectorData, useInspectorUi } from "./store";
 import { Copy, Long, Ring } from "./ui";
 import { UpdateNews } from "./Version";
 
-type Open = "chat" | "details" | "settings" | "history" | "issues" | "problems" | "project" | "stop" | Orb | { readonly crew: string } | { readonly reportOf: string } | null;
+type Open = "chat" | "details" | "settings" | "history" | "mods" | "issues" | "problems" | "project" | "stop" | Orb | { readonly crew: string } | { readonly reportOf: string } | null;
 
 const WAKE = "npx -y github:8bitgfx/MNM-Singularity swarm ui --background";
 
@@ -84,6 +86,7 @@ function Body() {
   const config = useInspectorData((s) => s.config);
   const first = useInspectorData((s) => s.firstRun);
   const waits = useInspectorData((s) => waitingFor(s.reports, s.config?.contribute ?? "off"));
+  const mods = useInspectorData((s) => s.mods);
   const tour = useInspectorUi((s) => s.tour);
   const at = useInspectorUi((s) => s.tourAt);
   const [asked, setAsked] = useState(false);
@@ -163,6 +166,7 @@ function Body() {
           items={[
             { label: "History", icon: <HistoryIcon />, onPick: () => setSheet("history") },
             ...(run.startedAt ? [{ label: "Details", icon: <ListChecksIcon />, onPick: () => setSheet("details") }] : []),
+            ...(mods ? [{ label: "Mods", icon: <PuzzleIcon />, onPick: () => setSheet("mods"), count: modsWaiting(mods), mark: true }] : []),
             { label: PROBLEMS, icon: <BugIcon />, onPick: () => setSheet("problems"), count: waits },
             { label: "Settings", icon: <SettingsIcon />, onPick: () => setSheet("settings") },
             ...(isRunning(run) && runId && !down ? [{ label: "Stop", icon: <SquareIcon fill="currentColor" />, onPick: () => setSheet("stop"), danger: true }] : []),
@@ -242,6 +246,7 @@ function Body() {
         setBack(sheet);
         setSheet("project");
       }} /> : null}
+      {sheet === "mods" ? <Mods onClose={close} /> : null}
       {sheet === "problems" ? <Problems onClose={close} /> : null}
       {sheet === "issues" ? (
         <Sheet title={issuesOf(run).length ? "Problems" : "Not checked"} onClose={close}>

@@ -8,6 +8,8 @@ export interface MoreItem {
   readonly onPick: () => void;
   /** So many in there wait for the user. Nothing shows for 0. */
   readonly count?: number;
+  /** What waits in there is worth a mark on the button too. */
+  readonly mark?: boolean;
   /** Stops or deletes something: set apart at the bottom, in red. */
   readonly danger?: boolean;
 }
@@ -25,6 +27,7 @@ export function More({ items }: { items: ReadonlyArray<MoreItem> }) {
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   if (!items.length) return null;
+  const marked = items.some((i) => i.mark && i.count);
   const place = () => {
     const el = box.current, at = button.current?.getBoundingClientRect();
     if (!el || !at) return;
@@ -33,8 +36,9 @@ export function More({ items }: { items: ReadonlyArray<MoreItem> }) {
   const items_ = (e: { currentTarget: HTMLElement }) => [...e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]")];
   return (
     <>
-      <button ref={button} type="button" className="m-icon" aria-label="More" title="More" aria-haspopup="menu" popoverTarget={id}>
+      <button ref={button} type="button" className="m-icon" aria-label={marked ? "More. Something waits for you" : "More"} title="More" aria-haspopup="menu" popoverTarget={id}>
         <EllipsisIcon />
+        {marked ? <i className="m-mark-dot" aria-hidden /> : null}
       </button>
       <div
         ref={box}

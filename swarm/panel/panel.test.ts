@@ -26,6 +26,7 @@ import { about, allows, CONTRIBUTE, LEVELS, PARTS, picksNote, providersInfo, SHO
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { doingNow } from "./src/Dial";
 import { shorten, tagOf } from "./src/Stage";
+import { canCheck, FIRST, heard, HIGHEST, LOWEST, modsWaiting, plainCommand, screenDoc, standOf, tidyLibrary, tidyMods } from "./src/modlist";
 import { along, arrange, crewDrop, GAP, handOver, NAME_HIGH, onTable, SMALL, stretch, voice } from "./src/seats";
 import css from "./src/mnm.css?raw";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
@@ -1347,5 +1348,56 @@ describe("Show & Tell", () => {
 describe("the failure mark on a seat", () => {
   it("is styled by one rule only, so nothing else can paint it green", () => {
     assert.equal(css.match(/^\.m-sign \{/gm)?.length, 1);
+  });
+});
+
+describe("mods", () => {
+  const of = (m: object) => tidyMods({ mods: [{ id: "a", ...m }] })[0]!;
+  it("mends what the server says, and leaves out what has no id", () => {
+    assert.deepEqual([undefined, null, {}, { mods: "x" }, { mods: [null, {}, 3] }].map(tidyMods), [[], [], [], [], []]);
+    const m = of({ runs: ["node a.mjs", 3, " "], actions: [{ id: "go" }, {}], status: { level: "odd", at: 0 } });
+    assert.deepEqual([m.name, m.state, m.runs, m.actions, m.status], ["a", "waiting", ["node a.mjs"], [{ id: "go", label: "go", confirm: "" }], { level: "bad", text: "", at: "1970-01-01T00:00:00.000Z", data: null }]);
+  });
+  it("counts what waits for the user: a new one and an update", () => {
+    assert.equal(modsWaiting(null), 0);
+    assert.equal(modsWaiting(tidyMods({ mods: [{ id: "a" }, { id: "b", state: "on" }, { id: "c", state: "on", update: { version: "2", runs: [] } }, { id: "d", state: "off" }] })), 2);
+  });
+  it("knows which files the user was shown, of a new one and of an update", () => {
+    const m = of({ hash: "h1", from: "a", update: { version: "2", hash: "h2", from: "b", runs: ["node b.mjs"] } });
+    assert.deepEqual([m.hash, m.update], ["h1", { version: "2", hash: "h2", from: "b", runs: ["node b.mjs"] }]);
+  });
+  it("mends the library, and takes what it doesn't know for not there", () => {
+    assert.deepEqual([null, {}, { mods: 3 }].map(tidyLibrary), [1, 2, 3].map(() => ({ mods: [], why: "" })));
+    const { mods, why } = tidyLibrary({ why: " Offline. ", mods: [{}, { id: "a", hash: "h", runs: ["x", 1] }, ...["yes", "older", "other", "odd"].map((have) => ({ id: have, have }))] });
+    assert.equal(why, "Offline.");
+    assert.deepEqual(mods[0], { id: "a", name: "a", about: "", version: "", runs: ["x"], hash: "h", panel: false, skill: false, have: "no" });
+    assert.deepEqual(mods.map((m) => m.have), ["no", "yes", "older", "other", "no"]);
+  });
+  it("says how each one stands", () => {
+    const stands = [{ state: "off", status: { level: "bad", text: "x" } }, { state: "waiting" }, { state: "on" }, { state: "on", status: { level: "warn", text: "$21 of $25" } }, { state: "on", status: { level: "ok" } }].map((m) => standOf(of(m)));
+    assert.deepEqual(stands.map((s) => `${s.tone}: ${s.text}`), ["off: Off", "warn: Waits for you", "ok: On", "warn: $21 of $25", "ok: All good"]);
+  });
+  it("offers a check only where something watches", () => {
+    const actions = [{ id: "stop", label: "Stop" }];
+    assert.deepEqual([{ state: "on", runs: ["w", "s"], actions }, { state: "on", runs: ["s"], actions }, { state: "off", runs: ["w"] }].map((m) => canCheck(of(m))), [true, false, false]);
+  });
+  it("writes out signs that would hide what a command does", () => {
+    assert.equal(plainCommand("node a.mjs\u202e\u200b\r"), "node a.mjs\\u{202e}\\u{200b}\\u{d}");
+    assert.equal(plainCommand('node "C:\\ü ber\\a.mjs" --x 1\nnext'), 'node "C:\\ü ber\\a.mjs" --x 1\nnext');
+  });
+  it("hears only what the contract has, and keeps the height within bounds", () => {
+    const { actions } = of({ actions: [{ id: "stop" }] });
+    assert.deepEqual([{ type: "mnm-ready" }, { type: "mnm-act", action: "stop" }].map((d) => heard(d, actions)), [{ type: "ready" }, { type: "act", action: "stop" }]);
+    for (const d of [null, "mnm-ready", { type: "mnm-act", action: "rm" }, { type: "mnm-act" }, { type: "mnm-height", px: "9" }, { type: "mnm-height", px: NaN }, { type: "x" }]) assert.equal(heard(d, actions), null, JSON.stringify(d));
+    assert.deepEqual([-5, 300.2, 1e9].map((px) => heard({ type: "mnm-height", px }, actions)), [LOWEST, 301, HIGHEST].map((px) => ({ type: "height", px })));
+    assert.ok(FIRST > LOWEST && FIRST < HIGHEST);
+  });
+  it("shuts its screen in: no network, a frame in a frame, and nothing in it can break out of the attribute", () => {
+    const doc = screenDoc(`<p title="x">a&quot;b</p>"></iframe><script>alert(1)</script>`, "dark");
+    const [outer, inner] = doc.split('srcdoc="') as [string, string];
+    assert.equal(inner.indexOf('"'), inner.length - '"></iframe>'.length, "the mod's page is one attribute");
+    for (const part of [outer, inner]) assert.match(part, /default-src 'none'; script-src 'unsafe-inline'/);
+    assert.ok(outer.includes('sandbox="allow-scripts"') && !doc.includes("allow-same-origin"));
+    assert.ok(inner.includes("a&amp;quot;b"), "what was written as an entity stays one");
   });
 });

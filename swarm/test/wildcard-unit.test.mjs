@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { test } from "node:test";
 import { lacking } from "../mnm/models/able.mjs";
 import { DEFAULTS, checkSettings, merge } from "../mnm/basics/config.mjs";
-import { WILDCARD_PROMPT, formatPoint, hasIdea, isFresh } from "../mnm/agents/wildcard.mjs";
+import { WILDCARD_PROMPT, fellThrough, formatPoint, hasIdea, isFresh } from "../mnm/agents/wildcard.mjs";
 import { model } from "./helpers.mjs";
 
 test("the prompt is short and says what makes a bold idea worth a try", () => {
@@ -24,10 +24,19 @@ test("an idea is text, and what it leaves out doesn't show", () => {
   assert.equal(formatPoint(null).text, "");
 });
 
-test("a later idea counts only when it is new and something shows that it can work", () => {
+test("what a helper's test showed goes with the idea, and only a big enough test ends it", () => {
+  const idea = { idea: "x", cheapTest: "time it" };
+  assert.match(formatPoint(idea, { result: "less", found: "46 ms, not 30" }).text, /A helper tested it: it holds, but falls short[^]*46 ms, not 30/);
+  assert.match(formatPoint(idea, { result: "against", weight: "thin", found: "slower" }).text, /it doesn't hold in a test too small to be sure/);
+  assert.match(formatPoint(idea, { result: "unclear", found: "" }).text, /did not finish in time/);
+  assert.deepEqual([null, { result: "for" }, { result: "against", weight: "thin" }, { result: "against" }].map(fellThrough), [false, false, false, true]);
+});
+
+test("a later idea counts only when it is new and there is a way to show that it can work", () => {
   const had = ["Drop the cache and index every record directly"], v = (idea, shown) => ({ idea, shown });
   assert.equal(isFresh(v("Sort the records once and search by halves", "10 ms for a million"), had), true);
   assert.equal(isFresh(v("Index every record directly, drop the cache", "10 ms"), had), false, "the same in other words");
+  assert.equal(isFresh({ idea: "Sort the records once and search by halves", cheapTest: "time it" }, had), true, "a helper can find out");
   for (const shown of [undefined, "", " "]) assert.equal(isFresh(v("Sort the records once and search by halves", shown), had), false, "a guess");
   assert.equal(isFresh({}, had), false);
 });

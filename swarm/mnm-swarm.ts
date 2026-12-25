@@ -18,6 +18,8 @@ import { climb } from "./mnm/score/climb.mjs";
 import { beats, gate as measured, isRuler, show } from "./mnm/score/measure.mjs";
 import { changedChecks, hints, similar } from "./mnm/checks/hints.mjs";
 import { lessons } from "./mnm/kit/elsewhere.mjs";
+import { codeFiles } from "./mnm/kit/code.mjs";
+import { WORTH_IT } from "./mnm/kit/graph.mjs";
 import { KIT } from "./mnm/kit/kit.mjs";
 import { doneBefore, offer, tripped } from "./mnm/memory/library.mjs";
 import { survivors } from "./mnm/checks/mutate.mjs";
@@ -60,6 +62,8 @@ import * as Shape from "./mnm/agents/schemas.mjs";
 import { FIRST, FOLDER, folder, isOn, share } from "./mnm/memory/share.mjs";
 import { benchmarks, readRecord, recordJob } from "./mnm/models/scores.mjs";
 import { finalReport, partReport, stepReport } from "./mnm/reports/showtell.mjs";
+import { lateFile, latePoints, stillOut } from "./mnm/run/late.mjs";
+import { modsNow } from "./mnm/mods/brief.mjs";
 import { sketch } from "./mnm/run/sketch.mjs";
 import { expected, notComing } from "./mnm/agents/team.mjs";
 import { git } from "./mnm/basics/shell.mjs";
@@ -72,7 +76,7 @@ import { lens, retrievePatterns } from "./mnm/agents/patterns.mjs";
 import { mayAsk } from "./mnm/agents/userask.mjs";
 import { approving, plainly, useIt } from "./mnm/agents/approver.mjs";
 import { wake } from "./mnm/contact/wake.mjs";
-import { formatPoint, hasIdea, isFresh } from "./mnm/agents/wildcard.mjs";
+import { fellThrough, formatPoint, hasIdea, isFresh } from "./mnm/agents/wildcard.mjs";
 import { argued, planGaps, reasoning } from "./mnm/run/reasoned.mjs";
 import { unpromised } from "./mnm/checks/promised.mjs";
 import { pushPoints } from "./mnm/agents/pushes.mjs";
@@ -147,6 +151,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const known = { plan: recall("plan"), judge: recall("judge") }, book = { plan: lines(known.plan), judge: lines(known.judge) };
     const left = N.open(repo.root).slice(0, 8).map(({ id, text, why }) => ({ id, text: `${text}${why ? ` (${why})` : ""}` }));
     N.write(repo.root, { kind: "goal", text: goal, by: byAgent ? "the user's agent" : "the user", run: id, proven: !byAgent });
+    const files = await codeFiles(repo.main.dir).catch(() => 0);
     const d = detect(repo.main.dir), briefs = inUse(); // in this step, so that a replay has the same texts
     log({
       type: "start", briefs: hashes(briefs), ...(payload.from && { from: payload.from }), goal, version: version(), mode: config.mode, ...(straight && { straight: true }), ...(config.showAndTell && { showAndTell: true }), project: repo.root, branch: planning ? "" : repo.main.branch, runId: run.id, ...(payload.wake && { wake: payload.wake }), ...(payload.thread && { thread: payload.thread }), ...(payload.parent && { parent: payload.parent }), ...(payload.options && { options: payload.options }),
@@ -163,7 +168,7 @@ const swarm = Effect.fn(function* (payload, run) {
     recalled("The council", book.plan);
     return {
       ...repo, at: Date.now(), levels, briefs, notes: payload.notesFile ? readText(payload.notesFile) : payload.notes, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
-      had: { plan: [...known.plan, ...left].map((x) => x.id), judge: known.judge.map((x) => x.id) }, tools: ready().map(({ use }) => ({ use })), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.home).map(spoken)])],
+      had: { plan: [...known.plan, ...left].map((x) => x.id), judge: known.judge.map((x) => x.id) }, tools: ready().filter((t) => t.name !== "codegraph" || files >= WORTH_IT).map(({ use }) => ({ use })), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.home).map(spoken)])], mods: modsNow(),
     };
   });
   const { root, main } = start, home = start.home ?? root; // `home` is the folder T3 Code knows; a run from before has none
@@ -203,7 +208,7 @@ const swarm = Effect.fn(function* (payload, run) {
     return titles;
   };
   /** What every agent is told after its own brief. `as`: what a rule of the user's means for them. `name`: the step they start in. `who`: whose part it is. */
-  const standing = (as, name, who) => part(who, config.mode === "plan") + `\n\n${as === "question" ? WORKMAXXING_QUESTION : WORKMAXXING}` + B.kit(KIT, start.tools, id, as === "question" ? "" : keyOf(id, name), as === "work", who === "Worker") + B.rules(start.rules, as) + (as === "question" ? "" : B.BEST);
+  const standing = (as, name, who) => part(who, config.mode === "plan") + `\n\n${as === "question" ? WORKMAXXING_QUESTION : WORKMAXXING}` + B.kit(KIT, start.tools, id, as === "question" ? "" : keyOf(id, name), as === "work", who === "Worker") + B.rules(start.rules, as) + (as === "work" ? B.mods(start.mods) : "") + (as === "question" ? "" : B.BEST);
 
   /**
    * Picks a model with code, honouring an AI's choice when it is on the shortlist. When every AI for this job is at its
@@ -311,9 +316,9 @@ const swarm = Effect.fn(function* (payload, run) {
     }, alone(role, label, o, { once: o.once })(anew));
     m = r.m;
     // Out of time. What they have by then still counts, so they hand it over in the same thread.
-    const cut = !o.once && r.outcome !== "done" && r.thread?.threadId && OUT_OF_TIME.test(r.reason);
+    const cut = (!o.once || o.late) && r.outcome !== "done" && r.thread?.threadId && OUT_OF_TIME.test(r.reason);
     if (cut) {
-      const brief = o.late ?? B.handOver, rest = yield* turnOf(`${name} so far`, m, { thread: r.thread, brief, returns, timeout: "5 minutes" }, { role, label, anew: B.takeOver(anew, null, brief), pick: o, mark: () => {} });
+      const brief = o.late ?? B.handOver, rest = yield* turnOf(`${name} so far`, m, { thread: r.thread, brief, returns, timeout: "5 minutes" }, { role, label, anew: B.takeOver(anew, null, brief), pick: o, once: o.once, mark: () => {} });
       if (rest.outcome === "done") r = rest;
       m = rest.m;
     }
@@ -532,17 +537,53 @@ const swarm = Effect.fn(function* (payload, run) {
   });
   const ideas = []; // every idea the Wildcard brought, so that a later one is new
   let dreamer = null;
-  /** The Wildcard looks for the bold alternative the safe draft passed over. The Lead rules on it. Returns the point, if any, and the copy it was tried in. */
+  const running = []; // tests whose helper had to stop, and whose script may still write its result: { ask, file, told }
+  /** A helper for one experiment. Nothing it started is lost when its time runs out: what the script still writes is read before the Lead's last word. */
+  const trial = Effect.fn(function* (name, label, t, brief, o) {
+    const file = yield* code(`room ${name}`, async () => lateFile(id, name));
+    const r = yield* read(name, "worker", label, brief(file), Shape.Tried, { bare: true, about: t.ask, say: (v) => v.found, ...o });
+    if (r.m && (!r.value || r.value.result === "unclear" || r.cut)) running.push({ ask: t.ask, file, told: false });
+    return r;
+  });
+  /** What came in meanwhile from those tests, as points for the Lead. Each is passed on once. */
+  const lateNews = Effect.fn(function* (tag) {
+    const found = yield* code(`late ${tag}`, async () => {
+      const found = latePoints(running);
+      for (const { file, ...p } of found) log({ type: "debate", to: "Lead", ...p, plain: `A test that had run out of time came in after all: ${short(p.text, 160)}` });
+      return found;
+    });
+    for (const p of found) running.find((t) => t.file === p.file).told = true;
+    return found.map(({ file, ...p }) => p);
+  });
+  /**
+   * The Wildcard thinks, and a cheaper helper runs its test: that keeps the Wildcard's head clear and its hours cheap. Only when nothing shows yet that the idea holds.
+   * Returns { result, weight, found, worktree }, or null when there was nothing to run.
+   */
+  const triedOut = Effect.fn(function* (tag, value) {
+    if (value.shown?.trim() || !value.cheapTest?.trim()) return null;
+    const t = { ask: `Does this idea hold: ${value.idea}`, steps: [value.cheapTest], against: value.disprove ?? "" };
+    const r = yield* trial(`try idea ${tag}`, "Helper", t, (late) => B.tryIdea({ value, goal, late }), { difficulty: "medium", optional: true, now: true, timeout: "10 minutes" });
+    if (!r?.value) return { result: "unclear", found: "", worktree: "" };
+    // A test that settled nothing is no knowledge, and builders would read the idea as if it had been.
+    if (r.value.result !== "unclear") yield* code(`note idea ${tag}`, async () => jot({ ...E.experiment(t, r.value, "an idea of the Wildcard"), model: r.m.id, from: [asked] }));
+    return r.value;
+  });
+  /** The Wildcard looks for the bold alternative the safe draft passed over. A helper tries it, and the Lead rules on it. Returns the point, if any, and the copies it was tried in. */
   const bold = Effect.fn(function* (lead, draft) {
     const w = yield* read("wildcard", "wildcard", "Wildcard", B.wildcard({ goal, draft, plan: config.mode === "plan" }), Shape.WildcardIdea, {
-      need: "wildcard", avoid: [lead.m.family], effort: modes.effort?.wildcard ?? "medium", timeout: "10 minutes", optional: true, now: true, once: true,
+      need: "wildcard", avoid: [lead.m.family], effort: modes.effort?.wildcard ?? "medium", timeout: "6 minutes", late: B.handOver, optional: true, now: true, once: true,
     });
     if (w?.value && w.thread) dreamer = w;
-    if (!hasIdea(w?.value)) return { points: [], worktree: w?.value?.worktree };
+    if (!hasIdea(w?.value)) return { points: [], worktrees: [w?.value?.worktree] };
     ideas.push(w.value.idea);
-    const p = yield* withPast("wildcard", formatPoint(w.value), w.value.idea);
+    const shown = yield* triedOut("first", w.value), worktrees = [w.value.worktree, shown?.worktree];
+    if (fellThrough(shown)) {
+      yield* code("log wildcard fell", async () => log({ type: "debate", from: "Helper", to: "Wildcard", stance: "dispute", about: "a bold alternative", text: `${w.value.idea}\n${shown.found}`, plain: `The Wildcard's idea was tested and didn't hold: ${short(shown.found, 160)}` }));
+      return { points: [], worktrees };
+    }
+    const p = yield* withPast("wildcard", formatPoint(w.value, shown), w.value.idea);
     yield* code("log wildcard debate", async () => log({ type: "debate", to: "Lead", ...p, plain: `The Wildcard proposed a bold alternative: ${short(w.value.idea, 160)}` }));
-    return { points: [p], worktree: w.value.worktree };
+    return { points: [p], worktrees };
   });
   /**
    * The Wildcard comes back when the team knows more than at the start, because that is where new ideas come from: when attempts at a score stop paying (climb.mjs),
@@ -552,16 +593,18 @@ const swarm = Effect.fn(function* (payload, run) {
   const inspired = Effect.fn(function* (tag, news, use) {
     if (config.wildcard === false || !dreamer || ideas.length >= IDEAS) return null;
     const w = yield* read(`wildcard ${tag}`, "wildcard", "Wildcard", B.wildcardAgain({ news, use, ideas }), Shape.WildcardIdea, {
-      effort: modes.effort?.wildcard ?? "medium", timeout: "10 minutes", optional: true, now: true, once: true, after: dreamer,
+      effort: modes.effort?.wildcard ?? "medium", timeout: "6 minutes", late: B.handOver, optional: true, now: true, once: true, after: dreamer,
     });
     if (!w?.value) return null;
     if (w.thread) dreamer = w;
     if (!isFresh(w.value, ideas)) return null;
     ideas.push(w.value.idea);
-    const p = yield* withPast(tag, formatPoint(w.value), w.value.idea);
+    const tried = yield* triedOut(tag, w.value);
+    if (tried ? !["for", "less"].includes(tried.result) : !w.value.shown?.trim()) return null; // a guess would only keep the team busy
+    const p = yield* withPast(tag, formatPoint(w.value, tried), w.value.idea);
     yield* code(`new idea ${tag}`, async () => {
       log({ type: "debate", to: "Lead", ...p, later: true, plain: `The Wildcard came back with a new idea: ${short(w.value.idea, 160)}` });
-      jot({ kind: "experiment", text: `${w.value.idea} (an idea, tried in small: ${clip(w.value.shown, 200)})`, files: [], by: "the Wildcard", proven: false, model: w.m.id, end: "thin", full: p.text });
+      if (!tried) jot({ kind: "experiment", text: `${w.value.idea} (an idea, tried in small: ${clip(w.value.shown, 200)})`, files: [], by: "the Wildcard", proven: false, model: w.m.id, end: "thin", full: p.text });
     });
     return { ...p, idea: w.value.idea };
   });
@@ -859,7 +902,7 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   if (config.mode === "plan") {
-    const out = yield* decide({ goal, id, start, code, log, phase, read, askPreferences, challenge, bold, inspired, push, pressed, jot, dispatch, simply, others, reading });
+    const out = yield* decide({ goal, id, start, code, log, phase, read, askPreferences, challenge, bold, inspired, push, pressed, jot, dispatch, simply, others, reading, trial, lateNews, running });
     return out.failed ? yield* stop(out.failed) : out;
   }
 
@@ -1544,6 +1587,8 @@ const swarm = Effect.fn(function* (payload, run) {
     g.ok ? inspired("next", `The work is built and passes its checks: ${plan.summary}\nIt is on the branch ${main.branch}.${notes.length ? `\nWhat happened on the way:\n${notes.map((x) => `- ${clip(x, 300)}`).join("\n")}` : ""}`, "The next version. This one is finished and stays as it is.") : Effect.succeed(null),
   ], { concurrency: 2 });
   const open = [...found, ...(g.ok ? [] : disputed.map((d) => `Your project's own test ${d.file}${d.test ? ` ${d.test}` : ""} fails, and the Judge says that the test is wrong, not the work: ${d.reason} It still counts until you decide.`))];
+  for (const p of yield* lateNews("built")) notes.push(clip(p.text, 900));
+  unproven.push(...yield* code("still out", async () => stillOut(running)));
   if (next) notes.push(`An idea for the next version, from the Wildcard: ${clip(next.text, 600)}`);
 
   // Repairs and review fixes come after the score was taken, so it is taken again from what is delivered.

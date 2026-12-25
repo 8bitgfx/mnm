@@ -1,0 +1,8 @@
+{
+  "id": "disk-space",
+  "name": "Disk space",
+  "about": "Shows how much room is left on this disk and warns when it gets tight.",
+  "version": "1.0.0",
+  "watch": { "run": "node watch.mjs", "every": 300 },
+  "panel": "panel.html"
+}

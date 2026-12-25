@@ -1,0 +1,152 @@
+// mnm swarm mods: makes, checks and offers mods. Installing, turning off and removing one is up to the user: here in their own terminal, or in the panel.
+import fs from "node:fs";
+import path from "node:path";
+import { MNM } from "../mnm/basics/config.mjs";
+import { scratch } from "../mnm/checks/underway.mjs";
+import { command, halt } from "../mnm/mods/command.mjs";
+import { ID, readMod, runsOf } from "../mnm/mods/manifest.mjs";
+import { get, library } from "../mnm/mods/modlibrary.mjs";
+import * as S from "../mnm/mods/store.mjs";
+import { going, WATCH_LIMIT } from "../mnm/mods/modwatch.mjs";
+
+const STARTER = new URL("./mod-starter/", import.meta.url);
+const USAGE = `mods [list] | library [--fresh] | find <words> | get <id> | new <folder> [--name "<name>"] | check <folder> | add <folder or git link> [<id>] | on <id> | off <id> | remove <id> | help`;
+
+export const GUIDE = `A MOD adds something to MnM on this computer: a watchdog, a tracker, a screen, a button, a skill. Anything a program can do.
+
+FIRST LOOK IN THE LIBRARY, before you write one: somebody may have made it.
+  ${MNM} mods find <words>     or mods library for all of them
+  ${MNM} mods get <id>         installs it at once: the user trusts what is in there
+
+A mod is a folder with a mod.json:
+
+{ "id": "disk-space", "name": "Disk space", "about": "One plain sentence", "version": "1.0.0",
+  "watch": { "run": "node watch.mjs", "every": 300 },
+  "panel": "panel.html",
+  "skill": "skill",
+  "actions": [{ "id": "clean", "label": "Clean up", "run": "node clean.mjs", "confirm": "Delete the old files?" }] }
+
+id: small letters, digits, "-". Take at least one of watch, panel, skill, actions; leave out the rest.
+
+watch     Runs in the mod's folder every so many seconds (15 or more), at most ${WATCH_LIMIT / 1000} s.
+actions   Buttons in the panel, at most 2 minutes. confirm: what the user is asked first.
+Both end with one line of JSON as their last output:
+  {"level":"ok","text":"212 GB free","data":{"free":212}}
+  level: ok, warn or bad. text: one plain line of at most 200 characters, for a person. data: whatever your panel needs, at most 50 KB.
+  Anything else, an exit code other than 0 or a timeout shows as bad.
+  When a watch turns from ok to warn or bad, or back, every running MnM team hears it once.
+They get two environment variables:
+  MNM_MOD_DATA  a folder of the mod's own, to remember things in. Write nowhere else in the mod: its files must stay as the user approved them, or it stops.
+  MNM_RUNS      the MnM runs going on, as JSON: [{"id","goal","project"}]
+
+panel     One HTML file with its scripts and styles in it, at most 2 MB. It is shut in: no network, no other files. It talks to MnM only with messages:
+  in   {type:"mnm-state", status:{level,text,at,data}|null, theme:"dark"|"light", runs:[{id,goal}]}, on load and at each change
+  out  {type:"mnm-ready"}, {type:"mnm-height", px}, {type:"mnm-act", action:"<id>"}, with parent.postMessage(message, "*")
+  Look fine in dark and light, on a transparent ground, from 300 px wide.
+skill     A folder with a SKILL.md (--- name: and description: ---). The user's agents get it as mnm-mod-<id> while the mod is on.
+
+Rules: every path stays inside the folder. No links. At most 200 files and 20 MB. Use what is on the computer already (Node 22 is), and bring no node_modules.
+Keys never go in a mod's files. Say in "about" what it does; the user reads that and every command before they install it.
+
+How to make one that isn't in the library:
+1. ${MNM} mods new <folder> --name "<name>"     a working one to change
+2. ${MNM} mods check <folder>                   says what is wrong, and runs the watch once
+3. ${MNM} mods add <folder>                     offers it. The user installs it with one click in the MnM panel, under ⋯ > Mods
+After a change raise the version and add it again: the old one goes on until the user takes the new one.
+To share mods: a git repo with a folder for each, at most 3 deep. mods add <git link> <id> takes one of them. Into the library it only goes when its owner merges it.`;
+
+const ONLY = "Only the user turns mods on and off or removes them: in the MnM panel under ⋯ > Mods, or in a terminal of their own";
+const words = (m) => `${m.state === "waiting" ? (m.changed ? "waiting, its files changed" : "waiting for the user") : m.state}${m.update ? `, version ${m.update.version} waits for the user` : ""}`;
+
+function make([folder, ...more], name) {
+  if (!folder || more.length) throw new Error(`${MNM} mods new <folder> [--name "<name>"]`);
+  const to = path.resolve(folder), plain = (name ?? path.basename(to)).trim();
+  const id = path.basename(to).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 41);
+  if (!ID.test(id)) throw new Error("Give the folder a name of at least 2 letters. It becomes the mod's id");
+  if (fs.existsSync(to) && fs.readdirSync(to).length) throw new Error(`${to} isn't empty`);
+  fs.cpSync(STARTER, to, { recursive: true });
+  const file = path.join(to, "mod.json");
+  fs.writeFileSync(file, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), id, name: plain }, null, 2)}\n`);
+  readMod(to);
+  console.log(`MOD MADE in ${to}. It works, and shows the free disk space: change it to what you need.\nHow it all works: ${MNM} mods help\nThen: ${MNM} mods check "${to}"`);
+}
+
+/** Runs the watch as the panel would, with a data folder that is thrown away. */
+async function check([folder, ...more]) {
+  if (!folder || more.length) throw new Error(`${MNM} mods check <folder>`);
+  const dir = path.resolve(folder), { mod, files } = readMod(dir, { git: true });
+  console.log(`MOD FINE: ${mod.name} (${mod.id}) ${mod.version}, ${files.length} files.${runsOf(mod).length ? `\nIt would run:\n${runsOf(mod).map((r) => `  ${r}`).join("\n")}` : " It runs no commands."}`);
+  if (!mod.watch) return;
+  const { dir: data, done } = scratch("mnm-mod-data-");
+  try {
+    const said = await command(mod.watch.run, { id: mod.id, dir, data, runs: going(), timeout: WATCH_LIMIT });
+    console.log(`Its watch said ${said.level}: ${said.text}${said.data === undefined ? "" : `\ndata: ${JSON.stringify(said.data).slice(0, 2000)}`}`);
+    if (said.level === "bad") process.exitCode = 1;
+  } finally { await halt(mod.id); try { done(); } catch {} }
+}
+
+async function add([from, id, ...more], mine) {
+  if (!from || more.length) throw new Error(`${MNM} mods add <folder or git link> [<id>]`);
+  const got = await S.offer(from, id), find = () => S.list().find((m) => m.id === got.id);
+  if (got.same && !mine) return console.log(`${got.id} is installed already, exactly like this.`);
+  if (!mine) {
+    const m = find();
+    return console.log(`WAITING FOR THE USER: ${m.name} (${m.id}) ${m.update?.version ?? m.version}. Nothing of it has run. Tell them: "Open the MnM panel, choose ⋯ > Mods and click Install."`);
+  }
+  if (got.same) await S.turn(got.id, true); else await S.install(got.id);
+  tellIn(got.id);
+}
+
+function tellIn(id) {
+  const m = S.list().find((x) => x.id === id);
+  console.log(`INSTALLED AND ON: ${m.name} (${m.id}) ${m.version}. It is in the MnM panel under ⋯ > Mods.${m.runs.length ? `\nIt runs:\n${m.runs.map((r) => `  ${r}`).join("\n")}` : ""}`);
+}
+
+const HAVE = { no: "", yes: " (you have it)", older: " (you have an older one: get it again)", other: " (you have one of that name from somewhere else)" };
+async function look(words, fresh) {
+  const { mods: all, at, why } = await library({ fresh }), found = all.filter((m) => words.every((w) => `${m.id} ${m.name} ${m.about}`.toLowerCase().includes(w.toLowerCase())));
+  if (why) console.log(why + (at ? ` It is from ${new Date(at).toLocaleString("sv-SE").slice(0, 16)}.` : ""));
+  if (!at) { process.exitCode = 1; return; }
+  for (const m of found) console.log(`${m.id}  ${m.name} ${m.version}${HAVE[m.have]}: ${m.about}`);
+  console.log(found.length ? `\nGet one: ${MNM} mods get <id>` : `${all.length ? "None of those in the library" : "The library is empty"}. How to make one: ${MNM} mods help`);
+}
+
+async function fetchOne([id, ...more], mine) {
+  if (!id || more.length) throw new Error(`${MNM} mods get <id>`);
+  let how = await get(id, { mine });
+  if (how === "waits" && mine) { await S.install(id); how = "in"; } // the user typed it in their own terminal
+  if (how === "same") return console.log(`${id} is on already, in the newest version.`);
+  if (how === "waits") return console.log(`WAITING FOR THE USER: ${id}. It wasn't installed by itself, because the user has one of that name from somewhere else, turned it off or has changed files in it, or because this isn't their own library. Tell them: "Open the MnM panel, choose ⋯ > Mods and look at ${id}."`);
+  tellIn(id);
+}
+
+export async function mods([what = "list", ...args], { byUser }) {
+  const named = args.findIndex((a) => a === "--name" || a.startsWith("--name="));
+  let name;
+  if (what === "new" && named >= 0) {
+    const [flag, value] = args.splice(named, args[named] === "--name" ? 2 : 1);
+    name = flag === "--name" ? value : flag.slice(7);
+    if (!name?.trim()) throw new Error("--name needs a value");
+  }
+  const fresh = what === "library" && args.includes("--fresh");
+  if (fresh) args.splice(args.indexOf("--fresh"), 1);
+  const odd = args.find((a) => a.startsWith("-"));
+  if (odd) throw new Error(`mods ${what} has no option ${odd}. See: ${MNM} mods help`);
+  if (what === "help") return console.log(GUIDE);
+  if (what === "library" && !args.length) return look([], fresh);
+  if (what === "find") return look(args.flatMap((a) => a.split(/\s+/)).filter(Boolean), false);
+  if (what === "get") return fetchOne(args, byUser());
+  if (what === "new") return make(args, name);
+  if (what === "check") return check(args);
+  if (what === "add") return add(args, byUser());
+  if (["on", "off", "remove"].includes(what)) {
+    if (!byUser()) throw new Error(ONLY);
+    if (args.length !== 1) throw new Error(`${MNM} mods ${what} <id>`);
+    if (what === "remove") await S.remove(args[0]); else await S.turn(args[0], what === "on");
+    return console.log(`${args[0]} ${{ on: "IS ON", off: "IS OFF", remove: "IS REMOVED" }[what]}`);
+  }
+  if (what !== "list" || args.length) throw new Error(`mods doesn't know "${[what, ...args].join(" ")}". It takes: ${USAGE}`);
+  const all = S.list();
+  for (const m of all) console.log(`${m.id}  ${m.name} ${m.version} (${words(m)}): ${m.about}${m.status ? `\n    ${m.status.level}: ${m.status.text} (${new Date(m.status.at).toLocaleString("sv-SE").slice(0, 16)})` : ""}`);
+  if (!all.length) console.log(`No mods yet. What there is: ${MNM} mods library`);
+}

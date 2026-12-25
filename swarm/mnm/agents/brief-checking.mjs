@@ -1,5 +1,5 @@
 // The Checker in a build: hidden tests, judging them, the review and the repairs.
-import { LOOK, POST, copy, list, said, wanted } from "./brief-shared.mjs";
+import { DIG, LOOK, POST, copy, list, said, wanted } from "./brief-shared.mjs";
 import { LEAN } from "./lean.mjs";
 import { flat } from "../memory/notes.mjs";
 import { EVIL } from "../run/repo.mjs";
@@ -113,7 +113,7 @@ ${list(acceptance)}
 
 `}${BOARD(board)}${WATCH(watch)}See the work with \`git diff ${base}..HEAD\`. Run it, and run things to check your suspicions. ${LOOK}
 Nobody else looks at it after you, and agents like to look successful. So look twice, with two different eyes:
-1. As its user: is every promise kept? Look for ${FAKED}.
+1. As its user: is every promise kept? Use it for real, on inputs they would really have, from start to end. ${DIG} Look for ${FAKED}.
 2. As the one who has to repair it at night: which input, order or failure halfway breaks it?${known ? " Your hidden tests passing proves only what they test. Look where they don't." : ""}
 
 Report only defects you confirmed, each with the exact input or steps that go wrong and what happens. No style opinions, no "consider", no guesses. Finding nothing is a fine result.

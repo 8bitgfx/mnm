@@ -104,6 +104,7 @@ export function symbols(file, text) {
 
 /** The project's own files that `fits`: nothing built, downloaded or ignored. */
 export const listed = async (dir, fits) => (await git(dir, "ls-files", "-co", "--exclude-standard")).split("\n").filter((f) => fits(f) && !SKIP.test(f));
+export const codeFiles = async (dir) => (await listed(dir, langOf)).length;
 export async function sources(dir) {
   return (await listed(dir, langOf)).slice(0, 6000).flatMap((f) => {
     try { return [[f, fs.readFileSync(path.join(dir, f), "utf8")]]; } catch { return []; } // listed by git, but deleted

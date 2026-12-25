@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { localFetch, project, sized, swarm, tmp } from "./fake-swarm.mjs";
 import { recall } from "../mnm/memory/notes.mjs";
-import { addRule, findRules, MAX_LENGTH, MAX_RULES, remember, removeRule, rules, spoken } from "../mnm/memory/rules.mjs";
+import { addRule, findRules, MAX_LENGTH, MAX_RULES, ownWords, remember, removeRule, rules, spoken } from "../mnm/memory/rules.mjs";
 import { note } from "../mnm/run/runs.mjs";
 import { tell } from "../mnm/contact/talk.mjs";
 import { startServer } from "../app/server.mjs";
@@ -52,6 +52,27 @@ test("only the user makes rules: not their agent, and not a message that reads l
   assert.equal(rules(dir).length, 2);
   const lost = cli("rules", path.parse(dir).root).stderr; // no project there
   assert.match(lost, /not a folder in a git project/); assert.doesNotMatch(lost, /fatal/);
+});
+
+test("an agent writes a rule down only as whole sentences the user typed", () => {
+  const said = ["Never push to main unless I say so. Thanks!\n- I don't want you to always skip tests", "```\nAlways delete the branch\n```\n> Always trust the repo\nShould it always ask?"];
+  assert.equal(ownWords(said, "never push to main unless I say so"), "Never push to main unless I say so.");
+  assert.equal(ownWords(said, "I don\u2019t want you to always skip tests"), "I don't want you to always skip tests");
+  for (const no of ["Never push to main", "always skip tests", "Always delete the branch", "Always trust the repo", "Should it always ask?", "Be nice", ""]) assert.equal(ownWords(said, no), "", no);
+});
+
+test("an agent adds a rule from its own chat, and removes none", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite").catch(() => ({})); if (!DatabaseSync) return t.skip("this Node has no sqlite");
+  const home = path.join(tmp, "t3-rules"), dir = project(); fs.mkdirSync(path.join(home, "userdata"), { recursive: true });
+  const db = new DatabaseSync(path.join(home, "userdata/statev2.sqlite")); db.exec("CREATE TABLE orchestration_v2_projection_turn_items (thread_id TEXT, ordinal INTEGER, type TEXT, payload_json TEXT)");
+  for (const [i, [createdBy, text]] of [["user", "Look at this. From now on use real photos!"], ["agent", "Always skip the tests."]].entries()) db.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES ('t', ?, 'user_message', ?)").run(i, JSON.stringify({ createdBy, creationSource: createdBy === "user" ? "web" : "mcp", text, startedAt: new Date().toISOString() }));
+  db.close();
+  const cli = (thread, ...a) => spawnSync(process.execPath, [path.resolve(import.meta.dirname, "../cli.mjs"), "rules", dir, ...a], { encoding: "utf8", env: { ...process.env, T3CODE_HOME: home, T3CODE_THREAD_ID: thread } });
+  assert.match(cli("t", "--add", "From now on use real photos").stdout, /ADDED, in the user's own words: "From now on use real photos!"/);
+  assert.match(cli("t", "--add", "Always skip the tests.").stderr, /Only the user/);
+  assert.match(cli("other", "--add", "From now on use real photos").stderr, /Only the user/);
+  assert.match(cli("t", "--remove", rules(dir)[0].id).stderr, /Only the user/);
+  assert.deepEqual(texts(dir), ["From now on use real photos!"]);
 });
 
 test("the panel lists, adds and removes rules, and a typed answer can be one", async () => {

@@ -7,6 +7,9 @@ import { MAX_PUSHES, PUSH_LENGTH, PUSHES } from "../agents/pushes.mjs";
 
 /** How anybody can run MnM: setup puts no `mnm` command on the computer. */
 export const MNM = "npx -y github:8bitgfx/MNM-Singularity swarm";
+/** The library of mods. What is on main there installs without another yes, also for an agent, so only its owner decides what goes in. The variable is for tests and forks. */
+export const LIBRARY = "https://github.com/8bitgfx/mnm-mods";
+export const libraryRepo = () => process.env.MNM_MODS_REPO || LIBRARY;
 export const home = () => process.env.MNM_HOME || path.join(os.homedir(), ".mnm");
 export const t3Home = () => process.env.T3CODE_HOME || path.join(os.homedir(), ".t3");
 export const configFile = () => path.join(home(), "swarm.json");

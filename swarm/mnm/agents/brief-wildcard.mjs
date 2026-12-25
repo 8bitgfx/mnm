@@ -17,14 +17,13 @@ ${list(answers)}
 ${JSON.stringify(draft)}
 
 ${TRY_IT}
-Put any small test script in mnm-proof/.
 
 Return:
 - idea: your bold alternative, or leave empty to pass when the safe answer is already the boldest sound choice.
 - whyBetter: why it could be much better than the safe pick.
 - disprove: the concrete fact or test result that would prove it wrong.
-- cheapTest: the cheapest way to test that.
-- shown: what you saw that says it can work, or leave empty.
+- cheapTest: the cheapest way to test that, exact enough for a helper to run it.
+- shown: what already settles that test, or leave empty: then a helper runs it.
 - worktree: the output of \`git rev-parse --show-toplevel\`.`;
 
 /** The Wildcard is asked again, in the thread it has, because the team knows more now. `news` is what it learned, `use` what an idea would be used for. */
@@ -39,4 +38,4 @@ ${list(ideas)}
 # What a new one is for
 ${use}
 
-What does this rule out, and what does it open up? What surprised everybody? A new idea takes another way, not an earlier one in other words. It must be sound and possible with what is really here. Try it in small first: without something in \`shown\` that says it can work, code drops it. Nothing new that holds? Pass with an empty \`idea\`. Return the same fields as before.`;
+What does this rule out, and what does it open up? What surprised everybody? A new idea takes another way, not an earlier one in other words. It must be sound and possible with what is really here. A helper runs your \`cheapTest\`, and code drops the idea when it doesn't hold, so make that test exact. Nothing new that holds? Pass with an empty \`idea\`. Return the same fields as before.`;

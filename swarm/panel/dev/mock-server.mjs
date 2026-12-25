@@ -6,6 +6,8 @@
 // VERSION: current (the default), newer, unknown or mixed is what Settings finds. REFUSE="text" refuses every new job with that text.
 // CONTRIBUTE=ask|off: what happens with problems in MnM itself (auto is the default). PROBLEMS=none: there are none. BLOCKED=1: GitHub isn't signed in.
 // CHAT=none: no Discord or Slack is connected.
+// LIBRARY=slow|none|offline|gone|old: the library of mods takes 3 s, is empty, shows its last copy, was never reached, or this MnM is from before it.
+// MODS=none: no mods. MODS=old: an MnM from before mods.
 // MNM_WAITING=1: an update left a new panel waiting.
 import fs from "node:fs";
 import http from "node:http";
@@ -192,6 +194,43 @@ const models = () => ({
 
 const OLD = "1f3a9c27d0".padEnd(40, "0"), NEW = "9b21e07f44".padEnd(40, "0"), VERSION = process.env.VERSION ?? "current";
 let update = { commit: VERSION === "unknown" ? null : OLD, installedAt: t(0), clean: VERSION !== "mixed", installing: false, current: false, newer: null, why: null, failed: false, ...(VERSION === "unknown" && { fix: "npx -y github:8bitgfx/MNM-Singularity swarm setup" }) };
+// One mod waits, one is on with a screen, one warns, one has an update, one is off. Long names and commands on purpose.
+const SCREEN = `<!doctype html><html><head><title>GPU</title><style>
+  b { font-size: 28px; } .bar { height: 8px; border-radius: 4px; background: rgb(128 128 128 / .25); } .bar i { display: block; height: 100%; border-radius: 4px; background: #0a84ff; }
+  p { margin: 8px 0; } button { font: inherit; padding: 8px 14px; border: 0; border-radius: 99px; } ul { padding-left: 18px; }
+</style></head><body><b id="left">Waiting</b><p id="said"></p><div class="bar"><i id="bar" style="width:0"></i></div><ul id="runs"></ul><button id="stop">Stop the GPU</button>
+<script>
+  const at = (id) => document.getElementById(id), size = () => parent.postMessage({ type: "mnm-height", px: document.body.scrollHeight + 24 }, "*");
+  addEventListener("message", ({ data: d }) => {
+    if (d?.type !== "mnm-state") return;
+    at("left").textContent = (d.status?.data?.hours ?? "?") + " hours left"; at("said").textContent = "Theme " + d.theme + ". " + (d.status?.text ?? "");
+    at("bar").style.width = (d.status?.data?.used ?? 0) + "%"; at("runs").replaceChildren(...d.runs.map((r) => Object.assign(document.createElement("li"), { textContent: r.goal }))); size();
+  });
+  at("stop").onclick = () => parent.postMessage({ type: "mnm-act", action: "stop" }, "*");
+  parent.postMessage({ type: "mnm-ready" }, "*");
+</script></body></html>`;
+const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+let mods = process.env.MODS === "none" ? [] : [
+  { id: "colab-gpu", name: "Colab GPU", about: "Shows how long your Colab GPU still runs, and stops it.", version: "1.0.0", state: "on", from: "https://github.com/someone/mnm-colab", runs: ["node watch.mjs", "node stop.mjs", "node longer.mjs"], panel: true, skill: true,
+    actions: [{ id: "stop", label: "Stop it", confirm: "Stop the GPU? What runs on it is lost." }, { id: "longer", label: "Keep it two hours longer" }], status: { level: "ok", text: "Runs since 09:12, 3 hours left", at: ago(2), data: { hours: 3, used: 62 } } },
+  { id: "spend-watch", name: "Spending watchdog for every cloud account that this computer knows about", about: "Warns you before a cloud bill grows past the limit that you set for it.", version: "0.9.4", state: "on", from: "C:\\code\\my-mods\\spend-watch", runs: ["node watch.mjs --limit 25"], panel: false, skill: false,
+    actions: [], status: { level: "warn", text: "RunPod is at $21.40 of the $25.00 you allowed this month, and two machines named training-long-context-experiment-0007 still run", at: ago(4) } },
+  { id: "disk-guard", name: "Disk guard", about: "Says when the disk is nearly full.", version: "1.1.0", state: "on", from: "C:\\code\\my-mods\\disk-guard", runs: ["node watch.mjs"], panel: false, skill: false, actions: [], status: { level: "bad", text: "It didn't answer within 60 seconds", at: ago(1) },
+    update: { version: "1.2.0", hash: "h2", runs: ["node watch.mjs --all-drives"] } },
+  { id: "release-notes", name: "Release notes", about: "", version: "2.0.1", state: "off", runs: [], panel: false, skill: true, actions: [] },
+  { id: "runpod", name: "RunPod-tracker-with-automatic-shutdown-and-a-very-long-unbreakable-name", about: "Shows each RunPod machine, what it costs per hour, and turns off the ones that nobody has used for a while.", version: "1.0.0", state: "waiting", hash: "h1",
+    from: "https://github.com/a-rather-long-organisation-name/mnm-runpod-tracker-with-automatic-shutdown.git#3f9c1b7a4d2e", panel: true, skill: true, actions: [{ id: "off", label: "Turn all off", confirm: "Turn off every machine?" }],
+    runs: ["node watch.mjs --every-machine --idle-minutes 30 --token-file C:\\Users\\you\\.runpod\\a-folder-with-a-long-name\\token.txt --report=json --include-stopped", 'powershell -NoProfile -Command "Get-Content machines.json | ConvertFrom-Json | ForEach-Object { runpodctl stop pod $_.id }"'] },
+];
+const LIBRARY = process.env.LIBRARY;
+const shop = LIBRARY === "none" || LIBRARY === "gone" ? [] : [
+  { id: "colab-gpu", name: "Colab GPU", about: "Shows how long your Colab GPU still runs, and stops it.", version: "1.0.0", runs: ["node watch.mjs", "node stop.mjs"], hash: "l1", panel: true, skill: true },
+  { id: "disk-guard", name: "Disk guard", about: "Says when the disk is nearly full.", version: "1.1.0", runs: ["node watch.mjs"], hash: "l2", panel: false, skill: false, have: "other" },
+  { id: "release-notes", name: "Release notes", about: "Writes what changed since the last release, in words that people who use it understand.", version: "2.1.0", runs: [], hash: "l3", panel: false, skill: true },
+  { id: "train-watch", name: "Training-run-watchdog-with-loss-curves-and-early-stopping", about: "Follows a training run, draws its loss, and tells you when it stops learning, so you don't pay for a night in which nothing happens.", version: "0.4.0", runs: ["node watch.mjs --every 60 --logs C:\\Users\\you\\projects\\a-training-project-with-a-long-name\\logs\\latest.jsonl --patience 12"], hash: "l4", panel: true, skill: false },
+  { id: "moved-on", name: "Build queue", about: "Shows which builds wait. Getting it fails once: it was changed meanwhile.", version: "1.0.0", runs: ["node queue.mjs"], hash: "l5", panel: true, skill: false },
+];
+const haveOf = (m) => { const mine = mods.find((x) => x.id === m.id && x.state !== "waiting"); return m.have ?? (!mine ? "no" : mine.version === m.version ? "yes" : "older"); };
 let sharing = { on: false, there: 3 };
 let rules = [{ id: "n_1", text: "Always ask before you add a package" }];
 // CHECKS=1: code runs the checks right now.
@@ -246,6 +285,29 @@ http.createServer((req, res) => {
       if (p.endsWith("/cancel")) chats = { ...chats, setups: chats.setups.filter((x) => x.chat !== data.chat) };
       if (p.endsWith("/people")) chats.bots[0].people = data.allow ? [...chats.bots[0].people, { id: data.user, name: data.name || data.user }] : chats.bots[0].people.filter((x) => x.id !== data.user);
       return json(p.endsWith("/start") ? { need: "key" } : chats);
+    }
+    if (p.startsWith("/api/mods") && process.env.MODS !== "old") {
+      const what = p.slice("/api/mods/".length), of = mods.find((m) => m.id === data.id), put = (more) => (mods = mods.map((m) => (m === of ? { ...m, ...more } : m)));
+      if (what === "library") {
+        if (LIBRARY === "old") return json({ error: "Not found" }, 404);
+        const why = LIBRARY === "offline" ? "The library can't be reached. This is what was there at 09:12." : LIBRARY === "gone" ? "The library can't be reached. Are you online?" : undefined;
+        return void setTimeout(() => json({ mods: shop.map((m) => ({ ...m, have: haveOf(m) })), at: ago(3), why }), LIBRARY === "slow" ? 3000 : 150);
+      }
+      if (what === "get") {
+        const m = shop.find((x) => x.id === data.id);
+        if (data.hash === "l5") { m.hash = "l6"; m.version = "1.0.1"; m.runs = ["node queue.mjs --all"]; return json({ error: "It changed since you looked. Look at it again" }, 409); }
+        mods = [...mods.filter((x) => x.id !== m.id), { ...m, state: "on", from: "https://github.com/8bitgfx/mnm-mods", actions: [], hash: undefined, status: { level: "ok", text: "Just installed", at: ago(0) } }];
+        return void setTimeout(() => json({ mods }), 400);
+      }
+      if (what.startsWith("screen")) return json({ html: SCREEN });
+      if (what === "add" && !/[\\/]/.test(data.from)) return json({ error: "There is no mod.json in that folder" }, 400);
+      if (what === "add") mods = [...mods, { id: `new-${mods.length}`, name: data.from.split(/[\\/]/).at(-1), about: "Added by hand.", version: "1.0.0", state: "waiting", hash: "h1", from: data.from, runs: ["node watch.mjs"], panel: false, skill: false, actions: [] }];
+      if (what === "install") put({ state: "on", changed: false, ...(of.update && { version: of.update.version, runs: of.update.runs, update: undefined }), status: { level: "ok", text: "Just installed", at: ago(0) } });
+      if (what === "turn") put({ state: data.on ? "on" : "off" });
+      if (what === "remove") mods = mods.filter((m) => m !== of);
+      if (what === "check") put({ status: { ...of.status, at: ago(0) } });
+      if (what === "act") { put({ status: { level: "ok", text: `Did "${data.action}"`, at: ago(0), data: { hours: 0, used: 100 } } }); return json({ ok: true, text: `Done: ${data.action}`, mods }); }
+      return json({ mods });
     }
     if (p === "/api/share") return json(req.method === "PUT" ? (sharing = { ...sharing, on: data.on }) : sharing);
     if (p === "/api/pick-folder") return json({ path: "C:\\code\\picked" });

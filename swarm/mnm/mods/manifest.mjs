@@ -1,0 +1,74 @@
+// Reads the mod.json of a folder and says in plain words what is wrong with it.
+import fs from "node:fs";
+import path from "node:path";
+import { parseJson, readText } from "../basics/files.mjs";
+import { filesOf, refuse } from "./tree.mjs";
+
+export const ID = /^[a-z0-9][a-z0-9-]{1,40}$/;
+const RESERVED = /^(?:con|prn|aux|nul|com\d|lpt\d)$/; // Windows can't have a folder of that name
+const MAX_SCREEN = 2 * 1024 * 1024;
+/** In a command: a path that leads out of the mod's folder, where a file could change without the user's yes. */
+const OUTSIDE = /(?:^|[\s"'=;&|(])(?:~[\\/]|[A-Za-z]:[\\/]|\/[\w.-]+\/)|(?:^|[\s"'=;&|(\\/])\.\.(?:[\s"'\\/]|$)/;
+
+const isObject = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+function line(value, name, most) {
+  if (typeof value !== "string" || !value.trim()) refuse(`mod.json: ${name} must be text`);
+  if (value.length > most || /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(value)) refuse(`mod.json: ${name} must be one line of at most ${most} characters`);
+  return value.trim();
+}
+function command(value, name) {
+  const run = line(value, name, 500);
+  if (OUTSIDE.test(run)) refuse(`mod.json: ${name} leads out of the mod's folder. Use paths inside it`);
+  return run;
+}
+/** A path inside the folder, as "a/b". */
+function inside(value, name) {
+  const parts = line(value, name, 200).replace(/^\.[\\/]/, "").replace(/[\\/]$/, "").split(/[\\/]/);
+  if (parts.some((p) => ["", ".", ".."].includes(p) || p.includes(":"))) refuse(`mod.json: ${name} must be a path inside the mod's folder`);
+  return parts.join("/");
+}
+
+/** What a mod.json says, checked against the `files` that are there. Throws with one plain sentence. */
+export function check(json, dir, files) {
+  if (!isObject(json)) refuse("mod.json must be a JSON object");
+  if (typeof json.id !== "string" || !ID.test(json.id) || RESERVED.test(json.id)) refuse('mod.json: id must be 2 to 41 small letters, digits or "-", such as "colab-gpu"');
+  const mod = { id: json.id, name: line(json.name, "name", 60), about: line(json.about, "about", 200), version: line(json.version, "version", 40), actions: [] };
+  if (json.watch !== undefined) {
+    if (!isObject(json.watch)) refuse('mod.json: watch must be { "run", "every" }');
+    const every = json.watch.every ?? 300;
+    if (typeof every !== "number" || !(every >= 15 && every <= 86400)) refuse("mod.json: watch.every must be seconds, from 15 to 86400");
+    mod.watch = { run: command(json.watch.run, "watch.run"), every };
+  }
+  if (json.panel !== undefined) {
+    mod.panel = inside(json.panel, "panel");
+    if (!/\.html?$/i.test(mod.panel) || !files.includes(mod.panel)) refuse(`mod.json: panel must be an HTML file in the mod, and ${mod.panel} isn't one`);
+    if (fs.statSync(path.join(dir, mod.panel)).size > MAX_SCREEN) refuse("The panel file can be 2 MB");
+  }
+  if (json.skill !== undefined) {
+    mod.skill = inside(json.skill, "skill");
+    if (!files.includes(`${mod.skill}/SKILL.md`)) refuse(`mod.json: skill must be a folder with a SKILL.md, and ${mod.skill} has none`);
+    const head = /^---\r?\n([^]*?)\r?\n---/.exec(readText(path.join(dir, mod.skill, "SKILL.md")))?.[1] ?? "";
+    if (!/^name:/m.test(head) || !/^description:/m.test(head)) refuse("SKILL.md must begin with ---, a name:, a description: and ---");
+  }
+  if (json.actions !== undefined) {
+    if (!Array.isArray(json.actions) || json.actions.length > 12) refuse("mod.json: actions must be a list of at most 12");
+    for (const a of json.actions) {
+      if (!isObject(a) || typeof a.id !== "string" || !ID.test(a.id) || mod.actions.some((b) => b.id === a.id)) refuse("mod.json: every action needs an id of its own, in small letters");
+      mod.actions.push({ id: a.id, label: line(a.label, "an action's label", 40), run: command(a.run, "an action's run"), ...(a.confirm !== undefined && { confirm: line(a.confirm, "an action's confirm", 200) }) });
+    }
+  }
+  if (!mod.watch && !mod.panel && !mod.skill && !mod.actions.length) refuse("mod.json: a mod needs at least one of watch, panel, skill or actions");
+  return mod;
+}
+
+/** A mod and its files. `o` is for `filesOf`. */
+export function readMod(dir, o) {
+  const files = filesOf(dir, o);
+  if (!files.includes("mod.json")) refuse(`There is no mod.json in ${dir}`);
+  const json = parseJson(readText(path.join(dir, "mod.json")).replace(/^\uFEFF/, ""));
+  if (json === null) refuse("mod.json is not valid JSON");
+  return { mod: check(json, dir, files), files };
+}
+
+/** Every command it would ever run. */
+export const runsOf = (mod) => [...(mod.watch ? [mod.watch.run] : []), ...mod.actions.map((a) => a.run)];

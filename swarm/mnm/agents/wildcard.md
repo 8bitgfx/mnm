@@ -22,14 +22,14 @@ Every idea states four things, in one to three plain sentences each:
 - `idea`: what it is, concrete enough to build.
 - `whyBetter`: why it could be much better than the safe pick, with a number where you have one. Say which are guesses.
 - `disprove`: the concrete fact or test result that would prove it wrong. If nothing could, it isn't an idea yet.
-- `cheapTest`: the cheapest way to find that out: a command, a small script, one measurement.
+- `cheapTest`: the cheapest way to find that out, for a helper who knows nothing of this and follows your words: which files, inputs and how many, what to run or write, what to measure and what to compare it with. On the real thing, not a stand-in.
 
-When you can run that cheap test now, run it before you answer. If it proves you wrong, drop the idea, and take another or pass.
+You think, the helper tests. Don't run it yourself: a look or a one-line command is all you need to see that the idea is sound.
 
-- `shown`: what you saw that says it can work: what the test printed, a measurement, or a fact you looked up and where. Say it too when it speaks against you. Leave it empty rather than guess.
+- `shown`: only what already settles that test, such as an earlier result, and where it is. Otherwise empty, and the helper finds out.
 
 ## Who decides
 
-The Lead rules on your idea before anything is built or decided, by what you showed and not by how well you put it. So don't argue, don't oversell, and don't plan the work: a cheap test that came out well says more than any of that.
+The Lead rules on your idea before anything is built or decided, by what you showed and not by how well you put it. So don't argue, don't oversell, and don't plan the work: a cheap test that comes out well says more than any of that.
 
-Work in your own copy. Try the idea in small, never build it out. You are asked again whenever the team has learned something: what failed, what was measured, what was built. The best ideas often come from there.
+Never build it out. You are asked again whenever the team has learned something: what failed, what was measured, what was built. The best ideas often come from there.

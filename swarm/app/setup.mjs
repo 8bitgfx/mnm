@@ -11,7 +11,9 @@ import { home, newFile } from "../mnm/basics/config.mjs";
 import { jsonLines, readJson, readText } from "../mnm/basics/files.mjs";
 import { all as improvements } from "../mnm/improve/improve.mjs";
 import { runFile } from "../mnm/run/runs.mjs";
-import { hookUp, unhook } from "../mnm/contact/hookup.mjs";
+import { AGENTS, hookUp, unhook } from "../mnm/contact/hookup.mjs";
+import { dropSkills } from "../mnm/mods/skills.mjs";
+import { putSkills } from "../mnm/mods/store.mjs";
 import { shared } from "../panel/t3/shared.mjs";
 import { installService, removeService, spawnDetached } from "../mnm/computer/service.mjs";
 import { t3Async, workflowsOn } from "../mnm/basics/t3.mjs";
@@ -59,8 +61,6 @@ const triesOf = (now, version, print) => (now?.tried === `${version} ${print}` ?
 export const foreignChanges = (status) => status.split("\n").map((l) => l.slice(3).trim())
   .filter((f) => f && f !== LAYOUT && !f.startsWith("apps/web/src/mnm/") && f !== "apps/web/vite.mnm.config.ts");
 
-/** Where the agents on this computer look for skills. Only those that are installed. */
-const AGENTS = [".claude", ".codex", ".gemini/config", ".gemini", ".cursor", ".config/opencode"];
 /** Tells every agent how to hand work to MnM, with the command as it is on this computer. */
 export function teach(user = os.homedir(), app = path.join(home(), "app")) {
   const command = `node "${path.join(app, "swarm/cli.mjs").replace(/\\/g, "/")}"`;
@@ -90,6 +90,7 @@ export async function remove(workflows, { user = os.homedir(), port, t3 = t3Asyn
     clear(workflows);
     U.owe(null);
     for (const a of AGENTS) gone(path.join(user, a, "skills/mnm-swarm"));
+    dropSkills(null, user); // the mods themselves stay, like the runs
     unhook(user);
     removeService({ user });
     gone(path.join(home(), "app"));
@@ -295,6 +296,7 @@ async function put(args, how) {
   });
   const taught = teach();
   if (taught.length) console.log(`  These can now ask MnM for help: ${taught.map((a) => a.split("/")[0] === ".config" ? "opencode" : a.slice(1)).join(", ")}`);
+  try { putSkills(); } catch (e) { console.error(`The skills of your mods weren't added: ${e.message}`); }
   // The first time a chat names MnM, its agent is told to load the skill. Never stands in the way of the rest of setup.
   try { for (const n of hookUp(os.homedir(), path.join(app, "swarm/mnm/contact/mention.mjs"))) console.log(`  ${n}`); } catch (e) { console.error(`MnM's prompt hook wasn't added: ${e.message}`); }
   // Start the local panel server at login so the panel stays live without manual restarts.

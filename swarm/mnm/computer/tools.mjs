@@ -16,6 +16,8 @@ const TOOLS = [
   { name: "ruff", pip: "ruff==0.17.8", file: "ruff", use: "ruff check <files>: the same for Python" },
   { name: "jscpd", npm: "jscpd@5.4.4", js: "jscpd/run-jscpd.js",
     use: "jscpd --ignore-identifiers --reporters ai --no-tips <folder>: copied code, in any language" },
+  { name: "codegraph", npm: "@colbymchenry/codegraph@1.6.7", js: "@colbymchenry/codegraph/npm-shim.js",
+    use: "graph <names of functions, types or files>: their source, what calls them and what a change reaches, in one answer. Before you open several files; names work better than a sentence. --callers <name>, --impact <name>: only that" },
   { name: "secretlint", npm: "secretlint@15.1.0",
     js: "secretlint/bin/secretlint.js",
     args: (at) => ["--maskSecrets", "--secretlintrc", path.join(at, "secrets.json")],
@@ -53,12 +55,12 @@ const listFile = () => path.join(dir(), "ready.json");
 export const ready = () => readJson(listFile())?.tools ?? [];
 
 /** Runs one without a shell, so `$A` and quotes arrive as typed. */
-export function use(name, args, cwd, { timeout = 120000 } = {}) {
+export function use(name, args, cwd, { timeout = 120000, env } = {}) {
   const t = ready().find((x) => x.name === name);
   if (!t) return Promise.resolve({ ok: false, code: -1, missing: true, out: `${name} is not available on this computer.` });
   return new Promise((done) => {
     // No input at all: given an open pipe, ripgrep without a folder waits for text on it forever.
-    const p = spawn(t.run[0], [...t.run.slice(1), ...args], { cwd, timeout, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(t.run[0], [...t.run.slice(1), ...args], { cwd, timeout, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(env && { env: { ...process.env, ...env } }) });
     const out = [], err = [];
     let size = 0;
     const add = (to) => (b) => { if ((size += b.length) < 1 << 26) to.push(b); };

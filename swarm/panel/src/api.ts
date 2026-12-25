@@ -40,6 +40,8 @@ async function call<T>(base: string, path: string, init?: RequestInit): Promise<
 
 const enc = encodeURIComponent;
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
+/** Changes a mod. The answer holds the whole list as it is now. */
+const mod = <T extends object = object>(base: string, what: string, body: object) => call<T & { mods: unknown }>(base, `/api/mods/${what}`, { method: "POST", ...json(body) });
 
 export const api = {
   health: (base: string) =>
@@ -78,6 +80,19 @@ export const api = {
   chatCancel: (base: string, chat: string) => call<Chats>(base, "/api/chat/cancel", { method: "POST", ...json({ chat }) }),
   shares: (base: string) => call<ReadonlyArray<ShareRow>>(base, "/api/shares"),
   setShare: (base: string, id: string, what: "yes" | "no" | "end") => call<ReadonlyArray<ShareRow>>(base, "/api/shares", { method: "POST", ...json({ id, do: what }) }),
+  mods: (base: string) => call<{ mods: unknown }>(base, "/api/mods"),
+  /** A folder or a git link. It waits for the user's click after that. */
+  modAdd: (base: string, from: string) => mod(base, "add", { from }),
+  /** `hash` is of the files the user was shown, so changed ones don't go in on that click. */
+  modInstall: (base: string, id: string, hash: string) => mod(base, "install", { id, hash }),
+  /** `fresh`: look now, also when the copy on this computer is new enough. */
+  modLibrary: (base: string, fresh = false) => call<unknown>(base, `/api/mods/library${fresh ? "?fresh=1" : ""}`),
+  modGet: (base: string, id: string, hash: string) => mod(base, "get", { id, hash }),
+  modTurn: (base: string, id: string, on: boolean) => mod(base, "turn", { id, on }),
+  modRemove: (base: string, id: string) => mod(base, "remove", { id }),
+  modCheck: (base: string, id: string) => mod(base, "check", { id }),
+  modAct: (base: string, id: string, action: string) => mod<{ ok?: boolean; text?: string }>(base, "act", { id, action }),
+  modScreen: (base: string, id: string) => call<{ html?: string }>(base, `/api/mods/screen?id=${enc(id)}`),
   chatOff: (base: string, id: string) => call<Chats>(base, "/api/chat/off", { method: "POST", ...json({ id }) }),
   firstRun: (base: string) => call<FirstRun>(base, "/api/setup"),
   saveScoresKey: (base: string, key: string) =>

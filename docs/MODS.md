@@ -1,0 +1,63 @@
+# Mods
+
+A mod adds something to MnM on your computer: a watchdog, a tracker, a screen, a button, a skill for your agents. Get one from the library with one click, or have your agent make one.
+
+**From the library:** in the MnM panel choose **⋯ > Mods**, and **Get** beside the one you want. Or ask your agent: "Get me the mod that watches my Colab GPU".
+
+**A new one:** ask your agent: "Make a mod for MnM that shows ...". It reads `swarm mods help`, looks in the library first, and else builds the mod and offers it. Under **⋯ > Mods** look at what it would run, and click **Install**.
+
+## Is it safe?
+
+A mod is code that runs on your computer with your rights, like any program. MnM does not lock it in and does not read it for you. **Your click is the check.** So look at where it comes from and at the commands it would run, and only install what you would also run yourself.
+
+What MnM does:
+
+- Nothing of a mod runs before you say yes. An agent's `mods add` only offers it.
+- The library is the one exception. What is on `main` of [mnm-mods](https://github.com/8bitgfx/mnm-mods) counts as read and approved, so an agent can install it for you without asking. Whoever merges there decides that. It never replaces a mod you have from somewhere else, or one you turned off, without your click.
+- If its files change later, it stops and asks you again. An update waits too; the version you have goes on until then.
+- Its own screen is shut in: no network, no files, nothing of the panel.
+- Its commands have a time limit.
+- Only you turn mods on and off or remove them, in the panel or in a terminal of your own. That keeps an agent from doing it by mistake. A program that is out to harm you, and already runs with your rights, can get around it.
+
+Removing a mod also removes its data and its skill.
+
+## Make one
+
+A mod is a folder with a `mod.json`:
+
+```json
+{ "id": "disk-space", "name": "Disk space", "about": "One plain sentence", "version": "1.0.0",
+  "watch": { "run": "node watch.mjs", "every": 300 },
+  "panel": "panel.html",
+  "skill": "skill",
+  "actions": [{ "id": "clean", "label": "Clean up", "run": "node clean.mjs", "confirm": "Delete the old files?" }] }
+```
+
+It needs at least one of `watch`, `panel`, `skill` and `actions`.
+
+| | |
+| :--- | :--- |
+| `watch` | Runs every so many seconds, 15 or more. Its last line of output is `{"level":"ok","text":"212 GB free","data":{}}`; `level` is `ok`, `warn` or `bad`. When it turns bad or fine again, running MnM teams hear it |
+| `panel` | One HTML file, shown in the panel |
+| `skill` | A folder with a `SKILL.md`. Your agents have it as `mnm-mod-<id>` while the mod is on |
+| `actions` | Buttons. `confirm` is asked first |
+
+```
+mnm swarm mods library [--fresh]        what the library has
+mnm swarm mods find <words>
+mnm swarm mods get <id>
+mnm swarm mods new <folder>             a working mod to start from
+mnm swarm mods check <folder>           what is wrong with it, and one run of its watch
+mnm swarm mods add <folder or git link> [<id>]
+mnm swarm mods                          what you have
+mnm swarm mods on|off|remove <id>
+mnm swarm mods help                     everything, for whoever writes one
+```
+
+(`mnm` is `npx -y github:8bitgfx/MNM-Singularity`.)
+
+## Share them
+
+Put mods in a git repo, one folder for each, at most three folders deep. Others take one with `mods add <git link> <id>`. The link starts with `https://`, `ssh://` or `git@`.
+
+The library is such a repo. Its address is `LIBRARY` in `swarm/mnm/basics/config.mjs`; `MNM_MODS_REPO` names another one for a test or a fork, and what an agent gets from there waits for your click.

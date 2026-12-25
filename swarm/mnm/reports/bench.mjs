@@ -200,7 +200,7 @@ function stepsOf(log, mode) {
 
 /**
  * What became of the bold alternative: a proposal that the Lead takes or refuses (taken, refused). Builds before 0.3.16 made
- * two results and compared them (won, tie, lost).
+ * two results and compared them (won, tie, lost). Now lost means that a helper's test proved the idea wrong.
  */
 function wildcardOf(events) {
   const said = events.find((e) => e?.type === "said" && e.who === "Wildcard");
@@ -213,6 +213,7 @@ function wildcardOf(events) {
     return ruling ? (ruling.stance === "dispute" ? "refused" : "taken") : "other";
   }
   if (said.ok === false) return "failed";
+  if (events.some((e) => e?.type === "debate" && e.from === "Helper" && e.to === "Wildcard")) return "lost";
   return hasIdea(said.text) ? "other" : "pass";
 }
 

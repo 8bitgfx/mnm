@@ -5,6 +5,7 @@ import { jsonLines, readText } from "../basics/files.mjs";
 import { projectOf } from "../memory/library.mjs";
 import { flat } from "../memory/notes.mjs";
 import { formatLead, withLead } from "../reports/outcome.mjs";
+import { afterEnd } from "../run/late.mjs";
 import { short } from "../run/plan.mjs";
 import { runFile, runsDir } from "../run/runs.mjs";
 import { scrub } from "../basics/scrub.mjs";
@@ -81,6 +82,7 @@ export function result(run, full = false) {
   const alone = list("Decided without the user, who gave no answer", events.filter((e) => e.type === "question" && e.unanswered).map((e) => e.title));
   const a = end.answer, s = events.findLast((e) => e.type === "simple" && !e.failed && e.only !== "report");
   const plain = s ? `\nIN PLAIN WORDS (give the user this first)\n${s.answer}\n${s.why.map((w) => `- ${w}`).join("\n")}\nHow sure: ${s.sure}\n${s.next ? `First step: ${s.next}\n` : ""}` : "";
+  const late = list("Came in after the end, so nobody has judged it: a test that took longer than the run", afterEnd(run, end.at).map((x) => `${x.text}${x.done ? "" : "\n(not finished yet)"}\n(${x.file})`));
   const rep = readReport(run, "report"), show = rep ? `SHOW & TELL (a report with pictures; give the user this link): ${rep.path}\n` : "";
   if (a) {
     const question = start?.goal ? `Original question: ${flat(scrub(start.goal), 240)}\n` : "";
@@ -89,7 +91,7 @@ export function result(run, full = false) {
     const top = `MNM ANSWER ${end.ok ? "" : "(PART OF IT DID NOT HOLD) "}${run}
 ${question}The run is over. Give the user this answer now, yes or no included, for the question reviewed.
 Before closing the user's wider goal, account separately for later instructions and parallel findings. This message grants no permission to start another run.
-${show}${plain}\n${decision}\n\n${a.why}\n${lead}`;
+${show}${plain}\n${decision}\n\n${a.why}\n${lead}${late}`;
     // An older run lists the same claims once more.
     const careful = list("Careful", end.unproven?.filter((u) => !a.claims.some((c) => u === `Not shown: ${c.text}`)));
     if (!full) {
@@ -104,7 +106,7 @@ Each claim and how it was tested, what was not chosen and why: \`result ${run} -
       careful}${list("Notes", end.notes)}${alone}${a.proof ? `\nThe tests behind it: ${a.proof}\n` : ""}`;
   }
   const learned = end.ok ? [] : events.filter((e) => e.type === "said" && e.ok && Array.isArray(e.text?.found)).flatMap((e) => e.text.found).filter((f) => f?.what).map((f) => `${f.what} (${f.where}) ${f.effect ?? ""}`.trim());
-  return `MNM ${end.ok ? "DONE" : "NOT FINISHED"} ${run}\n${show}${plain}\n${end.summary}\n${end.branch ? `\nThe work is on the branch ${end.branch} in ${start?.project}. Nothing was merged.\n` : ""}${
+  return `MNM ${end.ok ? "DONE" : "NOT FINISHED"} ${run}\n${show}${plain}\n${end.summary}\n${late}${end.branch ? `\nThe work is on the branch ${end.branch} in ${start?.project}. Nothing was merged.\n` : ""}${
     list("Checks", end.checks)}${list("Unfinished", end.unfinished)}${list("Open problems", end.openFindings)}${list("Not proven", end.unproven)}${alone}${list("Notes", end.notes)}${list("Found before it stopped, not tested", learned)}`;
 }
 
