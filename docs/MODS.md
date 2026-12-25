@@ -12,6 +12,8 @@ A mod adds something to MnM on your computer: a watchdog, a tracker, a screen, a
 
 **While it is used,** a mod's screen is on MnM's main screen, beside the job, under "In use". The agents read the same numbers, press the buttons that need no yes, and can wait for something: "tell me when the training stops".
 
+**A professional pack** goes further: on a job about its field, such as a trading strategy, the mod joins MnM's team by itself. It brings experts, rules for the work and checks that a build has to pass. The log says which mod joined and why, and its screen shows beside the job. Turn a mod off, or say "without packs" for one job (`--off packs`).
+
 **A new one:** ask your agent: "Make a mod for MnM that shows ...". It reads `swarm mods help`, looks in the library first, and else builds the mod and offers it. Under **⋯ > Mods** look at what it would run, and click **Install**.
 
 ## Is it safe?
@@ -43,15 +45,34 @@ A mod is a folder with a `mod.json`:
   "needs": [{ "key": "HF_TOKEN", "why": "Reads your private models", "url": "https://huggingface.co/settings/tokens" }] }
 ```
 
-It needs at least one of `watch`, `panel`, `skill` and `actions`.
+It needs at least one of `watch`, `panel`, `skill`, `actions` and `team`.
 
 | | |
 | :--- | :--- |
 | `watch` | Runs every so many seconds, 15 or more. Its last line of output is `{"level":"ok","text":"212 GB free","data":{}}`; `level` is `ok`, `warn` or `bad`. When it turns bad or fine again, running MnM teams hear it |
 | `panel` | One HTML file, shown in the panel |
+| `team` | What it brings to MnM's team, see below |
 | `skill` | A folder with a `SKILL.md`. Your agents have it as `mnm-mod-<id>` while the mod is on. Without one MnM writes a short one, so agents know of every mod |
 | `actions` | Buttons. `confirm` is asked first |
 | `needs` | What it can't do without: a `key` (the user is asked for it), a `cli` command or an `mcp` server, each with a `why`, and `url` or `install` for how to get it. Its commands wait until all is there, and get the keys in their environment. `"optional": true`: works without it too |
+
+### A pack for one field
+
+```json
+"team": {
+  "signs": ["backtest", "sharpe ratio", "walk-forward"],
+  "experts": [{ "field": "market risk", "eyes": "What they check that others forget" }],
+  "rules": "team/rules.md",
+  "checks": [{ "id": "honest-backtest", "why": "One line", "run": "node team/check.mjs" }]
+}
+```
+
+- `signs`: 3 to 40 words or phrases in small letters. The mod joins when the goal has one of them as whole words, so take none that other work uses too. At most 3 mods join a run, those with the most signs first.
+- `experts`: at most 3 fields, each with what somebody from there checks that others forget. They join the experts MnM picks itself.
+- `rules`: a markdown file of at most 3 KB for the Lead, the builders and the Checker. The Questioner never sees it.
+- `checks`: at most 3, for builds. Each runs in the mod's folder after every part and on the finished work, with the folder to check in `MNM_PROJECT`, for at most 60 seconds and without your keys. It ends with the same line of JSON as a watch. `bad` blocks the work, and its text says what to fix. A check that crashes, hangs or says anything else is reported as broken: it is no pass, and it blocks nothing.
+- A run keeps the version of the mod it began with. Turning the mod off ends its checks at once.
+- A check should only read. Git can change line ends between copies, so hash text files without `\r`.
 
 ```
 mnm swarm mods library [--fresh]        what the library has
@@ -62,7 +83,7 @@ mnm swarm mods show <id>                what it sees, for an agent; its screen t
 mnm swarm mods wait <id> "<condition>"  ends when that is so, such as "gpus[0].mem<20": an agent hears it without looking again and again
 mnm swarm mods act <id> <action>        one of its buttons, unless it asks you first
 mnm swarm mods new <folder>             a working mod to start from
-mnm swarm mods check <folder>           what is wrong with it, and one run of its watch
+mnm swarm mods check <folder>           what is wrong with it, and one run of its watch and its checks
 mnm swarm mods add <folder or git link> [<id>]
 mnm swarm mods                          what you have
 mnm swarm mods on|off|remove <id>

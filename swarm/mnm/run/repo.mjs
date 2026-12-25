@@ -180,7 +180,7 @@ export async function failedAt(root, commit, names) {
   }
 }
 
-/** Commit, look for dodged checks, then run the real ones. */
+/** Commit, look for dodged checks, then run the real ones. `opts.packs(dir)`: the results of the checks that mods brought, on that folder. */
 export async function inspect(root, worktree, base, message, opts) {
   const c = await collect(root, worktree, base, message, opts.mine);
   // Merged already, when T3 Code was closed before it could write that down.
@@ -199,8 +199,10 @@ export async function inspect(root, worktree, base, message, opts) {
     if (old.length) g.results[mine] = apartFromOld(g.results[mine], [...old, ...(opts.known?.test ?? [])]);
     g.ok = g.results.every((r) => r.ok || r.known);
   }
+  g.results.push(...await opts.packs?.(c.dir) ?? []); // after the others, so that nothing writes in the folder meanwhile
+  g.ok = g.results.every((r) => r.ok || r.known);
   const bust = g.results.filter((r) => !r.ok && !r.known);
-  const checks = g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.cached && { cached: true }) }));
+  const checks = g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.broken && { broken: true, said: r.said }), ...(r.cached && { cached: true }) }));
   return { ...c, ok: g.ok, checks, failed: bust[0]?.name ?? "", failing: [...new Set(bust.flatMap((r) => r.failing ?? []))].slice(0, 20), problem: bust.map((r) => `### ${r.name} failed\n${r.log}`).join("\n\n") };
 }
 

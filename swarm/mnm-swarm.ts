@@ -63,7 +63,9 @@ import { FIRST, FOLDER, folder, isOn, share } from "./mnm/memory/share.mjs";
 import { benchmarks, readRecord, recordJob } from "./mnm/models/scores.mjs";
 import { finalReport, partReport, stepReport } from "./mnm/reports/showtell.mjs";
 import { lateFile, latePoints, stillOut } from "./mnm/run/late.mjs";
-import { modsNow } from "./mnm/mods/brief.mjs";
+import { modsNow, packRules } from "./mnm/mods/brief.mjs";
+import { join, leave } from "./mnm/mods/join.mjs";
+import { badOf, teamChecks } from "./mnm/mods/teamcheck.mjs";
 import { keysNow } from "./mnm/basics/mykeys.mjs";
 import { sketch } from "./mnm/run/sketch.mjs";
 import { expected, notComing } from "./mnm/agents/team.mjs";
@@ -167,9 +169,13 @@ const swarm = Effect.fn(function* (payload, run) {
     });
     for (const c of changes) log({ type: "tuned", by: "MnM", ...c });
     recalled("The council", book.plan);
+    // Before anybody is asked, and in this step, so that a run that goes on later has the same ones.
+    const { packs, failed } = config.packs === false ? { packs: [], failed: [] } : (() => { try { return join(id, goal); } catch (e) { return { packs: [], failed: [{ name: "Your mods", why: e.message }] }; } })();
+    for (const p of packs) log({ type: "pack", mod: p.id, name: p.name, because: p.because, experts: p.experts.map((e) => e.field), rules: !!p.rules, checks: p.checks.map((c) => c.id), plain: `Your mod ${p.name} joins this job, because it is about ${p.because.slice(0, 3).join(", ")}.` });
+    for (const p of failed) log({ type: "pack", mod: p.id ?? "", name: p.name, failed: true, text: p.why, plain: `${p.name} could not join this job: ${p.why}` });
     return {
       ...repo, at: Date.now(), levels, briefs, notes: payload.notesFile ? readText(payload.notesFile) : payload.notes, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
-      had: { plan: [...known.plan, ...left].map((x) => x.id), judge: known.judge.map((x) => x.id) }, tools: ready().filter((t) => t.name !== "codegraph" || files >= WORTH_IT).map(({ use }) => ({ use })), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.home).map(spoken)])], mods: modsNow(id), keys: keysNow(),
+      had: { plan: [...known.plan, ...left].map((x) => x.id), judge: known.judge.map((x) => x.id) }, tools: ready().filter((t) => t.name !== "codegraph" || files >= WORTH_IT).map(({ use }) => ({ use })), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.home).map(spoken)])], mods: modsNow(id, goal), packs, keys: keysNow(),
     };
   });
   const { root, main } = start, home = start.home ?? root; // `home` is the folder T3 Code knows; a run from before has none
@@ -182,7 +188,11 @@ const swarm = Effect.fn(function* (payload, run) {
   /** Hidden tests that were ruled wrong one by one. The rest of their files still counts. */
   const oddTests = () => dropped.filter((d) => d.test);
   /** Whose eyes, which ways of thinking, what would hurt most and what to use: the Dispatcher's word on this job. Nothing until there is one. */
-  let calls = called();
+  let calls = called(null, [], start.packs);
+  /** Inside a step: what the checks of the mods that joined say about the work in `dir`. */
+  const packed = (dir, known) => teamChecks(id, start.packs, dir, known);
+  /** What those found wrong with the whole work at the last gate: no builder of something else is blamed for it, and the next gate asks again. */
+  let packsBad = {};
 
   // ===== Shared by the stages: picking a model, asking an agent, asking the user, giving out a job =====
 
@@ -209,7 +219,7 @@ const swarm = Effect.fn(function* (payload, run) {
     return titles;
   };
   /** What every agent is told after its own brief. `as`: what a rule of the user's means for them. `name`: the step they start in. `who`: whose part it is. */
-  const standing = (as, name, who) => part(who, config.mode === "plan") + `\n\n${as === "question" ? WORKMAXXING_QUESTION : WORKMAXXING}` + B.kit(KIT, start.tools, id, as === "question" ? "" : keyOf(id, name), as === "work", who === "Worker") + B.rules(start.rules, as) + (as === "work" ? B.mods(start.mods) + B.keys(start.keys) : "") + (as === "question" ? "" : B.BEST);
+  const standing = (as, name, who) => part(who, config.mode === "plan") + `\n\n${as === "question" ? WORKMAXXING_QUESTION : WORKMAXXING}` + B.kit(KIT, start.tools, id, as === "question" ? "" : keyOf(id, name), as === "work", who === "Worker") + B.rules(start.rules, as) + (as === "work" ? B.mods(start.mods) + B.keys(start.keys) : "") + (as === "question" ? "" : packRules(start.packs, who, { gates: config.mode !== "plan" }) + B.BEST);
 
   /**
    * Picks a model with code, honouring an AI's choice when it is on the shortlist. When every AI for this job is at its
@@ -657,7 +667,7 @@ const swarm = Effect.fn(function* (payload, run) {
       if (turn.outcome !== "done") return { ok: false, problem: turn.reason, dead: true };
       const left = turn.value.blocked;
       if (left && (!repair || (!longer && onlyUnfinished(left, turn.late)))) return { ok: false, problem: `Blocked: ${left}`, dead: true };
-      const rules = { known, expect: start.checks, mine: start.trees, first, began: start.base, wrong: oddTests(), by: { run: id, me }, odd, ...checks };
+      const rules = { known, packs: (dir) => packed(dir, { ...known, ...packsBad }), expect: start.checks, mine: start.trees, first, began: start.base, wrong: oddTests(), by: { run: id, me }, odd, ...checks };
       const r = await R.inspect(root, turn.value.worktree, target.branch, label, rules).catch((e) => ({ ok: false, problem: e.message }));
       if (r.changed && !r.changed.length && turn.value.already) return { ok: true, checks: [], idle: turn.value.already }; // it was done already, and says how it knows
       if (!r.ok) return left ? { ...r, problem: `Blocked: ${left}\n${r.problem}`, dead: true } : r;
@@ -783,7 +793,7 @@ const swarm = Effect.fn(function* (payload, run) {
           retune();
           return {
             ok: r.ok, dead: over, waits, ...(!over && { now: A.toldTo(id, name) }), failed: r.failed ?? "", failing: r.failing ?? [], others: r.failing?.length ? tripped(root, id, { label, failing: r.failing }).map((l) => `\n- ${l}`).join("") : "", problem: [r.problem, ...(over ? [] : [...said, many])].filter(Boolean).join("\n"), ...(over && said.length && { said }), ...(goOn && { goOn }), ...(kept && { kept }), ...(r.idle && { idle: r.idle }),
-            beside: files.length && r.ok ? (r.changed ?? []).filter((f) => !isTest(f) && !files.some((x) => f === x || f.startsWith(x.replace(/[\\/]?\**$/, "/")))) : [],
+            beside: files.length && r.ok ? (r.changed ?? []).filter((f) => !isTest(f) && !f.startsWith("mnm-evidence/") && !files.some((x) => f === x || f.startsWith(x.replace(/[\\/]?\**$/, "/")))) : [],
             fair: over && !r.ok && !r.conflict && turn.outcome === "done" && !turn.value.blocked,
           };
         });
@@ -818,7 +828,7 @@ const swarm = Effect.fn(function* (payload, run) {
   // waits for them before they need them: the plan doesn't, only a builder's finished work and the gates do.
   const brokenBefore = yield* Effect.cached(code("checks before", async () => {
     const { results } = await runChecks(main.dir);
-    return Object.fromEntries(results.filter((r) => !r.ok).map((r) => [r.name, r.failing ?? null]));
+    return { ...Object.fromEntries(results.filter((r) => !r.ok).map((r) => [r.name, r.failing ?? null])), ...badOf(await packed(main.dir)) };
   }));
   if (config.mode !== "plan") yield* Effect.forkDetach(brokenBefore);
 
@@ -878,7 +888,7 @@ const swarm = Effect.fn(function* (payload, run) {
     const level = d.value?.reasoning ?? "high";
     const weigh = weighOf(d.value?.weigh);
     config = { ...withLevel(config, level), ...(weigh && { weigh }) };
-    calls = called(d.value, here.names);
+    calls = called(d.value, here.names, start.packs);
     if (d.value && d.thread) sizer = d;
     // What the job hangs on can make another AI the Lead. Whoever has to think differently from the Lead goes by that one.
     if (weigh?.focus.length && (auto || config.mode !== "plan")) {
@@ -1342,6 +1352,7 @@ const swarm = Effect.fn(function* (payload, run) {
   }
   if (evil.off) notes.push(config.harshTests ? `Nobody wrote hidden tests, because ${clip(untested)}` : "Hidden tests are turned off in your settings.");
   else if (!evil.ok) unproven.push(`The hidden tests could not be written: ${evil.problem}`);
+  for (const p of start.packs ?? []) notes.push(`Your mod ${p.name} joined, because the goal is about ${p.because.slice(0, 3).join(", ")}.`);
   if (way) notes.push(`How the team worked: ${clip(way, 600)}`);
   if (evil.weak) unproven.push("The hidden tests already passed before the work was done, so they prove little.");
 
@@ -1363,28 +1374,30 @@ const swarm = Effect.fn(function* (payload, run) {
       const changed = await R.changedFiles(main.dir, start.base), head = await R.headOf(main.dir);
       const wrong = oddTests(), old = again?.raw?.map((r) => apartFrom(r, wrong));
       const same = !old && prev?.head && await R.onlyEvilSince(main.dir, prev.head).catch(() => false);
-      const kept = same ? prev.raw.filter((r) => (r.ok || r.known) && r.cmd).map((r) => ({ ...r, reused: true })) : [];
+      const kept = same ? prev.raw.filter((r) => (r.ok || r.known) && r.cmd && !r.mod).map((r) => ({ ...r, reused: true })) : [];
       const fresh = old ? null : await runChecks(main.dir, { known, changed, expect: start.checks, extra: left ? extra() : [], real: true, side: tuned(root).lanes, by: { run: id }, odd, last: Object.fromEntries((prev?.raw ?? []).filter((r) => !r.ok && !r.known && r.failing).map((r) => [r.name, r.failing])), wrong, passed: kept.map((r) => r.cmd), tell: (checks) => log({
         type: "checks", name, checks, plain: `Testing the finished work: ${checks.filter((c) => c.state === "ok" || c.state === "bad").length} of ${count(checks.length, "check")} done.`,
       }) });
-      const results = old ?? [...kept, ...fresh.results];
+      // What a mod found wrong before this run counts here all the same: the job is about its field.
+      const results = old ?? [...kept, ...fresh.results, ...await packed(main.dir)];
       const g = { ok: results.every((r) => r.ok || r.known), results };
       const bad = g.results.filter((r) => !r.ok && !r.known).map((r) => r.name).join(", ");
       log({
         type: "gate", name, ok: g.ok,
-        results: g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.reused && { reused: true }), ...(r.flaky && { flaky: r.flaky.slice(0, 10) }), ...(r.cmd && { cmd: r.cmd }), ...(r.seconds && { seconds: r.seconds }), ...(r.split && { split: true }), ...(r.slow && { slow: r.slow }), ...(r.skipped && { skipped: r.skipped }), ...(r.counts && { counts: r.counts }), ...(r.excused && { excused: r.excused.slice(0, 10) }), ...(r.failing && { failing: r.failing.slice(0, 10) }) })),
+        results: g.results.map((r) => ({ name: r.name, ok: r.ok, ...(r.known && { known: true }), ...(r.broken && { broken: true }), ...(r.said && { said: r.said }), ...(r.reused && { reused: true }), ...(r.flaky && { flaky: r.flaky.slice(0, 10) }), ...(r.cmd && { cmd: r.cmd }), ...(r.seconds && { seconds: r.seconds }), ...(r.split && { split: true }), ...(r.slow && { slow: r.slow }), ...(r.skipped && { skipped: r.skipped }), ...(r.counts && { counts: r.counts }), ...(r.excused && { excused: r.excused.slice(0, 10) }), ...(r.failing && { failing: r.failing.slice(0, 10) }) })),
         ...(g.ok ? {} : { problem: clip(failures(g), 2000) }),
-        plain: g.ok ? "All automatic checks passed." : `Not passing yet: ${bad}.`,
+        plain: g.ok ? (results.some((r) => r.broken) ? `All automatic checks passed, apart from what could not run: ${results.filter((r) => r.broken).map((r) => r.name).join(", ")}.` : "All automatic checks passed.") : `Not passing yet: ${bad}.`,
       });
       retune();
       return {
         ok: g.ok, problem: failures(g), same: sameAs(g), left, covered: left ? R.promises(main.dir) : [], head,
         tested: g.results.some((r) => r.ok && (r.name === "test" || r.name === "harsh tests")),
         raw: g.results, skipped: g.results.find((r) => r.name === "harsh tests")?.skipped ?? 0,
-        results: g.results.map((r) => `${r.name}: ${r.ok ? `passed${r.excused ? `, apart from ${count(r.excused.length, "hidden test")} ruled wrong` : ""}` : r.known ? "was already failing" : "failed"}`),
+        results: g.results.map((r) => `${r.name}: ${r.ok ? `passed${r.excused ? `, apart from ${count(r.excused.length, "hidden test")} ruled wrong` : ""}` : r.broken ? "could not run" : r.known ? "was already failing" : "failed"}`),
       };
     });
     lastGate = g;
+    packsBad = badOf(g.raw);
     return g;
   });
   const disputed = []; // the project's own tests that the Judge ruled wrong. They still count, and the user hears why
@@ -1482,7 +1495,7 @@ const swarm = Effect.fn(function* (payload, run) {
   let scored = null, top = null;
   if (ruler && !g.ok) unproven.push("Nobody tried to improve the score, because the checks don't pass yet.");
   else if (ruler) {
-    const rules = () => ({ known, expect: start.checks, mine: start.trees, extra: g.left ? extra() : [], wrong: oddTests() });
+    const rules = () => ({ known, expect: start.checks, mine: start.trees, extra: g.left ? extra() : [], wrong: oddTests(), packs: (dir) => packed(dir, { ...known, ...packsBad }) });
     ({ g, scored, top } = yield* climb(ruler, g, { goal, contract, size, id, root, main, home, code, log, jot, pick, turnOf, copyOf, standing, welcome, dream, rules, passing, notes, unproven, from: planned }));
   }
 
@@ -1616,11 +1629,12 @@ const swarm = Effect.fn(function* (payload, run) {
   if (checker && checker.m.family === lead.m.family) unproven.push("No other company's AI was free, so the Lead's work was checked by an AI of the same company.");
 
   if (shaky().length) unproven.push(`Failed once among the other tests and passed alone right after: ${clip(shaky().join("; "), 400)}`);
+  for (const r of g.raw.filter((x) => x.broken)) unproven.push(`The check ${r.name} of a mod could not run, so it says nothing about this work: ${r.said}`);
   if (!g.tested) unproven.push("No test ran on this work.");
   else if (g.skipped) unproven.push(`${count(g.skipped, "hidden test")} could not run on this computer, so nobody knows about what ${g.skipped === 1 ? "it checks" : "they check"}.`);
   else if (evil.ok && !g.left) unproven.push("Every hidden test was dropped, so only the project's own tests checked it.");
 
-  const isCheckOnlyGap = (text) => /: ### (test|lint|types|build|harsh tests) failed\b/.test(String(text));
+  const isCheckOnlyGap = (text) => /: ### (test|lint|types|build|harsh tests|[a-z\d-]+: [a-z\d-]+) failed\b/.test(String(text));
   const realUnfinished = g.ok && !open.length ? unfinished.filter((u) => !isCheckOnlyGap(u)) : unfinished;
   const superseded = g.ok && !open.length ? unfinished.filter(isCheckOnlyGap) : [];
   if (superseded.length) notes.push(`Earlier worker check failures were resolved by later repairs/checks: ${superseded.map((u) => clip(u.split(":")[0], 80)).join(", ")}.`);
@@ -1676,6 +1690,7 @@ const onEnd = (payload, end) => io(async () => {
     return;
   }
   forget(end.id);
+  leave(runName(end.id));
   const id = runName(end.id), summary = end.reason ?? end.outcome;
   if (end.outcome === "completed") { await tellMnm(id); return wake(payload.wake, id); }
   // Hours of work can be on the branch of a run that was stopped. Whoever goes on needs to know where it is.

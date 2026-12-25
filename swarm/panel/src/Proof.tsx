@@ -5,7 +5,7 @@ import { Bar, COLOR, Rounds, Strip } from "./Charts";
 import { headlineOf, ranLine, type Check, type Outcome, type Proof } from "./proofs";
 import type { Readable } from "./testnames";
 
-const ICON = { passed: CheckIcon, failed: XIcon, known: MinusIcon } as const;
+const ICON = { passed: CheckIcon, failed: XIcon, known: MinusIcon, broken: MinusIcon } as const;
 export function Mark({ outcome, label }: { outcome: Outcome; label: string }) {
   const Icon = ICON[outcome];
   return (
@@ -43,7 +43,7 @@ function Technical({ c }: { c: Check }) {
 }
 
 function Row({ c }: { c: Check }) {
-  const said = c.outcome === "passed" ? "Passed" : c.outcome === "known" ? "Failed before this work too" : "Failed";
+  const said = c.outcome === "passed" ? "Passed" : c.outcome === "known" ? "Failed before this work too" : c.outcome === "broken" ? "Could not run" : "Failed";
   return (
     <li className="m-kind">
       <Mark outcome={c.outcome} label={said} />
@@ -56,7 +56,7 @@ function Row({ c }: { c: Check }) {
         {c.rounds.length > 1 ? (
           <p className="m-kind-rounds">
             <Strip rounds={c.rounds} />
-            <small>{c.rounds.map((r) => (r === "passed" ? "passed" : "failed")).join(", ")}</small>
+            <small>{c.rounds.map((r) => (r === "passed" ? "passed" : r === "broken" ? "could not run" : "failed")).join(", ")}</small>
           </p>
         ) : null}
         <details className="m-proof">

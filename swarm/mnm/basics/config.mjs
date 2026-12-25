@@ -47,6 +47,7 @@ export const DEFAULTS = {
   showAndTell: true, // write a visual Markdown + JSON report after a run and after long steps
   // Each of these buys safety with time and quota. A small job skips some of them anyway.
   council: { debate: true, effort: { quick: "medium", wildcard: "medium" } }, // quick: Questioner and the Helper who looks things up, who shouldn't keep the rest waiting
+  packs: true, // installed mods whose signs are in the goal join the run with their experts, rules and checks (mods/join.mjs)
   pushes: PUSHES, // what code asks of every plan and answer in the Questioner's name: better, faster, cheaper? Empty is off
   wildcard: true, // one more AI proposes a bold alternative to the draft; the Lead rules on it
   harshTests: true, // hidden tests, written by the Checker before there is any code
@@ -119,6 +120,7 @@ const ALLOWED = {
   workers: (v) => Number.isInteger(v) && v >= 1 && v <= 32,
   askTimeout: str(50),
   council: { debate: bool },
+  packs: bool,
   pushes: (v) => Array.isArray(v) && v.length <= MAX_PUSHES && v.every((q) => str(PUSH_LENGTH)(q) && q.trim()),
   wildcard: bool,
   pulse: bool,

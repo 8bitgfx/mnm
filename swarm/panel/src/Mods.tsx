@@ -8,7 +8,7 @@ import { Fold } from "./Fold";
 import { refreshMods } from "./live";
 import { canCheck, missing, needsYou, plainCommand, standOf } from "./modlist";
 import { ModLibrary } from "./ModLibrary";
-import { Brings, Commands, Needs, useChange, Vouched, Wrong } from "./ModParts";
+import { Brings, Commands, JOINS, Needs, useChange, Vouched, Wrong } from "./ModParts";
 import { ModScreen } from "./ModScreen";
 import { when } from "./plain";
 import { Sheet } from "./Sheet";
@@ -215,6 +215,7 @@ export function One({ mod, onClose }: { mod: Mod; onClose: () => void }) {
             {mod.runs.length ? <Commands runs={mod.runs} /> : null}
             <Needs needs={mod.needs} />
             {mod.skill ? <p className="m-sub">It gives your agents a skill.</p> : null}
+            {mod.team ? <p className="m-sub">{JOINS}</p> : null}
           </>
         )}
       </Fold>

@@ -1,4 +1,4 @@
-// Specialists: those the Dispatcher or the Lead named for this job, and otherwise picked by code for each try of each job: from its files, its words and what just failed. Another failure brings another one, and when
+// Specialists: those the Dispatcher, the Lead or a mod that joined the run (mods/join.mjs) named for this job, and otherwise picked by code for each try of each job: from its files, its words and what just failed. Another failure brings another one, and when
 // nothing points to a field nobody comes. It is the same worker or Checker with a specialist's eyes and a model picked for it, so it costs no turn.
 import { flat } from "../memory/notes.mjs";
 import { phrase, rootOf } from "../basics/words.mjs";
@@ -17,10 +17,19 @@ const FIELDS = [
 ];
 
 const many = (text, r) => new Set(String(text ?? "").match(r)?.map((w) => w.toLowerCase())).size;
-/** What the Dispatcher says a job calls for, as far as code can use it: { experts, methods, risks, uses }. `have`: the names of what is here. The rest is dropped. */
-export function called(v, have = []) {
+/** What the Dispatcher says a job calls for, as far as code can use it: { experts, methods, risks, uses }. `have`: the names of what is here. `packs`: the mods that joined: up to 3 of their experts come on top of the Dispatcher's,
+ * who all stay. Of one field there is one, with the eyes of both. The rest is dropped. */
+export function called(v, have = [], packs = []) {
   const say = (xs, n) => [...new Set((xs ?? []).map((x) => flat(x, n)).filter((x) => x && !/^(?:none|n\/a|-)\.?$/i.test(x)))].slice(0, 3), low = (s) => String(s).trim().toLowerCase();
   const experts = (v?.experts ?? []).map((e) => ({ field: flat(e.field, 60), eyes: flat(e.eyes, 240) })).filter((e, i, all) => e.field && all.findIndex((x) => low(x.field) === low(e.field)) === i).slice(0, 3);
+  // The first of each pack, then the second of each, so that a strong one doesn't push the others out.
+  const theirs = [0, 1, 2].flatMap((i) => (packs ?? []).flatMap((p) => (p.experts[i] ? [{ ...p.experts[i], from: p.id }] : [])));
+  let room = 3;
+  for (const e of theirs) {
+    const same = experts.find((x) => low(x.field) === low(e.field));
+    if (same) { if (!same.eyes.includes(e.eyes)) Object.assign(same, { eyes: `${same.eyes} ${e.eyes}`.trim(), from: e.from }); }
+    else if (room-- > 0) experts.push(e);
+  }
   return { experts, methods: say(v?.methods, 40).map(low).filter((m) => METHODS.includes(m)), risks: say(v?.risks, 200), uses: have.filter((h) => (v?.uses ?? []).some((u) => low(u) === low(h))).slice(0, 5) };
 }
 /** Words of a field's name that every field has. */

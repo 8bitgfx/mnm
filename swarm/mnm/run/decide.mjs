@@ -104,7 +104,7 @@ export function merge(before, { keep = [], claims }) {
 
 export const decide = ({ goal, id, start, code, log, phase, read, askPreferences, challenge, bold, inspired, push, pressed, jot, dispatch, simply, others, reading, trial, lateNews, running }) => Effect.gen(function* () {
   const { root, main, config } = start, modes = config.council;
-  const unproven = [], notes = [];
+  const unproven = [], notes = (start.packs ?? []).map((p) => `Your mod ${p.name} joined, because the question is about ${p.because.slice(0, 3).join(", ")}.`);
 
   // The Lead starts at once, and a Helper when the Dispatcher says there is something to look up. Only a reasoning level left to MnM has to be picked first.
   const auto = isAuto(config);

@@ -1,8 +1,8 @@
 // Small charts drawn in SVG: a pass and fail bar, a strip of rounds, and a few columns for each round. No library.
 import type { Outcome } from "./proofs";
 
-export const COLOR: Readonly<Record<Outcome, string>> = { passed: "var(--m-green)", failed: "var(--m-red)", known: "var(--m-orange)" };
-const SAID: Readonly<Record<Outcome, string>> = { passed: "passed", failed: "failed", known: "failed before this work too" };
+export const COLOR: Readonly<Record<Outcome, string>> = { passed: "var(--m-green)", failed: "var(--m-red)", known: "var(--m-orange)", broken: "var(--m-orange)" };
+const SAID: Readonly<Record<Outcome, string>> = { passed: "passed", failed: "failed", known: "failed before this work too", broken: "could not run" };
 
 /** How many passed and failed, as one bar. */
 export function Bar({ passed, failed }: { passed: number; failed: number }) {

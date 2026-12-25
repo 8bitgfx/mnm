@@ -33,7 +33,7 @@ ${PLAIN}`;
 /** What the Dispatcher said the job calls for, for the Lead (`tasks`: whether they give out jobs) or for the Helper who looks things up. "" when it is nothing special. */
 export const callsFor = ({ experts, risks, uses }, tasks = false) => {
   const xs = [experts.length && `Experts: ${experts.map((e) => `${e.field} (${e.eyes})`).join("; ")}${tasks ? ". A task for one of them names the field in expert." : ""}`, risks.length && `Worst if wrong: ${risks.join("; ")}`, uses.length && `Here to use: ${uses.join(", ")}`].filter(Boolean);
-  return xs.length ? `\n\n# What this job calls for (the Dispatcher's guess, from the goal alone)\n${list(xs)}` : "";
+  return xs.length ? `\n\n# What this job calls for (the Dispatcher's guess, from the goal alone${experts.some((e) => e.from) ? ", with experts of the mods that joined" : ""})\n${list(xs)}` : "";
 };
 export const lookAsThey = ({ experts }) => (experts.length ? `\n\nLook as people from these fields would, by their words and in their sources too: ${experts.map((e) => `${e.field} (${e.eyes})`).join("; ")}.` : "");
 

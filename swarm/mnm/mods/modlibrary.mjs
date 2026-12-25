@@ -69,7 +69,7 @@ export async function library({ fresh = false } = {}) {
   const mods = Object.keys(now?.mods ?? {}).sort().flatMap((id) => {
     try {
       const { mod, hash } = open(id, now);
-      return [{ id, name: mod.name, about: mod.about, version: mod.version, runs: runsOf(mod), hash, panel: !!mod.panel, skill: !!mod.skill, ...(mod.needs && { needs: needsOf(mod) }), have: have(id, hash, all) }];
+      return [{ id, name: mod.name, about: mod.about, version: mod.version, runs: runsOf(mod), hash, panel: !!mod.panel, skill: !!mod.skill, ...(mod.team && { team: true }), ...(mod.needs && { needs: needsOf(mod) }), have: have(id, hash, all) }];
     } catch { return []; }
   });
   return { mods, at: now?.at ?? null, ...(wrong && { why: now ? "The library can't be reached right now, so this is the copy from last time." : `The library can't be reached. ${wrong}` }) };
@@ -111,8 +111,8 @@ export async function askFor(what, id, { why, run } = {}) {
   return offerFrom(m.dir, { from: libraryRepo(), commit: now.commit }, { again: true, why, run });
 }
 
-/** What the copy has that the user doesn't, without asking the network: [{ id, about }]. */
+/** What the copy has that the user doesn't, without asking the network: [{ id, name, about, signs }]. */
 export function shelf() {
   const now = copyNow(), all = records();
-  return Object.keys(now?.mods ?? {}).sort().flatMap((id) => { try { return all[id] ? [] : [{ id, about: open(id, now).mod.about }]; } catch { return []; } });
+  return Object.keys(now?.mods ?? {}).sort().flatMap((id) => { try { if (all[id]) return []; const { name, about, team } = open(id, now).mod; return [{ id, name, about, signs: team?.signs ?? [] }]; } catch { return []; } });
 }

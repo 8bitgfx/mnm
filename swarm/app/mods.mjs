@@ -9,6 +9,8 @@ import { askFor, get, library } from "../mnm/mods/modlibrary.mjs";
 import { keysFor, lacks, needLines } from "../mnm/mods/needs.mjs";
 import * as S from "../mnm/mods/store.mjs";
 import { act, check as lookNow, going, WATCH_LIMIT } from "../mnm/mods/modwatch.mjs";
+import { GENERIC } from "../mnm/mods/join.mjs";
+import { checkOnce } from "../mnm/mods/teamcheck.mjs";
 import { brief, condition } from "../mnm/mods/until.mjs";
 import { use } from "../mnm/mods/uses.mjs";
 
@@ -39,7 +41,7 @@ A mod is a folder with a mod.json:
   "needs": [{ "key": "HF_TOKEN", "why": "Reads your private models", "url": "https://huggingface.co/settings/tokens" },
             { "cli": "colab", "why": "Asks Colab what is on", "install": "uv tool install google-colab-cli", "optional": true }] }
 
-id: small letters, digits, "-". Take at least one of watch, panel, skill, actions; leave out the rest.
+id: small letters, digits, "-". Take at least one of watch, panel, skill, actions, team; leave out the rest.
 
 watch     Runs in the mod's folder every so many seconds (15 or more), at most ${WATCH_LIMIT / 1000} s.
 actions   Buttons in the panel, at most 2 minutes. confirm: what the user is asked first.
@@ -61,12 +63,27 @@ panel     One HTML file with its scripts and styles in it, at most 2 MB. It is s
   Look fine in dark and light, on a transparent ground, from 300 px wide.
 skill     A folder with a SKILL.md (--- name: and description: ---). The user's agents get it as mnm-mod-<id> while the mod is on.
 
+team      A professional pack: what the mod brings to MnM's team when a job is about its field.
+  "team": {
+    "signs": ["backtest", "sharpe ratio", "walk-forward"],
+    "experts": [{ "field": "market risk", "eyes": "What they check that others forget, at most 240 characters" }],
+    "rules": "team/rules.md",
+    "checks": [{ "id": "honest-backtest", "why": "One line", "run": "node team/check.mjs" }] }
+  signs: 3 to 40 words or phrases in small letters. One of them in the goal, as whole words, and the mod joins: so none that other work uses too, such as "data" or "test".
+    "option" doesn't match "options": name both. At most 3 mods join a run, those with the most signs first. Beside the signs take at least one of the rest.
+  experts: at most 3, who work and check beside those MnM picks itself.
+  rules: a markdown file, at most 3 KB, for the Lead, the builders and the Checker: which tool to use when, and what counts as proof. They also get the path of the skill's folder.
+  checks: at most 3. When something is built, each runs in the mod's folder after every part and on the finished work, at most 60 s. MNM_PROJECT is the folder to check, which is a builder's copy
+    and not always the project itself. No keys. It ends with the same line of JSON: bad blocks the work, and its text (200 characters) says what to fix. ok or warn lets it pass, also when nothing of the field is there.
+    A crash, a timeout or anything else counts as a broken check: it blocks nothing, and the result says that it could not run. Only read there. Line ends can differ between copies (git), so hash text without \\r.
+  A run keeps the version it began with. Turning the mod off ends its checks. For one run without any: --off packs.
+
 Rules: every path stays inside the folder. No links. At most 200 files and 20 MB. Use what is on the computer already (Node 22 is), and bring no node_modules.
 Keys never go in a mod's files. Say in "about" what it does; the user reads that and every command before they install it.
 
 How to make one that isn't in the library:
 1. ${MNM} mods new <folder> --name "<name>"     a working one to change
-2. ${MNM} mods check <folder>                   says what is wrong, and runs the watch once
+2. ${MNM} mods check <folder>                   says what is wrong, and runs the watch and each check of the team once
 3. ${MNM} mods add <folder>                     offers it. The user installs it with one click in the MnM panel, under ⋯ > Mods
 After a change raise the version and add it again: the old one goes on until the user takes the new one.
 To share mods: a git repo with a folder for each, at most 3 deep. mods add <git link> <id> takes one of them. Into the library it only goes when its owner merges it.`;
@@ -87,12 +104,28 @@ function make([folder, ...more], name) {
   console.log(`MOD MADE in ${to}. It works, and shows the free disk space: change it to what you need.\nHow it all works: ${MNM} mods help\nThen: ${MNM} mods check "${to}"`);
 }
 
+/** The team part: what it brings, and each check once on an empty folder, where it has nothing to find fault with. */
+async function checkTeam({ id, team }, dir, scratchDir) {
+  console.log(`Joins a run about: ${team.signs.join(", ")}\nBrings: ${[...team.experts.map((e) => `the expert ${e.field}`), team.rules && `the rules in ${team.rules}`, ...team.checks.map((c) => `the check ${c.id} (${c.why})`)].filter(Boolean).join(", ")}`);
+  const wide = team.signs.filter((s) => GENERIC.has(s));
+  if (wide.length) { console.log(`TOO WIDE: ${wide.join(", ")}. Nearly every job says that, so it would join them all. Take words only this field uses.`); process.exitCode = 1; }
+  for (const c of team.checks) {
+    const project = path.join(scratchDir, "project");
+    fs.mkdirSync(project, { recursive: true });
+    const said = await checkOnce(c, { id, dir, data: path.join(scratchDir, "data"), project });
+    const why = said.broken ? "BROKEN" : said.level === "bad" ? "WRONG: it said bad" : `said ${said.level}`;
+    console.log(`Its check ${c.id}, on an empty project, ${why}: ${said.text}${said.level === "bad" ? "\nWhere there is nothing of its field it must say ok, or it blocks all other work." : ""}`);
+    if (said.broken || said.level === "bad") process.exitCode = 1;
+  }
+}
+
 /** Runs the watch as the panel would, with a data folder that is thrown away. */
 async function check([folder, ...more]) {
   if (!folder || more.length) throw new Error(`${MNM} mods check <folder>`);
   const dir = path.resolve(folder), { mod, files } = readMod(dir, { git: true });
   console.log(`MOD FINE: ${mod.name} (${mod.id}) ${mod.version}, ${files.length} files.${runsOf(mod).length ? `\nIt would run:\n${runsOf(mod).map((r) => `  ${r}`).join("\n")}` : " It runs no commands."}`);
   for (const l of needLines(mod)) console.log(l);
+  if (mod.team) { const { dir: temp, done } = scratch("mnm-mod-team-"); try { await checkTeam(mod, dir, temp); } finally { await halt(mod.id); try { done(); } catch {} } }
   if (!mod.watch) return;
   if (lacks(mod)) return console.log("Its watch didn't run, because of what is missing.");
   const { dir: data, done } = scratch("mnm-mod-data-");

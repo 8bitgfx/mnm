@@ -163,6 +163,8 @@ export interface GateResult {
   readonly ok: boolean;
   /** Failed before this work too, so it isn't blamed on it. */
   readonly known?: boolean;
+  /** A check of a mod that could not run: no pass, and nobody's fault. */
+  readonly broken?: boolean;
   /** Passed earlier on exactly the same files, so it didn't run again. */
   readonly cached?: boolean;
   readonly cmd?: string;
@@ -601,6 +603,8 @@ export interface Mod {
   readonly runs: ReadonlyArray<string>;
   readonly panel: boolean;
   readonly skill: boolean;
+  /** It joins runs about its field. */
+  readonly team?: boolean;
   readonly actions: ReadonlyArray<{ readonly id: string; readonly label: string; readonly confirm: string }>;
   readonly needs: ReadonlyArray<ModNeed>;
   readonly status: ModStatus | null;
@@ -652,6 +656,8 @@ export interface LibraryMod {
   readonly hash: string;
   readonly panel: boolean;
   readonly skill: boolean;
+  /** It joins runs about its field. */
+  readonly team?: boolean;
   readonly have: "no" | "yes" | "older" | "other";
 }
 export interface ModShelf {

@@ -1202,6 +1202,11 @@ describe("checks and failures in plain words", () => {
     assert.deepEqual(r("the plan doesn't wait for the checks"), ["The plan doesn't wait for the checks", ""]);
   });
 
+  it("says that a mod's check could not run, and takes it neither for a pass nor for an old failure", () => {
+    const p = proofOf([gate(0, true, [{ name: "test", ok: true }, { name: "quant: honest", ok: false, known: true, broken: true, said: "It printed nothing" }])]);
+    assert.deepEqual(p.checks.map((c) => [c.outcome, headlineOf(c)]), [["passed", "All pass"], ["broken", "Could not run"]]);
+    assert.match(p.summary, /Not all of these could: other checks/);
+  });
   it("groups the checks by kind, with the latest result on the whole work and every round", () => {
     const p = proofOf(events);
     assert.deepEqual(p.checks.map((c) => [c.kind, c.outcome, c.rounds.join(" ")]), [["tests", "passed", "failed passed"], ["hidden", "passed", "failed passed"], ["lint", "passed", "known passed"]]);

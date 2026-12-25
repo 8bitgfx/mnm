@@ -43,6 +43,30 @@ function needs(all) {
   });
 }
 
+const some = (value, name, most) => (value === undefined ? [] : Array.isArray(value) && value.length <= most ? value : refuse(`mod.json: ${name} must be a list of at most ${most}`));
+const RULES = 3 * 1024;
+/** What it brings to MnM's team on a job of its field: { signs, experts, rules?, checks }. */
+function team(t, dir, files) {
+  if (!isObject(t)) refuse('mod.json: team must be { "signs", "experts", "rules", "checks" }');
+  const signs = [...new Set(some(t.signs, "team.signs", 40).map((s) => line(s, "each of team.signs", 60)))];
+  if (signs.length < 3) refuse("mod.json: team.signs must be 3 to 40 words or phrases");
+  const odd = signs.find((s) => s !== s.toLowerCase() || s.length < 2 || !/\p{L}/u.test(s));
+  if (odd) refuse(`mod.json: each of team.signs must be a word or phrase in small letters, and "${odd}" isn't`);
+  const experts = some(t.experts, "team.experts", 3).map((e) => ({ field: line(e?.field, "the field of an expert", 60), eyes: line(e?.eyes, "the eyes of an expert", 240) })), checks = [];
+  for (const c of some(t.checks, "team.checks", 3)) {
+    if (!isObject(c) || typeof c.id !== "string" || !ID.test(c.id) || checks.some((b) => b.id === c.id)) refuse("mod.json: each of team.checks needs an id of its own, in small letters");
+    checks.push({ id: c.id, why: line(c.why, "the why of a check", 200), run: command(c.run, "the run of a check") });
+  }
+  const rules = t.rules === undefined ? undefined : inside(t.rules, "team.rules");
+  if (rules !== undefined) {
+    if (!/\.md$/i.test(rules) || !files.includes(rules)) refuse(`mod.json: team.rules must be an .md file in the mod, and ${rules} isn't one`);
+    if (fs.statSync(path.join(dir, rules)).size > RULES) refuse("The file of team.rules can be 3 KB");
+    if (!readText(path.join(dir, rules)).trim()) refuse("The file of team.rules is empty");
+  }
+  if (!experts.length && !checks.length && !rules) refuse("mod.json: team needs experts, rules or checks beside its signs");
+  return { signs, experts, ...(rules && { rules }), checks };
+}
+
 /** What a mod.json says, checked against the `files` that are there. Throws with one plain sentence. */
 export function check(json, dir, files) {
   if (!isObject(json)) refuse("mod.json must be a JSON object");
@@ -72,7 +96,8 @@ export function check(json, dir, files) {
       mod.actions.push({ id: a.id, label: line(a.label, "an action's label", 40), run: command(a.run, "an action's run"), ...(a.confirm !== undefined && { confirm: line(a.confirm, "an action's confirm", 200) }) });
     }
   }
-  if (!mod.watch && !mod.panel && !mod.skill && !mod.actions.length) refuse("mod.json: a mod needs at least one of watch, panel, skill or actions");
+  if (json.team !== undefined) mod.team = team(json.team, dir, files);
+  if (!mod.watch && !mod.panel && !mod.skill && !mod.actions.length && !mod.team) refuse("mod.json: a mod needs at least one of watch, panel, skill, actions or team");
   return mod;
 }
 
@@ -86,4 +111,4 @@ export function readMod(dir, o) {
 }
 
 /** Every command it would ever run. */
-export const runsOf = (mod) => [...(mod.watch ? [mod.watch.run] : []), ...mod.actions.map((a) => a.run)];
+export const runsOf = (mod) => [...(mod.watch ? [mod.watch.run] : []), ...mod.actions.map((a) => a.run), ...(mod.team?.checks ?? []).map((c) => c.run)];

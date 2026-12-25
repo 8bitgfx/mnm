@@ -162,7 +162,7 @@ mnm swarm build "<goal>" --models claude-opus-5-5,*deepseek* --off questions,deb
 
 `--user-away` is for when nobody is there to answer: questions are written down instead of waited for, the team says what it assumed, and the outcome lists them.
 
-`--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `pushes` (the questions that push), `wildcard` (alias `bold`), `tests` (hidden tests), `pulse` (the message to an agent that gets nowhere), `score` (beating a number; it has no switch in Settings, since it only runs when the goal is a number), `review`, `free` (free models) and `report` (Show & Tell).
+`--models` is the only list a run may use, for every role. `--without a,b` leaves models out. `--off` takes `questions`, `debate`, `pushes` (the questions that push), `wildcard` (alias `bold`), `packs` (installed [mods](MODS.md) that join a job about their field), `tests` (hidden tests), `pulse` (the message to an agent that gets nowhere), `score` (beating a number; it has no switch in Settings, since it only runs when the goal is a number), `review`, `free` (free models) and `report` (Show & Tell).
 
 Who checks the work is a choice of its own: Settings, Models per role, **Checker** (`roles.reviewer`). It follows Council until you change it. Code always takes one from another company than the Lead when one can be had, even when that one is shorter of quota; when none can, the result says so. **Strong workers** (`roles.manager`) do the harder tasks and the repairs, and the Questioner is one of them.
 

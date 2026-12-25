@@ -42,6 +42,7 @@ export function tidyMods(raw: unknown): Mod[] {
       runs: texts(m.runs),
       panel: m.panel === true,
       skill: m.skill === true,
+      ...(m.team === true && { team: true }),
       actions: bags(m.actions).flatMap((a) => (str(a.id) ? [{ id: str(a.id), label: trimmed(a.label) || str(a.id), confirm: trimmed(a.confirm) }] : [])),
       needs: needsIn(m.needs),
       status: statusOf(m.status),
@@ -59,7 +60,7 @@ export function tidyLibrary(raw: unknown): ModShelf {
     why: trimmed(all?.why),
     mods: bags(all?.mods).flatMap((m) => {
       const id = str(m.id), have = m.have === "yes" || m.have === "older" || m.have === "other" ? m.have : "no";
-      return id ? [{ id, name: trimmed(m.name) || id, about: trimmed(m.about), version: str(m.version), runs: texts(m.runs), needs: needsIn(m.needs), hash: str(m.hash), panel: m.panel === true, skill: m.skill === true, have }] : [];
+      return id ? [{ id, name: trimmed(m.name) || id, about: trimmed(m.about), version: str(m.version), runs: texts(m.runs), needs: needsIn(m.needs), hash: str(m.hash), panel: m.panel === true, skill: m.skill === true, ...(m.team === true && { team: true }), have }] : [];
     }),
   };
 }

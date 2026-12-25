@@ -3,8 +3,8 @@ import { listed, readable, type Readable } from "./testnames";
 import type { GateResult, SwarmEvent } from "./types";
 
 export type Kind = "tests" | "hidden" | "lint" | "types" | "build" | "claims" | "setup" | "other";
-/** `known`: it failed before this work began too, so it isn't counted against it. */
-export type Outcome = "passed" | "failed" | "known";
+/** `known`: it failed before this work began too, so it isn't counted against it. `broken`: a check of a mod that could not run, so it says nothing. */
+export type Outcome = "passed" | "failed" | "known" | "broken";
 
 export const KINDS: Readonly<Record<Kind, { title: string; about: string; unit: string }>> = {
   tests: { title: "Tests", about: "The project's own tests: small programs that check the code does what it should.", unit: "tests" },
@@ -18,7 +18,7 @@ export const KINDS: Readonly<Record<Kind, { title: string; about: string; unit: 
   build: { title: "Build", about: "Puts the project together the way it ships, to see that it still does.", unit: "problems" },
   claims: { title: "Claims", about: "Each claim the answer stands on, checked by running a small program.", unit: "claims" },
   setup: { title: "Setup", about: "Installs what the project needs before anything else can run.", unit: "problems" },
-  other: { title: "Other checks", about: "A check of the project's own.", unit: "problems" },
+  other: { title: "Other checks", about: "A check of the project's own, or one that a mod brought for this field.", unit: "problems" },
 };
 const ORDER: ReadonlyArray<Kind> = ["tests", "hidden", "claims", "lint", "types", "build", "setup", "other"];
 const KIND_OF: Record<string, Kind> = { test: "tests", tests: "tests", "harsh tests": "hidden", lint: "lint", types: "types", build: "build", install: "setup" };
@@ -68,7 +68,7 @@ export interface Proof {
 }
 
 const outcomeOf = (rs: ReadonlyArray<GateResult>): Outcome =>
-  rs.some((r) => !r.ok && !r.known) ? "failed" : rs.some((r) => !r.ok) ? "known" : "passed";
+  rs.some((r) => !r.ok && !r.known) ? "failed" : rs.some((r) => !r.ok && !r.broken) ? "known" : rs.some((r) => !r.ok) ? "broken" : "passed";
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 function countsOf(rs: ReadonlyArray<GateResult>) {
   const all = rs.map((r) => ({ passed: num(r.counts?.passed), failed: num(r.counts?.failed) }));
@@ -85,6 +85,7 @@ export function headlineOf(c: Check): string {
     return held === c.items.length ? (held === 1 ? "The claim held" : `All ${held} claims held`) : `${held} of ${c.items.length} claims held`;
   }
   if (c.outcome === "known") return "Failed before this work too";
+  if (c.outcome === "broken") return "Could not run";
   const n = c.counts;
   if (n && n.passed + n.failed > 0 && (c.kind === "tests" || c.kind === "hidden"))
     return n.failed && c.outcome === "failed" ? `${n.passed} of ${n.passed + n.failed} ${unit} pass` : `All ${n.passed} ${unit} pass`;
@@ -99,7 +100,7 @@ export function headlineOf(c: Check): string {
 export function ranLine(c: Check): string {
   const n = c.counts, again = c.ran.length > 0 && c.ran.every((r) => r.again);
   const what = c.kind === "hidden" ? "the hidden tests" : c.kind === "tests" ? "the project's tests" : c.kind === "claims" ? "a test for each claim" : `the ${KINDS[c.kind].title.toLowerCase()} check`;
-  const counted = n && (c.kind === "tests" || c.kind === "hidden") ? `: ${n.passed} passed, ${n.failed} failed` : c.outcome === "passed" ? ": it passed" : c.outcome === "known" ? ": it failed, as it did before this work" : ": it failed";
+  const counted = n && (c.kind === "tests" || c.kind === "hidden") ? `: ${n.passed} passed, ${n.failed} failed` : c.outcome === "passed" ? ": it passed" : c.outcome === "known" ? ": it failed, as it did before this work" : c.outcome === "broken" ? ": it could not run, so it says nothing about the work" : ": it failed";
   return `${again ? "Passed on the very same files in the round before, so it didn't run again. " : ""}Ran ${what}${c.ran.length > 1 ? ` (${c.ran.length} commands)` : ""}${counted}.`;
 }
 
@@ -141,9 +142,10 @@ export function proofOf(events: ReadonlyArray<SwarmEvent>): Proof {
 
 function summaryOf(checks: ReadonlyArray<Check>, rounds: number): string {
   if (!checks.length) return "Nothing was checked on the whole work yet.";
-  const bad = checks.filter((c) => c.outcome === "failed"), old = checks.filter((c) => c.outcome === "known");
+  const bad = checks.filter((c) => c.outcome === "failed"), old = checks.filter((c) => c.outcome === "known"), mute = checks.filter((c) => c.outcome === "broken");
   const took = rounds > 1 ? ` It took ${rounds} rounds: in between, the team fixed what had failed.` : "";
   if (bad.length) return `${bad.length} of ${checks.length} kinds of check still fail at the end: ${listed(bad.map((c) => c.title.toLowerCase()))}.`;
   if (old.length) return `Everything passed, apart from ${listed(old.map((c) => c.title.toLowerCase()))}, which failed before this work began too.${took}`;
+  if (mute.length) return `Everything that could run passed. Not all of these could: ${listed(mute.map((c) => c.title.toLowerCase()))}.${took}`;
   return `Everything passed on the finished work.${took}`;
 }

@@ -77,9 +77,9 @@ async function models(args = []) {
 /** What --off can turn off, and the setting behind each. */
 const PARTS = {
   questions: { ask: false }, debate: { council: { debate: false } }, pushes: { pushes: [] }, wildcard: { wildcard: false }, pulse: { pulse: false }, tests: { harshTests: false },
-  review: { review: false }, score: { improve: false }, free: { freeModels: false }, report: { showAndTell: false },
+  review: { review: false }, score: { improve: false }, packs: { packs: false }, free: { freeModels: false }, report: { showAndTell: false },
 };
-const ALIAS = { bold: "wildcard" };
+const ALIAS = { bold: "wildcard", mods: "packs" };
 /** Takes `--name value` out of the arguments. Null when it isn't there. */
 function take(args, name) {
   const i = args.indexOf(name);

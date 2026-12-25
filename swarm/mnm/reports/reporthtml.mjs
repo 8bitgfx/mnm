@@ -161,7 +161,7 @@ function renderTimeline(events) {
         body: [e.why ? `Why this model: ${e.why}` : "", e.text ? String(e.text).slice(0, 1200) : ""].filter(Boolean).join("\n\n"),
       });
     } else if (e.type === "gate") {
-      const lines = arr(e.results).map((r) => `${r.ok ? "PASS" : r.known ? "KNOWN" : "FAIL"} ${r.name}${r.reused ? " (reused)" : ""}${r.flaky?.length ? ` [flaky: ${r.flaky.join(", ")}]` : ""}`);
+      const lines = arr(e.results).map((r) => `${r.ok ? "PASS" : r.broken ? "COULD NOT RUN" : r.known ? "KNOWN" : "FAIL"} ${r.name}${r.reused ? " (reused)" : ""}${r.flaky?.length ? ` [flaky: ${r.flaky.join(", ")}]` : ""}`);
       cur.items.push({
         kind: "gate",
         who: `Checks: ${e.name || currentPhase}`,

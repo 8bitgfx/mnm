@@ -78,6 +78,7 @@ function checkCell(results, name) {
   const hits = results.filter((r) => r && r.name === name);
   if (!hits.length) return "not run";
   if (hits.some((r) => !r.ok && !r.known)) return "❌ failed";
+  if (hits.some((r) => r.broken)) return "⚠️ could not run";
   if (hits.some((r) => !r.ok && r.known)) return "⚠️ failed before this work too";
   return "✅ passed";
 }
@@ -438,7 +439,7 @@ function gateLines(gates, fallbackChecks) {
   for (const g of gates) {
     for (const r of arr(g.results)) {
       if (!r || typeof r !== "object") continue;
-      const status = r.ok ? "passed" : r.known ? "failed (known before this work)" : "failed";
+      const status = r.ok ? "passed" : r.broken ? `could not run, so it says nothing: ${r.said}` : r.known ? "failed (known before this work)" : "failed";
       const counts = r.counts && (typeof r.counts.passed === "number" || typeof r.counts.failed === "number")
         ? ` (${r.counts.passed ?? 0} passed, ${r.counts.failed ?? 0} failed)`
         : "";
