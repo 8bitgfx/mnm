@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import { Group } from "./Choices";
 import { tidyLibrary } from "./modlist";
-import { Brings, Commands, useChange, Wrong } from "./ModParts";
+import { Brings, Commands, Needs, useChange, Wrong } from "./ModParts";
 import { useInspectorUi } from "./store";
 import type { LibraryMod, Mod, ModShelf } from "./types";
 
@@ -92,6 +92,7 @@ function Entry({ mod, onStale }: { mod: LibraryMod; onStale: () => void }) {
         <div className="m-mod-inside">
           <p className="m-mod-label">{mod.runs.length ? "It runs on this computer" : "It runs no commands."}</p>
           {mod.runs.length ? <Commands runs={mod.runs} /> : null}
+          <Needs needs={mod.needs} />
           <Brings {...mod} />
           {mod.version ? <p className="m-sub">{`Version ${mod.version}`}</p> : null}
         </div>

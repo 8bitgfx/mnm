@@ -31,7 +31,7 @@ const click = (name, options, play) => test(name, { skip: browser() ? false : "n
   t.after(() => page.close());
   // The first-run screen shows while this computer has no runs, and each server can be a new address.
   if ((await (await localFetch(`${m.url}/api/setup`)).json()).fresh) await page.click("Skip");
-  await play(m, page, dir);
+  await play(m, page, dir, t);
   assert.deepEqual(page.errors, []);
 });
 /** The user's agent starts a job, as it does from the chat. */
@@ -352,17 +352,24 @@ click("an agent asks for a key in a popup, the user gives it once, and the panel
   assert.deepEqual(K.keys().map((k) => k.name), ["MY_SHOP_KEY"]);
 });
 
-click("an agent asks for a mod, one click installs it, and its screen shows on the main screen", {}, async (m, page) => {
+click("an agent asks for a mod, one click installs it, and its screen shows on the main screen", {}, async (m, page, dir0, t) => {
   const { offer, list } = await import("../mnm/mods/store.mjs"), { folder } = await import("./helpers.mjs");
   const dir = folder({
-    "mod.json": { id: "lamp", name: "Lamp", about: "Says whether the lamp is on.", version: "1.0.0", watch: { run: "node watch.mjs", every: 15 }, panel: "p.html" },
-    "watch.mjs": 'console.log(JSON.stringify({ level: "ok", text: "The lamp is on" }))', "p.html": "<p>hi</p>",
+    "mod.json": { id: "lamp", name: "Lamp", about: "Says whether the lamp is on.", version: "1.0.0", watch: { run: "node watch.mjs", every: 15 }, panel: "p.html", needs: [{ key: "LAMP_KEY", why: "Asks the lamp" }] },
+    "watch.mjs": 'console.log(JSON.stringify({ level: "ok", text: process.env.LAMP_KEY ? "The lamp is on" : "No key" }))', "p.html": "<p>hi</p>",
   });
+  // Its skill goes to the agents of whoever runs this, so they get a home of their own.
+  const { HOME, USERPROFILE } = process.env;
+  process.env.HOME = process.env.USERPROFILE = folder({ ".claude/settings.json": "{}" });
+  t.after(() => { for (const [k, v] of Object.entries({ HOME, USERPROFILE })) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
   const { watchMods } = await import("../mnm/mods/modwatch.mjs"), stop = watchMods({ every: 200 });
   await offer(dir, undefined, { why: "Lights the way" });
   await page.says("Install Lamp?");
-  for (const words of ["Lights the way", "Not from MnM's official library", "node watch.mjs"]) await page.says(words);
+  for (const words of ["Lights the way", "Not from MnM's official library", "node watch.mjs", "Your key LAMP_KEY"]) await page.says(words);
   await page.click("Install");
+  await page.says("Add LAMP_KEY?");
+  await page.type("LAMP_KEY", "lamp-key-1234");
+  await page.click("Save");
   await page.says("In use");
   await page.says("The lamp is on");
   assert.equal(list().find((x) => x.id === "lamp").state, "on");

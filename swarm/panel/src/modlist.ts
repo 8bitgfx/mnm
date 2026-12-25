@@ -1,6 +1,6 @@
 // Mods, without the drawing: what the server says about them, mended; which wait for the user; and the page a mod's own screen lives in.
 import { bag, bags, str, trimmed } from "./tidy";
-import type { Mod, ModShelf, ModStatus } from "./types";
+import type { Mod, ModNeed, ModShelf, ModStatus } from "./types";
 
 const texts = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && !!x.trim()) : []) as string[];
 
@@ -15,6 +15,15 @@ function statusOf(v: unknown): ModStatus | null {
     data: s.data ?? null,
   };
 }
+
+const https = (v: unknown) => (/^https:\/\//.test(str(v)) ? str(v) : "");
+const needsIn = (v: unknown): ModNeed[] =>
+  bags(v).flatMap((n) => {
+    const kind = n.kind === "key" || n.kind === "cli" || n.kind === "mcp" ? n.kind : null, name = str(n.name);
+    return kind && name ? [{ kind, name, why: trimmed(n.why), url: https(n.url), install: trimmed(n.install), optional: n.optional === true, have: n.have === true }] : [];
+  });
+/** What it can't do without and isn't there. */
+export const missing = (needs: ReadonlyArray<ModNeed>) => needs.filter((n) => !n.have && !n.optional);
 
 export function tidyMods(raw: unknown): Mod[] {
   return bags(bag(raw)?.mods).flatMap((m): Mod[] => {
@@ -34,11 +43,12 @@ export function tidyMods(raw: unknown): Mod[] {
       panel: m.panel === true,
       skill: m.skill === true,
       actions: bags(m.actions).flatMap((a) => (str(a.id) ? [{ id: str(a.id), label: trimmed(a.label) || str(a.id), confirm: trimmed(a.confirm) }] : [])),
+      needs: needsIn(m.needs),
       status: statusOf(m.status),
       ask: ask && trimmed(ask.why) ? { why: trimmed(ask.why), by: trimmed(ask.by) || "Your agent", at: str(ask.at) } : null,
       official: m.official === true,
       used: Object.fromEntries(Object.entries(bag(m.used) ?? {}).filter((x): x is [string, string] => typeof x[1] === "string")),
-      update: update ? { version: str(update.version), hash: str(update.hash), from: trimmed(update.from), runs: texts(update.runs) } : null,
+      update: update ? { version: str(update.version), hash: str(update.hash), from: trimmed(update.from), runs: texts(update.runs), needs: needsIn(update.needs) } : null,
     }];
   });
 }
@@ -49,7 +59,7 @@ export function tidyLibrary(raw: unknown): ModShelf {
     why: trimmed(all?.why),
     mods: bags(all?.mods).flatMap((m) => {
       const id = str(m.id), have = m.have === "yes" || m.have === "older" || m.have === "other" ? m.have : "no";
-      return id ? [{ id, name: trimmed(m.name) || id, about: trimmed(m.about), version: str(m.version), runs: texts(m.runs), hash: str(m.hash), panel: m.panel === true, skill: m.skill === true, have }] : [];
+      return id ? [{ id, name: trimmed(m.name) || id, about: trimmed(m.about), version: str(m.version), runs: texts(m.runs), needs: needsIn(m.needs), hash: str(m.hash), panel: m.panel === true, skill: m.skill === true, have }] : [];
     }),
   };
 }

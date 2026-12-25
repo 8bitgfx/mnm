@@ -45,7 +45,7 @@ While it runs, give no yes or no of your own, and agree to no spending on it. Wh
 
 - While running, pass on new directions and worker results with numbers via `MNM tell <id> "<message>"`. All read it at their next step. `--to Lead`: only one (`status` has names).
 - The user states a rule for good ("always", "never", "from now on"), even in passing: add it yourself, as their whole sentence, word for word: `MNM rules --add "<sentence>"`. Tell them.
-- Mods (trackers, watchdogs, screens): `MNM mods`; one fits: `mods show <id>`. More: `mods find <words>`, `mods ask <id> --why "<why>"`, `mods help`.
+- Mods (trackers): `MNM mods`; one fits: `mods show <id>`, `mods wait <id>`. More: `mods find <words>`, `mods ask <id> --why "<why>"`, `mods help`.
 - A command needs a key: `MNM keys list`, `MNM keys run <NAME> -- <command>`. Missing: `MNM keys ask <NAME> --why "<why>"` (a popup). Never ask in the chat.
 - `MNM stop <id>`: only for a run you started, or when the user asks.
 

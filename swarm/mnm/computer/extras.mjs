@@ -6,8 +6,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { home } from "../basics/config.mjs";
+import { mcps } from "../contact/mcps.mjs";
 import { onPath } from "../models/direct.mjs";
-import { readJson, readText } from "../basics/files.mjs";
+import { readText } from "../basics/files.mjs";
 
 export const WORKMAXXING_REPO = "git+https://github.com/8bitgfx/Workmaxxing.git";
 export const FASTSH_VERSION = "v2.0.0";
@@ -53,22 +54,7 @@ const readJsonOrEmpty = (file) => {
   return raw ? JSON.parse(raw) : {};
 };
 
-const hasFastshMcp = (userHome = os.homedir()) => {
-  const claude = readJson(path.join(userHome, ".claude.json"))?.mcpServers?.fastsh;
-  const codex = /\[mcp_servers\.fastsh\]/.test(readText(path.join(userHome, ".codex", "config.toml")));
-  const opencode = readJson(path.join(userHome, ".config", "opencode", "opencode.json"))?.mcp?.fastsh;
-  const gemini = readJson(path.join(userHome, ".gemini", "settings.json"))?.mcpServers?.fastsh;
-  const antigravity = readJson(path.join(userHome, ".gemini", "config", "mcp_config.json"))?.mcpServers?.fastsh;
-  const cursor = readJson(path.join(userHome, ".cursor", "mcp.json"))?.mcpServers?.fastsh;
-  return {
-    claude: Boolean(claude),
-    codex,
-    opencode: Boolean(opencode),
-    gemini: Boolean(gemini),
-    antigravity: Boolean(antigravity),
-    cursor: Boolean(cursor),
-  };
-};
+const hasFastshMcp = (userHome) => Object.fromEntries(Object.entries(mcps(userHome)).map(([agent, names]) => [agent, names.includes("fastsh")]));
 
 /** Checks installed status of Workmaxxing and fastsh without network or side effects (for `doctor`). */
 export function checkExtras({ env = process.env, platform = process.platform, userHome = os.homedir() } = {}) {

@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseJson, readText } from "../basics/files.mjs";
+import { keyName } from "../basics/mykeys.mjs";
 import { filesOf, refuse } from "./tree.mjs";
 
 export const ID = /^[a-z0-9][a-z0-9-]{1,40}$/;
@@ -28,11 +29,25 @@ function inside(value, name) {
   return parts.join("/");
 }
 
+const KINDS = ["key", "cli", "mcp"];
+/** What it needs from the user or the computer: { kind, name, why, url?, install?, optional? } each. */
+function needs(all) {
+  if (!Array.isArray(all) || all.length > 6) refuse("mod.json: needs must be a list of at most 6");
+  return all.map((n) => {
+    const kinds = isObject(n) ? KINDS.filter((k) => n[k] !== undefined) : [], [kind] = kinds, name = n?.[kind];
+    if (kinds.length !== 1) refuse('mod.json: each of needs must have one of "key", "cli" or "mcp"');
+    if (kind === "key" ? !keyName(name) : typeof name !== "string" || !/^[A-Za-z0-9][\w.-]{0,59}$/.test(name)) refuse(`mod.json: needs.${kind} must be ${kind === "key" ? "the name of a key, such as HF_TOKEN" : "a plain name"}`);
+    if (n.url !== undefined && !/^https:\/\/[^\s"'`<>\\]+$/.test(n.url)) refuse("mod.json: the url of a need must be an https address");
+    if (n.optional !== undefined && typeof n.optional !== "boolean") refuse("mod.json: optional must be true or false");
+    return { kind, name, why: line(n.why, "the why of a need", 160), ...(n.url && { url: line(n.url, "the url of a need", 300) }), ...(n.install !== undefined && kind !== "key" && { install: line(n.install, "the install of a need", 300) }), ...(n.optional && { optional: true }) };
+  });
+}
+
 /** What a mod.json says, checked against the `files` that are there. Throws with one plain sentence. */
 export function check(json, dir, files) {
   if (!isObject(json)) refuse("mod.json must be a JSON object");
   if (typeof json.id !== "string" || !ID.test(json.id) || RESERVED.test(json.id)) refuse('mod.json: id must be 2 to 41 small letters, digits or "-", such as "colab-gpu"');
-  const mod = { id: json.id, name: line(json.name, "name", 60), about: line(json.about, "about", 200), version: line(json.version, "version", 40), actions: [] };
+  const mod = { id: json.id, name: line(json.name, "name", 60), about: line(json.about, "about", 200), version: line(json.version, "version", 40), actions: [], ...(json.needs !== undefined && { needs: needs(json.needs) }) };
   if (json.watch !== undefined) {
     if (!isObject(json.watch)) refuse('mod.json: watch must be { "run", "every" }');
     const every = json.watch.every ?? 300;

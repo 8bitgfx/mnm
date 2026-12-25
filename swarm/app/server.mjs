@@ -32,7 +32,7 @@ import { keep, OWN_WORDS, tell, waitingFor } from "../mnm/contact/talk.mjs";
 import * as Mods from "../mnm/mods/modwatch.mjs";
 import * as Keys from "../mnm/basics/mykeys.mjs";
 import { get as getMod, library as modLibrary } from "../mnm/mods/modlibrary.mjs";
-import { decline as declineMod, install as installMod, list as modList, offer as offerMod, remove as removeMod, turn as turnMod } from "../mnm/mods/store.mjs";
+import { decline as declineMod, install as installMod, list as modList, needKeys, offer as offerMod, remove as removeMod, turn as turnMod } from "../mnm/mods/store.mjs";
 import { readReport } from "../mnm/reports/showtell.mjs";
 import { spend } from "../mnm/reports/spend.mjs";
 import { resume, watchRuns } from "../mnm/contact/watch.mjs";
@@ -588,6 +588,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     "POST /api/mods/install": changeMod(({ id, hash = "" }) => installMod(id, hash)),
     "POST /api/mods/turn": changeMod(({ id, on }) => turnMod(id, on)),
     "POST /api/mods/no": changeMod(async ({ id }) => declineMod(id)),
+    "POST /api/mods/needs": changeMod(async ({ id }) => needKeys(id)),
     "POST /api/mods/remove": changeMod(({ id }) => removeMod(id)),
     "POST /api/mods/check": changeMod(async ({ id }) => {
       if (!modList().some((m) => m.id === id && m.state === "on")) fail(409, "This mod isn't on");

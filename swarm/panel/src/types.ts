@@ -573,6 +573,18 @@ export interface ModStatus {
   readonly at: string;
   readonly data: unknown;
 }
+/** What a mod needs: a key of the user, a command, or an MCP server of their agents. */
+export interface ModNeed {
+  readonly kind: "key" | "cli" | "mcp";
+  readonly name: string;
+  readonly why: string;
+  readonly url: string;
+  /** The command that brings it. The user runs it, or tells an agent to. */
+  readonly install: string;
+  readonly optional: boolean;
+  readonly have: boolean;
+}
+
 /** Something others made for MnM: a watchdog, a screen, a skill, buttons, or all of them (modlist.ts mends what the server says). */
 export interface Mod {
   readonly id: string;
@@ -590,6 +602,7 @@ export interface Mod {
   readonly panel: boolean;
   readonly skill: boolean;
   readonly actions: ReadonlyArray<{ readonly id: string; readonly label: string; readonly confirm: string }>;
+  readonly needs: ReadonlyArray<ModNeed>;
   readonly status: ModStatus | null;
   /** An agent asks the user for it. */
   readonly ask: { readonly why: string; readonly by: string; readonly at: string } | null;
@@ -598,7 +611,7 @@ export interface Mod {
   /** When each run used it last; "chat" is an agent outside of a run. */
   readonly used: Readonly<Record<string, string>>;
   /** A newer one waits, and the old one goes on meanwhile. */
-  readonly update: { readonly version: string; readonly hash: string; readonly from: string; readonly runs: ReadonlyArray<string> } | null;
+  readonly update: { readonly version: string; readonly hash: string; readonly from: string; readonly runs: ReadonlyArray<string>; readonly needs: ReadonlyArray<ModNeed> } | null;
 }
 
 /** A mod in the library, and whether the user has it: `older` is an older version, `other` one from somewhere else with the same id. */
@@ -634,6 +647,7 @@ export interface LibraryMod {
   readonly name: string;
   readonly about: string;
   readonly version: string;
+  readonly needs: ReadonlyArray<ModNeed>;
   readonly runs: ReadonlyArray<string>;
   readonly hash: string;
   readonly panel: boolean;

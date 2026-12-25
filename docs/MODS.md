@@ -8,7 +8,9 @@ A mod adds something to MnM on your computer: a watchdog, a tracker, a screen, a
 
 **An agent asks for one:** when a mod would help, your agent or MnM's team can ask. A popup says what for, where it comes from and what it would run, with **Install** and **No**.
 
-**While it is used,** a mod's screen is on MnM's main screen, beside the job, under "In use". The agents read the same numbers.
+**Some need more:** a key of yours, a command or an MCP server, such as your RunPod key or the `colab` command. You see that before you install. A missing key is asked for right after, with a card in the corner, and saved once. For a command or server the mod says how to get it.
+
+**While it is used,** a mod's screen is on MnM's main screen, beside the job, under "In use". The agents read the same numbers, press the buttons that need no yes, and can wait for something: "tell me when the training stops".
 
 **A new one:** ask your agent: "Make a mod for MnM that shows ...". It reads `swarm mods help`, looks in the library first, and else builds the mod and offers it. Under **⋯ > Mods** look at what it would run, and click **Install**.
 
@@ -22,6 +24,7 @@ What MnM does:
 - The library is the one exception. What is on `main` of [mnm-mods](https://github.com/8bitgfx/mnm-mods) counts as read and approved, so an agent can install it for you without asking. Whoever merges there decides that. It never replaces a mod you have from somewhere else, or one you turned off, without your click.
 - If its files change later, it stops and asks you again. An update waits too; the version you have goes on until then.
 - Its own screen is shut in: no network, no files, nothing of the panel.
+- Of your keys its commands are given only those it names, and none of them comes back in what it reports. That is no lock: a mod runs with your rights, so install only what you trust.
 - Its commands have a time limit.
 - Only you turn mods on and off or remove them, in the panel or in a terminal of your own. That keeps an agent from doing it by mistake. A program that is out to harm you, and already runs with your rights, can get around it.
 
@@ -36,7 +39,8 @@ A mod is a folder with a `mod.json`:
   "watch": { "run": "node watch.mjs", "every": 300 },
   "panel": "panel.html",
   "skill": "skill",
-  "actions": [{ "id": "clean", "label": "Clean up", "run": "node clean.mjs", "confirm": "Delete the old files?" }] }
+  "actions": [{ "id": "clean", "label": "Clean up", "run": "node clean.mjs", "confirm": "Delete the old files?" }],
+  "needs": [{ "key": "HF_TOKEN", "why": "Reads your private models", "url": "https://huggingface.co/settings/tokens" }] }
 ```
 
 It needs at least one of `watch`, `panel`, `skill` and `actions`.
@@ -45,8 +49,9 @@ It needs at least one of `watch`, `panel`, `skill` and `actions`.
 | :--- | :--- |
 | `watch` | Runs every so many seconds, 15 or more. Its last line of output is `{"level":"ok","text":"212 GB free","data":{}}`; `level` is `ok`, `warn` or `bad`. When it turns bad or fine again, running MnM teams hear it |
 | `panel` | One HTML file, shown in the panel |
-| `skill` | A folder with a `SKILL.md`. Your agents have it as `mnm-mod-<id>` while the mod is on |
+| `skill` | A folder with a `SKILL.md`. Your agents have it as `mnm-mod-<id>` while the mod is on. Without one MnM writes a short one, so agents know of every mod |
 | `actions` | Buttons. `confirm` is asked first |
+| `needs` | What it can't do without: a `key` (the user is asked for it), a `cli` command or an `mcp` server, each with a `why`, and `url` or `install` for how to get it. Its commands wait until all is there, and get the keys in their environment. `"optional": true`: works without it too |
 
 ```
 mnm swarm mods library [--fresh]        what the library has
@@ -54,6 +59,7 @@ mnm swarm mods find <words>
 mnm swarm mods get <id>
 mnm swarm mods ask <id, or git link and id> --why "<what for>"    an agent asks you in a popup
 mnm swarm mods show <id>                what it sees, for an agent; its screen then shows beside the job
+mnm swarm mods wait <id> "<condition>"  ends when that is so, such as "gpus[0].mem<20": an agent hears it without looking again and again
 mnm swarm mods act <id> <action>        one of its buttons, unless it asks you first
 mnm swarm mods new <folder>             a working mod to start from
 mnm swarm mods check <folder>           what is wrong with it, and one run of its watch

@@ -4,6 +4,7 @@ import path from "node:path";
 import { home, LIBRARY, libraryRepo } from "../basics/config.mjs";
 import { readJson } from "../basics/files.mjs";
 import { ID, readMod, runsOf } from "./manifest.mjs";
+import { needsOf } from "./needs.mjs";
 import { cloned, modsIn } from "./source.mjs";
 import { install, list, offer, offerFrom, ready, records } from "./store.mjs";
 import { copy, gone, hashOf, refuse, same } from "./tree.mjs";
@@ -68,7 +69,7 @@ export async function library({ fresh = false } = {}) {
   const mods = Object.keys(now?.mods ?? {}).sort().flatMap((id) => {
     try {
       const { mod, hash } = open(id, now);
-      return [{ id, name: mod.name, about: mod.about, version: mod.version, runs: runsOf(mod), hash, panel: !!mod.panel, skill: !!mod.skill, have: have(id, hash, all) }];
+      return [{ id, name: mod.name, about: mod.about, version: mod.version, runs: runsOf(mod), hash, panel: !!mod.panel, skill: !!mod.skill, ...(mod.needs && { needs: needsOf(mod) }), have: have(id, hash, all) }];
     } catch { return []; }
   });
   return { mods, at: now?.at ?? null, ...(wrong && { why: now ? "The library can't be reached right now, so this is the copy from last time." : `The library can't be reached. ${wrong}` }) };

@@ -6,9 +6,9 @@ import { api } from "./api";
 import { Group, Toggle } from "./Choices";
 import { Fold } from "./Fold";
 import { refreshMods } from "./live";
-import { canCheck, needsYou, plainCommand, standOf } from "./modlist";
+import { canCheck, missing, needsYou, plainCommand, standOf } from "./modlist";
 import { ModLibrary } from "./ModLibrary";
-import { Brings, Commands, useChange, Vouched, Wrong } from "./ModParts";
+import { Brings, Commands, Needs, useChange, Vouched, Wrong } from "./ModParts";
 import { ModScreen } from "./ModScreen";
 import { when } from "./plain";
 import { Sheet } from "./Sheet";
@@ -35,6 +35,7 @@ function Offer({ mod }: { mod: Mod }) {
       <Vouched official={mod.official} />
       {hash ? <p className="m-mod-label">{runs.length ? "It will run on this computer" : "It runs no commands."}</p> : null}
       {runs.length ? <Commands runs={runs} /> : null}
+      <Needs needs={update?.needs ?? mod.needs} />
       <Brings {...mod} />
       <div className="m-stackv">
         {hash ? (
@@ -170,6 +171,7 @@ export function One({ mod, onClose }: { mod: Mod; onClose: () => void }) {
         {on && mod.status?.at ? <small>{`Checked ${when(mod.status.at)}`}</small> : null}
       </div>
       {needsYou(mod) ? <Offer mod={mod} /> : null}
+      {on && missing(mod.needs).length ? <Needs needs={missing(mod.needs)} onAdd={() => void change("needs", (b) => api.modNeeds(b, mod.id))} /> : null}
       {on && mod.panel ? (
         <div className="m-list m-mod-frame">
           <ModScreen key={mod.version} mod={mod} onAct={wants} />
@@ -208,6 +210,7 @@ export function One({ mod, onClose }: { mod: Mod; onClose: () => void }) {
             <p className="m-mod-from">{plainCommand(mod.from) || "Nobody said where it comes from."}</p>
             <p className="m-mod-label">{mod.runs.length ? "It runs" : "It runs no commands."}</p>
             {mod.runs.length ? <Commands runs={mod.runs} /> : null}
+            <Needs needs={mod.needs} />
             {mod.skill ? <p className="m-sub">It gives your agents a skill.</p> : null}
           </>
         )}

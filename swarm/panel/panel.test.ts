@@ -26,7 +26,7 @@ import { about, allows, CONTRIBUTE, LEVELS, PARTS, picksNote, providersInfo, SHO
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { doingNow } from "./src/Dial";
 import { shorten, tagOf } from "./src/Stage";
-import { canCheck, FIRST, heard, HIGHEST, inUse, LOWEST, modsWaiting, plainCommand, screenDoc, standOf, tidyLibrary, tidyMods } from "./src/modlist";
+import { canCheck, FIRST, heard, HIGHEST, inUse, LOWEST, missing, modsWaiting, plainCommand, screenDoc, standOf, tidyLibrary, tidyMods } from "./src/modlist";
 import { along, arrange, crewDrop, GAP, handOver, NAME_HIGH, onTable, SMALL, stretch, voice } from "./src/seats";
 import css from "./src/mnm.css?raw";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
@@ -1366,6 +1366,8 @@ describe("mods", () => {
   });
   it("counts what waits for the user: a new one and an update", () => {
     assert.equal(modsWaiting(null), 0);
+    const { needs } = of({ needs: [{ kind: "key", name: "A", url: "javascript:x", have: false }, { kind: "cli", name: "b", optional: true }, { kind: "odd", name: "c" }, { kind: "mcp", name: "d", have: true }, 3] });
+    assert.deepEqual([needs.map((n) => [n.name, n.url]), missing(needs).map((n) => n.name), of({}).needs], [[["A", ""], ["b", ""], ["d", ""]], ["A"], []]);
     assert.equal(modsWaiting(tidyMods({ mods: [{ id: "a" }, { id: "b", state: "on" }, { id: "c", state: "on", update: { version: "2", runs: [] } }, { id: "d", state: "off" }] })), 2);
   });
   it("knows which files the user was shown, of a new one and of an update", () => {

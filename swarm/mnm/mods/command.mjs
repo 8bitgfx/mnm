@@ -1,6 +1,7 @@
 // Runs one command of a mod in its folder, with a time limit, and reads the line of JSON it ends with.
 import fs from "node:fs";
 import { sh } from "../basics/shell.mjs";
+import { masked } from "../basics/mykeys.mjs";
 import { parseJson } from "../basics/files.mjs";
 import { endTree } from "../checks/underway.mjs";
 
@@ -25,17 +26,18 @@ export async function halt(id) {
 /** Ends every watch, for when the server stops. An action that the user clicked goes on. */
 export const haltWatches = () => { for (const all of going.values()) for (const g of all) if (g.watch && g.pid) { g.halted = true; endTree(g); } };
 
-/** Always a status. Null when `halt` ended it, because then nobody asked for that any more. */
-export async function command(run, { id, dir, data, runs = [], timeout, watch = false }) {
+/** Always a status. Null when `halt` ended it, because then nobody asked for that any more. `keys`: { NAME: value } for its environment; none of them comes back in what it says. */
+export async function command(run, { id, dir, data, runs = [], timeout, watch = false, keys = {} }) {
   fs.mkdirSync(data, { recursive: true });
   // No .pyc files: the mod's own folder has to stay as the user approved it.
-  const env = { MNM_MOD_DATA: data, MNM_RUNS: JSON.stringify(runs), PYTHONDONTWRITEBYTECODE: "1", PYTHONIOENCODING: "utf-8" };
+  const env = { ...keys, MNM_MOD_DATA: data, MNM_RUNS: JSON.stringify(runs), PYTHONDONTWRITEBYTECODE: "1", PYTHONIOENCODING: "utf-8" };
   const g = { watch, pid: null }, job = sh(run, dir, { timeout, env, apart: true, began: (pid) => { g.pid = pid; } });
   g.over = job.then(() => {}, () => {});
   const all = going.get(id) ?? going.set(id, new Set()).get(id);
   all.add(g);
   const r = await job.catch((e) => ({ ok: false, code: null, out: e.message, printed: "" }));
   all.delete(g);
+  for (const k of ["printed", "out"]) r[k] = masked(r[k], Object.values(keys));
   if (g.halted) return null;
   if (r.late) return { level: "bad", text: `It took longer than ${timeout / 1000} s, so it was ended` };
   const lines = (text) => text.split(/\r?\n/).filter((l) => l.trim()), last = lines(r.printed).at(-1), said = statusOf(parseJson(last ?? ""));

@@ -6,12 +6,14 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { mods as cli } from "../app/mods.mjs";
 import { startServer } from "../app/server.mjs";
+import * as K from "../mnm/basics/mykeys.mjs";
 import { LIBRARY } from "../mnm/basics/config.mjs";
 import { jsonLines } from "../mnm/basics/files.mjs";
 import { modsNow } from "../mnm/mods/brief.mjs";
 import { command } from "../mnm/mods/command.mjs";
 import { get as getMod, library } from "../mnm/mods/modlibrary.mjs";
 import { readMod } from "../mnm/mods/manifest.mjs";
+import { brief, condition } from "../mnm/mods/until.mjs";
 import { dropSkills } from "../mnm/mods/skills.mjs";
 import * as S from "../mnm/mods/store.mjs";
 import * as W from "../mnm/mods/modwatch.mjs";
@@ -293,4 +295,74 @@ test("an agent asks for a mod: it waits with the reason, the user's yes puts it 
     await S.remove("asked");
     assert.ok(!fs.existsSync(at("mods-used/asked.json")));
   } finally { process.exitCode = exit; }
+});
+
+test("a condition reads a field of the report; one that isn't there is never met", () => {
+  const report = { level: "ok", text: "fine", data: { hoursLeft: null, gpus: [{ free: 12.5, name: "A" }], jobs: [{ name: "x", state: "running" }, { name: "my refiner", state: "dead" }] } };
+  for (const [text, is] of [["level=ok", true], ["level != ok", false], ["gpus[0].free>=12", true], ["gpus.0.free<12", false], ["jobs[name=my refiner].state!=running", true], ["jobs[name=x].state!=running", false],
+    ["jobs[name=y].state!=running", null], ["gpus[1].free>1", null], ["hoursLeft<2", null], ["gpus!=1", null], ["constructor!=1", null]]) assert.equal(condition(text).holds(report), is, text);
+  for (const odd of ["", "level", "=ok", "gpus[0].free<much", "a b=c", "level="]) assert.throws(() => condition(odd), /no condition/, odd);
+  assert.equal(brief({ a: Array.from({ length: 50 }, (_, i) => i) }), '{"a":["45 older ones left out",45,46,47,48,49]}');
+});
+
+test("an agent waits for something a mod reports, and hears of a mod that brings no skill", async () => {
+  const said = [], { log } = console, exit = process.exitCode, id = "waited", state = folder({ "say.json": '{"level":"ok","text":"busy","data":{"job":"running"}}' });
+  const dir = good({ id, skill: undefined, watch: { run: "node watch.mjs", every: 15 }, actions: [{ id: "go", label: "Go", run: "node stop.mjs" }] }, { "watch.mjs": `import fs from "node:fs"; console.log(fs.readFileSync(${JSON.stringify(path.join(state, "say.json"))}, "utf8"));` });
+  const run = async (...args) => { said.length = 0; console.log = (l) => said.push(l); try { await cli(args, { byUser: () => false }); } finally { console.log = log; } return said.join("\n"); };
+  try {
+    await S.offer(dir);
+    await S.install(id);
+    const text = fs.readFileSync(path.join(user, ".claude/skills/mnm-mod-waited/SKILL.md"), "utf8");
+    assert.match(text, /^---\nname: mnm-mod-waited\ndescription: "Tester, a tool on this computer\. For a test/);
+    assert.match(text, /mods show waited[^]*mods wait waited[^]*mods act waited go/);
+
+    assert.match(await run("wait", id, "job!=running", "--for", "0"), /NOT YET[^]*"job":"running"/);
+    assert.match(await run("wait", id, "jop!=running", "--for", "0"), /has no jop/);
+    assert.equal(process.exitCode, 2);
+    await assert.rejects(run("wait", id, "nonsense"), /no condition/);
+    await assert.rejects(run("wait", "nobody"), /isn't on/);
+    said.length = 0;
+    console.log = (l) => said.push(l);
+    const both = [["wait", id, "job!=running", "--run", "r9"], ["wait", id]].map((args) => cli(args, { byUser: () => false }));
+    await until(() => Object.keys(S.list().find((m) => m.id === id).used ?? {}).includes("r9"));
+    fs.writeFileSync(path.join(state, "say.json"), '{"level":"bad","text":"it crashed","data":{"job":"dead"}}');
+    await W.check(id); // the server's own look
+    await Promise.all(both);
+    assert.match(said.join("\n"), /IT IS SO: job!=running\n[^]*bad: it crashed/);
+    assert.match(said.join("\n"), /IT IS SO: ok became bad/);
+  } finally { process.exitCode = exit; console.log = log; await S.remove(id); }
+  assert.ok(!fs.existsSync(path.join(user, ".claude/skills/mnm-mod-waited")));
+});
+
+test("a mod says what it needs: MnM asks for the key, waits with its commands, and gives them that key and no other", async () => {
+  const id = "needy", exit = process.exitCode, KEY = "onlyForThisTest42";
+  const needs = [{ key: "SHOP_KEY", why: "Reads the shop", url: "https://example.com/keys" }, { cli: "no-such-command-here", why: "Nicer", install: "npm i -g it", optional: true }, { mcp: "shop", why: "Tools for agents" }];
+  for (const [bad, why] of [[[{ key: "PATH", why: "x" }], /name of a key/], [[{ key: "MNM_X", why: "x" }], /name of a key/], [[{ cli: "a;b", why: "x" }], /plain name/], [[{ cli: "a", mcp: "b", why: "x" }], /one of/], [[{ cli: "a" }], /why/], [[{ key: "A_KEY", why: "x", url: "http://a.b" }], /https/], ["x", /list/]]) assert.throws(() => readMod(good({ needs: bad })), why);
+  const dir = good({ id, needs, skill: undefined }, { "watch.mjs": 'console.log(JSON.stringify({ level: "ok", text: `got ${process.env.SHOP_KEY}, ${process.env.OTHER_KEY}` }))' });
+  const row = () => S.list().find((m) => m.id === id);
+  K.keep({ name: "OTHER_KEY", value: "another-one-1" });
+  try {
+    await S.offer(dir);
+    assert.deepEqual(K.asks(), [], "nothing is asked before the user wants the mod");
+    await S.install(id);
+    assert.deepEqual(K.asks().map((a) => [a.name, a.why, a.by, a.url]), [["SHOP_KEY", "Reads the shop", "Tester", "https://example.com/keys"]]);
+    await W.check(id);
+    assert.deepEqual([row().status.level, row().status.text], ["warn", "It needs your key SHOP_KEY: add it under ⋯ > Keys"]);
+    assert.deepEqual(await W.act(id, "stop"), { ok: false, text: "It needs your key SHOP_KEY: add it under ⋯ > Keys" });
+    const stop = W.watchMods({ every: 50 });
+    try {
+      await new Promise((r) => setTimeout(r, 300));
+      K.keep({ name: "SHOP_KEY", value: KEY });
+      await until(() => row().status?.level === "ok");
+    } finally { stop(); }
+    assert.equal(row().status.text, "got [key], undefined");
+    assert.deepEqual(row().needs.map((n) => [n.kind, n.name, n.have]), [["key", "SHOP_KEY", true], ["cli", "no-such-command-here", false], ["mcp", "shop", false]]);
+    fs.writeFileSync(path.join(user, ".codex/config.toml"), '[mcp_servers.my-shop]\ncommand = "x"\n');
+    assert.equal(row().needs[2].have, true);
+    const text = fs.readFileSync(path.join(user, ".claude/skills/mnm-mod-needy/SKILL.md"), "utf8");
+    assert.match(text, /Needs the user's key SHOP_KEY \(Reads the shop\)\..*keys run SHOP_KEY -- <command>[^]*Better with the command no-such-command-here.*only with the user's yes: `npm i -g it`/);
+    K.forget("SHOP_KEY");
+    S.needKeys(id);
+    assert.equal(K.asks().length, 1);
+  } finally { process.exitCode = exit; K.drop("SHOP_KEY"); await S.remove(id); fs.rmSync(path.join(user, ".codex/config.toml"), { force: true }); }
 });

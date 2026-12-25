@@ -3,7 +3,8 @@ import { useState } from "react";
 
 import { whyNot } from "./failed";
 import { changeMods } from "./live";
-import { plainCommand } from "./modlist";
+import { missing, plainCommand } from "./modlist";
+import type { ModNeed } from "./types";
 import { intoView } from "./ui";
 
 /** One change at a time, and what went wrong with the last one. */
@@ -43,6 +44,49 @@ export function Commands({ runs }: { runs: ReadonlyArray<string> }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+const NEED = { key: "Your key", cli: "The command", mcp: "The MCP server" };
+
+/** Everything it needs, what for, whether it is there, and how to get what isn't. */
+export function Needs({ needs, onAdd }: { needs: ReadonlyArray<ModNeed>; onAdd?: (() => void) | undefined }) {
+  return needs.length ? (
+    <>
+      <p className="m-mod-label">It needs</p>
+      <ul className="m-mod-needs">
+        {needs.map((n) => (
+          <li key={`${n.kind} ${n.name}`}>
+            <p>
+              {NEED[n.kind]} <b>{n.name}</b> <span data-tone={n.have ? "ok" : n.optional ? "off" : "warn"}>{n.have ? "There" : n.optional ? "Optional" : "Missing"}</span>
+            </p>
+            {n.why ? <p className="m-sub">{n.why}</p> : null}
+            {!n.have && n.install ? <Commands runs={[n.install]} /> : null}
+            {!n.have && n.url ? (
+              <a href={n.url} target="_blank" rel="noreferrer">
+                {n.kind === "key" ? "Where to get it" : "How to install it"}
+              </a>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {onAdd && missing(needs).some((n) => n.kind === "key") ? (
+        <button type="button" className="m-small main" onClick={onAdd}>
+          Add the key
+        </button>
+      ) : null}
+    </>
+  ) : null;
+}
+
+/** The same in one line, for a small card: only what is missing. */
+export function Lacks({ needs }: { needs: ReadonlyArray<ModNeed> }) {
+  const none = missing(needs), keys = none.filter((n) => n.kind === "key").map((n) => n.name), rest = none.filter((n) => n.kind !== "key").map((n) => `${NEED[n.kind].toLowerCase()} ${n.name}`);
+  return (
+    <>
+      {keys.length ? <p className="m-asking-need">{`Needs your ${keys.join(" and ")}. You're asked for it next.`}</p> : null}
+      {rest.length ? <p className="m-asking-need">{`Needs ${rest.join(" and ")}, which you don't have yet.`}</p> : null}
+    </>
   );
 }
 

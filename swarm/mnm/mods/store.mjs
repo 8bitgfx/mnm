@@ -5,6 +5,7 @@ import { home, LIBRARY } from "../basics/config.mjs";
 import { readJson } from "../basics/files.mjs";
 import { halt, oneLine } from "./command.mjs";
 import { ID, readMod, runsOf } from "./manifest.mjs";
+import { askKeys, needsOf } from "./needs.mjs";
 import { dropSkills, putSkill } from "./skills.mjs";
 import { withSource } from "./source.mjs";
 import { dataDir, forgetStatus, lastStatus } from "./status.mjs";
@@ -52,8 +53,8 @@ export function list() {
     const note = offer ? readJson(waitNote(id)) : null, from = (r ?? note)?.from, used = usedIn(id), state = !r || changed ? "waiting" : r.on ? "on" : "off", status = state === "on" ? lastStatus(id) : null;
     return {
       id, name: now.mod?.name ?? id, about: now.mod?.about ?? `This can't be used: ${now.why}`, version: now.mod?.version ?? "", state, ...(changed && { changed }), ...(state === "waiting" && now.hash && { hash: now.hash }), ...(from && { from }),
-      runs: now.mod ? runsOf(now.mod) : [], panel: !!now.mod?.panel, skill: !!now.mod?.skill, actions: (now.mod?.actions ?? []).map(({ run, ...a }) => a),
-      ...(status && { status }), ...(r && offer?.mod && { update: { hash: offer.hash, version: offer.mod.version, runs: runsOf(offer.mod), from: note?.from } }),
+      runs: now.mod ? runsOf(now.mod) : [], panel: !!now.mod?.panel, skill: !!now.mod?.skill, actions: (now.mod?.actions ?? []).map(({ run, ...a }) => a), ...(now.mod?.needs && { needs: needsOf(now.mod) }),
+      ...(status && { status }), ...(r && offer?.mod && { update: { hash: offer.hash, version: offer.mod.version, runs: runsOf(offer.mod), from: note?.from, ...(offer.mod.needs && { needs: needsOf(offer.mod) }) } }),
       ...(note?.why && { ask: { why: oneLine(note.why, 300), by: note.run ? "MnM's team" : "Your agent", at: note.at } }), official: same(offer ? note?.from : from, LIBRARY), ...(Object.keys(used).length && { used }),
     };
   });
@@ -96,6 +97,7 @@ export async function install(id, seen) {
   record(id, { on: true, hash: next.hash, from, ...(commit && { commit }), at: new Date().toISOString() });
   if (offered) dropOffer(id);
   putSkill({ ...next, dir: modDir(id) });
+  askKeys(next.mod);
   if (why) use(id, run); // asked for in the middle of a task, so it is part of it
 }
 
@@ -121,6 +123,13 @@ export async function remove(id) {
   forgetUses(id);
   await halt(id);
   try { dropOffer(id); gone(modDir(id)); gone(dataDir(id)); } catch (e) { refuse(`${id} is off for good, but some of its files are still in use (${e.code ?? e.message})`, 409); }
+}
+
+/** Asks the user once more for the keys that an installed one waits for. */
+export function needKeys(id) {
+  const m = ready(known(id));
+  if (!m) refuse("This mod isn't on", 409);
+  askKeys(m.mod);
 }
 
 /** After MnM was installed again, or an agent was added: the skills of what is on. */

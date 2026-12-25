@@ -43,6 +43,7 @@ export function keys() {
   return Object.entries(readJson(at("vault", "index.json")) ?? {}).filter(([name]) => !name.startsWith("MNM_")).sort(([a], [b]) => a.localeCompare(b)).map(([name, where]) => ({
     name, about: flat(said[name]?.about, 200), at: said[name]?.at ?? null, used: fs.statSync(usedFile(name), { throwIfNoEntry: false })?.mtime.toISOString() ?? null, safe: where !== "file" }));
 }
+/** Whether one of that name is saved. */
 export const has = (name) => keys().some((k) => k.name === name);
 
 /** Saves one for good; one of that name is replaced. Returns its name. */
@@ -99,6 +100,8 @@ export const print = () => ["keys.json", "key-asks", "vault/index.json"].map((f)
 
 // ---- using them
 
+/** Whether a mod or an agent may name a key like this. */
+export const keyName = (name) => typeof name === "string" && (() => { try { return nameOf(name) === name && !name.startsWith("MNM_"); } catch { return false; } })();
 /** Takes `values`, also as base64 and as in a web address, out of text that comes in pieces: { add(chunk), end() } give what may be printed. */
 export function mask(values) {
   const all = [...new Set(values.flatMap((v) => [v, Buffer.from(v).toString("base64").replace(/=+$/, ""), encodeURIComponent(v)]))].sort((a, b) => b.length - a.length);
@@ -115,6 +118,16 @@ export function mask(values) {
   };
   return { add, end: () => { const out = clean(rest + read.end()); rest = ""; return out; } };
 }
+
+/** { NAME: value } of those that are there and can be opened. */
+export function given(names) {
+  const all = names.map((name) => [name, has(name) ? savedKey(name) : null]).filter(([, value]) => value);
+  for (const [name] of all) try { fs.writeFileSync(usedFile(name), ""); } catch {} // only for "last used"
+  return Object.fromEntries(all);
+}
+
+/** Takes them out of one whole text. */
+export const masked = (text, values) => { if (!values.length) return text; const m = mask(values); return m.add(text) + m.end(); };
 
 /** Runs a command that has these keys in its environment, each under its own name. Returns its exit code. */
 export function runWith(names, command, { cwd = process.cwd(), out = (s) => process.stdout.write(s), err = (s) => process.stderr.write(s) } = {}) {

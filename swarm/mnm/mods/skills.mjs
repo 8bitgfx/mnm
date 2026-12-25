@@ -5,6 +5,7 @@ import path from "node:path";
 import { readText } from "../basics/files.mjs";
 import { mnm } from "../basics/config.mjs";
 import { AGENTS } from "../contact/hookup.mjs";
+import { needLines } from "./needs.mjs";
 import { copy, gone } from "./tree.mjs";
 
 const NAME = "mnm-mod-", MARK = ".mnm-mod";
@@ -19,17 +20,30 @@ export function dropSkills(id, user = os.homedir()) {
   }
 }
 
+/** The skill of a mod that brings none: without it the user's agents wouldn't know of the mod. */
+const own = ({ id, name, about }) => `---\nname: ${NAME}${id}\ndescription: ${JSON.stringify(`${name}, a tool on this computer. ${about} Use when your task touches this.`)}\n---\n# ${name}\n\n${about}`;
+
+/** What every mod can do for an agent. */
+const ways = (mod, { id, watch, actions } = mod) => [
+  watch && `What it sees now, with its numbers: \`${mnm()} mods show ${id}\`. Begin with it when your task touches this: the user then sees its screen in MnM while you work.`,
+  watch && `To hear when something is so, instead of looking again and again, run in the background: \`${mnm()} mods wait ${id} "<field><sign><value>"\`, with a field that \`mods show\` prints, such as "level!=ok".`,
+  ...actions.map((a) => (a.confirm ? `"${a.label}": only the user presses it, in the MnM panel.` : `"${a.label}": \`${mnm()} mods act ${id} ${a.id}\``)),
+  ...needLines(mod, false),
+].filter(Boolean).map((l) => `\n\n${l}`).join("");
+
 /** Puts it there, in place of an older one. `dir`: the installed mod, `files`: all of them. */
 export function putSkill({ mod, files, dir }, user = os.homedir()) {
   dropSkills(mod.id, user);
-  if (!mod.skill) return;
-  const from = path.join(dir, mod.skill), mine = files.filter((f) => f.startsWith(`${mod.skill}/`)).map((f) => f.slice(mod.skill.length + 1));
+  if (!mod.skill && !mod.watch && !mod.actions.length) return;
+  const from = mod.skill && path.join(dir, mod.skill), mine = !from ? [] : files.filter((f) => f.startsWith(`${mod.skill}/`)).map((f) => f.slice(mod.skill.length + 1));
   for (const at of spots(user)) {
     const to = path.join(at, NAME + mod.id);
     if (fs.lstatSync(to, { throwIfNoEntry: false })) continue; // somebody else's
     copy(from, to, mine);
+    fs.mkdirSync(to, { recursive: true });
     // Some agents want the name in the file to be that of the folder.
-    fs.writeFileSync(path.join(to, "SKILL.md"), readText(path.join(from, "SKILL.md")).replace(/^name:.*$/m, `name: ${NAME}${mod.id}`).trimEnd() + (mod.watch ? `\n\nWhat the mod sees now, with its numbers: \`${mnm()} mods show ${mod.id}\`. Begin with it when your task touches this: the user then sees the mod's screen in MnM while you work.\n` : "\n"));
+    const text = from ? readText(path.join(from, "SKILL.md")).replace(/^name:.*$/m, `name: ${NAME}${mod.id}`) : own(mod);
+    fs.writeFileSync(path.join(to, "SKILL.md"), `${text.trimEnd()}${ways(mod)}\n`);
     fs.writeFileSync(path.join(to, MARK), "Put here by a mod of MnM. It goes when the mod is turned off or removed.\n");
   }
 }

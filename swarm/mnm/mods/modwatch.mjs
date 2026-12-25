@@ -3,10 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { home } from "../basics/config.mjs";
 import { jsonLines, readText } from "../basics/files.mjs";
+import { print as keysPrint } from "../basics/mykeys.mjs";
 import { tell } from "../contact/talk.mjs";
 import { gaveUp } from "../run/persist.mjs";
 import { runFile, runsDir } from "../run/runs.mjs";
 import { command, haltWatches, oneLine } from "./command.mjs";
+import { keysFor, lacks } from "./needs.mjs";
 import { dataDir, keepStatus, lastStatus } from "./status.mjs";
 import { ready, records } from "./store.mjs";
 import { refuse } from "./tree.mjs";
@@ -37,7 +39,7 @@ const busy = new Map(); // "id" or "id/action" -> what is on its way
 async function look(id) {
   const m = ready(id);
   if (!m?.mod.watch) return;
-  const said = await command(m.mod.watch.run, { id, dir: m.dir, data: dataDir(id), runs: going(), timeout: WATCH_LIMIT, watch: true });
+  const lack = lacks(m.mod), said = lack ? { level: "warn", text: lack } : await command(m.mod.watch.run, { id, dir: m.dir, data: dataDir(id), runs: going(), timeout: WATCH_LIMIT, watch: true, keys: keysFor(m.mod) });
   // Turned off, removed or installed anew meanwhile: then this is about something that is gone.
   if (!said || records()[id]?.at !== m.at || !records()[id].on) return;
   const before = lastStatus(id);
@@ -60,7 +62,9 @@ export async function act(id, action) {
   if (!m) refuse("This mod isn't on", 409);
   if (!a) refuse("It has no such button", 404);
   if (busy.has(key)) refuse("That is still going on", 409);
-  const job = command(a.run, { id, dir: m.dir, data: dataDir(id), runs: going(), timeout: ACTION_LIMIT });
+  const lack = lacks(m.mod);
+  if (lack) return { ok: false, text: lack };
+  const job = command(a.run, { id, dir: m.dir, data: dataDir(id), runs: going(), timeout: ACTION_LIMIT, keys: keysFor(m.mod) });
   busy.set(key, job);
   const said = await job.finally(() => busy.delete(key));
   if (m.mod.watch) void check(id).catch(() => {}); // what it shows may be different now
@@ -79,10 +83,11 @@ const print = () => ["mods.json", "mods-waiting", "mods-used"].map((f) => fs.sta
 /** For the server: runs every watch when it is due. Returns what stops it. */
 export function watchMods({ every = 3000 } = {}) {
   const next = new Map(); // id and when it was installed -> when it is due
-  let seen = print();
+  let seen = print(), keys = keysPrint();
   const round = () => {
     try {
       if (seen !== (seen = print())) changed();
+      if (keys !== (keys = keysPrint())) for (const [id, r] of Object.entries(records())) if (ready(id)?.mod.needs) next.delete(`${id} ${r.at}`); // it may have what it waited for
       for (const [id, r] of Object.entries(records())) {
         const key = `${id} ${r.at}`;
         if (!r.on) { next.delete(key); continue; }

@@ -785,7 +785,14 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 .m-mod-label { margin-top: 14px !important; font-size: 14px; font-weight: 600; }
 .m-mod-from { font-size: 14px; color: var(--m-dim); overflow-wrap: anywhere; }
 .m-mod-runs { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
-.m-mod-runs code { margin: 0; padding: 8px 10px; border-radius: var(--m-r-in); background: var(--m-fill); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.m-mod-runs code { display: block; width: fit-content; max-width: 100%; box-sizing: border-box; margin: 0; padding: 8px 10px; border-radius: var(--m-r-in); background: var(--m-fill); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.m-mod-needs { display: grid; gap: 12px; margin: 6px 0 10px; padding: 0; list-style: none; }
+.m-mod-needs p { margin: 0; overflow-wrap: anywhere; }
+.m-mod-needs a, .m-mod-needs .m-sub { font-size: 14px; }
+.m-mod-needs a { color: var(--m-accent); }
+.m-mod-needs [data-tone] { margin-left: 4px; font-size: 13px; color: var(--m-dim); }
+.m-mod-needs [data-tone="warn"] { color: var(--m-text); }
+.m-asking-need { margin: 0; font-size: 13px; color: var(--m-dim); }
 .m-mod-row { padding: 0 16px 0 0; }
 .m-mod-row > button.grow { display: flex; align-items: center; gap: 10px; padding: 10px 0 10px 16px; border: 0; background: none; text-align: left; }
 .m-mod-row > .grow > .grow { flex: 1; min-width: 0; }

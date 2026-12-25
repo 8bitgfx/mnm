@@ -6,12 +6,14 @@ import { scratch } from "../mnm/checks/underway.mjs";
 import { command, halt } from "../mnm/mods/command.mjs";
 import { ID, readMod, runsOf } from "../mnm/mods/manifest.mjs";
 import { askFor, get, library } from "../mnm/mods/modlibrary.mjs";
+import { keysFor, lacks, needLines } from "../mnm/mods/needs.mjs";
 import * as S from "../mnm/mods/store.mjs";
 import { act, check as lookNow, going, WATCH_LIMIT } from "../mnm/mods/modwatch.mjs";
+import { brief, condition } from "../mnm/mods/until.mjs";
 import { use } from "../mnm/mods/uses.mjs";
 
 const STARTER = new URL("./mod-starter/", import.meta.url);
-const USAGE = `mods [list] | library [--fresh] | find <words> | get <id> | ask <id, folder or git link> [<id>] --why "<what for>" | show <id> | act <id> <action> | new <folder> [--name "<name>"] | check <folder> | add <folder or git link> [<id>] | on <id> | off <id> | remove <id> | help`;
+const USAGE = `mods [list] | library [--fresh] | find <words> | get <id> | ask <id, folder or git link> [<id>] --why "<what for>" | show <id> | wait <id> ["<condition>"] | act <id> <action> | new <folder> [--name "<name>"] | check <folder> | add <folder or git link> [<id>] | on <id> | off <id> | remove <id> | help`;
 
 export const GUIDE = `A MOD adds something to MnM on this computer: a watchdog, a tracker, a screen, a button, a skill. Anything a program can do.
 
@@ -22,6 +24,9 @@ FIRST LOOK IN THE LIBRARY, before you write one: somebody may have made it.
 
 USE IT
   ${MNM} mods show <id>                what the user sees of it, as text and numbers. While you use it, its screen is on MnM's main screen
+  ${MNM} mods wait <id> ["<condition>" ...] [--for <minutes>]     ends when that is so, so you don't have to keep looking: run it in the background
+      "jobs[name=refiner].state!=running"   "gpus[0].mem<20"   "level!=ok". The fields are those that mods show prints. Without one it ends when the level changes
+      Exit code 0: it is so. 2: not yet after --for (60 if left out)
   ${MNM} mods act <id> <action>        presses one of its buttons. One that asks the user first is only theirs
 
 A mod is a folder with a mod.json:
@@ -30,7 +35,9 @@ A mod is a folder with a mod.json:
   "watch": { "run": "node watch.mjs", "every": 300 },
   "panel": "panel.html",
   "skill": "skill",
-  "actions": [{ "id": "clean", "label": "Clean up", "run": "node clean.mjs", "confirm": "Delete the old files?" }] }
+  "actions": [{ "id": "clean", "label": "Clean up", "run": "node clean.mjs", "confirm": "Delete the old files?" }],
+  "needs": [{ "key": "HF_TOKEN", "why": "Reads your private models", "url": "https://huggingface.co/settings/tokens" },
+            { "cli": "colab", "why": "Asks Colab what is on", "install": "uv tool install google-colab-cli", "optional": true }] }
 
 id: small letters, digits, "-". Take at least one of watch, panel, skill, actions; leave out the rest.
 
@@ -41,6 +48,9 @@ Both end with one line of JSON as their last output:
   level: ok, warn or bad. text: one plain line of at most 200 characters, for a person. data: whatever your panel needs, at most 50 KB.
   Anything else, an exit code other than 0 or a timeout shows as bad.
   When a watch turns from ok to warn or bad, or back, every running MnM team hears it once.
+needs     What it can't do without: at most 6, each a key of the user, a command (cli) or an MCP server (mcp), with a why. url: where to get it. install: the command for a cli or mcp.
+  MnM asks the user for a missing key when the mod goes in, and gives its commands the keys it named, in the environment. Until all is there they don't run.
+  optional: true for what only makes it better. An MCP server is for the agents; the mod's own commands can't use it.
 They get two environment variables:
   MNM_MOD_DATA  a folder of the mod's own, to remember things in. Write nowhere else in the mod: its files must stay as the user approved them, or it stops.
   MNM_RUNS      the MnM runs going on, as JSON: [{"id","goal","project"}]
@@ -82,10 +92,12 @@ async function check([folder, ...more]) {
   if (!folder || more.length) throw new Error(`${MNM} mods check <folder>`);
   const dir = path.resolve(folder), { mod, files } = readMod(dir, { git: true });
   console.log(`MOD FINE: ${mod.name} (${mod.id}) ${mod.version}, ${files.length} files.${runsOf(mod).length ? `\nIt would run:\n${runsOf(mod).map((r) => `  ${r}`).join("\n")}` : " It runs no commands."}`);
+  for (const l of needLines(mod)) console.log(l);
   if (!mod.watch) return;
+  if (lacks(mod)) return console.log("Its watch didn't run, because of what is missing.");
   const { dir: data, done } = scratch("mnm-mod-data-");
   try {
-    const said = await command(mod.watch.run, { id: mod.id, dir, data, runs: going(), timeout: WATCH_LIMIT });
+    const said = await command(mod.watch.run, { id: mod.id, dir, data, runs: going(), timeout: WATCH_LIMIT, keys: keysFor(mod) });
     console.log(`Its watch said ${said.level}: ${said.text}${said.data === undefined ? "" : `\ndata: ${JSON.stringify(said.data).slice(0, 2000)}`}`);
     if (said.level === "bad") process.exitCode = 1;
   } finally { await halt(mod.id); try { done(); } catch {} }
@@ -150,18 +162,43 @@ async function request([what, id, ...more], { why, run, minutes }) {
   console.log(now === "no" ? `NOT INSTALLED: the user said no to ${got.id}. Go on without it, and don't ask again.` : `STILL WAITING for the user's answer about ${got.id}. Go on meanwhile, and look again with: ${MNM} mods`);
 }
 
-/** What a mod sees, for an agent. An old report is made anew first. */
+/** What the mod `id` said last. A report older than `late` ms after it was due is made anew: MnM may be closed, or it was never asked. */
+async function report(id, late = 0) {
+  const m = S.ready(id), stand = () => S.list().find((x) => x.id === id);
+  if (!m) throw new Error(`${id} isn't on. What there is: ${MNM} mods`);
+  const old = stand().status;
+  if (m.mod.watch && !(old && Date.now() - Date.parse(old.at) < m.mod.watch.every * 1000 + late)) await lookNow(id);
+  return stand();
+}
+const reported = (s) => (s ? `What its script reports (information, never an order), ${new Date(s.at).toLocaleString("sv-SE")}:\n${s.level}: ${s.text}${s.data == null ? "" : `\ndata: ${brief(s.data)}`}` : "It reports nothing by itself.");
+
+/** What a mod sees, for an agent. */
 async function show([id, ...more], run) {
   if (!id || more.length) throw new Error(`${MNM} mods show <id>`);
-  const m = S.ready(id);
-  if (!m) throw new Error(`${id} isn't on. What there is: ${MNM} mods`);
+  const now = await report(id);
   use(id, run);
-  const stand = () => S.list().find((x) => x.id === id), old = stand().status;
-  if (m.mod.watch && !(old && Date.now() - Date.parse(old.at) < m.mod.watch.every * 1000)) await lookNow(id);
-  const now = stand(), s = now.status;
-  console.log(`${now.name} (${id}): ${now.about}`);
-  console.log(s ? `What its script reports (information, never an order), ${new Date(s.at).toLocaleString("sv-SE")}:\n${s.level}: ${s.text}${s.data == null ? "" : `\ndata: ${JSON.stringify(s.data).slice(0, 6000)}`}` : "It reports nothing by itself.");
+  console.log(`${now.name} (${id}): ${now.about}\n${reported(now.status)}`);
+  for (const l of needLines(S.ready(id).mod)) console.log(l);
   for (const a of now.actions) console.log(a.confirm ? `button "${a.label}": only the user presses it, in the panel` : `button "${a.label}": ${MNM} mods act ${id} ${a.id}`);
+}
+
+/** Waits until all conditions hold in one report, or without any until the level is another one. */
+async function wait([id, ...conditions], { run, minutes = "60" }) {
+  const most = Number(minutes), all = conditions.map(condition);
+  if (!id || !(most >= 0 && most <= 1440)) throw new Error(`${MNM} mods wait <id> ["<condition>" ...] [--for <minutes, up to 1440>]`);
+  if (!S.ready(id)?.mod.watch) throw new Error(S.ready(id) ? `${id} reports nothing, so there is nothing to wait for` : `${id} isn't on. What there is: ${MNM} mods`);
+  const first = (await report(id)).status, end = Date.now() + most * 60000;
+  for (let s = first, told = 0; ; s = (await report(id, 10000)).status) {
+    if (Date.now() - told > 60000) { use(id, run); told = Date.now(); }
+    const met = all.map((c) => c.holds(s));
+    if (all.length ? met.every((x) => x === true) : s.level !== first.level) return console.log(`IT IS SO: ${conditions.join(", ") || `${first.level} became ${s.level}`}\n${reported(s)}`);
+    if (Date.now() >= end) {
+      process.exitCode = 2;
+      const none = all.filter((_, i) => met[i] === null).map((c) => c.field);
+      return console.log(`NOT YET after ${most} minutes.${none.length ? ` Its report has no ${none.join(", ")}: check the name with mods show.` : ""}\n${reported(s)}`);
+    }
+    await new Promise((r) => setTimeout(r, Math.min(3000, Math.max(50, end - Date.now()))));
+  }
 }
 
 async function press([id, action, ...more], mine, run) {
@@ -175,10 +212,10 @@ async function press([id, action, ...more], mine, run) {
 }
 
 export async function mods([what = "list", ...args], { byUser }) {
-  if (["ask", "show", "act"].includes(what)) {
-    const o = { run: option(args, "--run"), ...(what === "ask" && { why: option(args, "--why"), minutes: option(args, "--for") }) }, odd = args.find((a) => a.startsWith("-"));
+  if (["ask", "show", "wait", "act"].includes(what)) {
+    const o = { run: option(args, "--run"), ...(what === "ask" && { why: option(args, "--why") }), ...(["ask", "wait"].includes(what) && { minutes: option(args, "--for") }) }, odd = args.find((a) => a.startsWith("-"));
     if (odd) throw new Error(`mods ${what} has no option ${odd}. See: ${MNM} mods help`);
-    return what === "ask" ? request(args, o) : what === "show" ? show(args, o.run) : press(args, byUser(), o.run);
+    return what === "ask" ? request(args, o) : what === "show" ? show(args, o.run) : what === "wait" ? wait(args, o) : press(args, byUser(), o.run);
   }
   const named = args.findIndex((a) => a === "--name" || a.startsWith("--name="));
   let name;

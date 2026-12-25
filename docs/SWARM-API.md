@@ -84,6 +84,7 @@ One JSON object per line in `runs/<run>.jsonl`. Every event has `at` (ISO time) 
 | `POST /api/mods/get` | `{ id, hash }` installs that one from the library. When the user has one of that name from somewhere else it waits for them instead. 409 when `hash` isn't what the library has now. Answers like `GET /api/mods` |
 | `POST /api/mods/add` | `{ from, id? }`: a whole folder path or a git link. It waits and nothing of it runs. `id` picks one when there are several. This and the next four answer like `GET` |
 | `POST /api/mods/install`, `/remove`, `/check` | `{ id }`: the user's yes to what waits or changed, with the `hash` that the list showed for it (409 when the files are others by now); removes it with its data, or throws a waiting one away; runs its watch now. 409 says why not |
+| `POST /api/mods/needs` | `{ id }`: asks the user again for the keys this mod waits for |
 | `POST /api/mods/no` | `{ id }`: the user's no to what waits. An installed one stays as it is |
 | `POST /api/mods/turn` | `{ id, on }` |
 | `POST /api/mods/act` | `{ id, action }` runs what is behind one of its buttons: `{ ok, text, mods }` |

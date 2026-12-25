@@ -12,7 +12,7 @@ export function modsNow(id = "") {
       .map((m) => `- ${m.id}, ${oneLine(m.name, 60)}: ${oneLine(m.about, 120)}${m.status ? ` Last report (${m.status.at.slice(0, 16).replace("T", " ")} UTC), ${m.status.level}: "${m.status.text}"` : ""}`);
     const more = shelf().slice(0, 8).map((m) => `- ${m.id}: ${oneLine(m.about, 120)}`), run = id ? ` --run ${id}` : "";
     return [
-      ...(on.length ? [...on, `When your task touches one of these, read it with \`${mnm()} mods show <id>${run}\`: you get its numbers, and the user sees its screen beside the job.`] : []),
+      ...(on.length ? [...on, `When your task touches one of these, read it with \`${mnm()} mods show <id>${run}\`: you get its numbers, and the user sees its screen beside the job. Waiting for something it reports: \`${mnm()} mods wait <id> "level!=ok"${run}\`, or any field of it.`] : []),
       ...(more.length ? [`The user doesn't have these. Only when one would really help this job: \`${mnm()} mods ask <id> --why "<what for>"${run}\`. They get a popup and decide.`, ...more] : []),
     ].join("\n");
   } catch { return ""; }
