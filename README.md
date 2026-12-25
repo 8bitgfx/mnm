@@ -1,31 +1,25 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="brand/logo-on-dark.svg">
-    <img alt="MnM" src="brand/logo-on-light.svg" width="210">
-  </picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/banner-dark.png">
+  <img alt="MnM. Make No Mistake. A team of AIs that tries to prove its own answer wrong." src="docs/readme/banner-light.png" width="820">
+</picture>
 </p>
-
-<h3 align="center">Make No Mistake. A team of AIs that tries to prove its own answer wrong.</h3>
 
 <p align="center">
   <a href="package.json"><img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-121415"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-3E5FBF"></a>
 </p>
 
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/run-dark.gif">
-  <img alt="A job from start to finish: the panel asks one question, someone answers, the team fills the ring and works, the dial counts up to 12 of 12 steps, and confetti falls." src="docs/readme/run-light.gif" width="402">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/tour-dark.gif">
-  <img alt="A tour of a finished job: open one AI, read the team chat, scroll the report, and open the settings." src="docs/readme/tour-light.gif" width="402">
-</picture>
-</p>
-
 AI is confident when it is right, and just as confident when it is wrong. For a login page you notice. For a proof, an experiment, a trading idea or a 10x speed-up you don't.
 
 MnM puts AIs from different companies in one team inside [T3 Code](https://github.com/pingdotgg/t3code): Claude, Codex, Gemini, the free ones, and models on your own computer. One leads, one only asks hard questions, some build, and others earn their place by breaking the result. Plain code has the last word, not an AI's promise.
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.gif">
+  <img alt="The question is: does our 100M model beat the 4B? MnM asks what counts as a win, someone taps Every category, the team works, and the dial reaches 12 of 12." src="docs/readme/hero-light.gif" width="402">
+</picture>
+</p>
 
 ## Set it up
 
@@ -74,12 +68,23 @@ For a small job one good agent is faster and cheaper. MnM is for the ones where 
 
 You keep working meanwhile. The ring shows who works for whom; tap any AI to see what it does or to talk to it. When only you can decide something, one short question pops up.
 
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gif-question-dark.gif">
+  <img alt="One short question pops up, one tap answers it, and the team goes on." src="docs/readme/gif-question-light.gif" width="400">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gif-talk-dark.gif">
+  <img alt="Tap the Checker and ask how many test images leaked. It answers: 312, and it looked at 40 of the pairs itself." src="docs/readme/gif-talk-light.gif" width="400">
+</picture>
+</p>
+
 ## It tries to prove itself wrong
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/trust-dark.svg">
-  <img alt="How work is checked. 1, an AI that builds nothing writes hidden tests. 2, plain code runs them with your own tests, lint and types. 3, if something fails, it decides whether the work or the test is wrong. 4, it reviews the result and must prove every problem it finds." src="docs/readme/trust-light.svg" width="808">
+  <img alt="How work is checked. 1, an AI that builds nothing writes hidden tests. 2, plain code runs them with your own tests, lint and types. 3, if a test fails, a Judge rules on it, not whoever wrote it. 4, fresh eyes review the result and must prove every problem they find." src="docs/readme/trust-light.svg" width="808">
 </picture>
 </p>
 
@@ -88,6 +93,19 @@ You keep working meanwhile. The ring shows who works for whom; tap any AI to see
 - **Code decides what passed.** Tests can't be switched off, deleted or made easier to get to "done".
 - **What isn't proven is said out loud.** "No counterexample in 9 tries" is listed as not proven, and the best score found is never called the best possible.
 - **Good enough is an answer.** So is "there is nothing to build here".
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gif-broken-dark.gif">
+  <img alt="A test that another AI wrote fails. An AI repairs the work, the test runs again and passes." src="docs/readme/gif-broken-light.gif" width="400">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gif-report-dark.gif">
+  <img alt="The report: ours leads by 1.5 points, not 2.5, because 312 test images had a near-copy in the training data." src="docs/readme/gif-report-light.gif" width="400">
+</picture>
+</p>
+
+The pictures show one made-up job: a small model seems to beat one 40 times its size. Part of that lead was test images that had leaked into the training data.
 
 ## What it can do
 
@@ -104,10 +122,14 @@ You keep working meanwhile. The ring shows who works for whom; tap any AI to see
 
 ## Mods
 
-<p>
+<p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/corner-dark.png">
-  <img alt="A small card in the corner: an agent asks for a mod, says what for, and you click Install or No." src="docs/readme/corner-light.png" width="402">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gif-mod-dark.gif">
+  <img alt="One click on Install, and the mod shows how far the job is: 3,100 of 5,000 images." src="docs/readme/gif-mod-light.gif" width="400">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gif-key-dark.gif">
+  <img alt="An agent asks for a Hugging Face key. You paste it, only dots show, and it is saved." src="docs/readme/gif-key-light.gif" width="400">
 </picture>
 </p>
 

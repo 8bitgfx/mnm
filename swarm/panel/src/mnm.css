@@ -179,7 +179,7 @@
 .m-stage[data-team] .m-orb[data-small]:not([data-mine]) .m-float { opacity: 0.25; }
 .m-stage[data-team] .m-orb[data-mine] .m-float { opacity: 1; }
 /* The name, one line, never wider than the seat's room. */
-.m-tag { position: absolute; left: 50%; top: calc(100% + 0.6cqw); translate: -50% 0; width: max-content; max-width: calc(var(--wide, 22) * 1cqw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; line-height: calc(4.4cqw); text-align: center; color: var(--m-text); pointer-events: none; }
+.m-tag { position: absolute; left: 50%; top: calc(100% + 0.6cqw); translate: -50% 0; width: max-content; max-width: calc(var(--wide, 22) * 1cqw); overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; line-height: calc(4.4cqw); text-align: center; color: var(--m-text); pointer-events: none; }
 .m-stage[data-mood="idle"] .m-tag { color: var(--m-dim); font-weight: 500; }
 @media (prefers-reduced-motion: reduce) {
   .m-orb[data-look="working"] .m-whirl { background: var(--m-work); }
