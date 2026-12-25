@@ -27,6 +27,7 @@ import { note, runFile, runsDir } from "../mnm/run/runs.mjs";
 import { benchmarks, benchmarksAt, hasKey, loadBenchmarks, readRecord, saveScoresKey } from "../mnm/models/scores.mjs";
 import { setSharing, sharing } from "../mnm/memory/share.mjs";
 import { t3Async, workflowsOn } from "../mnm/basics/t3.mjs";
+import { watchTemp } from "../mnm/basics/tidy.mjs";
 import { awake } from "../mnm/models/local.mjs";
 import { keep, OWN_WORDS, tell, waitingFor } from "../mnm/contact/talk.mjs";
 import * as Mods from "../mnm/mods/modwatch.mjs";
@@ -717,5 +718,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   process.on("uncaughtException", (e) => console.error(`${new Date().toISOString()} mnm swarm uncaught: ${e?.stack ?? e}`));
   process.on("unhandledRejection", (e) => console.error(`${new Date().toISOString()} mnm swarm unhandled: ${e?.stack ?? e}`));
   const at = process.argv.indexOf("--port");
-  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then((server) => { watchForUpdates(); watchRuns(); watchForImprovements(); server.on("close", chats.watchChats()); server.on("close", Mods.watchMods()); }).catch((e) => { console.error(`${new Date().toISOString()} mnm swarm: ${e.message}`); process.exit(e.ours ? 0 : 1); });
+  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then((server) => { watchForUpdates(); watchRuns(); watchForImprovements(); watchTemp(); server.on("close", chats.watchChats()); server.on("close", Mods.watchMods()); }).catch((e) => { console.error(`${new Date().toISOString()} mnm swarm: ${e.message}`); process.exit(e.ours ? 0 : 1); });
 }

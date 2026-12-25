@@ -15,7 +15,7 @@ export async function ensureEffect({ dir = SWARM_DIR, has, install } = {}) {
     if (dir !== SWARM_DIR) return fs.existsSync(path.join(dir, "node_modules/effect/package.json"));
     try { import.meta.resolve("effect"); return true; } catch { return false; }
   });
-  const lock = path.join(os.tmpdir(), `mnm-swarm-deps-${crypto.createHash("sha256").update(path.resolve(dir)).digest("hex").slice(0, 12)}.lock`);
+  const lock = path.join(process.env.MNM_TEST_TMP ?? os.tmpdir(), `mnm-swarm-deps-${crypto.createHash("sha256").update(path.resolve(dir)).digest("hex").slice(0, 12)}.lock`);
   if (ready() && !fs.existsSync(lock)) return;
   const deadline = Date.now() + 120_000;
   for (;;) {

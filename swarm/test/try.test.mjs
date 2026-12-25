@@ -20,7 +20,7 @@ const dir = folder({
   "case.json": '{"cents": 100, "people": 4}',
 });
 // Downloaded once for all runs of this test, into a folder of its own; every home here only points to it.
-const shared = process.env.MNM_HOME = path.join(os.tmpdir(), "mnm-test-libraries"), missing = await getLibraries(), home = folder({ "tools/x": "" });
+const shared = process.env.MNM_HOME = path.join(process.env.MNM_TEST_TMP ?? os.tmpdir(), "mnm-test-libraries"), missing = await getLibraries(), home = folder({ "tools/x": "" });
 fs.symlinkSync(path.join(shared, "tools", "lib"), path.join(home, "tools", "lib"), "junction");
 const fc = missing.length ? null : await engine(dir);
 const env = { ...process.env, MNM_HOME: home, MNM_CHECKS: "9", MNM_HEADROOM: "0", MNM_SLOT_COOLDOWN: "0", MNM_RUNNER_WORKERS: "3" };

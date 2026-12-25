@@ -17,8 +17,8 @@ const TOOK = {
   auto: 130, shares: 60, handin: 100, click: 100, three: 110, tasks: 60, chat: 35, "swarm-score": 87, "swarm-beside": 60, race: 10, improve: 59, "swarm-build": 50, privacy: 48, "swarm-review": 47, "swarm-plan": 46, "swarm-keep": 43, swarm: 35, gates: 33, wildcard: 26, setup: 25, "swarm-again": 24, "swarm-fast": 23, autoshow: 20, share: 20, "show-tell": 19, unfinished: 19, "fast-git": 18, "swarm-decide": 17, narrow: 17, smooth: 16, persist: 15, split: 15, hidden: 13, "swarm-library": 12, sherlock: 11, repo: 11, library: 10, pushes: 10, check: 10, long: 10, tune: 8, squeeze: 8, explain: 8, local: 8, "swarm-share": 8, update: 7, live: 7, cap: 6, cards: 6, topics: 5, observe: 5, team: 5, rules: 5, climb: 5, book: 4, service: 4, halt: 3, launch: 3, server: 3, fit: 3,
 };
 const PIECE = 16; // seconds a piece may take before it is worth a cut. Each has to start Node again
-/** These have one server or browser for all their tests. */
-const WHOLE = new Set(["server", "live"]);
+/** These have one server or browser for all their tests, or tests that build on the one before. */
+const WHOLE = new Set(["server", "live", "mods"]);
 
 /** The names of a file's tests, or null when they can't all be read from it. click.test.mjs names its tests with click(), smooth.test.mjs with scene(). */
 export function names(text) {
@@ -110,10 +110,15 @@ const LIMIT = 4 * 60000;
 const env = { ...process.env, MNM_PRESENCE: process.env.MNM_PRESENCE ?? "here", MNM_CHECKS: process.env.MNM_CHECKS ?? "64", MNM_HEADROOM: process.env.MNM_HEADROOM ?? "0", MNM_SLOT_COOLDOWN: process.env.MNM_SLOT_COOLDOWN ?? "0", ...(process.platform === "win32" && { MNM_TEST_CONSOLE: "1" }) }; // tests set their own limit on checks at once
 // Who commits must not depend on the shell this was started from: a name in there sent some commits to the real git and others to the stand-in.
 for (const k of Object.keys(env)) if (/^GIT_(AUTHOR|COMMITTER)_/.test(k)) delete env[k];
+/** Every piece gets a temp folder of its own, which goes away with all that the tests, their servers and their browsers left in it. What the pieces share stays in the real one, MNM_TEST_TMP. */
+let temp = null, piece = 0;
+const emptied = [];
 const run = (p) => new Promise((done) => {
+  const tmp = path.join(temp ??= fs.mkdtempSync(path.join(os.tmpdir(), "mnm-run-")), String(++piece));
+  fs.mkdirSync(tmp);
   const only = (p.only ?? []).map((n) => `--test-name-pattern=^${n.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$`), t = Date.now();
   // The file itself, without "node --test" around it: that is one Node more for each piece, with the same output.
-  const c = spawn(process.execPath, ["--test-reporter=spec", ...only, path.join(here, p.file)], { cwd: swarm, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env });
+  const c = spawn(process.execPath, ["--test-reporter=spec", ...only, path.join(here, p.file)], { cwd: swarm, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...env, TMP: tmp, TEMP: tmp, TMPDIR: tmp, MNM_TEST_TMP: os.tmpdir() } });
   let out = "";
   for (const s of [c.stdout, c.stderr]) s.setEncoding("utf8").on("data", (b) => { out += b; });
   // With all it started: a browser or a server left behind would hold up the next pieces too.
@@ -123,6 +128,7 @@ const run = (p) => new Promise((done) => {
   }, LIMIT);
   c.on("close", (code) => {
     clearTimeout(stop);
+    emptied.push(fs.promises.rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {})); // a program that is still in there keeps it until tidy.mjs comes by
     const n = Number(/^ℹ tests (\d+)$/m.exec(out)?.[1] ?? 0), ok = code === 0 && n > 0 && (!p.only || n === p.only.length), time = (Date.now() - t) / 1000;
     const each = Object.fromEntries([...out.matchAll(/^✔ (.*) \(([\d.]+)ms\)$/gm)].map((m) => [`${p.file} ${m[1]}`, Number(m[2]) / 1000]));
     console.log(`${ok ? "ok " : "BAD"} ${time.toFixed(0).padStart(3)}s ${p.file}, ${n} tests${!ok && p.only && n !== p.only.length ? ` instead of ${p.only.length}` : ""}${ok ? "" : `\n${out}`}`);
@@ -160,6 +166,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     }
   };
   await Promise.all(Array.from({ length: Math.min(most, todo.length) }, next));
+  await Promise.all(emptied);
+  if (temp) await fs.promises.rm(temp, { recursive: true, force: true }).catch(() => {});
+  if (!process.env.CI) spawn(process.execPath, [path.join(swarm, "mnm/basics/tidy.mjs"), "--daily"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
   const bad = done.filter((d) => !d.ok).length, whole = done.filter((d) => d.ok && !d.p.only);
   save(LAST, stillFailed(json(LAST, []), done));
   save(TIMES, { ...times, ...Object.fromEntries(whole.map((d) => [d.p.file, d.time])), ...Object.assign({}, ...done.map((d) => d.each)) });
