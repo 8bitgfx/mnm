@@ -1,6 +1,6 @@
 import { tidyEntries } from "./shelf";
 import { tidySpend } from "./tidy";
-import type { Chats, ContextResponse, FirstRun, ModelsResponse, Reports, Rule, RunOptions, RunSummary, ShareRow, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
+import type { Chats, ContextResponse, FirstRun, Keyring, ModelsResponse, Reports, Rule, RunOptions, RunSummary, ShareRow, Sharing, SwarmConfig, SwarmEvent, UpdateState } from "./types";
 
 export const DEFAULT_BASE = "http://127.0.0.1:47821";
 
@@ -80,6 +80,10 @@ export const api = {
   chatCancel: (base: string, chat: string) => call<Chats>(base, "/api/chat/cancel", { method: "POST", ...json({ chat }) }),
   shares: (base: string) => call<ReadonlyArray<ShareRow>>(base, "/api/shares"),
   setShare: (base: string, id: string, what: "yes" | "no" | "end") => call<ReadonlyArray<ShareRow>>(base, "/api/shares", { method: "POST", ...json({ id, do: what }) }),
+  keys: (base: string) => call<Keyring>(base, "/api/keys"),
+  keySave: (base: string, name: string, value: string, about: string) => call<Keyring & { saved: string }>(base, "/api/keys", { method: "POST", ...json({ name, value, about }) }),
+  keyRemove: (base: string, name: string) => call<Keyring>(base, "/api/keys/remove", { method: "POST", ...json({ name }) }),
+  keyNo: (base: string, name: string) => call<Keyring>(base, "/api/keys/no", { method: "POST", ...json({ name }) }),
   mods: (base: string) => call<{ mods: unknown }>(base, "/api/mods"),
   /** A folder or a git link. It waits for the user's click after that. */
   modAdd: (base: string, from: string) => mod(base, "add", { from }),

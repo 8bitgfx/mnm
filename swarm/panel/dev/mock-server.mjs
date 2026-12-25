@@ -209,6 +209,9 @@ const SCREEN = `<!doctype html><html><head><title>GPU</title><style>
   at("stop").onclick = () => parent.postMessage({ type: "mnm-act", action: "stop" }, "*");
   parent.postMessage({ type: "mnm-ready" }, "*");
 </script></body></html>`;
+// ASKS=1: an agent asks for a key.
+let myKeys = [{ name: "HF_TOKEN", about: "Downloads models and data from Hugging Face", at: new Date().toISOString(), used: new Date(Date.now() - 7200000).toISOString(), safe: true }, { name: "RUNPOD_API_KEY", about: "", at: new Date().toISOString(), used: null, safe: true }];
+let keyAsks = process.env.ASKS ? [{ name: "WANDB_API_KEY", why: "Draws the training curves of the refiner while it runs", by: "Your agent", url: "https://wandb.ai/authorize", at: new Date().toISOString(), had: false }] : [];
 const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 let mods = process.env.MODS === "none" ? [] : [
   { id: "colab-gpu", name: "Colab GPU", about: "Shows how long your Colab GPU still runs, and stops it.", version: "1.0.0", state: "on", from: "https://github.com/someone/mnm-colab", runs: ["node watch.mjs", "node stop.mjs", "node longer.mjs"], panel: true, skill: true,
@@ -285,6 +288,13 @@ http.createServer((req, res) => {
       if (p.endsWith("/cancel")) chats = { ...chats, setups: chats.setups.filter((x) => x.chat !== data.chat) };
       if (p.endsWith("/people")) chats.bots[0].people = data.allow ? [...chats.bots[0].people, { id: data.user, name: data.name || data.user }] : chats.bots[0].people.filter((x) => x.id !== data.user);
       return json(p.endsWith("/start") ? { need: "key" } : chats);
+    }
+    if (p.startsWith("/api/keys")) {
+      const name = String(data?.name ?? "").trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+      if (p.endsWith("/remove")) myKeys = myKeys.filter((k) => k.name !== data.name);
+      else if (p.endsWith("/no")) keyAsks = keyAsks.filter((a) => a.name !== data.name);
+      else if (req.method === "POST") { myKeys = [...myKeys.filter((k) => k.name !== name), { name, about: data.about, at: ago(0), used: null, safe: true }]; keyAsks = keyAsks.filter((a) => a.name !== name); }
+      return json({ keys: myKeys, asks: keyAsks, ...(req.method === "POST" && { saved: name }) });
     }
     if (p.startsWith("/api/mods") && process.env.MODS !== "old") {
       const what = p.slice("/api/mods/".length), of = mods.find((m) => m.id === data.id), put = (more) => (mods = mods.map((m) => (m === of ? { ...m, ...more } : m)));

@@ -815,3 +815,16 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 .m-mod-entry > .m-err { margin: 0 16px 12px !important; }
 .m-mod-inside { padding: 0 16px 14px; }
 .m-mod-inside > .m-mod-label { margin-top: 2px !important; }
+
+/* The user's keys, and the popup in which an agent asks for one */
+.m-keynote { margin-bottom: 14px !important; }
+.m-keyform { display: grid; gap: 10px; }
+.m-keyform .m-key, .m-keyask .m-key { padding-block: 8px; }
+.m-keyname { font-weight: 600; overflow-wrap: anywhere; }
+.m-done[data-danger] { color: var(--m-fail); }
+.m-keyask { position: fixed; z-index: 1000; top: calc(env(titlebar-area-height, 0px) + 24px); left: 50%; width: min(400px, calc(100vw - 32px)); max-height: calc(100vh - 80px); overflow-y: auto; translate: -50% 0; display: grid; gap: 10px; padding: 20px; border-radius: 18px; background: var(--m-bg); color: var(--m-text); font-size: 15px; line-height: 1.4; box-shadow: 0 16px 56px rgb(0 0 0 / 0.35), 0 0 0 1px var(--m-line); -webkit-app-region: no-drag; animation: m-fade 0.2s; }
+.m-keyask p { margin: 0 !important; overflow-wrap: anywhere; }
+.m-keyask a { color: var(--m-accent); }
+.m-keyask-title { color: var(--m-dim); }
+.m-keyask-name { font-size: 20px; font-weight: 650; }
+.m-keyask-do { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

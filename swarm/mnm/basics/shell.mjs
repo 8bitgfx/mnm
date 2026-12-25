@@ -46,6 +46,11 @@ export function sh(command, cwd, { timeout = 600000, most, env, hear, began, apa
   });
 }
 
+/** A word in quotes, for this system's shell. */
+export const quoted = (w) => (process.platform === "win32" ? `"${w.replace(/(\\*)"/g, '$1$1\\"')}"` : `'${w.replaceAll("'", "'\\''")}'`);
+/** The words as one command again. What had spaces or signs in it was in quotes, and has to be again. */
+export const asTyped = (words) => (words.length < 2 ? words.join("") : words.map((w) => (/^(?:[|;<>]|&&|\|\|)$/.test(w) || /^[^\s&|<>()^;*'"$`]+$/.test(w) ? w : quoted(w))).join(" "));
+
 /** After a commit git tidies up in the background, which deletes a copy that T3 is still creating for an agent. Not for ours. */
 const QUIET = ["-c", "maintenance.auto=false", "-c", "core.quotepath=false"]; // and names with accents come as they are
 /** A diff we read is git's own: the user may have set it to colour everything, or to show diffs with a program of theirs. */

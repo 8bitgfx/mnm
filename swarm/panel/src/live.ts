@@ -3,7 +3,7 @@ import { api } from "./api";
 import { forgetGoing, onStreamed, seeGoing } from "./celebrate";
 import { tidyMods } from "./modlist";
 import { resolveRunId, useInspectorData, useInspectorUi } from "./store";
-import type { SwarmEvent } from "./types";
+import type { Keyring, SwarmEvent } from "./types";
 
 const MAX_DELAY = 15000;
 
@@ -82,6 +82,24 @@ export async function refreshReports(): Promise<void> {
   if (base() === from) data().setReports(reports);
 }
 
+let keysAt = 0;
+/** The user's keys. An answer from before a change is old, so it is left. */
+export async function refreshKeys(): Promise<void> {
+  const from = base(), at = keysAt;
+  const keyring = await api.keys(from);
+  if (base() === from && at === keysAt) data().setKeyring(keyring);
+}
+
+/** Saves or removes one, and shows what there is after it. */
+export async function changeKeys<T extends Keyring>(ask: (base: string) => Promise<T>): Promise<T> {
+  const from = base();
+  keysAt += 1;
+  const answer = await ask(from);
+  keysAt += 1;
+  if (base() === from) data().setKeyring({ keys: answer.keys, asks: answer.asks });
+  return answer;
+}
+
 let modsAt = 0;
 /** The mods. What was asked before a change and comes in after it is old, so it is left. */
 export async function refreshMods(): Promise<void> {
@@ -129,6 +147,7 @@ export function startLive(): () => void {
     data().setVersion(h.version ?? null, h.news ?? null, h.waiting === true);
     data().setWorkflows(h.workflows ?? null);
     void refreshMods().catch(() => {});
+    void refreshKeys().catch(() => {});
     if (h.workflows === false) healthTimer = setTimeout(() => void hear(), 2000);
   };
   // An update can finish while the connection stays open.
@@ -157,6 +176,7 @@ export function startLive(): () => void {
       }
       if (!payload || typeof payload !== "object") return;
       const { run, event } = payload as { run?: unknown; event?: unknown };
+      if ("keys" in payload) void refreshKeys().catch(() => {});
       if ("mods" in payload) void refreshMods().catch(() => {});
       if (typeof run !== "string" || !event) return;
       const known = data().runs.some((r) => r.id === run);

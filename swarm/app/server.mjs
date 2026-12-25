@@ -30,6 +30,7 @@ import { t3Async, workflowsOn } from "../mnm/basics/t3.mjs";
 import { awake } from "../mnm/models/local.mjs";
 import { keep, OWN_WORDS, tell, waitingFor } from "../mnm/contact/talk.mjs";
 import * as Mods from "../mnm/mods/modwatch.mjs";
+import * as Keys from "../mnm/basics/mykeys.mjs";
 import { get as getMod, library as modLibrary } from "../mnm/mods/modlibrary.mjs";
 import { install as installMod, list as modList, offer as offerMod, remove as removeMod, turn as turnMod } from "../mnm/mods/store.mjs";
 import { readReport } from "../mnm/reports/showtell.mjs";
@@ -466,6 +467,20 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     sendMods(res);
   };
 
+  /** The names of the user's keys and what asks for one. A value goes in here and never comes back out. */
+  const sendKeys = (res, more) => send(res, 200, { ...more, keys: Keys.keys(), asks: Keys.asks() });
+  const changeKeys = (change) => async (req, res) => {
+    const b = await body(req);
+    let saved;
+    try { saved = change(b); } catch (e) { toUser(e); }
+    keysChanged();
+    sendKeys(res, typeof saved === "string" ? { saved } : {});
+  };
+  let keysSeen = Keys.print();
+  const keysChanged = () => { keysSeen = Keys.print(); for (const c of clients) c.write(`data: ${JSON.stringify({ keys: true })}\n\n`); };
+  // An agent asks for one from its own program, so this looks whether something is new.
+  const keysTimer = setInterval(() => { try { if (keysSeen !== Keys.print()) keysChanged(); } catch {} }, 1000).unref();
+
   const ROUTES = {
     "GET /": page,
     // `?v=2` is a panel that puts a waiting one in place by itself when the user pauses; to an older one, `news` says to restart.
@@ -555,6 +570,10 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
     "GET /api/rules": async (req, res) => sendRules(res, await bookOf(new URL(req.url, "http://127.0.0.1").searchParams.get("project"))),
     "POST /api/rules": changeRules((root, b) => addRule(root, typeof b.text === "string" ? b.text : "")),
     "POST /api/rules/remove": changeRules((root, b) => removeRule(root, String(b.id))),
+    "GET /api/keys": (req, res) => sendKeys(res),
+    "POST /api/keys": changeKeys(({ name, value, about }) => Keys.keep({ name, value, about })),
+    "POST /api/keys/remove": changeKeys(({ name }) => { Keys.forget(String(name)); }),
+    "POST /api/keys/no": changeKeys(({ name }) => { Keys.drop(String(name)); }),
     "GET /api/mods": (req, res) => sendMods(res),
     "GET /api/mods/screen": (req, res) => {
       const id = new URL(req.url, "http://127.0.0.1").searchParams.get("id");
@@ -653,7 +672,7 @@ export function createServer({ t3 = t3Async, pollMs = 500, waits = [700, 1500, 4
   });
   // Not about a run. A panel from before mods passes over it.
   const deaf = Mods.onChange(() => { for (const c of clients) c.write(`data: ${JSON.stringify({ mods: true })}\n\n`); });
-  server.on("close", () => { deaf(); clearTimeout(left); stop?.(); for (const c of clients) c.end(); });
+  server.on("close", () => { deaf(); clearInterval(keysTimer); clearTimeout(left); stop?.(); for (const c of clients) c.end(); });
   return server;
 }
 

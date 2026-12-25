@@ -596,6 +596,33 @@ export interface Mod {
 }
 
 /** A mod in the library, and whether the user has it: `older` is an older version, `other` one from somewhere else with the same id. */
+/** A key the user saved. Its value never comes here. */
+export interface SavedKey {
+  readonly name: string;
+  readonly about: string;
+  readonly at: string | null;
+  readonly used: string | null;
+  /** The system encrypts it. */
+  readonly safe: boolean;
+}
+
+/** An agent asks for a key. */
+export interface KeyAsk {
+  readonly name: string;
+  readonly why: string;
+  readonly by: string;
+  /** The page to get it from, or "". */
+  readonly url: string;
+  readonly at: string;
+  /** There is one of that name, which a new one replaces. */
+  readonly had: boolean;
+}
+
+export interface Keyring {
+  readonly keys: ReadonlyArray<SavedKey>;
+  readonly asks: ReadonlyArray<KeyAsk>;
+}
+
 export interface LibraryMod {
   readonly id: string;
   readonly name: string;

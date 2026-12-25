@@ -20,9 +20,10 @@ function vault(args, input) {
 export const hasKey = (name) => !!process.env[name] || !!readJson(path.join(home(), "vault", "index.json"))?.[name];
 
 /** A key from the environment, or from the vault. */
-export function vaultKey(name) {
-  if (process.env[name]) return process.env[name];
-  if (!hasKey(name)) return null;
+export const vaultKey = (name) => process.env[name] || savedKey(name);
+/** A key from the vault alone: what the user saved, whatever this program was started with. */
+export function savedKey(name) {
+  if (!readJson(path.join(home(), "vault", "index.json"))?.[name]) return null;
   try { return vault(["get", name]).trim() || null; } catch { return null; }
 }
 

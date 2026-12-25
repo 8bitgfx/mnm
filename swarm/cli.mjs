@@ -34,7 +34,7 @@ const HELP = `${MNM} setup [--wait] [--t3code <folder>] [--t3-version <version>]
  | ask "<question>" | build "<goal>" [--straight] [--notes <file>] [--project <folder>] [--models a,b] [--without c] [--off tests,debate,report] [--size small] [--reasoning low] [--user-away] [--wake] [--wait]\
  | continue <run> "<what's new>" [--notes <file>] [--wake] [--wait]\
  | status [<run>] | wait [<run>] [--for <minutes>] | result [<run>] [--full] | tell <run> [--to <name>] [--always] "<message>" | answer <run> "<what the user said>" | stop <run>\
- | mods [list | library [--fresh] | find <words> | get <id> | new <folder> | check <folder> | add <folder or git link> [<id>] | on|off|remove <id>] (how to make one: mods help) | tasks [show|post|take|renew|release|done|ask|answer|say|stop|check|approve|back|inbox|name|use] (all about them: tasks help) | chat [setup discord|slack [--project <folder>] [--server <id>] [--move] | allow <user id> [name] | deny <user id> | off [discord|slack]] | notes [<folder>] [--open <id>] [--forget <id>] [--restore <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | tune [<folder>] [--reset] | state [<folder>] [<id>] | bench [<folder>] [--last <n>] [--json] | improve [list|note|show|fix|send|drop|off|ask|auto|undo|cases|evolve] | ui [--port <n>] [--background]`;
+ | keys [list | ask <name> --why "<what for>" [--url <page>] [--for <minutes>] | run <name>[,<name>] -- <command> | set <name> | remove <name>] | mods [list | library [--fresh] | find <words> | get <id> | new <folder> | check <folder> | add <folder or git link> [<id>] | on|off|remove <id>] (how to make one: mods help) | tasks [show|post|take|renew|release|done|ask|answer|say|stop|check|approve|back|inbox|name|use] (all about them: tasks help) | chat [setup discord|slack [--project <folder>] [--server <id>] [--move] | allow <user id> [name] | deny <user id> | off [discord|slack]] | notes [<folder>] [--open <id>] [--forget <id>] [--restore <id>] [--share on|off] | rules [<folder>] [--add "<rule>"] [--remove <id>] | tune [<folder>] [--reset] | state [<folder>] [<id>] | bench [<folder>] [--last <n>] [--json] | improve [list|note|show|fix|send|drop|off|ask|auto|undo|cases|evolve] | ui [--port <n>] [--background]`;
 
 /** Returns what takes it back. */
 async function install() {
@@ -380,6 +380,8 @@ const COMMANDS = {
   improve: async (args) => (await import("./app/improve.mjs")).improve(args, { save: (await import("./app/server.mjs")).saveConfig }),
   tasks: async (args) => (await import("./app/tasks.mjs")).tasks(args, { byUser }),
   mods: async (args) => (await import("./app/mods.mjs")).mods(args, { byUser }),
+  keys: async (args) => (await import("./app/keys.mjs")).keys(args, { byUser, running: async () => (await import("./app/server.mjs")).healthy(),
+    serve: async () => { if (SRC === path.join(home(), "app", "swarm")) await ui(["--background"]).catch(() => {}); } }),
   chat: async (args) => (await import("./app/chat.mjs")).chat(args, { byUser: byUser(), running: async () => (await import("./app/server.mjs")).healthy(),
     serve: async () => { if (SRC === path.join(home(), "app", "swarm")) await ui(["--background"]).catch(() => {}); } }), // only the installed copy: it is the one that stays
   uninstall, tools, models, check, notes, rules, state, tune: tuning, bench, wait, tell: say, answer: reply, stop: halt,
@@ -390,10 +392,10 @@ const COMMANDS = {
 /** Options that take a value. `--name=value` means the same as `--name value`, and must not end up in the question. */
 const VALUED = /^(--(?:smart|fast|cheap|focus|notes|project|models|without|size|reasoning|off|to|for|diff|each|port|last|open|forget|restore|share|add|remove|t3code|t3-version))=(.*)$/s;
 const [cmd = "", ...given] = process.argv.slice(2).filter((a, i) => !(i === 0 && a === "swarm"));
-// What `answer` and `improve` are handed is the user's own words.
-const rest = cmd === "answer" || cmd === "improve" ? given : given.flatMap((a) => VALUED.exec(a)?.slice(1) ?? [a]);
+// What `answer` and `improve` are handed is the user's own words, and `keys` a whole command.
+const rest = ["answer", "improve", "keys"].includes(cmd) ? given : given.flatMap((a) => VALUED.exec(a)?.slice(1) ?? [a]);
 try {
-  if (rest.includes("--help") || rest.includes("-h")) console.log(HELP);
+  if (cmd !== "keys" && (rest.includes("--help") || rest.includes("-h"))) console.log(HELP);
   else if (Object.hasOwn(COMMANDS, cmd)) await COMMANDS[cmd](rest);
   else { console.log(HELP); process.exitCode = cmd ? 2 : 0; }
 } catch (e) { console.error(`mnm swarm: ${(e.stderr || e.message).toString().trim()}`); process.exit(1); }

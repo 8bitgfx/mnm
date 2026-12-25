@@ -433,6 +433,16 @@ Try it: `node swarm/mnm/kit/kit.mjs` in any project. `mnm swarm tools` downloads
 
 When it finds a tool that would really help, code checks it first (known registry, no lookalike name, not brand new, a fixed version), and then another company's AI decides. MnM writes the install command itself, for this project only. You're asked only for what is yours to give, such as an account, a payment or a licence, or when nobody could check it. Your rule against downloads always wins. Small jobs skip it.
 
+### Your keys
+
+Give a key once, such as the one for Hugging Face, and MnM keeps it: in the panel under **⋯ > Keys**, or tell your agent "ask me for my Hugging Face key" and a popup asks you for it. Windows, macOS or Linux encrypts it for your account; a Linux without a keyring can't, and the list then says so.
+
+- `keys run HF_TOKEN -- hf download <model>` runs a command that finds the key in its environment. The key is taken out of what the command prints, and work shared with others is searched for it.
+- `keys ask <name> --why "<what for>"` is how an agent asks. `keys list` shows the names and when each was last used.
+- An agent can add a key, but only you replace or remove one.
+
+This keeps a key out of chats, logs and code by mistake. It is no wall against a program that already runs with your rights: whatever may use a key can also send it somewhere. So give MnM keys with only the rights they need.
+
 ## Notebook
 
 Each project has one, whichever checkout or clone you work in: the same repository is the same project. A clone counts when its remote and first commit are the same, so a fork has its own. Code writes down your goal and answers, the Lead's rulings, what nobody could get working, what is still open, dropped tests, false alarms and how each run ended. A builder may add one trap it hit, which stays marked as unchecked. Nobody gets the whole book: planners and builders get the few notes that fit their job, and the same thing said twice is told once. What an earlier council answered never reaches builders, and planners get only the latest answer, marked as something to judge anew. What a builder noted about MnM's own checks ends with that version of MnM, because the checks change with it. Those who judge the work only see what you said, so a builder can't talk them round.

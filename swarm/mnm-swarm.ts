@@ -64,6 +64,7 @@ import { benchmarks, readRecord, recordJob } from "./mnm/models/scores.mjs";
 import { finalReport, partReport, stepReport } from "./mnm/reports/showtell.mjs";
 import { lateFile, latePoints, stillOut } from "./mnm/run/late.mjs";
 import { modsNow } from "./mnm/mods/brief.mjs";
+import { keysNow } from "./mnm/basics/mykeys.mjs";
 import { sketch } from "./mnm/run/sketch.mjs";
 import { expected, notComing } from "./mnm/agents/team.mjs";
 import { git } from "./mnm/basics/shell.mjs";
@@ -168,7 +169,7 @@ const swarm = Effect.fn(function* (payload, run) {
     recalled("The council", book.plan);
     return {
       ...repo, at: Date.now(), levels, briefs, notes: payload.notesFile ? readText(payload.notesFile) : payload.notes, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
-      had: { plan: [...known.plan, ...left].map((x) => x.id), judge: known.judge.map((x) => x.id) }, tools: ready().filter((t) => t.name !== "codegraph" || files >= WORTH_IT).map(({ use }) => ({ use })), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.home).map(spoken)])], mods: modsNow(),
+      had: { plan: [...known.plan, ...left].map((x) => x.id), judge: known.judge.map((x) => x.id) }, tools: ready().filter((t) => t.name !== "codegraph" || files >= WORTH_IT).map(({ use }) => ({ use })), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.home).map(spoken)])], mods: modsNow(), keys: keysNow(),
     };
   });
   const { root, main } = start, home = start.home ?? root; // `home` is the folder T3 Code knows; a run from before has none
@@ -208,7 +209,7 @@ const swarm = Effect.fn(function* (payload, run) {
     return titles;
   };
   /** What every agent is told after its own brief. `as`: what a rule of the user's means for them. `name`: the step they start in. `who`: whose part it is. */
-  const standing = (as, name, who) => part(who, config.mode === "plan") + `\n\n${as === "question" ? WORKMAXXING_QUESTION : WORKMAXXING}` + B.kit(KIT, start.tools, id, as === "question" ? "" : keyOf(id, name), as === "work", who === "Worker") + B.rules(start.rules, as) + (as === "work" ? B.mods(start.mods) : "") + (as === "question" ? "" : B.BEST);
+  const standing = (as, name, who) => part(who, config.mode === "plan") + `\n\n${as === "question" ? WORKMAXXING_QUESTION : WORKMAXXING}` + B.kit(KIT, start.tools, id, as === "question" ? "" : keyOf(id, name), as === "work", who === "Worker") + B.rules(start.rules, as) + (as === "work" ? B.mods(start.mods) + B.keys(start.keys) : "") + (as === "question" ? "" : B.BEST);
 
   /**
    * Picks a model with code, honouring an AI's choice when it is on the shortlist. When every AI for this job is at its

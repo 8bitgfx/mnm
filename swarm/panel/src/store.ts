@@ -6,7 +6,7 @@ import { reduceEvent, reduceEvents, emptyRun, type RunState } from "./reducer";
 import { scopeOf, type Scope } from "./scope";
 import { tidy } from "./tidy";
 import { leave, type StepId, type Tour } from "./tour";
-import type { FirstRun, Mod, ModelsResponse, Reports, RunSummary, SwarmConfig, SwarmEvent } from "./types";
+import type { FirstRun, Keyring, Mod, ModelsResponse, Reports, RunSummary, SwarmConfig, SwarmEvent } from "./types";
 
 export const PANEL_MIN_WIDTH = 340;
 export const PANEL_MAX_WIDTH = 560;
@@ -172,6 +172,9 @@ interface DataState {
   /** The problems with MnM itself, for their screen and the number beside its name. */
   reports: Reports | null;
   setReports: (r: Reports) => void;
+  /** The user's keys, by name, and what asks for one. null while nobody has said, and with an MnM from before them. */
+  keyring: Keyring | null;
+  setKeyring: (keyring: Keyring | null) => void;
   /** null while nobody has said, and with an MnM from before mods. */
   mods: ReadonlyArray<Mod> | null;
   setMods: (mods: ReadonlyArray<Mod>) => void;
@@ -216,6 +219,7 @@ const NOTHING = {
   config: null,
   firstRun: null,
   reports: null,
+  keyring: null,
   mods: null,
   party: null,
 } satisfies Partial<DataState>;
@@ -233,6 +237,7 @@ export const useInspectorData = create<DataState>()((set, get) => ({
   },
   setFirstRun: (firstRun) => set({ firstRun }),
   setReports: (reports) => set({ reports }),
+  setKeyring: (keyring) => set({ keyring }),
   setMods: (mods) => set({ mods }),
   setParty: (party) => set({ party }),
   setServer: (server) => set(server === "up" ? { server, waking: false } : { server }),

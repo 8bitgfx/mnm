@@ -324,3 +324,27 @@ click("Report shows the pictures of a job that ended, and a job without a report
   await page.says("Use A.");
   await page.until("no Report button", async () => !(await page.has("Report")) && !(await page.has("Report so far")));
 });
+
+click("an agent asks for a key in a popup, the user gives it once, and the panel lists and removes it without ever showing it", {}, async (m, page) => {
+  const K = await import("../mnm/basics/mykeys.mjs"), KEY = "hf_onlyForThisTest42";
+  K.askFor({ name: "hugging face", why: "Downloads the model you chose", url: "https://huggingface.co/settings/tokens" });
+  await page.says("Your agent asks for a key");
+  await page.says("Get it on huggingface.co");
+  assert.equal(await page.js("document.activeElement.type ?? ''"), "", "whoever types in a chat goes on typing there");
+  await page.type("HF_TOKEN", KEY);
+  await page.click("Save");
+  for (let i = 0; i < 100 && K.asks().length; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual([K.asks(), K.keys().map((k) => [k.name, k.about])], [[], [["HF_TOKEN", "Downloads the model you chose"]]]);
+  await page.click("More");
+  await page.click("Keys");
+  await page.says("Downloads the model you chose");
+  assert.ok(!(await page.js("document.documentElement.outerHTML")).includes(KEY));
+  await page.type("Name", "my shop key");
+  await page.type("Key", "shop-key-1234");
+  await page.click("Save");
+  await page.says("Saved as MY_SHOP_KEY.");
+  await page.click("Remove HF_TOKEN");
+  await page.click("Yes, remove HF_TOKEN");
+  await page.says("HF_TOKEN is removed");
+  assert.deepEqual(K.keys().map((k) => k.name), ["MY_SHOP_KEY"]);
+});

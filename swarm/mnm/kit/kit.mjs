@@ -18,7 +18,7 @@ import { expect, watch } from "../checks/observe.mjs";
 import { reading } from "../memory/reading.mjs";
 import { blobs } from "../run/repo.mjs";
 import { note, runFile } from "../run/runs.mjs";
-import { git, sh } from "../basics/shell.mjs";
+import { asTyped, git, quoted, sh } from "../basics/shell.mjs";
 import * as S from "../models/shortlist.mjs";
 import { inTurn, waitLine } from "../computer/slots.mjs";
 import { shrink } from "./shrink.mjs";
@@ -91,10 +91,7 @@ function saved(what, from, to) {
   try { note(run, { type: "saved", what: what.slice(0, 80), from, to }); } catch {}
 }
 
-/** The words as one command again. What had spaces or signs in it was in quotes, and has to be again. */
 const inLine = (place) => { const l = waitLine(place); if (l) console.log(l); };
-const quoted = (w) => (process.platform === "win32" ? `"${w.replace(/(\\*)"/g, '$1$1\\"')}"` : `'${w.replaceAll("'", "'\\''")}'`);
-const asTyped = (words) => (words.length < 2 ? words.join("") : words.map((w) => (/^(?:[|;<>]|&&|\|\|)$/.test(w) || /^[^\s&|<>()^;*'"$`]+$/.test(w) ? w : quoted(w))).join(" "));
 
 /** One function per command, called with the words after it. */
 const COMMANDS = {
