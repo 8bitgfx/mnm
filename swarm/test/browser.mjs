@@ -28,7 +28,9 @@ function start(motion) {
   if (!running.has(motion)) running.set(motion, launch(motion));
   return running.get(motion);
 }
-after(async () => { for (const b of running.values()) await (await b).close(); });
+/** Outside of tests, such as in panel/dev/record.mjs, nobody calls this by itself. */
+export async function quit() { for (const b of running.values()) await (await b).close(); running.clear(); }
+after(quit);
 
 async function launch(motion) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-browser-"));

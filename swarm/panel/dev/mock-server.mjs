@@ -5,6 +5,7 @@
 // REPORT=off|late: no Show & Tell report, or the final one only comes while the one so far is read.
 // VERSION: current (the default), newer, unknown or mixed is what Settings finds. REFUSE="text" refuses every new job with that text.
 // CONTRIBUTE=ask|off: what happens with problems in MnM itself (auto is the default). PROBLEMS=none: there are none. BLOCKED=1: GitHub isn't signed in.
+// STORY=ml: another job, on a hard question about two models, from story.mjs, with its own mods (MODASK=1) and keys (ASKS=1). SCENE=ask, build or done.
 // CHAT=none: no Discord or Slack is connected.
 // LIBRARY=slow|none|offline|gone|old: the library of mods takes 3 s, is empty, shows its last copy, was never reached, or this MnM is from before it.
 // MODS=none: no mods. MODS=old: an MnM from before mods.
@@ -13,10 +14,11 @@ import fs from "node:fs";
 import http from "node:http";
 import { DEFAULTS, merge } from "../../mnm/basics/config.mjs";
 import { crowd } from "./crowd.mjs";
+import * as story from "./story.mjs";
 
 const PORT = Number(process.env.PORT ?? 47821);
 let waiting = process.env.MNM_WAITING === "1";
-const RUN = "2026-12-15T09-00-00-login";
+const ML = process.env.STORY === "ml", RUN = ML ? story.RUN : "2026-12-15T09-00-00-login";
 // The run started a few minutes ago, so the panel never counts days.
 const START = Date.now() - 6 * 60000;
 const t = (s) => new Date(START + s * 1000).toISOString();
@@ -124,7 +126,7 @@ const SCENES = ["idle", "plan", "ask", "build", "done"];
 const scene = SCENES.indexOf(process.env.SCENE === "proof" ? "done" : (process.env.SCENE ?? "build"));
 const fresh = !!process.env.FRESH, began = Date.now(), set = new Set();
 let scoresKey = false;
-const events = process.env.CROWD ? crowd(Number(process.env.CROWD), process.env.STAGE) : fresh ? [] : process.env.SCENE === "asking" ? [...planMode.slice(0, 5), { at: t(62), type: "thinking", who: "Lead", model: O, step: "answer 1" }] : process.env.SCENE === "deciding" ? planMode : process.env.SCENE === "decided" ? [...planMode, ...decided] : process.env.SCENE === "failed" ? [...planMode.slice(0, 5), { at: t(70), type: "end", ok: false, outcome: "failed", branch: "", summary: "No answer: Claude and Codex both stopped halfway, and nobody else may lead." }] : script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
+const events = ML ? story.upTo({ ask: "ask", build: "build" }[process.env.SCENE] ?? "end").map((e, i) => ({ ...e, at: t(i * 6) })) : process.env.CROWD ? crowd(Number(process.env.CROWD), process.env.STAGE) : fresh ? [] : process.env.SCENE === "asking" ? [...planMode.slice(0, 5), { at: t(62), type: "thinking", who: "Lead", model: O, step: "answer 1" }] : process.env.SCENE === "deciding" ? planMode : process.env.SCENE === "decided" ? [...planMode, ...decided] : process.env.SCENE === "failed" ? [...planMode.slice(0, 5), { at: t(70), type: "end", ok: false, outcome: "failed", branch: "", summary: "No answer: Claude and Codex both stopped halfway, and nobody else may lead." }] : script.filter(([s]) => SCENES.indexOf(s) <= scene).map(([, e]) => e);
 // The real defaults, with lists that fit the models above.
 const problem = (id, text, more = {}) => ({ id, state: "ready", text, url: null, why: [], stopped: false, title: `[from MnM] ${text}`, body: `**What happened:** ${text}\n\nMnM 0.3.21, win32, Node 22`, print: id, ...more });
 const problems = {
@@ -174,7 +176,8 @@ const DECIDED = { final: true, step: null, ok: true, title: "Which cache the tra
   { kind: "table", title: "What was chosen", head: ["Option", "Chosen", "Why"], rows: [["Keep 64 batches in memory", "✅ yes", "Reading from disk was three quarters of each step."], ["A bigger disk cache", "no", "It was no faster than no cache at all."]] }, details] };
 if (process.env.SCENE === "decided") REPORTS.report = DECIDED;
 const reported = (file, at) => ({ at, type: "report", file, path: `${DIR}${file}.md`, title: REPORTS[file].title, final: REPORTS[file].final, ...(REPORTS[file].step && { step: REPORTS[file].step }), plain: REPORTS[file].final ? "The report is ready." : "A report on the work so far is ready." });
-if (process.env.REPORT !== "off" && !process.env.CROWD) {
+if (ML) REPORTS.report = story.report;
+else if (process.env.REPORT !== "off" && !process.env.CROWD) {
   if (events.some((e) => e.type === "phase" && e.phase === "build")) events.splice(events.findLastIndex((e) => e.type === "job") + 1, 0, reported("step-1-build", t(95)));
   const end = events.findIndex((e) => e.type === "end" && !e.outcome);
   if (end > 0 && process.env.REPORT !== "late") events.splice(end, 0, reported("report", events[end].at));
@@ -225,9 +228,10 @@ let mods = process.env.MODS === "none" ? [] : [
     from: "https://github.com/a-rather-long-organisation-name/mnm-runpod-tracker-with-automatic-shutdown.git#3f9c1b7a4d2e", panel: true, skill: true, actions: [{ id: "off", label: "Turn all off", confirm: "Turn off every machine?" }],
     runs: ["node watch.mjs --every-machine --idle-minutes 30 --token-file C:\\Users\\you\\.runpod\\a-folder-with-a-long-name\\token.txt --report=json --include-stopped", 'powershell -NoProfile -Command "Get-Content machines.json | ConvertFrom-Json | ForEach-Object { runpodctl stop pod $_.id }"'] },
 ];
+if (ML) { ({ keys: myKeys } = story.keys()); keyAsks = process.env.ASKS ? story.keys().asks : []; mods = story.mods().filter((m) => !m.ask || process.env.MODASK); }
 const NEEDS = [{ kind: "key", name: "RUNPOD_API_KEY", why: "Reads your pods and balance, and stops pods when you press the button", url: "https://console.runpod.io/user/credentials", have: false }, { kind: "cli", name: "runpodctl", why: "Lets your agents start and use pods", install: "conda install conda-forge::runpodctl", url: "https://docs.runpod.io/runpodctl/overview", optional: true, have: false }];
 // MODASK=1: an agent asks for a mod. MODASK=needs: one that needs a key. USED=1: the job uses two mods.
-if (process.env.MODASK) mods = [...mods, { id: "gpu-watch", name: "This computer's GPU", about: "Shows how full, hot and busy your graphics card is. It only looks.", version: "1.0.0", state: "waiting", hash: "h9", from: "https://github.com/8bitgfx/mnm-mods", official: process.env.MODASK !== "other", runs: ["node watch.mjs"], panel: true, skill: true, actions: [], ...(process.env.MODASK === "needs" && { name: "RunPod", id: "runpod2", about: "Shows which pods are on, what they cost and how long your money lasts.", needs: NEEDS }),
+if (process.env.MODASK && !ML) mods = [...mods, { id: "gpu-watch", name: "This computer's GPU", about: "Shows how full, hot and busy your graphics card is. It only looks.", version: "1.0.0", state: "waiting", hash: "h9", from: "https://github.com/8bitgfx/mnm-mods", official: process.env.MODASK !== "other", runs: ["node watch.mjs"], panel: true, skill: true, actions: [], ...(process.env.MODASK === "needs" && { name: "RunPod", id: "runpod2", about: "Shows which pods are on, what they cost and how long your money lasts.", needs: NEEDS }),
   ask: { why: "Checks that the card has room before the refiner starts training", by: "MnM's team", at: new Date().toISOString() } }];
 if (process.env.USED) mods = mods.map((m) => (["colab-gpu", "spend-watch"].includes(m.id) ? { ...m, used: { chat: new Date().toISOString() } } : m));
 const LIBRARY = process.env.LIBRARY;
@@ -317,7 +321,7 @@ http.createServer((req, res) => {
       if (what.startsWith("screen")) return json({ html: SCREEN });
       if (what === "add" && !/[\\/]/.test(data.from)) return json({ error: "There is no mod.json in that folder" }, 400);
       if (what === "add") mods = [...mods, { id: `new-${mods.length}`, name: data.from.split(/[\\/]/).at(-1), about: "Added by hand.", version: "1.0.0", state: "waiting", hash: "h1", from: data.from, runs: ["node watch.mjs"], panel: false, skill: false, actions: [] }];
-      if (what === "install") put({ state: "on", changed: false, ...(of.update && { version: of.update.version, runs: of.update.runs, update: undefined }), status: { level: "ok", text: "Just installed", at: ago(0) } });
+      if (what === "install") put({ state: "on", changed: false, ...(of.update && { version: of.update.version, runs: of.update.runs, update: undefined }), status: { level: "ok", text: "Just installed", at: ago(0) }, ...(ML && story.installed()) });
       if (what === "no") mods = mods.filter((m) => m !== of || m.update);
       if (what === "turn") put({ state: data.on ? "on" : "off" });
       if (what === "remove") mods = mods.filter((m) => m !== of);
@@ -333,7 +337,7 @@ http.createServer((req, res) => {
     if (p === "/api/update/show") { const shown = waiting; waiting = false; console.log("update/show", shown); return json({ shown }); }
     if (p === "/api/runs" && req.method === "GET") return json(events.length ? [summary()] : []);
     if (p === `/api/runs/${RUN}`) return json({ id: RUN, events });
-    if (p === `/api/runs/${RUN}/spend`) return json({ agents: [{ who: "Checker", model: A, cached: 2.1e6, tokens: 2.3e6, usd: 1.84, context: { used: 161000, max: 258400 } }, { who: "Lead", model: O, cached: 1.2e6, tokens: 1.3e6, usd: 0.97, context: { used: 90000, max: 1e6 } }, { who: "Helper", model: A, cached: 3e5, tokens: 3.4e5, usd: 0.21, context: null }, { who: "Questioner", model: G, cached: 2e5, tokens: 2.2e5, usd: 0.13, context: { used: 37000, max: 1048576 } }], total: { tokens: 4.16e6, usd: 3.15, priced: true }, missing: 0 });
+    if (p === `/api/runs/${RUN}/spend`) return json(ML ? story.spend : { agents: [{ who: "Checker", model: A, cached: 2.1e6, tokens: 2.3e6, usd: 1.84, context: { used: 161000, max: 258400 } }, { who: "Lead", model: O, cached: 1.2e6, tokens: 1.3e6, usd: 0.97, context: { used: 90000, max: 1e6 } }, { who: "Helper", model: A, cached: 3e5, tokens: 3.4e5, usd: 0.21, context: null }, { who: "Questioner", model: G, cached: 2e5, tokens: 2.2e5, usd: 0.13, context: { used: 37000, max: 1048576 } }], total: { tokens: 4.16e6, usd: 3.15, priced: true }, missing: 0 });
     if (p === `/api/runs/${RUN}/report`) {
       const there = events.filter((e) => e.type === "report"), asked = new URL(req.url, "http://x").searchParams.get("file");
       if (asked !== null && !/^[a-z0-9-]{1,80}$/.test(asked)) return json({ error: "Not a report's name" }, 400);
