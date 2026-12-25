@@ -189,19 +189,26 @@
 
 .m-scan { animation: m-scan 2.4s linear infinite; }
 .m-scan circle { fill: none; stroke: var(--m-work); stroke-width: 0.8; }
-.m-held { display: flex; align-items: center; gap: 8px; margin: 12px 16px 0 !important; }
+/* What was checked, and beside it what it took. */
+.m-outcome { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 12px 16px 0; }
+.m-outcome > p { margin: 0 !important; }
+.m-outcome > .m-foot { margin-left: auto !important; }
+.m-held { display: flex; align-items: center; gap: 8px; }
 .m-held svg { flex: none; width: 18px; height: 18px; color: var(--m-done); stroke-width: 2.8; }
 .m-held[data-failed] svg { color: var(--m-fail); }
 .m-quota { display: grid; flex: none; width: 44px; }
 
 /* Who works under the stage, and the ways to the rest */
-.m-working { margin-top: 24px; }
-.m-working > .m-group { margin-top: 0 !important; }
-.m-working .m-logo { border-radius: 50%; }
-.m-doors { margin-top: 16px; }
-.m-doors:empty, .m-after:empty { display: none; }
-.m-after { margin-top: 16px; }
-.m-after > div, .m-after > p { margin: 0 !important; padding: 12px 16px; }
+.m-working { margin-top: 12px; }
+/* As wide with two faces as with three, so the names beside them stand still. */
+.m-working .m-stack { flex: none; width: 58px; }
+.m-working p.m-row { margin: 0 !important; min-height: 60px; }
+.m-working .m-row { min-height: 60px; }
+/* The ways to the rest of this job, side by side. One that comes later takes half of the room, and moves nothing below. */
+.m-doors { display: flex; margin-top: 16px; }
+.m-doors .m-row { flex: 1 1 0; gap: 8px; padding-inline: 12px; justify-content: center; }
+.m-doors .m-row > svg.lead { width: 18px; height: 18px; }
+.m-doors .m-row + .m-row::before { inset: 12px auto 12px 0 !important; width: 1px; height: auto; }
 
 /* Badges on logos elsewhere: the team, the dock. */
 .m-badge { position: absolute; right: -6px; top: -6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--m-bg); box-shadow: 0 0 0 2.5px var(--m-bg); animation: m-pop 0.35s var(--m-ease) backwards; }
@@ -225,6 +232,8 @@
 @media (hover: hover) and (pointer: fine) { .m-btn.main:hover:not(:disabled) { filter: brightness(1.08); } }
 @media (hover: hover) and (pointer: fine) { .m-row:is(button):hover:not(:disabled) { background: var(--m-hover); } }
 .m-stackv { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+/* What a button does, right under it. */
+.m-stackv > .m-note { margin: 0 12px 8px !important; }
 .m-checks { display: grid; gap: 12px; margin-top: 14px; }
 .m-check { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; column-gap: 10px; color: var(--m-dim); font-variant-numeric: tabular-nums; }
 .m-check[data-state="now"] { color: var(--m-text); }
@@ -361,7 +370,10 @@ header > .m-done { background: none; color: var(--m-accent) !important; font-wei
 .m-menu button:focus-visible { background: var(--m-fill); outline: none; }
 .m-menu svg { width: 16px; height: 16px; color: var(--m-dim); }
 .m-count { display: grid; place-items: center; flex: none; min-width: 22px; height: 22px; margin-left: auto; padding: 0 6px; border-radius: 999px; background: var(--m-accent); color: var(--m-on-accent); font-size: 13px; font-weight: 650; }
-.m-menu [data-danger] { margin-top: 4px; color: var(--m-fail) !important; box-shadow: 0 -1px 0 var(--m-line); border-radius: 0 0 var(--m-r-in) var(--m-r-in); }
+/* A line above a new group of the menu */
+.m-menu :is([data-apart], [data-danger]) { position: relative; margin-top: 9px; }
+.m-menu :is([data-apart], [data-danger])::before { content: ""; position: absolute; top: -5px; right: 12px; left: 12px; height: 1px; background: var(--m-line); }
+.m-menu [data-danger] { color: var(--m-fail) !important; }
 .m-menu [data-danger] svg { color: var(--m-fail); }
 /* AIs to tap on and off for a run */
 .m-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
@@ -457,6 +469,7 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 .m-more[open] > summary::after { transform: rotate(45deg); }
 .m-more > summary span { margin-left: auto; font-size: 14px; font-weight: 400; color: var(--m-dim); }
 .m-more.card[open] { padding-bottom: 14px; }
+.m-more.card > summary:not(:has(span))::after { margin-left: auto; }
 .m-more .m-more > summary { min-height: 36px; justify-content: space-between; font-weight: 500; }
 .m-lines, .m-acts { margin: 0 !important; padding: 0 !important; list-style: none; }
 .m-lines li { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; }
@@ -547,7 +560,7 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 .m-sure svg { flex: none; width: 17px; height: 17px; margin-top: 2px; stroke-width: 2.5; }
 .m-sure p { font-size: 15px; }
 .m-foot { margin: 12px 16px !important; font-size: 14px; color: var(--m-dim); font-variant-numeric: tabular-nums; }
-.m-used { position: relative; padding: 0; border: 0; background: none; color: var(--m-accent) !important; font-size: 14px !important; white-space: nowrap; }
+.m-used { position: relative; margin-left: 6px; padding: 0; border: 0; background: none; color: var(--m-accent) !important; font-size: 14px !important; white-space: nowrap; }
 .m-used::before { content: ""; position: absolute; inset: -14px -12px; }
 .m-used:disabled { color: var(--m-dim) !important; }
 .m-used b { font-weight: 600; }
@@ -627,8 +640,6 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 .m-split > b:last-child { flex: none; white-space: nowrap; }
 
 /* The library */
-.m-lib-groups { margin-top: 20px; }
-.m-lib-groups .m-list { margin: 0 -16px; background: none; }
 .m-two { -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .m-end { flex: none; width: 16px; height: 16px; color: var(--m-dim); }
 .m-nobody { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 20%; background: var(--m-fill); color: var(--m-dim); }
@@ -646,11 +657,22 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 /* The finish: confetti over the stage when a job ends well while you look. Party.tsx draws it, once per job */
 .m-party { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; pointer-events: none; }
 
-/* Settings: what is used less, folded away */
-.m-set-folds { margin-top: 20px; }
-.m-set-folds .m-more .m-list { margin: 0 -16px; background: none; }
-.m-set-folds .m-more > .m-note { margin: 0 0 6px; }
-.m-set-folds .m-more .m-group:first-child { margin-top: 4px !important; }
+/* One card of closed lines, each with a word on what is in it: Settings, Details, Mods and Problems */
+.m-folder { border-radius: var(--m-r); background: var(--m-card); overflow: hidden; }
+.m-folder:empty { display: none; }
+.m-folder.after { margin-top: 24px; }
+.m-folder > .m-more { margin: 0; border-radius: 0; background: none; }
+.m-folder > .m-more > summary { min-height: 48px; font-weight: 400; }
+.m-folder > .m-more[open] > summary { font-weight: 600; }
+.m-folder > .m-more > summary span { min-width: 0; text-align: right; }
+.m-folder > .m-row { min-height: 48px; }
+.m-folder > * + * { position: relative; }
+.m-folder > * + *::before { content: ""; position: absolute; top: 0; right: 0; left: 16px; height: 1px; background: var(--m-line); }
+.m-folder .m-list { margin: 0 -16px; background: none; }
+.m-folder .m-more > .m-note { margin: 0 0 6px !important; }
+.m-folder .m-more .m-more.card { margin: 0; padding: 0; }
+.m-folder .m-crews { margin: 0 -8px; }
+.m-folder .m-crew { background: var(--m-fill); }
 
 /* Checks, what didn't work, steps and the library, in plain words (Proof.tsx, Trouble.tsx, Charts.tsx, Md.tsx) */
 .m-proof-top { display: flex; align-items: flex-end; gap: 16px; padding: 2px 0 10px; border-bottom: 1px solid var(--m-line); margin-bottom: 4px; }
@@ -829,8 +851,8 @@ body:has(> #root > .m-page) { margin: 0; background: #f5f5f7; }
 .m-keyform .m-key { padding-block: 8px; }
 .m-keyname { font-weight: 600; overflow-wrap: anywhere; }
 .m-done[data-danger] { color: var(--m-fail); }
-.m-inuse { display: grid; gap: 12px; margin-top: 12px; }
-.m-inuse .m-mod-screen { padding: 0; }
+.m-inuse .m-row { min-height: 60px; }
+.m-inuse .m-link { margin-bottom: 4px; }
 
 /* An agent asks for a key or a mod: a small card in the corner */
 .m-asking { position: relative; display: flex; gap: 12px; padding: 14px; border-radius: 14px; background: var(--m-card); color: var(--m-text); font-size: 13px; line-height: 1.4; }

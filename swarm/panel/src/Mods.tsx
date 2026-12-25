@@ -70,7 +70,7 @@ function Row({ mod, onOpen, change }: { mod: Mod; onOpen: () => void; change: Re
       <button type="button" className="grow" aria-label={`Open ${mod.name}`} onClick={onOpen}>
         <span className="grow">
           <span className="m-clamp m-two">{mod.name}</span>
-          {mod.about ? <small className="m-one">{mod.about}</small> : null}
+          {/* What it is for stands in it; here is what it says now. */}
           <Stand mod={mod} />
         </span>
         <ChevronRightIcon className="chev" />
@@ -91,8 +91,9 @@ function Add() {
     box.current?.closest(".m-scroll")?.scrollTo({ top: 0 });
   };
   return (
-    <>
-      <Group name="From anywhere else" />
+    <Fold name="From anywhere else">
+      {() => (
+        <>
       <form
         ref={box}
         className="m-box"
@@ -120,7 +121,9 @@ function Add() {
       </form>
       <p role="status" className="m-note">{busy ? "Getting it." : "Any git link or folder with a mod in it. You see what it runs before anything is installed."}</p>
       <Wrong text={error} />
-    </>
+        </>
+      )}
+    </Fold>
   );
 }
 
@@ -275,8 +278,15 @@ export function Mods({ onClose }: { onClose: () => void }) {
             </div>
           </>
         ) : null}
-        {mods ? <ModLibrary mods={mods} /> : null}
-        {mods ? <Add /> : null}
+        {mods ? (
+          <>
+            <Group name="Get more" />
+            <div className="m-folder">
+              <ModLibrary mods={mods} start={!there.length && !waiting.length} />
+              <Add />
+            </div>
+          </>
+        ) : null}
       </Sheet>
       {one ? <One key={one.id} mod={one} onClose={() => setOpen(null)} /> : null}
     </>

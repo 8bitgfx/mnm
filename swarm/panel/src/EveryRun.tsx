@@ -1,4 +1,4 @@
-// The settings that count for every run, saved on the server in swarm.json. Most used on top; the rest folded away.
+// The settings that count for every run, saved on the server in swarm.json. Speed and AIs on top; under them one line for each other thing, in groups, and what it holds after a tap.
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 
@@ -6,9 +6,10 @@ import { modelName } from "./brands";
 import { Group, Name, Reasoning, Steps, Toggle } from "./Choices";
 import { Faster } from "./Faster";
 import { ContextTab } from "./ContextTab";
+import { Ending } from "./Ending";
 import { Fold } from "./Fold";
 import { useHost } from "./host";
-import { about, allows, FREE_INFO, isOff, PARTS, picksNote, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, SHOW_INFO, SIMPLE_INFO, UPDATE_INFO, type Info } from "./options";
+import { about, allows, FREE_INFO, isOff, PARTS, picksNote, providerOf, providersInfo, REVIEWERS_INFO, slug, switchModel, toggleModel, UPDATE_INFO, type Info } from "./options";
 import { PUSHES } from "../../mnm/agents/pushes.mjs";
 import { Pushes } from "./Pushes";
 import { Rules } from "./Rules";
@@ -42,10 +43,10 @@ const ROLES_INFO: Info = {
 };
 
 /**
- * `after` comes under the rules, `more` at the end of More.
- * A new setting is one `Toggle` line: in the open part when people change it often, in More when not.
+ * `panel` and `mnm` are lines of the groups with those names, `more` comes at the end of More.
+ * A new setting is one `Toggle` line in the fold it belongs to, or in More. Nothing new in the open part.
  */
-export function EveryRun({ models, config, onChooseProject, after, more }: { models: ModelsResponse; config: SwarmConfig; onChooseProject: () => void; after?: ReactNode; more?: ReactNode }) {
+export function EveryRun({ models, config, onChooseProject, panel, mnm, more }: { models: ModelsResponse; config: SwarmConfig; onChooseProject: () => void; panel?: ReactNode; mnm?: ReactNode; more?: ReactNode }) {
   const { usage, current } = useHost();
   const project = useInspectorUi((s) => s.project) ?? current;
   const [role, setRole] = useState<string | null>(null);
@@ -139,11 +140,14 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
         ) : null}
       </div>
 
+      <Group name="How the team works" />
+      <div className="m-folder">
       <Rules onChooseProject={onChooseProject} />
       <Pushes list={config.pushes ?? PUSHES} onSave={(pushes) => save({ pushes })} />
-      {after}
+      <Fold name="Steps" count={`${PARTS.filter((p) => p.get(config) !== false).length} of ${PARTS.length} on`}>
+        {() => <Steps config={config} onChange={(next) => save(next as DeepPartial<SwarmConfig>)} />}
+      </Fold>
 
-      <div className="m-set-folds">
       <Fold name="Models per role">
         {() => (
       <>
@@ -213,10 +217,6 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
         {() => <Faster providers={listed.filter((p) => on.has(p.id))} roles={ROLES} config={config} save={save} />}
       </Fold>
 
-      <Fold name="Steps" count={`${PARTS.filter((p) => p.get(config) !== false).length} of ${PARTS.length} on`}>
-        {() => <Steps config={config} onChange={(next) => save(next as DeepPartial<SwarmConfig>)} />}
-      </Fold>
-
       <Fold name="Skills & MCPs">
         {() => (
           <ContextTab
@@ -226,11 +226,20 @@ export function EveryRun({ models, config, onChooseProject, after, more }: { mod
         )}
       </Fold>
 
+      </div>
+
+      <Group name="This panel" />
+      <div className="m-folder">
+        <Ending config={config} save={save} />
+        {panel}
+      </div>
+
+      <Group name="MnM itself" />
+      <div className="m-folder">
+      {mnm}
       <Fold name="More">
         {() => (
           <div className="m-list">
-            <Toggle name="Explain it simply" info={SIMPLE_INFO} on={config.simple !== false} onChange={(simple) => save({ simple })} />
-            <Toggle name="Show & Tell" info={SHOW_INFO} note="A report in pictures after each job: what changed, and why" on={config.showAndTell !== false} onChange={(showAndTell) => save({ showAndTell })} />
             <Toggle name="Free models" info={FREE_INFO} note="May train on your code" on={config.freeModels} onChange={(freeModels) => save({ freeModels })} />
             <div className="m-row">
               <div className="grow">

@@ -1,13 +1,14 @@
-// The screen "Problems with MnM": what happens with them now, the choice, a box to tell one, and the list in groups that say what they mean.
-import { CheckIcon, ChevronRightIcon } from "lucide-react";
+// The screen "Problems with MnM": the choice and what it does now, a box to tell one, what waits for the user, and the rest folded into groups that say what they mean.
+import { ChevronRightIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { api } from "./api";
 import { Group, Segment } from "./Choices";
+import { Fold } from "./Fold";
 import { useHost } from "./host";
 import { refreshReports } from "./live";
 import { CONTRIBUTE, CONTRIBUTE_INFO, PROBLEMS } from "./options";
-import { canFix, canSend, FIX_COST, grouped, headOf, HELD, heldLine, NOTED, placeOf, stateOf } from "./reports";
+import { canFix, canSend, FIX_COST, grouped, headOf, HELD, heldLine, NOTED, placeOf, stateOf, type Place } from "./reports";
 import { useSave } from "./save";
 import { Sheet } from "./Sheet";
 import { useDraft, useInspectorData, useInspectorUi } from "./store";
@@ -35,28 +36,39 @@ function Body({ config }: { config: SwarmConfig }) {
   const { save, failed } = useSave(config);
   const mode: Contribute = config.contribute ?? "off";
   const reports = useInspectorData((s) => s.reports);
-  const items = reports?.items ?? [], held = heldLine(reports?.held), learned = reports?.learned?.did ?? [];
+  const items = reports?.items ?? [], held = heldLine(reports?.held), learned = reports?.learned?.did ?? [], groups = grouped(items, mode);
+  // What waits for the user is open, and so is the list when it is the only one.
+  const open = (id: Place) => id === "waits" || id === "fixing" || groups.length === 1;
   return (
     <>
-      <p className="m-now">{CONTRIBUTE.find((c) => c.value === mode)?.now}</p>
+      <Group name="What should happen with them?" info={CONTRIBUTE_INFO} />
+      <Segment label="What should happen with them?" choices={CONTRIBUTE} at={CONTRIBUTE.findIndex((c) => c.value === mode)} onPick={(contribute) => save({ contribute })} />
+      <p className="m-note">{CONTRIBUTE.find((c) => c.value === mode)?.now}</p>
       {reports?.blocked && mode === "auto" ? <p className="m-err">{reports.blocked}</p> : null}
-      <Choice mode={mode} onPick={(contribute) => save({ contribute })} />
       {failed ? <p role="status" className="m-err">That change wasn't saved. Try again.</p> : null}
       <Tell mode={mode} />
-      {grouped(items, mode).map((g) => (
+      {groups.filter((g) => open(g.id)).map((g) => (
         <section key={g.id}>
           <Group name={g.name} />
           <div className="m-list">
-            {g.items.slice(0, 20).map((r) => (
-              <Problem key={r.id} r={r} mode={mode} />
-            ))}
+            <Items of={g.items} mode={mode} />
           </div>
         </section>
       ))}
       {reports && !items.length ? <p className="m-when">No problems noted. MnM's agents write down what goes wrong while they work.</p> : null}
+      <div className="m-folder after">
+      {groups.filter((g) => !open(g.id)).map((g) => (
+        <Fold key={g.id} name={g.name} count={String(g.items.length)}>
+          {() => (
+            <div className="m-list">
+              <Items of={g.items} mode={mode} />
+            </div>
+          )}
+        </Fold>
+      ))}
       {held || learned.length ? (
-        <>
-          <Group name="Getting better" />
+        <Fold name="Getting better" count="">
+          {() => (
           <div className="m-list">
             {held ? (
               <Row head={held}>
@@ -77,43 +89,16 @@ function Body({ config }: { config: SwarmConfig }) {
               </Row>
             ) : null}
           </div>
-        </>
+          )}
+        </Fold>
       ) : null}
-    </>
-  );
-}
-
-/** The three choices, each with what it does beside it. One stop for Tab, and the arrows choose. */
-function Choice({ mode, onPick }: { mode: Contribute; onPick: (mode: Contribute) => void }) {
-  return (
-    <>
-      <Group name="What should happen with them?" info={CONTRIBUTE_INFO} />
-      <div
-        className="m-list"
-        role="radiogroup"
-        aria-label="What should happen with them?"
-        onKeyDown={(e) => {
-          const step = ["ArrowRight", "ArrowDown"].includes(e.key) ? 1 : ["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 0;
-          if (!step) return;
-          e.preventDefault();
-          const next = (CONTRIBUTE.findIndex((c) => c.value === mode) + step + CONTRIBUTE.length) % CONTRIBUTE.length;
-          onPick(CONTRIBUTE[next]!.value);
-          e.currentTarget.querySelectorAll<HTMLElement>("[role=radio]")[next]?.focus();
-        }}
-      >
-        {CONTRIBUTE.map((c) => (
-          <button key={c.value} type="button" role="radio" className="m-row m-choice" aria-checked={c.value === mode} tabIndex={c.value === mode ? 0 : -1} onClick={() => onPick(c.value)}>
-            <span className="grow">
-              {c.name}
-              <small>{c.says}</small>
-            </span>
-            <CheckIcon className="m-tick" />
-          </button>
-        ))}
       </div>
     </>
   );
 }
+
+/** The newest of a group. Twenty are more than anybody reads. */
+const Items = ({ of, mode }: { of: ReadonlyArray<Report>; mode: Contribute }) => of.slice(0, 20).map((r) => <Problem key={r.id} r={r} mode={mode} />);
 
 function Tell({ mode }: { mode: Contribute }) {
   const base = useInspectorUi((s) => s.baseUrl);

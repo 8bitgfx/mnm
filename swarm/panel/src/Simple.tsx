@@ -1,5 +1,4 @@
 // The outcome in plain words. Written by the Explainer at the end of a run, or when you ask for it.
-import { SparklesIcon } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "./api";
@@ -24,7 +23,7 @@ export function View({ config }: { config: SwarmConfig }) {
 
 export const useSimple = () => useInspectorData((s) => s.config?.simple !== false);
 
-/** Asks for the result in plain words. Gone once it is there. */
+/** Asks for the result in plain words, in the place where the link between the two stands once it is there. */
 export function Explain({ run, runId }: { run: RunState; runId: string }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const [asked, setAsked] = useState<number | null>(null);
@@ -48,10 +47,11 @@ export function Explain({ run, runId }: { run: RunState; runId: string }) {
   if (run.simple) return null;
   return (
     <>
-      <button type="button" className="m-row" disabled={waiting} onClick={() => void ask()}>
-        <SparklesIcon className="lead" aria-hidden />
-        <span className="grow">{waiting ? "Writing it in plain words…" : "Explain it simply"}</span>
-      </button>
+      <div className="m-view">
+        <button type="button" className="m-link" disabled={waiting} onClick={() => void ask()}>
+          {waiting ? "Writing it in plain words…" : "Explain it simply"}
+        </button>
+      </div>
       {error || (!waiting && run.simpleTries) ? (
         <p role="alert" className="m-err">
           {error ?? "No AI could do it just now. Try again in a bit."}
@@ -61,8 +61,8 @@ export function Explain({ run, runId }: { run: RunState; runId: string }) {
   );
 }
 
-/** The simple version, once there is one. */
-export function Simple({ run, short }: { run: RunState; short: string }) {
+/** The simple version, once there is one. `tested`: the line from the tests stands under it and says how sure it is, so it isn't said twice. */
+export function Simple({ run, short, tested = false }: { run: RunState; short: string; tested?: boolean }) {
   const s = run.simple;
   if (!s) return null;
   const answer = withLead(s.answer, s.askedStatus ?? run.end?.answer?.askedStatus ?? run.end?.askedStatus, s.bestLead ?? run.end?.answer?.bestLead ?? run.end?.bestLead, short);
@@ -80,7 +80,7 @@ export function Simple({ run, short }: { run: RunState; short: string }) {
           {s.next}
         </p>
       ) : null}
-      {s.sure ? (
+      {s.sure && !tested ? (
         <p className="m-first">
           <small>How sure</small>
           {s.sure}

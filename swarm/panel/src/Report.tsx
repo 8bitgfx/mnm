@@ -1,5 +1,5 @@
 // Show & Tell: the button for a job's report, and the sheet that draws its blocks. No chart library: boxes, arrows and bars are plain HTML. The logic is in report.ts.
-import { ArrowDownIcon, CheckIcon, ChevronRightIcon, HourglassIcon, PresentationIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, CheckIcon, HourglassIcon, PresentationIcon, XIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { api } from "./api";
@@ -17,8 +17,7 @@ export function ReportDoor({ reports, onOpen }: { reports: ReadonlyArray<ReportF
   return first ? (
     <button type="button" className="m-row" onClick={onOpen}>
       <PresentationIcon className="lead" aria-hidden />
-      <span className="grow">{first.final ? "Report" : "Report so far"}</span>
-      <ChevronRightIcon className="chev" aria-hidden />
+      <span>{first.final ? "Report" : "Report so far"}</span>
     </button>
   ) : null;
 }

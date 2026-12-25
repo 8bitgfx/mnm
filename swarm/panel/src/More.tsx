@@ -1,4 +1,4 @@
-// The top bar's "More" button (⋯): everything but the title, in one small menu: history, details, chat, Settings and Stop.
+// The top bar's "More" button (⋯): what isn't about the job on screen, in one small menu: History and Library, then Mods, Keys and Settings, and Stop.
 import { EllipsisIcon } from "lucide-react";
 import { useId, useRef, type ReactNode } from "react";
 
@@ -10,6 +10,8 @@ export interface MoreItem {
   readonly count?: number;
   /** What waits in there is worth a mark on the button too. */
   readonly mark?: boolean;
+  /** Starts a new group: a line stands above it. */
+  readonly apart?: boolean;
   /** Stops or deletes something: set apart at the bottom, in red. */
   readonly danger?: boolean;
 }
@@ -64,6 +66,7 @@ export function More({ items }: { items: ReadonlyArray<MoreItem> }) {
             key={item.label}
             type="button"
             role="menuitem"
+            data-apart={item.apart || undefined}
             data-danger={item.danger || undefined}
             onClick={() => {
               box.current?.hidePopover();

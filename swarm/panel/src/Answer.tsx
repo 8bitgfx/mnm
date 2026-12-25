@@ -142,7 +142,7 @@ function Full({ a }: { a: Decision }) {
 export function Answer({ answer, run, runId }: { answer: Decision; run: RunState; runId: string }) {
   const base = useInspectorUi((s) => s.baseUrl);
   const config = useInspectorData((s) => s.config);
-  const simple = useSimple();
+  const plain = useSimple() && !!run.simple;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const build = async () => {
@@ -159,10 +159,10 @@ export function Answer({ answer, run, runId }: { answer: Decision; run: RunState
   };
   return (
     <>
-      {run.simple && config ? <View config={config} /> : null}
-      {simple && run.simple ? (
+      {run.simple && config ? <View config={config} /> : <Explain run={run} runId={runId} />}
+      {plain ? (
         <>
-          <Simple run={run} short={withLead(answer.decision, answer.askedStatus, answer.bestLead)} />
+          <Simple run={run} tested={answer.claims.length > 0} short={withLead(answer.decision, answer.askedStatus, answer.bestLead)} />
           <Sure claims={answer.claims} />
         </>
       ) : (
@@ -173,11 +173,8 @@ export function Answer({ answer, run, runId }: { answer: Decision; run: RunState
         <button type="button" className="m-btn main" disabled={busy} onClick={() => void build()}>
           {busy ? "Starting…" : "Build this"}
         </button>
-        <Copy text={asText(answer)} name="Copy the full answer" />
-      </div>
-      <div className="m-list m-after">
-        <Explain run={run} runId={runId} />
         <GoOn runId={runId} />
+        {plain ? null : <Copy text={asText(answer)} name="Copy the full answer" />}
       </div>
       {error ? (
         <p role="alert" className="m-err">

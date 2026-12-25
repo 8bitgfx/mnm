@@ -1,12 +1,12 @@
 // What MnM knows about one project: what worked, what didn't, what is open, plans and tests, and where each of them led.
-import { BookOpenIcon, CheckIcon, ChevronRightIcon, CircleDashedIcon, FileTextIcon, MinusIcon, SearchIcon, XIcon } from "lucide-react";
+import { CheckIcon, CircleDashedIcon, FileTextIcon, MinusIcon, SearchIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "./api";
 import { modelName } from "./brands";
 import { Group } from "./Choices";
 import { Fold } from "./Fold";
-import { folderName, useHost } from "./host";
+import { folderName } from "./host";
 import { Md } from "./Md";
 import { bodyOf, endName, endsOf, groupsOf, kindAbout, kindName, linksOf, search, type End, type Entry } from "./shelf";
 import { showRun } from "./live";
@@ -138,11 +138,12 @@ function Ends({ entries }: { entries: ReadonlyArray<Entry> }) {
   );
 }
 
-export interface Shown {
-  readonly project: string;
-  readonly entries: ReadonlyArray<Entry>;
-}
-export function Library({ shown: { entries, project }, onClose }: { shown: Shown; onClose: () => void }) {
+export function Library({ project, onClose }: { project: string; onClose: () => void }) {
+  const base = useInspectorUi((s) => s.baseUrl);
+  // undefined: still reading. null: it can't be read, or this MnM is from before it.
+  const [read, setRead] = useState<ReadonlyArray<Entry> | null | undefined>(undefined);
+  useMountEffect(() => void api.library(base, project).then(setRead, () => setRead(null)));
+  const entries = read ?? [];
   const [words, setWords] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const found = words.trim() ? search(entries, words) : null;
@@ -150,7 +151,9 @@ export function Library({ shown: { entries, project }, onClose }: { shown: Shown
   return (
     <>
       <Sheet title="Library" full onClose={onClose}>
-        <p className="m-sub m-lib-intro">{`What the AIs learned about ${folderName(project)} in earlier jobs: what worked, what didn't and what is still open. Every new job reads it first, so nobody walks into the same dead end twice.`}</p>
+        <p className="m-sub m-lib-intro">{read === undefined ? "One moment." : !read ? "The library can't be read right now." : entries.length ? `What the AIs learned about ${folderName(project)}. Every new job reads it first.` : `Nothing about ${folderName(project)} yet. Every job adds what it learned here.`}</p>
+        {entries.length ? (
+          <>
         <Ends entries={entries} />
         <label className="m-box m-find">
           <SearchIcon aria-hidden />
@@ -166,7 +169,7 @@ export function Library({ shown: { entries, project }, onClose }: { shown: Shown
           <>
             <Group name="Newest" />
             <Rows entries={entries.slice(0, NEWEST)} onPick={setOpen} />
-            <div className="m-lib-groups">
+            <div className="m-folder after">
               {groupsOf(entries).map((g) => (
                 <Fold key={g.name} name={g.name} count={String(g.entries.length)}>
                   {() => <Rows entries={g.entries} onPick={setOpen} />}
@@ -175,36 +178,10 @@ export function Library({ shown: { entries, project }, onClose }: { shown: Shown
             </div>
           </>
         )}
+          </>
+        ) : null}
       </Sheet>
       {one ? <One key={one.id} e={one} all={entries} project={project} onPick={setOpen} onClose={() => setOpen(null)} onRun={onClose} /> : null}
     </>
   );
-}
-
-/** One quiet row that opens it. Not there while the project has nothing in it, or the server is older. */
-function Door({ project, onOpen }: { project: string; onOpen: (entries: ReadonlyArray<Entry>) => void }) {
-  const base = useInspectorUi((s) => s.baseUrl);
-  const [entries, setEntries] = useState<ReadonlyArray<Entry>>([]);
-  useMountEffect(() => void api.library(base, project).then(setEntries, () => {}));
-  if (!entries.length) return null;
-  return (
-    <>
-      {/* What was read when the panel opened can be old by now. */}
-      <button type="button" className="m-row" onClick={() => void api.library(base, project).then(onOpen, () => onOpen(entries))}>
-        <BookOpenIcon className="lead" />
-        <span className="grow">Library</span>
-        <small>{entries.length}</small>
-        <ChevronRightIcon className="chev" />
-      </button>
-    </>
-  );
-}
-
-/** Of the project of the job on screen, else of the chosen one. */
-export function LibraryDoor({ runId, ended, onOpen }: { runId: string | null; ended: string | null; onOpen: (shown: Shown) => void }) {
-  const { current } = useHost();
-  const chosen = useInspectorUi((s) => s.project);
-  const ofRun = useInspectorData((s) => s.runs.find((r) => r.id === runId)?.project);
-  const project = ofRun ?? chosen ?? current;
-  return project ? <Door key={`${project} ${ended ?? ""}`} project={project} onOpen={(entries) => onOpen({ project, entries })} /> : null;
 }

@@ -47,6 +47,9 @@ interface UiState {
   tourAt: StepId | null;
   finish: Finish;
   setFinish: (finish: Partial<Finish>) => void;
+  /** The mods whose own screen is unfolded on the main screen. */
+  screens: ReadonlyArray<string>;
+  showScreen: (mod: string, on: boolean) => void;
   /** Jobs whose end was celebrated already, newest last: each gets it once. */
   celebrated: ReadonlyArray<string>;
   celebrate: (id: string) => void;
@@ -94,6 +97,8 @@ export const useInspectorUi = create<UiState>()(
       tourAt: null,
       finish: { confetti: true, sound: true, notify: true },
       setFinish: (finish) => set((s) => ({ finish: { ...s.finish, ...finish } })),
+      screens: [],
+      showScreen: (mod, on) => set((s) => ({ screens: [...s.screens.filter((x) => x !== mod).slice(-19), ...(on ? [mod] : [])] })),
       celebrated: [],
       celebrate: (id) => set((s) => ({ celebrated: [...s.celebrated.filter((x) => x !== id).slice(-49), id] })),
       askedNotify: false,
@@ -116,8 +121,9 @@ export const useInspectorUi = create<UiState>()(
         const { perChat: _, ...kept } = (saved ?? {}) as Partial<UiState> & { perChat?: boolean };
         return { ...now, ...kept, scope: scopeOf(saved as { scope?: unknown; perChat?: unknown }), finish: { ...now.finish, ...kept.finish } };
       },
-      partialize: ({ open, width, selectedRun, computer, away, computers, scope, drafts, tour, tourAt, finish, celebrated, askedNotify }) => ({
+      partialize: ({ open, width, selectedRun, computer, away, computers, scope, drafts, tour, tourAt, finish, screens, celebrated, askedNotify }) => ({
         finish,
+        screens,
         celebrated,
         askedNotify,
         open,
