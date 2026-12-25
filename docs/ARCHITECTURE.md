@@ -2,7 +2,7 @@
 
 MnM is the swarm: a team of AIs that plans, builds and checks a job in T3 Code's workflow engine. Node 22, TypeScript and React; it lives in `swarm/`, its tests in `swarm/test/` and `swarm/panel/panel.test.ts`, and the user guide is [SWARM.md](SWARM.md).
 
-Around it: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`; `uninstall` and every setup take away what the old research skill left: its copies, hooks and MCP server), `bin/setup.mjs` (`mnm` without arguments: the swarm as far as it fits this computer), `bin/bump.mjs` (`npm run bump` raises the version everywhere), `bin/lint.mjs` (`npm run lint`), `bin/ci.mjs` (`npm run ci`: every check on your own computer, Linux in Docker, and the mark on GitHub that updates wait for), `.github/workflows/ci.yml` (the same checks on GitHub, started only by hand; [CI-esta](https://github.com/gigaverse-app/ci-esta) leaves out what already passed with the same files), `brand/` (logo, colours), `docs/`.
+Around it: `bin/mnm.mjs` (the `mnm` command, hands `mnm swarm ...` to `swarm/cli.mjs`; `uninstall` and every setup take away what the old research skill left: its copies, hooks and MCP server), `bin/setup.mjs` (`mnm` without arguments: the swarm as far as it fits this computer), `bin/bump.mjs` (`npm run bump` raises the version everywhere), `bin/lint.mjs` (`npm run lint`), `bin/ci.mjs` (`npm run ci`: every check on your own computer, Linux in Docker, and the mark on GitHub that updates wait for), `.github/workflows/ci.yml` (the same checks on GitHub, started only by hand; [CI-esta](https://github.com/gigaverse-app/ci-esta) leaves out what already passed with the same files), `brand/` (logo, colours, pictures; `brand/source/render.mjs` draws the pictures again), `docs/`.
 
 ## I want to change...
 
@@ -137,4 +137,4 @@ Link to it instead of writing it again.
 | Version | `package.json`. Also the README badge; a test compares them |
 | Settings of the swarm | `swarm/mnm/basics/config.mjs` |
 | Events and server routes | [SWARM-API.md](SWARM-API.md) |
-| Colours, type, logo | `brand/BRAND.md` |
+| Colours, type, logo, pictures | `brand/BRAND.md`; drawn by `brand/source/` (`scene.html` what is in each picture, `light.js` the steel and the lamp, `shoot.mjs` the browser) |

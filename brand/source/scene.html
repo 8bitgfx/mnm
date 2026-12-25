@@ -1,0 +1,64 @@
+<!doctype html><!-- Every brand picture as a page: scene.html#social, #mods, #banner-dark, #banner-light, #board and the four bare materials. render.mjs photographs them. -->
+<html lang="en"><meta charset="utf-8"><title>MnM brand pictures</title>
+<style>
+@font-face { font-family: "MnM Archivo"; src: url(archivo-latin.woff2); font-weight: 400 700; font-stretch: 100% 115%; }
+body { margin: 0; position: relative; width: 100vw; height: 100vh; overflow: hidden; background: #121415; color: #f1f3f3; font-family: "MnM Archivo"; font-stretch: 108%; }
+body.light { color: #121415; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.word { position: absolute; left: 64px; top: 60px; height: 42px; }
+.words { position: absolute; left: 64px; bottom: 56px; }
+h1 { margin: 0 0 0 -6px; font-size: 112px; line-height: .96; letter-spacing: -.035em; font-weight: 600; }
+p { margin: 26px 0 0; font-size: 33px; line-height: 1.26; letter-spacing: -.005em; color: #bfc5c7; }
+.light p { color: #434a4d; }
+.banner { background: none; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 40px), calc(100% - 69px) 100%, 0 100%); }
+.banner .word { left: 60px; top: 64px; height: 40px; }
+.banner .words { left: 60px; bottom: 62px; }
+.banner h1 { font-size: 112px; }
+.banner p { font-size: 34px; }
+.board { display: grid; grid-template: repeat(6, 300px) / repeat(8, 300px); }
+.board > * { position: relative; overflow: hidden; }
+.paper { background: #f7f8f8; color: #121415; }
+.board svg.flat { position: absolute; inset: 0; margin: auto; }
+.board h1 { font-size: 156px; }
+.board .paper .words { left: 80px; bottom: 76px; } .board .paper p { font-size: 40px; color: #5d6467; }
+.tone { display: flex; justify-content: space-between; align-items: end; padding: 30px 34px; font-size: 30px; font-weight: 550; color: #121415; box-sizing: border-box; }
+</style>
+<body><script src="light.js"></script>
+<script>
+const DARK = { at: [936, 322], unit: 266, cuts: 56, seed: 7, wall: 0.07, slope: 0.5, plateTone: 0.03, plateRough: 0.36, markTone: 0.9, markMatte: 0.12, beam: [-1.5, 1.3, 0.004], sky: 0.008, lamp: 9.5, depth: 0.7, box: 0.5, from: [-0.7, 0.5, 0.4], pool: [0.1, 0.1, 1.55], samples: 3000 };
+const LIGHT = { ...DARK, plateTone: 0.9, plateMatte: 1, markTone: 0.06, markMatte: 0.1, markRough: 0.2, sky: 0.2, lamp: 7, box: 5.5, gain: 0.92, brush: 0.05, depth: 0.8, from: [-0.7, 0.5, 0.62], pool: [0, 0, 99] };
+const DIE = { ...DARK, sunk: true, cuts: 0, wall: 0.02, slope: 0.55, plateTone: 0.035, markTone: 0.75, markMatte: 0.3, from: [-0.7, 0.5, 0.6], pool: [0.1, 0.1, 1.5] };
+const PAGE = { at: [1376, 242], unit: 206 }; // the banner is a plate that lies on GitHub's page, one corner cut off
+const word = `<svg class="word" viewBox="0 0 1268.4 420"><path fill="currentColor" d="${WORDMARK}"/></svg>`;
+const says = (title, line) => `<div class="words"><h1>${title}</h1><p>${line}</p></div>`;
+const LOGO = `<g fill="currentColor"><path transform="translate(-38.5)" d="${MARK}"/><path transform="translate(813 160)" d="${WORDMARK}"/></g>`;
+const SCENES = {
+  social: () => [[DARK], word + says("Make No<br>Mistake.", "A team of AIs that tries to<br>prove its own answer wrong.")],
+  mods: () => [[DIE], word + says("Mods<br>for MnM", "Watchdogs, trackers,<br>screens and skills.")],
+  "banner-dark": () => [[{ ...DARK, ...PAGE }], word + says("Make No Mistake.", "A team of AIs that tries to prove its own answer wrong."), "banner"],
+  "banner-light": () => [[{ ...LIGHT, ...PAGE }], word + says("Make No Mistake.", "A team of AIs that tries to prove its own answer wrong."), "banner light"],
+  struck: () => [[{ ...DARK, at: [600, 600], unit: 480 }], ""],
+  "struck-light": () => [[{ ...LIGHT, at: [600, 600], unit: 440 }], ""],
+  die: () => [[{ ...DIE, at: [600, 600], unit: 480 }], ""],
+  scores: () => [[{ ...DARK, at: [560, -100], unit: 1000, cuts: 64, pool: [0.1, -0.6, 1] }], ""],
+};
+SCENES.board = () => [[], `<div style="grid-area:1/1/5/5" data-look="struck"></div>
+<div class="paper" style="grid-area:1/5/3/9"><svg class="flat" width="720" viewBox="0 0 2081.4 712">${LOGO}</svg></div>
+<div style="grid-area:3/5/5/7" data-look="struck-light"></div><div style="grid-area:3/7/5/9" data-look="die"></div>
+<div class="paper" style="grid-area:5/1/7/5"><div class="words"><h1>Make No<br>Mistake.</h1><p>A team of AIs that tries to<br>prove its own answer wrong.</p></div></div>
+<div style="grid-area:5/5/7/7" data-look="scores"></div>
+<div style="grid-area:5/7/7/9;display:grid;grid-template-rows:2fr 1fr 1fr 1fr">${[["Ink", "#121415"], ["Plan", "#8CA5F2"], ["Build", "#3FBF95"], ["Check", "#E8AE4C"]].map(([n, c], i) => `<div class="tone" style="background:${c}${i ? "" : ";color:#f1f3f3"}"><span>${n}</span><span style="font-weight:400">${c}</span></div>`).join("")}</div>`, "board"];
+
+async function show(name) {
+  const [looks, html, kind = ""] = SCENES[name]();
+  document.body.className = kind; document.body.innerHTML = html;
+  await Promise.all(["600 90px", "400 30px", "550 30px"].map((f) => document.fonts.load(`${f} "MnM Archivo"`)));
+  const jobs = [...looks.map((look) => [document.body, look, 1]), ...[...document.querySelectorAll("[data-look]")].map((e) => [e, SCENES[e.dataset.look]()[0][0], e.clientWidth / 1200])];
+  for (const [box, look, times] of jobs) {
+    const c = document.createElement("canvas");
+    c.width = box.clientWidth; c.height = box.clientHeight; box.prepend(c);
+    await struck(c, { ...look, at: look.at.map((x) => x * times), unit: look.unit * times });
+  }
+}
+show(location.hash.slice(1) || "social").then(() => { window.done = true; }, (e) => { window.done = String(e.stack ?? e); });
+</script></body></html>
