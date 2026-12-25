@@ -175,7 +175,7 @@ test("memory that is taken all day holds nobody up for ever, and small things no
   const second = inTurn(async () => "ran", { ...opts, wait: told });
   assert.equal(await waits, 1, "its place in the line"); assert.match(waitLine(1), /1 running .*This one is number 1 in line\. It starts by itself\.$/); assert.equal(waitLine(0, ""), "");
   assert.match(trafficLine(), /^1 waiting for a turn on this computer, the first for 0 min; 1 running/);
-  assert.deepEqual(traffic(Date.now() + 5 * 60000), { running: [5], waiting: 1, longest: 5 });
+  assert.deepEqual(traffic(Date.now() + 5 * 60000 + 100), { running: [5], waiting: 1, longest: 5 }); // a file can carry a time a moment ahead of the clock
   clock += PATIENCE_MS;
   assert.equal(await second, "ran"); // while the first still runs
   await first.end();
