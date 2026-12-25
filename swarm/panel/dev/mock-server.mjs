@@ -193,7 +193,7 @@ const models = () => ({
 });
 
 const OLD = "1f3a9c27d0".padEnd(40, "0"), NEW = "9b21e07f44".padEnd(40, "0"), VERSION = process.env.VERSION ?? "current";
-let update = { commit: VERSION === "unknown" ? null : OLD, installedAt: t(0), clean: VERSION !== "mixed", installing: false, current: false, newer: null, why: null, failed: false, ...(VERSION === "unknown" && { fix: "npx -y github:8bitgfx/MNM-Singularity swarm setup" }) };
+let update = { commit: VERSION === "unknown" ? null : OLD, installedAt: t(0), clean: VERSION !== "mixed", installing: false, current: false, newer: null, why: null, failed: false, ...(VERSION === "unknown" && { fix: "npx -y github:8bitgfx/mnm swarm setup" }) };
 // One mod waits, one is on with a screen, one warns, one has an update, one is off. Long names and commands on purpose.
 const SCREEN = `<!doctype html><html><head><title>GPU</title><style>
   b { font-size: 28px; } .bar { height: 8px; border-radius: 4px; background: rgb(128 128 128 / .25); } .bar i { display: block; height: 100%; border-radius: 4px; background: #0a84ff; }

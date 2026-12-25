@@ -3,6 +3,7 @@
 //   npm run ci               the last commit here
 //   npm run ci -- 6          pull request 6 (its code runs on this computer), or a branch or commit
 //   npm run ci -- --push     and put it on main when it passed
+//   npm run ci -- --release  and also on main of the public repo, for everybody. The owner's call
 //   --no-linux               without Docker; the mark says so
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -12,13 +13,17 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** The name of the mark. update.mjs looks for the same one. */
 export const MARK = "mnm/local-ci";
+/** Where everybody gets MnM from. */
+const PUBLIC = "8bitgfx/mnm", PUBLIC_URL = `https://github.com/${PUBLIC}.git`;
 const IMAGE = "node:22-trixie"; // its git is new enough for MnM (2.40)
 
 /** What to do, from the words behind the command. */
 export function options(args) {
-  const flags = args.filter((a) => a.startsWith("-")), odd = flags.find((f) => !["--push", "--no-linux"].includes(f)), [what = "HEAD", more] = args.filter((a) => !a.startsWith("-"));
+  const flags = args.filter((a) => a.startsWith("-")), odd = flags.find((f) => !["--push", "--release", "--no-linux"].includes(f)), [what = "HEAD", more] = args.filter((a) => !a.startsWith("-"));
   if (odd || more) throw new Error(`Unknown: ${odd ?? more}`);
-  return { what, push: flags.includes("--push"), linux: !flags.includes("--no-linux") };
+  const release = flags.includes("--release");
+  if (release && flags.includes("--no-linux")) throw new Error("A release is tested on Linux too.");
+  return { what, push: release || flags.includes("--push"), release, linux: !flags.includes("--no-linux") };
 }
 
 /** Each step: [name, folder, command]. The same as in .github/workflows/ci.yml. */
@@ -32,7 +37,7 @@ export const steps = (dir, linux) => [
 ];
 
 function main() {
-  const root = path.dirname(path.dirname(fileURLToPath(import.meta.url))), { what, push, linux } = options(process.argv.slice(2));
+  const root = path.dirname(path.dirname(fileURLToPath(import.meta.url))), { what, push, release, linux } = options(process.argv.slice(2));
   const run = (cmd, args, o = {}) => { const r = spawnSync(cmd, args, { cwd: root, encoding: "utf8", windowsHide: true, ...o }); if (r.error || r.status) throw new Error(`${cmd} ${args[0]}: ${(r.stderr || r.error?.message || "failed").trim()}`); return r.stdout.trim(); };
   const git = (...a) => run("git", a);
   const repo = /github\.com[/:]([^/]+\/[^/]+?)(?:\.git)?$/.exec(git("remote", "get-url", "origin"))?.[1];
@@ -43,6 +48,10 @@ function main() {
   if (push) {
     git("fetch", "-q", "origin", "main");
     if (git("rev-list", "--count", `${sha}..origin/main`) !== "0") throw new Error("main on GitHub has commits this one doesn't have. Merge them in first.");
+  }
+  if (release) {
+    git("fetch", "-q", PUBLIC_URL, "main");
+    if (git("rev-list", "--count", `${sha}..FETCH_HEAD`) !== "0") throw new Error("The public main has commits this one doesn't have. Merge them in first.");
   }
   const top = fs.mkdtempSync(path.join(os.tmpdir(), "mnm-ci-")), dir = path.join(top, "mnm"), done = [];
   let failed = null;
@@ -69,9 +78,10 @@ function main() {
     fs.rmSync(failed ? dir : top, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
   if (push && !failed) { git("push", "-q", "origin", `${sha}:refs/heads/main`); console.log(`${short} is on main.`); }
+  if (release && !failed) { git("push", "-q", PUBLIC_URL, `${sha}:refs/heads/main`); console.log(`${short} is on main of ${PUBLIC}.`); }
   const says = failed ? `Failed: ${failed}` : `Passed: ${done.join(", ")}`;
   try {
-    run("gh", ["api", "-X", "POST", `repos/${repo}/statuses/${sha}`, "-f", `state=${failed ? "failure" : "success"}`, "-f", `context=${MARK}`, "-f", `description=${says.slice(0, 140)}`]);
+    for (const at of new Set([repo, ...(release && !failed ? [PUBLIC] : [])])) run("gh", ["api", "-X", "POST", `repos/${at}/statuses/${sha}`, "-f", `state=${failed ? "failure" : "success"}`, "-f", `context=${MARK}`, "-f", `description=${says.slice(0, 140)}`]);
     console.log(`${short} is marked on GitHub. ${says}`);
   } catch (e) { console.log(`${says}. NOT marked on GitHub: ${/No commit found|422/.test(e.message) ? "the commit isn't there yet. Push it, or use --push." : e.message}`); process.exitCode = 1; }
   if (failed) process.exitCode = 1;

@@ -97,7 +97,7 @@ export const CONTRIBUTE: ReadonlyArray<{ name: string; value: Contribute; says: 
   { name: "Off", value: "off", says: "Nothing leaves this computer", now: "Nothing is sent. What goes wrong is only noted here, on this computer." },
 ];
 export const CONTRIBUTE_INFO: Info = {
-  text: "A report is a few sentences about MnM, its version and your kind of computer. It goes to MnM's private page on GitHub, under your GitHub name. A check looks for names and files of your projects first. With Auto, an AI also reads what other AIs wrote and leaves out what isn't about MnM. Whatever they aren't sure of waits for you. A change to MnM itself is never sent without your yes.",
+  text: "A report is a few sentences about MnM, its version and your kind of computer. It goes to MnM's private page on GitHub, under your GitHub name. If your account can't open that page, nothing goes by itself, and what you send with a click goes to MnM's public page, where everybody can read it. A check looks for names and files of your projects first. With Auto, an AI also reads what other AIs wrote and leaves out what isn't about MnM. Whatever they aren't sure of waits for you. A change to MnM itself is never sent without your yes.",
 };
 export const SHARE_INFO: Info = {
   text: "Puts what MnM learned about this project in the folder mnm-notes, so it travels with your commits. Anyone who can read the repo can read it. Keys and your folders are left out.",

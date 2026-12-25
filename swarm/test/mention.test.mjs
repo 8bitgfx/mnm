@@ -18,7 +18,7 @@ test("the first mention of MnM in a chat says one line, and nothing after it", (
   assert.equal(say("and ask MnM again"), null, "not twice in one chat");
   assert.equal(say("MnM's build looks done", "other"), SAY, "another chat is told once too");
   for (const [i, p] of ["mnmx is a word", "commnm", "the mnms are here"].entries()) assert.equal(say(p, `w${i}`), null, p);
-  for (const [i, p] of ["use mnm-swarm", "npx -y github:8bitgfx/MNM-Singularity doctor", "Build With MnM: a game"].entries()) assert.equal(say(p, `y${i}`), SAY, p);
+  for (const [i, p] of ["use mnm-swarm", "npx -y github:8bitgfx/mnm doctor", "Build With MnM: a game"].entries()) assert.equal(say(p, `y${i}`), SAY, p);
   assert.ok(SAY.length < 200, "one short line");
   assert.ok(fs.existsSync(path.join(process.env.MNM_HOME, "hook-chats.json")));
 }));

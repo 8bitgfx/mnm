@@ -173,7 +173,7 @@ test("mnm swarm bench reads the user's own runs", () => {
   const cli = fileURLToPath(new URL("../cli.mjs", import.meta.url));
   const bench = (...args) => execFileSync(process.execPath, [cli, "bench", ...args], { encoding: "utf8", env: { ...process.env, MNM_HOME: home, T3CODE_HOME: home }, stdio: "pipe" });
   try {
-    assert.match(bench(), /^No runs to look at yet.*npx -y github:8bitgfx\/MNM-Singularity swarm build/s, "a command that exists: setup installs none called mnm");
+    assert.match(bench(), /^No runs to look at yet.*npx -y github:8bitgfx\/mnm swarm build/s, "a command that exists: setup installs none called mnm");
     fs.mkdirSync(path.join(home, "runs"));
     const project = path.join(home, "project");
     fs.mkdirSync(project);

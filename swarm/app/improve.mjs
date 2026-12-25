@@ -21,7 +21,9 @@ import { lastProject, learn, learned, toLearn, undo } from "./better-brief.mjs";
 import { installed, lock, unlock } from "./update.mjs";
 
 const HERE = fileURLToPath(new URL("../", import.meta.url));
-const REPO = "8bitgfx/MNM-Singularity", MINUTE = 60000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+/** Reports go to the private repo when the account can open it. Everybody else has the public one, and there only what the user sends with a click. */
+const REPO = "8bitgfx/MNM-Singularity", OPEN = "8bitgfx/mnm";
+const MINUTE = 60000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const PER_DAY = 5, READ_A_DAY = 10; // issues sent by themselves, and notes read for that
 const MARK = "<!-- made-by-mnm -->";
 const NO_GH = "Sending needs GitHub's own tool, signed in: install it from https://cli.github.com, then run gh auth login.";
@@ -42,7 +44,7 @@ const call = (exe, args, { input, ...o } = {}) => new Promise((ok, no) => {
 const bare = () => Object.fromEntries(Object.keys(process.env).filter((k) => /key|token|secret|passw|credential/i.test(k)).map((k) => [k, undefined]));
 const WORLD = {
   gh: (args, input) => call("gh", args, { input, env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } }),
-  t3: t3Async, learn, read: (i) => read(i, { project: lastProject() }), from: `https://github.com/${REPO}.git`, pause: 3000,
+  t3: t3Async, learn, read: (i) => read(i, { project: lastProject() }), from: `https://github.com/${OPEN}.git`, pause: 3000,
   push: (dir, fork, what) => git(dir, "-c", "core.hooksPath=.no-hooks", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
     "push", "--quiet", `https://github.com/${fork}.git`, what),
   /** MnM's tests in a checkout, away from the user's own MnM: only `files` when they can run by themselves, else all of them. */
@@ -206,27 +208,30 @@ async function finish(i, w) {
 
 // ---- sending
 
+/** GitHub answers 404 about a private repo to whoever may not see it. Any other trouble is no reason to write where everybody can read it. */
+const placeOf = (w) => api(w, `repos/${REPO}`).then(() => REPO, (e) => { if (/\b404\b/.test(e.message)) return OPEN; throw e; });
+
 /** What is on GitHub already, issues and pull requests. Compared here, so nothing is searched for over there. Their text is only compared. */
-async function listed(w) {
+async function listed(w, repo) {
   const out = [];
   for (let page = 1; page <= 5; page++) {
-    const more = await api(w, `repos/${REPO}/issues?state=all&per_page=100&page=${page}`);
+    const more = await api(w, `repos/${repo}/issues?state=all&per_page=100&page=${page}`);
     out.push(...more);
     if (more.length < 100) break;
   }
   return out;
 }
 
-async function openPull(i, who, { title, body }, w) {
+async function openPull(i, who, { title, body }, w, repo) {
   const dir = path.join(folder(i.id), "mnm"), branch = `improve/${i.id}`;
   // The team's own commits stay here: nobody checked their messages. GitHub's no-reply address, and no time zone.
   const id = { NAME: who.login, EMAIL: `${who.id}+${who.login}@users.noreply.github.com`, DATE: `${Math.floor(Date.now() / 1000)} +0000` };
   const env = { ...process.env, ...Object.fromEntries(Object.entries(id).flatMap(([k, v]) => [[`GIT_AUTHOR_${k}`, v], [`GIT_COMMITTER_${k}`, v]])) };
   const commit = await call("git", ["commit-tree", i.fix.tree, "-p", i.fix.base, "-F", "-"], { cwd: dir, env, input: `${title}\n\nMade by MnM's agents.\n` });
-  let fork = REPO;
-  if (who.login.toLowerCase() !== REPO.split("/")[0]) {
-    const f = await api(w, `repos/${REPO}/forks`, {});
-    const ours = f.fork && [f.parent?.full_name, f.source?.full_name].includes(REPO) && f.owner?.login === who.login;
+  let fork = repo;
+  if (who.login.toLowerCase() !== repo.split("/")[0]) {
+    const f = await api(w, `repos/${repo}/forks`, {});
+    const ours = f.fork && [f.parent?.full_name, f.source?.full_name].includes(repo) && f.owner?.login === who.login;
     if (!ours) throw new Error("GitHub made no copy of MnM to send the change from");
     fork = f.full_name;
   }
@@ -235,7 +240,7 @@ async function openPull(i, who, { title, body }, w) {
     try { await w.push(dir, fork, `+${commit}:refs/heads/${branch}`); break; } catch (e) { if (n >= 4) throw e; }
     await new Promise((r) => setTimeout(r, w.pause));
   }
-  return api(w, `repos/${REPO}/pulls`, { title, body, head: `${who.login}:${branch}`, base: "main", maintainer_can_modify: true });
+  return api(w, `repos/${repo}/pulls`, { title, body, head: `${who.login}:${branch}`, base: "main", maintainer_can_modify: true });
 }
 
 /** `yes`: the print of what the user saw when they agreed. Nothing is sent without it. `auto`: nobody looked, so nothing may be unsure either, and only an issue goes out. */
@@ -250,14 +255,14 @@ async function deliver(id, yes, w, { auto = false } = {}) {
     set(i.id, { why: [...stop, ...unsure], stopped: stop.length > 0 });
     throw new Error(`Not sent: ${[...stop, ...unsure].join("; ")}`);
   }
-  const who = await me(w), there = await listed(w), what = report(i), ours = (x) => String(x.body).includes(MARK);
+  const who = await me(w), repo = await (auto ? REPO : placeOf(w)), there = await listed(w, repo), what = report(i), ours = (x) => String(x.body).includes(MARK);
   const twin = there.find((x) => alike(String(x.title).replace(/^\[from MnM\]/, ""), i.text) || (ours(x) && String(x.body).includes(wordsOf(i).text)));
   if (twin) {
     for (const x of [i, ...i.rest]) set(x.id, { state: "known", url: String(twin.html_url) });
     gone(folder(i.id));
     return { url: String(twin.html_url), known: true };
   }
-  const { html_url: url } = i.fix?.tree ? await openPull(i, who, what, w) : await api(w, `repos/${REPO}/issues`, what);
+  const { html_url: url } = i.fix?.tree ? await openPull(i, who, what, w, repo) : await api(w, `repos/${repo}/issues`, what);
   set(i.id, { state: "sent", url, sentAt: new Date().toISOString(), ...(auto && { auto }) });
   for (const x of i.rest) set(x.id, { state: "known", url });
   gone(folder(i.id));
@@ -288,7 +293,7 @@ async function sendThem(w) {
     if (toSend().length) {
       await me(w);
       const there = await api(w, `repos/${REPO}`).catch(() => null);
-      if (!there) blocked = "Your GitHub account can't see MnM's private repo, so nothing is sent by itself.";
+      if (!there) blocked = "Your GitHub account can't see MnM's private repo, so nothing is sent by itself. You can send one yourself: it goes to MnM's public page.";
       else if (there.private !== true) blocked = "MnM's repo isn't private, so nothing is sent by itself.";
     }
     // One that can't go says why on itself, and the next one gets its turn. Looked up anew each time: sending one settles the others that say the same.
@@ -381,7 +386,7 @@ function show(i) {
 const person = () => !!(process.stdin.isTTY && process.stdout.isTTY);
 /** What happens by itself in each mode, in one sentence. */
 const NOW = { auto: "MnM sends what goes wrong to its private repo by itself. A change to its code only goes with your yes.", ask: "Nothing is fixed or sent before you say so.", off: "Off. Nothing is sent." };
-const PLACE = `github.com/${REPO}, MnM's private repo, under your own GitHub name.`;
+const PLACE = `github.com/${REPO}, MnM's private repo, or, if your account can't open that, to github.com/${OPEN}, where everybody can read it. Under your own GitHub name.`;
 
 async function ask(i) {
   console.log(`${show(i)}\nThis goes to ${PLACE}`);

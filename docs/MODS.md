@@ -69,7 +69,7 @@ mnm swarm mods on|off|remove <id>
 mnm swarm mods help                     everything, for whoever writes one
 ```
 
-(`mnm` is `npx -y github:8bitgfx/MNM-Singularity`.)
+(`mnm` is `npx -y github:8bitgfx/mnm`.)
 
 ## Share them
 

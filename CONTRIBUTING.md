@@ -12,7 +12,7 @@ Everything below is a nice-to-have, not a rule.
 
 ## Found a bug or have an idea?
 
-[Open an issue](https://github.com/8bitgfx/MNM-Singularity/issues). For a bug, say what you did, what happened and what you expected. `npx -y github:8bitgfx/MNM-Singularity doctor` prints your setup, which helps a lot.
+[Open an issue](https://github.com/8bitgfx/mnm/issues). For a bug, say what you did, what happened and what you expected. `npx -y github:8bitgfx/mnm doctor` prints your setup, which helps a lot.
 
 Please leave out API keys and private stuff.
 

@@ -4,10 +4,10 @@
  * The research skill of older versions is gone: setup and `uninstall` take away what it left (its copies, hooks and MCP server).
  *
  * Usage:
- *   npx -y github:8bitgfx/MNM-Singularity
- *   npx -y github:8bitgfx/MNM-Singularity doctor
- *   npx -y github:8bitgfx/MNM-Singularity uninstall [--agent <name|all>] [--dry-run]
- *   npx -y github:8bitgfx/MNM-Singularity swarm ...
+ *   npx -y github:8bitgfx/mnm
+ *   npx -y github:8bitgfx/mnm doctor
+ *   npx -y github:8bitgfx/mnm uninstall [--agent <name|all>] [--dry-run]
+ *   npx -y github:8bitgfx/mnm swarm ...
  */
 
 import fs from "node:fs";
@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { everything, swarm } from "./setup.mjs";
 
 const HOME = os.homedir();
-const CLI = "npx -y github:8bitgfx/MNM-Singularity";
+const CLI = "npx -y github:8bitgfx/mnm";
 
 // ---- what the old research skill left behind
 

@@ -169,7 +169,7 @@ function Problem({ r, mode }: { r: Report; mode: Contribute }) {
       {r.why.length ? <p className="m-err">Look at this first: {r.why.join("; ")}.</p> : null}
       {r.body && !over ? (
         <>
-          <p>{send ? `Exactly this ${place === "soon" ? "will be" : "is"} sent, under your GitHub name:` : "This stays on this computer:"}</p>
+          <p>{send ? `Exactly this ${place === "soon" ? "will be" : "is"} sent, under your GitHub name, to MnM's private page, or to its public one if your account can't open that:` : "This stays on this computer:"}</p>
           <pre tabIndex={0}>{`${r.title}\n\n${r.body}${r.diff ? `\n\n${r.diff}` : ""}`}</pre>
         </>
       ) : null}

@@ -11,7 +11,7 @@ import { above, locate } from "../kit/packages.mjs";
 /** The project's own fast-check from version 4 on, or else the one MnM downloaded. */
 export async function engine(dir) {
   const own = locate(above(dir), "fast-check"), at = own.at && parseInt(own.version) >= 4 ? own.at : library("fast-check");
-  if (!at) throw new Error("fast-check, which makes the cases, isn't on this computer. Get it with: npx -y github:8bitgfx/MNM-Singularity swarm tools");
+  if (!at) throw new Error("fast-check, which makes the cases, isn't on this computer. Get it with: npx -y github:8bitgfx/mnm swarm tools");
   const m = await import(pathToFileURL(createRequire(path.join(at, "package.json")).resolve("fast-check")));
   return m.default?.assert ? m.default : m;
 }

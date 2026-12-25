@@ -322,6 +322,19 @@ test("on auto what the gate isn't sure of waits for the user, what it stops stay
   assert.equal(w.posted.length, 1, "with a yes it goes");
 }));
 
+test("whoever can't open the private repo sends to the public one, by a click only, and never because GitHub had trouble", () => on("ask", async () => {
+  await say(CRASH);
+  const w = world(); w.gh = ((own) => async (a, i) => { if (a[3] === "repos/8bitgfx/MNM-Singularity") throw new Error(w.why); return a[3].startsWith("repos/8bitgfx/mnm/issues?") ? "[]" : own(a, i); })(w.gh);
+  await later(w);
+  const [i] = I.view().items;
+  w.why = "HTTP 502: Bad Gateway";
+  await assert.rejects(I.send(i.id, i.print, w), /502/);
+  assert.equal(w.posted.length, 0);
+  w.why = "gh: Not Found (HTTP 404)";
+  await I.send(i.id, i.print, w);
+  assert.deepEqual(w.posted.map((p) => p.at), ["repos/8bitgfx/mnm/issues"]);
+}));
+
 test("on auto nothing goes to a repo that isn't private, or without an account that may see it, and the list says why", () => on("auto", async () => {
   await say(CRASH);
   const { gh } = world();

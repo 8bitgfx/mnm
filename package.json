@@ -1,6 +1,6 @@
 {
   "name": "mnm-ml",
-  "version": "0.3.31",
+  "version": "1.0.0",
   "description": "MnM: Make No Mistake. A team of AIs in T3 Code for hard research and logic: it plans, builds and tries to prove its own answer wrong.",
   "license": "MIT",
   "contributors": [
@@ -36,7 +36,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/8bitgfx/MNM-Singularity.git"
+    "url": "https://github.com/8bitgfx/mnm.git"
   },
   "scripts": {
     "test": "npm run test:swarm",
