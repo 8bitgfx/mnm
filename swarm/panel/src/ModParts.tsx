@@ -46,6 +46,11 @@ export function Commands({ runs }: { runs: ReadonlyArray<string> }) {
   );
 }
 
+/** Whether MnM's own library vouches for it. */
+export const Vouched = ({ official }: { official: boolean }) => (
+  <p className={official ? "m-sub" : "m-err"}>{official ? "From MnM's official library: read and approved." : "Not from MnM's official library: nobody checked it for you. Install it only if you trust where it comes from."}</p>
+);
+
 export function Brings({ panel, skill }: { panel: boolean; skill: boolean }) {
   const brings = [panel && "a screen", skill && "a skill for your agents"].filter(Boolean).join(" and ");
   return brings ? <p className="m-sub">{`It brings ${brings}.`}</p> : null;

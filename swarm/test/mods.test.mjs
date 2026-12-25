@@ -76,7 +76,7 @@ test("installed it runs, reports and brings its skill; changed files stop it unt
   await Promise.all([W.check("tester"), W.check("tester")]);
   assert.deepEqual(jsonLines(fs.readFileSync(at("mods-data/tester/ran"), "utf8")), [[{ id: "live", goal: "g", project: "p" }]], "once, though asked twice");
   assert.deepEqual([one().status.level, one().status.text, one().status.data], ["ok", "all fine", { n: 1 }]);
-  assert.match(modsNow(), /^- Tester: For a test Last report \(.*UTC\), ok: "all fine"$/);
+  assert.match(modsNow(), /^- tester, Tester: For a test Last report \(.*UTC\), ok: "all fine"\nWhen your task touches one of these.*mods show <id>/);
   assert.deepEqual(await W.act("tester", "stop"), { ok: true, text: "Stopped" });
   await assert.rejects(W.act("tester", "nope"), /no such button/);
   await W.check("tester");
@@ -259,4 +259,38 @@ test("the library: an agent gets what is on its main at once, and nothing of the
     assert.equal(await getMod("two"), "waits");
     assert.equal(mine("two").state, "waiting");
   } finally { for (const k of [...Object.keys(env), "MNM_MODS_REPO"]) delete process.env[k]; }
+});
+
+test("an agent asks for a mod: it waits with the reason, the user's yes puts it beside the job, a no throws away only what waits", async () => {
+  const said = [], { log } = console, exit = process.exitCode, byUser = () => false, dir = good({ id: "asked" }, { "stop.mjs": 'console.log(JSON.stringify({ level: "ok", text: "Stopped" }))' });
+  const row = () => S.list().find((m) => m.id === "asked");
+  const run = async (...args) => { said.length = 0; console.log = (l) => said.push(l); try { await cli(args, { byUser }); } finally { console.log = log; } return said.join("\n"); };
+  try {
+    await assert.rejects(run("ask", dir), /--why/);
+    const waits = run("ask", dir, "--why", "Watches\nthe GPU", "--run", "r1", "--for", "1");
+    await until(() => row()?.ask);
+    assert.deepEqual([row().state, row().ask.why, row().ask.by, row().official, fs.existsSync(at("mods-data/asked/ran"))], ["waiting", "Watches the GPU", "MnM's team", false, false]);
+    await S.install("asked", row().hash);
+    assert.match(await waits, /INSTALLED AND ON/);
+    assert.deepEqual([Object.keys(row().used), row().ask], [["r1"], undefined]);
+
+    const seen = await run("show", "asked", "--run=r2");
+    assert.match(seen, /ok: all fine\ndata: \{"n":1\}/);
+    assert.match(seen, /"Stop": only the user presses it/);
+    assert.deepEqual(Object.keys(row().used).sort(), ["r1", "r2"]);
+    await assert.rejects(run("act", "asked", "stop"), /only they press it/);
+    assert.match(fs.readFileSync(path.join(user, ".claude/skills/mnm-mod-asked/SKILL.md"), "utf8"), /mods show asked/);
+    assert.match(modsNow("r1"), /mods show <id> --run r1/);
+
+    // A newer version that is asked for: no leaves the installed one alone.
+    fs.writeFileSync(path.join(dir, "mod.json"), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(dir, "mod.json"), "utf8")), version: "2.0.0" }));
+    const again = run("ask", dir, "--why", "Newer");
+    await until(() => row()?.update);
+    S.decline("asked");
+    await again;
+    assert.deepEqual([row().state, row().version, row().update], ["on", "1.0.0", undefined]);
+    assert.throws(() => S.decline("asked"), /waiting/);
+    await S.remove("asked");
+    assert.ok(!fs.existsSync(at("mods-used/asked.json")));
+  } finally { process.exitCode = exit; }
 });

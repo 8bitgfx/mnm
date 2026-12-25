@@ -4,6 +4,12 @@ A mod adds something to MnM on your computer: a watchdog, a tracker, a screen, a
 
 **From the library:** in the MnM panel choose **⋯ > Mods**, and **Get** beside the one you want. Or ask your agent: "Get me the mod that watches my Colab GPU".
 
+**From anywhere else:** paste any git link or folder with a mod in it under **⋯ > Mods > From anywhere else**. MnM says that it isn't from the official library and shows what it would run. Then you click **Install**, or not.
+
+**An agent asks for one:** when a mod would help, your agent or MnM's team can ask. A popup says what for, where it comes from and what it would run, with **Install** and **No**.
+
+**While it is used,** a mod's screen is on MnM's main screen, beside the job, under "In use". The agents read the same numbers.
+
 **A new one:** ask your agent: "Make a mod for MnM that shows ...". It reads `swarm mods help`, looks in the library first, and else builds the mod and offers it. Under **⋯ > Mods** look at what it would run, and click **Install**.
 
 ## Is it safe?
@@ -46,6 +52,9 @@ It needs at least one of `watch`, `panel`, `skill` and `actions`.
 mnm swarm mods library [--fresh]        what the library has
 mnm swarm mods find <words>
 mnm swarm mods get <id>
+mnm swarm mods ask <id, or git link and id> --why "<what for>"    an agent asks you in a popup
+mnm swarm mods show <id>                what it sees, for an agent; its screen then shows beside the job
+mnm swarm mods act <id> <action>        one of its buttons, unless it asks you first
 mnm swarm mods new <folder>             a working mod to start from
 mnm swarm mods check <folder>           what is wrong with it, and one run of its watch
 mnm swarm mods add <folder or git link> [<id>]
@@ -60,4 +69,4 @@ mnm swarm mods help                     everything, for whoever writes one
 
 Put mods in a git repo, one folder for each, at most three folders deep. Others take one with `mods add <git link> <id>`. The link starts with `https://`, `ssh://` or `git@`.
 
-The library is such a repo. Its address is `LIBRARY` in `swarm/mnm/basics/config.mjs`; `MNM_MODS_REPO` names another one for a test or a fork, and what an agent gets from there waits for your click.
+The official library is such a repo, and public. To add a mod to it, open a pull request there; whoever owns it reads every line before it goes in. Its address is `LIBRARY` in `swarm/mnm/basics/config.mjs`; `MNM_MODS_REPO` names another one for a test or a fork, and what an agent gets from there waits for your click.

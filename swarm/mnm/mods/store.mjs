@@ -1,14 +1,15 @@
 // Which mods there are: offered ones wait, and only what the user said yes to is installed. ~/.mnm/mods.json holds that yes, with a hash of the files it was for.
 import fs from "node:fs";
 import path from "node:path";
-import { home } from "../basics/config.mjs";
+import { home, LIBRARY } from "../basics/config.mjs";
 import { readJson } from "../basics/files.mjs";
-import { halt } from "./command.mjs";
+import { halt, oneLine } from "./command.mjs";
 import { ID, readMod, runsOf } from "./manifest.mjs";
 import { dropSkills, putSkill } from "./skills.mjs";
 import { withSource } from "./source.mjs";
 import { dataDir, forgetStatus, lastStatus } from "./status.mjs";
-import { copy, gone, hashOf, refuse } from "./tree.mjs";
+import { copy, gone, hashOf, refuse, same } from "./tree.mjs";
+import { forgetUses, use, usedIn } from "./uses.mjs";
 
 export const modDir = (id) => path.join(home(), "mods", id);
 const waitDir = (id) => path.join(home(), "mods-waiting", id), waitNote = (id) => `${waitDir(id)}.json`;
@@ -48,24 +49,33 @@ export function list() {
   const all = records(), offered = new Set(waiting());
   return [...new Set([...Object.keys(all), ...offered])].sort().map((id) => {
     const r = all[id], offer = offered.has(id) ? look(id, waitDir(id)) : null, now = r ? look(id, modDir(id)) : offer, changed = !!r && (!now.mod || now.hash !== r.hash);
-    const from = (r ?? readJson(waitNote(id)))?.from, state = !r || changed ? "waiting" : r.on ? "on" : "off", status = state === "on" ? lastStatus(id) : null;
+    const note = offer ? readJson(waitNote(id)) : null, from = (r ?? note)?.from, used = usedIn(id), state = !r || changed ? "waiting" : r.on ? "on" : "off", status = state === "on" ? lastStatus(id) : null;
     return {
       id, name: now.mod?.name ?? id, about: now.mod?.about ?? `This can't be used: ${now.why}`, version: now.mod?.version ?? "", state, ...(changed && { changed }), ...(state === "waiting" && now.hash && { hash: now.hash }), ...(from && { from }),
       runs: now.mod ? runsOf(now.mod) : [], panel: !!now.mod?.panel, skill: !!now.mod?.skill, actions: (now.mod?.actions ?? []).map(({ run, ...a }) => a),
-      ...(status && { status }), ...(r && offer?.mod && { update: { hash: offer.hash, version: offer.mod.version, runs: runsOf(offer.mod), from: readJson(waitNote(id))?.from } }),
+      ...(status && { status }), ...(r && offer?.mod && { update: { hash: offer.hash, version: offer.mod.version, runs: runsOf(offer.mod), from: note?.from } }),
+      ...(note?.why && { ask: { why: oneLine(note.why, 300), by: note.run ? "MnM's team" : "Your agent", at: note.at } }), official: same(offer ? note?.from : from, LIBRARY), ...(Object.keys(used).length && { used }),
     };
   });
 }
 
 /** Puts the mod in `dir` where it waits for the user. Runs nothing. Returns its id, and `same` when exactly that is installed already; `again`: also then. */
-export function offerFrom(dir, { from: where, commit }, { again = false } = {}) {
+export function offerFrom(dir, { from: where, commit }, { again = false, why, run } = {}) {
   const { mod, files } = readMod(dir, { git: true }), r = records()[mod.id];
   if (!again && r && hashOf(dir, files) === r.hash && look(mod.id, modDir(mod.id)).hash === r.hash) return { id: mod.id, same: true };
   copy(dir, waitDir(mod.id), files);
-  fs.writeFileSync(waitNote(mod.id), JSON.stringify({ from: where, ...(commit && { commit }), at: new Date().toISOString() }));
+  fs.writeFileSync(waitNote(mod.id), JSON.stringify({ from: where, ...(commit && { commit }), ...(why && { why, ...(run && { run }) }), at: new Date().toISOString() }));
   return { id: mod.id, same: false };
 }
-export const offer = (from, id) => withSource(from, id, offerFrom);
+/** `o`: { why, run } when an agent asks the user for it, who then sees a popup. */
+export const offer = (from, id, o) => withSource(from, id, (dir, source) => offerFrom(dir, source, o));
+/** The user's no to what waits. What is installed stays as it is. */
+export function decline(id) {
+  if (!waiting().includes(known(id))) refuse(`There is no mod ${id} waiting`, 404);
+  dropOffer(id);
+}
+/** What became of a mod that an agent asked for: "in", "no", or "waits". */
+export const standsAt = (id) => (waiting().includes(id) ? "waits" : ready(id) ? "in" : "no");
 
 const dropOffer = (id) => { gone(waitDir(id)); fs.rmSync(waitNote(id), { force: true }); };
 
@@ -76,7 +86,7 @@ export async function install(id, seen) {
   const next = look(id, offered ? waitDir(id) : modDir(id));
   if (!next.mod) refuse(next.why);
   if (seen !== undefined && seen !== next.hash) refuse("Its files changed since you looked. Look at it again", 409);
-  const { from, commit } = (offered ? readJson(waitNote(id)) : old) ?? {};
+  const { from, commit, why, run } = (offered ? readJson(waitNote(id)) : old) ?? {};
   await halt(id);
   if (offered) {
     try { copy(next.dir, modDir(id), next.files); } catch (e) { refuse(`Its folder is in use (${e.code ?? e.message}). Try again in a minute`, 409); }
@@ -86,6 +96,7 @@ export async function install(id, seen) {
   record(id, { on: true, hash: next.hash, from, ...(commit && { commit }), at: new Date().toISOString() });
   if (offered) dropOffer(id);
   putSkill({ ...next, dir: modDir(id) });
+  if (why) use(id, run); // asked for in the middle of a task, so it is part of it
 }
 
 export async function turn(id, on) {
@@ -107,6 +118,7 @@ export async function remove(id) {
   if (!records()[known(id)] && !waiting().includes(id)) refuse(`There is no mod ${id}`, 404);
   record(id, null); // first, so that nothing of it starts any more
   dropSkills(id);
+  forgetUses(id);
   await halt(id);
   try { dropOffer(id); gone(modDir(id)); gone(dataDir(id)); } catch (e) { refuse(`${id} is off for good, but some of its files are still in use (${e.code ?? e.message})`, 409); }
 }

@@ -39,7 +39,7 @@ export function ModLibrary({ mods }: { mods: ReadonlyArray<Mod> }) {
   const looking = state === "looking", why = state === "unreached" ? "The library can't be reached right now." : shelf?.why;
   return (
     <>
-      <Group name="Library" />
+      <Group name="Official library" />
       {shelf?.mods.length ? (
         <div className="m-list">
           {shelf.mods.map((m) => (
@@ -48,7 +48,7 @@ export function ModLibrary({ mods }: { mods: ReadonlyArray<Mod> }) {
         </div>
       ) : null}
       <p role="status" className="m-note">
-        {why && !looking ? why : shelf?.mods.length ? "Open one to see what it runs." : looking ? "Looking at the library." : "The library is empty."}
+        {why && !looking ? why : shelf?.mods.length ? "Read and approved for MnM. Open one to see what it runs." : looking ? "Looking at the library." : "The library is empty."}
       </p>
       {looking && !shelf ? null : (
         <button type="button" className="m-link tight" disabled={looking} onClick={() => void look(true)}>

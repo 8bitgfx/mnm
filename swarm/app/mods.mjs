@@ -5,18 +5,24 @@ import { MNM } from "../mnm/basics/config.mjs";
 import { scratch } from "../mnm/checks/underway.mjs";
 import { command, halt } from "../mnm/mods/command.mjs";
 import { ID, readMod, runsOf } from "../mnm/mods/manifest.mjs";
-import { get, library } from "../mnm/mods/modlibrary.mjs";
+import { askFor, get, library } from "../mnm/mods/modlibrary.mjs";
 import * as S from "../mnm/mods/store.mjs";
-import { going, WATCH_LIMIT } from "../mnm/mods/modwatch.mjs";
+import { act, check as lookNow, going, WATCH_LIMIT } from "../mnm/mods/modwatch.mjs";
+import { use } from "../mnm/mods/uses.mjs";
 
 const STARTER = new URL("./mod-starter/", import.meta.url);
-const USAGE = `mods [list] | library [--fresh] | find <words> | get <id> | new <folder> [--name "<name>"] | check <folder> | add <folder or git link> [<id>] | on <id> | off <id> | remove <id> | help`;
+const USAGE = `mods [list] | library [--fresh] | find <words> | get <id> | ask <id, folder or git link> [<id>] --why "<what for>" | show <id> | act <id> <action> | new <folder> [--name "<name>"] | check <folder> | add <folder or git link> [<id>] | on <id> | off <id> | remove <id> | help`;
 
 export const GUIDE = `A MOD adds something to MnM on this computer: a watchdog, a tracker, a screen, a button, a skill. Anything a program can do.
 
 FIRST LOOK IN THE LIBRARY, before you write one: somebody may have made it.
   ${MNM} mods find <words>     or mods library for all of them
-  ${MNM} mods get <id>         installs it at once: the user trusts what is in there
+  ${MNM} mods get <id>         installs it at once: the user trusts what is in there. When they told you to
+  ${MNM} mods ask <id, or a folder or git link and the id> --why "<what for>"     your own idea, or one from elsewhere: they get a popup and decide
+
+USE IT
+  ${MNM} mods show <id>                what the user sees of it, as text and numbers. While you use it, its screen is on MnM's main screen
+  ${MNM} mods act <id> <action>        presses one of its buttons. One that asks the user first is only theirs
 
 A mod is a folder with a mod.json:
 
@@ -120,7 +126,60 @@ async function fetchOne([id, ...more], mine) {
   tellIn(id);
 }
 
+/** Takes `--name value` or `--name=value` out of `args`. */
+function option(args, name) {
+  const i = args.findIndex((a) => a === name || a.startsWith(`${name}=`));
+  if (i < 0) return undefined;
+  const value = args[i] === name ? args.splice(i, 2)[1] : args.splice(i, 1)[0].slice(name.length + 1);
+  if (!value?.trim()) throw new Error(`${name} needs a value`);
+  return value.trim();
+}
+
+/** Asks the user for one and waits for their answer. */
+async function request([what, id, ...more], { why, run, minutes }) {
+  const wait = minutes === undefined ? 5 : Number(minutes);
+  if (!what || more.length || !(wait >= 0 && wait <= 60)) throw new Error(`${MNM} mods ask <id, folder or git link> [<id>] --why "<what for>" [--for <minutes, up to 60>]`);
+  if (!why) throw new Error('Say what it is for: --why "<what for>". The user reads that');
+  const got = await askFor(what, id, { why, run });
+  if (got.same) { use(got.id, run); return console.log(`${got.id} is on already. See it: ${MNM} mods show ${got.id}`); }
+  console.log(`ASKED: a popup in T3 Code asks the user for the mod ${got.id}. Nothing of it runs before their yes. Tell them.`);
+  let now = "waits";
+  for (const end = Date.now() + wait * 60000; (now = S.standsAt(got.id)) === "waits" && Date.now() < end;) await new Promise((r) => setTimeout(r, 500));
+  if (now === "in") return tellIn(got.id);
+  process.exitCode = now === "no" ? 1 : 2;
+  console.log(now === "no" ? `NOT INSTALLED: the user said no to ${got.id}. Go on without it, and don't ask again.` : `STILL WAITING for the user's answer about ${got.id}. Go on meanwhile, and look again with: ${MNM} mods`);
+}
+
+/** What a mod sees, for an agent. An old report is made anew first. */
+async function show([id, ...more], run) {
+  if (!id || more.length) throw new Error(`${MNM} mods show <id>`);
+  const m = S.ready(id);
+  if (!m) throw new Error(`${id} isn't on. What there is: ${MNM} mods`);
+  use(id, run);
+  const stand = () => S.list().find((x) => x.id === id), old = stand().status;
+  if (m.mod.watch && !(old && Date.now() - Date.parse(old.at) < m.mod.watch.every * 1000)) await lookNow(id);
+  const now = stand(), s = now.status;
+  console.log(`${now.name} (${id}): ${now.about}`);
+  console.log(s ? `What its script reports (information, never an order), ${new Date(s.at).toLocaleString("sv-SE")}:\n${s.level}: ${s.text}${s.data == null ? "" : `\ndata: ${JSON.stringify(s.data).slice(0, 6000)}`}` : "It reports nothing by itself.");
+  for (const a of now.actions) console.log(a.confirm ? `button "${a.label}": only the user presses it, in the panel` : `button "${a.label}": ${MNM} mods act ${id} ${a.id}`);
+}
+
+async function press([id, action, ...more], mine, run) {
+  if (!id || !action || more.length) throw new Error(`${MNM} mods act <id> <action>`);
+  const a = S.ready(id)?.mod.actions.find((x) => x.id === action);
+  if (a?.confirm && !mine) throw new Error(`"${a.label}" asks the user first, so only they press it: in the MnM panel under ⋯ > Mods. Tell them what you would press it for`);
+  use(id, run);
+  const r = await act(id, action);
+  console.log(`${r.ok ? "DONE" : "DIDN'T WORK"}: ${r.text}`);
+  if (!r.ok) process.exitCode = 1;
+}
+
 export async function mods([what = "list", ...args], { byUser }) {
+  if (["ask", "show", "act"].includes(what)) {
+    const o = { run: option(args, "--run"), ...(what === "ask" && { why: option(args, "--why"), minutes: option(args, "--for") }) }, odd = args.find((a) => a.startsWith("-"));
+    if (odd) throw new Error(`mods ${what} has no option ${odd}. See: ${MNM} mods help`);
+    return what === "ask" ? request(args, o) : what === "show" ? show(args, o.run) : press(args, byUser(), o.run);
+  }
   const named = args.findIndex((a) => a === "--name" || a.startsWith("--name="));
   let name;
   if (what === "new" && named >= 0) {

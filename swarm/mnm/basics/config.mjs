@@ -11,6 +11,8 @@ export const MNM = "npx -y github:8bitgfx/MNM-Singularity swarm";
 export const LIBRARY = "https://github.com/8bitgfx/mnm-mods";
 export const libraryRepo = () => process.env.MNM_MODS_REPO || LIBRARY;
 export const home = () => process.env.MNM_HOME || path.join(os.homedir(), ".mnm");
+/** How an agent calls MnM: the installed copy, which starts at once, or else the one from the web. */
+export const mnm = () => { const cli = path.join(home(), "app/swarm/cli.mjs"); return fs.existsSync(cli) ? `node "${cli.replaceAll("\\", "/")}"` : MNM; };
 export const t3Home = () => process.env.T3CODE_HOME || path.join(os.homedir(), ".t3");
 export const configFile = () => path.join(home(), "swarm.json");
 

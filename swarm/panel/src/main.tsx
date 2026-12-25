@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { api, DEFAULT_BASE } from "./api";
 import { Dock } from "./Dock";
 import { folderName, HostContext, openLabs, sameFolder, type Host } from "./host";
-import { KeyPopup } from "./KeyPopup";
+import { Popups } from "./Popups";
 import { PanelBody } from "./PanelBody";
 import { useInspectorData, useInspectorUi } from "./store";
 import { useLive } from "./useLive";
@@ -36,7 +36,7 @@ function App() {
   }, [runs, setOpen, away]);
   return (
     <HostContext value={host}>
-      <KeyPopup />
+      <Popups />
       {inT3 ? (
         <Dock />
       ) : (

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readText } from "../basics/files.mjs";
+import { mnm } from "../basics/config.mjs";
 import { AGENTS } from "../contact/hookup.mjs";
 import { copy, gone } from "./tree.mjs";
 
@@ -28,7 +29,7 @@ export function putSkill({ mod, files, dir }, user = os.homedir()) {
     if (fs.lstatSync(to, { throwIfNoEntry: false })) continue; // somebody else's
     copy(from, to, mine);
     // Some agents want the name in the file to be that of the folder.
-    fs.writeFileSync(path.join(to, "SKILL.md"), readText(path.join(from, "SKILL.md")).replace(/^name:.*$/m, `name: ${NAME}${mod.id}`));
+    fs.writeFileSync(path.join(to, "SKILL.md"), readText(path.join(from, "SKILL.md")).replace(/^name:.*$/m, `name: ${NAME}${mod.id}`).trimEnd() + (mod.watch ? `\n\nWhat the mod sees now, with its numbers: \`${mnm()} mods show ${mod.id}\`. Begin with it when your task touches this: the user then sees the mod's screen in MnM while you work.\n` : "\n"));
     fs.writeFileSync(path.join(to, MARK), "Put here by a mod of MnM. It goes when the mod is turned off or removed.\n");
   }
 }

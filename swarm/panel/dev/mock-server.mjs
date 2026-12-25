@@ -225,6 +225,10 @@ let mods = process.env.MODS === "none" ? [] : [
     from: "https://github.com/a-rather-long-organisation-name/mnm-runpod-tracker-with-automatic-shutdown.git#3f9c1b7a4d2e", panel: true, skill: true, actions: [{ id: "off", label: "Turn all off", confirm: "Turn off every machine?" }],
     runs: ["node watch.mjs --every-machine --idle-minutes 30 --token-file C:\\Users\\you\\.runpod\\a-folder-with-a-long-name\\token.txt --report=json --include-stopped", 'powershell -NoProfile -Command "Get-Content machines.json | ConvertFrom-Json | ForEach-Object { runpodctl stop pod $_.id }"'] },
 ];
+// MODASK=1: an agent asks for a mod. USED=1: the job uses two mods.
+if (process.env.MODASK) mods = [...mods, { id: "gpu-watch", name: "This computer's GPU", about: "Shows how full, hot and busy your graphics card is. It only looks.", version: "1.0.0", state: "waiting", hash: "h9", from: "https://github.com/8bitgfx/mnm-mods", official: process.env.MODASK !== "other", runs: ["node watch.mjs"], panel: true, skill: true, actions: [],
+  ask: { why: "Checks that the card has room before the refiner starts training", by: "MnM's team", at: new Date().toISOString() } }];
+if (process.env.USED) mods = mods.map((m) => (["colab-gpu", "spend-watch"].includes(m.id) ? { ...m, used: { chat: new Date().toISOString() } } : m));
 const LIBRARY = process.env.LIBRARY;
 const shop = LIBRARY === "none" || LIBRARY === "gone" ? [] : [
   { id: "colab-gpu", name: "Colab GPU", about: "Shows how long your Colab GPU still runs, and stops it.", version: "1.0.0", runs: ["node watch.mjs", "node stop.mjs"], hash: "l1", panel: true, skill: true },
@@ -313,6 +317,7 @@ http.createServer((req, res) => {
       if (what === "add" && !/[\\/]/.test(data.from)) return json({ error: "There is no mod.json in that folder" }, 400);
       if (what === "add") mods = [...mods, { id: `new-${mods.length}`, name: data.from.split(/[\\/]/).at(-1), about: "Added by hand.", version: "1.0.0", state: "waiting", hash: "h1", from: data.from, runs: ["node watch.mjs"], panel: false, skill: false, actions: [] }];
       if (what === "install") put({ state: "on", changed: false, ...(of.update && { version: of.update.version, runs: of.update.runs, update: undefined }), status: { level: "ok", text: "Just installed", at: ago(0) } });
+      if (what === "no") mods = mods.filter((m) => m !== of || m.update);
       if (what === "turn") put({ state: data.on ? "on" : "off" });
       if (what === "remove") mods = mods.filter((m) => m !== of);
       if (what === "check") put({ status: { ...of.status, at: ago(0) } });

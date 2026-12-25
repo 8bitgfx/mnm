@@ -169,7 +169,7 @@ const swarm = Effect.fn(function* (payload, run) {
     recalled("The council", book.plan);
     return {
       ...repo, at: Date.now(), levels, briefs, notes: payload.notesFile ? readText(payload.notesFile) : payload.notes, checks: d.checks.map((c) => c.name), missing: d.missing, config, book, left,
-      had: { plan: [...known.plan, ...left].map((x) => x.id), judge: known.judge.map((x) => x.id) }, tools: ready().filter((t) => t.name !== "codegraph" || files >= WORTH_IT).map(({ use }) => ({ use })), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.home).map(spoken)])], mods: modsNow(), keys: keysNow(),
+      had: { plan: [...known.plan, ...left].map((x) => x.id), judge: known.judge.map((x) => x.id) }, tools: ready().filter((t) => t.name !== "codegraph" || files >= WORTH_IT).map(({ use }) => ({ use })), rules: [...new Set([...userRules(repo.root), ...standingRules(repo.home).map(spoken)])], mods: modsNow(id), keys: keysNow(),
     };
   });
   const { root, main } = start, home = start.home ?? root; // `home` is the folder T3 Code knows; a run from before has none

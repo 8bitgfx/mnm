@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "./api";
 import { Group } from "./Choices";
 import { whyNot } from "./failed";
+import { KeyPopup } from "./KeyPopup";
 import { changeKeys } from "./live";
 import { when } from "./plain";
 import { Sheet } from "./Sheet";
@@ -30,6 +31,7 @@ function Row({ saved, busy, onRemove }: { saved: SavedKey; busy: boolean; onRemo
 
 export function Keys({ onClose }: { onClose: () => void }) {
   const keys = useInspectorData((s) => s.keyring?.keys) ?? [];
+  const asks = useInspectorData((s) => s.keyring?.asks) ?? [];
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
   const [about, setAbout] = useState("");
@@ -64,6 +66,9 @@ export function Keys({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title="Keys" full onClose={onClose}>
       <p className="m-note m-keynote">Give a key once and MnM keeps it. Your agents can use it, and MnM hides it in what their commands print.</p>
+      {asks.map((a) => (
+        <KeyPopup key={`${a.name} ${a.at}`} ask={a} />
+      ))}
       {keys.length ? (
         <div className="m-list">
           {keys.map((k) => (

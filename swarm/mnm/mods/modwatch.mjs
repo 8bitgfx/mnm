@@ -74,7 +74,7 @@ export function screen(id) {
 }
 
 /** What another program, such as the command line, can have changed. Cheap enough to look at every few seconds. */
-const print = () => ["mods.json", "mods-waiting"].map((f) => fs.statSync(path.join(home(), f), { throwIfNoEntry: false })?.mtimeMs).join();
+const print = () => ["mods.json", "mods-waiting", "mods-used"].map((f) => fs.statSync(path.join(home(), f), { throwIfNoEntry: false })?.mtimeMs).join();
 
 /** For the server: runs every watch when it is due. Returns what stops it. */
 export function watchMods({ every = 3000 } = {}) {

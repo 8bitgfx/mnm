@@ -94,6 +94,8 @@ export const api = {
   modGet: (base: string, id: string, hash: string) => mod(base, "get", { id, hash }),
   modTurn: (base: string, id: string, on: boolean) => mod(base, "turn", { id, on }),
   modRemove: (base: string, id: string) => mod(base, "remove", { id }),
+  /** Turns down what waits. What is installed stays. */
+  modNo: (base: string, id: string) => mod(base, "no", { id }),
   modCheck: (base: string, id: string) => mod(base, "check", { id }),
   modAct: (base: string, id: string, action: string) => mod<{ ok?: boolean; text?: string }>(base, "act", { id, action }),
   modScreen: (base: string, id: string) => call<{ html?: string }>(base, `/api/mods/screen?id=${enc(id)}`),

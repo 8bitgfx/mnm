@@ -591,6 +591,12 @@ export interface Mod {
   readonly skill: boolean;
   readonly actions: ReadonlyArray<{ readonly id: string; readonly label: string; readonly confirm: string }>;
   readonly status: ModStatus | null;
+  /** An agent asks the user for it. */
+  readonly ask: { readonly why: string; readonly by: string; readonly at: string } | null;
+  /** From MnM's own library, read and approved there. */
+  readonly official: boolean;
+  /** When each run used it last; "chat" is an agent outside of a run. */
+  readonly used: Readonly<Record<string, string>>;
   /** A newer one waits, and the old one goes on meanwhile. */
   readonly update: { readonly version: string; readonly hash: string; readonly from: string; readonly runs: ReadonlyArray<string> } | null;
 }

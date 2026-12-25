@@ -44,3 +44,6 @@ export function copy(from, to, files) {
     fs.copyFileSync(path.join(from, f), path.join(to, f));
   }
 }
+
+/** One git address, however it is written. */
+export const same = (a, b) => { const plain = (x) => String(x ?? "").trim().toLowerCase().replace(/^(?:https:\/\/|ssh:\/\/(?:[^/@]*@)?|[\w.-]+@(?=[\w.-]+:))/, "").replace(":", "/").replace(/\/+$/, "").replace(/\.git$/, ""); return plain(a) === plain(b); };

@@ -8,7 +8,7 @@ import { Fold } from "./Fold";
 import { refreshMods } from "./live";
 import { canCheck, needsYou, plainCommand, standOf } from "./modlist";
 import { ModLibrary } from "./ModLibrary";
-import { Brings, Commands, useChange, Wrong } from "./ModParts";
+import { Brings, Commands, useChange, Vouched, Wrong } from "./ModParts";
 import { ModScreen } from "./ModScreen";
 import { when } from "./plain";
 import { Sheet } from "./Sheet";
@@ -26,11 +26,13 @@ function Offer({ mod }: { mod: Mod }) {
   return (
     <section className="m-card m-mod-offer" aria-label={update ? `Update ${mod.name}` : `Install ${mod.name}`}>
       <p className="m-mod-name">{mod.name}</p>
+      {mod.ask ? <p>{`${mod.ask.by} asks: ${mod.ask.why}`}</p> : null}
       {mod.about ? <p className="m-sub">{mod.about}</p> : null}
       {mod.changed ? <p className="m-err">Its files changed after you installed it, so it stands still until you say yes again.</p> : null}
       {update?.version ? <p className="m-sub">{`Version ${update.version}. You have ${mod.version || "an older one"}.`}</p> : null}
       <p className="m-mod-label">Comes from</p>
       <p className="m-mod-from">{plainCommand(update?.from || mod.from) || "Nobody said where it comes from."}</p>
+      <Vouched official={mod.official} />
       {hash ? <p className="m-mod-label">{runs.length ? "It will run on this computer" : "It runs no commands."}</p> : null}
       {runs.length ? <Commands runs={runs} /> : null}
       <Brings {...mod} />
@@ -51,7 +53,7 @@ function Offer({ mod }: { mod: Mod }) {
   );
 }
 
-function Stand({ mod, full = false }: { mod: Mod; full?: boolean }) {
+export function Stand({ mod, full = false }: { mod: Mod; full?: boolean }) {
   const { tone, text } = standOf(mod);
   return (
     <small className="m-mod-stand" data-tone={tone}>
@@ -89,7 +91,7 @@ function Add() {
   };
   return (
     <>
-      <Group name="Add one yourself" />
+      <Group name="From anywhere else" />
       <form
         ref={box}
         className="m-box"
@@ -115,7 +117,7 @@ function Add() {
           <PlusIcon />
         </button>
       </form>
-      <p role="status" className="m-note">{busy ? "Getting it." : "You see what it runs before anything is installed."}</p>
+      <p role="status" className="m-note">{busy ? "Getting it." : "Any git link or folder with a mod in it. You see what it runs before anything is installed."}</p>
       <Wrong text={error} />
     </>
   );
@@ -140,7 +142,7 @@ function Sure({ question, yes, danger, onYes, onNo }: { question: string; yes: s
 
 const REMOVE = "remove";
 
-function One({ mod, onClose }: { mod: Mod; onClose: () => void }) {
+export function One({ mod, onClose }: { mod: Mod; onClose: () => void }) {
   const { busy, error, change } = useChange();
   const [asks, setAsks] = useState<{ readonly action: string } | typeof REMOVE | null>(null);
   const [said, setSaid] = useState<{ readonly ok: boolean; readonly text: string } | null>(null);

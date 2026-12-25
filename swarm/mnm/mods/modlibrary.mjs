@@ -3,15 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { home, LIBRARY, libraryRepo } from "../basics/config.mjs";
 import { readJson } from "../basics/files.mjs";
-import { readMod, runsOf } from "./manifest.mjs";
+import { ID, readMod, runsOf } from "./manifest.mjs";
 import { cloned, modsIn } from "./source.mjs";
-import { install, list, offerFrom, records } from "./store.mjs";
-import { copy, gone, hashOf, refuse } from "./tree.mjs";
+import { install, list, offer, offerFrom, ready, records } from "./store.mjs";
+import { copy, gone, hashOf, refuse, same } from "./tree.mjs";
 
 const HOUR = 3600000, AGAIN = 60000; // after a try that failed
 const place = (...p) => path.join(home(), "mods-library", ...p);
-/** One address, however it is written. */
-const same = (a, b) => { const plain = (x) => String(x ?? "").trim().toLowerCase().replace(/^(?:https:\/\/|ssh:\/\/(?:[^/@]*@)?|[\w.-]+@(?=[\w.-]+:))/, "").replace(":", "/").replace(/\/+$/, "").replace(/\.git$/, ""); return plain(a) === plain(b); };
 
 /** What the copy holds: { repo, commit, at, mods: { id: hash } }, or null. The copy of another repo is none of this one's. */
 function copyNow() {
@@ -100,4 +98,20 @@ export async function get(id, { seen, mine = false } = {}) {
   if (waits) return "waits";
   await install(id, m.hash);
   return "in";
+}
+
+/** An agent asks the user for one: `what` is an id in the library, or a folder or git link with the id of one in it. It waits, and the panel shows a popup. Returns { id, same }. */
+export async function askFor(what, id, { why, run } = {}) {
+  if (!ID.test(what)) return offer(what, id, { why, run });
+  const wrong = await renew(false), now = copyNow();
+  if (!now) refuse(`The library can't be reached. ${wrong}`, 502);
+  const m = open(what, now), r = records()[what];
+  if (r?.on && r.hash === m.hash && ready(what)) return { id: what, same: true };
+  return offerFrom(m.dir, { from: libraryRepo(), commit: now.commit }, { again: true, why, run });
+}
+
+/** What the copy has that the user doesn't, without asking the network: [{ id, about }]. */
+export function shelf() {
+  const now = copyNow(), all = records();
+  return Object.keys(now?.mods ?? {}).sort().flatMap((id) => { try { return all[id] ? [] : [{ id, about: open(id, now).mod.about }]; } catch { return []; } });
 }

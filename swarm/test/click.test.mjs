@@ -328,16 +328,19 @@ click("Report shows the pictures of a job that ended, and a job without a report
 click("an agent asks for a key in a popup, the user gives it once, and the panel lists and removes it without ever showing it", {}, async (m, page) => {
   const K = await import("../mnm/basics/mykeys.mjs"), KEY = "hf_onlyForThisTest42";
   K.askFor({ name: "hugging face", why: "Downloads the model you chose", url: "https://huggingface.co/settings/tokens" });
-  await page.says("Your agent asks for a key");
+  await page.says("Add HF_TOKEN?");
   await page.says("Get it on huggingface.co");
   assert.equal(await page.js("document.activeElement.type ?? ''"), "", "whoever types in a chat goes on typing there");
+  await page.click("Later");
+  await page.until("it is gone from the corner", () => page.js(`!document.querySelector(".m-corner")`));
+  await page.click("More. Something waits for you");
+  await page.click("Keys");
+  await page.says("Add HF_TOKEN?");
   await page.type("HF_TOKEN", KEY);
   await page.click("Save");
   for (let i = 0; i < 100 && K.asks().length; i++) await new Promise((r) => setTimeout(r, 100));
   assert.deepEqual([K.asks(), K.keys().map((k) => [k.name, k.about])], [[], [["HF_TOKEN", "Downloads the model you chose"]]]);
-  await page.click("More");
-  await page.click("Keys");
-  await page.says("Downloads the model you chose");
+  await page.says("Not used yet");
   assert.ok(!(await page.js("document.documentElement.outerHTML")).includes(KEY));
   await page.type("Name", "my shop key");
   await page.type("Key", "shop-key-1234");
@@ -347,4 +350,24 @@ click("an agent asks for a key in a popup, the user gives it once, and the panel
   await page.click("Yes, remove HF_TOKEN");
   await page.says("HF_TOKEN is removed");
   assert.deepEqual(K.keys().map((k) => k.name), ["MY_SHOP_KEY"]);
+});
+
+click("an agent asks for a mod, one click installs it, and its screen shows on the main screen", {}, async (m, page) => {
+  const { offer, list } = await import("../mnm/mods/store.mjs"), { folder } = await import("./helpers.mjs");
+  const dir = folder({
+    "mod.json": { id: "lamp", name: "Lamp", about: "Says whether the lamp is on.", version: "1.0.0", watch: { run: "node watch.mjs", every: 15 }, panel: "p.html" },
+    "watch.mjs": 'console.log(JSON.stringify({ level: "ok", text: "The lamp is on" }))', "p.html": "<p>hi</p>",
+  });
+  const { watchMods } = await import("../mnm/mods/modwatch.mjs"), stop = watchMods({ every: 200 });
+  await offer(dir, undefined, { why: "Lights the way" });
+  await page.says("Install Lamp?");
+  for (const words of ["Lights the way", "Not from MnM's official library", "node watch.mjs"]) await page.says(words);
+  await page.click("Install");
+  await page.says("In use");
+  await page.says("The lamp is on");
+  assert.equal(list().find((x) => x.id === "lamp").state, "on");
+  await page.until("its screen", () => page.js(`!!document.querySelector('.m-inuse iframe[title="Lamp: its screen"]')`));
+  await page.click("Open Lamp");
+  await page.says("What it is made of");
+  stop();
 });

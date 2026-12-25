@@ -36,17 +36,17 @@ In a file outside the project, give the user's goal and each way to succeed, thi
 ## Work alongside it
 
 1. Start the run. It prints `MNM RUN <id> STARTED`.
-2. In a T3 Code thread add `--wake`: one short message when it ends (none if `wait` or `result` showed it), and one if it stands still for good; `MNM result <id>` has the rest. Its questions for the user are asked in the MnM panel, not through you. Go on working or end your turn. Elsewhere run `MNM wait <id> --for 90` in the background; exit code 2 means still going: run it again.
+2. In a T3 Code thread add `--wake`: one short message when it ends (none if `wait` or `result` showed it), and one if it stands still for good; `MNM result <id>` has the rest. Its questions for the user are asked in the MnM panel, not through you. Work on or end your turn. Elsewhere run `MNM wait <id> --for 90` in the background; exit code 2 means still going: run it again.
 3. `MNM status <id>` says who works on what; `MNM result <id>` gives a question's draft so far. Don't poll.
 
-While it runs, the question is open: give no yes or no of your own, and don't agree to spend money on it. What one AI says before the end is its view, not MnM's. If the outcome contradicts you, say so first.
+While it runs, give no yes or no of your own, and agree to no spending on it. What one AI says before the end is its view, not MnM's. If the outcome contradicts you, say so first.
 
 ## Steer it
 
 - While running, pass on new directions and worker results with numbers via `MNM tell <id> "<message>"`. All read it at their next step. `--to Lead`: only one (`status` has names).
 - The user states a rule for good ("always", "never", "from now on"), even in passing: add it yourself, as their whole sentence, word for word: `MNM rules --add "<sentence>"`. Tell them.
-- A tracker, watchdog, screen or skill for MnM: `MNM mods find <words>` and `mods get <id>`; none fits: make one (`mods help`).
-- A command needs a key: `MNM keys list`, `MNM keys run <NAME> -- <command>`. Missing: `MNM keys ask <NAME> --why "<what for>"` (a popup). Never ask in the chat.
+- Mods (trackers, watchdogs, screens): `MNM mods`; one fits: `mods show <id>`. More: `mods find <words>`, `mods ask <id> --why "<why>"`, `mods help`.
+- A command needs a key: `MNM keys list`, `MNM keys run <NAME> -- <command>`. Missing: `MNM keys ask <NAME> --why "<why>"` (a popup). Never ask in the chat.
 - `MNM stop <id>`: only for a run you started, or when the user asks.
 
 The team's questions are for the user, and the MnM panel asks them: don't repeat them in the chat. If the user answers you instead, pass on their exact words: `MNM answer <id> "<what they said>"`. Never answer for them. When they are away, start with `--user-away`: the team doesn't wait, and the outcome says what it settled.

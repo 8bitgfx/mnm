@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { home, MNM } from "./config.mjs";
+import { home, mnm } from "./config.mjs";
 import { readJson } from "./files.mjs";
 import { deleteKey, savedKey, setKey } from "./keys.mjs";
 
@@ -132,8 +132,6 @@ export function runWith(names, command, { cwd = process.cwd(), out = (s) => proc
   });
 }
 
-/** How an agent calls MnM: the installed copy, which starts at once, or else the one from the web. */
-const mnm = () => { const cli = at("app", "swarm", "cli.mjs"); return fs.existsSync(cli) ? `node "${cli.replaceAll("\\", "/")}"` : MNM; };
 /** What the team hears about them: the names and how to use one. */
 export function keysNow() {
   try {

@@ -20,7 +20,7 @@ export function tidyMods(raw: unknown): Mod[] {
   return bags(bag(raw)?.mods).flatMap((m): Mod[] => {
     const id = str(m.id);
     if (!id) return [];
-    const update = bag(m.update);
+    const update = bag(m.update), ask = bag(m.ask);
     return [{
       id,
       name: trimmed(m.name) || id,
@@ -35,6 +35,9 @@ export function tidyMods(raw: unknown): Mod[] {
       skill: m.skill === true,
       actions: bags(m.actions).flatMap((a) => (str(a.id) ? [{ id: str(a.id), label: trimmed(a.label) || str(a.id), confirm: trimmed(a.confirm) }] : [])),
       status: statusOf(m.status),
+      ask: ask && trimmed(ask.why) ? { why: trimmed(ask.why), by: trimmed(ask.by) || "Your agent", at: str(ask.at) } : null,
+      official: m.official === true,
+      used: Object.fromEntries(Object.entries(bag(m.used) ?? {}).filter((x): x is [string, string] => typeof x[1] === "string")),
       update: update ? { version: str(update.version), hash: str(update.hash), from: trimmed(update.from), runs: texts(update.runs) } : null,
     }];
   });
@@ -54,6 +57,16 @@ export function tidyLibrary(raw: unknown): ModShelf {
 /** Something about it needs the user's click: it is new, its files changed, or there is a newer one. */
 export const needsYou = (m: Mod) => m.state === "waiting" || m.update !== null;
 export const modsWaiting = (mods: ReadonlyArray<Mod> | null) => (mods ?? []).filter(needsYou).length;
+
+const HOUR = 3600000;
+/** The mods whose screens belong beside this job: those it used, and what an agent in a chat used in the last hour. The latest first. */
+export function inUse(mods: ReadonlyArray<Mod> | null, run: string | null, now: number): Mod[] {
+  const at = (m: Mod) => {
+    const chat = Date.parse(m.used.chat ?? "") || 0;
+    return Math.max(run ? Date.parse(m.used[run] ?? "") || 0 : 0, now - chat < HOUR ? chat : 0);
+  };
+  return (mods ?? []).filter((m) => m.state === "on" && at(m) > 0).sort((a, b) => at(b) - at(a));
+}
 
 /** The dot and the words beside it. */
 export function standOf(m: Mod): { tone: "ok" | "warn" | "bad" | "off"; text: string } {

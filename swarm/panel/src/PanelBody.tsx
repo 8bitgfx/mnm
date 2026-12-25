@@ -23,6 +23,7 @@ import { milestones, progress } from "./milestones";
 import { modsWaiting } from "./modlist";
 import { Keys } from "./Keys";
 import { Mods } from "./Mods";
+import { ModsInUse } from "./ModsInUse";
 import { More } from "./More";
 import { Party } from "./Party";
 import { Person } from "./Person";
@@ -168,7 +169,7 @@ function Body() {
           items={[
             { label: "History", icon: <HistoryIcon />, onPick: () => setSheet("history") },
             ...(run.startedAt ? [{ label: "Details", icon: <ListChecksIcon />, onPick: () => setSheet("details") }] : []),
-            ...(keyring ? [{ label: "Keys", icon: <KeyRoundIcon />, onPick: () => setSheet("keys") }] : []),
+            ...(keyring ? [{ label: "Keys", icon: <KeyRoundIcon />, onPick: () => setSheet("keys"), count: keyring.asks.length, mark: true }] : []),
             ...(mods ? [{ label: "Mods", icon: <PuzzleIcon />, onPick: () => setSheet("mods"), count: modsWaiting(mods), mark: true }] : []),
             { label: PROBLEMS, icon: <BugIcon />, onPick: () => setSheet("problems"), count: waits },
             { label: "Settings", icon: <SettingsIcon />, onPick: () => setSheet("settings") },
@@ -198,6 +199,7 @@ function Body() {
         {!down && !off ? <ShareAsk key={base} /> : null}
         {/* A question that waits comes first, above the stage. The keys move them without drawing them anew. */}
         {asking ? [<div key="news">{card}</div>, board] : [board, <div key="news">{card}</div>]}
+        {down ? null : <ModsInUse runId={runId} />}
         {running && run.startedAt ? <Working orbs={orbs} onPick={(o) => setSheet(o)} /> : null}
         {!down && !loading && !begins ? (
           <div className="m-list m-doors">

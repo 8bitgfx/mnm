@@ -26,7 +26,7 @@ import { about, allows, CONTRIBUTE, LEVELS, PARTS, picksNote, providersInfo, SHO
 import { debateText, noAnswer, plainLine, talkOf, when } from "./src/plain";
 import { doingNow } from "./src/Dial";
 import { shorten, tagOf } from "./src/Stage";
-import { canCheck, FIRST, heard, HIGHEST, LOWEST, modsWaiting, plainCommand, screenDoc, standOf, tidyLibrary, tidyMods } from "./src/modlist";
+import { canCheck, FIRST, heard, HIGHEST, inUse, LOWEST, modsWaiting, plainCommand, screenDoc, standOf, tidyLibrary, tidyMods } from "./src/modlist";
 import { along, arrange, crewDrop, GAP, handOver, NAME_HIGH, onTable, SMALL, stretch, voice } from "./src/seats";
 import css from "./src/mnm.css?raw";
 import { bodyOf, groupsOf, linksOf, search, tidyEntries } from "./src/shelf";
@@ -1353,6 +1353,12 @@ describe("the failure mark on a seat", () => {
 
 describe("mods", () => {
   const of = (m: object) => tidyMods({ mods: [{ id: "a", ...m }] })[0]!;
+  it("shows beside a job the mods that it used, or that an agent in a chat used just now", () => {
+    const now = Date.parse("2026-01-02T12:00:00Z"), at = (h: number) => new Date(now - h * 3600000).toISOString();
+    const mods = tidyMods({ mods: [{ id: "a", state: "on", used: { r1: at(30) } }, { id: "b", state: "on", used: { chat: at(0.5) } }, { id: "c", state: "on", used: { chat: at(2), r2: at(1) } }, { id: "d", state: "off", used: { r1: at(0) } }, { id: "e", state: "on", used: 3 }] });
+    assert.deepEqual([inUse(mods, "r1", now), inUse(mods, null, now), inUse(mods, "r2", now), inUse(null, "r1", now)].map((l) => l.map((m) => m.id)), [["b", "a"], ["b"], ["b", "c"], []]);
+    assert.deepEqual([of({ ask: { why: " x " } }).ask?.by, of({ ask: {} }).ask, of({ official: "yes" }).official], ["Your agent", null, false]);
+  });
   it("mends what the server says, and leaves out what has no id", () => {
     assert.deepEqual([undefined, null, {}, { mods: "x" }, { mods: [null, {}, 3] }].map(tidyMods), [[], [], [], [], []]);
     const m = of({ runs: ["node a.mjs", 3, " "], actions: [{ id: "go" }, {}], status: { level: "odd", at: 0 } });
