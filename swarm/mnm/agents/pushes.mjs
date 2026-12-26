@@ -1,5 +1,6 @@
 // The questions that push: they look for no mistake, but ask whether a plan or answer can be had better, faster or cheaper.
-// Only where the job needs it: the Dispatcher, who sizes the job anyway, picks which ones, usually none. Sent every time, 82 of 112 got a no.
+// Only the relevant ones: once there is a draft, the Dispatcher looks which of them have something to win here, and says what shows it. What is
+// fast already is never asked to be faster. Sent every time, 82 of 112 got a no.
 // Code asks them, in the Questioner's name, in the turn where the Lead settles the points anyway.
 // They are asked once in a run, only of the Lead, and he takes one at most: good enough is an answer, and nobody else is sent optimizing.
 // Pure, because the panel shows the same list. The user changes it in Settings, under the rules (`pushes` in swarm.json).
@@ -23,6 +24,8 @@ const about = (q) => STANDARD.find(([, s]) => s === q)?.[0] ?? (q.length <= 60 ?
 
 /** The list as the Dispatcher sees it. An empty one turns them off. */
 export const pushList = (list = PUSHES) => [...new Set(list.map((q) => q.trim()).filter(Boolean))].slice(0, MAX_PUSHES);
-/** What was picked, by number, as points for the Lead, each to be ruled on like any other. Nothing picked, nothing asked. */
-export const pushPoints = (list, picked = []) =>
-  [...new Set(picked)].map((n) => pushList(list)[n - 1]).filter(Boolean).slice(0, PICKS).map((q) => ({ from: "Questioner", stance: "refine", push: true, about: about(q), text: q }));
+/** Those that fit ([{ n, shows }]) as points for the Lead, each to be ruled on like any other. One without anything that shows there is room is not asked. */
+export const pushPoints = (list, fits = []) => {
+  const all = pushList(list), once = fits.filter((f, i) => all[f.n - 1] && f.shows?.trim() && fits.findIndex((o) => o.n === f.n) === i);
+  return once.slice(0, PICKS).map(({ n, shows }) => ({ from: "Questioner", stance: "refine", push: true, about: about(all[n - 1]), text: `${all[n - 1]} (Asked because: ${shows.trim()})` }));
+};

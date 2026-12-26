@@ -204,15 +204,16 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
       return points;
     });
     const rev = yield* revOf("first", lead.value);
-    const [r, c, argued, wild, asked] = yield* Effect.all([
+    const [r, c, argued, wild, asked, , pushed] = yield* Effect.all([
       test("first", lead.value),
       checkIt("check", lead, lead.value, undefined, [], rev),
       modes.debate ? sizing.pipe(Effect.flatMap(({ size }) => challenge(lead, without(lead.value), size))) : Effect.succeed([]),
       bolding,
       askPreferences(lead.value.questions, { summary: lead.value.decision, avoid: [lead.m.family] }),
       reasoned(lead),
-    ], { concurrency: 6 });
-    return [r, c, [...argued, ...wild], asked, rev];
+      sizing.pipe(Effect.flatMap(({ size }) => push(size, without(lead.value)))),
+    ], { concurrency: 7 });
+    return [r, c, [...argued, ...wild, ...pushed], asked, rev];
   });
   // Next to everything up to the Lead's last word, so nobody of the council waits for the Librarian.
   const shelving = Effect.gen(function* () {
@@ -274,7 +275,6 @@ export const decide = ({ goal, id, start, code, log, phase, read, askPreferences
     heard = said.length;
     const asked = [...askedUser.points, ...points, ...seenNow(), ...(yield* newDoubts(1))];
     const { size } = yield* sizing;
-    asked.push(...yield* push(size));
     if (!asked.length && !wrongNow().length && !changed.length && !said.length && !found?.length) return;
     // Now that the answer was tested, the Wildcard knows what fell and what held. It looks while the Lead answers, and only a new idea that holds costs the Lead another turn.
     const seen = `The Lead's answer was tested: ${d.decision}\n${claims.map((c) => `- ${c.text}: ${c.state}. ${c.how}`).join("\n")}${asked.some((p) => p.stance === "dispute") ? `\nWhat was said against it:\n${asked.filter((p) => p.stance === "dispute").map((p) => `- ${p.text}`).join("\n")}` : ""}`;

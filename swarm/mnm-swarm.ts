@@ -866,15 +866,19 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   /**
-   * The questions that push (pushes.mjs) join the points the Lead has to rule on: only those the Dispatcher picked for this job, once in a
-   * run, and never in a small job: there the better way costs more than it brings.
+   * The questions that push (pushes.mjs) join the points the Lead has to rule on: only those that are relevant to this
+   * draft, which the Dispatcher looks at while the others question it, so nobody waits. Once in a run, and never in a small job: there the
+   * better way costs more than it brings.
    */
-  const pushing = modes.debate && !straight;
-  let picked: number[] = [];
-  const push = Effect.fn(function* (size) {
-    if (!pushing || size === "small" || !picked.length) return [];
+  const push = Effect.fn(function* (size, draft) {
+    const pushes = pushList(config.pushes);
+    if (!modes.debate || straight || size === "small" || !pushes.length) return [];
+    const r = yield* read("relevant", "worker", "Dispatcher", B.relevant({ goal, draft, plan: config.mode === "plan", pushes }), Shape.Fits, {
+      need: "quick", effort: "medium", optional: true, now: true, once: true, timeout: "5 minutes",
+      say: (v) => (v.fits.length ? `Worth asking whether this can be better: ${v.fits.map((f) => f.shows).join(" ")}` : "No need to push for better, faster or cheaper here."),
+    });
     return yield* code("push", async () => {
-      const points = pushPoints(config.pushes, picked);
+      const points = pushPoints(config.pushes, r?.value?.fits);
       if (points.length) log({ type: "debate", from: "Questioner", to: "Lead", stance: "refine", push: true, about: "doing it better", text: points.map((p) => p.text).join("\n"), plain: "The Questioner asked whether this can be done better, faster or cheaper." });
       return points;
     });
@@ -884,14 +888,13 @@ const swarm = Effect.fn(function* (payload, run) {
   const dispatch = Effect.gen(function* () {
     const set = config.size !== "auto", auto = isAuto(config);
     const quick = config.size === "small" && !auto, [facts, here] = quick ? [[], { names: [], facts: [] }] : yield* Effect.all([code("sketch", () => sketch(main.dir, goal)), code("to use here", () => haves({ config }))], { concurrency: 2 });
-    const d = quick ? {} : yield* read("dispatcher", "worker", "Dispatcher", B.dispatcher(goal, config.mode === "plan", [...facts, ...here.facts], pushing && config.size !== "small" ? pushList(config.pushes) : []), Shape.Dispatch, {
+    const d = quick ? {} : yield* read("dispatcher", "worker", "Dispatcher", B.dispatcher(goal, config.mode === "plan", [...facts, ...here.facts]), Shape.Dispatch, {
       need: "quick", effort: "medium", timeout: "5 minutes", say: (v) => `${{ small: "A small job", normal: "A normal job", large: "A big job" }[v.size]}. ${v.why}`,
     });
     const level = d.value?.reasoning ?? "high";
     const weigh = weighOf(d.value?.weigh);
     config = { ...withLevel(config, level), ...(weigh && { weigh }) };
     calls = called(d.value, here.names, start.packs);
-    picked = d.value?.push ?? [];
     if (d.value && d.thread) sizer = d;
     // What the job hangs on can make another AI the Lead. Whoever has to think differently from the Lead goes by that one.
     if (weigh?.focus.length && (auto || config.mode !== "plan")) {
@@ -970,7 +973,7 @@ const swarm = Effect.fn(function* (payload, run) {
   /** The plan, and what the Questioner, the Wildcard, Aristotle and the user say about it. */
   const questioning = Effect.fn(function* (size, search) {
     const council = yield* planning(size, search), { lead, scout } = council;
-    let askedUser = { answers: [], changed: [], points: [] }, debated = [], wild = { points: [] }, gaps = [];
+    let askedUser = { answers: [], changed: [], points: [] }, debated = [], wild = { points: [] }, gaps = [], pushed = [];
     if (lead.value && (lead.value.lanes.length || lead.value.already) && !scout?.stop) {
       const { plain, questions, ...draft } = lead.value;
       const debate = modes.debate;
@@ -978,14 +981,15 @@ const swarm = Effect.fn(function* (payload, run) {
         yield* phase("questions", debate ? "The Questioner is questioning the plan." : "Checking your preferences before building.");
       }
       // The Wildcard's idea comes before anything is built, when taking it costs a changed plan. Built next to the safe plan, it cost a second build.
-      [askedUser, debated, wild, gaps] = yield* Effect.all([
+      [askedUser, debated, wild, gaps, pushed] = yield* Effect.all([
         askPreferences(questions, { summary: lead.value.summary, avoid: [lead.m.family] }),
         debate ? challenge(lead, draft, size) : Effect.succeed([]),
         config.wildcard === false || size === "small" ? Effect.succeed(wild) : bold(lead, draft),
         reasoned(lead, size),
-      ], { concurrency: 4 });
+        lead.value.lanes.length ? push(size, draft) : Effect.succeed([]),
+      ], { concurrency: 5 });
     }
-    return { ...council, points: [...askedUser.points, ...debated, ...gaps, ...wild.points], answers: askedUser.answers, changed: askedUser.changed };
+    return { ...council, points: [...askedUser.points, ...debated, ...gaps, ...wild.points, ...pushed], answers: askedUser.answers, changed: askedUser.changed };
   });
 
   const { scout, lead, points, size, answers, changed } = yield* opening;
@@ -1000,7 +1004,7 @@ const swarm = Effect.fn(function* (payload, run) {
 
   let plan = lead.value;
   // Promises that can't both be kept would only show when a test of one of them fails for good.
-  if (!nothing) points.push(...clashes(plan.acceptance ?? []), ...yield* push(size));
+  if (!nothing) points.push(...clashes(plan.acceptance ?? []));
   const disputes = points.filter((p) => p.stance === "dispute");
   const wishes = yield* code("wishes", async () => told(id, "Lead"));
   const news = modes.debate && scout?.value?.found?.length > 0; // the draft was written without it

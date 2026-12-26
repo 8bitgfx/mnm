@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { atLeast, command, everything, NEEDS } from "../../bin/setup.mjs";
 import { look, verdict } from "../app/doctor.mjs";
 import { findT3, quick, shortPath, trusted } from "../app/frontend.mjs";
-import { catchUp, checkVersion, distOf, finish, foreignChanges, panelNow, remove, setup, steps, stepsLeft, teach } from "../app/setup.mjs";
+import { catchUp, checkVersion, distOf, finish, followT3, foreignChanges, panelNow, remove, setup, steps, stepsLeft, teach } from "../app/setup.mjs";
 import { createServer, healthy } from "../app/server.mjs";
 import { aside, installed as commit, land, news, owed, showPanel, sourceOf } from "../app/update.mjs";
 import { hookUp } from "../mnm/contact/hookup.mjs";
@@ -251,6 +251,14 @@ test("a newer T3 Code gets a quick panel at once, then the full one", () => inHo
   assert.deepEqual(first, ["0.1.17", false, true]);
   assert.deepEqual([panelNow().version, panelNow().full], ["0.1.17", true]);
 }));
+
+test("the server keeps looking whether T3 Code was updated, also when a look fails", async () => {
+  let looks = 0;
+  const timer = followT3({ every: 5, go: () => { looks++; throw new Error("T3 Code is being replaced"); } });
+  for (let i = 0; i < 200 && looks < 3; i++) await new Promise((r) => setTimeout(r, 10));
+  clearInterval(timer);
+  assert.ok(looks >= 3);
+});
 
 test("doctor says in its first line whether MnM is ready and which commit it is", () => {
   assert.equal(verdict([{ ok: true }, { ok: null }], { commit: NEW, clean: true }), `MNM SWARM READY (commit ${NEW})`);

@@ -718,5 +718,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   process.on("uncaughtException", (e) => console.error(`${new Date().toISOString()} mnm swarm uncaught: ${e?.stack ?? e}`));
   process.on("unhandledRejection", (e) => console.error(`${new Date().toISOString()} mnm swarm unhandled: ${e?.stack ?? e}`));
   const at = process.argv.indexOf("--port");
-  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then((server) => { watchForUpdates(); watchRuns(); watchForImprovements(); watchTemp(); server.on("close", chats.watchChats()); server.on("close", Mods.watchMods()); }).catch((e) => { console.error(`${new Date().toISOString()} mnm swarm: ${e.message}`); process.exit(e.ours ? 0 : 1); });
+  startServer(at >= 0 ? Number(process.argv[at + 1]) : PORT).then((server) => { watchForUpdates(); import("./setup.mjs").then((s) => s.followT3()); watchRuns(); watchForImprovements(); watchTemp(); server.on("close", chats.watchChats()); server.on("close", Mods.watchMods()); }).catch((e) => { console.error(`${new Date().toISOString()} mnm swarm: ${e.message}`); process.exit(e.ours ? 0 : 1); });
 }

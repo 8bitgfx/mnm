@@ -232,6 +232,12 @@ export function catchUp(how = {}) {
   return true;
 }
 
+/** For the server, which runs from the start of the computer: T3 Code updates itself, and the panel follows within a minute. Asks no AI. */
+export function followT3({ every = 60000, go = catchUp } = {}) {
+  const look = () => { try { go(); } catch {} }; // T3 Code is being replaced right now: the next look is soon enough
+  return setInterval(look, every).unref();
+}
+
 /** `how` is { install, start } and whatever of REAL should be something else. */
 /** Marks an install on a computer that never had MnM: only there does Auto count without having been chosen (`sending` in config.mjs). */
 export function newHere() {

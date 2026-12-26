@@ -4,7 +4,7 @@ import { Fold } from "./Fold";
 import { Lines } from "./Lines";
 import { useDraft } from "./store";
 
-const SAYS = "MnM asks one or two of these only when a job needs it, such as making something faster or cheaper. Most jobs get none. The Lead takes one at most, only when you would notice the gain. The list counts for every project.";
+const SAYS = "MnM looks at the plan first and asks only what is relevant, two at most. What is fast already is never asked to be faster. The Lead takes one at most, only when you would notice the gain. The list counts for every project.";
 
 export function Pushes({ list, onSave }: { list: ReadonlyArray<string>; onSave: (list: string[]) => void }) {
   const [text, setText] = useDraft("push"), said = text.trim(), full = list.length >= MAX_PUSHES;

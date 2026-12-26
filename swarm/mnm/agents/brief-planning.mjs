@@ -8,8 +8,7 @@ import { AT_HAND, LOOK, PLAIN, PUSHING, READ_ONLY, ceiling, finds, list, raised,
 // ---- The Dispatcher, the Helper who looks things up, and the Lead ----
 
 /** Decides how much team a job gets, so that nobody else has to. `facts`: the project in numbers, so that he opens nothing and starts no work of his own. */
-/** `pushes`: the questions that push, of which it picks what this job needs. */
-export const dispatcher = (goal, plan, facts = [], pushes = []) => `You are the Dispatcher. ${plan ? "A council of AIs is about to settle this" : "A team of agents is about to build this"}:
+export const dispatcher = (goal, plan, facts = []) => `You are the Dispatcher. ${plan ? "A council of AIs is about to settle this" : "A team of agents is about to build this"}:
 
 ${goal}
 
@@ -29,10 +28,31 @@ Only when the job itself calls for it, else leave out. For a small job that is a
 - methods: at most 3 of ${METHODS.join(", ")}: where the shape of the problem asks for that way of thinking.
 - risks: at most 3 things that would hurt most if they came out wrong.
 - uses: names from "To use here" that this work needs.
-${pushes.length ? `- push: at most ${PICKS} numbers from this list, questions the Lead then has to answer about the ${plan ? "answer" : "plan"}. Most jobs need none: a fix, a check, a clear request or a choice between given options is fine as it is. Pick one only when the job itself is about getting more out of something (speed, cost, a score, a limit, standing out) and that question goes at exactly that.
-${pushes.map((q, i) => `  ${i + 1}. ${q}`).join("\n")}
-` : ""}
+
 ${PLAIN}`;
+
+/** Which of the questions that push (`pushes`) are relevant, now that there is a draft to look at. */
+export const relevant = ({ goal, draft, plan, pushes }) => `You are the Dispatcher. The Lead has drafted ${plan ? "an answer" : "a plan"} for this:
+
+${goal}
+
+# The draft
+${JSON.stringify(draft, null, 1)}
+
+# Questions that push for more
+${pushes.map((q, i) => `${i + 1}. ${q}`).join("\n")}
+
+Which of these are relevant here? One is relevant only when there is really something to win on that very point: the person would notice it, and the draft, the project or their own words show the room for it.
+Not relevant:
+- faster, when it is fast already or nobody waits for it. Cheaper, when it costs next to nothing. The same goes for every other point that is good as it is.
+- what the draft already does or answers.
+- what lies outside this job.
+Don't guess whether something is slow or dear. Look: read what is there, or time it with one command that takes under a minute and changes nothing. If you still can't tell, it is not relevant. ${READ_ONLY}
+None is a normal answer. You don't answer the questions, and you don't judge the draft.
+
+Return fits: at most ${PICKS}, the most to win first, an empty list when none is relevant. For each:
+- n: its number.
+- shows: what you saw that shows the room, in one sentence, with the number when there is one ("Saving takes 40 seconds, and they do it all day"). Never what might be.`;
 
 /** What the Dispatcher said the job calls for, for the Lead (`tasks`: whether they give out jobs) or for the Helper who looks things up. "" when it is nothing special. */
 export const callsFor = ({ experts, risks, uses }, tasks = false) => {

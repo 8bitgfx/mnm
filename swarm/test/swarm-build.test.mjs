@@ -85,7 +85,7 @@ test("nobody reads the same work twice, and a part the Lead left whole goes whol
   });
   assert.equal(out.ok, true, JSON.stringify(out));
   const of = (n) => t3.seen.filter((s) => s.name.startsWith(n));
-  assert.deepEqual(names.filter((n) => !/^(dispatcher|look up|lead|examine|wildcard|settle|vet|breaker|1-x add 0|2-y all 0|reviewer|librarian)/.test(n)), []);
+  assert.deepEqual(names.filter((n) => !/^(dispatcher|look up|lead|examine|relevant|wildcard|settle|vet|breaker|1-x add 0|2-y all 0|reviewer|librarian)/.test(n)), []);
   assert.match(of("2-y")[0].brief, /the goal of y/); assert.notEqual(of("2-y")[0].model.model, "deepseek-flash-free");
   assert.equal(of("reviewer").length, 1);
   assert.match(of("breaker")[0].brief, /add\(2, 3\) is 5/); assert.match(of("reviewer")[0].brief, /parts stubbed or faked/);

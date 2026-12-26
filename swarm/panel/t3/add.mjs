@@ -12,7 +12,10 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const to = path.join(web, "mnm");
 fs.rmSync(to, { recursive: true, force: true });
 fs.cpSync(path.join(here, "../src"), to, { recursive: true, filter: (f) => !f.endsWith("main.tsx") });
-fs.copyFileSync(path.join(here, "T3Mount.tsx"), path.join(to, "T3Mount.tsx"));
+// From 0.1.18 on, T3 Code's contracts have no front door any more, only one for each part.
+const doors = JSON.parse(fs.readFileSync(path.join(web, "../../../packages/contracts/package.json"), "utf8")).exports ?? {};
+const mount = fs.readFileSync(path.join(here, "T3Mount.tsx"), "utf8");
+fs.writeFileSync(path.join(to, "T3Mount.tsx"), doors["."] ? mount : mount.replace('"@t3tools/contracts"', '"@t3tools/contracts/baseSchemas"'));
 // The panel shares a few files with the swarm. In the repo they are in swarm/mnm; in setup's copy of the panel in its own mnm folder.
 const needed = shared(to), rules = [path.join(here, "../../mnm"), path.join(here, "../mnm")].find((d) => needed.every((f) => fs.existsSync(path.join(d, f))));
 if (!rules) throw new Error(`${needed.join(", ")} should be next to the panel`);

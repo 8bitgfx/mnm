@@ -11,8 +11,10 @@ const Stance = S.Literals(["agree", "dispute", "refine"]);
 /** What a model for some work should be like: 1 to 5 each, 3 is normal. weighOf in router.mjs makes it safe. */
 const Weigh = S.Struct({ smart: maybe(S.Number), fast: maybe(S.Number), cheap: maybe(S.Number), focus: maybe(list(Text)) });
 export const Dispatch = S.Struct({ weigh: maybe(Weigh), size: S.Literals(["small", "normal", "large"]), why: Text, search: maybe(S.Boolean), reasoning: S.Literals(["low", "medium", "high", "max"]),
-  experts: maybe(list(S.Struct({ field: Text, eyes: Text }))), methods: maybe(list(Text)), risks: maybe(list(Text)), uses: maybe(list(Text)), push: maybe(list(S.Number)), // what `called` in specialists.mjs makes safe
+  experts: maybe(list(S.Struct({ field: Text, eyes: Text }))), methods: maybe(list(Text)), risks: maybe(list(Text)), uses: maybe(list(Text)), // what `called` in specialists.mjs makes safe
 });
+/** Which questions that push are relevant to this draft, and what shows it. */
+export const Fits = S.Struct({ fits: list(S.Struct({ n: S.Number, shows: Text })) });
 /** One turn of the Questioner: his next question and what it puts to the test, or the end of the talk. He asks, so there is no field for an analysis. */
 export const Ask = S.Struct({ tests: maybe(Text), question: maybe(Text), about: maybe(S.Literals(["goal", "idea", "evidence", "fit", "detail"])), where: maybe(Text), weak: maybe(Text) });
 /** One optional preference or feedback question for the user, with plain context. */

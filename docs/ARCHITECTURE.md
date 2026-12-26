@@ -87,7 +87,7 @@ swarm/
 ├── BUILD.md          The same for a build, in full: hand over, follow, collect, judge. Installed next to SKILL.md
 ├── mnm/              What a run needs, a folder for each thing. Setup copies all of it next to the installed workflow
 ├── panel/src/        The panel (React)
-├── panel/t3/         Puts the panel inside T3 Code, with the files it shares with the swarm (`shared.mjs`)
+├── panel/t3/         Puts the panel inside T3 Code, with the files it shares with the swarm (`shared.mjs`). `build.mjs` builds it, and through `direct.mjs` where Windows blocks the build tool of T3 Code
 ├── panel.html        Built from panel/src. Don't edit
 └── test/             fake-t3.mjs plays T3, fake-swarm.mjs plays the AIs, fake-npm.mjs runs a project's scripts without npm's start-up. shard.mjs runs the tests in
                       pieces, side by side: half of the cores for all copies of this repo together, or MNM_TEST_JOBS. --near runs the tests that
