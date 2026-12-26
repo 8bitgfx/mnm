@@ -56,6 +56,8 @@ needs     What it can't do without: at most 6, each a key of the user, a command
 They get two environment variables:
   MNM_MOD_DATA  a folder of the mod's own, to remember things in. Write nowhere else in the mod: its files must stay as the user approved them, or it stops.
   MNM_RUNS      the MnM runs going on, as JSON: [{"id","goal","project"}]
+The skill's own tools find that folder themselves: ~/.mnm/mods-data/<id>, or the same in MNM_HOME. When an agent uses one, touch the file .used in there (not when MNM_RUNS is set, for then MnM itself asks).
+  The mod's screen then shows on MnM's main screen for an hour, whichever thread is at work. A watch that sees work of its field going on may touch it too.
 
 panel     One HTML file with its scripts and styles in it, at most 2 MB. It is shut in: no network, no other files. It talks to MnM only with messages:
   in   {type:"mnm-state", status:{level,text,at,data}|null, theme:"dark"|"light", view:"small"|"full", runs:[{id,goal}], look:{"--m-bg":...}}, on load and at each change

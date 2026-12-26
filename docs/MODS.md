@@ -54,7 +54,7 @@ It needs at least one of `watch`, `panel`, `skill`, `actions` and `team`.
 | `app` | `true`: when it is opened its screen fills MnM's, scrolls by itself and brings its own buttons. Beside a job it is small (`view` in the message says which) |
 | `icon` | An SVG file of at most 10 KB, shown in the lists |
 | `team` | What it brings to MnM's team, see below |
-| `skill` | A folder with a `SKILL.md`. Your agents have it as `mnm-mod-<id>` while the mod is on. Without one MnM writes a short one, so agents know of every mod |
+| `skill` | A folder with a `SKILL.md`. Your agents have it as `mnm-mod-<id>` while the mod is on. Without one MnM writes a short one, so agents know of every mod. Its tools touch the file `.used` in the mod's data folder when an agent uses them: the mod then shows under "In use" for an hour, for any thread and without a run |
 | `actions` | Buttons. `confirm` is asked first |
 | `needs` | What it can't do without: a `key` (the user is asked for it), a `cli` command or an `mcp` server, each with a `why`, and `url` or `install` for how to get it. Its commands wait until all is there, and get the keys in their environment. `"optional": true`: works without it too |
 

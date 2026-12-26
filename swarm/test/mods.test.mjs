@@ -291,6 +291,9 @@ test("an agent asks for a mod: it waits with the reason, the user's yes puts it 
     assert.match(seen, /ok: all fine\ndata: \{"n":1\}/);
     assert.match(seen, /"Stop": only the user presses it/);
     assert.deepEqual(Object.keys(row().used).sort(), ["r1", "r2"]);
+    // A thread that works with the mod's own tools asks MnM nothing: the mark those leave counts as a use in a chat.
+    fs.writeFileSync(at("mods-data/asked/.used"), "");
+    assert.ok(Date.now() - Date.parse(row().used.chat) < 60000);
     await assert.rejects(run("act", "asked", "stop"), /only they press it/);
     assert.match(fs.readFileSync(path.join(user, ".claude/skills/mnm-mod-asked/SKILL.md"), "utf8"), /mods show asked/);
     assert.match(modsNow("r1"), /mods show <id> --run r1/);

@@ -12,6 +12,7 @@ import { keysFor, lacks } from "./needs.mjs";
 import { dataDir, keepStatus, lastStatus } from "./status.mjs";
 import { ready, records } from "./store.mjs";
 import { refuse } from "./tree.mjs";
+import { markOf } from "./uses.mjs";
 
 export const WATCH_LIMIT = 60000, ACTION_LIMIT = 120000;
 const FROM = "Mod ", WEEK = 7 * 86400000;
@@ -78,7 +79,7 @@ export function screen(id) {
 }
 
 /** What another program, such as the command line, can have changed. Cheap enough to look at every few seconds. */
-const print = () => ["mods.json", "mods-waiting", "mods-used"].map((f) => fs.statSync(path.join(home(), f), { throwIfNoEntry: false })?.mtimeMs).join();
+const print = () => [...["mods.json", "mods-waiting", "mods-used"].map((f) => fs.statSync(path.join(home(), f), { throwIfNoEntry: false })?.mtimeMs), ...Object.keys(records()).map((id) => Math.floor(markOf(id) / 60000))].join(); // a tool can touch its mark all the time: once a minute is enough
 
 /** For the server: runs every watch when it is due. Returns what stops it. */
 export function watchMods({ every = 3000 } = {}) {
