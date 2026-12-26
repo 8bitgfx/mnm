@@ -180,11 +180,11 @@ test("knows the commit from a checkout, and from what npm wrote down", async () 
   assert.equal((await U.sourceOf(repo)).clean, false);
 });
 
-test("setup: an update keeps the new panel aside, a failed build changes nothing", () => quiet(async () => {
+test("setup: an update keeps the new panel aside, without a panel that fits a failed build changes nothing", () => quiet(async () => {
   const t3code = folder({ ".git/x": "", "package.json": "{}", "apps/web/dist/index.html": "old", "apps/web/dist/assets/old.js": "" }), dist = path.join(t3code, "apps/web/dist");
   fs.mkdirSync(here("app/swarm"), { recursive: true }); fs.writeFileSync(here("app/swarm/cli.mjs"), "old");
   fs.writeFileSync(here("app/installed.json"), JSON.stringify({ commit: OLD, clean: true, repo: PRIVATE }));
-  fs.writeFileSync(here("t3-panel.json"), JSON.stringify({ version: "0.1.16", print: "old", t3code }));
+  fs.writeFileSync(here("t3-panel.json"), JSON.stringify({ version: "0.1.1", print: "old", t3code })); // for another T3 Code than any computer here has, so it can't stay
   const did = [];
   let broken = true;
   const how = {
