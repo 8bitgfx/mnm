@@ -182,6 +182,11 @@ function have(version, t3code) {
   return now.print === print() ? (now.full ? "full" : "quick") : now.full ? "old" : null;
 }
 const makeQuick = (io, resources, into) => io.quick(resources, readText(path.join(SRC, "panel.html")), into);
+/** The full panel couldn't be built: counts it, so that it isn't tried for ever, and keeps why. */
+function failed(version, print, e) {
+  const now = panelNow();
+  if (now) note({ ...now, tried: `${version} ${print}`, tries: triesOf(now, version, print) + 1, why: e.message.split("\n").slice(0, 3).join(" ") });
+}
 /** Hands over a finished panel. T3 Code's window reloads when it goes in its place, so only `show` puts it there at once; else it waits for a pause. */
 async function handOver(from, stamp, show) {
   fs.rmSync(U.aside(), { recursive: true, force: true, maxRetries: 5 });
@@ -206,11 +211,7 @@ export async function finish({ byHand = false, ...how } = {}) {
     }
     await io.tools();
     if (have(version, t3code) === "full") return true;
-    try { io.build({ version, t3code, into: at("t3-built"), exec: io.exec }); } catch (e) {
-      const now = panelNow(), tried = `${version} ${ours}`;
-      if (now) note({ ...now, tried, tries: triesOf(now, version, ours) + 1, why: e.message.split("\n").slice(0, 3).join(" ") });
-      throw e;
-    }
+    try { io.build({ version, t3code, into: at("t3-built"), exec: io.exec }); } catch (e) { failed(version, ours, e); throw e; }
     stale = print() !== ours; // MnM was updated meanwhile, so this is yesterday's panel
     // Even by hand, or right after the first setup: the user may be typing in T3 Code while this is built.
     if (!stale) await handOver(at("t3-built"), { version, print: ours, t3code, full: true, pinned }, false);
@@ -266,12 +267,18 @@ async function put(args, how) {
 
   console.log(`Adding MnM to T3 Code ${version}`);
   const stamp = { version, print: print(), t3code, pinned }, is = have(version, t3code);
-  let made = null;
+  let made = null, kept = null;
   if (U.updating()) {
     // An update makes the kind of panel that is there. Who has the quick one may not be able to build the full one.
     if (is !== "full" && is !== "quick") {
       if (old?.full === false && makeQuick(io, t3.version === version ? t3.resources : null, at("t3-quick"))) made = { from: at("t3-quick"), full: false };
-      else { io.build({ version, t3code, into: at("t3-built"), exec: io.exec }); made = { from: at("t3-built"), full: true }; }
+      else {
+        try { io.build({ version, t3code, into: at("t3-built"), exec: io.exec }); made = { from: at("t3-built"), full: true }; } catch (e) {
+          // Only the panel is in the way, such as when Windows blocks a tool that builds it. The one that is there still works, so everything else goes in.
+          if (is !== "old") throw e;
+          kept = e;
+        }
+      }
     }
     await io.tools();
   } else if (!is && makeQuick(io, t3.version === version ? t3.resources : null, at("t3-quick"))) made = { from: at("t3-quick"), full: false };
@@ -302,6 +309,10 @@ async function put(args, how) {
   // Start the local panel server at login so the panel stays live without manual restarts.
   try { if (installService({ app }).installed) console.log("  MnM server autostart is on"); } catch (e) { console.error(`MnM's autostart entry wasn't added: ${e.message}`); }
 
+  if (kept) {
+    failed(version, stamp.print, kept);
+    console.log("The new panel couldn't be built, so the one you have stays. Everything else is updated.");
+  }
   if (made) await handOver(made.from, { ...stamp, full: made.full }, false);
   else if (is) {
     const { tried, tries, why, ...now } = panelNow(); // asked by hand, so a full panel that failed gets another chance

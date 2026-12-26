@@ -166,6 +166,22 @@ test("an update with the quick panel: no build, kept aside, the pinned commit; a
   assert.equal(showPanel(), true); assert.equal(c.index(), "full");
 }));
 
+test("an update goes in without its panel when that can't be built and the full one that is there still works", () => inHomes(async (said) => {
+  const c = computer();
+  await c.go(); await finish(c.io); showPanel();
+  age(); c.did.length = 0;
+  c.io.build = () => { c.did.push("build"); throw new Error("blocked\nby Windows"); };
+  await update(c);
+  assert.deepEqual(c.did, ["build", "tools", "workflow", "ui"]);
+  assert.deepEqual([commit().commit, c.index(), panelNow().full, panelNow().print, panelNow().tries], [NEW, "full", true, "older", 1]);
+  assert.match(said.join("\n"), /the one you have stays\. Everything else is updated/);
+  const panel = (await look({ t3: c.io.find(), git: true, alive: true })).find((x) => x.what.includes("couldn't be built"));
+  assert.equal(panel.ok, null); assert.match(panel.what, /older one.*blocked by Windows/);
+  // A panel for another T3 Code doesn't fit, so there the update stops as before.
+  fs.writeFileSync(path.join(process.env.MNM_HOME, "t3-panel.json"), JSON.stringify({ ...panelNow(), version: "0.1.1" }));
+  await assert.rejects(update(c), /blocked/);
+}));
+
 test("while a job runs its tests an update puts in all but the workflow at once, and the workflow follows when they end", () => inHomes(async () => {
   let testing = true;
   const c = computer(undefined, { inTheWay: async () => testing });
