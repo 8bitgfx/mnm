@@ -1,5 +1,6 @@
-// The questions that push: they look for no mistake, but ask of every plan and answer whether it can be had better, faster or cheaper.
-// Asking takes no intelligence, so code asks them, in the Questioner's name, in the turn where the Lead settles the points anyway.
+// The questions that push: they look for no mistake, but ask whether a plan or answer can be had better, faster or cheaper.
+// Only where the job needs it: the Dispatcher, who sizes the job anyway, picks which ones, usually none. Sent every time, 82 of 112 got a no.
+// Code asks them, in the Questioner's name, in the turn where the Lead settles the points anyway.
 // They are asked once in a run, only of the Lead, and he takes one at most: good enough is an answer, and nobody else is sent optimizing.
 // Pure, because the panel shows the same list. The user changes it in Settings, under the rules (`pushes` in swarm.json).
 
@@ -13,11 +14,15 @@ const STANDARD = [
   ["a way of its own", "What would a way of doing this look like that nobody else uses, and that wins because of it?"],
 ];
 export const PUSHES = STANDARD.map(([, q]) => q);
+/** How many the Dispatcher may pick for one job. */
+export const PICKS = 2;
 /** Every one costs the Lead an answer, so the list stays short. */
 export const MAX_PUSHES = 10, PUSH_LENGTH = 240;
 
 const about = (q) => STANDARD.find(([, s]) => s === q)?.[0] ?? (q.length <= 60 ? q : `${q.slice(0, 59).trimEnd()}…`);
 
-/** The list as points for the Lead, each to be ruled on like any other. An empty list turns them off. */
-export const pushPoints = (list = PUSHES) =>
-  [...new Set(list.map((q) => q.trim()).filter(Boolean))].slice(0, MAX_PUSHES).map((q) => ({ from: "Questioner", stance: "refine", push: true, about: about(q), text: q }));
+/** The list as the Dispatcher sees it. An empty one turns them off. */
+export const pushList = (list = PUSHES) => [...new Set(list.map((q) => q.trim()).filter(Boolean))].slice(0, MAX_PUSHES);
+/** What was picked, by number, as points for the Lead, each to be ruled on like any other. Nothing picked, nothing asked. */
+export const pushPoints = (list, picked = []) =>
+  [...new Set(picked)].map((n) => pushList(list)[n - 1]).filter(Boolean).slice(0, PICKS).map((q) => ({ from: "Questioner", stance: "refine", push: true, about: about(q), text: q }));

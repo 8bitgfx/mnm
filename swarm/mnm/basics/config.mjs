@@ -48,7 +48,7 @@ export const DEFAULTS = {
   // Each of these buys safety with time and quota. A small job skips some of them anyway.
   council: { debate: true, effort: { quick: "medium", wildcard: "medium" } }, // quick: Questioner and the Helper who looks things up, who shouldn't keep the rest waiting
   packs: true, // installed mods whose signs are in the goal join the run with their experts, rules and checks (mods/join.mjs)
-  pushes: PUSHES, // what code asks of every plan and answer in the Questioner's name: better, faster, cheaper? Empty is off
+  pushes: PUSHES, // what the Lead may be asked in the Questioner's name, where the job needs it: better, faster, cheaper? Empty is off
   wildcard: true, // one more AI proposes a bold alternative to the draft; the Lead rules on it
   harshTests: true, // hidden tests, written by the Checker before there is any code
   smallTests: false, // also for a small job, where otherwise the Checker tests in the review the promises

@@ -82,7 +82,7 @@ import { wake } from "./mnm/contact/wake.mjs";
 import { fellThrough, formatPoint, hasIdea, isFresh } from "./mnm/agents/wildcard.mjs";
 import { argued, planGaps, reasoning } from "./mnm/run/reasoned.mjs";
 import { unpromised } from "./mnm/checks/promised.mjs";
-import { pushPoints } from "./mnm/agents/pushes.mjs";
+import { pushList, pushPoints } from "./mnm/agents/pushes.mjs";
 
 const { workflow, ask, sleep, step, title, stop } = T3;
 
@@ -866,13 +866,15 @@ const swarm = Effect.fn(function* (payload, run) {
   });
 
   /**
-   * The questions that push (pushes.mjs) join the points the Lead has to rule on. Once in a run, and never in a small job: there the
-   * better way costs more than it brings.
+   * The questions that push (pushes.mjs) join the points the Lead has to rule on: only those the Dispatcher picked for this job, once in a
+   * run, and never in a small job: there the better way costs more than it brings.
    */
+  const pushing = modes.debate && !straight;
+  let picked: number[] = [];
   const push = Effect.fn(function* (size) {
-    if (!modes.debate || straight || size === "small") return [];
+    if (!pushing || size === "small" || !picked.length) return [];
     return yield* code("push", async () => {
-      const points = pushPoints(config.pushes);
+      const points = pushPoints(config.pushes, picked);
       if (points.length) log({ type: "debate", from: "Questioner", to: "Lead", stance: "refine", push: true, about: "doing it better", text: points.map((p) => p.text).join("\n"), plain: "The Questioner asked whether this can be done better, faster or cheaper." });
       return points;
     });
@@ -882,13 +884,14 @@ const swarm = Effect.fn(function* (payload, run) {
   const dispatch = Effect.gen(function* () {
     const set = config.size !== "auto", auto = isAuto(config);
     const quick = config.size === "small" && !auto, [facts, here] = quick ? [[], { names: [], facts: [] }] : yield* Effect.all([code("sketch", () => sketch(main.dir, goal)), code("to use here", () => haves({ config }))], { concurrency: 2 });
-    const d = quick ? {} : yield* read("dispatcher", "worker", "Dispatcher", B.dispatcher(goal, config.mode === "plan", [...facts, ...here.facts]), Shape.Dispatch, {
+    const d = quick ? {} : yield* read("dispatcher", "worker", "Dispatcher", B.dispatcher(goal, config.mode === "plan", [...facts, ...here.facts], pushing && config.size !== "small" ? pushList(config.pushes) : []), Shape.Dispatch, {
       need: "quick", effort: "medium", timeout: "5 minutes", say: (v) => `${{ small: "A small job", normal: "A normal job", large: "A big job" }[v.size]}. ${v.why}`,
     });
     const level = d.value?.reasoning ?? "high";
     const weigh = weighOf(d.value?.weigh);
     config = { ...withLevel(config, level), ...(weigh && { weigh }) };
     calls = called(d.value, here.names, start.packs);
+    picked = d.value?.push ?? [];
     if (d.value && d.thread) sizer = d;
     // What the job hangs on can make another AI the Lead. Whoever has to think differently from the Lead goes by that one.
     if (weigh?.focus.length && (auto || config.mode !== "plan")) {

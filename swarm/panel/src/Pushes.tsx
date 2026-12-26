@@ -1,10 +1,10 @@
-// The questions that push: what MnM asks of every plan and answer so that it comes out better, faster or cheaper. The user can change the list.
+// The questions that push: what MnM may ask of a plan or answer so that it comes out better, faster or cheaper. The user can change the list.
 import { MAX_PUSHES, PUSH_LENGTH, PUSHES } from "../../mnm/agents/pushes.mjs";
 import { Fold } from "./Fold";
 import { Lines } from "./Lines";
 import { useDraft } from "./store";
 
-const SAYS = "The Lead answers each one once, before the work starts, and takes one at most, only when you would notice the gain. Small jobs skip them. They count for every project, in jobs where the Questioner takes part.";
+const SAYS = "MnM asks one or two of these only when a job needs it, such as making something faster or cheaper. Most jobs get none. The Lead takes one at most, only when you would notice the gain. The list counts for every project.";
 
 export function Pushes({ list, onSave }: { list: ReadonlyArray<string>; onSave: (list: string[]) => void }) {
   const [text, setText] = useDraft("push"), said = text.trim(), full = list.length >= MAX_PUSHES;
