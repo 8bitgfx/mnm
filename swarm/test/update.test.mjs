@@ -184,10 +184,11 @@ test("setup: an update keeps the new panel aside, without a panel that fits a fa
   const t3code = folder({ ".git/x": "", "package.json": "{}", "apps/web/dist/index.html": "old", "apps/web/dist/assets/old.js": "" }), dist = path.join(t3code, "apps/web/dist");
   fs.mkdirSync(here("app/swarm"), { recursive: true }); fs.writeFileSync(here("app/swarm/cli.mjs"), "old");
   fs.writeFileSync(here("app/installed.json"), JSON.stringify({ commit: OLD, clean: true, repo: PRIVATE }));
-  fs.writeFileSync(here("t3-panel.json"), JSON.stringify({ version: "0.1.1", print: "old", t3code })); // for another T3 Code than any computer here has, so it can't stay
+  fs.writeFileSync(here("t3-panel.json"), JSON.stringify({ version: "0.1.1", print: "old", t3code }));
   const did = [];
   let broken = true;
   const how = {
+    find: () => ({ version: "0.1.16", resources: null }), // another one than the panel is for, and it can't be copied
     install: () => did.push("workflow"), start: (_, what) => did.push(what), tools: async () => ({ tools: [], missing: [] }),
     exec(cmd) {
       if (!cmd.includes("t3/build.mjs") && !cmd.includes("t3\\build.mjs")) return "";

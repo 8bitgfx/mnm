@@ -166,7 +166,7 @@ test("an update with the quick panel: no build, kept aside, the pinned commit; a
   assert.equal(showPanel(), true); assert.equal(c.index(), "full");
 }));
 
-test("an update goes in without its panel when that can't be built and the full one that is there still works", () => inHomes(async (said) => {
+test("an update goes in without its panel when that can't be built: the one that is there stays, or a quick one when it doesn't fit T3 Code", () => inHomes(async (said) => {
   const c = computer();
   await c.go(); await finish(c.io); showPanel();
   age(); c.did.length = 0;
@@ -177,9 +177,16 @@ test("an update goes in without its panel when that can't be built and the full 
   assert.match(said.join("\n"), /the one you have stays\. Everything else is updated/);
   const panel = (await look({ t3: c.io.find(), git: true, alive: true })).find((x) => x.what.includes("couldn't be built"));
   assert.equal(panel.ok, null); assert.match(panel.what, /older one.*blocked by Windows/);
-  // A panel for another T3 Code doesn't fit, so there the update stops as before.
-  fs.writeFileSync(path.join(process.env.MNM_HOME, "t3-panel.json"), JSON.stringify({ ...panelNow(), version: "0.1.1" }));
+  // T3 Code was updated meanwhile, so the full one doesn't fit any more. Without any panel that does, the update stops.
+  c.io.app = installed("0.1.17");
+  const quickly = c.io.quick;
+  c.io.quick = () => false;
   await assert.rejects(update(c), /blocked/);
+  c.io.quick = quickly;
+  await update(c); showPanel();
+  assert.match(c.index(), /mnm-panel/);
+  assert.deepEqual([panelNow().version, panelNow().full, panelNow().tries], ["0.1.17", false, 1]);
+  assert.match(said.join("\n"), /you get the quick one\. Everything else is updated/);
 }));
 
 test("while a job runs its tests an update puts in all but the workflow at once, and the workflow follows when they end", () => inHomes(async () => {

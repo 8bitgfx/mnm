@@ -267,16 +267,19 @@ async function put(args, how) {
 
   console.log(`Adding MnM to T3 Code ${version}`);
   const stamp = { version, print: print(), t3code, pinned }, is = have(version, t3code);
-  let made = null, kept = null;
+  let made = null, unbuilt = null;
   if (U.updating()) {
     // An update makes the kind of panel that is there. Who has the quick one may not be able to build the full one.
     if (is !== "full" && is !== "quick") {
       if (old?.full === false && makeQuick(io, t3.version === version ? t3.resources : null, at("t3-quick"))) made = { from: at("t3-quick"), full: false };
       else {
         try { io.build({ version, t3code, into: at("t3-built"), exec: io.exec }); made = { from: at("t3-built"), full: true }; } catch (e) {
-          // Only the panel is in the way, such as when Windows blocks a tool that builds it. The one that is there still works, so everything else goes in.
-          if (is !== "old") throw e;
-          kept = e;
+          // Only the panel is in the way, such as when Windows blocks a tool that builds it. The one that is there stays if it fits this T3 Code, else a quick one does.
+          if (is !== "old") {
+            if (!makeQuick(io, t3.version === version ? t3.resources : null, at("t3-quick"))) throw e;
+            made = { from: at("t3-quick"), full: false };
+          }
+          unbuilt = e;
         }
       }
     }
@@ -309,16 +312,16 @@ async function put(args, how) {
   // Start the local panel server at login so the panel stays live without manual restarts.
   try { if (installService({ app }).installed) console.log("  MnM server autostart is on"); } catch (e) { console.error(`MnM's autostart entry wasn't added: ${e.message}`); }
 
-  if (kept) {
-    failed(version, stamp.print, kept);
-    console.log("The new panel couldn't be built, so the one you have stays. Everything else is updated.");
-  }
   if (made) await handOver(made.from, { ...stamp, full: made.full }, false);
   else if (is) {
     const { tried, tries, why, ...now } = panelNow(); // asked by hand, so a full panel that failed gets another chance
     if (!U.updating()) note({ ...now, pinned });
   } else note({ ...stamp, print: "", full: false });
   if (!U.updating()) U.showSafely(trusted(distOf(t3code)));
+  if (unbuilt) {
+    failed(version, stamp.print, unbuilt);
+    console.log(`The full panel couldn't be built, so ${made ? "you get the quick one" : "the one you have stays"}. Everything else is updated.`);
+  }
   U.settled();
   if (U.updating()) return;
 

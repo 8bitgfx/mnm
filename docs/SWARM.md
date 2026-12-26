@@ -219,7 +219,7 @@ MnM updates itself. While T3 Code is open it looks on GitHub every hour, and ins
 
 - An update goes in at once, also while jobs run. A job finishes with the version it started with, and new jobs get the new one. Only the job engine part (the workflow in T3 Code's folder) waits while a job runs its tests, because T3 Code would start those again. The server puts it in by itself within a minute after they end; until then new jobs start on the version before, whole. `mnm swarm update` and `doctor` say so in one line.
 - When there is a new panel to show, **Show it now** puts it in place and T3 Code reloads its window. Otherwise it shows after the next restart. Nothing else needs one.
-- If only the new panel can't be built, such as when Windows blocks a tool for it, the panel you have stays and everything else is updated.
+- If only the new panel can't be built, such as when Windows blocks a tool for it, the panel you have stays, or you get the quick one if yours doesn't fit a newer T3 Code. Everything else is updated.
 - If an update fails, the version you had keeps working. After three failed tries MnM waits for the next version, and the panel says what to do.
 - A copy installed from your own checkout is only updated when it had no changes of its own and main is ahead of it. It never goes backwards.
 - An install updates only from the repo it came from (`repo` in `~/.mnm/app/installed.json`). From a private one it needs this computer's GitHub sign-in; without that it stays as it is and says so, and never takes the public version instead.
