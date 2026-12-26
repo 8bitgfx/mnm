@@ -1,4 +1,4 @@
-// The Judge's better brief: when MnM looks for one by itself, which text a run uses, and when the old one comes back. No model is asked.
+// The Judge's better brief: when a search for one that the user asked for runs, which text a run uses, and when the old one comes back. No model is asked.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -31,7 +31,7 @@ const world = (right = (p, kind) => kind !== "nobody" || p.includes("Luck counts
 };
 const home = (f, contribute) => withHome(contribute ? { "swarm.json": { contribute } } : {}, f);
 
-test("a better brief is found, used and told by itself, once a week and only with something new", () => home(async () => {
+test("a better brief is found, used and told when the user has it learn, once a week and only with something new", () => home(async () => {
   keep(...SIX);
   const w = world();
   assert.equal(toLearn(), true);

@@ -1,6 +1,6 @@
 // Improving MnM: what agents and the user noted (mnm/improve/improve.mjs) becomes one short list in the panel. With `contribute` on "auto" a note that passes the
-// gate (mnm/improve/privacy.mjs), and if an agent wrote it also a reading by an AI (outgoing.mjs), goes to MnM's private repo as an issue by itself, through the user's own `gh`. With "ask" each one takes their click. A fix
-// and its pull request always do. `node improve.mjs` is the look in the background: it checks new notes, sends, finishes a fix that was asked for, and learns.
+// gate (mnm/improve/privacy.mjs), and if an agent wrote it also a reading by an AI (outgoing.mjs, only while a run is at work), goes to MnM's private repo as an issue by itself, through the user's own `gh`. With "ask" each one takes their click. A fix
+// and its pull request always do. `node improve.mjs` is the look in the background: it checks new notes, sends, and finishes a fix that was asked for. While nobody uses MnM it asks no AI anything.
 import { execFile, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -12,10 +12,12 @@ import { held } from "../mnm/improve/held.mjs";
 import { all, alike, find, fixes, groups, note, noted, parse, set } from "../mnm/improve/improve.mjs";
 import { launch } from "../mnm/contact/launch.mjs";
 import { setSharing } from "../mnm/memory/share.mjs";
+import { turnsNow } from "../mnm/memory/thread.mjs";
 import { check, checkDiff, isTest, known } from "../mnm/improve/privacy.mjs";
 import { runFile } from "../mnm/run/runs.mjs";
 import { git, sh } from "../mnm/basics/shell.mjs";
 import { t3Async } from "../mnm/basics/t3.mjs";
+import { CALLS, engine } from "../mnm/improve/evolve.mjs";
 import { printed, read } from "../mnm/improve/outgoing.mjs";
 import { lastProject, learn, learned, toLearn, undo } from "./better-brief.mjs";
 import { installed, lock, unlock } from "./update.mjs";
@@ -44,7 +46,9 @@ const call = (exe, args, { input, ...o } = {}) => new Promise((ok, no) => {
 const bare = () => Object.fromEntries(Object.keys(process.env).filter((k) => /key|token|secret|passw|credential/i.test(k)).map((k) => [k, undefined]));
 const WORLD = {
   gh: (args, input) => call("gh", args, { input, env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } }),
-  t3: t3Async, learn, read: (i) => read(i, { project: lastProject() }), from: `https://github.com/${OPEN}.git`, pause: 3000,
+  /** Is an AI of a run at work right now? No when nobody can say, and a run that waits for the user is none. */
+  working: async () => (await turnsNow()).length > 0,
+  t3: t3Async, read: (i) => read(i, { project: lastProject() }), from: `https://github.com/${OPEN}.git`, pause: 3000,
   push: (dir, fork, what) => git(dir, "-c", "core.hooksPath=.no-hooks", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
     "push", "--quiet", `https://github.com/${fork}.git`, what),
   /** MnM's tests in a checkout, away from the user's own MnM: only `files` when they can run by themselves, else all of them. */
@@ -302,6 +306,7 @@ async function sendThem(w) {
       if (!i) break;
       done.add(i.id);
       if (!cleared(i)) {
+        if (!await w.working()) continue; // a reading costs quota, so it never happens while MnM is idle
         if (all().filter((x) => Date.now() - Date.parse(x.readAt) < DAY).length >= READ_A_DAY) continue;
         set(i.id, { readAt: new Date().toISOString() });
         try { set(i.id, { reading: await w.read(i) }); } catch (e) { set(i.id, { why: [`it wasn't sent by itself: ${e.message}`] }); continue; }
@@ -324,7 +329,7 @@ export function drop(id) {
 // ---- in the background
 
 const checking = () => all().some((i) => i.state === "fixing" || (i.state === "new" && i.kind !== "rethink"));
-const waiting = () => mode() !== "off" && (checking() || (!(Date.now() - readJson(lookFile())?.at < HOUR) && (toSend().length > 0 || toLearn())));
+const waiting = () => mode() !== "off" && (checking() || (!(Date.now() - readJson(lookFile())?.at < HOUR) && toSend().length > 0));
 
 export async function round(world = {}) {
   const w = { ...WORLD, ...world };
@@ -337,7 +342,6 @@ export async function round(world = {}) {
     }
     await sendThem(w);
   });
-  await w.learn(); // takes long, so an update may come in meanwhile
   return "Done.";
 }
 
@@ -409,6 +413,7 @@ async function askFix(i) {
   return `STARTED ${run}. To stop it: ${MNM} stop ${run}`;
 }
 
+const LEARN = `MnM looks for better instructions for the Judge, on what earlier runs got wrong, and uses them on this computer when they win. At most ${CALLS} calls of a strong AI, and a few more to check the ones in use, from your AI quota.`;
 async function sure(plan) {
   const { createInterface } = await import("node:readline/promises");
   const rl = createInterface({ input: process.stdin, output: process.stdout }), said = await rl.question(`${plan}\nType "yes" to start: `);
@@ -435,13 +440,18 @@ export async function improve([what = "list", ...args], { save }) {
     undo() { const back = undo(); return back.length ? `BACK. The ${back.join(", ")} has MnM's own instructions again.` : "There is nothing to take back."; },
     fix: () => askFix(find(args[0])),
     cases: async () => (await import("../mnm/improve/cases.mjs")).tellCases(),
+    async learn() {
+      if (!toLearn()) return "There is nothing to learn from now.";
+      engine(); // before anybody says yes
+      return await sure(LEARN) ? await learn() ? "DONE. What came of it: " + MNM + " improve list" : "NOT DONE. A run is going on, or less than half of the limit of the AI that judges is left." : "NOT STARTED";
+    },
     evolve: async () => (await import("../mnm/improve/evolve.mjs")).command(args, { yes: person() ? sure : null }),
     send: () => ask(find(args[0])),
   };
   if (!Object.hasOwn(commands, what)) {
-    throw new Error(`${MNM} improve note "<what happened>" [--did "<...>"] [--expected "<...>"] [--wish] [--user] | list | show <id> | fix <id> | send <id> | drop <id> | off | ask | auto | undo | cases | evolve <role> [--calls <n>] [--model <name>] [--yes]`);
+    throw new Error(`${MNM} improve note "<what happened>" [--did "<...>"] [--expected "<...>"] [--wish] [--user] | list | show <id> | fix <id> | send <id> | drop <id> | off | ask | auto | undo | cases | learn | evolve <role> [--calls <n>] [--model <name>] [--yes]`);
   }
-  if (["auto", "ask", "fix", "send"].includes(what) && !person()) throw new Error("Only the user can do that: in the MnM panel in T3 Code under Settings, or by typing it in a terminal of their own.");
+  if (["auto", "ask", "fix", "send", "learn"].includes(what) && !person()) throw new Error("Only the user can do that: in the MnM panel in T3 Code under Settings, or by typing it in a terminal of their own.");
   console.log(await commands[what]());
 }
 

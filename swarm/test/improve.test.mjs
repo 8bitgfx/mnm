@@ -26,7 +26,7 @@ const FIX = { "swarm/mnm/basics/words.mjs": "export const one = 2;\n", "swarm/te
 function world({ fix = FIX, there = [], login = "octo", tests = (dir) => fs.readFileSync(path.join(dir, "swarm/mnm/basics/words.mjs"), "utf8").includes("2"), ...more } = {}) {
   const w = { started: [], pushed: [], posted: [], asked: [], listed: [], tested: [] };
   return Object.assign(w, {
-    from: mnm, pause: 0, async learn() {}, read: async (i) => ({ of: printed(i), said: i, by: "m" }), async test(dir, files) { w.tested.push(files.length); return tests(dir); },
+    from: mnm, pause: 0, working: async () => true, read: async (i) => ({ of: printed(i), said: i, by: "m" }), async test(dir, files) { w.tested.push(files.length); return tests(dir); },
     async gh(args, input) {
       const at = args[3], body = input && JSON.parse(input);
       w.asked.push(args.join(" "));

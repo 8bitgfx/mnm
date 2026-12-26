@@ -140,7 +140,7 @@ const problems = {
     problem("r6", "kit map failed on pricing_rules.py", { stopped: true, why: ["it names a file of a project"] }),
   ],
   held: [{ key: "a", state: "held", text: "A repair of failed checks was thrown away whole, although it had solved a part of them." }, { key: "b", state: "too early", text: "The hidden tests were sent back because they quote no promise." }],
-  learned: { using: ["judge"], did: [{ at: t(-200000), text: "The Judge works with better instructions.", more: "They got 2 of your earlier cases right that the old ones got wrong, and lost none. That was confirmed on cases kept apart for it. Only on this computer. If they do worse later, the old ones come back by themselves. Off brings them back now." }] },
+  learned: { using: ["judge"], did: [{ at: t(-200000), text: "The Judge works with better instructions.", more: "They got 2 of your earlier cases right that the old ones got wrong, and lost none. That was confirmed on cases kept apart for it. Only on this computer. If a later run shows that they do worse, \"improve learn\" brings the old ones back. Off brings them back now." }] },
 };
 let config = merge(DEFAULTS, {
   roles: { council: ["claude-opus-*", "gemini-*"], reviewer: ["claude-opus-*", "gemini-*"], manager: ["claude-sonnet-*", "gemini-*"], worker: ["*deepseek*", "*kimi*", "claude-sonnet-*", "gpt-*"] },

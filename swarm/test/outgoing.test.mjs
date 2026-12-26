@@ -17,7 +17,7 @@ const answer = (...verdicts) => ({ sentences: verdicts.map(([keep, rewritten = "
 /** Whoever reads: gives these answers in turn. */
 const reader = (...answers) => { const asked = []; return { asked, pick: async () => ({ model: "cheap" }), ask: async (m, prompt) => { asked.push(prompt); const a = answers.shift(); if (!a) throw new Error("no answer"); return { output: a }; } }; };
 const world = (r) => ({
-  posted: [], pause: 0, learn: async () => {}, read: (i) => read(i, { project: "p", ...r }),
+  posted: [], pause: 0, working: async () => true, read: (i) => read(i, { project: "p", ...r }),
   async gh(args, input) {
     const at = args[3];
     if (at === "user") return JSON.stringify({ login: "octo", id: 7 });

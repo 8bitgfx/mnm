@@ -1,4 +1,4 @@
-// By itself, in the background: looks for a better brief on what later runs showed to be wrong (evolve.mjs), uses it on this computer, and takes it back when it does
+// When the user says so (`improve learn`), never by itself, because it costs dozens of calls: looks for a better brief on what later runs showed to be wrong (evolve.mjs), uses it on this computer, and takes it back when it does
 // worse (override.mjs). At most one search a week for each role, only with something new to learn from, while no run is going on and plenty of the limits is left.
 import { loadConfig } from "../mnm/basics/config.mjs";
 import { better, hashOf, jot, log, put, refused, suspects, takeBack, textOf, worse } from "../mnm/improve/override.mjs";
@@ -26,14 +26,14 @@ function worthIt(id, all) {
 const todo = () => (loadConfig().contribute === "off" ? [] : Object.keys(ROLES).map((id) => { const all = cases(id); return { id, all, bad: suspects(id, all), search: worthIt(id, all) }; }).filter((t) => t.bad.length || t.search));
 export const toLearn = () => todo().length > 0;
 
-/** One look. What stands in the way now is tried again at the next one. */
+/** One look. False when something stands in the way now. */
 export async function learn(world = {}) {
   const w = { ...WORLD, ...world };
   for (const { id, all, bad } of todo()) {
     const project = w.project();
-    if (!project || await w.running()) return;
+    if (!project || await w.running()) return false;
     const role = roleOf(id), m = await w.pick().catch(() => null);
-    if (!m) return;
+    if (!m) return false;
     const ask = w.ask(m, role, project);
     let back = false;
     for (const c of bad) if (!back && await worse(id, c, ask)) back = takeBack(id, c.id);
@@ -45,13 +45,14 @@ export async function learn(world = {}) {
     const file = await write(role, all, r, { judge: m.model, write: m.model, used });
     if (used) put(id, r.text, { won: r.won, sure: r.split.confirm.length > 0, file }); else jot("found nothing", id, { file });
   }
+  return true;
 }
 
 /** For the list and the panel, the newest first: [{ at, text, more }], and whether a better brief is in use. */
 export function learned() {
   const of = (l) => {
     const name = ROLES[l.role]?.name ?? l.role;
-    if (l.what === "new") return { text: `The ${name} works with better instructions.`, more: `They got ${l.won?.length ?? 0} of your earlier cases right that the old ones got wrong, and lost none.${l.sure ? " That was confirmed on cases kept apart for it." : " There were too few cases to keep some apart to confirm it."} Only on this computer. If they do worse later, the old ones come back by themselves. Off brings them back now.` };
+    if (l.what === "new") return { text: `The ${name} works with better instructions.`, more: `They got ${l.won?.length ?? 0} of your earlier cases right that the old ones got wrong, and lost none.${l.sure ? " That was confirmed on cases kept apart for it." : " There were too few cases to keep some apart to confirm it."} Only on this computer. If a later run shows that they do worse, "improve learn" brings the old ones back. Off brings them back now.` };
     if (l.what === "back") return { text: `The ${name} has the old instructions back.`, more: l.why ? "The new ones got something wrong in a later run that the old ones get right." : "You took the new ones back." };
     return l.what === "found nothing" ? { text: `Looked for better instructions for the ${name}. The ones in use stay.`, more: "Nothing was shown to be better, so nothing changed." } : null;
   };
