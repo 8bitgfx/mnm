@@ -2,7 +2,9 @@
 // It never starts anything new, and leaves alone whatever the user stopped. What to do is decided in persist.mjs.
 import fs from "node:fs";
 import { jsonLines, readText } from "../basics/files.mjs";
+import { missingEnd } from "../computer/halt.mjs";
 import { all as improvements } from "../improve/improve.mjs";
+import { leftovers } from "../kit/state.mjs";
 import { clock, decideRun, resetAfter, sayOver, sayWaiting } from "../run/persist.mjs";
 import { runName } from "../run/plan.mjs";
 import { beat } from "../run/pulse.mjs";
@@ -28,8 +30,15 @@ export async function resume(id, runId, t3 = t3Async, plain = "Going on where it
   note(id, { type: "resumed", plain });
 }
 
-/** One look at every paused run. */
+/** One look at every paused run, and closes any run T3 Code already ended without an `end` event in its log. */
 export async function look(t3 = t3Async, now = Date.now()) {
+  for (const id of unfinished()) {
+    const events = jsonLines(readText(runFile(id))), end = missingEnd(events, now);
+    if (!end) continue;
+    const project = events.find((e) => e.type === "start")?.project;
+    if (project) await leftovers(project, { run: id, me: true, keep: [project] }).catch(() => {});
+    if (!jsonLines(readText(runFile(id))).some((e) => e.type === "end")) note(id, end);
+  }
   const mine = new Set(unfinished());
   // An older version may have started work on MnM itself that nobody asked for.
   if (mine.size) for (const item of improvements()) if (item.fix?.run && !item.fix.asked) mine.delete(item.fix.run);

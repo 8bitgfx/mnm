@@ -88,11 +88,13 @@ test("on ask nothing is started, tested, asked of GitHub or sent by itself", asy
 
 test("work on MnM that an older version started by itself is stopped and cleared away", () => on("ask", async () => {
   await say(CRASH);
-  const w = world(), [i] = L.all();
+  const cleaned = [], w = world({ clean: async (dir, run) => { cleaned.push({ dir, run, existed: fs.existsSync(dir) }); } }), [i] = L.all();
+  fs.mkdirSync(here("improve", i.id, "mnm"), { recursive: true });
   L.set(i.id, { state: "fixing", fix: { run: "old", id: "old-run", base: "x", at: new Date().toISOString() } });
   L.set("r1", { kind: "rethink", text: "MnM rethinks how it works", state: "fixing", fix: { run: "r", id: "r-run" }, at: "2026-01-01", by: "agent", seen: 1 });
   await I.round(w);
   assert.deepEqual([w.cancelled, states(), w.tested, w.started], ["r-run", ["ready", "dropped"], [], []]);
+  assert.deepEqual(cleaned.map((c) => [c.run, c.existed]), [["old", true], ["r", false]], "leftover processes are cleaned before deleting the clone");
 }));
 
 test("off: notes are kept and nothing is asked, started or sent, not even with a yes", () => on("off", async () => {

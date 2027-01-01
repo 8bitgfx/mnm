@@ -4,7 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { runChecks } from "../mnm/checks/gates.mjs";
-import { once } from "../mnm/run/runs.mjs";
+import { ended, missingEnd, SETTLE } from "../mnm/computer/halt.mjs";
+import * as F from "../mnm/contact/follow.mjs";
+import { look as watchLook } from "../mnm/contact/watch.mjs";
+import { jsonLines, readText } from "../mnm/basics/files.mjs";
+import { note, once, runFile } from "../mnm/run/runs.mjs";
 import { sh } from "../mnm/basics/shell.mjs";
 import { inTurn } from "../mnm/computer/slots.mjs";
 import { folder, repo } from "./helpers.mjs";
@@ -68,4 +72,26 @@ test("without T3 Code's data, and outside a run, commands work as before", async
   process.env.T3CODE_HOME = folder({});
   try { assert.equal((await once("e", "x", () => sh("node -e 0", dir))).ok, true); } finally { process.env.T3CODE_HOME = before; }
   assert.equal((await sh("node -e 0", dir)).ok, true);
+});
+
+test("a run that T3 Code already ended without an end event in its log is reconciled after the settle window", { skip }, async () => {
+  const recent = new Date(Date.now() - 1000).toISOString(), old = new Date(Date.now() - SETTLE - 5000).toISOString();
+  t3("INSERT INTO workflow_runs VALUES (?, 'cancelled', ?)", "t3-recent", recent);
+  t3("INSERT INTO workflow_runs VALUES (?, 'cancelled', ?)", "t3-stale", old);
+  note("recent", { type: "start", goal: "Recent cancel", runId: "t3-recent" });
+  note("stale", { type: "start", goal: "Stale cancel", runId: "t3-stale" });
+
+  assert.equal(ended("t3-stale").status, "cancelled");
+  assert.equal(missingEnd(jsonLines(readText(runFile("recent")))), null, "gives onEnd time to write the real end event");
+  assert.equal(F.look("recent").end, undefined);
+
+  const stale = F.look("stale");
+  assert.equal(stale.end.outcome, "cancelled");
+  assert.equal(stale.end.ok, false);
+  assert.match(F.overview(), /stale\s+ended, not everything held/);
+  assert.match(F.status("stale"), /MNM NOT FINISHED stale/);
+
+  await watchLook(async () => "[]");
+  assert.ok(!jsonLines(readText(runFile("recent"))).some((e) => e.type === "end"), "recent run stays untouched");
+  assert.equal(jsonLines(readText(runFile("stale"))).findLast((e) => e.type === "end")?.outcome, "cancelled");
 });

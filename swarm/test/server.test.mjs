@@ -296,3 +296,36 @@ test("a limit window that has started over is no longer shown as used up", async
     assert.deepEqual([quota.left, quota.label], [70, "seven_day"]);
   } finally { if (old === undefined) delete process.env.MNM_T3_CACHES; else process.env.MNM_T3_CACHES = old; }
 });
+
+test("runs cancelled in T3 Code without an end event show as stopped in the API once settled", async () => {
+  const sql = await import("node:sqlite").catch(() => null);
+  if (!sql) return;
+  const t3 = folder({ "userdata/x": "" }), prev = process.env.T3CODE_HOME, runs = path.join(dir, "runs");
+  const db = new sql.DatabaseSync(path.join(t3, "userdata/statev2.sqlite"));
+  db.exec("CREATE TABLE workflow_runs (run_id, status, detail, ended_at)");
+  const old = new Date(Date.now() - 60000).toISOString(), fresh = new Date(Date.now() - 1000).toISOString();
+  db.prepare("INSERT INTO workflow_runs VALUES (?, 'cancelled', 'Nobody asked for this', ?)").run("wf-stale", old);
+  db.prepare("INSERT INTO workflow_runs VALUES (?, 'cancelled', 'Just stopped', ?)").run("wf-fresh", fresh);
+  db.close();
+  fs.mkdirSync(runs, { recursive: true });
+  fs.writeFileSync(path.join(runs, "stale-run.jsonl"), `${JSON.stringify({ type: "start", runId: "wf-stale", goal: "Old" })}\n${JSON.stringify({ type: "phase", phase: "review" })}\n`);
+  fs.writeFileSync(path.join(runs, "fresh-run.jsonl"), `${JSON.stringify({ type: "start", runId: "wf-fresh", goal: "New" })}\n${JSON.stringify({ type: "phase", phase: "review" })}\n`);
+  process.env.T3CODE_HOME = t3;
+  try {
+    const list = (await call("GET", "/api/runs")).json;
+    const stale = list.find((r) => r.id === "stale-run"), just = list.find((r) => r.id === "fresh-run");
+    assert.equal(stale.phase, "done");
+    assert.equal(stale.endedAt, old);
+    assert.equal(stale.ok, false);
+    assert.equal(just.phase, "review");
+    assert.equal(just.endedAt, null);
+
+    const detail = (await call("GET", "/api/runs/stale-run")).json;
+    const end = detail.events.findLast((e) => e.type === "end");
+    assert.equal(end.summary, "Nobody asked for this");
+    assert.match(end.plain, /Stopped before it was finished\. Nobody asked for this/);
+  } finally {
+    if (prev === undefined) delete process.env.T3CODE_HOME; else process.env.T3CODE_HOME = prev;
+    fs.rmSync(runs, { recursive: true, force: true });
+  }
+});

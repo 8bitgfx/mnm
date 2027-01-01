@@ -37,7 +37,7 @@ test("a run far over its expectation is asked about once in a run, and a yes wit
   expect(d, [id, "yes", "browser", "tests", "came", "in"], { run: "r1", me: "aaaaaa" });
   assert.deepEqual((await ran(d, "npm test", 80, { run: "r2" })).odd, []);
   assert.match((await ran(d, "npm test", 300, { run: "r2" })).odd[0], /EXPECTED 74s/);
-  assert.match(expect(d, []), /browser tests came in \(aaaaaa r1, 2026/);
+  assert.match(expect(d, []), /browser tests came in \(aaaaaa r1, \d{4}/);
   expect(d, [id, "20", "measured"]); assert.equal(one(d, "npm test").warm.base.s, 20);
   expect(d, [id, "drop"]); assert.equal(one(d, "npm test"), undefined);
 });

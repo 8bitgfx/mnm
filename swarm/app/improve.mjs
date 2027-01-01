@@ -10,6 +10,7 @@ import { home, loadConfig, MNM } from "../mnm/basics/config.mjs";
 import { jsonLines, readJson, readText } from "../mnm/basics/files.mjs";
 import { held } from "../mnm/improve/held.mjs";
 import { all, alike, find, fixes, groups, note, noted, parse, set } from "../mnm/improve/improve.mjs";
+import { leftovers } from "../mnm/kit/state.mjs";
 import { launch } from "../mnm/contact/launch.mjs";
 import { setSharing } from "../mnm/memory/share.mjs";
 import { turnsNow } from "../mnm/memory/thread.mjs";
@@ -48,7 +49,7 @@ const WORLD = {
   gh: (args, input) => call("gh", args, { input, env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } }),
   /** Is an AI of a run at work right now? No when nobody can say, and a run that waits for the user is none. */
   working: async () => (await turnsNow()).length > 0,
-  t3: t3Async, read: (i) => read(i, { project: lastProject() }), from: `https://github.com/${OPEN}.git`, pause: 3000,
+  t3: t3Async, clean: (dir, run) => leftovers(dir, { run, me: true, keep: [dir] }), read: (i) => read(i, { project: lastProject() }), from: `https://github.com/${OPEN}.git`, pause: 3000,
   push: (dir, fork, what) => git(dir, "-c", "core.hooksPath=.no-hooks", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
     "push", "--quiet", `https://github.com/${fork}.git`, what),
   /** MnM's tests in a checkout, away from the user's own MnM: only `files` when they can run by themselves, else all of them. */
@@ -182,7 +183,10 @@ async function prove(i, w) {
 async function tidy(i, w) {
   await w.t3(["project", "remove", path.join(folder(i.id), "mnm"), "--force"]).catch(() => {});
 }
-const cancel = (i, w, why) => w.t3(["workflow", "cancel", i.fix.id, "--reason", why]).catch(() => {});
+const cancel = async (i, w, why) => {
+  await w.t3(["workflow", "cancel", i.fix.id, "--reason", why]).catch(() => {});
+  await w.clean(path.join(folder(i.id), "mnm"), i.fix.run).catch(() => {});
+};
 
 /** A fix that is over: it worked, or the note is back on the list and says why not. Nothing changes while its run may still go on. */
 async function finish(i, w) {
