@@ -12,6 +12,7 @@ import { checkSettings, configFile, home, loadConfig, merge, SPEEDS } from "../m
 import { contextView } from "../mnm/computer/context.mjs";
 import { filesIn, jsonLines } from "../mnm/basics/files.mjs";
 import { firstRun } from "../mnm/computer/firstrun.mjs";
+import { missingEnd } from "../mnm/computer/halt.mjs";
 import { entry, overview } from "../mnm/memory/library.mjs";
 import { leftIn, paused, readModels, speedsOf, statuses, usageNote } from "../mnm/models/providers.mjs";
 import { launch } from "../mnm/contact/launch.mjs";
@@ -95,7 +96,10 @@ const runIds = () => fs.readdirSync(runsDir()).filter((f) => f.endsWith(".jsonl"
 
 function readEvents(id) {
   if (!RUN_ID.test(id)) fail(400, "Bad run id");
-  try { return jsonLines(fs.readFileSync(runFile(id), "utf8")); } catch (e) {
+  try {
+    const events = jsonLines(fs.readFileSync(runFile(id), "utf8")), extra = missingEnd(events);
+    return extra ? [...events, extra] : events;
+  } catch (e) {
     if (e.code === "ENOENT") fail(404, "No such run");
     throw e;
   }

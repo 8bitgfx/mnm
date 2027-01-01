@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { jsonLines, readText } from "../basics/files.mjs";
+import { missingEnd } from "../computer/halt.mjs";
 import { projectOf } from "../memory/library.mjs";
 import { flat } from "../memory/notes.mjs";
 import { formatLead, withLead } from "../reports/outcome.mjs";
@@ -35,6 +36,8 @@ export function findRun(id) {
 
 export function look(run) {
   const events = jsonLines(readText(runFile(run))), last = new Map();
+  const extra = missingEnd(events);
+  if (extra) events.push(extra);
   for (const e of events) if (e.type === "question") last.set(e.id, e);
   return {
     start: events.find((e) => e.type === "start"), end: events.findLast((e) => e.type === "end"), phase: events.findLast((e) => e.type === "phase")?.phase,
