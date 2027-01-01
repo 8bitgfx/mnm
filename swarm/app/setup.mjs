@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { findT3, quick, shortPath, trusted } from "./frontend.mjs";
+import { findT3, quick, trusted } from "./frontend.mjs";
 import { home, newFile } from "../mnm/basics/config.mjs";
 import { jsonLines, readJson, readText } from "../mnm/basics/files.mjs";
 import { all as improvements } from "../mnm/improve/improve.mjs";
@@ -332,6 +332,7 @@ async function put(args, how) {
   if (U.updating()) return;
 
   const now = have(version, t3code), byHand = args.includes("--wait") || !now;
+  console.log(`  Custom frontend: ${distOf(t3code)}`);
   if (!now) console.log("This T3 Code can't be copied, so the panel is built from source. That takes about 10 minutes.");
   else if (now !== "full") console.log(byHand ? "Building the full panel (about 10 minutes)" : `The full panel is being built in the background. Keep the computer on for about 10 minutes.${now === "quick" ? " T3 Code's window refreshes once when it is there and you pause." : " It comes in by itself when you pause in T3 Code."}`);
   return byHand ? () => finish({ ...how, byHand }) : io.later;
@@ -344,7 +345,7 @@ export function stepsLeft() {
   const dist = distOf(panelNow()?.t3code ?? at("t3code")), menu = process.platform === "darwin" ? "open the View menu" : "tap the Alt key and open the View menu";
   if (!trusted(dist)) {
     return [{ name: "panel", done: "The MnM panel is open, on the right in T3 Code. It asks you the rest.",
-      text: `In T3 Code, ${menu}, then choose "Use Custom Frontend…". Paste this and click "Trust and Use":\n     ${shortPath(dist)}\n     The MnM panel opens on the right and asks the rest.` }];
+      text: `In T3 Code, ${menu}, then choose "Use Custom Frontend…". Paste this and click "Trust and Use":\n     ${dist}\n     The MnM panel opens on the right and asks the rest.` }];
   }
   if (workflowsOn()) return [];
   return [{ name: "workflows", done: "Workflows is on.", text: 'In the MnM panel in T3 Code, click "Show me the switch" and turn on Workflows. (It is under Settings > Labs.)' }];
