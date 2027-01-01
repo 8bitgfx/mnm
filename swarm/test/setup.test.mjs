@@ -121,6 +121,9 @@ test("setup is done at once, builds the full panel afterwards, and skips what is
   assert.deepEqual(c.did.splice(0), ["quick", "workflow", "ui", "later"]);
   assert.notEqual(os.homedir(), os.userInfo().homedir, "tests stay out of the real home");
   assert.equal(panelNow().full, false); assert.match(c.index(), /mnm-panel/); assert.match(said.join("\n"), /background/);
+  assert.ok(said.some((l) => l.includes(`Custom frontend: ${distOf(panelNow().t3code)}`)), "setup prints the exact custom frontend build folder");
+  const doc = (await look({ t3: c.io.find(), git: true, alive: true })).find((x) => x.what.includes("The panel"));
+  assert.ok(doc?.what.includes(distOf(panelNow().t3code)), "doctor prints the exact custom frontend build folder");
   for (const f of ["swarm/app/doctor.mjs", "swarm/app/update.mjs", "swarm/panel/t3/build.mjs", "installed.json"]) assert.ok(fs.existsSync(path.join(process.env.MNM_HOME, "app", f)), f);
   chosen(fs.realpathSync(distOf(panelNow().t3code)));
   await finish(c.io);
@@ -275,12 +278,39 @@ test("the user's steps are read from T3 Code, never written, and go away by them
   assert.equal(await waiting, true);
   assert.ok(trusted(dist));
   assert.match(said.join("\n"), /Use Custom Frontend….*Trust and Use/s); assert.match(said.at(-1), /^Done.*asks you the rest/);
+  assert.ok(said.join("\n").includes(dist), "steps prints the exact dist folder path");
   assert.deepEqual(stepsLeft().map((s) => s.name), ["workflows"]);
   switchOn();
   assert.deepEqual(stepsLeft(), []);
   assert.equal(shortPath(path.join(os.homedir(), ".mnm/x")), "~/.mnm/x");
   assert.equal(shortPath(path.resolve("/elsewhere/x")), path.resolve("/elsewhere/x"));
 }));
+
+test("showPanel writes index.html with a fresh mtime and removes stale assets before writing it", () => inHomes(async () => {
+  const c = computer();
+  await c.go();
+  const dist = distOf(panelNow().t3code), dest = path.join(dist, "index.html"), stale = path.join(dist, "assets/old.js");
+  fs.mkdirSync(path.dirname(stale), { recursive: true });
+  fs.writeFileSync(stale, "old");
+  fs.mkdirSync(aside(), { recursive: true });
+  const staged = path.join(aside(), "index.html");
+  fs.writeFileSync(staged, "new-index");
+  const past = new Date(Date.now() - 60000);
+  fs.utimesSync(staged, past, past);
+  const before = Date.now() - 2000;
+  assert.equal(showPanel(), true);
+  assert.equal(fs.readFileSync(dest, "utf8"), "new-index");
+  assert.equal(fs.existsSync(stale), false);
+  assert.ok(fs.statSync(dest).mtimeMs >= before, "index.html gets a fresh mtime so T3 Code's watcher always reloads");
+}));
+
+test("dock CSS hides inactive layers and clears the Windows titlebar even when env(titlebar-area-height) is 0px", () => {
+  const css = fs.readFileSync(path.resolve(import.meta.dirname, "../panel/src/mnm.css"), "utf8");
+  assert.match(css, /\.m-dock-rail\s*\{[^}]*z-index:\s*1;[^}]*max\(var\(--workspace-topbar-height,\s*40px\),\s*env\(titlebar-area-height,\s*0px\)\)/);
+  assert.match(css, /\.m-dock\[data-open\]\s+\.m-dock-rail\s*\{[^}]*visibility:\s*hidden;[^}]*pointer-events:\s*none;/);
+  assert.match(css, /\.m-dock-body\s*\{[^}]*visibility:\s*hidden;[^}]*pointer-events:\s*none;/);
+  assert.match(css, /\.m-dock\[data-open\]\s+\.m-dock-body\s*\{[^}]*visibility:\s*visible;[^}]*pointer-events:\s*auto;/);
+});
 
 test("one command sets up what fits, asks only a person, and says what is missing", () => inHomes(async (said) => {
   const run = async (io, m = {}) => {

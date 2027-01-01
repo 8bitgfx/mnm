@@ -273,14 +273,14 @@ const shownFile = () => at("t3-shown.json");
 export function showPanel() {
   const t3code = readJson(at("t3-panel.json"))?.t3code;
   if (!ready() || !t3code) return false;
-  const dist = path.join(t3code, "apps/web/dist"), index = path.join(aside(), "index.html");
-  // index.html last: T3 Code looks at that one, and by then the rest has to be there.
+  const dist = path.join(t3code, "apps/web/dist"), index = path.join(aside(), "index.html"), dest = path.join(dist, "index.html");
+  // index.html last with a fresh mtime: T3 Code watches it to reload, and copyFileSync preserves an older mtime on Windows.
   fs.cpSync(aside(), dist, { recursive: true, filter: (f) => f !== index });
-  fs.copyFileSync(index, path.join(dist, "index.html"));
   for (const f of fs.readdirSync(dist, { recursive: true, withFileTypes: true })) {
     const file = path.join(f.parentPath, f.name);
-    if (f.isFile() && !exists(aside(), path.relative(dist, file))) fs.rmSync(file, { force: true });
+    if (f.isFile() && file !== dest && !exists(aside(), path.relative(dist, file))) fs.rmSync(file, { force: true });
   }
+  fs.writeFileSync(dest, fs.readFileSync(index));
   fs.rmSync(aside(), { recursive: true, force: true, maxRetries: 5 });
   fs.writeFileSync(shownFile(), JSON.stringify({ at: Date.now() }));
   return true;
